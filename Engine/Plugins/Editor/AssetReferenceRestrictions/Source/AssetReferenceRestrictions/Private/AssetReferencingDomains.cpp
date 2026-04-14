@@ -96,7 +96,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAssetReferenceRestrictions, Verbose, TEXT("Assigning path %s to domain %s"), *GetPath(), *Domain->UserFacingDomainName.ToString());
+			UE_LOGF(LogAssetReferenceRestrictions, Verbose, "Assigning path %ls to domain %ls", *GetPath(), *Domain->UserFacingDomainName.ToString());
 			check(RemainingPath.Len() == 0);
 			ensureMsgf(!DefaultDomain.IsValid(), TEXT("Registered the path %s for two different domains: %s and %s"), 
 				*GetPath(), 
@@ -133,7 +133,7 @@ public:
 			ChildrenSuffix = FString::Printf(TEXT(" has %d children"), SubFolders.Num());
 		}
 
-		UE_LOG(LogAssetReferenceRestrictions, Log, TEXT("[%d] Path %s%s%s"), Depth, *PreceedingPath, *ChildrenSuffix, *DomainSuffix);
+		UE_LOGF(LogAssetReferenceRestrictions, Log, "[%d] Path %ls%ls%ls", Depth, *PreceedingPath, *ChildrenSuffix, *DomainSuffix);
 
 		for (const auto& KVP : SubFolders)
 		{
@@ -226,7 +226,7 @@ void FDomainDatabase::RebuildFromScratch()
 				}
 				else
 				{
-					UE_LOG(LogAssetReferenceRestrictions, Error, TEXT("Invalid specific asset path '%s' for domain '%s'"), *PackageName.ToString(), *PathRule.DomainName);
+					UE_LOGF(LogAssetReferenceRestrictions, Error, "Invalid specific asset path '%ls' for domain '%ls'", *PackageName.ToString(), *PathRule.DomainName);
 				}
 			}
 
@@ -298,7 +298,7 @@ void FDomainDatabase::RebuildFromScratch()
 		{
 			if (TSharedPtr<FDomainData>* ExistingDomain = SpecificAssetPackageDomains.Find(PackageName))
 			{
-				UE_LOG(LogAssetReferenceRestrictions, Warning, TEXT("Overriding existing specific domain '%s' of package '%s' with new doman '%s'"), *(*ExistingDomain)->UserFacingDomainName.ToString(), *PackageName.ToString(), *Domain->UserFacingDomainName.ToString());
+				UE_LOGF(LogAssetReferenceRestrictions, Warning, "Overriding existing specific domain '%ls' of package '%ls' with new doman '%ls'", *(*ExistingDomain)->UserFacingDomainName.ToString(), *PackageName.ToString(), *Domain->UserFacingDomainName.ToString());
 			}
 			SpecificAssetPackageDomains.Add(PackageName, Domain);
 		}
@@ -318,7 +318,7 @@ void FDomainDatabase::Init()
 
 #if UE_ASSET_DOMAIN_FILTERING_DEBUG_LOGGING
 	DebugPrintAllDomains();
-	UE_LOG(LogAssetReferenceRestrictions, Log, TEXT("Finished building domain database"));
+	UE_LOGF(LogAssetReferenceRestrictions, Log, "Finished building domain database");
 #endif
 
 	IPluginManager& PluginManager = IPluginManager::Get();
@@ -345,7 +345,7 @@ void FDomainDatabase::UpdateIfNecessary()
 {
 	if (bDatabaseOutOfDate)
 	{
-		UE_LOG(LogAssetReferenceRestrictions, Display, TEXT("Updating asset referencing domain DB due to plugin or rule changes"));
+		UE_LOGF(LogAssetReferenceRestrictions, Display, "Updating asset referencing domain DB due to plugin or rule changes");
 
 		RebuildFromScratch();
 
@@ -491,7 +491,7 @@ void FDomainDatabase::ValidateAllDomains()
 				}
 			}
 
-			UE_LOG(LogAssetReferenceRestrictions, Error, TEXT("Asset domain %s was referenced by [%s] but wasn't found (perhaps it is a plugin that was disabled?)"), *KVP.Key, *FString::Join(DomainsThatReferenceMe, TEXT(", ")));
+			UE_LOGF(LogAssetReferenceRestrictions, Error, "Asset domain %ls was referenced by [%ls] but wasn't found (perhaps it is a plugin that was disabled?)", *KVP.Key, *FString::Join(DomainsThatReferenceMe, TEXT(", ")));
 		}
 	}
 }
@@ -501,10 +501,10 @@ void FDomainDatabase::DebugPrintAllDomains()
 	for (const auto& KVP : DomainNameMap)
 	{
 		TSharedPtr<FDomainData> Domain = KVP.Value;
-		UE_LOG(LogAssetReferenceRestrictions, Log, TEXT("Domain: %s (%s)"), *KVP.Key, *Domain->UserFacingDomainName.ToString());
-		UE_LOG(LogAssetReferenceRestrictions, Log, TEXT("Roots: %s"), *FString::Join(Domain->DomainRootPaths, TEXT(", ")));
-		UE_LOG(LogAssetReferenceRestrictions, Log, TEXT("CanSee: %s"), *FString::JoinBy(Domain->DomainsVisibleFromHere, TEXT(", "), [](TSharedPtr<FDomainData> VisibleDomain) { return VisibleDomain->UserFacingDomainName.ToString(); }));
-		UE_LOG(LogAssetReferenceRestrictions, Log, TEXT(""));
+		UE_LOGF(LogAssetReferenceRestrictions, Log, "Domain: %ls (%ls)", *KVP.Key, *Domain->UserFacingDomainName.ToString());
+		UE_LOGF(LogAssetReferenceRestrictions, Log, "Roots: %ls", *FString::Join(Domain->DomainRootPaths, TEXT(", ")));
+		UE_LOGF(LogAssetReferenceRestrictions, Log, "CanSee: %ls", *FString::JoinBy(Domain->DomainsVisibleFromHere, TEXT(", "), [](TSharedPtr<FDomainData> VisibleDomain) { return VisibleDomain->UserFacingDomainName.ToString(); }));
+		UE_LOGF(LogAssetReferenceRestrictions, Log, "");
 	}
 
 	PathMap->DebugPrint(TEXT("/"), 0);
@@ -543,7 +543,7 @@ TSharedPtr<FDomainData> FDomainDatabase::FindDomainFromAssetData(const FAssetDat
 	}
 
 #if UE_ASSET_DOMAIN_FILTERING_DEBUG_LOGGING
-	UE_LOG(LogAssetReferenceRestrictions, Verbose, TEXT("Asset %s belongs to domain %s"),
+	UE_LOGF(LogAssetReferenceRestrictions, Verbose, "Asset %ls belongs to domain %ls",
 		*AssetData.ObjectPath.ToString(),
 		DomainResult.IsValid() ? *DomainResult->UserFacingDomainName.ToString() : TEXT("(unknown)"));
 #endif

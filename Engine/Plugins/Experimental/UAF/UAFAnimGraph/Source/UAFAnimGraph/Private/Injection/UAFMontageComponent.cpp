@@ -192,14 +192,14 @@ void FUAFMontageComponent::OnBindToInstance()
 	FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr();
 	if (!ModuleInstance)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent::OnBindToInstance: Could not bind to instance - Module Instance is not valid."));
+		UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent::OnBindToInstance: Could not bind to instance - Module Instance is not valid.");
 		return;
 	}
 
 	UUAFComponent* UAFComponent = Cast<UUAFComponent>(ModuleInstance->GetObject());
 	if (!UAFComponent)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent::OnBindToInstance: Could not bind to instance - UAF Component is not valid."));
+		UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent::OnBindToInstance: Could not bind to instance - UAF Component is not valid.");
 		return;
 	}
 
@@ -229,21 +229,21 @@ void FUAFMontageComponent::OnBindToInstance()
 			UUAFComponent* UAFComponent = WeakUAFComponent.Get();
 			if (!UAFComponent)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent: Could not setup montage tick function - UAF Component is not valid."));
+				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - UAF Component is not valid.");
 				return;
 			}
 
 			AActor* UAFActor = UAFComponent->GetOwner();
 			if (!UAFActor)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent: Could not setup montage tick function - Owner of UAF Component [%s] is not valid."), *UAFComponent->GetName());
+				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - Owner of UAF Component [%ls] is not valid.", *UAFComponent->GetName());
 				return;
 			}
 
 			USkeletalMeshComponent* SkelMeshComponent = UAFActor->FindComponentByClass<USkeletalMeshComponent>();
 			if (!SkelMeshComponent || SkelMeshComponent->bEnableAnimation)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent: Could not setup montage tick function - [%s] does not have a valid SkeletalMeshComponent or Animations are not disabled."), *UAFActor->GetName());
+				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - [%ls] does not have a valid SkeletalMeshComponent or Animations are not disabled.", *UAFActor->GetName());
 				return;
 			}
 
@@ -287,7 +287,7 @@ void FUAFMontageComponent::OnBindToInstance()
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FUAFMontageComponent: Could not setup montage tick function - [%s] has no valid World."), *UAFComponent->GetName());
+				UE_LOGF(LogAnimation, Warning, "FUAFMontageComponent: Could not setup montage tick function - [%ls] has no valid World.", *UAFComponent->GetName());
 			}
 		});
 }

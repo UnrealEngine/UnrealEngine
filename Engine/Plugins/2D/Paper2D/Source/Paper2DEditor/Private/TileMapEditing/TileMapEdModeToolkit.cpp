@@ -379,7 +379,7 @@ TSharedRef<SWidget> FTileMapEdModeToolkit::GenerateTerrainMenu()
 void FTileMapEdModeToolkit::SetTerrainBrush(int32 NewTerrainTypeIndex)
 {
 	//@TODO: TileMapTerrain: Do something here...
-	UE_LOG(LogInit, Warning, TEXT("Set terrain brush to %d"), NewTerrainTypeIndex);
+	UE_LOGF(LogInit, Warning, "Set terrain brush to %d", NewTerrainTypeIndex);
 }
 
 EVisibility FTileMapEdModeToolkit::GetTileSetPaletteCornerTextVisibility() const

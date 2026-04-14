@@ -25,7 +25,7 @@ URPCLibraryBase::~URPCLibraryBase()
 void URPCLibraryBase::Initialize()
 {
 #if WITH_RPC_REGISTRY
-	UE_LOG(LogRPCLibraryBase, Display, TEXT("RPC library initialization"));
+	UE_LOGF(LogRPCLibraryBase, Display, "RPC library initialization");
 
 	check(UExternalRpcRegistry::GetInstance());
 
@@ -50,7 +50,7 @@ void URPCLibraryBase::StartListening()
 	static bool bListenersStarted = false;
 	if (!bListenersStarted)
 	{
-		UE_LOG(LogRPCLibraryBase, Display, TEXT("FHttpServerModule: calling StartAllListeners"));
+		UE_LOGF(LogRPCLibraryBase, Display, "FHttpServerModule: calling StartAllListeners");
 		FHttpServerModule::Get().StartAllListeners();
 		bListenersStarted = true;
 	}
@@ -62,7 +62,7 @@ void URPCLibraryBase::RegisterRPC(FName RouteName, const FHttpPath& HttpPath, co
 {
 	if (!Registrator->RegisteredRoutes.Contains(RouteName))
 	{
-		UE_LOG(LogRPCLibraryBase, Display, TEXT("Registering new route %s at path %s"), *RouteName.ToString(), *HttpPath.GetPath());
+		UE_LOGF(LogRPCLibraryBase, Display, "Registering new route %ls at path %ls", *RouteName.ToString(), *HttpPath.GetPath());
 
 		FExternalRouteInfo NewRouteInfo;
 		NewRouteInfo.RouteName = RouteName;
@@ -100,7 +100,7 @@ bool URPCLibraryBase::DeserializeRequest(TSharedPtr<FJsonObject>& RootObject, co
 	if (!FJsonSerializer::Deserialize(JsonReader, RootObject))
 	{
 		FString ErrorMessage = TEXT("Cannot deserialize RootObject from request body.");
-		UE_LOG(LogRPCLibraryBase, Warning, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogRPCLibraryBase, Warning, "%ls", *ErrorMessage);
 		JsonWriter->WriteValue(TEXT("Error"), ErrorMessage);
 		JsonWriter->WriteObjectEnd();
 		JsonWriter->Close();

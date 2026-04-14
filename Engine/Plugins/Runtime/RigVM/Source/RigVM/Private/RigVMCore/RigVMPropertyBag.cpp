@@ -389,7 +389,7 @@ void FRigVMPropertyBag::AddProperties(const TArray<FRigVMPropertyDescription>& I
 	{
 		if (!ensure(BagDescriptors.FindByPredicate([&RigVMDescriptor](const FPropertyBagPropertyDesc& Desc) { return Desc.Name == RigVMDescriptor.Name; }) == nullptr))
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Detected duplicated name in the generated properties : [%s]"), *RigVMDescriptor.Name.ToString());
+			UE_LOGF(LogRigVM, Error, "Detected duplicated name in the generated properties : [%ls]", *RigVMDescriptor.Name.ToString());
 		}
 
 		const FPropertyBagPropertyDesc& PropertyBagDescriptor = GeneratePropertyBagDescriptor(RigVMDescriptor, !RigVMDescriptor.Guid.IsValid());
@@ -652,7 +652,7 @@ bool FRigVMPropertyBag::CopyProperty(
 
 			if (!ReportedErrors.Contains(Message))
 			{
-				UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogRigVM, Error, "%ls", *Message);
 				ReportedErrors.Add(Message);
 			}
 
@@ -698,7 +698,7 @@ void FRigVMPropertyBag::SetDefaultValues(const TArray<FRigVMPropertyDescription>
 	const int32 NumProperties = Properties.Num();
 	if (!ensure(NumProperties == InPropertyDescriptions.Num()))
 	{
-		UE_LOG(LogRigVM, Error, TEXT("Number of properties in storage is different from descriptors, unsupported type or duplicated name in the generated properties"));
+		UE_LOGF(LogRigVM, Error, "Number of properties in storage is different from descriptors, unsupported type or duplicated name in the generated properties");
 		return;
 	}
 

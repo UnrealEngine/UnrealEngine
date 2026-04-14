@@ -55,7 +55,7 @@ UE::LevelSnapshots::Private::FApplyClassDefaulDataArchive::FApplyClassDefaulData
 	ArSerializingDefaults = InSerialisationMode == ESerialisationMode::RestoringCDO;
 
 #if UE_BUILD_DEBUG
-	UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("FApplyClassDefaulDataArchive: %s (%s)"), *InObjectToRestore->GetPathName(), *InObjectToRestore->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, VeryVerbose, "FApplyClassDefaulDataArchive: %ls (%ls)", *InObjectToRestore->GetPathName(), *InObjectToRestore->GetClass()->GetPathName());
 #endif
 }
 

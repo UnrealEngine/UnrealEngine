@@ -28,7 +28,7 @@ FAvaViewportPostProcessInfo* FAvaViewportPostProcessManager::GetPostProcessInfo(
 
 	if (!AvaViewportClient.IsValid())
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::GetPostProcessInfo: Invalid viewport client."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::GetPostProcessInfo: Invalid viewport client.");
 		return nullptr;
 	}
 
@@ -36,7 +36,7 @@ FAvaViewportPostProcessInfo* FAvaViewportPostProcessManager::GetPostProcessInfo(
 
 	if (!DataSubsystem)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::GetPostProcessInfo: Failed to find data subsystem."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::GetPostProcessInfo: Failed to find data subsystem.");
 		return nullptr;
 	}
 
@@ -45,7 +45,7 @@ FAvaViewportPostProcessInfo* FAvaViewportPostProcessManager::GetPostProcessInfo(
 		return &Data->PostProcessInfo;
 	}
 
-	UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::GetPostProcessInfo: Missing viewport data."));
+	UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::GetPostProcessInfo: Missing viewport data.");
 	return nullptr;
 }
 
@@ -88,7 +88,7 @@ void FAvaViewportPostProcessManager::LoadPostProcessInfo()
 
 	if (!Visualizer.IsValid())
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::LoadPostProcessInfo: Invalid visualizer."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::LoadPostProcessInfo: Invalid visualizer.");
 		return;
 	}
 
@@ -111,7 +111,7 @@ void FAvaViewportPostProcessManager::SetType(EAvaViewportPostProcessType InType)
 
 	if (!PostProcessInfo)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("AvaViewportPostProcessManager::SetType: Invalid post process info."));
+		UE_LOGF(AvaViewportLog, Warning, "AvaViewportPostProcessManager::SetType: Invalid post process info.");
 		return;
 	}
 
@@ -124,7 +124,7 @@ void FAvaViewportPostProcessManager::SetType(EAvaViewportPostProcessType InType)
 
 	if (NewVisualizer.IsValid() && !NewVisualizer->CanActivate(/* bInSilent */ false))
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("AvaViewportPostProcessManager::SetType: Cannot activate new visualizer."));
+		UE_LOGF(AvaViewportLog, Warning, "AvaViewportPostProcessManager::SetType: Cannot activate new visualizer.");
 		return;
 	}
 
@@ -149,7 +149,7 @@ float FAvaViewportPostProcessManager::GetOpacity()
 		return PostProcessInfo->Opacity;
 	}
 
-	UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::GetOpacity: Missing post process info."));
+	UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::GetOpacity: Missing post process info.");
 	return 1.f;
 }
 
@@ -163,7 +163,7 @@ void FAvaViewportPostProcessManager::SetOpacity(float InOpacity)
 	}
 	else
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::SetOpacity: Missing post process info."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::SetOpacity: Missing post process info.");
 	}
 }
 
@@ -173,7 +173,7 @@ void FAvaViewportPostProcessManager::ModifyDataSource()
 
 	if (!AvaViewportClient.IsValid())
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::ModifyDataSource: Invalid viewport client."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::ModifyDataSource: Invalid viewport client.");
 		return;
 	}
 
@@ -181,7 +181,7 @@ void FAvaViewportPostProcessManager::ModifyDataSource()
 
 	if (!DataSubsystem)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::ModifyDataSource: Failed to find data subsystem."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::ModifyDataSource: Failed to find data subsystem.");
 		return;
 	}
 
@@ -197,7 +197,7 @@ TSharedPtr<IAvaViewportPostProcessVisualizer> FAvaViewportPostProcessManager::Ge
 
 	if (InType != EAvaViewportPostProcessType::None)
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::GetVisualizer: Missing visualizer."));
+		UE_LOGF(AvaViewportLog, Warning, "FAvaViewportPostProcessManager::GetVisualizer: Missing visualizer.");
 	}
 
 	return nullptr;

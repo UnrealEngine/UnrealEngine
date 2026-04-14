@@ -301,7 +301,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 			UEdGraphPin* InPin = GraphNode->FindPin(InputPin->Properties.Label, EEdGraphPinDirection::EGPD_Input);
 			if (!InPin)
 			{
-				UE_LOG(LogPCGEditor, Error, TEXT("Invalid InputPin for %s"), *InputPin->Properties.Label.ToString());
+				UE_LOGF(LogPCGEditor, Error, "Invalid InputPin for %ls", *InputPin->Properties.Label.ToString());
 				ensure(false);
 				continue;
 			}
@@ -310,7 +310,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 			{
 				if (!InboundEdge || !InboundEdge->IsValid())
 				{
-					UE_LOG(LogPCGEditor, Error, TEXT("Invalid inbound edge for %s"), *InputPin->Properties.Label.ToString());
+					UE_LOGF(LogPCGEditor, Error, "Invalid inbound edge for %ls", *InputPin->Properties.Label.ToString());
 					ensure(false);
 					continue;
 				}
@@ -318,7 +318,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 				const UPCGNode* InboundNode = InboundEdge->InputPin ? InboundEdge->InputPin->Node : nullptr;
 				if (!ensure(InboundNode))
 				{
-					UE_LOG(LogPCGEditor, Error, TEXT("Invalid inbound node for %s"), *InputPin->Properties.Label.ToString());
+					UE_LOGF(LogPCGEditor, Error, "Invalid inbound node for %ls", *InputPin->Properties.Label.ToString());
 					continue;
 				}
 
@@ -330,7 +330,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 					}
 					else
 					{
-						UE_LOG(LogPCGEditor, Error, TEXT("Could not find inbound pin '%s' to link to input pin '%s' from node '%s'"),
+						UE_LOGF(LogPCGEditor, Error, "Could not find inbound pin '%ls' to link to input pin '%ls' from node '%ls'",
 							*InboundEdge->InputPin->Properties.Label.ToString(),
 							*InputPin->Properties.Label.ToString(),
 							*InboundNode->GetFName().ToString());
@@ -368,7 +368,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 			UEdGraphPin* OutPin = GraphNode->FindPin(OutputPin->Properties.Label, EEdGraphPinDirection::EGPD_Output);
 			if (!OutPin)
 			{
-				UE_LOG(LogPCGEditor, Error, TEXT("Invalid OutputPin for %s"), *OutputPin->Properties.Label.ToString());
+				UE_LOGF(LogPCGEditor, Error, "Invalid OutputPin for %ls", *OutputPin->Properties.Label.ToString());
 				ensure(false);
 				continue;
 			}
@@ -377,7 +377,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 			{
 				if (!OutboundEdge || !OutboundEdge->IsValid())
 				{
-					UE_LOG(LogPCGEditor, Error, TEXT("Invalid outbound edge for %s"), *OutputPin->Properties.Label.ToString());
+					UE_LOGF(LogPCGEditor, Error, "Invalid outbound edge for %ls", *OutputPin->Properties.Label.ToString());
 					ensure(false);
 					continue;
 				}
@@ -385,7 +385,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 				const UPCGNode* OutboundNode = OutboundEdge->OutputPin ? OutboundEdge->OutputPin->Node : nullptr;
 				if (!ensure(OutboundNode))
 				{
-					UE_LOG(LogPCGEditor, Error, TEXT("Invalid outbound node for %s"), *OutputPin->Properties.Label.ToString());
+					UE_LOGF(LogPCGEditor, Error, "Invalid outbound node for %ls", *OutputPin->Properties.Label.ToString());
 					continue;
 				}
 
@@ -397,7 +397,7 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 					}
 					else
 					{
-						UE_LOG(LogPCGEditor, Error, TEXT("Could not find outbound pin '%s' to link to input pin '%s' on node '%s'"),
+						UE_LOGF(LogPCGEditor, Error, "Could not find outbound pin '%ls' to link to input pin '%ls' on node '%ls'",
 							*OutboundEdge->OutputPin->Properties.Label.ToString(),
 							*OutputPin->Properties.Label.ToString(),
 							*OutboundNode->GetFName().ToString());

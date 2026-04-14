@@ -2002,15 +2002,15 @@ void SFootageIngestWidget::OnGetTakeImported(FMetaHumanCapturePerTakeVoidResult 
 		{
 			if (Status == EFootageTakeItemStatus::Ingest_Canceled)
 			{
-				UE_LOG(LogCaptureManager, Log, TEXT("Ingest for take %s was aborted by user"), *Item->Name.ToString());
+				UE_LOGF(LogCaptureManager, Log, "Ingest for take %ls was aborted by user", *Item->Name.ToString());
 			}
 			else if (Status == EFootageTakeItemStatus::Ingest_Succeeded_with_Warnings)
 			{
-				UE_LOG(LogCaptureManager, Warning, TEXT("Ingest for take %s produced warnings: '%s'"), *Item->Name.ToString(), *StatusMessage);
+				UE_LOGF(LogCaptureManager, Warning, "Ingest for take %ls produced warnings: '%ls'", *Item->Name.ToString(), *StatusMessage);
 			}
 			else
 			{
-				UE_LOG(LogCaptureManager, Error, TEXT("Ingest for take %s failed: '%s'"), *Item->Name.ToString(), *StatusMessage);
+				UE_LOGF(LogCaptureManager, Error, "Ingest for take %ls failed: '%ls'", *Item->Name.ToString(), *StatusMessage);
 			}
 			Item->Status = Status;
 			Item->StatusMessage = MoveTemp(StatusMessage);

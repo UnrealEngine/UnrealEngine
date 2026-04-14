@@ -3527,7 +3527,7 @@ void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShade
 			}
 			else
 			{
-				UE_LOG(LogShaders, Warning, TEXT("PrimeShaderFileHashCache: failed to hash '%s': %s"), **VirtualFilePath, *ErrorMessage);
+				UE_LOGF(LogShaders, Warning, "PrimeShaderFileHashCache: failed to hash '%ls': %ls", **VirtualFilePath, *ErrorMessage);
 			}
 		});
 
@@ -3540,7 +3540,7 @@ void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShade
 				FSHAHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, *Entry.FilePath);
 				NewHash = Entry.Hash;
 #if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				UE_LOG(LogShaders, Verbose, TEXT("Final hash for file %s, %s"), *(*Entry.FilePath), *BytesToHex(&NewHash.Hash[0], 20));
+				UE_LOGF(LogShaders, Verbose, "Final hash for file %ls, %ls", *(*Entry.FilePath), *BytesToHex(&NewHash.Hash[0], 20));
 #endif
 			}
 		}
@@ -4339,7 +4339,7 @@ const FShaderCodeResource& FShaderCode::GetFinalizedResource(EShaderFrequency Fr
 		{
 			if (GetCompressionFormat() != NAME_None)
 			{
-				UE_LOG(LogShaders, Fatal, TEXT("Shader %s is expected to be compressed with %s, but it is compressed with %s instead."),
+				UE_LOGF(LogShaders, Fatal, "Shader %ls is expected to be compressed with %ls, but it is compressed with %ls instead.",
 					*OutputHash.ToString(),
 					*ShaderCompressionFormat.ToString(),
 					*GetCompressionFormat().ToString()
@@ -4349,7 +4349,7 @@ const FShaderCodeResource& FShaderCode::GetFinalizedResource(EShaderFrequency Fr
 			}
 
 			// assume uncompressed due to worse ratio than the compression
-			UE_LOG(LogShaders, Verbose, TEXT("Shader %s is expected to be compressed with %s, but it arrived uncompressed (size=%d). Assuming compressing made it longer and storing uncompressed."),
+			UE_LOGF(LogShaders, Verbose, "Shader %ls is expected to be compressed with %ls, but it arrived uncompressed (size=%d). Assuming compressing made it longer and storing uncompressed.",
 				*OutputHash.ToString(),
 				*ShaderCompressionFormat.ToString(),
 				ShaderCodeWithOptionalData.Num()
@@ -4364,7 +4364,7 @@ const FShaderCodeResource& FShaderCode::GetFinalizedResource(EShaderFrequency Fr
 
 			if (GetOodleCompressor() != OodleCompressorSetting || GetOodleLevel() != OodleLevelSetting)
 			{
-				UE_LOG(LogShaders, Fatal, TEXT("Shader %s is expected to be compressed with Oodle compressor %d level %d, but it is compressed with compressor %d level %d instead."),
+				UE_LOGF(LogShaders, Fatal, "Shader %ls is expected to be compressed with Oodle compressor %d level %d, but it is compressed with compressor %d level %d instead.",
 					*OutputHash.ToString(),
 					static_cast<int32>(OodleCompressorSetting),
 					static_cast<int32>(OodleLevelSetting),

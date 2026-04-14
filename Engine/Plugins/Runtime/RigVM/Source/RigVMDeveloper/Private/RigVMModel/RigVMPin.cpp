@@ -91,7 +91,7 @@ void URigVMPin::PostLoad()
 			if (!SoftObjectPath.IsNull())
 			{
 				// Log if we couldnt resolve the object reference - this is usually fine as it means the reference didnt exist anyways
-				UE_CLOG(DefaultValueObject == nullptr, LogRigVMDeveloper, Display, TEXT("Could not resolve legacy text pin reference to '%s'"), *SoftObjectPath.ToString());
+				UE_CLOGF(DefaultValueObject == nullptr, LogRigVMDeveloper, Display, "Could not resolve legacy text pin reference to '%ls'", *SoftObjectPath.ToString());
 			}
 			DefaultValue.Empty();
 		}

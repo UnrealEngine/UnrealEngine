@@ -29,7 +29,7 @@ bool FFileSystemBackend::Initialize(const FString& ConfigEntry)
 		FString OverridePath = FPlatformMisc::GetEnvironmentVariable(*EnvOverrideName);
 		if (!OverridePath.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Overriding path with envvar '%s'"), *GetDebugName(), *EnvOverrideName);
+			UE_LOGF(LogVirtualization, Log, "[%ls] Overriding path with envvar '%ls'", *GetDebugName(), *EnvOverrideName);
 			RootDirectory = OverridePath;
 		}
 	}
@@ -39,7 +39,7 @@ bool FFileSystemBackend::Initialize(const FString& ConfigEntry)
 	
 	if (RootDirectory.IsEmpty())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] Config file entry 'Path=' was empty"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "[%ls] Config file entry 'Path=' was empty", *GetDebugName());
 		return false;
 	}
 
@@ -58,8 +58,8 @@ bool FFileSystemBackend::Initialize(const FString& ConfigEntry)
 	}
 
 	// Now log a summary of the backend settings to make issues easier to diagnose
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Using path: '%s'"), *GetDebugName(), *FPaths::ConvertRelativePathToFull(RootDirectory));
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Will retry failed read attempts %d times with a gap of %dms between them"), *GetDebugName(), RetryCount, RetryWaitTimeMS);
+	UE_LOGF(LogVirtualization, Log, "[%ls] Using path: '%ls'", *GetDebugName(), *FPaths::ConvertRelativePathToFull(RootDirectory));
+	UE_LOGF(LogVirtualization, Log, "[%ls] Will retry failed read attempts %d times with a gap of %dms between them", *GetDebugName(), RetryCount, RetryWaitTimeMS);
 
 	return true;
 }
@@ -83,7 +83,7 @@ bool FFileSystemBackend::PushData(TArrayView<FPushRequest> Requests, EPushFlags 
 	
 		if (bEnableExistenceCheck && DoesPayloadExist(PayloadId))
 		{
-			UE_LOG(LogVirtualization, Verbose, TEXT("[%s] Already has a copy of the payload '%s'."), *GetDebugName(), *LexToString(PayloadId));
+			UE_LOGF(LogVirtualization, Verbose, "[%ls] Already has a copy of the payload '%ls'.", *GetDebugName(), *LexToString(PayloadId));
 			Request.SetResult(FPushResult::GetAsAlreadyExists());
 
 			continue;
@@ -103,7 +103,7 @@ bool FFileSystemBackend::PushData(TArrayView<FPushRequest> Requests, EPushFlags 
 			TStringBuilder<MAX_SPRINTF> SystemErrorMsg;
 			Utils::GetFormattedSystemError(SystemErrorMsg);
 
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to write payload '%s' to '%s' due to system error: %s"),
+			UE_LOGF(LogVirtualization, Error, "[%ls] Failed to write payload '%ls' to '%ls' due to system error: %ls",
 				*GetDebugName(),
 				*LexToString(PayloadId),
 				*TempFilePath,
@@ -125,7 +125,7 @@ bool FFileSystemBackend::PushData(TArrayView<FPushRequest> Requests, EPushFlags 
 			TStringBuilder<MAX_SPRINTF> SystemErrorMsg;
 			Utils::GetFormattedSystemError(SystemErrorMsg);
 
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to write payload '%s' contents to '%s' due to system error: %s"),
+			UE_LOGF(LogVirtualization, Error, "[%ls] Failed to write payload '%ls' contents to '%ls' due to system error: %ls",
 				*GetDebugName(),
 				*LexToString(PayloadId),
 				*TempFilePath,
@@ -159,13 +159,13 @@ bool FFileSystemBackend::PushData(TArrayView<FPushRequest> Requests, EPushFlags 
 			// don't need to give an error message.
 			if (DoesPayloadExist(PayloadId))
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("[%s] Already has a copy of the payload '%s'."), *GetDebugName(), *LexToString(PayloadId));
+				UE_LOGF(LogVirtualization, Verbose, "[%ls] Already has a copy of the payload '%ls'.", *GetDebugName(), *LexToString(PayloadId));
 				Request.SetResult(FPushResult::GetAsAlreadyExists());
 				continue;
 			}
 			else
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to move payload '%s' to it's final location '%s' due to system error: %s"),
+				UE_LOGF(LogVirtualization, Error, "[%ls] Failed to move payload '%ls' to it's final location '%ls' due to system error: %ls",
 					*GetDebugName(),
 					*LexToString(PayloadId),
 					*FilePath,
@@ -192,7 +192,7 @@ bool FFileSystemBackend::PullData(TArrayView<FPullRequest> Requests, EPullFlags 
 		// TODO: Should we allow the error severity to be configured via ini or just not report this case at all?
 		if (!IFileManager::Get().FileExists(FilePath.ToString()))
 		{
-			UE_LOG(LogVirtualization, VeryVerbose, TEXT("[%s] Does not contain the payload '%s'"), 
+			UE_LOGF(LogVirtualization, VeryVerbose, "[%ls] Does not contain the payload '%ls'", 
 				*GetDebugName(), 
 				*LexToString(Request.GetIdentifier()));
 
@@ -206,7 +206,7 @@ bool FFileSystemBackend::PullData(TArrayView<FPullRequest> Requests, EPullFlags 
 			TStringBuilder<MAX_SPRINTF> SystemErrorMsg;
 			Utils::GetFormattedSystemError(SystemErrorMsg);
 
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to load payload '%s' from file '%s' due to system error: %s"),
+			UE_LOGF(LogVirtualization, Error, "[%ls] Failed to load payload '%ls' from file '%ls' due to system error: %ls",
 				*GetDebugName(),
 				*LexToString(Request.GetIdentifier()),
 				FilePath.ToString(),
@@ -221,7 +221,7 @@ bool FFileSystemBackend::PullData(TArrayView<FPullRequest> Requests, EPullFlags 
 
 		if (FileAr->IsError())
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to serialize payload '%s' from file '%s'"),
+			UE_LOGF(LogVirtualization, Error, "[%ls] Failed to serialize payload '%ls' from file '%ls'",
 				*GetDebugName(),
 				*LexToString(Request.GetIdentifier()),
 				FilePath.ToString());
@@ -268,7 +268,7 @@ TUniquePtr<FArchive> FFileSystemBackend::OpenFileForReading(const TCHAR* FilePat
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("[%s] Failed to open '%s' for reading attempt retrying (%d/%d) in %dms..."), *GetDebugName(), FilePath, Retries, RetryCount, RetryWaitTimeMS);
+			UE_LOGF(LogVirtualization, Warning, "[%ls] Failed to open '%ls' for reading attempt retrying (%d/%d) in %dms...", *GetDebugName(), FilePath, Retries, RetryCount, RetryWaitTimeMS);
 			FPlatformProcess::SleepNoStats(static_cast<float>(RetryWaitTimeMS) * 0.001f);
 
 			Retries++;

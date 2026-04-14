@@ -33,7 +33,7 @@ TArray<uint8> UPropertyValueColor::GetDataFromResolvedObject() const
 		ULightComponent* ContainerObject = (ULightComponent*) ParentContainerAddress;
 		if (!ContainerObject || !ContainerObject->IsValidLowLevel())
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("UPropertyValueColor '%s' does not have a ULightComponent as parent address!"), *GetFullDisplayString());
+			UE_LOGF(LogVariantContent, Error, "UPropertyValueColor '%ls' does not have a ULightComponent as parent address!", *GetFullDisplayString());
 			return CurrentData;
 		}
 

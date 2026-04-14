@@ -83,12 +83,12 @@ int32 GetBuildUniqueId()
 		{
 			if (!GConfig->GetBool(TEXT("OnlineServices"), TEXT("bUseBuildIdOverride"), bUseBuildIdOverride, GEngineIni))
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("Missing bUseBuildIdOverride= in [OnlineServices] of DefaultEngine.ini"));
+				UE_LOGF(LogOnlineServices, Warning, "Missing bUseBuildIdOverride= in [OnlineServices] of DefaultEngine.ini");
 			}
 
 			if (!GConfig->GetInt(TEXT("OnlineServices"), TEXT("BuildIdOverride"), BuildIdOverride, GEngineIni))
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("Missing BuildIdOverride= in [OnlineServices] of DefaultEngine.ini"));
+				UE_LOGF(LogOnlineServices, Warning, "Missing BuildIdOverride= in [OnlineServices] of DefaultEngine.ini");
 			}
 		}
 

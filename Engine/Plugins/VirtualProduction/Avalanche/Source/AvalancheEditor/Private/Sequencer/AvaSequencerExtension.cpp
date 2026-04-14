@@ -74,7 +74,7 @@ void FAvaSequencerExtension::Activate()
 		}
 		else
 		{
-			UE_LOG(AvaLog, Warning, TEXT("Missing sequencer world subsystem on extension activation."));
+			UE_LOGF(AvaLog, Warning, "Missing sequencer world subsystem on extension activation.");
 		}
 
 		RegisterSequenceDrawerWidget();

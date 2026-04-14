@@ -35,8 +35,8 @@ FAvaTransitionExecutor::~FAvaTransitionExecutor()
 	{
 		// Log rather than ensuring because this can still happen when running behaviors and shutting down engine,
 		// transitioning to another level, etc
-		UE_LOG(LogAvaTransitionExecutor, Warning
-			, TEXT("FAvaTransitionExecutor '%p' (in Context %s) has been destroyed while still running Behaviors!")
+		UE_LOGF(LogAvaTransitionExecutor, Warning
+			, "FAvaTransitionExecutor '%p' (in Context %ls) has been destroyed while still running Behaviors!"
 			, this
 			, *ContextName);
 	}
@@ -202,8 +202,8 @@ void FAvaTransitionExecutor::Start()
 {
 	if (!ensureAlways(!IsRunning()))
 	{
-		UE_LOG(LogAvaTransitionExecutor, Error
-			, TEXT("Trying to start an already-running FAvaTransitionExecutor '%p' (in Context %s)!")
+		UE_LOGF(LogAvaTransitionExecutor, Error
+			, "Trying to start an already-running FAvaTransitionExecutor '%p' (in Context %ls)!"
 			, this
 			, *ContextName);
 		return;

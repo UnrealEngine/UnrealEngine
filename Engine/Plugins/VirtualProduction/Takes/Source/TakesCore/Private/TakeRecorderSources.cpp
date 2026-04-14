@@ -178,7 +178,7 @@ void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	{
 		if (!Source)
 		{
-			UE_LOG(LogTakesCore, Warning, TEXT("Transacted source at slot %d is invalid will be ignored during recording."), SlotIndex);
+			UE_LOGF(LogTakesCore, Warning, "Transacted source at slot %d is invalid will be ignored during recording.", SlotIndex);
 		}
 		SlotIndex++;
 	}
@@ -343,7 +343,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 
 					if (!InManifestSerializer->OpenForWrite(FileName, Header, Error))
 					{
-						UE_LOG(SubSequenceSerialization, Warning, TEXT("Error Opening Sequence Sequencer File: Subject '%s' Error '%s'"), *(SubSequenceAssetName), *(Error.ToString()));
+						UE_LOGF(SubSequenceSerialization, Warning, "Error Opening Sequence Sequencer File: Subject '%ls' Error '%ls'", *(SubSequenceAssetName), *(Error.ToString()));
 					}
 				}
 			}
@@ -481,7 +481,7 @@ void UTakeRecorderSources::StartRecording(class ULevelSequence* InSequence, cons
 
 	FTimecode CurrentTimecode = FTimecode::FromFrameNumber(FFrameRate::TransformTime(InCurrentFrameTime.Time, TargetLevelSequenceTickResolution, TargetLevelSequenceDisplayRate).FloorToFrame(), TargetLevelSequenceDisplayRate);
 
-	UE_LOG(LogTakesCore, Log, TEXT("StartRecording: %s"), *CurrentTimecode.ToString());
+	UE_LOGF(LogTakesCore, Log, "StartRecording: %ls", *CurrentTimecode.ToString());
 
 	StartRecordingPreRecordedSources(InCurrentFrameTime);
 }
@@ -499,7 +499,7 @@ FFrameTime UTakeRecorderSources::TickRecording(class ULevelSequence* InSequence,
 	FTimecode Timecode = FTimecode::FromFrameNumber(FFrameRate::TransformTime(CurrentFrameTime.Time, TargetLevelSequenceTickResolution, TargetLevelSequenceDisplayRate).FloorToFrame(), TargetLevelSequenceDisplayRate);
 
 #if !NO_LOGGING
-	UE_LOG(LogTakesCore, VeryVerbose, TEXT("TickRecording: %s"), *Timecode.ToString());
+	UE_LOGF(LogTakesCore, VeryVerbose, "TickRecording: %ls", *Timecode.ToString());
 #endif
 
 	bool bTimeIncremented = DeltaTime > 0.0f;
@@ -536,7 +536,7 @@ FFrameTime UTakeRecorderSources::TickRecording(class ULevelSequence* InSequence,
 
 void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const bool bCancelled)
 {
-	UE_LOG(LogTakesCore, Log, TEXT("StopRecording"));
+	UE_LOGF(LogTakesCore, Log, "StopRecording");
 
 	bIsRecording = false;
 
@@ -723,7 +723,7 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 	ULevelSequence* ExistingSubSequence = FindExistingSubSequence(InRootSequence, SubSequenceAssetName);
 	if (ExistingSubSequence)
 	{
-		UE_LOG(LogTakesCore, Log, TEXT("Found existing sub-section for source %s, duplicating sub-section for recording into."), *SubSequenceAssetName);
+		UE_LOGF(LogTakesCore, Log, "Found existing sub-section for source %ls, duplicating sub-section for recording into.", *SubSequenceAssetName);
 	}
 	
 	FString SubSequenceDirectory;
@@ -883,7 +883,7 @@ void UTakeRecorderSources::RemoveRedundantTracks()
 			MovieScene->RemovePossessable(BindingToRemove);
 		}
 
-		UE_LOG(LogTakesCore, Log, TEXT("Removed %d unused object bindings in (%s)"), BindingsToRemove.Num(), *LevelSequence->GetName());
+		UE_LOGF(LogTakesCore, Log, "Removed %d unused object bindings in (%ls)", BindingsToRemove.Num(), *LevelSequence->GetName());
 	}
 }
 

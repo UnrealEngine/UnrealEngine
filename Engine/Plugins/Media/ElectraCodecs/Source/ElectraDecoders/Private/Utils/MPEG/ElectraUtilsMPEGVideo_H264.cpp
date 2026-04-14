@@ -87,7 +87,7 @@ namespace ElectraDecodersUtil
 				}
 				else if (InBitstreamLength < 3)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Bitstream too short to parse for NALUs"));
+					UE_LOGF(LogElectraDecoders, Error, "Bitstream too short to parse for NALUs");
 					return false;
 				}
 				// Skip over stream in intervals of 3 until InBitstream[i + 2] is either 0 or 1
@@ -117,7 +117,7 @@ namespace ElectraDecodersUtil
 							uint8 nut = InBitstream[NalInfo.Offset + NalInfo.UnitLength];
 							if ((nut & 0x80) != 0)
 							{
-								UE_LOG(LogElectraDecoders, Error, TEXT("Forbidden zero bit in NAL header is not zero!"));
+								UE_LOGF(LogElectraDecoders, Error, "Forbidden zero bit in NAL header is not zero!");
 								return false;
 							}
 							NalInfo.Type = nut & 31;
@@ -132,7 +132,7 @@ namespace ElectraDecodersUtil
 				}
 				if (OutNALUs.IsEmpty())
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("No NALUs found in bitstream!"));
+					UE_LOGF(LogElectraDecoders, Error, "No NALUs found in bitstream!");
 					return false;
 				}
 				OutNALUs.Last().Size = InBitstreamLength - (OutNALUs.Last().Offset + OutNALUs.Last().UnitLength);
@@ -156,7 +156,7 @@ namespace ElectraDecodersUtil
 								int32 delta_scale = br.se_v();
 								if (!(delta_scale >= -128 && delta_scale < 127))
 								{
-									UE_LOG(LogElectraDecoders, Error, TEXT("delta_scale in scaling list is out of range"));
+									UE_LOGF(LogElectraDecoders, Error, "delta_scale in scaling list is out of range");
 									return false;
 								}
 								nextScale = (lastScale + delta_scale + 256) % 256;
@@ -265,7 +265,7 @@ namespace ElectraDecodersUtil
 					case 61:
 					case 62: Size = 696320; break;
 					default:
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid level value %u"), level_idc);
+						UE_LOGF(LogElectraDecoders, Error, "Invalid level value %u", level_idc);
 						return -1;
 				}
 				Size /= PicSizeMBs;
@@ -296,7 +296,7 @@ namespace ElectraDecodersUtil
 
 					if ((int32)max_dec_frame_buffering > MaxSize)
 					{
-						UE_LOG(LogElectraDecoders, Error, TEXT("max_dec_frame_buffering in vui is larger than max dpb size for this level"));
+						UE_LOGF(LogElectraDecoders, Error, "max_dec_frame_buffering in vui is larger than max dpb size for this level");
 						return -1;
 					}
 				*/
@@ -537,7 +537,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)													\
 					if (!(expr))																		\
 					{																					\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in SPS"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in SPS", elem);	\
 						return false;																	\
 					}
 
@@ -547,12 +547,12 @@ namespace ElectraDecodersUtil
 				// Verify that this is in fact an SPS NALU.
 				if ((br.GetBits(8) & 0x1f) != 0x7)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Not an SPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Not an SPS NALU!");
 					return false;
 				}
 				if (br.GetRemainingByteLength() < 4)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Insufficient bytes in bitstream to be an SPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Insufficient bytes in bitstream to be an SPS NALU!");
 					return false;
 				}
 
@@ -607,7 +607,7 @@ namespace ElectraDecodersUtil
 					{
 						if (!ParseScalingLists(&sps, nullptr, sps.seq_scaling_list_present_flag, sps.ScalingList4x4, sps.ScalingList8x8, br))
 						{
-							UE_LOG(LogElectraDecoders, Error, TEXT("Failed to parse SPS scaling list!"));
+							UE_LOGF(LogElectraDecoders, Error, "Failed to parse SPS scaling list!");
 							return false;
 						}
 					}
@@ -797,7 +797,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)													\
 					if (!(expr))																		\
 					{																					\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in PPS"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in PPS", elem);	\
 						return false;																	\
 					}
 
@@ -807,12 +807,12 @@ namespace ElectraDecodersUtil
 				// Verify that this is in fact a PPS NALU.
 				if ((br.GetBits(8) & 0x1f) != 0x8)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Not a PPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Not a PPS NALU!");
 					return false;
 				}
 				if (br.GetRemainingByteLength() < 3)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Insufficient bytes in bitstream to be a PPS NALU!"));
+					UE_LOGF(LogElectraDecoders, Error, "Insufficient bytes in bitstream to be a PPS NALU!");
 					return false;
 				}
 
@@ -838,7 +838,7 @@ namespace ElectraDecodersUtil
 				const FSequenceParameterSet* spsPtr = InSequenceParameterSets.Find(pps.seq_parameter_set_id);
 				if (!spsPtr)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("SPS %u referenced by PPS has not been encountered yet."), pps.seq_parameter_set_id);
+					UE_LOGF(LogElectraDecoders, Error, "SPS %u referenced by PPS has not been encountered yet.", pps.seq_parameter_set_id);
 					return false;
 				}
 				const FSequenceParameterSet& sps = *spsPtr;
@@ -910,7 +910,7 @@ namespace ElectraDecodersUtil
 					{
 						if (!ParseScalingLists(&sps, &pps, pps.pic_scaling_list_present_flag, pps.ScalingList4x4, pps.ScalingList8x8, br))
 						{
-							UE_LOG(LogElectraDecoders, Error, TEXT("Failed to parse PPS scaling list!"));
+							UE_LOGF(LogElectraDecoders, Error, "Failed to parse PPS scaling list!");
 							return false;
 						}
 					}
@@ -927,7 +927,7 @@ namespace ElectraDecodersUtil
 				#define RANGE_CHECK_FAILURE(expr, elem)															\
 					if (!(expr))																				\
 					{																							\
-						UE_LOG(LogElectraDecoders, Error, TEXT("Invalid value for %s in slice header"), elem);	\
+						UE_LOGF(LogElectraDecoders, Error, "Invalid value for %ls in slice header", elem);	\
 						return false;																			\
 					}
 
@@ -941,7 +941,7 @@ namespace ElectraDecodersUtil
 				uint32 NaluSliceType = nut & 0x1f;
 				if (!((NaluSliceType >= 1 && NaluSliceType <= 5) || (NaluSliceType == 20 || NaluSliceType == 21)))
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Not a supported slice type (%d)!"), NaluSliceType);
+					UE_LOGF(LogElectraDecoders, Error, "Not a supported slice type (%d)!", NaluSliceType);
 					return false;
 				}
 
@@ -954,7 +954,7 @@ namespace ElectraDecodersUtil
 				const FPictureParameterSet* ppsPtr = InPictureParameterSets.Find(OutSlice.pic_parameter_set_id);
 				if (!ppsPtr)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Reference picture parameter set not found!"));
+					UE_LOGF(LogElectraDecoders, Error, "Reference picture parameter set not found!");
 					return false;
 				}
 				const FPictureParameterSet& pps = *ppsPtr;
@@ -962,7 +962,7 @@ namespace ElectraDecodersUtil
 				const FSequenceParameterSet* spsPtr = InSequenceParameterSets.Find(pps.seq_parameter_set_id);
 				if (!spsPtr)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("Reference sequence parameter set not found!"));
+					UE_LOGF(LogElectraDecoders, Error, "Reference sequence parameter set not found!");
 					return false;
 				}
 				const FSequenceParameterSet& sps = *spsPtr;
@@ -1045,7 +1045,7 @@ namespace ElectraDecodersUtil
 				// Slice extensions
 				if (NaluSliceType == 20 || NaluSliceType == 21)
 				{
-					UE_LOG(LogElectraDecoders, Error, TEXT("MVC slice extensions are not supported!"));
+					UE_LOGF(LogElectraDecoders, Error, "MVC slice extensions are not supported!");
 					return false;
 				}
 				else
@@ -1075,7 +1075,7 @@ namespace ElectraDecodersUtil
 								}
 								else
 								{
-									UE_LOG(LogElectraDecoders, Error, TEXT("Invalid modification_of_pic_nums_idc!"));
+									UE_LOGF(LogElectraDecoders, Error, "Invalid modification_of_pic_nums_idc!");
 									return false;
 								}
 							}
@@ -1106,7 +1106,7 @@ namespace ElectraDecodersUtil
 								}
 								else
 								{
-									UE_LOG(LogElectraDecoders, Error, TEXT("Invalid modification_of_pic_nums_idc!"));
+									UE_LOGF(LogElectraDecoders, Error, "Invalid modification_of_pic_nums_idc!");
 									return false;
 								}
 							}
@@ -1221,7 +1221,7 @@ namespace ElectraDecodersUtil
 							}
 							if (mmco.memory_management_control_operation > 6)
 							{
-								UE_LOG(LogElectraDecoders, Error, TEXT("Found invalid slice mmc operation %u"), mmco.memory_management_control_operation);
+								UE_LOGF(LogElectraDecoders, Error, "Found invalid slice mmc operation %u", mmco.memory_management_control_operation);
 								return false;
 							}
 						}
@@ -1772,7 +1772,7 @@ namespace ElectraDecodersUtil
 					//ls += FString::Printf(TEXT("%d [%d]"), FrameDPBInfos[it.DPBIndex]->PicNum, FrameDPBInfos[it.DPBIndex]->POC);
 					ls += FString::Printf(TEXT("%d"), FrameDPBInfos[it.DPBIndex]->PicNum);
 				}
-				UE_LOG(LogElectraDecoders, Log, TEXT("refpiclist 0: %s"), *ls);
+				UE_LOGF(LogElectraDecoders, Log, "refpiclist 0: %ls", *ls);
 				if (OutReferenceFrameList1.Num())
 				{
 					ls.Empty();
@@ -1782,7 +1782,7 @@ namespace ElectraDecodersUtil
 						//ls += FString::Printf(TEXT("%d [%d]"), FrameDPBInfos[it.DPBIndex]->PicNum, FrameDPBInfos[it.DPBIndex]->POC);
 						ls += FString::Printf(TEXT("%d"), FrameDPBInfos[it.DPBIndex]->PicNum);
 					}
-					UE_LOG(LogElectraDecoders, Log, TEXT("refpiclist 1: %s"), *ls);
+					UE_LOGF(LogElectraDecoders, Log, "refpiclist 1: %ls", *ls);
 				}
 #endif
 				return true;
@@ -2175,10 +2175,10 @@ namespace ElectraDecodersUtil
 				}
 #if 0
 				// dump dpb for debugging
-				UE_LOG(LogElectraDecoders, Log, TEXT("Current DPB POC"));
+				UE_LOGF(LogElectraDecoders, Log, "Current DPB POC");
 				for(auto& it : FrameDPBInfos)
 				{
-					UE_LOG(LogElectraDecoders, Log, TEXT("fn=%u  poc=%d  ref=%d  ltref=%d  out=%d"), it->FrameNum, it->FramePOC, it->bIsUsedForReference, it->bIsLongTermReference, it->bHasBeenOutput);
+					UE_LOGF(LogElectraDecoders, Log, "fn=%u  poc=%d  ref=%d  ltref=%d  out=%d", it->FrameNum, it->FramePOC, it->bIsUsedForReference, it->bIsLongTermReference, it->bHasBeenOutput);
 				}
 #endif
 				return true;
@@ -2238,7 +2238,7 @@ namespace ElectraDecodersUtil
 			bool FSlicePOCVars::SetLastError(const FString& InLastErrorMsg)
 			{
 				LastErrorMsg = InLastErrorMsg;
-				UE_LOG(LogElectraDecoders, Error, TEXT("%s"), *InLastErrorMsg);
+				UE_LOGF(LogElectraDecoders, Error, "%ls", *InLastErrorMsg);
 				return false;
 			}
 

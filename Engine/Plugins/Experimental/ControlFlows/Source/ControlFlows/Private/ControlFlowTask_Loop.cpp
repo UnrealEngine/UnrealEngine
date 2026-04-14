@@ -97,6 +97,6 @@ void FControlFlowTask_ConditionalLoop::HandleLoopCancelled()
 
 void FControlFlowTask_ConditionalLoop::HandleOnNodeWasNotBoundedOnExecution()
 {
-	UE_LOG(LogControlFlows, Warning, TEXT("[Conditional Loop: %s] %s"), ANSI_TO_TCHAR(__FUNCTION__), *GetTaskName());
+	UE_LOGF(LogControlFlows, Warning, "[Conditional Loop: %ls] %ls", ANSI_TO_TCHAR(__FUNCTION__), *GetTaskName());
 	bStopLoopingOnUnboundedDelegate = true;
 }

@@ -84,9 +84,9 @@ UDMXEntityFixturePatch* UDMXEntityFixturePatch::CreateFixturePatchInLibrary(FDMX
 
 				if (bOtherFixturePatchWithMVRFixtureUUIDPtr)
 				{
-					UE_LOG(LogDMXRuntime, Error, TEXT("Trying to create Fixture Patch '%s' with Unique MVR Fixture ID '%s' in DMX Library '%s'."), *DesiredName, *ConstructionParams.MVRFixtureUUID.ToString(), *DMXLibrary->GetName());
-					UE_LOG(LogDMXRuntime, Error, TEXT("However Fixture Patch '%s' in the same Library already uses this Unique MVR Fixture ID."), *(*bOtherFixturePatchWithMVRFixtureUUIDPtr)->Name);
-					UE_LOG(LogDMXRuntime, Error, TEXT("Generating a new Unique MVR Fixture ID for the new Fixture Patch instead"));
+					UE_LOGF(LogDMXRuntime, Error, "Trying to create Fixture Patch '%ls' with Unique MVR Fixture ID '%ls' in DMX Library '%ls'.", *DesiredName, *ConstructionParams.MVRFixtureUUID.ToString(), *DMXLibrary->GetName());
+					UE_LOGF(LogDMXRuntime, Error, "However Fixture Patch '%ls' in the same Library already uses this Unique MVR Fixture ID.", *(*bOtherFixturePatchWithMVRFixtureUUIDPtr)->Name);
+					UE_LOGF(LogDMXRuntime, Error, "Generating a new Unique MVR Fixture ID for the new Fixture Patch instead");
 					ensureAlways(0);
 
 					ConstructionParams.MVRFixtureUUID = FGuid::NewGuid();
@@ -334,7 +334,7 @@ void UDMXEntityFixturePatch::SendDMX(TMap<FDMXAttributeName, int32> AttributeMap
 	const FDMXFixtureMode* ModePtr = GetActiveMode();
 	if (!ModePtr)
 	{
-		UE_LOG(LogDMXRuntime, Error, TEXT("Tried to send DMX via Fixture Patch %s, but its Parent Fixture Type has no Modes set up."), *GetName());
+		UE_LOGF(LogDMXRuntime, Error, "Tried to send DMX via Fixture Patch %ls, but its Parent Fixture Type has no Modes set up.", *GetName());
 		return;
 	}
 
@@ -658,7 +658,7 @@ bool UDMXEntityFixturePatch::FindFixtureID(int32& OutFixtureID) const
 int32 UDMXEntityFixturePatch::GetRemoteUniverse() const
 {	
 	/** DEPRECATED 4.27 */
-	UE_LOG(LogDMXRuntime, Error, TEXT("No clear remote Universe can be deduced in DMXEntityFixturePatch::GetRemoteUniverse. Returning 0."));
+	UE_LOGF(LogDMXRuntime, Error, "No clear remote Universe can be deduced in DMXEntityFixturePatch::GetRemoteUniverse. Returning 0.");
 	return 0;
 }
 #endif // WITH_EDITOR
@@ -1392,7 +1392,7 @@ bool UDMXEntityFixturePatch::AreCoordinatesValid(const FDMXFixtureMatrix& Fixtur
 
 	if (bLogged)
 	{
-		UE_LOG(DMXEntityFixturePatchLog, Error, TEXT("Invalid X Coordinate for patch (requested %d, expected in range 0-%d)."), Coordinate.X, FixtureMatrix.XCells - 1);
+		UE_LOGF(DMXEntityFixturePatchLog, Error, "Invalid X Coordinate for patch (requested %d, expected in range 0-%d).", Coordinate.X, FixtureMatrix.XCells - 1);
 	}
 
 	return false;

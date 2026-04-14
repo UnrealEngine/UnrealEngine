@@ -262,12 +262,12 @@ void FChaosVDModule::ReloadInstanceUI(FGuid InstanceGUID)
 		}
 		else
 		{
-			UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: Failed to find CVD engine instance with ID [%s]. The UI was not reloaded."), __func__, *InstanceGUID.ToString());
+			UE_LOGF(LogChaosVDEditor, Error, "[%s]: Failed to find CVD engine instance with ID [%ls]. The UI was not reloaded.", __func__, *InstanceGUID.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: Failed to find CVD tab instance with ID [%s]. The UI was not reloaded."), __func__, *InstanceGUID.ToString());
+		UE_LOGF(LogChaosVDEditor, Error, "[%s]: Failed to find CVD tab instance with ID [%ls]. The UI was not reloaded.", __func__, *InstanceGUID.ToString());
 	}
 }
 
@@ -276,13 +276,13 @@ void FChaosVDModule::TakePlaybackEngineStateSnapshot()
 {
 	if (ActiveChaosVDInstances.IsEmpty())
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: There are no active CVD Instances."), __func__);
+		UE_LOGF(LogChaosVDEditor, Error, "[%s]: There are no active CVD Instances.", __func__);
 		return;
 	}
 
 	if (ActiveChaosVDInstances.Num() > 1)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs]: Snapshots can only be taken when only one CVD instance is active."), __func__);
+		UE_LOGF(LogChaosVDEditor, Error, "[%s]: Snapshots can only be taken when only one CVD instance is active.", __func__);
 		return;
 	}
 	

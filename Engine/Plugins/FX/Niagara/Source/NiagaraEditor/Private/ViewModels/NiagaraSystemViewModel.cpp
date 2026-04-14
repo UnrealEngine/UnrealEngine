@@ -1166,7 +1166,7 @@ void FNiagaraSystemViewModel::NotifyPreSave()
 {
 	if (System->HasOutstandingCompilationRequests(true))
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("System %s has pending compile jobs. Waiting for that code to complete before Saving.."), *System->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "System %ls has pending compile jobs. Waiting for that code to complete before Saving..", *System->GetName());
 		System->WaitForCompilationComplete(true);
 	}
 
@@ -1198,7 +1198,7 @@ void FNiagaraSystemViewModel::NotifyPreClose()
 {
 	if (GetSystem().HasOutstandingCompilationRequests(true))
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("System %s has pending compile jobs. Waiting for that code to complete before Closing.."), *GetSystem().GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "System %ls has pending compile jobs. Waiting for that code to complete before Closing..", *GetSystem().GetName());
 		GetSystem().WaitForCompilationComplete(true);
 	}
 	OnPreCloseDelegate.Broadcast();
@@ -1761,7 +1761,7 @@ TArray<FNiagaraGraphParameterReference> FNiagaraSystemViewModel::GetGraphParamet
 			if (Builder.Histories.Num() != 1)
 			{
 				// We should only have traversed one emitter (have not visited more than one NiagaraNodeEmitter.)
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Encountered more than one parameter map history when collecting graph parameter reference collections for system parameter panel view model!"));
+				UE_LOGF(LogNiagaraEditor, Warning, "Encountered more than one parameter map history when collecting graph parameter reference collections for system parameter panel view model!");
 			}
 			if (Builder.Histories.Num() == 0)
 			{

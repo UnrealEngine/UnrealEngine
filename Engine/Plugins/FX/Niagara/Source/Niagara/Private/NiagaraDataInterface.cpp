@@ -568,7 +568,7 @@ uint16 FNiagaraDataInterfaceSetShaderParametersContext::GetParameterIncludedStru
 		}
 	}
 
-	UE_LOG(LogNiagara, Fatal, TEXT("Failed to find Included Parameter Struct '%s' in parameters"), StructMetadata->GetStructTypeName());
+	UE_LOGF(LogNiagara, Fatal, "Failed to find Included Parameter Struct '%ls' in parameters", StructMetadata->GetStructTypeName());
 	return 0;
 }
 

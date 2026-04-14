@@ -56,7 +56,7 @@ bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandL
 
 					if (!VerifyCallback(Ptr, MipWidth, MipHeight, Width, Height, MipIndex, Z))
 					{
-						UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"%s\" - Mip %d, Slice %d"), TestName, MipIndex, Z);
+						UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"%ls\" - Mip %d, Slice %d", TestName, MipIndex, Z);
 						bResult = false;
 					}
 
@@ -70,7 +70,7 @@ bool FRHITextureTests::VerifyTextureContents(const TCHAR* TestName, FRHICommandL
 
 	if (bResult)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 	}
 
 	return bResult;

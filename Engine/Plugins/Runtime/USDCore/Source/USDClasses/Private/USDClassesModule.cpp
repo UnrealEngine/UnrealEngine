@@ -72,7 +72,7 @@ namespace UE::USDClasses::Private
 		}
 		else
 		{
-			UE_LOG(LogUsd, Warning, TEXT("Failed to parse plugInfo.json file: '%s'"), *Reader->GetErrorMessage());
+			UE_LOGF(LogUsd, Warning, "Failed to parse plugInfo.json file: '%ls'", *Reader->GetErrorMessage());
 		}
 
 		return nullptr;
@@ -195,7 +195,7 @@ void IUsdClassesModule::UpdatePlugInfoFiles(const FString& PluginDirectory, cons
 			{
 				if (FPaths::IsRelative(PathToDll) && !FPaths::DirectoryExists(PathToDll))
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failed to handle Current DLL Location '%s' when trying to update plugInfo.json paths"), *PathToDll);
+					UE_LOGF(LogUsd, Warning, "Failed to handle Current DLL Location '%ls' when trying to update plugInfo.json paths", *PathToDll);
 					continue;
 				}
 			}
@@ -224,11 +224,11 @@ void IUsdClassesModule::UpdatePlugInfoFiles(const FString& PluginDirectory, cons
 					FILEWRITE_EvenIfReadOnly
 				))
 			{
-				UE_LOG(LogUsd, Log, TEXT("Updated LibraryPaths for USD plugInfo.json file '%s'"), *JsonFilePath);
+				UE_LOGF(LogUsd, Log, "Updated LibraryPaths for USD plugInfo.json file '%ls'", *JsonFilePath);
 			}
 			else
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to update LibraryPath for USD plugInfo.json file '%s'"), *JsonFilePath);
+				UE_LOGF(LogUsd, Warning, "Failed to update LibraryPath for USD plugInfo.json file '%ls'", *JsonFilePath);
 			}
 		}
 	}
@@ -646,7 +646,7 @@ TSet<UObject*> IUsdClassesModule::GetAssetDependencies(UObject* Asset)
 	}
 	else
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Unknown asset '%s' encountered when collecting dependencies."), Asset ? *Asset->GetName() : TEXT("nullptr"));
+		UE_LOGF(LogUsd, Warning, "Unknown asset '%ls' encountered when collecting dependencies.", Asset ? *Asset->GetName() : TEXT("nullptr"));
 	}
 
 	// This way we don't have to nullptr check everything we add to the set
@@ -721,7 +721,7 @@ UUsdAssetCache3* IUsdClassesModule::GetAssetCacheForProject()
 			FText::FromString(DefaultCache->GetPathName())
 		);
 
-		UE_LOG(LogUsd, Log, TEXT("%s"), *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
+		UE_LOGF(LogUsd, Log, "%ls", *SubText.ToString().Replace(TEXT("\n\n"), TEXT(" ")));
 
 		const UUsdProjectSettings* Settings = GetDefault<UUsdProjectSettings>();
 		if (Settings && Settings->bShowCreateDefaultAssetCacheDialog)

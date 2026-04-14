@@ -15,7 +15,7 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 	FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr();
 	if (ModuleInstance == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%s] - Module Instance is not valid."), *GetNameSafe(ComponentType));
+		UE_LOGF(LogAnimation, Warning, "FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%ls] - Module Instance is not valid.", *GetNameSafe(ComponentType));
 		return;
 	}
 
@@ -27,14 +27,14 @@ void FAnimNextActorComponentReferenceComponent::OnInitializeHelper(UScriptStruct
 			UUAFComponent* PinnedAnimNextComponent = WeakAnimNextComponent.Get();
 			if(PinnedAnimNextComponent == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%s] - UAF Component is not valid."), *GetNameSafe(ComponentType));
+				UE_LOGF(LogAnimation, Warning, "FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%ls] - UAF Component is not valid.", *GetNameSafe(ComponentType));
 				return;
 			}
 
 			AActor* Owner = PinnedAnimNextComponent->GetOwner();
 			if(Owner == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%s] - Owner of UAF Component is not valid."), *GetNameSafe(ComponentType));
+				UE_LOGF(LogAnimation, Warning, "FAnimNextActorComponentReferenceComponent: Could not retrieve component reference of type [%ls] - Owner of UAF Component is not valid.", *GetNameSafe(ComponentType));
 				return;
 			}
 

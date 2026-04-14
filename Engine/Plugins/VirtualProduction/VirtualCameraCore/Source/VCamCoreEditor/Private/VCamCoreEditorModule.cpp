@@ -94,12 +94,11 @@ namespace UE::VCamCoreEditor
 
 		if (Class->GetClass()->IsChildOf(UBlueprintGeneratedClass::StaticClass()))
 		{
-			UE_LOG(LogVCamEditor,
+			UE_LOGF(LogVCamEditor,
 				Error,
-				TEXT("RegisterConnectionTargetRemappingCustomizer is designed for native C++ base classes."
+				"RegisterConnectionTargetRemappingCustomizer is designed for native C++ base classes."
 					"Blueprints are untested and will likely break due to recompilation and reinstancing."
-					"'%s' is will not be registered!"
-					),
+					"'%ls' is will not be registered!",
 				*Class->GetName()
 				);
 			return;
@@ -107,7 +106,7 @@ namespace UE::VCamCoreEditor
 		
 		if (ConnectionRemappingCustomizationFactories.Contains(Class))
 		{
-			UE_LOG(LogVCamEditor, Error, TEXT("Class '%s' is already registered!"), *Class->GetName());
+			UE_LOGF(LogVCamEditor, Error, "Class '%ls' is already registered!", *Class->GetName());
 			return;
 		}
 
@@ -120,7 +119,7 @@ namespace UE::VCamCoreEditor
 			|| Class == UVCamStateSwitcherWidget::StaticClass();
 		if (bIsInvalidClass)
 		{
-			UE_LOG(LogVCamEditor, Error, TEXT("Class '%s' cannot be unregistered!"), Class ? *Class->GetName() : TEXT("null"));
+			UE_LOGF(LogVCamEditor, Error, "Class '%ls' cannot be unregistered!", Class ? *Class->GetName() : TEXT("null"));
 			return;
 		}
 

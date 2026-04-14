@@ -21,7 +21,7 @@ void UUAFAnimGraphEditorProjectSettings::PostInitProperties()
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Error, TEXT("Could not find console variable UAF.MaxGraphUpdateLoopCount"));
+			UE_LOGF(LogAnimation, Error, "Could not find console variable UAF.MaxGraphUpdateLoopCount");
 		}
 	}
 #endif

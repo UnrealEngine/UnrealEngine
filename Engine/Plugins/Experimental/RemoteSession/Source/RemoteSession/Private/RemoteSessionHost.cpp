@@ -192,14 +192,14 @@ void FRemoteSessionHost::SendChannelListToConnection()
 			Packet->Write(TEXT("ChannelMode"), ::LexToString(ClientMode));
 		}
 
-		UE_LOG(LogRemoteSession, Log, TEXT("Offering channel %s with mode %d"), *Channel.Type, int(ClientMode));
+		UE_LOGF(LogRemoteSession, Log, "Offering channel %ls with mode %d", *Channel.Type, int(ClientMode));
 	}
 	
 	OSCConnection->SendPacket(Packet);
 
 	if (IsLegacyConnection())
 	{
-		UE_LOG(LogRemoteSession, Log, TEXT("Pre-creating channels for legacy connection"));
+		UE_LOGF(LogRemoteSession, Log, "Pre-creating channels for legacy connection");
 		CreateChannels(SupportedChannels);
 	}
 }

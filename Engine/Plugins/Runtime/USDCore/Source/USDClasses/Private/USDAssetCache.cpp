@@ -31,7 +31,7 @@ void UUsdAssetCache::CacheAsset(const FString& Hash, UObject* Asset, const FStri
 {
 	if (!Asset)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Attempted to add a null asset to USD Asset Cache with hash '%s' and PrimPath '%s'!"), *Hash, *PrimPath);
+		UE_LOGF(LogUsd, Warning, "Attempted to add a null asset to USD Asset Cache with hash '%ls' and PrimPath '%ls'!", *Hash, *PrimPath);
 		return;
 	}
 
@@ -43,10 +43,10 @@ void UUsdAssetCache::CacheAsset(const FString& Hash, UObject* Asset, const FStri
 		{
 			if (ExistingAsset != Asset)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Log,
-					TEXT("Overwriting asset '%s' with '%s' (prim path '%s') in the asset cache's transient storage"),
+					"Overwriting asset '%ls' with '%ls' (prim path '%ls') in the asset cache's transient storage",
 					*ExistingAsset->GetPathName(),
 					*Asset->GetPathName(),
 					*PrimPath
@@ -65,10 +65,10 @@ void UUsdAssetCache::CacheAsset(const FString& Hash, UObject* Asset, const FStri
 		{
 			if (ExistingAsset != Asset)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Log,
-					TEXT("Overwriting asset '%s' with '%s' (prim path '%s') in the asset cache's persistent storage"),
+					"Overwriting asset '%ls' with '%ls' (prim path '%ls') in the asset cache's persistent storage",
 					*ExistingAsset->GetPathName(),
 					*Asset->GetPathName(),
 					*PrimPath
@@ -153,10 +153,10 @@ void UUsdAssetCache::LinkAssetToPrim(const FString& PrimPath, UObject* Asset)
 
 	if (!OwnedAssets.Contains(Asset))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Warning,
-			TEXT("Tried to set prim path '%s' to asset '%s', but it is not currently owned by the USD stage cache!"),
+			"Tried to set prim path '%ls' to asset '%ls', but it is not currently owned by the USD stage cache!",
 			*PrimPath,
 			*Asset->GetName()
 		);

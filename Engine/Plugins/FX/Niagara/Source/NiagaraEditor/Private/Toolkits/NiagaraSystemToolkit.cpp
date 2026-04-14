@@ -1342,7 +1342,7 @@ void FNiagaraSystemToolkit::SaveAsset_Execute()
 	SystemViewModel->NotifyPreSave();
 	if (SystemToolkitMode == ESystemToolkitMode::Emitter)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraEmitter %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraEmitter %ls", *GetEditingObjects()[0]->GetName());
 		UpdateOriginalEmitter();
 	}
 	FAssetEditorToolkit::SaveAsset_Execute();
@@ -1354,7 +1354,7 @@ void FNiagaraSystemToolkit::SaveAssetAs_Execute()
 	SystemViewModel->NotifyPreSave();
 	if (SystemToolkitMode == ESystemToolkitMode::Emitter)
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Saving and Compiling NiagaraEmitter %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Saving and Compiling NiagaraEmitter %ls", *GetEditingObjects()[0]->GetName());
 		UpdateOriginalEmitter();
 	}
 	FAssetEditorToolkit::SaveAssetAs_Execute();

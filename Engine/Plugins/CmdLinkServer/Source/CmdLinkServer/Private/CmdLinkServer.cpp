@@ -346,7 +346,7 @@ void FCmdLinkServerModule::InitStateMachine()
 		}
 		if (!NamedPipe.OpenConnection())
 		{
-			UE_LOG(LogEngine, Error, TEXT("Failed to open a connection on the CLI pipe"));
+			UE_LOGF(LogEngine, Error, "Failed to open a connection on the CLI pipe");
 			return SLEEP_FOR_RECONNECT; // wait 5 seconds and try again
 		}
 		return AWAIT_CONNECT;

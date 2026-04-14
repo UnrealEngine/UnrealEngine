@@ -45,7 +45,7 @@ namespace UE::OSC
 		TSharedPtr<UE::OSC::IPacket> Packet = UE::OSC::IPacket::CreatePacket(InData->GetData(), InEndpoint);
 		if (!Packet.IsValid())
 		{
-			UE_LOG(LogOSC, Verbose, TEXT("Message received from endpoint '%s' invalid OSC packet."), *InEndpoint.ToString());
+			UE_LOGF(LogOSC, Verbose, "Message received from endpoint '%ls' invalid OSC packet.", *InEndpoint.ToString());
 			return;
 		}
 
@@ -98,7 +98,7 @@ namespace UE::OSC
 	{
 		if (IsActive())
 		{
-			UE_LOG(LogOSC, Error, TEXT("OSCServer currently '%s' currently listening to endpoint '%s'. Failed to start new service prior to calling stop."),
+			UE_LOGF(LogOSC, Error, "OSCServer currently '%ls' currently listening to endpoint '%ls'. Failed to start new service prior to calling stop.",
 				*InServerName, *Endpoint.Address.ToString());
 			return;
 		}
@@ -114,7 +114,7 @@ namespace UE::OSC
 	{
 		if (IsActive())
 		{
-			UE_LOG(LogOSC, Error, TEXT("Cannot set '%s' endpoint to '%s' while OSC server is currently active."), *GetDescription(), *InEndpoint.ToString());
+			UE_LOGF(LogOSC, Error, "Cannot set '%ls' endpoint to '%ls' while OSC server is currently active.", *GetDescription(), *InEndpoint.ToString());
 			return false;
 		}
 
@@ -126,7 +126,7 @@ namespace UE::OSC
 	{
 		if (bInMulticastLoopback != bMulticastLoopback && IsActive())
 		{
-			UE_LOG(LogOSC, Error, TEXT("Cannot update MulticastLoopback while OSCServer is active."));
+			UE_LOGF(LogOSC, Error, "Cannot update MulticastLoopback while OSCServer is active.");
 			return false;
 		}
 
@@ -150,7 +150,7 @@ namespace UE::OSC
 		FIPv4Endpoint EndpointToAdd;
 		if (!FIPv4Address::Parse(InIPAddress, EndpointToAdd.Address))
 		{
-			UE_LOG(LogOSC, Warning, TEXT("OSCServer failed to add IP Address '%s' to allow list. Address is invalid."), *InIPAddress);
+			UE_LOGF(LogOSC, Warning, "OSCServer failed to add IP Address '%ls' to allow list. Address is invalid.", *InIPAddress);
 			return;
 		}
 
@@ -162,7 +162,7 @@ namespace UE::OSC
 		FIPv4Endpoint EndpointToRemove;
 		if (!FIPv4Address::Parse(InIPAddress, EndpointToRemove.Address))
 		{
-			UE_LOG(LogOSC, Warning, TEXT("OSCServer failed to remove IP Address '%s' from allow list. Address is invalid."), *InIPAddress);
+			UE_LOGF(LogOSC, Warning, "OSCServer failed to remove IP Address '%ls' from allow list. Address is invalid.", *InIPAddress);
 			return;
 		}
 

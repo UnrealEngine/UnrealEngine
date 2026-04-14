@@ -69,7 +69,7 @@ namespace Metasound
 		static const FName DefaultFormat(TEXT("Cat:Mono1Dot0"));
 		if (Audio::GetChannelRegistry().FindConcreteChannel(DefaultFormat) == nullptr)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("The default channel type '%s' is not registered. Calling EnsureDefaultTypesRegistered() "), *DefaultFormat.ToString());
+			UE_LOGF(LogMetaSound, Warning, "The default channel type '%ls' is not registered. Calling EnsureDefaultTypesRegistered() ", *DefaultFormat.ToString());
 			ChannelAgnosticTypePrivate::EnsureDefaultTypesRegistered();
 		}
 		return DefaultFormat;

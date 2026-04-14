@@ -140,7 +140,7 @@ void FGDKPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 				}
 				default:
 				{
-					UE_LOG(LogSlate, Verbose, TEXT("Virtual Keyboard returned without text due to an error state %x."), Status);
+					UE_LOGF(LogSlate, Verbose, "Virtual Keyboard returned without text due to an error state %x.", Status);
 					// Error falls through to the canceled case
 				}
 				case E_ABORT:
@@ -179,11 +179,11 @@ void FGDKPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 			if (Result == E_ACCESSDENIED)
 			{
 				// The application did not have focus. A system UI is up or we are constrained.
-				UE_LOG(LogSlate, Verbose, TEXT("Virtual Keyboard was invoked when the application did not have focus."));
+				UE_LOGF(LogSlate, Verbose, "Virtual Keyboard was invoked when the application did not have focus.");
 				return;
 			}
 
-			UE_LOG(LogSlate, Warning, TEXT("Virtual Keyboard failed with exception %x"), Result);
+			UE_LOGF(LogSlate, Warning, "Virtual Keyboard failed with exception %x", Result);
 			return;
 		}
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -201,7 +201,7 @@ void FGDKPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 	}
 	else if (bShow && !bCanShow)
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Ignoring Virtual Keyboard show request because it was closed too recently"));
+		UE_LOGF(LogSlate, Warning, "Ignoring Virtual Keyboard show request because it was closed too recently");
 	}
 
 }

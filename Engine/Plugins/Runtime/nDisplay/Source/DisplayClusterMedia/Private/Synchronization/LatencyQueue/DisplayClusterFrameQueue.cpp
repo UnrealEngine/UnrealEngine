@@ -68,7 +68,7 @@ void FDisplayClusterFrameQueue::HandleBeginDraw()
 		{
 			// Get latency from config
 			const int32 NewLatency = FMath::Clamp(ConfigData->MediaSettings.Latency, 0, 10);
-			UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("New latency is %u"), NewLatency);
+			UE_LOGF(LogDisplayClusterMedia, VeryVerbose, "New latency is %u", NewLatency);
 
 			// Update latency data on RT
 			ENQUEUE_RENDER_COMMAND(FDisplayClusterFrameQueue_SetLatency)(
@@ -280,7 +280,7 @@ void FDisplayClusterFrameQueue::StepQueueIndices_RenderThread()
 	// Nothing to do if latency is zero
 	if (Frames.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("Queue indices weren't updated, latency=0"));
+		UE_LOGF(LogDisplayClusterMedia, VeryVerbose, "Queue indices weren't updated, latency=0");
 		return;
 	}
 

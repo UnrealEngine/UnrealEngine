@@ -22,13 +22,13 @@ FString FSteamSocketsPing::GetHostPingData() const
 	// Don't do anything if we're not using the relay network!
 	if (!IsUsingP2PRelays())
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: GetHostPingData was called but relays are disabled! This is invalid!"));
+		UE_LOGF(LogNet, Warning, "SteamSockets: GetHostPingData was called but relays are disabled! This is invalid!");
 		return TEXT("");
 	}
 
 	if (!SteamNetworkingUtils() || !SocketSub)
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: Could not get host ping data as SteamNetworking is not available."));
+		UE_LOGF(LogNet, Warning, "SteamSockets: Could not get host ping data as SteamNetworking is not available.");
 		return TEXT("");
 	}
 
@@ -40,7 +40,7 @@ FString FSteamSocketsPing::GetHostPingData() const
 	if (PingDataAge == -1)
 	{
 		// This is okay though, because the next call to this should have actual ping information.
-		UE_LOG(LogNet, Log, TEXT("SteamSockets: No ping data is available at this time"));
+		UE_LOGF(LogNet, Log, "SteamSockets: No ping data is available at this time");
 		return TEXT("");
 	}
 
@@ -57,7 +57,7 @@ int32 FSteamSocketsPing::GetPingFromHostData(const FString& HostPingStr) const
 {
 	if (!SteamNetworkingUtils() || HostPingStr.IsEmpty() || !IsUsingP2PRelays())
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: Could not determine ping data as SteamNetworking is unavailable."));
+		UE_LOGF(LogNet, Warning, "SteamSockets: Could not determine ping data as SteamNetworking is unavailable.");
 		return -1;
 	}
 
@@ -80,7 +80,7 @@ int32 FSteamSocketsPing::GetPingFromHostData(const FString& HostPingStr) const
 	else
 	{
 		// This happens if the string has been tampered with, the protocol has upgraded or just something overall went wrong.
-		UE_LOG(LogNet, Log, TEXT("SteamSockets: Could not parse the host location in order to determine ping."));
+		UE_LOGF(LogNet, Log, "SteamSockets: Could not parse the host location in order to determine ping.");
 		return -1;
 	}
 }

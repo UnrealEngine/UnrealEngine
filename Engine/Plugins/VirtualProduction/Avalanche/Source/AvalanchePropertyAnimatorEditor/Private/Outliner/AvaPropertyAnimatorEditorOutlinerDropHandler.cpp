@@ -186,7 +186,7 @@ bool FAvaPropertyAnimatorEditorOutlinerDropHandler::DropAnimatorsOnActor(AActor*
 		return false;
 	}
 
-	UE_LOG(LogAvaPropertyAnimatorEditorOutlinerDropHandler, Log, TEXT("Dropping %i animator(s) on actor %s")
+	UE_LOGF(LogAvaPropertyAnimatorEditorOutlinerDropHandler, Log, "Dropping %i animator(s) on actor %ls"
 		, CloneAnimators.Num()
 		, *InActor->GetActorNameOrLabel());
 
@@ -194,7 +194,7 @@ bool FAvaPropertyAnimatorEditorOutlinerDropHandler::DropAnimatorsOnActor(AActor*
 
 	if (NewAnimators.Num() != CloneAnimators.Num())
 	{
-		UE_LOG(LogAvaPropertyAnimatorEditorOutlinerDropHandler, Warning, TEXT("%s : Could not clone all %i animators to target actor"), *InActor->GetActorNameOrLabel(), CloneAnimators.Num());
+		UE_LOGF(LogAvaPropertyAnimatorEditorOutlinerDropHandler, Warning, "%ls : Could not clone all %i animators to target actor", *InActor->GetActorNameOrLabel(), CloneAnimators.Num());
 
 		FNotificationInfo NotificationInfo(LOCTEXT("CloneAnimatorsFail", "An issue occured while cloning animators on an actor"));
 		NotificationInfo.ExpireDuration = 3.f;
@@ -208,7 +208,7 @@ bool FAvaPropertyAnimatorEditorOutlinerDropHandler::DropAnimatorsOnActor(AActor*
 	{
 		if (!AnimatorSubsystem->RemoveAnimators(CloneAnimators, /** Transact */true))
 		{
-			UE_LOG(LogAvaPropertyAnimatorEditorOutlinerDropHandler, Warning, TEXT("Could not remove the %i cloned animators on source actor"), CloneAnimators.Num());
+			UE_LOGF(LogAvaPropertyAnimatorEditorOutlinerDropHandler, Warning, "Could not remove the %i cloned animators on source actor", CloneAnimators.Num());
 
 			FNotificationInfo NotificationInfo(LOCTEXT("RemoveAnimatorsFail", "An issue occured while removing animators on an actor"));
 			NotificationInfo.ExpireDuration = 3.f;

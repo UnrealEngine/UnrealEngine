@@ -236,7 +236,7 @@ void ACharacter::GetSimpleCollisionCylinder(float& CollisionRadius, float& Colli
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (IsTemplate())
 	{
-		UE_LOG(LogCharacter, Log, TEXT("WARNING ACharacter::GetSimpleCollisionCylinder : Called on default object '%s'. Will likely return zero size. Consider using GetDefaultHalfHeight() instead."), *this->GetPathName());
+		UE_LOGF(LogCharacter, Log, "WARNING ACharacter::GetSimpleCollisionCylinder : Called on default object '%ls'. Will likely return zero size. Consider using GetDefaultHalfHeight() instead.", *this->GetPathName());
 	}
 #endif
 
@@ -477,7 +477,7 @@ void ACharacter::Crouch(bool bClientSimulation)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		else if (!CharacterMovement->CanEverCrouch())
 		{
-			UE_LOG(LogCharacter, Log, TEXT("%s is trying to crouch, but crouching is disabled on this character! (check CharacterMovement NavAgentSettings)"), *GetName());
+			UE_LOGF(LogCharacter, Log, "%ls is trying to crouch, but crouching is disabled on this character! (check CharacterMovement NavAgentSettings)", *GetName());
 		}
 #endif
 	}
@@ -750,7 +750,7 @@ namespace MovementBaseUtility
 				}
 				else
 				{
-					UE_LOG(LogCharacter, Warning, TEXT("GetMovementBaseTransform(): Invalid bone or socket '%s' for PrimitiveComponent base %s. Falling back to base's root transform."), *BoneName.ToString(), *GetPathNameSafe(MovementBase));
+					UE_LOGF(LogCharacter, Warning, "GetMovementBaseTransform(): Invalid bone or socket '%ls' for PrimitiveComponent base %ls. Falling back to base's root transform.", *BoneName.ToString(), *GetPathNameSafe(MovementBase));
 					bGotTransformOfIntendedBone = false;
 				}
 			}
@@ -983,7 +983,7 @@ namespace MovementBaseUtility
 				}
 				else
 				{
-					UE_LOG(LogCharacter, Warning, TEXT("GetMovementBaseTransform(): Invalid bone or socket '%s' for PrimitiveComponent base %s. Falling back to base's root transform."), *BoneName.ToString(), *GetPathNameSafe(MovementBase->GetMovementBaseObject()));
+					UE_LOGF(LogCharacter, Warning, "GetMovementBaseTransform(): Invalid bone or socket '%ls' for PrimitiveComponent base %ls. Falling back to base's root transform.", *BoneName.ToString(), *GetPathNameSafe(MovementBase->GetMovementBaseObject()));
 					bGotTransformOfIntendedBone = false;
 				}
 			}
@@ -1168,7 +1168,7 @@ void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, 
 			{
 				if (Loop == this)
 				{
-					UE_LOG(LogCharacter, Warning, TEXT(" SetBase failed! Recursion detected. Pawn %s already based on %s."), *GetName(), *MovementBaseInterfaceData->PhysicsObjectOwner->GetName());
+					UE_LOGF(LogCharacter, Warning, " SetBase failed! Recursion detected. Pawn %ls already based on %ls.", *GetName(), *MovementBaseInterfaceData->PhysicsObjectOwner->GetName());
 					return;
 				}
 				
@@ -1250,11 +1250,11 @@ void ACharacter::SetBase(FMovementBaseInterfaceData* MovementBaseInterfaceData, 
 			if (LocalRole == ROLE_Authority || LocalRole == ROLE_AutonomousProxy)
 			{
 				BasedMovement.bServerHasBaseComponent = (BasedMovement.MovementBaseInterfaceData.GetBodyInstanceOwner() != nullptr); // Also set on autonomous proxies for nicer debugging.
-				UE_LOG(LogCharacter, Verbose, TEXT("Setting base on %s for '%s' to '%s'"), LocalRole == ROLE_Authority ? TEXT("Server") : TEXT("AutoProxy"), *GetName(), *GetFullNameSafe(MovementBaseSourceObject));
+				UE_LOGF(LogCharacter, Verbose, "Setting base on %ls for '%ls' to '%ls'", LocalRole == ROLE_Authority ? TEXT("Server") : TEXT("AutoProxy"), *GetName(), *GetFullNameSafe(MovementBaseSourceObject));
 			}
 			else
 			{
-				UE_LOG(LogCharacter, Verbose, TEXT("Setting base on Client for '%s' to '%s'"), *GetName(), *GetFullNameSafe(MovementBaseSourceObject));
+				UE_LOGF(LogCharacter, Verbose, "Setting base on Client for '%ls' to '%ls'", *GetName(), *GetFullNameSafe(MovementBaseSourceObject));
 			}
 
 		}
@@ -1498,7 +1498,7 @@ void ACharacter::DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDis
 
 void ACharacter::LaunchCharacter(FVector LaunchVelocity, bool bXYOverride, bool bZOverride)
 {
-	UE_LOG(LogCharacter, Verbose, TEXT("ACharacter::LaunchCharacter '%s' (%f,%f,%f)"), *GetName(), LaunchVelocity.X, LaunchVelocity.Y, LaunchVelocity.Z);
+	UE_LOGF(LogCharacter, Verbose, "ACharacter::LaunchCharacter '%ls' (%f,%f,%f)", *GetName(), LaunchVelocity.X, LaunchVelocity.Y, LaunchVelocity.Z);
 
 	if (CharacterMovement)
 	{
@@ -1794,7 +1794,7 @@ void ACharacter::OnRep_RootMotion()
 	if (GetLocalRole() == ROLE_SimulatedProxy)
 	{
 
-		UE_LOG(LogRootMotion, Log,  TEXT("ACharacter::OnRep_RootMotion"));
+		UE_LOGF(LogRootMotion, Log,  "ACharacter::OnRep_RootMotion");
 
 		// Save received move in queue, we'll try to use it during Tick().
 		if( GetRepRootMotion().bIsActive )
@@ -1865,7 +1865,7 @@ void ACharacter::SimulatedRootMotionPositionFixup(float DeltaSeconds)
 			}
 
 			// Delete this move and any prior one, we don't need them anymore.
-			UE_LOG(LogRootMotion, Log,  TEXT("\tClearing old moves (%d)"), MoveIndex+1);
+			UE_LOGF(LogRootMotion, Log,  "\tClearing old moves (%d)", MoveIndex+1);
 			RootMotionRepMoves.RemoveAt(0, MoveIndex+1);
 		}
 	}
@@ -1885,7 +1885,7 @@ int32 ACharacter::FindRootMotionRepMove(const FAnimMontageInstance& ClientMontag
 		}
 	}
 
-	UE_LOG(LogRootMotion, Log,  TEXT("\tACharacter::FindRootMotionRepMove FoundIndex: %d, NumSavedMoves: %d"), FoundIndex, RootMotionRepMoves.Num());
+	UE_LOGF(LogRootMotion, Log,  "\tACharacter::FindRootMotionRepMove FoundIndex: %d, NumSavedMoves: %d", FoundIndex, RootMotionRepMoves.Num());
 	return FoundIndex;
 }
 
@@ -1916,7 +1916,7 @@ bool ACharacter::CanUseRootMotionRepMove(const FSimulatedRootMotionReplicatedMov
 				// Can only simulate forward in time, so we need to make sure server move is not ahead of the client.
 				const bool bServerAheadOfClient = ((DeltaPosition * ClientMontageInstance.GetPlayRate()) < 0.f);
 
-				UE_LOG(LogRootMotion, Log,  TEXT("\t\tACharacter::CanUseRootMotionRepMove ServerPosition: %.3f, ClientPosition: %.3f, DeltaPosition: %.3f, bSameSections: %d, bHasLooped: %d, bServerAheadOfClient: %d"), 
+				UE_LOGF(LogRootMotion, Log,  "\t\tACharacter::CanUseRootMotionRepMove ServerPosition: %.3f, ClientPosition: %.3f, DeltaPosition: %.3f, bSameSections: %d, bHasLooped: %d, bServerAheadOfClient: %d", 
 					ServerPosition, ClientPosition, DeltaPosition, bSameSections, bHasLooped, bServerAheadOfClient);
 
 				return bSameSections && !bHasLooped && !bServerAheadOfClient;

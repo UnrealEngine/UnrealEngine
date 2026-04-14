@@ -159,7 +159,7 @@ bool FRemoteSessionModule::HandleSettingsSaved()
 			return Info.Type == Channel;
 			}))
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Channel %s in the ini file allow list is not a recognized channel."), *Channel);
+			UE_LOGF(LogRemoteSession, Error, "Channel %ls in the ini file allow list is not a recognized channel.", *Channel);
 		}
 	}
 
@@ -169,7 +169,7 @@ bool FRemoteSessionModule::HandleSettingsSaved()
 			return Info.Type == Channel;
 			}))
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Channel %s in the ini file deny list is not a recognized channel."), *Channel);
+			UE_LOGF(LogRemoteSession, Error, "Channel %ls in the ini file deny list is not a recognized channel.", *Channel);
 		}
 	}
 
@@ -261,7 +261,7 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 	if (TSharedPtr<FRemoteSessionHost> NewHost = CreateHostInternal(MoveTemp(SupportedChannels), SelectedPort))
 	{
 		Host = NewHost;
-		UE_LOG(LogRemoteSession, Log, TEXT("Started listening on port %d"), SelectedPort);
+		UE_LOGF(LogRemoteSession, Log, "Started listening on port %d", SelectedPort);
 
 #if WITH_NETWORK_SERVICE_DISCOVERY
 		// Advertise via mDNS so mobile clients can discover this host
@@ -277,7 +277,7 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Error, TEXT("Failed to start host listening on port %d"), SelectedPort);
+		UE_LOGF(LogRemoteSession, Error, "Failed to start host listening on port %d", SelectedPort);
 	}
 }
 
@@ -320,7 +320,7 @@ TSharedPtr<FRemoteSessionHost> FRemoteSessionModule::CreateHostInternal(TArray<F
 	const URemoteSessionSettings* Settings = URemoteSessionSettings::StaticClass()->GetDefaultObject<URemoteSessionSettings>();
 	if (Settings->bAllowInShipping == false)
 	{
-		UE_LOG(LogRemoteSession, Log, TEXT("RemoteSession is disabled. Shipping=1"));
+		UE_LOGF(LogRemoteSession, Log, "RemoteSession is disabled. Shipping=1");
 		return TSharedPtr<FRemoteSessionHost>();
 	}
 #endif

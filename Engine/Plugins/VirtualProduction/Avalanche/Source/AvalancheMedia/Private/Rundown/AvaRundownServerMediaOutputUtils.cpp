@@ -145,7 +145,7 @@ TSharedPtr<FJsonObject> UE::AvaMedia::RundownServerMediaOutputUtils::Private::Pa
 	}
 	else
 	{
-		UE_LOG(LogAvaRundownServerMediaOutputUtils, Warning, TEXT("Property type: %s is not supported"), *InProperty->GetClass()->GetName());
+		UE_LOGF(LogAvaRundownServerMediaOutputUtils, Warning, "Property type: %ls is not supported", *InProperty->GetClass()->GetName());
 	}
 
 	return PropertyObject;

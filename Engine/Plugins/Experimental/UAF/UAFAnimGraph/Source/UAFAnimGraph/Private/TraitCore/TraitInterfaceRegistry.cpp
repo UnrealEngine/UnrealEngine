@@ -92,7 +92,7 @@ const ITraitInterface* FTraitInterfaceRegistry::Find(FTraitInterfaceUID TraitInt
 {
 	if (!TraitInterfaceUID.IsValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FTraitInterfaceRegistry::Find: Provided trait interface UID is invalid."));
+		UE_LOGF(LogAnimation, Warning, "FTraitInterfaceRegistry::Find: Provided trait interface UID is invalid.");
 		return nullptr;
 	}
 
@@ -109,7 +109,7 @@ void FTraitInterfaceRegistry::Register(const TSharedPtr<ITraitInterface>& TraitI
 {
 	if (TraitInterface == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FTraitInterfaceRegistry::Register: Could not register trait interface - Provided trait interface is invalid."));
+		UE_LOGF(LogAnimation, Warning, "FTraitInterfaceRegistry::Register: Could not register trait interface - Provided trait interface is invalid.");
 		return;
 	}
 
@@ -125,7 +125,7 @@ void FTraitInterfaceRegistry::Unregister(const TSharedPtr<ITraitInterface>& Trai
 {
 	if (TraitInterface == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FTraitInterfaceRegistry::Unregister: Could not unregister trait interface - Provided trait interface is invalid."));
+		UE_LOGF(LogAnimation, Warning, "FTraitInterfaceRegistry::Unregister: Could not unregister trait interface - Provided trait interface is invalid.");
 		return;
 	}
 

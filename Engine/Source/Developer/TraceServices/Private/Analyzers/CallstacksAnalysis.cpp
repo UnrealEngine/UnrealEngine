@@ -59,7 +59,7 @@ bool FCallstacksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCo
 			check(FrameCount <= 255);
 			if (TotalFrameCount != FrameCount)
 	        {
-				UE_LOG(LogTraceServices, Warning, TEXT("Callstack with Id=%u has %u frames, but it will be limited to %u frames!"), Id, TotalFrameCount, FrameCount);
+				UE_LOGF(LogTraceServices, Warning, "Callstack with Id=%u has %u frames, but it will be limited to %u frames!", Id, TotalFrameCount, FrameCount);
 	        }
 			Provider->AddCallstack(Id, Frames.GetData(), uint8(FrameCount));
 		}

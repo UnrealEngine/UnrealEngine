@@ -1574,7 +1574,7 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_NeuralNetworks: UsageValue = bUsedWithNeuralNetworks; break;
 		case MATUSAGE_MeshDeformer: UsageValue = bUsedWithMeshDeformer; break;
 		case MATUSAGE_InstancedSkinnedMesh: UsageValue = bUsedWithInstancedSkinnedMesh; break;
-		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
+		default: UE_LOGF(LogMaterial, Fatal,"Unknown material usage: %u", (int32)Usage);
 	};
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return UsageValue;
@@ -1857,7 +1857,7 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		{
 			bUsedWithInstancedSkinnedMesh = NewValue; break;
 		}
-		default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
+		default: UE_LOGF(LogMaterial, Fatal, "Unknown material usage: %u", (int32)Usage);
 	};
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
@@ -1888,7 +1888,7 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 			//Do not warn the user during automation testing
 			if (!GIsAutomationTesting)
 			{
-				UE_LOG(LogMaterial, Display, TEXT("Material %s needed to set usage flag %s"), *GetPathName(), *GetUsageName(Usage));
+				UE_LOGF(LogMaterial, Display, "Material %ls needed to set usage flag %ls", *GetPathName(), *GetUsageName(Usage));
 			}
 
 			// Open a material update context so this material can be modified safely.
@@ -1934,11 +1934,11 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 			const uint32 UsageFlagBit = (1u << Usage);
 			if ((UsageFlagWarnings & UsageFlagBit) == 0)
 			{
-				UE_LOG(LogMaterial, Warning, TEXT("Material %s missing usage flag %s! Default Material will be used in game."), *GetPathName(), *GetUsageName(Usage));
+				UE_LOGF(LogMaterial, Warning, "Material %ls missing usage flag %ls! Default Material will be used in game.", *GetPathName(), *GetUsageName(Usage));
 
 				if (bAutomaticallySetUsageInEditor)
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("     The material will recompile every editor launch until resaved."));
+					UE_LOGF(LogMaterial, Warning, "     The material will recompile every editor launch until resaved.");
 				}
 #if WITH_EDITOR
 				else if (GEditor && !GEditor->IsPlaySessionInProgress())
@@ -4840,7 +4840,7 @@ TObjectPtr<UObject> UMaterial::GetDefaultTextureAtIdx(const int32 InIdx, TMicRec
 		static bool bWarnedOnce = false;
 		if (!bWarnedOnce)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *GetName(), InIdx, UsedDefaultTextures.Num());
+			UE_LOGF(LogMaterial, Warning, "%ls: Requesting an invalid TextureIndex! (%u / %u)", *GetName(), InIdx, UsedDefaultTextures.Num());
 			bWarnedOnce = true;
 		}
 		return nullptr;
@@ -5026,12 +5026,12 @@ bool UMaterial::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetP
 	{
 		TStringBuilder<2048> CookStateInfo;
 		AppendCompileStateDebugInfo(CookStateInfo);
-		UE_LOG(LogMaterial, VeryVerbose, TEXT("Material [%s] Cook State:"), *GetName());
+		UE_LOGF(LogMaterial, VeryVerbose, "Material [%ls] Cook State:", *GetName());
 
 		UE::String::ParseTokens(CookStateInfo.ToView(), TEXT('\n'),
 			[](FStringView Line)
 			{
-				UE_LOG(LogMaterial, VeryVerbose, TEXT("%.*s"), Line.Len(), Line.GetData());
+				UE_LOGF(LogMaterial, VeryVerbose, "%.*ls", Line.Len(), Line.GetData());
 			}, UE::String::EParseTokensOptions::SkipEmpty);
 	}
 	
@@ -5611,7 +5611,7 @@ void UMaterial::RebuildShadingModelField()
 			ShadingModel = MSM_Unlit;
 			ShadingModels.AddShadingModel(MSM_Unlit);
 			CancelOutstandingCompilation();
-			UE_LOG(LogMaterial, Error, TEXT("%s: Substrate - Cyclic graph detected when we only support acyclic graph."), *GetName());
+			UE_LOGF(LogMaterial, Error, "%ls: Substrate - Cyclic graph detected when we only support acyclic graph.", *GetName());
 			return;
 		}
 
@@ -5619,7 +5619,7 @@ void UMaterial::RebuildShadingModelField()
 		if (!SubstrateMaterialInfo.IsValid() && !SubstrateMaterialInfo.HasShadingModelFromExpression() )
 		{
 			bSanitizeMaterial = true;
-			UE_LOG(LogMaterial, Error, TEXT("%s: Material information is invalid."), *GetName());
+			UE_LOGF(LogMaterial, Error, "%ls: Material information is invalid.", *GetName());
 		}
 
 		if (SubstrateMaterialInfo.HasShadingModel(SSM_Decal))
@@ -5728,7 +5728,7 @@ void UMaterial::RebuildShadingModelField()
 			{
 				// Clear the material to default Lit
 				bSanitizeMaterial = true;
-				UE_LOG(LogMaterial, Error, TEXT("%s: Material has more than a single material represented."), *GetName());
+				UE_LOGF(LogMaterial, Error, "%ls: Material has more than a single material represented.", *GetName());
 			}
 		}
 
@@ -5827,7 +5827,7 @@ void UMaterial::RebuildShadingModelField()
 				ShadingModel = MSM_SubsurfaceProfile;
 				if (BlendMode != EBlendMode::BLEND_Opaque && BlendMode != EBlendMode::BLEND_Masked)
 				{
-					UE_LOG(LogMaterial, Error, TEXT("%s: Material has subsurface data, and its blending mode is not set to Opaque or Masked. Forcing blend mode to Opaque."), *GetName());
+					UE_LOGF(LogMaterial, Error, "%ls: Material has subsurface data, and its blending mode is not set to Opaque or Masked. Forcing blend mode to Opaque.", *GetName());
 					BlendMode = EBlendMode::BLEND_Opaque;
 				}
 			}
@@ -6300,7 +6300,7 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 
 	if (ShadersToRecompile.Num())
 	{
-		UE_LOG(LogShaders, Display, TEXT("Received %d shaders to compile."), ShadersToRecompile.Num());
+		UE_LOGF(LogShaders, Display, "Received %d shaders to compile.", ShadersToRecompile.Num());
 	}
 
 	// Group all shader types we need to compile by material so we can issue them all in a single call.
@@ -6319,8 +6319,8 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 	TSet<FString> MaterialsFailingToLoad;
 	for (const FODSCRequestPayload& payload : ShadersToRecompile)
 	{
-		UE_LOG(LogShaders, Verbose, TEXT(""));
-		UE_LOG(LogShaders, Verbose, TEXT("Material:    %s "), *payload.MaterialName);
+		UE_LOGF(LogShaders, Verbose, "");
+		UE_LOGF(LogShaders, Verbose, "Material:    %ls ", *payload.MaterialName);
 
 		UMaterialInterface* MaterialInterface = nullptr;
 		if (ODSCCustomLoadMaterial)
@@ -6350,12 +6350,12 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 
 			if (VFType)
 			{
-				UE_LOG(LogShaders, Verbose, TEXT("VF Type:     %s "), *payload.VertexFactoryName);
+				UE_LOGF(LogShaders, Verbose, "VF Type:     %ls ", *payload.VertexFactoryName);
 			}
 
 			if (PipelineType)
 			{
-				UE_LOG(LogShaders, Verbose, TEXT("Pipeline Type: %s"), *payload.PipelineName);
+				UE_LOGF(LogShaders, Verbose, "Pipeline Type: %ls", *payload.PipelineName);
 
 				Shaders.VFTypes.Add(VFType);
 				Shaders.PipelineTypes.Add(PipelineType);
@@ -6368,7 +6368,7 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 					const FShaderType* ShaderType = FShaderType::GetShaderTypeByName(*ShaderTypeName);
 					if (ShaderType)
 					{
-						UE_LOG(LogShaders, Verbose, TEXT("\tShader Type: %s"), *ShaderTypeName);
+						UE_LOGF(LogShaders, Verbose, "\tShader Type: %ls", *ShaderTypeName);
 
 						Shaders.VFTypes.Add(VFType);
 						Shaders.PipelineTypes.Add(nullptr);
@@ -6432,12 +6432,12 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 		}
 	}
 
-	UE_LOG(LogShaders, Display, TEXT("Sending %d shaders, %d pipelines for %d shader maps"), NumShaders, NumShaderPipelines, NumShaderMaps);
+	UE_LOGF(LogShaders, Display, "Sending %d shaders, %d pipelines for %d shader maps", NumShaders, NumShaderPipelines, NumShaderMaps);
 
 	// Report errors last to ensure visibility: some messages may have been output during shader compilation
 	for (FString& MaterialFailingToLoad : MaterialsFailingToLoad)
 	{
-		UE_LOG(LogShaders, Warning, TEXT("Failed to load %s, skipping shader reloading"), *MaterialFailingToLoad);
+		UE_LOGF(LogShaders, Warning, "Failed to load %ls, skipping shader reloading", *MaterialFailingToLoad);
 	}
 }
 #endif // WITH_EDITOR
@@ -7398,7 +7398,7 @@ static void ListSceneColorMaterials()
 			if (MatRes && MatRes->RequiresSceneColorCopy_GameThread())
 			{
 				UMaterial* BaseMat = Mat->GetMaterial();
-				UE_LOG(LogConsoleResponse, Display, TEXT("[TransPass=%d][FeatureLevel=%s] %s"),
+				UE_LOGF(LogConsoleResponse, Display, "[TransPass=%d][FeatureLevel=%ls] %ls",
 					BaseMat ? (int32)BaseMat->TranslucencyPass : (int32)MTP_MAX,
 					*FeatureLevelName,
 					*Mat->GetPathName()
@@ -7407,7 +7407,7 @@ static void ListSceneColorMaterials()
 			}
 		}
 	});
-	UE_LOG(LogConsoleResponse,Display,TEXT("%d loaded materials read from scene color."),NumSceneColorMaterials);
+	UE_LOGF(LogConsoleResponse,Display,"%d loaded materials read from scene color.",NumSceneColorMaterials);
 }
 
 static FAutoConsoleCommand CmdListSceneColorMaterials(

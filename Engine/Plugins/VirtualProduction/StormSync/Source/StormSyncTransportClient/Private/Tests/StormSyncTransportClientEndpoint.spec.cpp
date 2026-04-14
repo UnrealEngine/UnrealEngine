@@ -59,11 +59,11 @@ public:
 		if (SocketListener->IsActive())
 		{
 			SocketListener->OnConnectionAccepted().BindRaw(this, &FMockTcpServer::OnConnectionAccepted);
-			UE_LOG(LogTemp, Display, TEXT("FMockTcpServer: Started listening on %s:%d"), *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
+			UE_LOGF(LogTemp, Display, "FMockTcpServer: Started listening on %ls:%d", *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
 			return true;
 		}
 
-		UE_LOG(LogTemp, Error, TEXT("FMockTcpServer: Could not create Tcp Listener!"));
+		UE_LOGF(LogTemp, Error, "FMockTcpServer: Could not create Tcp Listener!");
 		return false;	
 	}
 
@@ -76,7 +76,7 @@ public:
 	{
 		if (SocketListener.IsValid())
 		{
-			UE_LOG(LogTemp, Display, TEXT("FMockTcpServer: No longer listening on %s:%d"), *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
+			UE_LOGF(LogTemp, Display, "FMockTcpServer: No longer listening on %ls:%d", *SocketListener->GetLocalEndpoint().Address.ToString(), SocketListener->GetLocalEndpoint().Port);
 			SocketListener.Reset();
 		}
 
@@ -101,7 +101,7 @@ public:
 					int32 BytesRead = 0;
 					if (!RemoteConnection->Recv(Buffer.GetData(), PendingDataSize, BytesRead, ESocketReceiveFlags::None))
 					{
-						UE_LOG(LogTemp, Error, TEXT("FMockTcpServer: Error while receiving data via endpoint %s"), *RemoteEndpoint.ToString());
+						UE_LOGF(LogTemp, Error, "FMockTcpServer: Error while receiving data via endpoint %ls", *RemoteEndpoint.ToString());
 						continue;
 					}
 
@@ -115,7 +115,7 @@ public:
 						{
 							const uint32 Size = *reinterpret_cast<const uint32*>(MessageBuffer.GetData());
 			
-							UE_LOG(LogTemp, Verbose, TEXT("FMockTcpServer: Received size: %d. Setting it for %s"), Size, *RemoteEndpoint.ToString());
+							UE_LOGF(LogTemp, Verbose, "FMockTcpServer: Received size: %d. Setting it for %ls", Size, *RemoteEndpoint.ToString());
 							BufferExpectedSize = Size;
 							bHasReceivedSize = true;
 							MessageBuffer.Empty();
@@ -136,7 +136,7 @@ public:
 							// Send back to client transfer complete packet, so that it knows we're done with the transfer
 							SendMessage(CreateMessage(FStormSyncTransportTcpTransferCompletePacket()));
 							
-							UE_LOG(LogTemp, Display, TEXT("\tFMockTcpServer: We received full buffer!!"));
+							UE_LOGF(LogTemp, Display, "\tFMockTcpServer: We received full buffer!!");
 							OnReceivedBuffer.ExecuteIfBound(MakeShared<FStormSyncBuffer>(MessageBuffer));
 						}
 					}
@@ -214,7 +214,7 @@ private:
 
 	bool OnConnectionAccepted(FSocket* InSocket, const FIPv4Endpoint& InEndpoint)
 	{
-		UE_LOG(LogTemp, Display, TEXT("FMockTcpServer: Incoming connection -> %s"), *InEndpoint.ToString());
+		UE_LOGF(LogTemp, Display, "FMockTcpServer: Incoming connection -> %ls", *InEndpoint.ToString());
 
 		// Cleanup previous one if any
 		if (RemoteConnection.IsValid())

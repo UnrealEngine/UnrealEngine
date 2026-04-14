@@ -35,12 +35,12 @@ namespace Metasound
 			if (!bHasWarnedMissingBindImplementation)
 			{
 				bHasWarnedMissingBindImplementation = true;
-				UE_LOG(LogMetaSound, Warning, TEXT("One or more MetaSound IOperator derived classes have not overridden the BindInputs(...) and/or BindOutputs(...) methods. Please override these methods and ensure that the IOperator derived class conforms to the most recent IOperator API. Enable console variable au.MetaSound.Debug.EnableOperatorMissingOverrideLog for additional information in logs."));
+				UE_LOGF(LogMetaSound, Warning, "One or more MetaSound IOperator derived classes have not overridden the BindInputs(...) and/or BindOutputs(...) methods. Please override these methods and ensure that the IOperator derived class conforms to the most recent IOperator API. Enable console variable au.MetaSound.Debug.EnableOperatorMissingOverrideLog for additional information in logs.");
 			}
 
 			if (bEnableMetaSoundOperatorMissingOverrideLog)
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("MetaSound Node %s produced IOperator which does not override BindInputs(...) or BindOutputs(...). Please override these methods and ensure that the IOperator derived class conforms to the most recent IOperator API."), METASOUND_DEBUG_ACTIVE_NODE_NAME);
+				UE_LOGF(LogMetaSound, Warning, "MetaSound Node %ls produced IOperator which does not override BindInputs(...) or BindOutputs(...). Please override these methods and ensure that the IOperator derived class conforms to the most recent IOperator API.", METASOUND_DEBUG_ACTIVE_NODE_NAME);
 			}
 		}
 	}

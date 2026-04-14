@@ -839,7 +839,7 @@ FTSTicker& UAvaShapeDynamicMeshBase::GetTicker() const
 			return SceneSubsystem->GetTicker();
 		}
 	}
-	UE_LOG(LogAvaDynamicMesh, Verbose, TEXT("No valid Motion Design Scene Subsystem was found to retrieve ticker. Defaulting to Core Ticker."));
+	UE_LOGF(LogAvaDynamicMesh, Verbose, "No valid Motion Design Scene Subsystem was found to retrieve ticker. Defaulting to Core Ticker.");
 	return FTSTicker::GetCoreTicker();
 }
 
@@ -1645,21 +1645,21 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 	// vertices and triangles should not exists if we create them
 	if (InMesh.VerticeIds.Num() != 0 || InMesh.TriangleIds.Num() != 0)
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : VerticeIds %i, TriangleIds %i should be empty to create mesh"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.VerticeIds.Num(), InMesh.TriangleIds.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : VerticeIds %i, TriangleIds %i should be empty to create mesh", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.VerticeIds.Num(), InMesh.TriangleIds.Num());
 		return false;
 	}
 
 	// should have same number for vertices
 	if (!(InMesh.Vertices.Num() == InMesh.Normals.Num()))
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Arrays Vertices %i, Normals %i should have same length, invalid array given"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Arrays Vertices %i, Normals %i should have same length, invalid array given", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
 		return false;
 	}
 
 	// should be multiple of 3
 	if ((InMesh.Triangles.Num() % 3) != 0)
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Triangles array should be multiple of 3, %i invalid array given"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Triangles.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Triangles array should be multiple of 3, %i invalid array given", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Triangles.Num());
 		return false;
 	}
 
@@ -1697,7 +1697,7 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 					!InMesh.VerticeIds.IsValidIndex(Idx2) ||
 					!InMesh.VerticeIds.IsValidIndex(Idx3))
 				{
-					UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Invalid Vertice idx for triangle %i %i %i"), *GetMeshName(), InMesh.GetMeshIndex(), Idx1, Idx2, Idx3);
+					UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Invalid Vertice idx for triangle %i %i %i", *GetMeshName(), InMesh.GetMeshIndex(), Idx1, Idx2, Idx3);
 					continue;
 				}
 
@@ -1709,7 +1709,7 @@ bool UAvaShapeDynamicMeshBase::CreateDynamicMesh(FAvaShapeMesh& InMesh)
 				int32 TId = Mesh.AppendTriangle(VId1, VId2, VId3, InMesh.GetMeshIndex());
 				if (TId < 0)
 				{
-					UE_LOG(LogAvaDynamicMesh, Warning, TEXT("CreateDynamicMesh %s %i : Invalid Triangle ID for mesh"), *GetMeshName(), InMesh.GetMeshIndex());
+					UE_LOGF(LogAvaDynamicMesh, Warning, "CreateDynamicMesh %ls %i : Invalid Triangle ID for mesh", *GetMeshName(), InMesh.GetMeshIndex());
 					continue;
 				}
 				InMesh.TriangleIds.Add(TId);
@@ -1746,7 +1746,7 @@ bool UAvaShapeDynamicMeshBase::UpdateDynamicMesh(FAvaShapeMesh& InMesh)
 	// should have same number for vertices to update
 	if (!(InMesh.Vertices.Num() == InMesh.Normals.Num()))
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("UpdateDynamicMesh %s %i: Arrays Vertices %i, Normals %i should have same length, invalid array given"), *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "UpdateDynamicMesh %ls %i: Arrays Vertices %i, Normals %i should have same length, invalid array given", *GetMeshName(), InMesh.GetMeshIndex(), InMesh.Vertices.Num(), InMesh.Normals.Num());
 		return false;
 	}
 
@@ -2090,7 +2090,7 @@ bool UAvaShapeDynamicMeshBase::ApplyUVsManually(FAvaShapeMesh& InMesh)
 					const int32* FoundElementID = BaseToOverlayVIDMap.Find(TriVtx[j]);
 					if (FoundElementID == nullptr)
 					{
-						UE_LOG(LogAvaDynamicMesh, Warning, TEXT("ApplyUVsManually %s %i: vertice id %i for uv is invalid, skipping triangle"), *GetMeshName(), InMesh.GetMeshIndex(), TriVtx[j]);
+						UE_LOGF(LogAvaDynamicMesh, Warning, "ApplyUVsManually %ls %i: vertice id %i for uv is invalid, skipping triangle", *GetMeshName(), InMesh.GetMeshIndex(), TriVtx[j]);
 						break;
 					}
 					else
@@ -2266,7 +2266,7 @@ bool UAvaShapeDynamicMeshBase::RegisterMesh(FAvaShapeMeshData& NewMeshData)
 {
 	if (MeshDatas.Contains(NewMeshData.GetMeshIndex()))
 	{
-		UE_LOG(LogAvaDynamicMesh, Warning, TEXT("RegisterMesh %s %i : Already contains mesh cannot add again"), *GetMeshName(), NewMeshData.GetMeshIndex());
+		UE_LOGF(LogAvaDynamicMesh, Warning, "RegisterMesh %ls %i : Already contains mesh cannot add again", *GetMeshName(), NewMeshData.GetMeshIndex());
 		return false;
 	}
 

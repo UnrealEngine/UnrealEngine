@@ -37,7 +37,7 @@ FPCGSetupSceneFunc FPCGTexture2DArrayDataVisualization::GetViewportSetupFunc(con
 
 		if (!WeakData.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
+			UE_LOGF(LogPCG, Error, "Failed to setup data viewport, the data was lost or invalid.");
 			return;
 		}
 
@@ -62,7 +62,7 @@ FPCGSetupSceneFunc FPCGTexture2DArrayDataVisualization::GetViewportSetupFunc(con
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Texture2DArray data uses an unsupported resource type for data viewport visualization."));
+			UE_LOGF(LogPCG, Error, "Texture2DArray data uses an unsupported resource type for data viewport visualization.");
 			return;
 		}
 

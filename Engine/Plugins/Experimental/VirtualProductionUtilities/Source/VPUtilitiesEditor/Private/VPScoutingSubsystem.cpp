@@ -112,7 +112,7 @@ UVPScoutingSubsystem::UVPScoutingSubsystem()
 
 void UVPScoutingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	UE_LOG(LogVPUtilitiesEditor, Log, TEXT("VP Scouting subsystem initialized."));
+	UE_LOGF(LogVPUtilitiesEditor, Log, "VP Scouting subsystem initialized.");
 
 	// Load the ScoutingHelper implemented in BP. See BaseVirtualProductionUtilitites.ini
 	VPSubsystemHelpers = nullptr;
@@ -164,7 +164,7 @@ void UVPScoutingSubsystem::ToggleVRScoutingUI(FVREditorFloatingUICreationContext
 		
 	if (CreationContext.WidgetClass == nullptr || CreationContext.PanelID == TEXT(""))
 	{
-		UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("UVPScoutingSubsystem::ToggleVRScoutingUI - WidgetClass or PanelID can't be null."));
+		UE_LOGF(LogVPUtilitiesEditor, Warning, "UVPScoutingSubsystem::ToggleVRScoutingUI - WidgetClass or PanelID can't be null.");
 		return; // @todo: Remove early rejection code, hook up UVPSettings::VirtualScoutingUI instead
 	}
 	
@@ -201,7 +201,7 @@ void UVPScoutingSubsystem::ToggleVRScoutingUI(FVREditorFloatingUICreationContext
 			}
 			else
 			{
-				UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("UVPScoutingSubsystem::ToggleVRScoutingUI - Failed to open widget-based VR window."));
+				UE_LOGF(LogVPUtilitiesEditor, Warning, "UVPScoutingSubsystem::ToggleVRScoutingUI - Failed to open widget-based VR window.");
 			}
 		}
 	}

@@ -38,7 +38,7 @@ void FLogsToolsetSpec::Define()
 	{
 		It(TEXT("Returns a non-empty sorted list"), [this]()
 		{
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("GetLogCategories probe"));
+			UE_LOGF(LogLogsToolsetTest, Log, "GetLogCategories probe");
 			GLog->Flush();
 
 			TArray<FString> Categories = ULogsToolset::GetLogCategories();
@@ -51,7 +51,7 @@ void FLogsToolsetSpec::Define()
 
 		It(TEXT("Includes the test log category"), [this]()
 		{
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("Category presence probe"));
+			UE_LOGF(LogLogsToolsetTest, Log, "Category presence probe");
 			GLog->Flush();
 
 			TArray<FString> Categories = ULogsToolset::GetLogCategories();
@@ -64,7 +64,7 @@ void FLogsToolsetSpec::Define()
 
 		It(TEXT("Filter narrows results to matching categories"), [this]()
 		{
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("Filter probe"));
+			UE_LOGF(LogLogsToolsetTest, Log, "Filter probe");
 			GLog->Flush();
 
 			TArray<FString> Filtered = ULogsToolset::GetLogCategories(TEXT("LogLogsToolsetTest"));
@@ -88,7 +88,7 @@ void FLogsToolsetSpec::Define()
 
 		It(TEXT("Filters by category"), [this]()
 		{
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("Category filter probe"));
+			UE_LOGF(LogLogsToolsetTest, Log, "Category filter probe");
 			GLog->Flush();
 
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(
@@ -105,7 +105,7 @@ void FLogsToolsetSpec::Define()
 		{
 			const FString Marker = FString::Printf(
 				TEXT("LogsToolsetPatternMarker_%s"), *FGuid::NewGuid().ToString());
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("%s"), *Marker);
+			UE_LOGF(LogLogsToolsetTest, Log, "%ls", *Marker);
 			GLog->Flush();
 
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(TEXT(""), *Marker, 0);
@@ -119,7 +119,7 @@ void FLogsToolsetSpec::Define()
 		{
 			const FString Marker = FString::Printf(
 				TEXT("LogsToolsetCaseMarker_%s"), *FGuid::NewGuid().ToString());
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("%s"), *Marker);
+			UE_LOGF(LogLogsToolsetTest, Log, "%ls", *Marker);
 			GLog->Flush();
 
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(
@@ -164,7 +164,7 @@ void FLogsToolsetSpec::Define()
 		{
 			const FString Marker = FString::Printf(
 				TEXT("LogsToolsetCombinedMarker_%s"), *FGuid::NewGuid().ToString());
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("%s"), *Marker);
+			UE_LOGF(LogLogsToolsetTest, Log, "%ls", *Marker);
 			GLog->Flush();
 
 			TArray<FString> Entries = ULogsToolset::GetLogEntries(
@@ -177,7 +177,7 @@ void FLogsToolsetSpec::Define()
 	{
 		It(TEXT("Returns a verbosity string for a known category"), [this]()
 		{
-			UE_LOG(LogLogsToolsetTest, Log, TEXT("GetVerbosity probe"));
+			UE_LOGF(LogLogsToolsetTest, Log, "GetVerbosity probe");
 			const FString Verbosity = ULogsToolset::GetVerbosity(TEXT("LogLogsToolsetTest"));
 			TestNotEqual(TEXT("Verbosity is non-empty"), *Verbosity, TEXT(""));
 		});

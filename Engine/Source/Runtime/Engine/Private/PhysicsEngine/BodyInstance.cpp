@@ -217,7 +217,7 @@ void FCollisionResponse::SetResponsesArray(const TArray<FResponseChannel>& InCha
 		{
 			if (InChannelResponses[I].Channel == InChannelResponses[J].Channel)
 			{
-				UE_LOG(LogCollision, Warning, TEXT("Collision Channel : Redundant name exists"));
+				UE_LOGF(LogCollision, Warning, "Collision Channel : Redundant name exists");
 			}
 		}
 	}
@@ -1418,7 +1418,7 @@ bool ValidateTransformScale(const FTransform& Transform, const FString& DebugNam
 {
 	if (Transform.GetScale3D().IsNearlyZero())
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Scale3D is (nearly) zero: %s"), *DebugName);
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Scale3D is (nearly) zero: %ls", *DebugName);
 		return false;
 	}
 
@@ -1431,13 +1431,13 @@ bool ValidateTransformMirror(const FTransform& Transform, const FString& DebugNa
 	const float TransformDet = Transform.GetDeterminant();
 	if (TransformDet < 0.f && !bGenerateMirroredCollision)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Body is mirrored but bGenerateMirroredCollision == false: %s"), *DebugName);
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Body is mirrored but bGenerateMirroredCollision == false: %ls", *DebugName);
 		return false;
 	}
 
 	if (TransformDet > 0.f && !bGenerateNonMirroredCollision)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Body is not mirrored but bGenerateNonMirroredCollision == false: %s"), *DebugName);
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Body is not mirrored but bGenerateNonMirroredCollision == false: %ls", *DebugName);
 		return false;
 	}
 
@@ -1449,7 +1449,7 @@ bool ValidateTransformNaN(const FTransform& Transform, const FString& DebugName,
 #if !(UE_BUILD_SHIPPING)
 	if (Transform.ContainsNaN())
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Bad transform - %s %s\n%s"), *DebugName, *BoneName.ToString(), *Transform.ToString());
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Bad transform - %ls %ls\n%ls", *DebugName, *BoneName.ToString(), *Transform.ToString());
 		return false;
 	}
 #endif
@@ -1487,7 +1487,7 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if (PrimitiveComp && PrimitiveComp->IsCollisionEnabled())
 #endif
 			{
-				UE_LOG(LogPhysics, Log, TEXT("Init of %d instances of Primitive Component %s failed. Does it have collision data available?"),
+				UE_LOGF(LogPhysics, Log, "Init of %d instances of Primitive Component %ls failed. Does it have collision data available?",
 					NumBodies, PrimitiveComp ? *PrimitiveComp->GetReadableName() : TEXT("null"));
 			}
 
@@ -1510,13 +1510,13 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if (bPreventInvalidBodyInstanceTransforms)
 			{
 				// NaNs are errors and we don't create the physics state
-				UE_LOG(LogPhysics, Error, TEXT("Rejecting BodyInstance %d on %s with an invalid transform"), BodyIdx , *SafeDebugName);
+				UE_LOGF(LogPhysics, Error, "Rejecting BodyInstance %d on %ls with an invalid transform", BodyIdx , *SafeDebugName);
 				return false;
 			}
 			else
 			{
 				// NaNs are errors but we still create the physics state. This will almost certainly cause problems later
-				UE_LOG(LogPhysics, Error, TEXT("Creating a BodyInstance %d on %s with an invalid transform which will likely lead to severe performance and behavioural problems in Physics"), BodyIdx , *SafeDebugName);
+				UE_LOGF(LogPhysics, Error, "Creating a BodyInstance %d on %ls with an invalid transform which will likely lead to severe performance and behavioural problems in Physics", BodyIdx , *SafeDebugName);
 			}
 		}
 
@@ -1588,7 +1588,7 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if(!PrimitiveComp || PrimitiveComp->IsCollisionEnabled())
 #endif
 			{
-				UE_LOG(LogPhysics, Log, TEXT("Init Instance %d of Primitive Component %s failed. Does it have collision data available?"), BodyIdx, *PrimitiveComp->GetReadableName());
+				UE_LOGF(LogPhysics, Log, "Init Instance %d of Primitive Component %ls failed. Does it have collision data available?", BodyIdx, *PrimitiveComp->GetReadableName());
 			}
 
 			Instance->ReleasePhysicsActor();
@@ -2202,7 +2202,7 @@ bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 
 	if (!IsValidBodyInstance())
 	{
-		//UE_LOG(LogPhysics, Log, TEXT("Body hasn't been initialized. Call InitBody to initialize."));
+		//UE_LOGF(LogPhysics, Log, "Body hasn't been initialized. Call InitBody to initialize.");
 		return false;
 	}
 
@@ -2530,7 +2530,7 @@ bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 				default:
 				{
 					CHAOS_ENSURE(false);
-					UE_LOG(LogPhysics, Warning, TEXT("UpdateBodyScale: Unimplemented ImplicitObject of type: %d skipped."), OuterType);
+					UE_LOGF(LogPhysics, Warning, "UpdateBodyScale: Unimplemented ImplicitObject of type: %d skipped.", OuterType);
 				}
 			}// end switch
 		}
@@ -2767,7 +2767,7 @@ void FBodyInstance::SetBodyTransform(const FTransform& NewTransform, ETeleportTy
 	extern bool GShouldLogOutAFrameOfSetBodyTransform;
 	if (GShouldLogOutAFrameOfSetBodyTransform == true)
 	{
-		UE_LOG(LogPhysics, Log, TEXT("SetBodyTransform: %s"), *GetBodyDebugName());
+		UE_LOGF(LogPhysics, Log, "SetBodyTransform: %ls", *GetBodyDebugName());
 	}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -2782,7 +2782,7 @@ void FBodyInstance::SetBodyTransform(const FTransform& NewTransform, ETeleportTy
 	{
 		if(!NewTransform.IsValid())
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("FBodyInstance::SetBodyTransform: Trying to set new transform with bad data: %s"), *NewTransform.ToString());
+			UE_LOGF(LogPhysics, Warning, "FBodyInstance::SetBodyTransform: Trying to set new transform with bad data: %ls", *NewTransform.ToString());
 			return;
 		}
 
@@ -3184,7 +3184,7 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
-		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::GetSimplePhysicalMaterial : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct."));
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetSimplePhysicalMaterial : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
 
 		return nullptr;
 	}
@@ -3289,7 +3289,7 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
-		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::GetComplexPhysicalMaterials : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct."));
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetComplexPhysicalMaterials : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
 		return;
 	}
 
@@ -4380,7 +4380,7 @@ bool FBodyInstance::OverlapMulti(TArray<struct FOverlapResult>& InOutOverlaps, c
 
 	if ( !IsValidBodyInstance()  && (!WeldParent || !WeldParent->IsValidBodyInstance()))
 	{
-		UE_LOG(LogCollision, Log, TEXT("FBodyInstance::OverlapMulti : (%s) No physics data"), *GetBodyDebugName());
+		UE_LOGF(LogCollision, Log, "FBodyInstance::OverlapMulti : (%ls) No physics data", *GetBodyDebugName());
 		return false;
 	}
 
@@ -4484,7 +4484,7 @@ void FBodyInstance::LoadProfileData(bool bVerifyProfile)
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("COLLISION PROFILE [%s] is not found"), *UseCollisionProfileName.ToString());
+				UE_LOGF(LogPhysics, Warning, "COLLISION PROFILE [%ls] is not found", *UseCollisionProfileName.ToString());
 				// if not nothing to do
 				InvalidateCollisionProfileName(); 
 			}
@@ -4585,12 +4585,12 @@ void FBodyInstance::ApplyMaterialToShape_AssumesLocked(const FPhysicsShapeHandle
 		{
 			if(SimplePhysMat)
 			{
-				UE_LOG(LogPhysics, Verbose, TEXT("FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty - falling back on simple physical material."));
+				UE_LOGF(LogPhysics, Verbose, "FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty - falling back on simple physical material.");
 				FPhysicsInterface::SetMaterials(InShape, {&SimplePhysMat, 1});
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty, and we do not have a valid simple material."));
+				UE_LOGF(LogPhysics, Error, "FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty, and we do not have a valid simple material.");
 			}
 		}
 
@@ -4602,7 +4602,7 @@ void FBodyInstance::ApplyMaterialToShape_AssumesLocked(const FPhysicsShapeHandle
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::ApplyMaterialToShape_AssumesLocked : No valid simple physics material found."));
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::ApplyMaterialToShape_AssumesLocked : No valid simple physics material found.");
 	}
 }
 
@@ -4823,7 +4823,7 @@ void FBodyInstance::BuildBodyFilterData(const FBodyInstance* InInstance, UPrimit
 		if(World && World->bEnableTraceCollision && InOwnerComp &&
 		   (InOwnerComp->IsA(UStaticMeshComponent::StaticClass()) || InOwnerComp->IsA(USkeletalMeshComponent::StaticClass()) || InOwnerComp->IsA(UBrushComponent::StaticClass())))
 		{
-			//UE_LOG(LogPhysics, Warning, TEXT("Enabling collision %s : %s"), *GetNameSafe(Owner), *GetNameSafe(InOwnerComp));
+			//UE_LOGF(LogPhysics, Warning, "Enabling collision %ls : %ls", *GetNameSafe(Owner), *GetNameSafe(InOwnerComp));
 			// clear all other channel just in case other people using those channels to do something
 			UseResponse.SetAllChannels(ECR_Ignore);
 			UseCollisionEnabled = ECollisionEnabled::QueryOnly;
@@ -4950,7 +4950,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 {
 	if (bOverrideSolverAsyncDeltaTime && !bEnableOverrideSolverDeltaTime)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because overriden by p.EnableOverrideSolverDeltaTime"));
+		UE_LOGF(LogPhysics, Warning, "FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because overriden by p.EnableOverrideSolverDeltaTime");
 		return;
 	}
 
@@ -4958,7 +4958,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 	{
 		if (SolverAsyncDeltaTime < 0.f)
 		{
-			UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::SolverAsyncDeltaTime : Value must be greater than 0"));			
+			UE_LOGF(LogPhysics, Error, "FBodyInstance::SolverAsyncDeltaTime : Value must be greater than 0");			
 			return;
 		}
 
@@ -4966,7 +4966,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 
 		if (!Solver->IsUsingAsyncResults())
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because solver is not setup to use async results"));
+			UE_LOGF(LogPhysics, Warning, "FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because solver is not setup to use async results");
 			return;
 		}
 		else

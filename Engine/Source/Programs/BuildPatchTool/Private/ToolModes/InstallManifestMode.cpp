@@ -143,7 +143,7 @@ void FInstallManifestToolMode::RequestManifestFile(const FString& ManifestUri)
 		HttpRequest->SetVerb(TEXT("GET"));
 		if (!HttpRequest->ProcessRequest())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to process manifest http request %s"), *ManifestUri);
+			UE_LOGF(LogBuildPatchTool, Error, "Unable to process manifest http request %ls", *ManifestUri);
 			ExitTool(BuildPatchTool::EReturnCode::ToolFailure);
 		}
 	}
@@ -153,7 +153,7 @@ void FInstallManifestToolMode::RequestManifestFile(const FString& ManifestUri)
 		IBuildManifestPtr* ManifestToLoad = ActionManifests.Find(ManifestUri);
 		if (ManifestToLoad == nullptr)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Missing ActionManifest request %s"), *ManifestUri);
+			UE_LOGF(LogBuildPatchTool, Error, "Missing ActionManifest request %ls", *ManifestUri);
 			ExitTool(BuildPatchTool::EReturnCode::ToolFailure);
 		}
 		else
@@ -161,7 +161,7 @@ void FInstallManifestToolMode::RequestManifestFile(const FString& ManifestUri)
 			*ManifestToLoad = BpsInterface.LoadManifestFromFile(ManifestUri);
 			if (!ManifestToLoad->IsValid())
 			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to read manifest from %s"), *ManifestUri);
+				UE_LOGF(LogBuildPatchTool, Error, "Unable to read manifest from %ls", *ManifestUri);
 				ExitTool(BuildPatchTool::EReturnCode::InvalidData);
 			}
 			else
@@ -179,7 +179,7 @@ void FInstallManifestToolMode::AppManifestHttpRequestComplete(FHttpRequestPtr Ht
 		IBuildManifestPtr* ManifestToLoad = ActionManifests.Find(ManifestUri);
 		if (ManifestToLoad == nullptr)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Missing ActionManifest request %s"), *ManifestUri);
+			UE_LOGF(LogBuildPatchTool, Error, "Missing ActionManifest request %ls", *ManifestUri);
 			ExitTool(BuildPatchTool::EReturnCode::ToolFailure);
 		}
 		else
@@ -187,7 +187,7 @@ void FInstallManifestToolMode::AppManifestHttpRequestComplete(FHttpRequestPtr Ht
 			*ManifestToLoad = BpsInterface.MakeManifestFromData(HttpResponse->GetContent());
 			if (!ManifestToLoad->IsValid())
 			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to serialise manifest from %s"), *HttpRequest->GetURL());
+				UE_LOGF(LogBuildPatchTool, Error, "Unable to serialise manifest from %ls", *HttpRequest->GetURL());
 				ExitTool(BuildPatchTool::EReturnCode::InvalidData);
 			}
 			else
@@ -198,7 +198,7 @@ void FInstallManifestToolMode::AppManifestHttpRequestComplete(FHttpRequestPtr Ht
 	}
 	else
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Unable to download manifest from %s"), *HttpRequest->GetURL());
+		UE_LOGF(LogBuildPatchTool, Error, "Unable to download manifest from %ls", *HttpRequest->GetURL());
 		ExitTool(BuildPatchTool::EReturnCode::InvalidData);
 	}
 }
@@ -224,7 +224,7 @@ void FInstallManifestToolMode::FilterInstallation()
 			FilteredManifest = BpsInterface.MergeManifests(FilteredManifest.ToSharedRef(), FilteredManifest.ToSharedRef(), FilteredManifest->GetVersionString(), TSet<FString>(), FilteredFileList);
 			if (!FilteredManifest.IsValid())
 			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("Manifest filtering failed, check file list and encryption secrets."));
+				UE_LOGF(LogBuildPatchTool, Error, "Manifest filtering failed, check file list and encryption secrets.");
 				ExitTool(BuildPatchTool::EReturnCode::ArgumentProcessingError);
 				return;
 			}
@@ -237,7 +237,7 @@ void FInstallManifestToolMode::FilterInstallation()
 		{
 			if (!ResultingFileList.Contains(File))
 			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("Could not find file in FileList: %s"), *File);
+				UE_LOGF(LogBuildPatchTool, Error, "Could not find file in FileList: %ls", *File);
 				bAllFilesFound = false;
 			}
 		}
@@ -319,12 +319,12 @@ void FInstallManifestToolMode::OnInstallComplete(const IBuildInstallerRef& Insta
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogBuildPatchTool, Display, TEXT("Install completed with failure. Error code: %s."), *Installer->GetErrorCode());
+		UE_LOGF(LogBuildPatchTool, Display, "Install completed with failure. Error code: %ls.", *Installer->GetErrorCode());
 		ExitTool(BuildPatchTool::EReturnCode::ToolFailure);
 	}
 	else
 	{
-		UE_LOG(LogBuildPatchTool, Display, TEXT("Install completed successfully."));
+		UE_LOGF(LogBuildPatchTool, Display, "Install completed successfully.");
 		ExitTool(BuildPatchTool::EReturnCode::OK);
 	}
 }
@@ -352,7 +352,7 @@ bool FInstallManifestToolMode::ProcessCommandline()
 	// Parse required install actions
 	if (!ParseInstallActions(Switches, InstallActions, ParseErrorMessage))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 		return false;
 	}
 
@@ -391,7 +391,7 @@ bool FInstallManifestToolMode::ProcessCommandline()
 	// Parse all the secret key and ID pairs.
 	if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 		return false;
 	}
 
@@ -401,39 +401,39 @@ bool FInstallManifestToolMode::ProcessCommandline()
 
 void FInstallManifestToolMode::LogConfig() const
 {
-	UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for InstallManifest------"));
+	UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for InstallManifest------");
 	for (const FInstallActionArgs& InstallAction : InstallActions)
 	{
 		if (InstallAction.PrevManifestUri.IsSet())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("  PrevManifest:   %s"), *InstallAction.PrevManifestUri.GetValue());
+			UE_LOGF(LogBuildPatchTool, Log, "  PrevManifest:   %ls", *InstallAction.PrevManifestUri.GetValue());
 		}
 		if (InstallAction.NewManifestUri.IsSet())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("  NewManifest:    %s"), *InstallAction.NewManifestUri.GetValue());
+			UE_LOGF(LogBuildPatchTool, Log, "  NewManifest:    %ls", *InstallAction.NewManifestUri.GetValue());
 		}
 		if (InstallAction.InstallTags.IsSet())
 		{
 			for (const FString& Tag : InstallAction.InstallTags.GetValue())
 			{
-				UE_LOG(LogBuildPatchTool, Log, TEXT("  InstallTag:     %s"), *Tag);
+				UE_LOGF(LogBuildPatchTool, Log, "  InstallTag:     %ls", *Tag);
 			}
 		}
 	}
 
-	UE_LOG(LogBuildPatchTool, Log, TEXT("  RejectSymlinks: %s"), bRejectSymlinks ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("  OutputDir:      %s"), *OutputDir);
+	UE_LOGF(LogBuildPatchTool, Log, "  RejectSymlinks: %ls", bRejectSymlinks ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogBuildPatchTool, Log, "  OutputDir:      %ls", *OutputDir);
 	bool bFirst = true;
 	for (const FString& File : FileList)
 	{
 		if (bFirst)
 		{
 			bFirst = false;
-			UE_LOG(LogBuildPatchTool, Log, TEXT("  FileList:     %s"), *File);
+			UE_LOGF(LogBuildPatchTool, Log, "  FileList:     %ls", *File);
 		}
 		else
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("                %s"), *File);
+			UE_LOGF(LogBuildPatchTool, Log, "                %ls", *File);
 		}
 	}
 	bFirst = true;
@@ -442,16 +442,16 @@ void FInstallManifestToolMode::LogConfig() const
 		if (bFirst)
 		{
 			bFirst = false;
-			UE_LOG(LogBuildPatchTool, Log, TEXT("  CloudDirs:      %s"), *CloudDir);
+			UE_LOGF(LogBuildPatchTool, Log, "  CloudDirs:      %ls", *CloudDir);
 		}
 		else
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("                  %s"), *CloudDir);
+			UE_LOGF(LogBuildPatchTool, Log, "                  %ls", *CloudDir);
 		}
 	}
 	for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("  AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+		UE_LOGF(LogBuildPatchTool, Log, "  AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 	}
 }
 

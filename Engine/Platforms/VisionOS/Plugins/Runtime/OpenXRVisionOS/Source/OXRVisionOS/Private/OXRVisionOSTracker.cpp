@@ -28,7 +28,7 @@ FOXRVisionOSTracker::FOXRVisionOSTracker(bool bEnableGaze)// :
 
 	//if (Ret != OK)
 	//{
-	//	UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("Initialize failed: 0x%08X"), Ret);
+	//	UE_LOGF(LogOXRVisionOSTracker, Warning, "Initialize failed: 0x%08X", Ret);
 	//	bCreateFailed = true;
 	//	return;
 	//}
@@ -39,7 +39,7 @@ FOXRVisionOSTracker::~FOXRVisionOSTracker()
 {
 	// if (Result != OK)
 	// {
-	// 	UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("Term failed: 0x%08X"), Result);
+	// 	UE_LOGF(LogOXRVisionOSTracker, Warning, "Term failed: 0x%08X", Result);
 	// }
 }
 
@@ -89,7 +89,7 @@ void FOXRVisionOSTracker::SyncActions(int32 FrameCounter, XrTime PredictedDispla
 	// 		GazeGetResult(&Result);
 	// 		if (Result.Failed)
 	// 		{
-	// 			UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("SyncActions GazeGetResult failed"));
+	// 			UE_LOGF(LogOXRVisionOSTracker, Warning, "SyncActions GazeGetResult failed");
 	// 		}
 	// 	}
 	// }
@@ -100,7 +100,7 @@ void FOXRVisionOSTracker::TryRegisterDevice(TrackerDeviceType DeviceType, FDevic
 	// int32 Result = APIRegisterDevice(DeviceType, Info.Handle);
 	// if (Result != RESULT_OK)
 	// {
-	// 	UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("RegisterDevice failed code 0x%x. \n"), Result);
+	// 	UE_LOGF(LogOXRVisionOSTracker, Warning, "RegisterDevice failed code 0x%x. \n", Result);
 	// }
 	// else
 	// {
@@ -146,7 +146,7 @@ bool FOXRVisionOSTracker::GetResult(int32 DeviceHandle, XrTime DisplayTime, OXRV
 
 	if (bFound == false)
 	{
-		UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("FOXRVisionOSTracker::GetResult called with unrecognized DeviceHandle %i"), DeviceHandle);
+		UE_LOGF(LogOXRVisionOSTracker, Warning, "FOXRVisionOSTracker::GetResult called with unrecognized DeviceHandle %i", DeviceHandle);
 		return false;
 	}
 
@@ -162,7 +162,7 @@ bool FOXRVisionOSTracker::GetResult(int32 DeviceHandle, XrTime DisplayTime, OXRV
 
 // 	if (Result != RESULT_OK)
 // 	{
-// 		UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("GetResult failed: %d (%u, %08X)"), Result, Result, Result);
+// 		UE_LOGF(LogOXRVisionOSTracker, Warning, "GetResult failed: %d (%u, %08X)", Result, Result, Result);
 // 		return false;
 // 	}
 
@@ -173,7 +173,7 @@ bool FOXRVisionOSTracker::GetResult(int32 DeviceHandle, XrTime DisplayTime, OXRV
 // {
 // 	if (bGazeEnabled == false)
 // 	{
-// 		UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("FOXRVisionOSTracker::GetGazeResult called without gaze tracking enabled"));
+// 		UE_LOGF(LogOXRVisionOSTracker, Warning, "FOXRVisionOSTracker::GetGazeResult called without gaze tracking enabled");
 // 		return false;
 // 	}
 
@@ -253,7 +253,7 @@ bool FOXRVisionOSTracker::GetResult(int32 DeviceHandle, XrTime DisplayTime, OXRV
 
 // 	if (Result != RESULT_OK)
 // 	{
-// 		UE_LOG(LogOXRVisionOSTracker, Warning, TEXT("GetResult failed: %d (%u, %08X)"), Result, Result, Result);
+// 		UE_LOGF(LogOXRVisionOSTracker, Warning, "GetResult failed: %d (%u, %08X)", Result, Result, Result);
 // 		return false;
 // 	}
 
@@ -275,12 +275,12 @@ bool FOXRVisionOSTracker::UpdateReferenceSpaces(class FOXRVisionOSInstance* Inst
 	// }
 
 
-	// UE_LOG(LogOXRVisionOSTracker, Log, TEXT("FOXRVisionOSTracker::UpdateReferenceSpaces update happening. %i"), ResultData.playAreaUpdateCounter);
+	// UE_LOGF(LogOXRVisionOSTracker, Log, "FOXRVisionOSTracker::UpdateReferenceSpaces update happening. %i", ResultData.playAreaUpdateCounter);
 	// PlayAreaData.PlayAreaUpdateCounter = ResultData.playAreaUpdateCounter;
 
 	// if (PlayAreaData.PlayAreaMode != ResultData.playAreaMode)
 	// {
-	// 	UE_LOG(LogOXRVisionOSTracker, Log, TEXT("FOXRVisionOSTracker::UpdateReferenceSpaces playAreaMode changing from %i to %i"), PlayAreaData.PlayAreaMode, ResultData.playAreaMode);
+	// 	UE_LOGF(LogOXRVisionOSTracker, Log, "FOXRVisionOSTracker::UpdateReferenceSpaces playAreaMode changing from %i to %i", PlayAreaData.PlayAreaMode, ResultData.playAreaMode);
 	// 	PlayAreaData.PlayAreaMode = ResultData.playAreaMode;
 	// }
 

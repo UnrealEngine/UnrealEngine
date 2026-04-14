@@ -132,7 +132,7 @@ FPrimitiveSceneProxy* UWaterMeshComponent::CreateSceneProxy()
 	
 	if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 	{
-		UE_LOG(LogWater, Verbose, TEXT("Skipping CreateSceneProxy for UWaterMeshComponent %s (Its PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogWater, Verbose, "Skipping CreateSceneProxy for UWaterMeshComponent %ls (Its PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -152,7 +152,7 @@ void UWaterMeshComponent::GetUsedMaterials(TArray<UMaterialInterface*>& OutMater
 
 void UWaterMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Material)
 {
-	UE_LOG(LogWater, Warning, TEXT("SetMaterial is not compatible with UWaterMeshComponent since all materials on this component are auto-populated from the Water Bodies contained within it."));
+	UE_LOGF(LogWater, Warning, "SetMaterial is not compatible with UWaterMeshComponent since all materials on this component are auto-populated from the Water Bodies contained within it.");
 }
 
 #if WITH_EDITOR
@@ -602,7 +602,7 @@ void UWaterMeshComponent::Update()
 
 		if (Bias != 0)
 		{
-			UE_LOG(LogWater, Warning, TEXT("Width of water quad tree tiles (%d) for Water Mesh Component (%s) has exceeded the cap for this platform (%d). Tile sizes have been biased by a factor of %.2f to prevent exceeding the cap. If a high tile count is intended by the user, the scalability cvar `r.Water.WaterMesh.MaxWidthInTiles` should be adjusted accordingly."), ExtentInTiles.GetMax(), *GetPathName(), MaxDimensionInTiles, LODCountBiasFactor);
+			UE_LOGF(LogWater, Warning, "Width of water quad tree tiles (%d) for Water Mesh Component (%ls) has exceeded the cap for this platform (%d). Tile sizes have been biased by a factor of %.2f to prevent exceeding the cap. If a high tile count is intended by the user, the scalability cvar `r.Water.WaterMesh.MaxWidthInTiles` should be adjusted accordingly.", ExtentInTiles.GetMax(), *GetPathName(), MaxDimensionInTiles, LODCountBiasFactor);
 		}
 
 		RebuildWaterMesh(TileSize / LODCountBiasFactor, FIntPoint(FMath::CeilToInt(ExtentInTiles.X * LODCountBiasFactor), FMath::CeilToInt(ExtentInTiles.Y * LODCountBiasFactor)));

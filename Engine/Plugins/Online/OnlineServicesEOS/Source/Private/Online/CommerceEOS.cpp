@@ -248,16 +248,16 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceEOS::Checkout(FCommerceCheckout
 		{
 			if (Result == EOS_EResult::EOS_Canceled)
 			{
-				UE_LOG(LogOnlineServices, Log, TEXT("EOS_Ecom_Checkout was canceled by user."));
+				UE_LOGF(LogOnlineServices, Log, "EOS_Ecom_Checkout was canceled by user.");
 			}
 			else if (Result == EOS_EResult::EOS_Ecom_PurchaseProcessing)
 			{
 				// See header documentation for EOS_Ecom_PurchaseProcessing and online EOS documentation for more information
-				UE_LOG(LogOnlineServices, Log, TEXT("QueryEntitlements will need to be called to confirm the purchase. This can be done via a UI button."));
+				UE_LOGF(LogOnlineServices, Log, "QueryEntitlements will need to be called to confirm the purchase. This can be done via a UI button.");
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_Checkout: failed with error (%s)"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Error, "EOS_Ecom_Checkout: failed with error (%ls)", *LexToString(Data->ResultCode));
 			}
 			Op.SetError(Errors::FromEOSResult(Result));
 			return;
@@ -303,7 +303,7 @@ TOnlineAsyncOpHandle<FCommerceQueryTransactionEntitlements> FCommerceEOS::QueryT
 			EOS_EResult CopyTransactionResult = EOS_Ecom_CopyTransactionById(EcomHandle, &CopyTransactionOptions, &OutTransaction);
 			if (CopyTransactionResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_CopyTransactionById: failed with error (%s)"), *LexToString(CopyTransactionResult));
+				UE_LOGF(LogOnlineServices, Error, "EOS_Ecom_CopyTransactionById: failed with error (%ls)", *LexToString(CopyTransactionResult));
 				Op.SetError(Errors::FromEOSResult(CopyTransactionResult));
 				return;
 			}
@@ -383,7 +383,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			const EOS_EResult Result = Data->ResultCode;
 			if (Result != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_QueryEntitlements: failed with error (%s)"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Error, "EOS_Ecom_QueryEntitlements: failed with error (%ls)", *LexToString(Data->ResultCode));
 				Op.SetError(Errors::FromEOSResult(Result));
 				return;
 			}
@@ -396,7 +396,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			TArray<FEntitlement>& Entitlements = CachedEntitlements.FindOrAdd(Op.GetParams().LocalAccountId, TArray<FEntitlement>());
 			Entitlements.Reset(Count);
 
-			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("Entitlements Count: %d"), Count);
+			UE_LOGF(LogOnlineServices, VeryVerbose, "Entitlements Count: %d", Count);
 
 			EOS_Ecom_CopyEntitlementByIndexOptions CopyOptions = { };
 			CopyOptions.ApiVersion = 1;
@@ -407,13 +407,13 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			{
 				CopyOptions.EntitlementIndex = Index;
 
-				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("	Entitlement %d:"), Index);
+				UE_LOGF(LogOnlineServices, VeryVerbose, "	Entitlement %d:", Index);
 
 				EOS_Ecom_Entitlement* EosEntitlement = nullptr;
 				EOS_EResult CopyResult = EOS_Ecom_CopyEntitlementByIndex(EcomHandle, &CopyOptions, &EosEntitlement);
 				if (CopyResult != EOS_EResult::EOS_Success && CopyResult != EOS_EResult::EOS_Ecom_EntitlementStale)
 				{
-					UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_CopyEntitlementByIndex: failed with error (%s) (proceeding with operation)"), *LexToString(CopyResult));
+					UE_LOGF(LogOnlineServices, Error, "EOS_Ecom_CopyEntitlementByIndex: failed with error (%ls) (proceeding with operation)", *LexToString(CopyResult));
 					continue;
 				}
 
@@ -421,8 +421,8 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 				FEntitlement& Entitlement = Entitlements.Emplace_GetRef();
 				EOSEntitlementToOssEntitlement(Entitlement, EosEntitlement);
 
-				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("		Entitlement Id: %s"), *Entitlement.EntitlementId);
-				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("		Product Id: %s"), *Entitlement.ProductId);
+				UE_LOGF(LogOnlineServices, VeryVerbose, "		Entitlement Id: %ls", *Entitlement.EntitlementId);
+				UE_LOGF(LogOnlineServices, VeryVerbose, "		Product Id: %ls", *Entitlement.ProductId);
 
 				EOS_Ecom_Entitlement_Release(EosEntitlement);
 			}
@@ -455,7 +455,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			const EOS_EResult Result = Data->ResultCode;
 			if (Result != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_QueryOwnership: failed with error (%s)"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Error, "EOS_Ecom_QueryOwnership: failed with error (%ls)", *LexToString(Data->ResultCode));
 				Op.SetError(Errors::FromEOSResult(Result));
 				return;
 			}
@@ -464,12 +464,12 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 			
 			TArray<FEntitlement>& Entitlements = CachedEntitlements.FindOrAdd(Params.LocalAccountId, TArray<FEntitlement>());
 			
-			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("Sandbox Id Ownership Count: %d"), Data->SandboxIdItemOwnershipsCount);
+			UE_LOGF(LogOnlineServices, VeryVerbose, "Sandbox Id Ownership Count: %d", Data->SandboxIdItemOwnershipsCount);
 
 			for (const EOS_Ecom_SandboxIdItemOwnership& SandboxOwnershipEntry : TArrayView<const EOS_Ecom_SandboxIdItemOwnership>(Data->SandboxIdItemOwnerships, Data->SandboxIdItemOwnershipsCount))
 			{
-				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("	Sandbox Id: %hs"), SandboxOwnershipEntry.SandboxId);
-				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("	Ownership Count: %d"), SandboxOwnershipEntry.OwnedCatalogItemIdsCount);
+				UE_LOGF(LogOnlineServices, VeryVerbose, "	Sandbox Id: %s", SandboxOwnershipEntry.SandboxId);
+				UE_LOGF(LogOnlineServices, VeryVerbose, "	Ownership Count: %d", SandboxOwnershipEntry.OwnedCatalogItemIdsCount);
 
 				for (uint32_t CatalogItemIndex = 0; CatalogItemIndex < SandboxOwnershipEntry.OwnedCatalogItemIdsCount; CatalogItemIndex++)
 				{
@@ -480,8 +480,8 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceEOS::QueryEntitlements
 					Entitlement.ProductId = FString(CatalogItemId);
 					Entitlement.Quantity = 1;
 
-					UE_LOG(LogOnlineServices, VeryVerbose, TEXT("		Catalog Item %d"), CatalogItemIndex);
-					UE_LOG(LogOnlineServices, VeryVerbose, TEXT("			Catalog Item Id: %hs"), CatalogItemId);
+					UE_LOGF(LogOnlineServices, VeryVerbose, "		Catalog Item %d", CatalogItemIndex);
+					UE_LOGF(LogOnlineServices, VeryVerbose, "			Catalog Item Id: %s", CatalogItemId);
 				}
 			}
 
@@ -550,7 +550,7 @@ TOnlineAsyncOpHandle<FCommerceRedeemEntitlement> FCommerceEOS::RedeemEntitlement
 		EOS_EResult Result = Data->ResultCode;
 		if (Result != EOS_EResult::EOS_Success)
 		{
-			UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_RedeemEntitlements: failed with error (%s)"), *LexToString(Data->ResultCode));
+			UE_LOGF(LogOnlineServices, Error, "EOS_Ecom_RedeemEntitlements: failed with error (%ls)", *LexToString(Data->ResultCode));
 			Op.SetError(Errors::FromEOSResult(Result));
 			return;
 		}
@@ -595,7 +595,7 @@ TOnlineAsyncOpHandle<FCommerceRetrieveS2SToken> FCommerceEOS::RetrieveS2SToken(F
 			EOS_EResult Result = Data->ResultCode;
 			if (Result != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Error, TEXT("EOS_Ecom_QueryOwnershipToken: failed with error (%s)"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Error, "EOS_Ecom_QueryOwnershipToken: failed with error (%ls)", *LexToString(Data->ResultCode));
 				Op.SetError(Errors::FromEOSResult(Result));
 				return;
 			}

@@ -441,7 +441,7 @@ namespace DataprepParameterization
 			}
 			else
 			{
-				UE_LOG( LogDataprepCore, Warning, TEXT("A binding was invalid because it's type changed") );
+				UE_LOGF( LogDataprepCore, Warning, "A binding was invalid because it's type changed" );
 				OutPropertyValueAddress = nullptr;
 			}
 		}

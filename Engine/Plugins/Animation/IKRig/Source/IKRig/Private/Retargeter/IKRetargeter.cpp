@@ -251,7 +251,7 @@ void UIKRetargeter::PostLoadOldOpsToNewStructOps()
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("IK Retargeter: unable to load old UObject-based op type. Conversion failed for type:  %s"), *DeprecatedOp->GetName());
+			UE_LOGF(LogTemp, Warning, "IK Retargeter: unable to load old UObject-based op type. Conversion failed for type:  %ls", *DeprecatedOp->GetName());
 		}
 	}
 	
@@ -776,7 +776,7 @@ void UIKRetargeter::PostLoadSplitOps()
 					// Add the new ops
 					OpsToAdd.Append(MoveTemp(NewOps));
 
-					UE_LOG(LogTemp, Log, TEXT("IK Retargeter: Op %s split into %d new ops during PostLoad"), *Op->GetName().ToString(), NewOps.Num());
+					UE_LOGF(LogTemp, Log, "IK Retargeter: Op %ls split into %d new ops during PostLoad", *Op->GetName().ToString(), NewOps.Num());
 				}
 			}
 		}

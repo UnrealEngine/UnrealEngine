@@ -344,7 +344,7 @@ void FDisplayClusterConfiguratorProjectionCustomization::BuildParametersForPolic
 	UDisplayClusterBlueprint* Blueprint = FDisplayClusterConfiguratorUtils::FindBlueprintFromObject(EditingObject.Get());
 	if (Blueprint == nullptr)
 	{
-		UE_LOG(DisplayClusterConfiguratorLog, Warning, TEXT("Details policy selection blueprint invalid."));
+		UE_LOGF(DisplayClusterConfiguratorLog, Warning, "Details policy selection blueprint invalid.");
 		return;
 	}
 

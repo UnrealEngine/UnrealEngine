@@ -303,7 +303,7 @@ namespace ResonanceAudio
 	TUniquePtr<ISoundfieldDecoderStream> FAmbisonicsFactory::CreateDecoderStream(const FAudioPluginInitializationParams& InitInfo, const ISoundfieldEncodingSettingsProxy& InitialSettings)
 	{
 		const bool bShouldOutputResonanceAudioThroughSubmix = !ResonanceAudioUtils::IsResonanceAudioTheCurrentSpatializationPlugin();
-		UE_CLOG(!bShouldOutputResonanceAudioThroughSubmix, LogAudio, Display, TEXT("Since Resonance Audio is the currently selected spatialization plugin. The output of this plugin will be sent through the Reverb Plugin submix."));
+		UE_CLOGF(!bShouldOutputResonanceAudioThroughSubmix, LogAudio, Display, "Since Resonance Audio is the currently selected spatialization plugin. The output of this plugin will be sent through the Reverb Plugin submix.");
 		return TUniquePtr<ISoundfieldDecoderStream>(new FDecoder(bShouldOutputResonanceAudioThroughSubmix));
 	}
 

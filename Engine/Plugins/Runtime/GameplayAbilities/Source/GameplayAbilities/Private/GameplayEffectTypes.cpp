@@ -579,8 +579,8 @@ bool FGameplayTagCountContainer::NetDeltaSerialize(FNetDeltaSerializeInfo & Delt
 				});
 
 			// Warn if the ReplicationState ever changed; it's an indication that the code that uses it has conflicting tag count requirements
-			UE_CLOG(OldItem && OldItem->ReplicationState > CountItem.ReplicationState, LogAbilitySystem, Warning,
-				TEXT("Existing tag: %s with \"%s\" replication state now serializing with state \"%s\""), 
+			UE_CLOGF(OldItem && OldItem->ReplicationState > CountItem.ReplicationState, LogAbilitySystem, Warning,
+				"Existing tag: %ls with \"%ls\" replication state now serializing with state \"%ls\"", 
 				*CountItem.Tag.ToString(), *UEnum::GetDisplayValueAsText(OldItem->ReplicationState).ToString(), *UEnum::GetDisplayValueAsText(CountItem.ReplicationState).ToString());
 
 			if (CountItem.ReplicationState == EGameplayTagReplicationState::None)
@@ -1772,7 +1772,7 @@ void FMinimalReplicationTagCountMap::UpdateOwnerTagMap()
 			const int32 NewValue = It->Value;
 
 			Owner->SetTagMapCount(Tag, NewValue);
-			UE_CLOG((NewValue != It->Value), LogAbilitySystem, Warning, TEXT("Callback for SetTagMapCount(%s, %d) caused its own TagCount to change to %d (likely an unwanted recursion in your registered TagChanged Listeners)"), *Tag.ToString(), NewValue, It->Value);
+			UE_CLOGF((NewValue != It->Value), LogAbilitySystem, Warning, "Callback for SetTagMapCount(%ls, %d) caused its own TagCount to change to %d (likely an unwanted recursion in your registered TagChanged Listeners)", *Tag.ToString(), NewValue, It->Value);
 		}
 
 		for (auto It = TagMap.CreateIterator(); It; ++It)

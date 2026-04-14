@@ -697,7 +697,7 @@ void FWebSocketMessageHandler::HandleWebSocketPresetModifyProperty(const FRemote
 		break;
 
 	default:
-		UE_LOG(LogRemoteControl, Warning, TEXT("Unknown transaction mode %d"), int(Body.TransactionMode));
+		UE_LOGF(LogRemoteControl, Warning, "Unknown transaction mode %d", int(Body.TransactionMode));
 		return;
 	}
 
@@ -768,7 +768,7 @@ void FWebSocketMessageHandler::HandleWebSocketFunctionCall(const FRemoteControlW
 	FString ValidateFunctionError;
 	if (!WebRemoteControlInternalUtils::ValidateFunctionCall(Call, &ValidateFunctionError))
 	{
-		UE_LOG(LogRemoteControl, Warning, TEXT("WebSocket Function call failed. Error: %s"), *ValidateFunctionError);
+		UE_LOGF(LogRemoteControl, Warning, "WebSocket Function call failed. Error: %ls", *ValidateFunctionError);
 		return;
 	}
 
@@ -885,7 +885,7 @@ void FWebSocketMessageHandler::ProcessChangedControllers()
 			continue;
 		}
 		
-		UE_LOG(LogRemoteControl, VeryVerbose, TEXT("(%s) Broadcasting controllers changed event."), *Preset->GetName());
+		UE_LOGF(LogRemoteControl, VeryVerbose, "(%ls) Broadcasting controllers changed event.", *Preset->GetName());
 
 		// Each client will have a custom payload that doesn't contain the events it triggered.
 		for (const TPair<FGuid, TSet<FGuid>>& ClientToModifications : Entry.Value)
@@ -931,7 +931,7 @@ void FWebSocketMessageHandler::ProcessAddedControllers()
 			continue;
 		}
 		
-		UE_LOG(LogRemoteControl, VeryVerbose, TEXT("(%s) Broadcasting controllers added event."), *Preset->GetName());
+		UE_LOGF(LogRemoteControl, VeryVerbose, "(%ls) Broadcasting controllers added event.", *Preset->GetName());
 
 		FRCPresetDescription AddedControllerDescription;
 		AddedControllerDescription.Name = Preset->GetName();
@@ -964,7 +964,7 @@ void FWebSocketMessageHandler::ProcessRemovedControllers()
 
 		ensure(Entry.Value.Key.Num() == Entry.Value.Value.Num());
 		
-		UE_LOG(LogRemoteControl, VeryVerbose, TEXT("(%s) Broadcasting controllers removed event."), *Preset->GetName());
+		UE_LOGF(LogRemoteControl, VeryVerbose, "(%ls) Broadcasting controllers removed event.", *Preset->GetName());
 		
 		TArray<uint8> Payload;
 		WebRemoteControlUtils::SerializeMessage(FRCPresetControllersRemovedEvent{ Preset->GetPresetName(), Preset->GetPresetId(), Entry.Value.Value, Entry.Value.Key }, Payload);
@@ -990,7 +990,7 @@ void FWebSocketMessageHandler::ProcessRenamedControllers()
 			continue;
 		}
 		
-		UE_LOG(LogRemoteControl, VeryVerbose, TEXT("(%s) Broadcasting controllers renamed event."), *Preset->GetName());
+		UE_LOGF(LogRemoteControl, VeryVerbose, "(%ls) Broadcasting controllers renamed event.", *Preset->GetName());
 
 		TArray<uint8> Payload;
 		WebRemoteControlUtils::SerializeMessage(FRCPresetControllersRenamedEvent{Preset->GetPresetName(), Preset->GetPresetId(), Entry.Value}, Payload);
@@ -1016,7 +1016,7 @@ void FWebSocketMessageHandler::ProcessChangedProperties()
 			continue;
 		}
 
-		UE_LOG(LogRemoteControl, VeryVerbose, TEXT("(%s) Broadcasting properties changed event."), *Preset->GetName());
+		UE_LOGF(LogRemoteControl, VeryVerbose, "(%ls) Broadcasting properties changed event.", *Preset->GetName());
 
 		// Each client will have a custom payload that doesnt contain the events it triggered.
 		for (const TPair<FGuid, TSet<FGuid>>& ClientToEventsPair : Entry.Value)

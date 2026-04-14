@@ -240,7 +240,7 @@ void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()
 	
 	if (!ensure(World != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get World."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get World.");
 		return;
 	}
 	
@@ -287,7 +287,7 @@ void UMeshPartitionEditorComponent::PostUnregisterMegaMeshComponents()
 	}
 	else
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get World."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get World.");
 	}
 	
 	USelection::SelectionChangedEvent.RemoveAll(this);
@@ -368,7 +368,7 @@ void UMeshPartitionEditorComponent::BuildMegaMeshPreviewSections(TConstArrayView
 	
 	if (!ensure(MegaMesh != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get MegaMesh."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get MegaMesh.");
 		return;
 	}
 
@@ -464,13 +464,13 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 
 	if (!ensure(World != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("PrepareCompiledSections: Cannot get World."));
+		UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections: Cannot get World.");
 		return {};
 	}
 
 	if (!ensure(MeshPartition != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("PrepareCompiledSections: Cannot get MeshPartition."));
+		UE_LOGF(LogMegaMeshEditor, Error, "PrepareCompiledSections: Cannot get MeshPartition.");
 		return {};
 	}
 
@@ -496,7 +496,7 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 
 			if (Section == nullptr)
 			{
-				UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to spawn ACompiledSection for variant '%s'"), *InSectionBuildInfo.BuildVariantName.ToString());
+				UE_LOGF(LogMegaMeshEditor, Error, "Failed to spawn ACompiledSection for variant '%ls'", *InSectionBuildInfo.BuildVariantName.ToString());
 				return nullptr;
 			}
 
@@ -524,7 +524,7 @@ TArray<MeshPartition::ACompiledSection*> UMeshPartitionEditorComponent::PrepareC
 
 	if (InBuildVariant.bSplitSectionsToMatchWorldPartitionRuntimeGrid && !bIsGridSplitValid && !InOutParams.ReuseSection)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("bSplitSectionsToMatchWorldPartitionRuntimeGrid is true but GridCellSize could not be resolved — falling back to single-section build."));
+		UE_LOGF(LogMegaMeshEditor, Warning, "bSplitSectionsToMatchWorldPartitionRuntimeGrid is true but GridCellSize could not be resolved — falling back to single-section build.");
 	}
 
 	if (bIsGridSplitValid)
@@ -647,7 +647,7 @@ void UMeshPartitionEditorComponent::BuildMegaMeshCompiledSectionTextures(MeshPar
 	// Coming out from the ChannelCollection section generation the ChannelTexture is ready to be used and parented to the CompiledSection
 	if (!SectionChannelTexture.Texture)
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("No channel texture for section (%s)."), *InCompiledSection->GetName());
+		UE_LOGF(LogMegaMeshEditor, Error, "No channel texture for section (%ls).", *InCompiledSection->GetName());
 	}
 
 	UPackage* ActorPackage = InCompiledSection->GetOutermost(); // get the actor's package
@@ -806,7 +806,7 @@ void UMeshPartitionEditorComponent::ApplyBuiltMeshToSection(MeshPartition::AComp
 
 	if (!ensure(!PreparedSections.IsEmpty()))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("ApplyBuiltMeshToSection: PrepareCompiledSections returned no sections — skipping."));
+		UE_LOGF(LogMegaMeshEditor, Error, "ApplyBuiltMeshToSection: PrepareCompiledSections returned no sections — skipping.");
 		return;
 	}
 
@@ -1649,7 +1649,7 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 
 	if (!ensure(World != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get World."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get World.");
 		return;
 	}
 

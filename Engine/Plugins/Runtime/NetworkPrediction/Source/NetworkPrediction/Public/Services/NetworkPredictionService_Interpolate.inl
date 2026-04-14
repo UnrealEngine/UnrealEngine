@@ -517,19 +517,19 @@ public:
 
 				if (NetworkPredictionCVars::PrintSyncInterpolation())
 				{
-					UE_LOG(LogNetworkPrediction, Display, TEXT(""));
-					UE_LOG(LogNetworkPrediction, Display, TEXT("Interpolation %s. Frames: %d - %d. InterpolationTimeMS: %d. PCT: %.2f"), ModelDef::GetName(), FromFrame, ToFrame, InterpolationTimeMS, PCT);
+					UE_LOGF(LogNetworkPrediction, Display, "");
+					UE_LOGF(LogNetworkPrediction, Display, "Interpolation %ls. Frames: %d - %d. InterpolationTimeMS: %d. PCT: %.2f", ModelDef::GetName(), FromFrame, ToFrame, InterpolationTimeMS, PCT);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT("From: %d"), FromTimeMS);
+					UE_LOGF(LogNetworkPrediction, Display, "From: %d", FromTimeMS);
 					FNetworkPredictionDriver<ModelDef>::template LogUserState<SyncType>(FromFrameData.SyncState);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT("To: %d"), ToTimeMS);
+					UE_LOGF(LogNetworkPrediction, Display, "To: %d", ToTimeMS);
 					FNetworkPredictionDriver<ModelDef>::template LogUserState<SyncType>(ToFromData.SyncState);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT("Interpolated: "));
+					UE_LOGF(LogNetworkPrediction, Display, "Interpolated: ");
 					FNetworkPredictionDriver<ModelDef>::template LogUserState<SyncType>(Instance.SyncState);
 
-					UE_LOG(LogNetworkPrediction, Display, TEXT(""));
+					UE_LOGF(LogNetworkPrediction, Display, "");
 				}
 			}
 			else
@@ -538,7 +538,7 @@ public:
 
 				if (FMath::Abs(ActualTimeMS - InterpolationTimeMS) > 100)
 				{
-					UE_LOG(LogNetworkPrediction, Display, TEXT("[Interpolate] Interpolation out of sync. We don't have valid frames for this time for this sim. Frame %d. TimeMS: %d. @ %d"), FromFrame, ActualTimeMS, InterpolationTimeMS);
+					UE_LOGF(LogNetworkPrediction, Display, "[Interpolate] Interpolation out of sync. We don't have valid frames for this time for this sim. Frame %d. TimeMS: %d. @ %d", FromFrame, ActualTimeMS, InterpolationTimeMS);
 				}
 
 				typename FInstance::FFrame& FrameData = Instance.ClientRecvFrames[FromFrame];

@@ -21,7 +21,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 	{
 		if (!IsValid(Skeleton))
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("The Training Data Processor settings are not valid."));
+			UE_LOGF(LogMLDeformer, Error, "The Training Data Processor settings are not valid.");
 			return false;
 		}
 
@@ -31,7 +31,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		// Now iterate over all enabled and valid input animations, and sample their frames.
 		if (!SampleFrames(Settings, *Skeleton))
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Failed to sample frames, user probably cancelled."));
+			UE_LOGF(LogMLDeformer, Warning, "Failed to sample frames, user probably cancelled.");
 			return false;
 		}
 
@@ -42,7 +42,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		{
 			if (!RemixPoses(Settings, RefSkeleton))
 			{
-				UE_LOG(LogMLDeformer, Warning, TEXT("No best frames found, user probably cancelled."));
+				UE_LOGF(LogMLDeformer, Warning, "No best frames found, user probably cancelled.");
 				return false;
 			}
 		}
@@ -55,7 +55,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 			FramesToInclude = FindBestFrameIndices(Settings.NumOutputFrames, RefSkeleton);
 			if (FramesToInclude.IsEmpty())
 			{
-				UE_LOG(LogMLDeformer, Warning, TEXT("No best frames found, user probably cancelled."));
+				UE_LOGF(LogMLDeformer, Warning, "No best frames found, user probably cancelled.");
 				return false;
 			}
 		}
@@ -64,7 +64,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		// If FramesToInclude is empty it will just include all the frames.
 		if (!SaveAnimationDataInAnimSequence(Settings, RefSkeleton, FramesToInclude))
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Failed to save results of the training data processor into the output animation sequence."));
+			UE_LOGF(LogMLDeformer, Warning, "Failed to save results of the training data processor into the output animation sequence.");
 			return false;
 		}
 
@@ -213,7 +213,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 			} // For all animations.
 
 			const SIZE_T NumBytes = AnimFrameData.Transforms.NumBytes();
-			UE_LOG(LogMLDeformer, Display, TEXT("Sampled frame data: %zu Bytes (%.2f MB)"), NumBytes, NumBytes/(double)(1000*1000));
+			UE_LOGF(LogMLDeformer, Display, "Sampled frame data: %zu Bytes (%.2f MB)", NumBytes, NumBytes/(double)(1000*1000));
 		}
 
 		return true;

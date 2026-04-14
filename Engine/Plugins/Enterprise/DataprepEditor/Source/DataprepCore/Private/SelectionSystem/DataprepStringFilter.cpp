@@ -53,7 +53,7 @@ TArray<UObject*> UDataprepStringFilter::FilterObjects(const TArrayView<UObject* 
 		return DataprepSelectionSystemUtils::FilterObjects< UDataprepStringFilter, UDataprepStringFetcher, FString >( *this, *StringFetcher, Objects );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepStringFilter::FilterObjects: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepStringFilter::FilterObjects: There was no Fetcher" );
 	return {};
 }
 
@@ -64,7 +64,7 @@ void UDataprepStringFilter::FilterAndGatherInfo(const TArrayView<UObject*>& InOb
 		return DataprepSelectionSystemUtils::FilterAndGatherInfo< UDataprepStringFilter, UDataprepStringFetcher, FString >( *this, *StringFetcher, InObjects, OutFilterResults );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepStringFilter::FilterAndGatherInfo: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepStringFilter::FilterAndGatherInfo: There was no Fetcher" );
 }
 
 void UDataprepStringFilter::FilterAndStoreInArrayView(const TArrayView<UObject*>& InObjects, const TArrayView<bool>& OutFilterResults) const
@@ -74,7 +74,7 @@ void UDataprepStringFilter::FilterAndStoreInArrayView(const TArrayView<UObject*>
 		return DataprepSelectionSystemUtils::FilterAndStoreInArrayView< UDataprepStringFilter, UDataprepStringFetcher, FString >( *this, *StringFetcher, InObjects, OutFilterResults );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepStringFilter::FilterAndStoreInArrayView: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepStringFilter::FilterAndStoreInArrayView: There was no Fetcher" );
 }
 
 TSubclassOf<UDataprepFetcher> UDataprepStringFilter::GetAcceptedFetcherClass() const
@@ -98,7 +98,7 @@ void UDataprepStringFilter::SetFetcher(const TSubclassOf<UDataprepFetcher>& Fetc
 	else
 	{
 		ensure( false );
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepStringFilter::SetFetcher: The Fetcher Class is not compatible") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepStringFilter::SetFetcher: The Fetcher Class is not compatible" );
 	}
 }
 

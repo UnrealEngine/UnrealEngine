@@ -233,7 +233,7 @@ void UPCGComputeKernel::GatherAdditionalSources(TArray<TObjectPtr<UComputeSource
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Default additional compute source '%s' could not be resolved for kernel '%s'."), *AdditionalSourcePath.ToString(), *GetName());
+			UE_LOGF(LogPCG, Error, "Default additional compute source '%ls' could not be resolved for kernel '%ls'.", *AdditionalSourcePath.ToString(), *GetName());
 		}
 	}
 }

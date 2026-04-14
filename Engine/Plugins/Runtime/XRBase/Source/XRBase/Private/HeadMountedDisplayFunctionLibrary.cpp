@@ -317,7 +317,7 @@ void UHeadMountedDisplayFunctionLibrary::SetSpectatorScreenMode(ESpectatorScreen
 	}
 	else
 	{
-		UE_LOG(LogHMD, Warning, TEXT("SetSpectatorScreenMode called, but the SpectatorScreenController was not found.  Perhaps this platform does not support spectator screen?  Ignoring this call."));
+		UE_LOGF(LogHMD, Warning, "SetSpectatorScreenMode called, but the SpectatorScreenController was not found.  Perhaps this platform does not support spectator screen?  Ignoring this call.");
 	}
 }
 
@@ -328,7 +328,7 @@ void UHeadMountedDisplayFunctionLibrary::SetSpectatorScreenTexture(UTexture* InT
 	{
 		if (!InTexture)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("SetSpectatorScreenTexture blueprint function called with null Texture!"));
+			UE_LOGF(LogHMD, Warning, "SetSpectatorScreenTexture blueprint function called with null Texture!");
 		}
 
 		Controller->SetSpectatorScreenTexture(InTexture);

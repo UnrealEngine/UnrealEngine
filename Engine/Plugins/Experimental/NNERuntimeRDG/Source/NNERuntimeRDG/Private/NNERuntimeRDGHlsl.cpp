@@ -112,7 +112,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 					FOperatorRegistryHlsl* Registry = FOperatorRegistryHlsl::Get();
 					check(Registry != nullptr);
 					FString SupportMatrix = Registry->ListAllRegisteredOperators();
-					UE_LOG(LogNNERuntimeRDGHlsl, Display, TEXT("Operators support matrix: \n%s"), *SupportMatrix);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Display, "Operators support matrix: \n%ls", *SupportMatrix);
 				}
 			)
 		);
@@ -127,7 +127,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			{
 				if (bShouldLog)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Cannot create the model data with id %s (Filetype: %s), Only 'onnx' file type is supported"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Cannot create the model data with id %ls (Filetype: %ls), Only 'onnx' file type is supported", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 				}
 				return UNNERuntimeRDGHlslImpl::ECanCreateModelDataStatus::Fail;
 			}
@@ -137,7 +137,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			{
 				if (bShouldLog)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Cannot create the model data with id %s (Filetype: %s), models > 2GBs are not supported"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Cannot create the model data with id %ls (Filetype: %ls), models > 2GBs are not supported", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 				}
 				return UNNERuntimeRDGHlslImpl::ECanCreateModelDataStatus::Fail;
 			}
@@ -146,7 +146,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			{
 				if (bShouldLog)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Cannot create the model data with id %s (Filetype: %s), external data not supported at the moment, please convert the model to internal storage. See https://onnx.ai/onnx/repo-docs/ExternalData.html"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Cannot create the model data with id %ls (Filetype: %ls), external data not supported at the moment, please convert the model to internal storage. See https://onnx.ai/onnx/repo-docs/ExternalData.html", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 				}
 				return UNNERuntimeRDGHlslImpl::ECanCreateModelDataStatus::Fail;
 			}
@@ -155,7 +155,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 #else
 			if (bShouldLog)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Cannot create the model data with id %s (Filetype: %s), NNERuntimeRDGUtils is not available on this platform"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+				UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Cannot create the model data with id %ls (Filetype: %ls), NNERuntimeRDGUtils is not available on this platform", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 			}
 			return UNNERuntimeRDGHlslImpl::ECanCreateModelDataStatus::Fail;
 #endif
@@ -232,7 +232,7 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeRDGHlslImplRDG::CreateModelRDG(const T
 {
 	if (CanCreateModelRDG(ModelData) != ECanCreateModelRDGStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Cannot create a model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Cannot create a model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelRDG>();
 	}
 

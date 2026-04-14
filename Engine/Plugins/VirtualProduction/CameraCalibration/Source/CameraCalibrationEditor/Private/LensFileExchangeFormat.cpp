@@ -640,7 +640,7 @@ void FLensFileExchange::ExtractDistortionParameters(const ULensFile* LensFile)
 					}
 					else
 					{
-						UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Expected %d parameters for zoom %f but only %d are available."), NumDistortionParams, Zoom, DistortionInfo.Parameters.Num());
+						UE_LOGF(LogCameraCalibrationEditor, Warning, "Expected %d parameters for zoom %f but only %d are available.", NumDistortionParams, Zoom, DistortionInfo.Parameters.Num());
 					}
 				}
 			}
@@ -655,7 +655,7 @@ void FLensFileExchange::ExtractSTMaps(const ULensFile* LensFile)
 	if (LensFile->STMapTable.GetFocusPointNum() > 0)
 	{
 		// TODO: Extract the STMaps from the LensFile to create a new FLensFileParameterTable
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("STMaps are not yet supported when exporting a LensFile"));
+		UE_LOGF(LogCameraCalibrationEditor, Warning, "STMaps are not yet supported when exporting a LensFile");
 	}
 }
 

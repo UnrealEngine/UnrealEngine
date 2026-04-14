@@ -10,12 +10,12 @@ class FOnlineUser;
 ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogOnlineUser, Log, All);
 #define UE_LOG_ONLINE_USER(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogOnlineUser, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogOnlineUser, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 #define UE_CLOG_ONLINE_USER(Conditional, Verbosity, Format, ...) \
 { \
-	UE_CLOG(Conditional, LogOnlineUser, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_CLOGF(Conditional, LogOnlineUser, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 /**

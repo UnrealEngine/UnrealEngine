@@ -66,7 +66,7 @@ void FMovieRenderPipelineCoreModule::StartupModule()
 	if (IsTryingToRenderMovieFromCommandLine(SequenceAssetValue, SettingsAssetValue, MoviePipelineLocalExecutorClassType, MoviePipelineClassType))
 	{
 
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Detected that the user intends to render a movie. Waiting until engine loop init is complete to ensure "));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Detected that the user intends to render a movie. Waiting until engine loop init is complete to ensure ");
 
 		// Register a hook to wait until the engine has finished loading to increase the likelihood that the desired classes are loaded.
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(this, &FMovieRenderPipelineCoreModule::OnMapLoadFinished);

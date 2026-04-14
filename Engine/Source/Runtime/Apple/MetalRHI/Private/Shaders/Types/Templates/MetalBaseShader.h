@@ -157,7 +157,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 	SourceCRC = Header.SourceCRC;
 
 	// If this triggers than a level above us has failed to provide valid shader data and the cook is probably bogus
-	UE_CLOG(Header.SourceLen == 0 || Header.SourceCRC == 0, LogMetal, Fatal, TEXT("Invalid Shader Bytecode provided."));
+	UE_CLOGF(Header.SourceLen == 0 || Header.SourceCRC == 0, LogMetal, Fatal, "Invalid Shader Bytecode provided.");
 
 	// remember where the header ended and code (precompiled or source) begins
 	int32 CodeOffset = Ar.Tell();
@@ -194,7 +194,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 	if (!OfflineCompiledFlag)
 	{
-		UE_LOG(LogMetal, Display, TEXT("Loaded a text shader (will be slower to load)"));
+		UE_LOGF(LogMetal, Display, "Loaded a text shader (will be slower to load)");
 	}
 
 	const bool bOfflineCompile = (OfflineCompiledFlag > 0);
@@ -222,7 +222,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 			}
 			else
 			{
-				UE_LOG(LogMetal, Warning, TEXT("-metalshaderdebug was used but shader source are unavailable, please use r.Shaders.ExtraData=1 or enable AllowsRuntimeShaderCompiling for the platform and add CFLAG_Debug to this shader before cooking."));
+				UE_LOGF(LogMetal, Warning, "-metalshaderdebug was used but shader source are unavailable, please use r.Shaders.ExtraData=1 or enable AllowsRuntimeShaderCompiling for the platform and add CFLAG_Debug to this shader before cooking.");
 			}
 		}
 #endif
@@ -303,7 +303,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 				if (!Library)
 				{
-                    UE_LOG(LogMetal, Display, TEXT("Failed to create library: %s"), *NSStringToFString(AError->description()));
+                    UE_LOGF(LogMetal, Display, "Failed to create library: %ls", *NSStringToFString(AError->description()));
 				}
 			}
 		}
@@ -389,7 +389,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 					MetalVersion = MTL::LanguageVersion3_1;
 					break;
 				default:
-					UE_LOG(LogRHI, Fatal, TEXT("Failed to create shader with unknown version %d: %s"), Header.Version, *NSStringToFString(NewShaderString));
+					UE_LOGF(LogRHI, Fatal, "Failed to create shader with unknown version %d: %ls", Header.Version, *NSStringToFString(NewShaderString));
 					MetalVersion = MTL::LanguageVersion2_4;
 					break;
 #endif
@@ -405,14 +405,14 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 			Library = NS::TransferPtr(Device.GetDevice()->newLibrary(NewShaderString, CompileOptions, &Error));
 			if (Library.get() == nullptr)
 			{
-				UE_LOG(LogRHI, Error, TEXT("*********** Error\n%s"), *NSStringToFString(NewShaderString));
-				UE_LOG(LogRHI, Fatal, TEXT("Failed to create shader: %s"), *NSStringToFString(Error->description()));
+				UE_LOGF(LogRHI, Error, "*********** Error\n%ls", *NSStringToFString(NewShaderString));
+				UE_LOGF(LogRHI, Fatal, "Failed to create shader: %ls", *NSStringToFString(Error->description()));
 			}
 			else if (Error != nullptr)
 			{
 				// Warning...
-				UE_LOG(LogRHI, Warning, TEXT("*********** Warning\n%s"), *NSStringToFString(NewShaderString));
-				UE_LOG(LogRHI, Warning, TEXT("Created shader with warnings: %s"), *NSStringToFString(Error->description()));
+				UE_LOGF(LogRHI, Warning, "*********** Warning\n%ls", *NSStringToFString(NewShaderString));
+				UE_LOGF(LogRHI, Warning, "Created shader with warnings: %ls", *NSStringToFString(Error->description()));
 			}
 
 			MetalCodeNSString = NewShaderString;
@@ -490,8 +490,8 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 			{
 				NS::Error* Error;
 				Function = NS::TransferPtr(Library->newFunction(Descriptor, &Error));
-				UE_CLOG(Function.get() == nullptr, LogMetal, Error, TEXT("Failed to create function: %s"), *NSStringToFString(Error->description()));
-				UE_CLOG(Function.get() == nullptr, LogMetal, Fatal, TEXT("*********** Error\n%s"), *NSStringToFString(GetSourceCode()));
+				UE_CLOGF(Function.get() == nullptr, LogMetal, Error, "Failed to create function: %ls", *NSStringToFString(Error->description()));
+				UE_CLOGF(Function.get() == nullptr, LogMetal, Fatal, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
 
 				check(Function);
 				GetMetalCompiledShaderCache().Add(Key, Library, Function);
@@ -504,8 +504,8 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
 			{
 				const std::function<void(MTL::Function* pFunction, NS::Error* pError)> Handler = [Key, this](MTL::Function* NewFunction, NS::Error* Error)
 				{
-					UE_CLOG(NewFunction == nullptr, LogMetal, Error, TEXT("Failed to create function: %s"), *NSStringToFString(Error->description()));
-					UE_CLOG(NewFunction == nullptr, LogMetal, Fatal, TEXT("*********** Error\n%s"), *NSStringToFString(GetSourceCode()));
+					UE_CLOGF(NewFunction == nullptr, LogMetal, Error, "Failed to create function: %ls", *NSStringToFString(Error->description()));
+					UE_CLOGF(NewFunction == nullptr, LogMetal, Fatal, "*********** Error\n%ls", *NSStringToFString(GetSourceCode()));
 
 					GetMetalCompiledShaderCache().Add(Key, Library, NS::RetainPtr(NewFunction));
 				};

@@ -21,7 +21,7 @@ ULevelSnapshot* ULevelSnapshotsEditorFunctionLibrary::TakeLevelSnapshotAndSaveTo
 
 	if (!TargetWorld)
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Snapshot taken with no valid World set"));
+		UE_LOGF(LogLevelSnapshots, Warning, "Snapshot taken with no valid World set");
 		return nullptr;
 	}
 
@@ -37,7 +37,7 @@ void ULevelSnapshotsEditorFunctionLibrary::TakeAndSaveLevelSnapshotEditorWorld(c
 	}
 	else
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Could not find valid Editor World."));
+		UE_LOGF(LogLevelSnapshots, Warning, "Could not find valid Editor World.");
 	}
 }
 

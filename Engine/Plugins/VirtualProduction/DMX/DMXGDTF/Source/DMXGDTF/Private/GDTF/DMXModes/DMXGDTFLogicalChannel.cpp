@@ -74,7 +74,7 @@ namespace UE::DMX::GDTF
 			}
 		}
 
-		UE_LOG(LogDMXGDTF, Warning, TEXT("Could not find definition for snap '%s'."), *GDTFString);
+		UE_LOGF(LogDMXGDTF, Warning, "Could not find definition for snap '%ls'.", *GDTFString);
 		return EDMXGDTFLogicalChannelSnap::No;
 	}
 
@@ -96,7 +96,7 @@ namespace UE::DMX::GDTF
 			}
 		}
 
-		UE_LOG(LogDMXGDTF, Warning, TEXT("Could not find definition for snap '%s'."), *GDTFString);
+		UE_LOGF(LogDMXGDTF, Warning, "Could not find definition for snap '%ls'.", *GDTFString);
 		return EDMXGDTFLogicalChannelMaster::None;
 	}
 }

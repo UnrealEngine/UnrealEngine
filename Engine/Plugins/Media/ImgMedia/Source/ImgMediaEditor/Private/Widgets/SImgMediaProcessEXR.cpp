@@ -320,7 +320,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 		if (!PlatformFile.CreateDirectoryTree(*OutPath))
 		{
 			const FText Message = FText::Format(LOCTEXT("FailedToCreateOutputTree", "Failed to create output directory \"{0}\""), FText::FromString(OutPath)); 
-			UE_LOG(LogImgMediaEditor, Error, TEXT("ProcessEXR: %s."), *Message.ToString());
+			UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
 			SetNotificationTextSafe(ConfirmNotification, Message);
 			bIsCancelling = true;
 			return;
@@ -332,7 +332,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	if (InputPath.IsEmpty())
 	{
 		const FText Message = FText::Format(LOCTEXT("InvalidInputPath", "Specified input path \"{0}\" is invalid."), FText::FromString(Options->InputPath.FilePath)); 
-		UE_LOG(LogImgMediaEditor, Error, TEXT("ProcessEXR: %s."), *Message.ToString());
+		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
 		SetNotificationTextSafe(ConfirmNotification, Message);
 		bIsCancelling = true;
 		return;
@@ -342,7 +342,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	if (!FPaths::DirectoryExists(SequencePath))
 	{
 		const FText Message = FText::Format(LOCTEXT("InvalidSequencePath", "Specified input directory directory \"{0}\" does not exist."), FText::FromString(SequencePath));
-		UE_LOG(LogImgMediaEditor, Error, TEXT("ProcessEXR: %s."), *Message.ToString());
+		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
 		SetNotificationTextSafe(ConfirmNotification, Message);
 		bIsCancelling = true;
 		return;
@@ -352,11 +352,11 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	IFileManager::Get().FindFiles(FoundFiles, *SequencePath, TEXT("*"));
 	FoundFiles.RemoveAll([](const FString& FileName) { return FileName.StartsWith(TEXT(".")); });
 	FoundFiles.Sort();
-	UE_LOG(LogImgMediaEditor, Warning, TEXT("Found %i image files in %s to import."), FoundFiles.Num(), *SequencePath);
+	UE_LOGF(LogImgMediaEditor, Warning, "Found %i image files in %ls to import.", FoundFiles.Num(), *SequencePath);
 	if (FoundFiles.Num() == 0)
 	{
 		const FText Message = LOCTEXT("NoFilesToImport", "No files to import.");
-		UE_LOG(LogImgMediaEditor, Error, TEXT("ProcessEXR: %s."), *Message.ToString());
+		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
 		SetNotificationTextSafe(ConfirmNotification, Message);
 		bIsCancelling = true;
 		return;
@@ -369,7 +369,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 	if (ImageFormat == EImageFormat::Invalid)
 	{
 		const FText Message = FText::Format(LOCTEXT("InvalidFileFormat", "Invalid file format \"{0}\""), FText::FromString(Ext));
-		UE_LOG(LogImgMediaEditor, Error, TEXT("ProcessEXR: %s."), *Message.ToString());
+		UE_LOGF(LogImgMediaEditor, Error, "ProcessEXR: %ls.", *Message.ToString());
 		SetNotificationTextSafe(ConfirmNotification, Message);
 		bIsCancelling = true;
 		return;
@@ -412,7 +412,7 @@ void SImgMediaProcessEXR::ProcessAllImages()
 				TRACE_CPUPROFILER_EVENT_SCOPE(SImgMediaProcessEXR::ProcessImageCustom:LoadImage);
 				if (!FImageUtils::LoadImage(*FullFileName, Image))
 				{
-					UE_LOG(LogImgMediaEditor, Error, TEXT("Failed to load %s"), *FullFileName);
+					UE_LOGF(LogImgMediaEditor, Error, "Failed to load %ls", *FullFileName);
 					--NumActive;
 					return;
 				}
@@ -507,7 +507,7 @@ void SImgMediaProcessEXR::ProcessImageCustom(const FImage& InImage,
 		InTileWidth, InTileHeight, InTileBorder, bInEnableMips,
 		ImageParameters, InName);
 #else // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
-	UE_LOG(LogImgMediaEditor, Error, TEXT("EXR not supported on this platform."));
+	UE_LOGF(LogImgMediaEditor, Error, "EXR not supported on this platform.");
 #endif // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
 }
 
@@ -707,7 +707,7 @@ void SImgMediaProcessEXR::ProcessImageCustomRawData(TArray64<uint8>& RawData,
 	}
 
 #else // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
-	UE_LOG(LogImgMediaEditor, Error, TEXT("EXR not supported on this platform."));
+	UE_LOGF(LogImgMediaEditor, Error, "EXR not supported on this platform.");
 #endif // IMGMEDIAEDITOR_EXR_SUPPORTED_PLATFORM
 }
 
@@ -785,7 +785,7 @@ void SImgMediaProcessEXR::TileData(uint8* SourceData, TArray64<uint8>& DestArray
 	// but this shuld not happen in practice.
 	if ((InTileBorder > TileWidth) || (InTileBorder > TileHeight))
 	{
-		UE_LOG(LogImgMediaEditor, Error, TEXT("Tile border is larger than tile size. Clamping to tile size."));
+		UE_LOGF(LogImgMediaEditor, Error, "Tile border is larger than tile size. Clamping to tile size.");
 		InTileBorder = FMath::Min(TileWidth, TileHeight);
 	}
 
@@ -902,8 +902,8 @@ void SImgMediaProcessEXR::HandleProcessing()
 				PlayerFrame = (int32)FMath::RoundHalfToEven(MediaPlayer->GetTime().GetTotalSeconds() / FrameDuration.GetTotalSeconds());
 			}
 
-			UE_LOG(LogImgMediaEditor, Verbose,
-				TEXT("ProcessImages Time:%f PlayerTime:%f Duration:%f Frame:%d"),
+			UE_LOGF(LogImgMediaEditor, Verbose,
+				"ProcessImages Time:%f PlayerTime:%f Duration:%f Frame:%d",
 				CurrentTime.GetTotalSeconds(),
 				MediaPlayer->GetTime().GetTotalSeconds(),
 				MediaPlayer->GetDuration().GetTotalSeconds(), PlayerFrame);
@@ -968,7 +968,7 @@ void SImgMediaProcessEXR::HandleProcessing()
 					}
 					else
 					{
-						UE_LOG(LogImgMediaEditor, Error, TEXT("ProcessImages failed to get raw data."));
+						UE_LOGF(LogImgMediaEditor, Error, "ProcessImages failed to get raw data.");
 					}
 
 					// Update notification.

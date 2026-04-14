@@ -128,14 +128,14 @@ namespace UE::Learning::SocketTraining
 
 			if (OutNetworkBuffer.Num() != OutNetwork.GetSnapshotByteNum())
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error receiving network. Incorrect buffer size. Buffer is %i bytes, expected %i."), OutNetworkBuffer.Num(), OutNetwork.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error receiving network. Incorrect buffer size. Buffer is %i bytes, expected %i.", OutNetworkBuffer.Num(), OutNetwork.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else
 			{
 				if (!OutNetwork.LoadFromSnapshot(MakeArrayView(OutNetworkBuffer.GetData(), OutNetworkBuffer.Num())))
 				{
-					UE_LOG(LogLearning, Error, TEXT("Error receiving network. Invalid Format."));
+					UE_LOGF(LogLearning, Error, "Error receiving network. Invalid Format.");
 					bSuccess = false;
 				}
 				else
@@ -190,7 +190,7 @@ namespace UE::Learning::SocketTraining
 	{
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Sending config..."));
+			UE_LOGF(LogLearning, Display, "Sending config...");
 		}
 
 		const uint8 Signal = (uint8)ESignal::SendConfig;
@@ -255,7 +255,7 @@ namespace UE::Learning::SocketTraining
 	{
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Pushing Network..."));
+			UE_LOGF(LogLearning, Display, "Pushing Network...");
 		}
 
 		bool bSuccess = false;
@@ -263,7 +263,7 @@ namespace UE::Learning::SocketTraining
 			FScopeNullableReadLock ScopeLock(NetworkLock);
 			if (NetworkBuffer.Num() != Network.GetSnapshotByteNum())
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error sending network. Incorrect buffer size. Buffer is %i bytes, expected %i."), NetworkBuffer.Num(), Network.GetSnapshotByteNum());
+				UE_LOGF(LogLearning, Error, "Error sending network. Incorrect buffer size. Buffer is %i bytes, expected %i.", NetworkBuffer.Num(), Network.GetSnapshotByteNum());
 				bSuccess = false;
 			}
 			else
@@ -297,7 +297,7 @@ namespace UE::Learning::SocketTraining
 	{
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Pushing Experience..."));
+			UE_LOGF(LogLearning, Display, "Pushing Experience...");
 		}
 
 		const uint8 Signal = (uint8)ESignal::SendExperience;
@@ -393,7 +393,7 @@ namespace UE::Learning::SocketTraining
 	{
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Pushing Experience..."));
+			UE_LOGF(LogLearning, Display, "Pushing Experience...");
 		}
 
 		const int32 EpisodeNum = EpisodeStartsExperience.Num<0>();

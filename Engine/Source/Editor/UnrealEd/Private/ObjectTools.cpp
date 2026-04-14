@@ -447,7 +447,7 @@ namespace ObjectTools
 				bOutIsReferenced = IsReferenced(InObject, GARBAGE_COLLECTION_KEEPFLAGS, EInternalObjectFlags_GarbageCollectionKeepFlags, true, OutMemoryReferences);
 				if (!bOutIsReferenced)
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("Detected inconsistencies between reference gathering algorithms. Switching 'Editor.UseLegacyGetReferencersForDeletion' on for the remainder of this editor session."));
+					UE_LOGF(LogObjectTools, Warning, "Detected inconsistencies between reference gathering algorithms. Switching 'Editor.UseLegacyGetReferencersForDeletion' on for the remainder of this editor session.");
 					CVarUseLegacyGetReferencersForDeletion->Set(1);
 				}
 				if (Transactor)
@@ -984,8 +984,8 @@ namespace ObjectTools
 
 			if (NumObjectsDeleted != ObjectsToDelete.Num())
 			{
-				UE_LOG(LogObjectTools, Warning,
-					TEXT("Existing objects could not be deleted, unable to duplicate %s"),
+				UE_LOGF(LogObjectTools, Warning,
+					"Existing objects could not be deleted, unable to duplicate %ls",
 					*Object->GetFullName());
 				return NULL;
 			}
@@ -1972,7 +1972,7 @@ namespace ObjectTools
 			}
 			else
 			{
-				UE_LOG(LogObjectTools, Warning, TEXT("Failed to consolidate assets: %s"), *Message.ToString());
+				UE_LOGF(LogObjectTools, Warning, "Failed to consolidate assets: %ls", *Message.ToString());
 			}
 		}
 
@@ -2005,7 +2005,7 @@ namespace ObjectTools
 			}
 			else
 			{
-				UE_LOG(LogObjectTools, Warning, TEXT("Failed to consolidate assets: %s"), *Message.ToString());
+				UE_LOGF(LogObjectTools, Warning, "Failed to consolidate assets: %ls", *Message.ToString());
 			}
 		}
 
@@ -2104,7 +2104,7 @@ namespace ObjectTools
 				{
 					FStringOutputDevice Ar;
 					Object->OutputReferencers(Ar, &Refs);
-					UE_LOG(LogObjectTools, Warning, TEXT("%s"), *Ar);  // also print the objects to the log so you can actually utilize the data
+					UE_LOGF(LogObjectTools, Warning, "%ls", *Ar);  // also print the objects to the log so you can actually utilize the data
 
 					// Display a dialog containing all referencers; the dialog is designed to destroy itself upon being closed, so this
 					// allocation is ok and not a memory leak
@@ -2212,7 +2212,7 @@ namespace ObjectTools
 
 					if( PackageToIgnore == NULL )
 					{// An invalid package name was provided.
-						UE_LOG(LogObjectTools, Log,  TEXT("Package to ignore \"%s\" in the list of referenced objects is NULL and should be removed from the list"), *(IgnorePackageNames[PackageNameItr]) );
+						UE_LOGF(LogObjectTools, Log,  "Package to ignore \"%ls\" in the list of referenced objects is NULL and should be removed from the list", *(IgnorePackageNames[PackageNameItr]) );
 					}
 					else
 					{
@@ -2243,7 +2243,7 @@ namespace ObjectTools
 						}
 					}
 
-					UE_LOG(LogObjectTools, Warning, TEXT("%s"), *OutString );
+					UE_LOGF(LogObjectTools, Warning, "%ls", *OutString );
 
 					// Display the object references in a copy-friendly dialog; the dialog is designed to destroy itself upon being closed, so this
 					// allocation is ok and not a memory leak
@@ -2659,7 +2659,7 @@ namespace ObjectTools
 					}
 					else
 					{
-						UE_LOG(LogObjectTools, Warning, TEXT("SCC failed to open '%s' for deletion."), *PackageFilename);
+						UE_LOGF(LogObjectTools, Warning, "SCC failed to open '%ls' for deletion.", *PackageFilename);
 					}
 				}
 				else
@@ -2718,7 +2718,7 @@ namespace ObjectTools
 			{
 				if (SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), SCCFilesToDelete) == ECommandResult::Failed)
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("SCC failed to open the selected files for deletion."));
+					UE_LOGF(LogObjectTools, Warning, "SCC failed to open the selected files for deletion.");
 				}
 			}
 		}
@@ -2918,7 +2918,7 @@ namespace ObjectTools
 				}
 			}
 
-			UE_LOG(LogObjectTools, Error, TEXT("A file that needs to be renamed was detected in Revision Control but not on your disk."));
+			UE_LOGF(LogObjectTools, Error, "A file that needs to be renamed was detected in Revision Control but not on your disk.");
 			LocalizedAssetTools->OpenFilesInRevisionControlRequiredDialog(FilesNeeded);
 
 			if (&OutAssetsWithVariantsToDelete != &InAssetsToDelete)
@@ -2930,7 +2930,7 @@ namespace ObjectTools
 		else if (bRevisionControlWasNeeded)
 		{
 			// Revision Control is needed. Extraction must fail.
-			UE_LOG(LogObjectTools, Error, TEXT("%s"), *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
+			UE_LOGF(LogObjectTools, Error, "%ls", *LocalizedAssetTools->GetRevisionControlIsNotAvailableWarningText().ToString());
 			LocalizedAssetTools->OpenRevisionControlRequiredDialog();
 
 			if (&OutAssetsWithVariantsToDelete != &InAssetsToDelete)
@@ -2946,7 +2946,7 @@ namespace ObjectTools
 			if (!PackageNames.Contains(Package))
 			{
 				FString PackageNameStr = Package.ToString();
-				UE_LOG(LogObjectTools, Display, TEXT("Added asset to extraction (while checking for localized variants): %s"), *PackageNameStr);
+				UE_LOGF(LogObjectTools, Display, "Added asset to extraction (while checking for localized variants): %ls", *PackageNameStr);
 				NewAssetsAdded.Add(FText::AsCultureInvariant(PackageNameStr));
 			}
 		}
@@ -3026,7 +3026,7 @@ namespace ObjectTools
 				});
 		};
 
-		UE_LOG(LogObjectTools, Log, TEXT("Deleting %d worlds: %s"), WorldsToDelete.Num(), *GetCombinedWorldNames(WorldsToDelete));
+		UE_LOGF(LogObjectTools, Log, "Deleting %d worlds: %ls", WorldsToDelete.Num(), *GetCombinedWorldNames(WorldsToDelete));
 
 		TArray<const UWorld*> ActiveWorlds;
 
@@ -3049,7 +3049,7 @@ namespace ObjectTools
 			}
 		}
 
-		UE_LOG(LogObjectTools, Log, TEXT("Currently %d active worlds: %s"), ActiveWorlds.Num(), *GetCombinedWorldNames(ActiveWorlds));
+		UE_LOGF(LogObjectTools, Log, "Currently %d active worlds: %ls", ActiveWorlds.Num(), *GetCombinedWorldNames(ActiveWorlds));
 
 		for (const UWorld* World : WorldsToDelete)
 		{
@@ -3119,7 +3119,7 @@ namespace ObjectTools
 
 			if (!PreDestructiveArgs.Result.bSuccess)
 			{
-				UE_LOG(LogObjectTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+				UE_LOGF(LogObjectTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 				return 0;
 			}
 
@@ -3203,13 +3203,13 @@ namespace ObjectTools
 
 			if ( bUserCanceled )
 			{
-				UE_LOG(LogUObjectGlobals, Warning, TEXT("User canceled delete operation"));
+				UE_LOGF(LogUObjectGlobals, Warning, "User canceled delete operation");
 				return 0;
 			}
 
 			if ( !DeleteModel->DoDelete() )
 			{
-				UE_LOG(LogUObjectGlobals, Warning, TEXT("Could not delete"));
+				UE_LOGF(LogUObjectGlobals, Warning, "Could not delete");
 
 				//@todo ndarnell explain why the delete failed?  Maybe we should show the delete UI
 				// when this fails?
@@ -3272,7 +3272,7 @@ namespace ObjectTools
 
 		if (!PreDestructiveArgs.Result.bSuccess)
 		{
-			UE_LOG(LogObjectTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+			UE_LOGF(LogObjectTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 			return 0;
 		}
 
@@ -3324,13 +3324,13 @@ namespace ObjectTools
 
 		if (bUserCanceled)
 		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("User cancelled privatize operation"));
+			UE_LOGF(LogUObjectGlobals, Warning, "User cancelled privatize operation");
 			return 0;
 		}
 
 		if (!PrivatizeModel->DoPrivatize())
 		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("Could not mark private"));
+			UE_LOGF(LogUObjectGlobals, Warning, "Could not mark private");
 		}
 
 		return PrivatizeModel->GetObjectsPrivatizedCount();
@@ -3668,7 +3668,7 @@ namespace ObjectTools
 				Msg.Append(FString::Printf(TEXT("\tAsset Name: %s\n"), *GetPathNameSafe(ShownObjectsToDelete[I])));
 				Msg.Append(FString::Printf(TEXT("\tAsset Type: %s"), *(ShownObjectsToDelete[I]->GetClass()->GetName())));
 			}
-			UE_LOG(LogUObjectGlobals, Log, TEXT("%s"), *Msg);
+			UE_LOGF(LogUObjectGlobals, Log, "%ls", *Msg);
 		}
 
 		GWarn->BeginSlowTask( NSLOCTEXT("UnrealEd", "Deleting", "Deleting"), true );
@@ -3981,7 +3981,7 @@ namespace ObjectTools
 				// if the delete fails at this point, it means the object won't be able to be purged and might be left in a weird state, as a last resort queue its package for reload
 				else
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("ForceDeleteObject failed to delete %s, this package is now potentially corrupt"), *CurObject->GetName());
+					UE_LOGF(LogObjectTools, Warning, "ForceDeleteObject failed to delete %ls, this package is now potentially corrupt", *CurObject->GetName());
 					PackagesFailedToDelete.AddUnique(CurObject->GetOutermost());
 					It.RemoveCurrent();
 				}
@@ -4505,7 +4505,7 @@ namespace ObjectTools
 							}
 							else
 							{
-								UE_LOG(LogObjectTools, Warning, TEXT("RenameObjectsInternal failed to return a redirector '%s' to its original location. This was because there was already an asset in the way. Deleting redirector."), *Redirector->GetName());
+								UE_LOGF(LogObjectTools, Warning, "RenameObjectsInternal failed to return a redirector '%ls' to its original location. This was because there was already an asset in the way. Deleting redirector.", *Redirector->GetName());
 								DeleteRedirector(Redirector);
 								Redirector = NULL;
 							}
@@ -6046,7 +6046,7 @@ namespace ThumbnailTools
 			{
 				if (PackageName == TEXT("None"))
 				{
-					UE_LOG(LogUObjectGlobals, Warning, TEXT("Attempted to FindCachedThumbnailInPackage named 'None' - PackageName: %s InPackageFileName: %s"), *PackageName, *InPackageFileName);
+					UE_LOGF(LogUObjectGlobals, Warning, "Attempted to FindCachedThumbnailInPackage named 'None' - PackageName: %ls InPackageFileName: %ls", *PackageName, *InPackageFileName);
 					return nullptr;
 				}
 
@@ -6217,7 +6217,7 @@ namespace ThumbnailTools
 
 				if ( FileOffset != -1 && FileOffset < LastFileOffset )
 				{
-					UE_LOG(LogObjectTools, Warning, TEXT("Loaded thumbnail '%s' out of order!: FileOffset:%i    LastFileOffset:%i"), *ObjectPath, FileOffset, LastFileOffset);
+					UE_LOGF(LogObjectTools, Warning, "Loaded thumbnail '%ls' out of order!: FileOffset:%i    LastFileOffset:%i", *ObjectPath, FileOffset, LastFileOffset);
 				}
 
 

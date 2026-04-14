@@ -22,7 +22,7 @@ bool UDisplayClusterSceneComponentSyncParent::IsDirty() const
 	if (IsValid(pParent))
 	{
 		const bool bIsDirty = (LastSyncLoc != pParent->GetRelativeLocation() || LastSyncRot != pParent->GetRelativeRotation() || LastSyncScale != pParent->GetRelativeScale3D());
-		UE_LOG(LogDisplayClusterGame, Verbose, TEXT("SYNC_PARENT: %s dirty state is %s"), *GetSyncId(), *DisplayClusterHelpers::str::BoolToStr(bIsDirty));
+		UE_LOGF(LogDisplayClusterGame, Verbose, "SYNC_PARENT: %ls dirty state is %ls", *GetSyncId(), *DisplayClusterHelpers::str::BoolToStr(bIsDirty));
 		return bIsDirty;
 	}
 

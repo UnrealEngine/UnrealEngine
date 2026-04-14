@@ -183,10 +183,8 @@ bool FSerializedShaderArchive::FindOrAddShaderMapEditor(const FShaderHash& Hash,
 	FShaderMapAssetPaths AssociatedAssetsProxy;
 	if (!AssociatedAssets || AssociatedAssets->IsEmpty())
 	{
-		UE_LOG(LogShaderLibrary, Error,
-			TEXT("FindOrAddShaderMapEditor must be called with non-empty AssociatedAssets using the ShaderMap. ")
-			TEXT("ShaderMaps without assets will be pruned. Pass NAME_None for ShaderMaps that are re-added on every cook. ")
-			TEXT("Hash %s is being assigned to NAME_None and will be pruned next cook."),
+		UE_LOGF(LogShaderLibrary, Error,
+			"FindOrAddShaderMapEditor must be called with non-empty AssociatedAssets using the ShaderMap. " "ShaderMaps without assets will be pruned. Pass NAME_None for ShaderMaps that are re-added on every cook. " "Hash %ls is being assigned to NAME_None and will be pruned next cook.",
 			*Hash.ToString());
 		AssociatedAssetsProxy.Add(NAME_None);
 		AssociatedAssets = &AssociatedAssetsProxy;
@@ -474,7 +472,7 @@ void FShaderUsageVisualizer::SaveShaderUsageBitmap(const FString& Name, EShaderP
 			{
 				if (TSharedPtr<IImageWrapper> PNGImageWrapper = ImageWrapperModule->CreateImageWrapper(EImageFormat::PNG))
 				{
-					UE_LOG(LogShaderLibrary, Log, TEXT("Creating shader usage bitmap for archive %s (NumShaders: %d, preloaded %d, created %d)"), *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
+					UE_LOGF(LogShaderLibrary, Log, "Creating shader usage bitmap for archive %ls (NumShaders: %d, preloaded %d, created %d)", *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
 
 					// find a value close to sqrt(NumShaders)
 					int32 ImageDimension = static_cast<int32>(FMath::Sqrt(static_cast<float>(NumShaders))) + 1;
@@ -539,27 +537,27 @@ void FShaderUsageVisualizer::SaveShaderUsageBitmap(const FString& Name, EShaderP
 
 						if (!FFileHelper::SaveArrayToFile(CompressedData, *FilePath))
 						{
-							UE_LOG(LogShaderLibrary, Warning, TEXT("Couldn't write shader usage bitmap %s"), *FilePath);
+							UE_LOGF(LogShaderLibrary, Warning, "Couldn't write shader usage bitmap %ls", *FilePath);
 						}
 						else
 						{
-							UE_LOG(LogShaderLibrary, Log, TEXT("Saved shader usage bitmap %s. Legend: shaders not loaded from disk - dark grey, loaded to RAM explicitly - green, loaded as part of their compressed group - bright grey, decompressed: blue if they were loaded explicitly, red if just because they were a part of the group. Actually created shaders - white"), 
+							UE_LOGF(LogShaderLibrary, Log, "Saved shader usage bitmap %ls. Legend: shaders not loaded from disk - dark grey, loaded to RAM explicitly - green, loaded as part of their compressed group - bright grey, decompressed: blue if they were loaded explicitly, red if just because they were a part of the group. Actually created shaders - white", 
 								*FilePath);
 						}
 					}
 					else
 					{
-						UE_LOG(LogShaderLibrary, Warning, TEXT("Error creating shader usage bitmap for archive %s (NumShaders: %d, preloaded %d, created %d) - cannot create a PNG image"), *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
+						UE_LOGF(LogShaderLibrary, Warning, "Error creating shader usage bitmap for archive %ls (NumShaders: %d, preloaded %d, created %d) - cannot create a PNG image", *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
 					}
 				}
 				else
 				{
-					UE_LOG(LogShaderLibrary, Warning, TEXT("Couldn't create shader usage bitmap for archive %s (NumShaders: %d, preloaded %d, created %d) - cannot create ImageWrapper for PNG format"), *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
+					UE_LOGF(LogShaderLibrary, Warning, "Couldn't create shader usage bitmap for archive %ls (NumShaders: %d, preloaded %d, created %d) - cannot create ImageWrapper for PNG format", *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
 				}
 			}
 			else
 			{
-				UE_LOG(LogShaderLibrary, Warning, TEXT("Couldn't create shader usage bitmap for archive %s (NumShaders: %d, preloaded %d, created %d) - no ImageWrapper module"), *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
+				UE_LOGF(LogShaderLibrary, Warning, "Couldn't create shader usage bitmap for archive %ls (NumShaders: %d, preloaded %d, created %d) - no ImageWrapper module", *Name, NumShaders, PreloadedShaders.Num(), CreatedShaders.Num());
 			}
 		}
 	}
@@ -596,7 +594,7 @@ void ShaderCodeArchive::DecompressShaderWithOodle(uint8* OutDecompressedShader, 
 	bool bSucceed = FCompression::UncompressMemory(NAME_Oodle, OutDecompressedShader, UncompressedSize, CompressedShaderCode, CompressedSize);
 	if (!bSucceed)
 	{
-		UE_LOG(LogShaderLibrary, Fatal, TEXT("ShaderCodeArchive::DecompressShader(): Could not decompress shader with Oodle. %s"),
+		UE_LOGF(LogShaderLibrary, Fatal, "ShaderCodeArchive::DecompressShader(): Could not decompress shader with Oodle. %ls",
 			*GetDecompressionFailureExtraMessage());
 	}
 }
@@ -853,7 +851,7 @@ static void MakeDebugDirectoryTreeGuarded(const TCHAR* InPath)
 {
 	if (!IFileManager::Get().MakeDirectory(InPath, true))
 	{
-		UE_LOG(LogShaderLibrary, Warning, TEXT("Failed to create directory tree for debug output: %s"), InPath);
+		UE_LOGF(LogShaderLibrary, Warning, "Failed to create directory tree for debug output: %ls", InPath);
 	}
 }
 
@@ -897,7 +895,7 @@ void FSerializedShaderArchive::Serialize(FArchive& Ar)
     FStaticMemoryReader& MemReaderAr = static_cast<FStaticMemoryReader&>(Ar);
     if (Ar.GetArchiveName() != TEXT("FStaticMemoryReader"))
     {
-        UE_LOG(LogShaderLibrary, Fatal, TEXT("mmapped shader archive must be serialized via FStaticMemoryReader"));
+        UE_LOGF(LogShaderLibrary, Fatal, "mmapped shader archive must be serialized via FStaticMemoryReader");
     }
     else
     {
@@ -1018,7 +1016,7 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 	TSharedPtr<FJsonValue> AssetInfoVersion = JsonObject->Values.FindRef(TEXT("AssetInfoVersion"));
 	if (!AssetInfoVersion.IsValid())
 	{
-		UE_LOG(LogShaderLibrary, Warning, TEXT("Rejecting asset info file %s: missing AssetInfoVersion (damaged file?)"), 
+		UE_LOGF(LogShaderLibrary, Warning, "Rejecting asset info file %ls: missing AssetInfoVersion (damaged file?)", 
 			*Ar->GetArchiveName());
 		return false;
 	}
@@ -1026,7 +1024,7 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 	const EAssetInfoVersion FileVersion = static_cast<EAssetInfoVersion>(static_cast<int64>(AssetInfoVersion->AsNumber()));
 	if (FileVersion != EAssetInfoVersion::CurrentVersion)
 	{
-		UE_LOG(LogShaderLibrary, Warning, TEXT("Rejecting asset info file %s: expected version %d, got unsupported version %d."),
+		UE_LOGF(LogShaderLibrary, Warning, "Rejecting asset info file %ls: expected version %d, got unsupported version %d.",
 			*Ar->GetArchiveName(), static_cast<int32>(EAssetInfoVersion::CurrentVersion), static_cast<int32>(FileVersion));
 		return false;
 	}
@@ -1034,13 +1032,13 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 	TSharedPtr<FJsonValue> AssetInfoArrayValue = JsonObject->Values.FindRef(TEXT("ShaderCodeToAssets"));
 	if (!AssetInfoArrayValue.IsValid())
 	{
-		UE_LOG(LogShaderLibrary, Warning, TEXT("Rejecting asset info file %s: missing ShaderCodeToAssets array (damaged file?)"),
+		UE_LOGF(LogShaderLibrary, Warning, "Rejecting asset info file %ls: missing ShaderCodeToAssets array (damaged file?)",
 			*Ar->GetArchiveName());
 		return false;
 	}
 	
 	TArray<TSharedPtr<FJsonValue>> AssetInfoArray = AssetInfoArrayValue->AsArray();
-	UE_LOG(LogShaderLibrary, Display, TEXT("Reading asset info file %s: found %d existing mappings"),
+	UE_LOGF(LogShaderLibrary, Display, "Reading asset info file %ls: found %d existing mappings",
 		*Ar->GetArchiveName(), AssetInfoArray.Num());
 
 	for (int32 IdxPair = 0, NumPairs = AssetInfoArray.Num(); IdxPair < NumPairs; ++IdxPair)
@@ -1048,7 +1046,7 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 		TSharedPtr<FJsonObject> Pair = AssetInfoArray[IdxPair]->AsObject();
 		if (UNLIKELY(!Pair.IsValid()))
 		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("Rejecting asset info file %s: ShaderCodeToAssets array contains unreadable mapping #%d (damaged file?)"),
+			UE_LOGF(LogShaderLibrary, Warning, "Rejecting asset info file %ls: ShaderCodeToAssets array contains unreadable mapping #%d (damaged file?)",
 				*Ar->GetArchiveName(),
 				IdxPair
 				);
@@ -1058,7 +1056,7 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 		TSharedPtr<FJsonValue> ShaderMapHashJson = Pair->Values.FindRef(TEXT("ShaderMapHash"));
 		if (UNLIKELY(!ShaderMapHashJson.IsValid()))
 		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("Rejecting asset info file %s: ShaderCodeToAssets array contains unreadable ShaderMapHash for mapping %d (damaged file?)"),
+			UE_LOGF(LogShaderLibrary, Warning, "Rejecting asset info file %ls: ShaderCodeToAssets array contains unreadable ShaderMapHash for mapping %d (damaged file?)",
 				*Ar->GetArchiveName(),
 				IdxPair
 				);
@@ -1071,7 +1069,7 @@ bool FSerializedShaderArchive::LoadAssetInfo(FArchive* Ar, ECookShaderLibrarySou
 		TSharedPtr<FJsonValue> AssetPathsArrayValue = Pair->Values.FindRef(TEXT("Assets"));
 		if (UNLIKELY(!AssetPathsArrayValue.IsValid()))
 		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("Rejecting asset info file %s: ShaderCodeToAssets array contains unreadable Assets array for mapping %d (damaged file?)"),
+			UE_LOGF(LogShaderLibrary, Warning, "Rejecting asset info file %ls: ShaderCodeToAssets array contains unreadable Assets array for mapping %d (damaged file?)",
 				*Ar->GetArchiveName(),
 				IdxPair
 			);
@@ -1127,7 +1125,7 @@ void FSerializedShaderArchive::CreateFromFilteredAssets(const FSerializedShaderA
 			{
 				// In the behavior before IncrementalCookPruning was implemented, it should never be possible for a ShaderMap
 				// to be lacking an asset. Log a warning and conservatively keep the ShaderMap in every CreateFromFilteredAssets call.
-				UE_LOG(LogShaderLibrary, Warning, TEXT("Shadermap %s is not associated with any asset. Including it in CreateFromFilteredAssets"), *ShaderMapHash.ToString());
+				UE_LOGF(LogShaderLibrary, Warning, "Shadermap %ls is not associated with any asset. Including it in CreateFromFilteredAssets", *ShaderMapHash.ToString());
 				bIncludeSM = true;
 			}
 		}
@@ -1466,7 +1464,7 @@ FShaderCodeArchive* FShaderCodeArchive::Create(EShaderPlatform InPlatform, FArch
 
 	Library->DebugVisualizer.Initialize(Library->SerializedShaders.GetShaderEntries().Num());
 
-	UE_LOG(LogShaderLibrary, Display, TEXT("Using %s for material shader code. Total %d unique shaders."), *InDestFilePath, Library->SerializedShaders.GetShaderEntries().Num());
+	UE_LOGF(LogShaderLibrary, Display, "Using %ls for material shader code. Total %d unique shaders.", *InDestFilePath, Library->SerializedShaders.GetShaderEntries().Num());
 
 	INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
 
@@ -1728,7 +1726,7 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 			// only complain if we spent more than 1ms waiting
 			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
 			{
-				UE_LOG(LogShaderLibrary, Warning, TEXT("Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"), WaitDuration * 1000.0, ShaderPreloadEntry.NumRefs, ShaderPreloadEntry.FramePreloadStarted, GFrameNumber);
+				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d", WaitDuration * 1000.0, ShaderPreloadEntry.NumRefs, ShaderPreloadEntry.FramePreloadStarted, GFrameNumber);
 			}
 		}
 	}
@@ -2111,8 +2109,8 @@ void FShaderCodeArchiveProcessor::ProcessSerializedShaders(const FSerializedShad
 		OutHeader.ShaderGroupEntries.Num(), OutHeader.ShaderGroupIoHashes.Num());
 
 	const int32 NumShaderGroupEntries = OutHeader.ShaderGroupEntries.Num();
-	UE_LOG(LogShaderLibrary, Display,
-		TEXT("Created IoStoreShaderArchive header: shaders grouped in %d groups (%d of them didn't need new indices), average uncompressed size %llu bytes, min %u bytes, max %u bytes (r.ShaderCodeLibrary.MaxShaderGroupSize=%u)"),
+	UE_LOGF(LogShaderLibrary, Display,
+		"Created IoStoreShaderArchive header: shaders grouped in %d groups (%d of them didn't need new indices), average uncompressed size %llu bytes, min %u bytes, max %u bytes (r.ShaderCodeLibrary.MaxShaderGroupSize=%u)",
 		NumShaderGroupEntries,
 		NumShaderGroupEntries - Stats.GroupsThatAppendedToShaderIndices,
 		NumShaderGroupEntries > 0 ? Stats.TotalUncompressedMemory / static_cast<uint64>(NumShaderGroupEntries) : 0llu,
@@ -2553,7 +2551,7 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 						MakeDebugDirectoryTreeGuarded(*DumpPath);
 					}
 					const FString DumpFilename = FPaths::Combine(DumpPath, FString::Printf(TEXT("ShaderHashes-%s-%s.txt"), *InLibraryName, *PlatformName.ToString()));
-					UE_LOG(LogShaderLibrary, Display, TEXT("Dump IoStoreShaderCodeArchive '%s-%s' header to file '%s'"),
+					UE_LOGF(LogShaderLibrary, Display, "Dump IoStoreShaderCodeArchive '%ls-%ls' header to file '%ls'",
 						*InLibraryName, *PlatformName.ToString(), *DumpFilename);
 
 					if (TUniquePtr<FArchive> DumpFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*DumpFilename)))
@@ -2563,7 +2561,7 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 				}
 			}
 
-			UE_LOG(LogShaderLibrary, Display, TEXT("Using IoDispatcher for shader code library %s. Total %d unique shaders."), *InLibraryName, Library->Header.ShaderEntries.Num());
+			UE_LOGF(LogShaderLibrary, Display, "Using IoDispatcher for shader code library %ls. Total %d unique shaders.", *InLibraryName, Library->Header.ShaderEntries.Num());
 			INC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, Library->GetSizeBytes());
 			return Library;
 		}
@@ -2972,7 +2970,7 @@ void FIoStoreShaderCodeArchive::ReleasePreloadEntry(int32 ShaderGroupIndex
 #if UE_SCA_DEBUG_PRELOADING
 			if (0)	// use this if you need comparison with all other groups
 			{
-				UE_LOG(LogInit, Log, TEXT("Group %d has still %d references on deletion. Group extended debug info: \n%s"), ShaderGroupIndex, PreloadEntry->NumRefs,
+				UE_LOGF(LogInit, Log, "Group %d has still %d references on deletion. Group extended debug info: \n%ls", ShaderGroupIndex, PreloadEntry->NumRefs,
 					*PreloadEntry->DebugInfo);
 			}
 #endif
@@ -3010,7 +3008,7 @@ bool FIoStoreShaderCodeArchive::IsShaderMapResolved(int32 ShaderMapIndex) const
 
 		if (!IoDispatcher.GetSizeForChunk(GroupChunkId).IsOk())
 		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("Shadermap '%s' (%d) not resolved in library %s because IoChunk '%s' is not available"),
+			UE_LOGF(LogShaderLibrary, Warning, "Shadermap '%ls' (%d) not resolved in library %ls because IoChunk '%ls' is not available",
 				*LexToString(Header.ShaderMapHashes[ShaderMapIndex]), ShaderMapIndex, *GetName(), *LexToString(GroupChunkId));
 			return false;
 		}
@@ -3114,7 +3112,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 			// only complain if we spent more than 1ms waiting
 			if (WaitDuration > GShaderCodeLibraryMaxShaderPreloadWaitTime)
 			{
-				UE_LOG(LogShaderLibrary, Warning, TEXT("Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d"), WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
+				UE_LOGF(LogShaderLibrary, Warning, "Spent %.2f ms in a blocking wait for shader preload, NumRefs: %d, FramePreloadStarted: %d, CurrentFrame: %d", WaitDuration * 1000.0, PreloadEntryPtr->NumRefs, PreloadEntryPtr->FramePreloadStarted, GFrameNumber);
 			}
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderMiss, 1, ECsvCustomStatOp::Accumulate);
 			CSV_CUSTOM_STAT(Shaders, PreloadShaderWaitTime, WaitDuration * 1000.0f, ECsvCustomStatOp::Accumulate);
@@ -3123,7 +3121,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		// we should not have this situation, but if we do, log a little more info about it before dying
 		if (UNLIKELY(PreloadEntryPtr->ShaderGroupData->IoRequest.GetResult() == nullptr))
 		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("IoRequest backing buffer is not there when we need it, about to crash. Library '%s', shader hash '%s' (freq=%d), group %d IoChunkId '%s', started preloading at frame %d, current frame is %d, preloading %s"),
+			UE_LOGF(LogShaderLibrary, Warning, "IoRequest backing buffer is not there when we need it, about to crash. Library '%ls', shader hash '%ls' (freq=%d), group %d IoChunkId '%ls', started preloading at frame %d, current frame is %d, preloading %ls",
 				*GetName(),
 				*Header.ShaderHashes[ShaderIndex].ToString(),
 				ShaderEntry.Frequency,
@@ -3153,7 +3151,7 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 		DataSize = IoBuffer.DataSize();
 		
 		// Verbose logging from what IoDispatcher backend this shader chunk was loaded. If this is null, GetResultOrDie() will have already crashed.
-		UE_LOG(LogShaderLibrary, VeryVerbose, TEXT("Received shader chunk '%s' in library '%s' from '%s'"),
+		UE_LOGF(LogShaderLibrary, VeryVerbose, "Received shader chunk '%ls' in library '%ls' from '%ls'",
 			*LexToString(Header.ShaderGroupIoHashes[GroupIndex]), *GetName(), GetIoRequestBackendName(PreloadEntryPtr->ShaderGroupData->IoRequest));
 	}
 	

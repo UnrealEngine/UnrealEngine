@@ -161,7 +161,7 @@ void FPCGPerExecutionCache::SetExecutionCacheEntry(const IPCGGraphExecutionSourc
 
 		StructData.InitializeAs<T>(InValue);
 
-		UE_CLOG(bEnableLogging, LogPCG, Log, TEXT("         [%s] CACHE SET %s"),
+		UE_CLOGF(bEnableLogging, LogPCG, Log, "         [%ls] CACHE SET %ls",
 			*InSource->GetExecutionState().GetDebugName(),
 			InCacheId.DebugName ? InCacheId.DebugName : TEXT("unknown"));
 	}
@@ -207,7 +207,7 @@ typename T::ValueType FPCGPerExecutionCache::GetOrCreateExecutionCacheValue(cons
 
 			StructData->InitializeAs<T>(MoveTemp(EntryValue));
 			
-			UE_CLOG(bEnableLogging, LogPCG, Log, TEXT("         [%s] CACHE SET %s"),
+			UE_CLOGF(bEnableLogging, LogPCG, Log, "         [%ls] CACHE SET %ls",
 				*InSource->GetExecutionState().GetDebugName(),
 				InCacheId.DebugName ? InCacheId.DebugName : TEXT("unknown"));
 		}

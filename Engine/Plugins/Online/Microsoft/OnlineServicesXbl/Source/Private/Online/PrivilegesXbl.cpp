@@ -116,7 +116,7 @@ namespace UE::Online {
 					{
 						InAsyncOp.SetError(Errors::InvalidParams());
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Failed with rrror %s"), __FUNCTION__, *Errors::InvalidParams().GetLogString());
+						UE_LOGF(LogOnlineServices, Error, "[%s]: Failed with rrror %ls", __FUNCTION__, *Errors::InvalidParams().GetLogString());
 						return Future;
 					}	
 
@@ -144,7 +144,7 @@ namespace UE::Online {
 						if (FAILED(Result) || StoreContextHandle == nullptr)
 						{							
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Failed to create store context. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Error, "[%s]: Failed to create store context. Error %ls", __FUNCTION__, *Error.GetLogString());
 							Promise->EmplaceValue();
 							InAsyncOp.Data.Set<bool>(UE_PATCHCHECK_KEY_NAME, false);
 							return Future;
@@ -154,7 +154,7 @@ namespace UE::Online {
 						if (FAILED(Result))
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Failed to query packages. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Error, "[%s]: Failed to query packages. Error %ls", __FUNCTION__, *Error.GetLogString());
 							Promise->EmplaceValue();
 							InAsyncOp.Data.Set<bool>(UE_PATCHCHECK_KEY_NAME, false);
 							return Future;
@@ -189,7 +189,7 @@ namespace UE::Online {
 								PackageArray.SetNum(ResultCount);
 								if (PackageArray[0].isMandatory)
 								{
-									UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Package update pending"), __FUNCTION__);
+									UE_LOGF(LogOnlineServices, Warning, "[%s]: Package update pending", __FUNCTION__);
 									InAsyncOp.SetError(Errors::IncompatibleVersion());				
 								}
 							}
@@ -197,7 +197,7 @@ namespace UE::Online {
 						else
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Query packages. Error %s "), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Query packages. Error %ls ", __FUNCTION__, *Error.GetLogString());
 						}						
 					}).Then([this](TOnlineAsyncOp<FQueryUserPrivilege>& InAsyncOp)
 					{ // preform privilege check and return results. Launching and waiting for platform UI if needed.
@@ -221,7 +221,7 @@ namespace UE::Online {
 						FGDKUserHandle UserHandle = IGDKRuntimeModule::Get().GetUserHandleByPlatformId(AccountInfo->PlatformUserId);
 						if(!UserHandle.IsValid())
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]:Failed to get user handle"), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Warning, "[%s]:Failed to get user handle", __FUNCTION__);
 							InAsyncOp.SetError(Errors::InvalidUser());
 							return Future;
 						}
@@ -230,7 +230,7 @@ namespace UE::Online {
 						{
 							
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Failed to query packages. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Error, "[%s]: Failed to query packages. Error %ls", __FUNCTION__, *Error.GetLogString());
 							InAsyncOp.SetError(MoveTemp(Error));
 							Promise->EmplaceValue();
 							return Future;
@@ -249,7 +249,7 @@ namespace UE::Online {
 									FOnlineError Error = Errors::FromHRESULT(Result);
 									InAsyncOp.SetError(MoveTemp(Error));
 									Promise->EmplaceValue();
-									UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Failed to launch external UI. Error %s"), __FUNCTION__, *Error.GetLogString());
+									UE_LOGF(LogOnlineServices, Error, "[%s]: Failed to launch external UI. Error %ls", __FUNCTION__, *Error.GetLogString());
 									return Future;
 								}
 								return Future;
@@ -329,7 +329,7 @@ namespace UE::Online {
 							else
 							{
 								FOnlineError Error = Errors::FromHRESULT(Result);
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to resolve privilege with external UI. Error %s"), __FUNCTION__, *Error.GetLogString());
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to resolve privilege with external UI. Error %ls", __FUNCTION__, *Error.GetLogString());
 								InAsyncOp.SetError(Errors::Cancelled());
 							}
 						}).Enqueue(GetSerialQueue());

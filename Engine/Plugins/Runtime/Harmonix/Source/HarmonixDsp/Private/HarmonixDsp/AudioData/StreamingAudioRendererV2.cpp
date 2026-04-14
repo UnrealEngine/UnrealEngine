@@ -356,7 +356,7 @@ void FStreamingAudioRendererV2::RenderMultiChannelRoutedUnshifted(TAudioBuffer<f
 			}
 		}
 
-		UE_LOG(LogHarmonixStreamingAudioRendererV2, Warning, TEXT("TODO: Apply chGain and ssGain to gain matrix!"));
+		UE_LOGF(LogHarmonixStreamingAudioRendererV2, Warning, "TODO: Apply chGain and ssGain to gain matrix!");
 
 		if (!FoundTrack)
 		{
@@ -365,7 +365,7 @@ void FStreamingAudioRendererV2::RenderMultiChannelRoutedUnshifted(TAudioBuffer<f
 
 		float chPanMixLeft = 0.0f;
 		float chPanMixRight = 0.0f;
-		UE_LOG(LogHarmonixStreamingAudioRendererV2, Warning, TEXT("TODO: Don't use chPanMix... vars but use gain matrix!"));
+		UE_LOGF(LogHarmonixStreamingAudioRendererV2, Warning, "TODO: Don't use chPanMix... vars but use gain matrix!");
 		//PanToGainsConstantPower(chPan, chPanMixLeft, chPanMixRight);
 
 		for (uint32 FrameNum = 0; FrameNum < InNumFrames; ++FrameNum)
@@ -643,7 +643,7 @@ void FStreamingAudioRendererV2::GenerateSourceAudioInternal(uint32 StartFrameInd
 	{
 		FMemory::Memzero(OutAudio.GetData() + BufferIdx, sizeof(float) * NumSamplesRequested);
 
-		UE_LOG(LogHarmonixStreamingAudioRendererV2, Verbose, TEXT("%s: Failed to generated samples: StartFrameIndex: %d, NumSamplesRequested: %d"),
+		UE_LOGF(LogHarmonixStreamingAudioRendererV2, Verbose, "%ls: Failed to generated samples: StartFrameIndex: %d, NumSamplesRequested: %d",
 			*SoundWaveProxy->GetFName().ToString(), StartFrameIndex, NumSamplesRequested);
 	}
 }

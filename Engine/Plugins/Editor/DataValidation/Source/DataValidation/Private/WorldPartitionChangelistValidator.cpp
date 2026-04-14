@@ -85,7 +85,7 @@ void UWorldPartitionChangelistValidator::ValidateActorsAndDataLayersFromChangeLi
 				}
 				else
 				{
-					UE_LOG(LogContentValidation, Log, TEXT("ValidateActorsAndDataLayersFromChangeList found a map with invalid path '%s'. It may be in an umounted content folder. Referencing actor package: %s"), *PackageName.ToString(), *AssetData.PackageName.ToString());
+					UE_LOGF(LogContentValidation, Log, "ValidateActorsAndDataLayersFromChangeList found a map with invalid path '%ls'. It may be in an umounted content folder. Referencing actor package: %ls", *PackageName.ToString(), *AssetData.PackageName.ToString());
 				}
 			}
 

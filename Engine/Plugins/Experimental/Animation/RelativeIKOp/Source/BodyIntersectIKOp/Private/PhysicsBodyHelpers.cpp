@@ -500,7 +500,7 @@ const FKShapeElem* FPhysShapeUtils::FindBodyShape(const UPhysicsAsset* PhysAsset
 	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
 	if (BodyIdx == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("No body index found: %s"), *BoneName.ToString());
+		UE_LOGF(LogAnimation, Warning, "No body index found: %ls", *BoneName.ToString());
 		return nullptr;
 	}
 	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
@@ -511,7 +511,7 @@ const FKAggregateGeom* FPhysShapeUtils::FindBodyAggGeom(const UPhysicsAsset* Phy
 	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
 	if (BodyIdx == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("No body index found: %s"), *BoneName.ToString());
+		UE_LOGF(LogAnimation, Warning, "No body index found: %ls", *BoneName.ToString());
 		return nullptr;
 	}
 	return &PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom;

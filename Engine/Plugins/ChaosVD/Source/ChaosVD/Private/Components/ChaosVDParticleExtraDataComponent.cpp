@@ -119,8 +119,8 @@ void UChaosVDParticleExtraDataComponent::HandleParticleDetailsExtraData(int32 In
 				UScriptStruct* Struct = FindObject<UScriptStruct>(nullptr, *Entry.StructTypePath.ToString());
 				if (!Struct)
 				{
-					UE_LOG(LogChaosVDEditor, Warning,
-						TEXT("UChaosVDParticleExtraDataComponent: Could not resolve UScriptStruct '%s'  - type may not be loaded."),
+					UE_LOGF(LogChaosVDEditor, Warning,
+						"UChaosVDParticleExtraDataComponent: Could not resolve UScriptStruct '%ls'  - type may not be loaded.",
 						*Entry.StructTypePath.ToString());
 					continue;
 				}
@@ -138,8 +138,8 @@ void UChaosVDParticleExtraDataComponent::HandleParticleDetailsExtraData(int32 In
 
 				if (Reader.IsError())
 				{
-					UE_LOG(LogChaosVDEditor, Warning,
-						TEXT("UChaosVDParticleExtraDataComponent: Failed to deserialize '%s'  - skipping entry."),
+					UE_LOGF(LogChaosVDEditor, Warning,
+						"UChaosVDParticleExtraDataComponent: Failed to deserialize '%ls'  - skipping entry.",
 						*Entry.StructTypePath.ToString());
 					continue;
 				}

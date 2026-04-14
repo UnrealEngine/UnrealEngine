@@ -34,7 +34,7 @@ JobBatch::~JobBatch()
 	//_cycle->End();
 	Cycle = nullptr;
 
-	UE_LOG(LogBatch, VeryVerbose, TEXT("DELETING Batch: %llu"), BatchId);
+	UE_LOGF(LogBatch, VeryVerbose, "DELETING Batch: %llu", BatchId);
 }
 
 AsyncJobResultPtr JobBatch::BeginQueue_Native(JobPriorityQueue& InQueue)
@@ -61,7 +61,7 @@ AsyncJobResultPtr JobBatch::BeginQueue_Native(JobPriorityQueue& InQueue)
 	{
 		FScopeLock lock(&Mutex);
 
-		UE_LOG(LogBatch, VeryVerbose, TEXT("Preparing phase for Batch: %llu, Num Jobs: %llu"), BatchId, Jobs.size());
+		UE_LOGF(LogBatch, VeryVerbose, "Preparing phase for Batch: %llu, Num Jobs: %llu", BatchId, Jobs.size());
 
 		size_t Index = 0;
 		while (InQueue.size())
@@ -74,7 +74,7 @@ AsyncJobResultPtr JobBatch::BeginQueue_Native(JobPriorityQueue& InQueue)
 
 	return cti::make_continuable<JobResultPtr>([this, Jobs, RunInfoDefault](auto&& promise) mutable
 		{
-			UE_LOG(LogBatch, VeryVerbose, TEXT("Beginning Batch: %llu, Num Jobs: %llu"), BatchId, Jobs.size());
+			UE_LOGF(LogBatch, VeryVerbose, "Beginning Batch: %llu, Num Jobs: %llu", BatchId, Jobs.size());
 
 			auto StartIter = Jobs.begin();
 			auto EndIter = Jobs.end();
@@ -94,7 +94,7 @@ AsyncJobResultPtr JobBatch::BeginQueue_Native(JobPriorityQueue& InQueue)
 
 				if (!JobObj->IsDone())
 				{
-					UE_LOG(LogJob, VeryVerbose, TEXT("Batch processing: %s"), *JobObj->GetTransform()->GetName());
+					UE_LOGF(LogJob, VeryVerbose, "Batch processing: %ls", *JobObj->GetTransform()->GetName());
 
 					/// Copy the default 
 					JobRunInfo RunInfo = RunInfoDefault;
@@ -124,7 +124,7 @@ AsyncJobResultPtr JobBatch::BeginQueue_Native(JobPriorityQueue& InQueue)
 
 				check(!JobObj->IsDone());
 
-				UE_LOG(LogJob, VeryVerbose, TEXT("Batch processing: %s"), *JobObj->GetTransform()->GetName());
+				UE_LOGF(LogJob, VeryVerbose, "Batch processing: %ls", *JobObj->GetTransform()->GetName());
 
 				JobPtrVec& Prior = JobObj->GeneratedPriorJobs();
 				JobPtrVec& After = JobObj->GeneratedAfterJobs();
@@ -251,7 +251,7 @@ AsyncJobResultPtr JobBatch::Exec(OnAllJobsDoneCallback callback)
 	AllJobs = Queue.to_vector();
 
 
-	UE_LOG(LogBatch, VeryVerbose, TEXT("Running Batch: %llu [Count: %llu]"), BatchId, Queue.size());
+	UE_LOGF(LogBatch, VeryVerbose, "Running Batch: %llu [Count: %llu]", BatchId, Queue.size());
 
 	/// We really need these to be in order. The reason being that the Job::Prepare phase (which happens inside
 	/// Job::BeginNative is async and can result in some finishing later than others, even if they're ahead of 
@@ -262,12 +262,12 @@ AsyncJobResultPtr JobBatch::Exec(OnAllJobsDoneCallback callback)
 	return BeginQueue_Native(Queue)
 		.then([this](JobResultPtr Result) 
 		{
-			UE_LOG(LogBatch, VeryVerbose, TEXT("All Jobs queued and prepared for Batch: %llu"), BatchId);
+			UE_LOGF(LogBatch, VeryVerbose, "All Jobs queued and prepared for Batch: %llu", BatchId);
 			return Result;
 		})
 		.fail([this](std::exception_ptr e)
 		{
-			UE_LOG(LogBatch, Error, TEXT("Exception while running Batch: %llu"), BatchId);
+			UE_LOGF(LogBatch, Error, "Exception while running Batch: %llu", BatchId);
 		});
 			
 }
@@ -302,7 +302,7 @@ JobPtrW JobBatch::AddJob(JobUPtr job_)
 	if (!JobObj->GetMix())
 		JobObj->SetMix(Cycle->GetMix());
 
-	UE_LOG(LogBatch, Verbose, TEXT("Job added: [Job ID: %lld, Batch Id: %llu, Name: %s]"), JobObj->GetJobId(), BatchId, * JobObj->GetName());
+	UE_LOGF(LogBatch, Verbose, "Job added: [Job ID: %lld, Batch Id: %llu, Name: %ls]", JobObj->GetJobId(), BatchId, * JobObj->GetName());
 
 	Queue.add(JobObj);
 
@@ -316,7 +316,7 @@ void JobBatch::RemoveJob(JobPtrW JobObjW)
 		return;
 	
 	JobPtr JobObj = JobObjW.lock();
-	UE_LOG(LogBatch, Verbose, TEXT("Job removed: [Job ID: %lld, Batch Id: %llu, Name: %s]"), JobObj->GetJobId(), BatchId, * JobObj->GetName());
+	UE_LOGF(LogBatch, Verbose, "Job removed: [Job ID: %lld, Batch Id: %llu, Name: %ls]", JobObj->GetJobId(), BatchId, * JobObj->GetName());
 	Queue.remove(JobObj);
 }
 
@@ -325,14 +325,14 @@ void JobBatch::DebugDumpUnfinishedJobs()
 	if (NumJobsRunning <= 0)
 		return;
 
-	UE_LOG(LogBatch, Verbose, TEXT("=== Offending Jobs Batch: %llu ==="), BatchId);
+	UE_LOGF(LogBatch, Verbose, "=== Offending Jobs Batch: %llu ===", BatchId);
 
 	for (size_t ji = 0; ji < JobsFinished.size(); ji++)
 	{
 		if (!JobsFinished[ji])
 		{
 			JobPtr JobObj = AllJobs[ji];
-			UE_LOG(LogBatch, Verbose, TEXT("    - Job [IsDone: %s, IsCulled: %s, HasStarted: %s] : %s"), 
+			UE_LOGF(LogBatch, Verbose, "    - Job [IsDone: %ls, IsCulled: %ls, HasStarted: %ls] : %ls", 
 				(JobObj->IsDone() ? TEXT("Yes") : TEXT(" No")),
 				(JobObj->IsCulled() ? TEXT("Yes") : TEXT(" No")),
 				(JobObj->GetStats().BeginNativeTime > 0 ? TEXT("Yes") : TEXT(" No")), 
@@ -344,7 +344,7 @@ void JobBatch::DebugDumpUnfinishedJobs()
 
 void JobBatch::PrintJobTimings() const
 {
-	UE_LOG(LogBatch, VeryVerbose, TEXT("----------- BEGIN TIMINGS Batch: %llu -----------"), BatchId);
+	UE_LOGF(LogBatch, VeryVerbose, "----------- BEGIN TIMINGS Batch: %llu -----------", BatchId);
 
 	for (size_t JobIndex = 0; JobIndex < AllJobs.size(); JobIndex++)
 	{
@@ -354,11 +354,11 @@ void JobBatch::PrintJobTimings() const
 		if (!JobObj->IsCulled())
 		{
 			FString timingStr = JobObj->GetRunTimings(StartTime);
-			UE_LOG(LogBatch, VeryVerbose, TEXT("    - Job Timings: %s [%s]"), *timingStr, *JobObj->GetName());
+			UE_LOGF(LogBatch, VeryVerbose, "    - Job Timings: %ls [%ls]", *timingStr, *JobObj->GetName());
 		}
 	}
 	 
-	UE_LOG(LogBatch, VeryVerbose, TEXT("------------ END TIMINGS Batch: %llu ------------"), BatchId);
+	UE_LOGF(LogBatch, VeryVerbose, "------------ END TIMINGS Batch: %llu ------------", BatchId);
 }
 
 void JobBatch::OnJobDone(Job* JobObj, int64 JobId)
@@ -371,7 +371,7 @@ void JobBatch::OnJobDone(Job* JobObj, int64 JobId)
 
 	check(!JobObj || JobObj->GetRunInfo().Batch == this);
 
-	UE_LOG(LogBatch, VeryVerbose, TEXT("Finished JobObj id: %d [Total: %d]"), JobId, (int32)JobsFinished.size());
+	UE_LOGF(LogBatch, VeryVerbose, "Finished JobObj id: %d [Total: %d]", JobId, (int32)JobsFinished.size());
 
 	if (JobsFinished[JobId] == false) 
 	{
@@ -379,14 +379,14 @@ void JobBatch::OnJobDone(Job* JobObj, int64 JobId)
 		check(JobId < (int64)NumJobs());
 		check(NumJobsAlive >= 0);
 
-		UE_LOG(LogBatch, VeryVerbose, TEXT("Job done: %d [Num left: %d, Batch Id: %llu]"), JobId, (uint32)NumJobsAlive, BatchId);
+		UE_LOGF(LogBatch, VeryVerbose, "Job done: %d [Num left: %d, Batch Id: %llu]", JobId, (uint32)NumJobsAlive, BatchId);
 
 		JobsFinished[JobId] = true;
 
 		/// when all more Jobs are done then notify
 		if (NumJobsAlive <= 0)
 		{
-			UE_LOG(LogBatch, VeryVerbose, TEXT("All Jobs done for Batch: %llu"), BatchId);
+			UE_LOGF(LogBatch, VeryVerbose, "All Jobs done for Batch: %llu", BatchId);
 			EndBatch();
 		}
 	}

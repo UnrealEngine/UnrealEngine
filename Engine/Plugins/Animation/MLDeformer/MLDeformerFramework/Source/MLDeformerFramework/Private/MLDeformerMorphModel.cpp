@@ -68,7 +68,7 @@ void UMLDeformerMorphModel::Serialize(FArchive& Archive)
 			// Get lowest value between what we generated, console variable and the UI/property max lods value.
 			NumSaveLODs = FMath::Min3(NumSaveLODs, MaxLODLevels, GetMaxNumLODs());
 
-			UE_LOG(LogMLDeformer, Display, TEXT("Cooking MLD asset '%s' with %d LOD levels"), *GetFullName(), NumSaveLODs);
+			UE_LOGF(LogMLDeformer, Display, "Cooking MLD asset '%ls' with %d LOD levels", *GetFullName(), NumSaveLODs);
 		}
 		else
 		{

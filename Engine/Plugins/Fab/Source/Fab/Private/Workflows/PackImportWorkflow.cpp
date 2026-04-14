@@ -124,7 +124,7 @@ void PromptToEnablePlugins(const TArray<FString>& PluginNames, const TMap<FStrin
 				FText FailReason;
 				if (!IProjectManager::Get().SetPluginEnabled(PluginName, true, FailReason))
 				{
-					UE_LOG(LogFab, Error, TEXT("Failed to enable plugin '%s': %s"), *PluginName, *FailReason.ToString());
+					UE_LOGF(LogFab, Error, "Failed to enable plugin '%ls': %ls", *PluginName, *FailReason.ToString());
 					bEnableSuccess = false;
 					break;
 				}
@@ -139,7 +139,7 @@ void PromptToEnablePlugins(const TArray<FString>& PluginNames, const TMap<FStrin
 					FText RollbackReason;
 					if (!IProjectManager::Get().SetPluginEnabled(EnabledPlugins[i], false, RollbackReason))
 					{
-						UE_LOG(LogFab, Error, TEXT("Failed to rollback plugin '%s': %s"), *EnabledPlugins[i], *RollbackReason.ToString());
+						UE_LOGF(LogFab, Error, "Failed to rollback plugin '%ls': %ls", *EnabledPlugins[i], *RollbackReason.ToString());
 					}
 				}
 
@@ -156,7 +156,7 @@ void PromptToEnablePlugins(const TArray<FString>& PluginNames, const TMap<FStrin
 				FText FailReason;
 				if (!IProjectManager::Get().SaveCurrentProjectToDisk(FailReason))
 				{
-					UE_LOG(LogFab, Error, TEXT("Failed to save project: %s. Restarting to reconcile state."), *FailReason.ToString());
+					UE_LOGF(LogFab, Error, "Failed to save project: %ls. Restarting to reconcile state.", *FailReason.ToString());
 				}
 			}
 
@@ -198,7 +198,7 @@ void CheckForDependencies(const TArray<FString>& ImportedFiles)
 {
 	if (ImportedFiles.Num() == 0)
 	{
-		UE_LOG(LogFab, Warning, TEXT("No files imported"));
+		UE_LOGF(LogFab, Warning, "No files imported");
 		return;
 	}
 
@@ -210,7 +210,7 @@ void CheckForDependencies(const TArray<FString>& ImportedFiles)
 		{
 			const FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / File);
 			FoundFiles.AddUnique(FullPath);
-			UE_LOG(LogFab, Log, TEXT("Found %s"), *FullPath);
+			UE_LOGF(LogFab, Log, "Found %ls", *FullPath);
 		}
 	}
 
@@ -218,7 +218,7 @@ void CheckForDependencies(const TArray<FString>& ImportedFiles)
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	const IAssetRegistry& Registry = AssetRegistryModule.Get();
 
-	UE_LOG(LogFab, Display, TEXT("Scanning %d assets for plugin dependencies...\n"), FoundFiles.Num());
+	UE_LOGF(LogFab, Display, "Scanning %d assets for plugin dependencies...\n", FoundFiles.Num());
 
 	TArray<FString> PluginsToEnable;
 	TMap<FString, TArray<FString>> PluginToAffectedAssets;
@@ -228,7 +228,7 @@ void CheckForDependencies(const TArray<FString>& ImportedFiles)
 		FString LongPackageName;
 		if (!FPackageName::TryConvertFilenameToLongPackageName(FilePath, LongPackageName))
 		{
-			UE_LOG(LogFab, Warning, TEXT("Failed to convert to package name: %s"), *FilePath);
+			UE_LOGF(LogFab, Warning, "Failed to convert to package name: %ls", *FilePath);
 			continue;
 		}
 

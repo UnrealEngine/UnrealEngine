@@ -172,7 +172,7 @@ void UChaosCharacterMoverComponent::DoQueueNextMode(FName DesiredModeName, bool 
 		const FName NextModeName = QueuedModeTransitionName;
 		if (NextModeName != NAME_None)
 		{
-			UE_LOG(LogChaosMover, Log, TEXT("%s (%s) Overwriting of queued mode change (%s) with (%s)"), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(GetOwner()->GetLocalRole()), *NextModeName.ToString(), *DesiredModeName.ToString());
+			UE_LOGF(LogChaosMover, Log, "%ls (%ls) Overwriting of queued mode change (%ls) with (%ls)", *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(GetOwner()->GetLocalRole()), *NextModeName.ToString(), *DesiredModeName.ToString());
 		}
 	}
 

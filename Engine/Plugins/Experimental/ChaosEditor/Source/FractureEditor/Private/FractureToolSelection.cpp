@@ -519,7 +519,7 @@ bool UFractureToolSelection::GetBonesByVolume(const FGeometryCollection& Collect
 	const TManagedArray<float>* Volumes = Collection.FindAttribute<float>("Volume", FGeometryCollection::TransformGroup);
 	if (!Volumes)
 	{
-		UE_LOG(LogFractureTool, Warning, TEXT("Volumes missing from geometry collection; could not filter selection by volume."));
+		UE_LOGF(LogFractureTool, Warning, "Volumes missing from geometry collection; could not filter selection by volume.");
 		return false;
 	}
 

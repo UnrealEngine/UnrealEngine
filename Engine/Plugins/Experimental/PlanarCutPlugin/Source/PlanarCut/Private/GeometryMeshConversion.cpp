@@ -2051,8 +2051,8 @@ double FCellMeshes::GetSafeNoiseSpacing(float SurfaceArea, float TargetSpacing)
 	double Spacing = FMath::Max3(.001, MinEdgeLen, (double)TargetSpacing);
 	if (Spacing > TargetSpacing)
 	{
-		UE_LOG(LogPlanarCut, Warning,
-			TEXT("Requested spacing of noise points (surface resolution) of %f would require too many added vertices; Using %f instead."),
+		UE_LOGF(LogPlanarCut, Warning,
+			"Requested spacing of noise points (surface resolution) of %f would require too many added vertices; Using %f instead.",
 			TargetSpacing, Spacing);
 	}
 	return Spacing;

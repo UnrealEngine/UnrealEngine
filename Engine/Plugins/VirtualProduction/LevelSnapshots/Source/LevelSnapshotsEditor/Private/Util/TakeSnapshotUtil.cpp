@@ -126,7 +126,7 @@ ULevelSnapshot* SnapshotEditor::TakeLevelSnapshotAndSaveToDisk(UWorld* World, co
     	}
     	else if (ExistingAsset.IsValid())
     	{
-    		UE_LOG(LogLevelSnapshots, Error, TEXT("Asset already exists and is not a snapshot. Aborting."))
+    		UE_LOGF(LogLevelSnapshots, Error, "Asset already exists and is not a snapshot. Aborting.")
 			bProceedWithSave = false;
     	}
     }
@@ -134,7 +134,7 @@ ULevelSnapshot* SnapshotEditor::TakeLevelSnapshotAndSaveToDisk(UWorld* World, co
 	FText ErrorReason;
 	if (!FPackageName::IsValidLongPackageName(PackageName, true, &ErrorReason))
 	{
-		UE_LOG(LogLevelSnapshots, Error, TEXT("Invalid package name. Error: %s"), *ErrorReason.ToString());
+		UE_LOGF(LogLevelSnapshots, Error, "Invalid package name. Error: %ls", *ErrorReason.ToString());
 		bProceedWithSave = false;
 	}
 
@@ -270,7 +270,7 @@ FAutoConsoleCommandWithWorldAndArgs TakeLevelSnaphot(
 			}
 			else
 			{
-				UE_LOG(LogLevelSnapshots, Warning, TEXT("Incorrect number of arguments for the snapshot command."));				
+				UE_LOGF(LogLevelSnapshots, Warning, "Incorrect number of arguments for the snapshot command.");				
 			}
 		}
 	)

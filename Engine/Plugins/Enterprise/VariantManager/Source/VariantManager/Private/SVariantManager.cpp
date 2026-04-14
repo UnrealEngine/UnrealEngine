@@ -3468,7 +3468,7 @@ void SVariantManager::OnObjectPropertyChanged(UObject* Object, struct FPropertyC
 		SVariantManagerUtils::FReconstructionResult Result = SVariantManagerUtils::ReconstructPropertyPath(Object, Event.MemberProperty, Event.Property);
 		if (Result.TargetActor == nullptr)
 		{
-			UE_LOG(LogVariantManager, Warning, TEXT("Failed to auto-expose property '%s' for object '%s'"), Event.MemberProperty? *Event.MemberProperty->GetDisplayNameText().ToString() : TEXT("nullptr"), Object ? *Object->GetName() : TEXT("nullptr"));
+			UE_LOGF(LogVariantManager, Warning, "Failed to auto-expose property '%ls' for object '%ls'", Event.MemberProperty? *Event.MemberProperty->GetDisplayNameText().ToString() : TEXT("nullptr"), Object ? *Object->GetName() : TEXT("nullptr"));
 			return;
 		}
 

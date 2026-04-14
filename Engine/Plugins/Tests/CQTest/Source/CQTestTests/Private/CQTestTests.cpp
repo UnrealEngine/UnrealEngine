@@ -530,36 +530,36 @@ namespace CQTestTests
 		TEST_METHOD(SuppressWarnings_WithWarnings_SuppressesWarning)
 		{
 			TestRunner->SetSuppressLogWarnings();
-			UE_LOG(TestSuppressLog, Warning, TEXT("This log should be suppressed"));
+			UE_LOGF(TestSuppressLog, Warning, "This log should be suppressed");
 		}
 
 		TEST_METHOD(SuppressWarnings_WithError_DoesNotSuppressError)
 		{
 			TestRunner->SetSuppressLogWarnings();
 			bExpectError = true;
-			UE_LOG(TestSuppressLog, Error, TEXT("%s"), *ExpectedError);
+			UE_LOGF(TestSuppressLog, Error, "%ls", *ExpectedError);
 		}
 
 		TEST_METHOD(SuppressErrors_WithWarnings_DoesNotSuppressWarning)
 		{
 			TestRunner->SetSuppressLogErrors();
 			bExpectWarning = true;
-			UE_LOG(TestSuppressLog, Warning, TEXT("%s"), *ExpectedError);
+			UE_LOGF(TestSuppressLog, Warning, "%ls", *ExpectedError);
 		}
 
 		TEST_METHOD(SuppressErrors_WithError_SuppressesError)
 		{
 			TestRunner->SetSuppressLogErrors();
-			UE_LOG(TestSuppressLog, Error, TEXT("This log should be suppressed"));
+			UE_LOGF(TestSuppressLog, Error, "This log should be suppressed");
 		}
 
 		TEST_METHOD(SuppressErrors_ChangedMidTest_RespectsChanges)
 		{
 			TestRunner->SetSuppressLogErrors();
-			UE_LOG(TestSuppressLog, Error, TEXT("This log should be suppressed"));
+			UE_LOGF(TestSuppressLog, Error, "This log should be suppressed");
 			TestRunner->SetSuppressLogErrors(ECQTestSuppressLogBehavior::False);
 			bExpectError = true;
-			UE_LOG(TestSuppressLog, Error, TEXT("%s"), *ExpectedError);
+			UE_LOGF(TestSuppressLog, Error, "%ls", *ExpectedError);
 		}
 	};
 

@@ -181,18 +181,18 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			}
 			if (SetMaxTouchpadSensitivityProcCached)
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("TryCacheSetMaxTouchpadSensitivityProc calling SetMaxTouchpadSensitivityProcCached."));
+				UE_LOGF(LogWindowsTouchpad, Log, "TryCacheSetMaxTouchpadSensitivityProc calling SetMaxTouchpadSensitivityProcCached.");
 				BOOL bSuccess = SetMaxTouchpadSensitivityProcCached(false);
 				if (!bSuccess)
 				{
 					DWORD LastError = GetLastError();
 					if (LastError == ERROR_INVALID_STATE)
 					{
-						UE_LOG(LogWindowsTouchpad, Display, TEXT("TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d ERROR_INVALID_STATE, which means it is not available in this version of windows.  We will try to use the fallback path for touchpad sensitivity, if available."), LastError);
+						UE_LOGF(LogWindowsTouchpad, Display, "TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d ERROR_INVALID_STATE, which means it is not available in this version of windows.  We will try to use the fallback path for touchpad sensitivity, if available.", LastError);
 					}
 					else
 					{
-						UE_LOG(LogWindowsTouchpad, Warning, TEXT("TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d, which is unexpected.  We will try to use the fallback path for touchpad sensitivity, if available."), LastError);
+						UE_LOGF(LogWindowsTouchpad, Warning, "TryCacheSetMaxTouchpadSensitivityProc: SetMaxTouchpadSensitivity failed with Code %d, which is unexpected.  We will try to use the fallback path for touchpad sensitivity, if available.", LastError);
 					}
 
 					SetMaxTouchpadSensitivityProcCached = nullptr;
@@ -223,7 +223,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			if (TryCacheSetMaxTouchpadSensitivityProc())
 			{
 				CachedForceMaxTouchpadSensitivityMode = EForceMaxTouchpadSensitivityMode::SetMaxTouchpadSensitivity;
-				UE_LOG(LogWindowsTouchpad, Display, TEXT("CacheForceMaxTouchpadSensitivityMode SetMaxTouchpadSensitivity"));
+				UE_LOGF(LogWindowsTouchpad, Display, "CacheForceMaxTouchpadSensitivityMode SetMaxTouchpadSensitivity");
 				return;
 			}
 		}
@@ -231,12 +231,12 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 		if (!bDisableForceMaxTouchpadSensitivity_SetTouchpadParameters && FPlatformMisc::VerifyWindowsVersion(10, 0, 19045)) // WINDOWS 10 22H2+
 		{
 			CachedForceMaxTouchpadSensitivityMode = EForceMaxTouchpadSensitivityMode::SetTouchpadParameters;
-			UE_LOG(LogWindowsTouchpad, Display, TEXT("CacheForceMaxTouchpadSensitivityMode SetTouchpadParameters"));
+			UE_LOGF(LogWindowsTouchpad, Display, "CacheForceMaxTouchpadSensitivityMode SetTouchpadParameters");
 		}
 		else
 		{
 			CachedForceMaxTouchpadSensitivityMode = EForceMaxTouchpadSensitivityMode::DoNothing;
-			UE_LOG(LogWindowsTouchpad, Display, TEXT("CacheForceMaxTouchpadSensitivityMode DoNothing"));
+			UE_LOGF(LogWindowsTouchpad, Display, "CacheForceMaxTouchpadSensitivityMode DoNothing");
 		}
 	}
 
@@ -244,7 +244,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		check(CachedForceMaxTouchpadSensitivityMode != EForceMaxTouchpadSensitivityMode::NotCached);
 
-		UE_LOG(LogWindowsTouchpad, VeryVerbose, TEXT("GetForceMaxTouchpadSensitivityMode %i"), int32{EnumToUnderlyingType(CachedForceMaxTouchpadSensitivityMode)});
+		UE_LOGF(LogWindowsTouchpad, VeryVerbose, "GetForceMaxTouchpadSensitivityMode %i", int32{EnumToUnderlyingType(CachedForceMaxTouchpadSensitivityMode)});
 		return CachedForceMaxTouchpadSensitivityMode;
 	}
 
@@ -440,7 +440,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			TOUCHPAD_SENSITIVITY_LEVEL LocalSavedSensitivity = ForceMaxTouchpadSensitivity_SavedSensitivity.load();
 			if (LocalSavedSensitivity != TOUCHPAD_SENSITIVITY_LEVEL_NOT_SET)
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetForceMaxTouchpadSensitivityRestorationValue returning SavedSensitivity %i"), LocalSavedSensitivity);
+				UE_LOGF(LogWindowsTouchpad, Verbose, "GetForceMaxTouchpadSensitivityRestorationValue returning SavedSensitivity %i", LocalSavedSensitivity);
 				return static_cast<FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues>(LocalSavedSensitivity);
 			}
 			else
@@ -452,25 +452,25 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 				BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0 /*fWinIni*/);
 				if (!bSuccess)
 				{
-					UE_LOG(LogWindowsTouchpad, Warning, TEXT("GetForceMaxTouchpadSensitivityRestorationValue SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+					UE_LOGF(LogWindowsTouchpad, Warning, "GetForceMaxTouchpadSensitivityRestorationValue SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 					return FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues::SystemCallFailed;
 				}
 
 				if (params.sensitivityLevel == TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 				{
-					UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded because the system setting was already MostSensitive."));
+					UE_LOGF(LogWindowsTouchpad, Verbose, "GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded because the system setting was already MostSensitive.");
 					return FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues::RestorationNotNeeded;
 				}
 				else
 				{
-					UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetPreExistingTouchpadSensitivity returning Current System Sensitivity %i"), params.sensitivityLevel);
+					UE_LOGF(LogWindowsTouchpad, Verbose, "GetPreExistingTouchpadSensitivity returning Current System Sensitivity %i", params.sensitivityLevel);
 					return static_cast<FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues>(params.sensitivityLevel);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "GetForceMaxTouchpadSensitivityRestorationValue returning RestorationNotNeeded");
 			return FWindowsApplication::EForceMaxTouchpadSensitivityRestorationValues::RestorationNotNeeded;
 		}
 	}
@@ -484,7 +484,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// We don't know which settings have changed, but we can go ahead and use whatever the value is right now
 			// as our new restore value, and also ensure that our registry saved value matches.
 			// This relies on the fact that we never send the settings change message, so we are not talking to ourselves here.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("OnWMSettingChangeSetTouchpadParameters touchpad parameters have changed."));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "OnWMSettingChangeSetTouchpadParameters touchpad parameters have changed.");
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -492,11 +492,11 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("OnWMSettingChangeSetTouchpadParameters SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "OnWMSettingChangeSetTouchpadParameters SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("OnWMSettingChangeSetTouchpadParameters changing saved senstivity to %i"), params.sensitivityLevel);
+			UE_LOGF(LogWindowsTouchpad, Log, "OnWMSettingChangeSetTouchpadParameters changing saved senstivity to %i", params.sensitivityLevel);
 			ForceMaxTouchpadSensitivity_SavedSensitivity.store(params.sensitivityLevel);
 			if (params.sensitivityLevel == TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 			{
@@ -511,22 +511,22 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 
 	void ApplyForceMaxTouchpadSensitivity()
 	{
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity Starting."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity Starting.");
 		check(IsInGameThread());
 
 		switch (GetForceMaxTouchpadSensitivityMode())
 		{
 		case EForceMaxTouchpadSensitivityMode::NotCached:
-			UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity NotCached, this is a bug"));
+			UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity NotCached, this is a bug");
 			check(false);
 			break;
 		case EForceMaxTouchpadSensitivityMode::DoNothing:
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity DoNothing"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity DoNothing");
 			break;
 		case EForceMaxTouchpadSensitivityMode::SetTouchpadParameters:
 		{
 			// Note: we will get the params, change just the one, then write them back so that the reserved param block is preserved.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity setting sensitivity to MOST_SENSITIVE"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity setting sensitivity to MOST_SENSITIVE");
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -534,7 +534,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -555,7 +555,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 					ReadSavedSensitivityFromRegistry(RegistrySensitivity, bReadSuccess);
 					if (bReadSuccess && RegistrySensitivity != TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 					{
-						UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity restoring saved sensitivity %i from registry, we are already in MostSensitive and do not need to change the setting now."), (int32)RegistrySensitivity);
+						UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity restoring saved sensitivity %i from registry, we are already in MostSensitive and do not need to change the setting now.", (int32)RegistrySensitivity);
 						ForceMaxTouchpadSensitivity_SavedSensitivity.store(RegistrySensitivity);
 						// The sensitivity setting is already MOST, so we are done now.
 						return;
@@ -570,14 +570,14 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 
 			if (params.sensitivityLevel == TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE)
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity found that sensitivity is already MOST_SENSITIVE. Doing nothing."));
+				UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity found that sensitivity is already MOST_SENSITIVE. Doing nothing.");
 				return;
 			}
 
 			// When we first try to change the sensitivity we will store the value we want to restore to.
 			if (ForceMaxTouchpadSensitivity_SavedSensitivity.load() == TOUCHPAD_SENSITIVITY_LEVEL_NOT_SET)
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity setting ForceMaxTouchpadSensitivity_SavedSensitivity to %i"), params.sensitivityLevel);
+				UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity setting ForceMaxTouchpadSensitivity_SavedSensitivity to %i", params.sensitivityLevel);
 				ForceMaxTouchpadSensitivity_SavedSensitivity.store(params.sensitivityLevel);
 				WriteSavedSensitivityToRegistry(params.sensitivityLevel);
 			}
@@ -594,25 +594,25 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			bSuccess = ::SystemParametersInfo(SPI_SETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
 			// If we want to send the WM_SETTINGCHANGE message without blocking this should do it:
 			//SendNotifyMessage(HWND_BROADCAST, WM_SETTINGCHANGE, SPI_SETTOUCHPADPARAMETERS, 0);
 
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity sucessfully set sensitivity to MOST_SENSITIVE"));
+			UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity sucessfully set sensitivity to MOST_SENSITIVE");
 		}
 		break;
 		case EForceMaxTouchpadSensitivityMode::SetMaxTouchpadSensitivity:
 		{
 			if (!SetMaxTouchpadSensitivity(true))
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed");
 			}
 			else
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to true"));
+				UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to true");
 			}
 		}
 		break;
@@ -620,12 +620,12 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			check(false);
 			break;
 		}
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("ApplyForceMaxTouchpadSensitivity Completed."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "ApplyForceMaxTouchpadSensitivity Completed.");
 	}
 
 	void RemoveForceMaxTouchpadSensitivity()
 	{
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity Starting."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity Starting.");
 		check(IsInGameThread());
 
 		switch (GetForceMaxTouchpadSensitivityMode())
@@ -634,7 +634,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			check(false);
 			break;
 		case EForceMaxTouchpadSensitivityMode::DoNothing:
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity DoNothing"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity DoNothing");
 			break;
 		case EForceMaxTouchpadSensitivityMode::SetTouchpadParameters:
 		{
@@ -647,7 +647,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			}
 
 			// Note: we will get the params, change just the one, then write them back so that the reserved param block is preserved.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity reverting to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity reverting to SavedSensitivity %i", LocalSavedSensitivity);
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -655,7 +655,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -671,7 +671,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			bSuccess = ::SystemParametersInfo(SPI_SETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivity SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -681,7 +681,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// We have removed our sensitivity change, so we can clear the registry saved value.
 			ClearSavedSensitivityFromRegistry();
 
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("RemoveForceMaxTouchpadSensitivity sucessfully reverted to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Log, "RemoveForceMaxTouchpadSensitivity sucessfully reverted to SavedSensitivity %i", LocalSavedSensitivity);
 
 		}
 		break;
@@ -689,11 +689,11 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 		{
 			if (!SetMaxTouchpadSensitivity(false))
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity Failed");
 			}
 			else
 			{
-				UE_LOG(LogWindowsTouchpad, Log, TEXT("ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to false"));
+				UE_LOGF(LogWindowsTouchpad, Log, "ApplyForceMaxTouchpadSensitivity SetMaxTouchpadSensitivity set to false");
 			}		
 		}
 		break;
@@ -701,7 +701,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			check(false);
 			break;
 		}
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivity Completed."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivity Completed.");
 	}
 
 	// Note: this function could be called from threads other than the main game thread.
@@ -711,7 +711,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity)
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown Starting."));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown Starting.");
 
 			TOUCHPAD_SENSITIVITY_LEVEL LocalSavedSensitivity = ForceMaxTouchpadSensitivity_SavedSensitivity.load();
 
@@ -724,7 +724,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// At this point we have a saved sensitivity value that it makes sense to restore.
 
 			// Note: we will get the params, change just the one, then write them back so that the reserved param block is preserved.
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown reverting to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown reverting to SavedSensitivity %i", LocalSavedSensitivity);
 
 			// Get the user's touchpad settings.
 			TOUCHPAD_PARAMETERS_V0 params = {};
@@ -732,7 +732,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			BOOL bSuccess = ::SystemParametersInfo(SPI_GETTOUCHPADPARAMETERS, sizeof(params), &params, 0 /*fWinIni*/);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_GETTOUCHPADPARAMETERS failed");
 				return;
 			}
 
@@ -746,18 +746,18 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			bSuccess = ::SystemParametersInfo(SPI_SETTOUCHPADPARAMETERS, sizeof(params), &params, 0);
 			if (!bSuccess)
 			{
-				UE_LOG(LogWindowsTouchpad, Warning, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed"));
+				UE_LOGF(LogWindowsTouchpad, Warning, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown SystemParametersInfo SPI_SETTOUCHPADPARAMETERS failed");
 				return;
 			}
-			UE_LOG(LogWindowsTouchpad, Log, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown sucessfully reverted to SavedSensitivity %i"), LocalSavedSensitivity);
+			UE_LOGF(LogWindowsTouchpad, Log, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown sucessfully reverted to SavedSensitivity %i", LocalSavedSensitivity);
 		}
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("RemoveForceMaxTouchpadSensitivityOnErrorShutdown Completed."));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "RemoveForceMaxTouchpadSensitivityOnErrorShutdown Completed.");
 	}
 
 	// Note that the other thee app event hooks only need to do anything in EForceMaxTouchpadSensitivityMode::SetTouchpadParameters
 	void HandleStartupApp()
 	{
-		UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleStartupApp"));
+		UE_LOGF(LogWindowsTouchpad, Verbose, "HandleStartupApp");
 		CacheForceMaxTouchpadSensitivityMode();
 		if (bForceMaxTouchpadSensitivity)
 		{
@@ -769,7 +769,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity && (GetForceMaxTouchpadSensitivityMode() == EForceMaxTouchpadSensitivityMode::SetTouchpadParameters))
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleActivateApp %i"), bActivate);
+			UE_LOGF(LogWindowsTouchpad, Verbose, "HandleActivateApp %i", bActivate);
 			if (bActivate)
 			{
 				ApplyForceMaxTouchpadSensitivity();
@@ -785,7 +785,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity && (GetForceMaxTouchpadSensitivityMode() == EForceMaxTouchpadSensitivityMode::SetTouchpadParameters))
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleDestroyApplication"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "HandleDestroyApplication");
 			RemoveForceMaxTouchpadSensitivity();
 		}
 	}
@@ -794,7 +794,7 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 	{
 		if (bForceMaxTouchpadSensitivity && (GetForceMaxTouchpadSensitivityMode() == EForceMaxTouchpadSensitivityMode::SetTouchpadParameters))
 		{
-			UE_LOG(LogWindowsTouchpad, Verbose, TEXT("HandleShutDownAfterError"));
+			UE_LOGF(LogWindowsTouchpad, Verbose, "HandleShutDownAfterError");
 			RemoveForceMaxTouchpadSensitivityOnErrorShutdown();
 		}
 	}
@@ -813,13 +813,13 @@ namespace UE::WindowsApplication::TouchpadSensitivity
 			// If the cvar value has been changed we need to put it into effect.
 			if (bForceMaxTouchpadSensitivity)
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling ApplyForceMaxTouchpadSensitivity"));
+				UE_LOGF(LogWindowsTouchpad, Verbose, "WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling ApplyForceMaxTouchpadSensitivity");
 				CacheForceMaxTouchpadSensitivityMode();
 				ApplyForceMaxTouchpadSensitivity();
 			}
 			else
 			{
-				UE_LOG(LogWindowsTouchpad, Verbose, TEXT("WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling RemoveForceMaxTouchpadSensitivity"));
+				UE_LOGF(LogWindowsTouchpad, Verbose, "WindowsApplication.ForceMaxTouchpadSensitivity CVarSinkHandler calling RemoveForceMaxTouchpadSensitivity");
 				RemoveForceMaxTouchpadSensitivity();
 			}
 		}
@@ -978,14 +978,14 @@ namespace UE::WindowsApplication::RawInputThread
 			}
 			else
 			{
-				UE_LOG(LogWindowsDesktop, Error, TEXT("Could not CreateWindowW for the raw input thread. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsDesktop, Error, "Could not CreateWindowW for the raw input thread. Error code: %u", GetLastError());
 			}
 
 			UnregisterClassW(wc.lpszClassName, InstanceHandle);
 		}
 		else
 		{
-			UE_LOG(LogWindowsDesktop, Error, TEXT("Could not RegisterClassW for the raw input thread. Error code: %u"), GetLastError());
+			UE_LOGF(LogWindowsDesktop, Error, "Could not RegisterClassW for the raw input thread. Error code: %u", GetLastError());
 		}
 
 		// Unblocks game thread on failure, redundant on success
@@ -1038,7 +1038,7 @@ namespace UE::WindowsApplication::RawInputThread
 			RawInputDevice.dwFlags = RIDEV_NOLEGACY;
 			RawInputDevice.hwndTarget = WindowHandle;
 			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) == TRUE;
-			UE_LOG(LogWindowsRawInputThread, Verbose, TEXT("WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler registering worker thread for input: bRegistered=%d"), (int)bRegistered);
+			UE_LOGF(LogWindowsRawInputThread, Verbose, "WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler registering worker thread for input: bRegistered=%d", (int)bRegistered);
 		}
 	}
 
@@ -1052,7 +1052,7 @@ namespace UE::WindowsApplication::RawInputThread
 			RawInputDevice.dwFlags = RIDEV_REMOVE;
 			RawInputDevice.hwndTarget = NULL;
 			bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE)) != TRUE;
-			UE_LOG(LogWindowsRawInputThread, Verbose, TEXT("WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler unregistering worker thread for input: bRegistered=%d"), (int)bRegistered);
+			UE_LOGF(LogWindowsRawInputThread, Verbose, "WindowsApplication.UseWorkerThreadForRawInput CVarSinkHandler unregistering worker thread for input: bRegistered=%d", (int)bRegistered);
 		}
 
 		SetEvent(UnregisterEvent);
@@ -1109,7 +1109,7 @@ namespace UE::WindowsApplication::RawInputThread
 			}
 			else
 			{
-				UE_LOG(LogWindowsDesktop, Error, TEXT("Could not events for the raw input thread. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsDesktop, Error, "Could not events for the raw input thread. Error code: %u", GetLastError());
 
 				if (UnregisterEvent)
 				{
@@ -1648,7 +1648,7 @@ void FWindowsApplication::SetHighPrecisionMouseMode( const bool Enable, const TS
 
 			::GetClipCursor(&ClipCursorRect);
 
-			//UE_LOG(LogWindowsDesktop, Log, TEXT("Entering High Precision to Top: %d Bottom: %d Left: %d Right: %d ---- Starting x: %d y: %d"), ClipCursorRect.top, ClipCursorRect.bottom, ClipCursorRect.left, ClipCursorRect.right, CursorPos.x, CursorPos.y);
+			//UE_LOGF(LogWindowsDesktop, Log, "Entering High Precision to Top: %d Bottom: %d Left: %d Right: %d ---- Starting x: %d y: %d", ClipCursorRect.top, ClipCursorRect.bottom, ClipCursorRect.left, ClipCursorRect.right, CursorPos.x, CursorPos.y);
 
 			LastCursorPoint = FIntPoint(CursorPos.x, CursorPos.y);
 
@@ -1690,7 +1690,7 @@ void FWindowsApplication::RegisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = 0;
 		RawInputDevice.hwndTarget = HighPrecisionMouseInputWindowHandle;
 		const BOOL bRegistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-		UE_LOG(LogWindowsDesktop, Verbose, TEXT("Registering game thread for raw input: %d"), bRegistered);
+		UE_LOGF(LogWindowsDesktop, Verbose, "Registering game thread for raw input: %d", bRegistered);
 	}
 
 	bCachedUseWorkerThreadForRawInput = bUseWorkerThreadForRawInputLocal;
@@ -1713,7 +1713,7 @@ void FWindowsApplication::UnregisterHighPrecisionMouseMode()
 		RawInputDevice.dwFlags = RIDEV_REMOVE;
 		RawInputDevice.hwndTarget = NULL;
 		const BOOL bUnregistered = ::RegisterRawInputDevices(&RawInputDevice, 1, sizeof(RAWINPUTDEVICE));
-		UE_LOG(LogWindowsDesktop, Verbose, TEXT("Unregistering game thread for raw input: %d"), bUnregistered);
+		UE_LOGF(LogWindowsDesktop, Verbose, "Unregistering game thread for raw input: %d", bUnregistered);
 
 		// Flush inputs on window thread (and other Windows messages)
 		MSG Message;
@@ -2314,15 +2314,15 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 		case WM_IME_COMPOSITION:
 		case WM_IME_ENDCOMPOSITION:
 		case WM_IME_CHAR:
-			UE_LOG(LogWindowsDesktop, Verbose, TEXT("%s"), *(WindowsMessageStrings[msg]));
+			UE_LOGF(LogWindowsDesktop, Verbose, "%ls", *(WindowsMessageStrings[msg]));
 			DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 			return 0;
 		case WM_IME_NOTIFY:
-			UE_LOG(LogWindowsDesktop, Verbose, TEXT("WM_IME_NOTIFY - %s"), IMNStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMNStrings[(uint32)wParam]) : nullptr);
+			UE_LOGF(LogWindowsDesktop, Verbose, "WM_IME_NOTIFY - %ls", IMNStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMNStrings[(uint32)wParam]) : nullptr);
 			DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 			return 0;
 		case WM_IME_REQUEST:
-			UE_LOG(LogWindowsDesktop, Verbose, TEXT("WM_IME_REQUEST - %s"), IMRStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMRStrings[(uint32)wParam]) : nullptr);
+			UE_LOGF(LogWindowsDesktop, Verbose, "WM_IME_REQUEST - %ls", IMRStrings.Find(IntCastChecked<uint32>(wParam)) ? *(IMRStrings[(uint32)wParam]) : nullptr);
 			DeferMessage( CurrentNativeEventWindowPtr, hwnd, msg, wParam, lParam );
 			return 0;
 			// Character
@@ -2349,7 +2349,7 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				if (wParam == VK_F4)
 				{
 					// Allow alt+f4 to close the window, but write a log warning
-					UE_LOG(LogWindowsDesktop, Log, TEXT("Alt-F4 pressed!"));
+					UE_LOGF(LogWindowsDesktop, Log, "Alt-F4 pressed!");
 				}
 				// If we're consuming alt+space, pass it along
 				else if (bConsumeAltSpace || wParam != VK_SPACE)
@@ -3598,7 +3598,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 									TouchInfoArray[TouchIndex].HasMoved = false;
 									TouchInfoArray[TouchIndex].PreviousLocation = Location;
 
-									UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+									UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchStarted at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 									MessageHandler->OnTouchStarted(CurrentNativeEventWindowPtr, Location, 1.0f, TouchIndex, 0);
 								}
 								else
@@ -3611,7 +3611,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								int32 TouchIndex = GetTouchIndexForID( Input.dwID );
 								if ( TouchIndex >= 0 )
 								{
-									UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+									UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchMoved at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 
 									if (bEnableFirstTouchEvent)
 									{
@@ -3636,7 +3636,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								if ( TouchIndex >= 0 )
 								{
 									TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
-									UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, Input.dwID);
+									UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchEnded at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, Input.dwID);
 									MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
 								}
 								else
@@ -3701,7 +3701,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					TouchInfoArray[TouchIndex].HasMoved = false;
 					TouchInfoArray[TouchIndex].PreviousLocation = Location;
 
-					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchStarted at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchStarted at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 					MessageHandler->OnTouchStarted(CurrentNativeEventWindowPtr, Location, 1.0f, TouchIndex, 0);
 				}
 			
@@ -3751,7 +3751,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				int32 TouchIndex = GetTouchIndexForID(PointerId);
 				if (TouchIndex >= 0)
 				{
-					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchMoved at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchMoved at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 
 					if (bEnableFirstTouchEvent)
 					{
@@ -3816,7 +3816,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (TouchIndex >= 0)
 				{
 					TouchInfoArray[TouchIndex].TouchID = TOptional<int32>();
-					UE_LOG(LogWindowsDesktop, Verbose, TEXT("OnTouchEnded at (%f, %f), finger %d (system touch id %d)"), Location.X, Location.Y, TouchIndex, PointerId);
+					UE_LOGF(LogWindowsDesktop, Verbose, "OnTouchEnded at (%f, %f), finger %d (system touch id %d)", Location.X, Location.Y, TouchIndex, PointerId);
 					MessageHandler->OnTouchEnded(Location, TouchIndex, 0);
 				}
 
@@ -4702,7 +4702,7 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 					LastCursorPointPreWrap.X = CursorPoint.x;
 					LastCursorPointPreWrap.Y = CursorPoint.y;
 
-					//UE_LOG(LogWindowsDesktop, Log, TEXT("Accept PreWrap Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d"), DeltaX, DeltaY, LastCursorPointPreWrap.X, LastCursorPointPreWrap.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
+					//UE_LOGF(LogWindowsDesktop, Log, "Accept PreWrap Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d", DeltaX, DeltaY, LastCursorPointPreWrap.X, LastCursorPointPreWrap.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
 				}
 			}
 
@@ -4724,7 +4724,7 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 
 				if (bSet)
 				{
-					//UE_LOG(LogWindowsDesktop, Log, TEXT("Wrapping Cursor to X: %d Y: %d ---- TopEdge: %d BottomEdge: %d LeftEdge: %d RightEdge: %d "), CursorPoint.x, CursorPoint.y, TopEdge, BottomEdge, LeftEdge, RightEdge);
+					//UE_LOGF(LogWindowsDesktop, Log, "Wrapping Cursor to X: %d Y: %d ---- TopEdge: %d BottomEdge: %d LeftEdge: %d RightEdge: %d ", CursorPoint.x, CursorPoint.y, TopEdge, BottomEdge, LeftEdge, RightEdge);
 
 					MessageHandler->SetCursorPos(FVector2D(CursorPoint.x, CursorPoint.y));
 					LastCursorPoint.X = CursorPoint.x;
@@ -4740,11 +4740,11 @@ void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseIn
 				{
 					if (FMath::Abs(DeltaX) < DeltaWidthMax && FMath::Abs(DeltaY) < DeltaHeightMax)
 					{
-						UE_LOG(LogWindowsDesktop, Log, TEXT("Accept Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d"), DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
+						UE_LOGF(LogWindowsDesktop, Log, "Accept Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d", DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
 					}
 					else
 					{
-						UE_LOG(LogWindowsDesktop, Log, TEXT("IGNORE Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d"), DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
+						UE_LOGF(LogWindowsDesktop, Log, "IGNORE Delta X: %d Y: %d  ---- Last X: %d Y: %d ---- Cur X: %d Y: %d ---- Width: %d Height: %d", DeltaX, DeltaY, LastCursorPoint.X, LastCursorPoint.Y, CursorPoint.x, CursorPoint.y, (int32)Width, (int32)Height);
 					}
 				}*/
 
@@ -4845,7 +4845,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogWindowsDesktop, Error, TEXT("Could not GetCursorPos for raw input. Error code: %u"), GetLastError());
+				UE_LOGF(LogWindowsDesktop, Error, "Could not GetCursorPos for raw input. Error code: %u", GetLastError());
 				ButtonCursorPoint.x = 0;
 				ButtonCursorPoint.y = 0;
 			}

@@ -263,7 +263,7 @@ FReply SModuleUI::FModuleListItem::OnRecompileClicked()
 			{
 				if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ModuleStatus.FilePath) == false)
 				{
-					UE_LOG(LogTemp, Display, TEXT("Unable to recompile module %s... Is it a content-only module?"), *ModuleName.ToString());
+					UE_LOGF(LogTemp, Display, "Unable to recompile module %ls... Is it a content-only module?", *ModuleName.ToString());
 					GWarn->EndSlowTask();
 					return FReply::Handled();
 				}

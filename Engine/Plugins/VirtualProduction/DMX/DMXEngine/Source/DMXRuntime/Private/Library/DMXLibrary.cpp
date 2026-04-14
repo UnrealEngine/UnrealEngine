@@ -87,7 +87,7 @@ void UDMXLibrary::PostLoad()
 			// All entities are expected to be valid. We should never enter the condition here.
 			if (!ensure(Entity))
 			{
-				UE_LOG(LogDMXRuntime, Warning, TEXT("Invalid Entity found in Library %s. Please resave the library."), *GetName());
+				UE_LOGF(LogDMXRuntime, Warning, "Invalid Entity found in Library %ls. Please resave the library.", *GetName());
 				Entities.Remove(Entity);
 			}
 		}
@@ -809,7 +809,7 @@ void UDMXLibrary::UpgradeFromControllersToPorts()
 
 		// Save the changes and print a log message
 		ProtocolSettings->SaveConfig();		
-		UE_LOG(LogDMXRuntime, Log, TEXT("Upgraded DMX Library '%s'. Controllers were replaced with Ports in Project Settings -> Plugins -> DMX. Please verify the library and project settings, and resave the library."), *GetName());
+		UE_LOGF(LogDMXRuntime, Log, "Upgraded DMX Library '%ls'. Controllers were replaced with Ports in Project Settings -> Plugins -> DMX. Please verify the library and project settings, and resave the library.", *GetName());
 
 		// Apply the changes to the port manager
 		FDMXPortManager::Get().UpdateFromProtocolSettings();

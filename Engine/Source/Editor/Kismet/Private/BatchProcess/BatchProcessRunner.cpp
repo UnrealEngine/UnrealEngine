@@ -140,8 +140,8 @@ static void PrintProgress(const FBatchProcessCoordinator& Coordinator, float Job
 			*Bar, Completed, Total, Pct, Succeeded, Failed, ActiveWorkers, MaxWorkers, JobsPerSec));
 		return;
 	}
-	UE_LOG(LogBatchProcess, Display,
-		TEXT("[%s] %4d/%-4d  %3d%%  |  ok: %d  fail: %d  w:%d/%d  %.1f/s"),
+	UE_LOGF(LogBatchProcess, Display,
+		"[%ls] %4d/%-4d  %3d%%  |  ok: %d  fail: %d  w:%d/%d  %.1f/s",
 		*Bar, Completed, Total, Pct, Succeeded, Failed, ActiveWorkers, MaxWorkers, JobsPerSec);
 }
 
@@ -160,8 +160,8 @@ FBatchRunResult RunBatchFromJson(const FString& JobJson, const FBatchRunOptions&
 	IFileManager::Get().MakeDirectory(*TempDir, /*Tree=*/true);
 	FFileHelper::SaveStringToFile(JobJson, *TempFile);
 
-	UE_LOG(LogBatchProcess, Display,
-		TEXT("%s %s -run=BatchProcessCommandlet \"%s\" -NumWorkers=%d"),
+	UE_LOGF(LogBatchProcess, Display,
+		"%ls %ls -run=BatchProcessCommandlet \"%ls\" -NumWorkers=%d",
 		*ExecutableName, *ProjectName, *TempFile, ResolvedWorkers);
 
 	// Set up and run the coordinator.
@@ -173,8 +173,8 @@ FBatchRunResult RunBatchFromJson(const FString& JobJson, const FBatchRunOptions&
 
 	const int32 NumJobs = Coordinator.GetNumJobs();
 
-	UE_LOG(LogBatchProcess, Display,
-		TEXT("Starting %d job(s) across %d worker(s)  (setup: %.2fs)"),
+	UE_LOGF(LogBatchProcess, Display,
+		"Starting %d job(s) across %d worker(s)  (setup: %.2fs)",
 		NumJobs, Coordinator.GetNumWorkers(), SetupElapsed);
 
 	const double RunStart = FPlatformTime::Seconds();
@@ -216,14 +216,14 @@ FBatchRunResult RunBatchFromJson(const FString& JobJson, const FBatchRunOptions&
 					const int32 NL = Job.Output.Find(TEXT("\n"));
 					return NL != INDEX_NONE ? Job.Output.Left(NL) : Job.Output;
 				}();
-				UE_LOG(LogBatchProcess, Error, TEXT("[FAIL job %4d]  %s"), Idx, *FirstOutputLine);
+				UE_LOGF(LogBatchProcess, Error, "[FAIL job %4d]  %ls", Idx, *FirstOutputLine);
 
 				const FString CommandJson = FString::Printf(
 					TEXT("{\"Function\":\"%s\",\"Arguments\":[%s]}"),
 					*EscapedFunctionPath, *Job.ArgumentSummary);
 				const FString EscapedCommandJson = CommandJson.Replace(TEXT("\""), TEXT("\\\""));
-				UE_LOG(LogBatchProcess, Display,
-					TEXT("Repro command:  %s %s -run=BatchWorkerCommandlet -singlecommand=%s"),
+				UE_LOGF(LogBatchProcess, Display,
+					"Repro command:  %ls %ls -run=BatchWorkerCommandlet -singlecommand=%ls",
 					*ExecutableName, *ProjectName, *EscapedCommandJson);
 				++FailsPrinted;
 			}
@@ -264,13 +264,13 @@ FBatchRunResult RunBatchFromJson(const FString& JobJson, const FBatchRunOptions&
 
 	if (TotalFailed > 10)
 	{
-		UE_LOG(LogBatchProcess, Display, TEXT("  ... and %d more failures"), TotalFailed - 10);
+		UE_LOGF(LogBatchProcess, Display, "  ... and %d more failures", TotalFailed - 10);
 	}
 
 	const double TotalElapsed = FPlatformTime::Seconds() - RunStart;
 	const double JobsPerSec   = TotalElapsed > 0.0 ? NumJobs / TotalElapsed : 0.0;
-	UE_LOG(LogBatchProcess, Display,
-		TEXT("Completed %d job(s) in %.1fs  (%.1f jobs/sec across %d worker(s))"),
+	UE_LOGF(LogBatchProcess, Display,
+		"Completed %d job(s) in %.1fs  (%.1f jobs/sec across %d worker(s))",
 		NumJobs, TotalElapsed, JobsPerSec, Coordinator.GetNumWorkers());
 
 	// Collect results.

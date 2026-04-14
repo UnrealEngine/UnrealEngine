@@ -113,7 +113,7 @@ void FDataflowOutputLog::AddMessage(const EMessageSeverity::Type InSeverity, con
 		TSharedRef<FTokenizedMessage> TokenizedMessage = UE::Dataflow::Private::BuildTokenizedMessage(InSeverity, InMessage, InPath);
 		MessageLogListing->AddMessage(TokenizedMessage, false);
 	}
-	UE_LOG(LogDataflowContextOutput, Verbose, TEXT("[%s][%s]"), *InPath.ToString(), *InMessage.ToString());
+	UE_LOGF(LogDataflowContextOutput, Verbose, "[%ls][%ls]", *InPath.ToString(), *InMessage.ToString());
 }
 
 void FDataflowOutputLog::CreateMessageLogWidget()

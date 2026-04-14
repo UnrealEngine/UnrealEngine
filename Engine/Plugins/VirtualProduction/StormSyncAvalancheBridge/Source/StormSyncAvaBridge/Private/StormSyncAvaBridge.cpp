@@ -99,29 +99,29 @@ void FStormSyncAvaBridgeModule::UnregisterConsoleCommands()
 void FStormSyncAvaBridgeModule::ExecuteGetUserData(const TArray<FString>& Args)
 {
 	const FString Arguments = FString::Join(Args, TEXT(" "));
-	UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaBridgeModule::ExecuteGetUserData - Args: %s"), *Arguments);
+	UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaBridgeModule::ExecuteGetUserData - Args: %ls", *Arguments);
 
 	if (!Args.IsValidIndex(0) || Args[0].IsEmpty())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Error, TEXT("Missing first parameter \"ChannelName\""));
+		UE_LOGF(LogStormSyncAvaBridge, Error, "Missing first parameter \"ChannelName\"");
 		return;
 	}
 
 	if (!Args.IsValidIndex(1) || Args[1].IsEmpty())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Error, TEXT("Missing second parameter \"Key\""));
+		UE_LOGF(LogStormSyncAvaBridge, Error, "Missing second parameter \"Key\"");
 		return;
 	}
 
 	if (!IAvaMediaModule::IsModuleLoaded())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Error, TEXT("Ava Media Module is not available"));
+		UE_LOGF(LogStormSyncAvaBridge, Error, "Ava Media Module is not available");
 		return;
 	}
 
 	if (!IAvaMediaModule::Get().IsPlaybackClientStarted())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Error, TEXT("Ava Playback Client stopped"));
+		UE_LOGF(LogStormSyncAvaBridge, Error, "Ava Playback Client stopped");
 		return;
 	}
 
@@ -131,7 +131,7 @@ void FStormSyncAvaBridgeModule::ExecuteGetUserData(const TArray<FString>& Args)
 	TArray<FString> ServerNames = FStormSyncAvaBridgeUtils::GetServerNamesForChannel(ChannelName);
 	if (ServerNames.IsEmpty())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("Ava Broadcast profile for channel %s has no remotes"), *ChannelName);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "Ava Broadcast profile for channel %ls has no remotes", *ChannelName);
 		return;
 	}
 
@@ -139,19 +139,19 @@ void FStormSyncAvaBridgeModule::ExecuteGetUserData(const TArray<FString>& Args)
 	for (const FString& ServerName : ServerNames)
 	{
 		FString ServerValue = PlaybackClient.GetServerUserData(ServerName, Key);
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("\t Media Playback Client User Data for server %s - %s:%s"), *ServerName, *Key, *ServerValue);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "\t Media Playback Client User Data for server %ls - %ls:%ls", *ServerName, *Key, *ServerValue);
 	}
 }
 
 void FStormSyncAvaBridgeModule::OnStormSyncServerStarted()
 {
-	UE_LOG(LogStormSyncAvaBridge, Verbose, TEXT("FStormSyncAvaBridgeModule::OnStormSyncServerStarted"));
+	UE_LOGF(LogStormSyncAvaBridge, Verbose, "FStormSyncAvaBridgeModule::OnStormSyncServerStarted");
 	RegisterUserDataForPlaybackServer();
 }
 
 void FStormSyncAvaBridgeModule::OnStormSyncServerStopped()
 {
-	UE_LOG(LogStormSyncAvaBridge, Verbose, TEXT("FStormSyncAvaBridgeModule::OnStormSyncServerStopped"));
+	UE_LOGF(LogStormSyncAvaBridge, Verbose, "FStormSyncAvaBridgeModule::OnStormSyncServerStopped");
 	RegisterUserDataForPlaybackServer();
 }
 
@@ -173,9 +173,9 @@ void FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackServer()
 		PlaybackServer->SetUserData(UE::StormSync::AvaBridgeCommon::StormSyncClientAddressKey, StormSyncClientAddress);
 		PlaybackServer->SetUserData(UE::StormSync::AvaBridgeCommon::StormSyncDiscoveryAddressKey, DiscoveryManagerAddress);
 
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackServer StormSyncServerAddress: %s"), *StormSyncServerAddress);
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackServer StormSyncClientAddress: %s"), *StormSyncClientAddress);
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackServer DiscoveryManagerAddress: %s"), *DiscoveryManagerAddress);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackServer StormSyncServerAddress: %ls", *StormSyncServerAddress);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackServer StormSyncClientAddress: %ls", *StormSyncClientAddress);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackServer DiscoveryManagerAddress: %ls", *DiscoveryManagerAddress);
 	}
 }
 
@@ -199,9 +199,9 @@ void FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackClient()
 		PlaybackClient.SetUserData(UE::StormSync::AvaBridgeCommon::StormSyncClientAddressKey, StormSyncClientAddress);
 		PlaybackClient.SetUserData(UE::StormSync::AvaBridgeCommon::StormSyncDiscoveryAddressKey, DiscoveryManagerAddress);
 
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackClient StormSyncServerAddress: %s"), *StormSyncServerAddress);
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackClient StormSyncClientAddress: %s"), *StormSyncClientAddress);
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackClient DiscoveryManagerAddress: %s"), *DiscoveryManagerAddress);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackClient StormSyncServerAddress: %ls", *StormSyncServerAddress);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackClient StormSyncClientAddress: %ls", *StormSyncClientAddress);
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaBridgeModule::RegisterUserDataForPlaybackClient DiscoveryManagerAddress: %ls", *DiscoveryManagerAddress);
 	}
 }
 
@@ -209,19 +209,19 @@ bool FStormSyncAvaBridgeModule::ValidateModulesAreAvailable()
 {
 	if (!IAvaMediaModule::IsModuleLoaded())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Warning, TEXT("FStormSyncAvaBridgeModule::ValidateModulesAreAvailable - Failed to set user data cause Ava Media Module is not loaded"));
+		UE_LOGF(LogStormSyncAvaBridge, Warning, "FStormSyncAvaBridgeModule::ValidateModulesAreAvailable - Failed to set user data cause Ava Media Module is not loaded");
 		return false;
 	}
 
 	if (!IStormSyncTransportServerModule::IsAvailable())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Warning, TEXT("FStormSyncAvaBridgeModule::ValidateModulesAreAvailable - Failed to set user data cause Storm Sync Server Module is not loaded"));
+		UE_LOGF(LogStormSyncAvaBridge, Warning, "FStormSyncAvaBridgeModule::ValidateModulesAreAvailable - Failed to set user data cause Storm Sync Server Module is not loaded");
 		return false;
 	}
 
 	if (!IStormSyncTransportClientModule::IsAvailable())
 	{
-		UE_LOG(LogStormSyncAvaBridge, Warning, TEXT("FStormSyncAvaBridgeModule::ValidateModulesAreAvailable - Failed to set user data cause Storm Sync Server Client is not loaded"));
+		UE_LOGF(LogStormSyncAvaBridge, Warning, "FStormSyncAvaBridgeModule::ValidateModulesAreAvailable - Failed to set user data cause Storm Sync Server Client is not loaded");
 		return false;
 	}
 

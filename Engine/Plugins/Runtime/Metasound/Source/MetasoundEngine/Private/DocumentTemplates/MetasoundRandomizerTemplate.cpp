@@ -96,7 +96,7 @@ namespace Metasound::Engine
 
 				if (NumChannels != 1)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("SoundWave format with %i NumChannels not recognized: using Mono MetaSound WavePlayer"), NumChannels);
+					UE_LOGF(LogMetaSound, Warning, "SoundWave format with %i NumChannels not recognized: using Mono MetaSound WavePlayer", NumChannels);
 				}
 			}
 			return ClassName;
@@ -181,7 +181,7 @@ namespace Metasound::Engine
 
 			if (NumChannels != 1)
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("SoundWave format with %i NumChannels not recognized: Connecting only first channel as mono."), NumChannels);
+				UE_LOGF(LogMetaSound, Warning, "SoundWave format with %i NumChannels not recognized: Connecting only first channel as mono.", NumChannels);
 			}
 
 			return

@@ -1333,7 +1333,7 @@ void UpdateLumenScenePrimitives(FRHIGPUMask GPUMask, FScene* Scene)
 							#define LOG_LUMEN_PRIMITIVE_ADDS 0
 							#if LOG_LUMEN_PRIMITIVE_ADDS
 							{
-								UE_LOG(LogRenderer, Log, TEXT("AddLumenPrimitive %s: Instances: %u, Merged: %u, SurfaceAreaRatio: %.1f"),
+								UE_LOGF(LogRenderer, Log, "AddLumenPrimitive %ls: Instances: %u, Merged: %u, SurfaceAreaRatio: %.1f",
 									*LumenPrimitive.Primitive->Proxy->GetOwnerName().ToString(),
 									NumInstances,
 									LumenPrimitive.bMergedInstances ? 1 : 0,
@@ -2260,56 +2260,56 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 	FLumenSurfaceCacheAllocator::FStats AllocatorStats;
 	SurfaceCacheAllocator.GetStats(AllocatorStats);
 
-	UE_LOG(LogRenderer, Log, TEXT("*** LumenScene Stats ***"));
-	UE_LOG(LogRenderer, Log, TEXT("  Mesh SDF Objects: %d"), DistanceFieldSceneData.NumObjectsInBuffer);
-	UE_LOG(LogRenderer, Log, TEXT("  Primitive groups: %d"), NumPrimitiveGroups);
-	UE_LOG(LogRenderer, Log, TEXT("  Merged primitives: %d"), NumPrimitivesMerged);
-	UE_LOG(LogRenderer, Log, TEXT("  Merged instances: %d"), NumInstancesMerged);
-	UE_LOG(LogRenderer, Log, TEXT("  Mesh cards: %d"), NumMeshCards);
-	UE_LOG(LogRenderer, Log, TEXT("  Cards: %d"), NumCards);
+	UE_LOGF(LogRenderer, Log, "*** LumenScene Stats ***");
+	UE_LOGF(LogRenderer, Log, "  Mesh SDF Objects: %d", DistanceFieldSceneData.NumObjectsInBuffer);
+	UE_LOGF(LogRenderer, Log, "  Primitive groups: %d", NumPrimitiveGroups);
+	UE_LOGF(LogRenderer, Log, "  Merged primitives: %d", NumPrimitivesMerged);
+	UE_LOGF(LogRenderer, Log, "  Merged instances: %d", NumInstancesMerged);
+	UE_LOGF(LogRenderer, Log, "  Mesh cards: %d", NumMeshCards);
+	UE_LOGF(LogRenderer, Log, "  Cards: %d", NumCards);
 
-	UE_LOG(LogRenderer, Log, TEXT("*** Surface cache ***"));
-	UE_LOG(LogRenderer, Log, TEXT("  Allocated %d physical pages out of %d"), NumPhysicalPages - AllocatorStats.NumFreePages, NumPhysicalPages);
-	UE_LOG(LogRenderer, Log, TEXT("  Bin pages: %d, wasted pages: %d, free texels: %.3fM"), AllocatorStats.BinNumPages, AllocatorStats.BinNumWastedPages, AllocatorStats.BinPageFreeTexels / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  Virtual texels: %.3fM"), SurfaceStats.NumVirtualTexels / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  Locked virtual texels: %.3fM"), SurfaceStats.NumLockedVirtualTexels / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  Physical texels: %.3fM, usage: %.3f%%"), SurfaceStats.NumPhysicalTexels / (1024.0f * 1024.0f), (100.0f * SurfaceStats.NumPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
-	UE_LOG(LogRenderer, Log, TEXT("  Locked Physical texels: %.3fM, usage: %.3f%%"), SurfaceStats.NumLockedPhysicalTexels / (1024.0f * 1024.0f), (100.0f * SurfaceStats.NumLockedPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
-	UE_LOG(LogRenderer, Log, TEXT("  Dropped res levels: %u"), SurfaceStats.DroppedResLevels);
-	UE_LOG(LogRenderer, Log, TEXT("  Mesh cards to add: %d"), NumMeshCardsToAdd);
-	UE_LOG(LogRenderer, Log, TEXT("  Locked cards to update: %d"), NumLockedCardsToUpdate);
-	UE_LOG(LogRenderer, Log, TEXT("  Hi-res pages to add: %d"), NumHiResPagesToAdd);
+	UE_LOGF(LogRenderer, Log, "*** Surface cache ***");
+	UE_LOGF(LogRenderer, Log, "  Allocated %d physical pages out of %d", NumPhysicalPages - AllocatorStats.NumFreePages, NumPhysicalPages);
+	UE_LOGF(LogRenderer, Log, "  Bin pages: %d, wasted pages: %d, free texels: %.3fM", AllocatorStats.BinNumPages, AllocatorStats.BinNumWastedPages, AllocatorStats.BinPageFreeTexels / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  Virtual texels: %.3fM", SurfaceStats.NumVirtualTexels / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  Locked virtual texels: %.3fM", SurfaceStats.NumLockedVirtualTexels / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  Physical texels: %.3fM, usage: %.3f%%", SurfaceStats.NumPhysicalTexels / (1024.0f * 1024.0f), (100.0f * SurfaceStats.NumPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
+	UE_LOGF(LogRenderer, Log, "  Locked Physical texels: %.3fM, usage: %.3f%%", SurfaceStats.NumLockedPhysicalTexels / (1024.0f * 1024.0f), (100.0f * SurfaceStats.NumLockedPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
+	UE_LOGF(LogRenderer, Log, "  Dropped res levels: %u", SurfaceStats.DroppedResLevels);
+	UE_LOGF(LogRenderer, Log, "  Mesh cards to add: %d", NumMeshCardsToAdd);
+	UE_LOGF(LogRenderer, Log, "  Locked cards to update: %d", NumLockedCardsToUpdate);
+	UE_LOGF(LogRenderer, Log, "  Hi-res pages to add: %d", NumHiResPagesToAdd);
 
 	if (NumFarFieldCards > 0 || NumFarFieldMeshCards > 0)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("*** Far Field ***"));
-		UE_LOG(LogRenderer, Log, TEXT("  Primitive groups: %d"), NumFarFieldPrimitiveGroups);
-		UE_LOG(LogRenderer, Log, TEXT("  Mesh cards: %d"), NumFarFieldMeshCards);
-		UE_LOG(LogRenderer, Log, TEXT("  Cards: %d"), NumFarFieldCards);
-		UE_LOG(LogRenderer, Log, TEXT("  Virtual texels: %.3fM"), FarFieldSurfaceStats.NumVirtualTexels / (1024.0f * 1024.0f));
-		UE_LOG(LogRenderer, Log, TEXT("  Locked virtual texels: %.3fM"), FarFieldSurfaceStats.NumLockedVirtualTexels / (1024.0f * 1024.0f));
-		UE_LOG(LogRenderer, Log, TEXT("  Physical texels: %.3fM, usage: %.3f%%"), FarFieldSurfaceStats.NumPhysicalTexels / (1024.0f * 1024.0f), (100.0f * FarFieldSurfaceStats.NumPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
-		UE_LOG(LogRenderer, Log, TEXT("  Locked Physical texels: %.3fM, usage: %.3f%%"), FarFieldSurfaceStats.NumLockedPhysicalTexels / (1024.0f * 1024.0f), (100.0f * FarFieldSurfaceStats.NumLockedPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
-		UE_LOG(LogRenderer, Log, TEXT("  Dropped res levels: %u"), FarFieldSurfaceStats.DroppedResLevels);
+		UE_LOGF(LogRenderer, Log, "*** Far Field ***");
+		UE_LOGF(LogRenderer, Log, "  Primitive groups: %d", NumFarFieldPrimitiveGroups);
+		UE_LOGF(LogRenderer, Log, "  Mesh cards: %d", NumFarFieldMeshCards);
+		UE_LOGF(LogRenderer, Log, "  Cards: %d", NumFarFieldCards);
+		UE_LOGF(LogRenderer, Log, "  Virtual texels: %.3fM", FarFieldSurfaceStats.NumVirtualTexels / (1024.0f * 1024.0f));
+		UE_LOGF(LogRenderer, Log, "  Locked virtual texels: %.3fM", FarFieldSurfaceStats.NumLockedVirtualTexels / (1024.0f * 1024.0f));
+		UE_LOGF(LogRenderer, Log, "  Physical texels: %.3fM, usage: %.3f%%", FarFieldSurfaceStats.NumPhysicalTexels / (1024.0f * 1024.0f), (100.0f * FarFieldSurfaceStats.NumPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
+		UE_LOGF(LogRenderer, Log, "  Locked Physical texels: %.3fM, usage: %.3f%%", FarFieldSurfaceStats.NumLockedPhysicalTexels / (1024.0f * 1024.0f), (100.0f * FarFieldSurfaceStats.NumLockedPhysicalTexels) / (PhysicalAtlasSize.X * PhysicalAtlasSize.Y));
+		UE_LOGF(LogRenderer, Log, "  Dropped res levels: %u", FarFieldSurfaceStats.DroppedResLevels);
 	}
 
-	UE_LOG(LogRenderer, Log, TEXT("*** Surface cache Bin Allocator ***"));
+	UE_LOGF(LogRenderer, Log, "*** Surface cache Bin Allocator ***");
 	for (const FLumenSurfaceCacheAllocator::FBinStats& Bin : AllocatorStats.Bins)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("  %3d,%3d bin has %5d allocations using %3d pages"), Bin.ElementSize.X, Bin.ElementSize.Y, Bin.NumAllocations, Bin.NumPages);
+		UE_LOGF(LogRenderer, Log, "  %3d,%3d bin has %5d allocations using %3d pages", Bin.ElementSize.X, Bin.ElementSize.Y, Bin.NumAllocations, Bin.NumPages);
 	}
 
-	UE_LOG(LogRenderer, Log, TEXT("*** CPU Memory ***"));
-	UE_LOG(LogRenderer, Log, TEXT("  Primitive groups allocated memory: %.3fMb"), PrimitiveGroupsAllocatedMemory / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  Cards allocated memory: %.3fMb"), (Cards.GetAllocatedSize() + CardCullingInfos.GetAllocatedSize()) / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  MeshCards allocated memory: %.3fMb"), MeshCards.GetAllocatedSize() / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "*** CPU Memory ***");
+	UE_LOGF(LogRenderer, Log, "  Primitive groups allocated memory: %.3fMb", PrimitiveGroupsAllocatedMemory / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  Cards allocated memory: %.3fMb", (Cards.GetAllocatedSize() + CardCullingInfos.GetAllocatedSize()) / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  MeshCards allocated memory: %.3fMb", MeshCards.GetAllocatedSize() / (1024.0f * 1024.0f));
 
-	UE_LOG(LogRenderer, Log, TEXT("*** GPU Memory ***"));
-	UE_LOG(LogRenderer, Log, TEXT("  CardBuffer: %.3fMb"), TryGetSize(CardBuffer) / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  MeshCardsBuffer: %.3fMb"), TryGetSize(MeshCardsBuffer) / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  PageTable: %.3fMb"), TryGetSize(PageTableBuffer) / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  CardPages: %.3fMb"), TryGetSize(CardPageBuffer) / (1024.0f * 1024.0f));
-	UE_LOG(LogRenderer, Log, TEXT("  SceneInstanceIndexToMeshCardsIndexBuffer: %.3fMb"), TryGetSize(SceneInstanceIndexToMeshCardsIndexBuffer) / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "*** GPU Memory ***");
+	UE_LOGF(LogRenderer, Log, "  CardBuffer: %.3fMb", TryGetSize(CardBuffer) / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  MeshCardsBuffer: %.3fMb", TryGetSize(MeshCardsBuffer) / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  PageTable: %.3fMb", TryGetSize(PageTableBuffer) / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  CardPages: %.3fMb", TryGetSize(CardPageBuffer) / (1024.0f * 1024.0f));
+	UE_LOGF(LogRenderer, Log, "  SceneInstanceIndexToMeshCardsIndexBuffer: %.3fMb", TryGetSize(SceneInstanceIndexToMeshCardsIndexBuffer) / (1024.0f * 1024.0f));
 
 	if (bDumpMeshDistanceFields)
 	{
@@ -2319,7 +2319,7 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 	if (bDumpPrimitiveCullingInfos)
 	{
 #if STATS
-		UE_LOG(LogRenderer, Log, TEXT("*** LumenScene PrimitiveCullingInfos ***"));
+		UE_LOGF(LogRenderer, Log, "*** LumenScene PrimitiveCullingInfos ***");
 
 		for (const FLumenPrimitiveGroupCullingInfo& CullingInfo : PrimitiveCullingInfos)
 		{
@@ -2333,7 +2333,7 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 						const FPrimitiveSceneInfo* ScenePrimitive = PrimitiveGroup.GetPrimitives()[0];
 						if (ScenePrimitive && ScenePrimitive->Proxy)
 						{
-							UE_LOG(LogRenderer, Log, TEXT("NumInstances:%d FarField:%d Heightfield:%d %s"),
+							UE_LOGF(LogRenderer, Log, "NumInstances:%d FarField:%d Heightfield:%d %ls",
 								CullingInfo.NumInstances,
 								PrimitiveGroup.IsFarField() ? 1 : 0,
 								PrimitiveGroup.IsHeightfield() ? 1 : 0,
@@ -2349,7 +2349,7 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 	if (bDumpPrimitiveGroups)
 	{
 #if STATS
-		UE_LOG(LogRenderer, Log, TEXT("*** LumenScene Primitives ***"));
+		UE_LOGF(LogRenderer, Log, "*** LumenScene Primitives ***");
 
 		for (const FLumenPrimitiveGroup& PrimitiveGroup : PrimitiveGroups)
 		{
@@ -2357,7 +2357,7 @@ void FLumenSceneData::DumpStats(const FDistanceFieldSceneData& DistanceFieldScen
 			{
 				if (ScenePrimitive && ScenePrimitive->Proxy)
 				{
-					UE_LOG(LogRenderer, Log, TEXT("Group:%d InstanceIndex:%d FarField:%d Heightfield:%d %s"), 
+					UE_LOGF(LogRenderer, Log, "Group:%d InstanceIndex:%d FarField:%d Heightfield:%d %ls", 
 						PrimitiveGroup.RayTracingGroupMapElementId.GetIndex(),
 						PrimitiveGroup.PrimitiveInstanceIndex,
 						PrimitiveGroup.IsFarField() ? 1 : 0,

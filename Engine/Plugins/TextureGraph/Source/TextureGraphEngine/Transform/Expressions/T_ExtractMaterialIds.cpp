@@ -177,7 +177,7 @@ static Bucket3dArray GetHSVBuckets(const TArray<FLinearColor> Pixels, int32 Widt
 	const double EndTime = FPlatformTime::Seconds();
 	const double ExecutionTime = EndTime - StartTime;
 
-	UE_LOG(LogData, Log, TEXT("T_ExtractMaterialIds : GetHSVBuckets : Execution Time: %f seconds"), ExecutionTime);
+	UE_LOGF(LogData, Log, "T_ExtractMaterialIds : GetHSVBuckets : Execution Time: %f seconds", ExecutionTime);
 
 	Bucket3dArray Buckets;
 
@@ -257,7 +257,7 @@ static TArray<FLinearColor> GetUniqueColors(const TArray<FLinearColor>& Pixels, 
 	const double EndTime = FPlatformTime::Seconds();
 	const double ExecutionTime = EndTime - StartTime;
 
-	UE_LOG(LogData, Log, TEXT("T_ExtractMaterialIds : GetUniqueColors : Execution Time: %f seconds"), ExecutionTime);
+	UE_LOGF(LogData, Log, "T_ExtractMaterialIds : GetUniqueColors : Execution Time: %f seconds", ExecutionTime);
 
 	return UniqueColors;
 }
@@ -413,7 +413,7 @@ cti::continuable<int32> Job_ExtractMaterialIds::PreExecAsync(ENamedThreads::Type
 	if (CachedResult)
 	{
 		// 2. If we have a cached blob we try to access its Raw data.
-		UE_LOG(LogData, Log, TEXT("[ExtractMaterialIds] Found cached result!"));
+		UE_LOGF(LogData, Log, "[ExtractMaterialIds] Found cached result!");
 
 		return CachedResult->GetBufferRef()->Raw().then([this](RawBufferPtr Raw)
 		{
@@ -452,7 +452,7 @@ cti::continuable<int32> Job_ExtractMaterialIds::PreExecAsync(ENamedThreads::Type
 						auto MatIdInfo = CachedMaterialIDCollection.Infos[i];
 						MaterialIDCollection.Infos.Add(FMaterialIDInfo(MatIdInfo.Id, MatIdInfo.RGBColor, MatIdInfo.SrgbLinearColor));
 			
-						UE_LOG(LogData, Log, TEXT("FoundColor R :%f, G :%f, B :%f, ColorName : %s"), MatIdInfo.SrgbLinearColor.R, MatIdInfo.SrgbLinearColor.G, MatIdInfo.SrgbLinearColor.B, *ColorUtil::GetColorName(MatIdInfo.SrgbLinearColor));
+						UE_LOGF(LogData, Log, "FoundColor R :%f, G :%f, B :%f, ColorName : %ls", MatIdInfo.SrgbLinearColor.R, MatIdInfo.SrgbLinearColor.G, MatIdInfo.SrgbLinearColor.B, *ColorUtil::GetColorName(MatIdInfo.SrgbLinearColor));
 					}
 				
 					for(const FMaterialIDInfo& MatIdInfo : MaterialIDCollection.Infos)
@@ -477,7 +477,7 @@ cti::continuable<int32> Job_ExtractMaterialIds::PreExecAsync(ENamedThreads::Type
 
 cti::continuable<int32> Job_ExtractMaterialIds::ExecAsync(ENamedThreads::Type ExecThread, ENamedThreads::Type ReturnThread)
 {
-	UE_LOG(LogData, Log, TEXT("Extracting unique colors: %s"), *SourceTexture->Name());
+	UE_LOGF(LogData, Log, "Extracting unique colors: %ls", *SourceTexture->Name());
 
 	if (IsDone())
 	{
@@ -523,7 +523,7 @@ cti::continuable<int32> Job_ExtractMaterialIds::ExecAsync(ENamedThreads::Type Ex
 					// 4. Create Material ID collection from unique colors
 					FMaterialIDCollection CachedMaterialIDCollection;
 
-					UE_LOG(LogData, Log, TEXT("T_ExtractMaterialIds : ExecAsyc : UniqueColors : Count : %i"), UniqueColors.Num());
+					UE_LOGF(LogData, Log, "T_ExtractMaterialIds : ExecAsyc : UniqueColors : Count : %i", UniqueColors.Num());
 					
 					for(int i = 0; i < UniqueColors.Num(); i++)
 					{
@@ -584,7 +584,7 @@ cti::continuable<int32> Job_ExtractMaterialIds::ExecAsync(ENamedThreads::Type Ex
 	                    {
                     		MaterialIDMaskInfo.Add(FMaterialIDMaskInfo(MatIdInfo.Id, MatIdInfo.RGBColor));
                     		
-                    		UE_LOG(LogData, Log, TEXT("FoundColor R :%f, G :%f, B :%f, ColorName : %s"), MatIdInfo.SrgbLinearColor.R, MatIdInfo.SrgbLinearColor.G, MatIdInfo.SrgbLinearColor.B, *ColorUtil::GetColorName(MatIdInfo.SrgbLinearColor));
+                    		UE_LOGF(LogData, Log, "FoundColor R :%f, G :%f, B :%f, ColorName : %ls", MatIdInfo.SrgbLinearColor.R, MatIdInfo.SrgbLinearColor.G, MatIdInfo.SrgbLinearColor.B, *ColorUtil::GetColorName(MatIdInfo.SrgbLinearColor));
 	                    }
 					}
 					

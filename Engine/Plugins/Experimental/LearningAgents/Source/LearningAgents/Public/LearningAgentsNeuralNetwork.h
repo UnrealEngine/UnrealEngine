@@ -37,7 +37,7 @@ namespace UE::Learning::Agents::NeuralNetwork
 		case ELearningAgentsActivationFunction::TanH: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::TanH;
 		case ELearningAgentsActivationFunction::GELU: return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::GELU;
 		default:
-			UE_LOG(LogLearning, Error, TEXT("Unknown Activation Function"));
+			UE_LOGF(LogLearning, Error, "Unknown Activation Function");
 			return UE::NNE::RuntimeBasic::FModelBuilder::EActivationFunction::ReLU;
 		}
 	}

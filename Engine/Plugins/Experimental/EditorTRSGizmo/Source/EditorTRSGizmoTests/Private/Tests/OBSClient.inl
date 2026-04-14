@@ -18,7 +18,7 @@ namespace OBS
 
 		if (!WebSocket.IsValid() || !WebSocket->IsConnected())
 		{
-			UE_LOG(LogOBSClient, Error, TEXT("WebSocket is not connected"));
+			UE_LOGF(LogOBSClient, Error, "WebSocket is not connected");
 			return MakeFulfilledPromise<TValueOrError<ResultType, void>>(MakeError()).GetFuture();
 		}
 
@@ -31,7 +31,7 @@ namespace OBS
 		const FString EncodedRequest = InRequest.Encode();
 		if (EncodedRequest.IsEmpty())
 		{
-			UE_LOG(LogOBSClient, Error, TEXT("Failed to encode request: %s"), *InRequest.OperationName);
+			UE_LOGF(LogOBSClient, Error, "Failed to encode request: %ls", *InRequest.OperationName);
 			Promise->SetValue(MakeError());
 			return Promise->GetFuture();
 		}
@@ -141,7 +141,7 @@ namespace OBS
 
 		if (!WebSocket.IsValid() || !WebSocket->IsConnected())
 		{
-			UE_LOG(LogOBSClient, Error, TEXT("WebSocket is not connected"));
+			UE_LOGF(LogOBSClient, Error, "WebSocket is not connected");
 			return MakeFulfilledPromise<TValueOrError<TMap<int32, ResultType>, void>>(MakeError()).GetFuture();
 		}
 
@@ -162,7 +162,7 @@ namespace OBS
 		const FString EncodedRequest = BatchRequest.Encode();
 		if (EncodedRequest.IsEmpty())
 		{
-			UE_LOG(LogOBSClient, Error, TEXT("Failed to encode batch request"));
+			UE_LOGF(LogOBSClient, Error, "Failed to encode batch request");
 			Promise->SetValue(MakeError());
 			return Promise->GetFuture();
 		}

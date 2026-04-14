@@ -260,31 +260,31 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 	// TODO: Make log category for relative body utils?
 	if (InAnimation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation");
 		return;
 	}
 
 	if (!SkeletalMeshAsset)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent");
 		return;
 	}
 
 	if (!SkeletalMeshAsset->CloneMeshDescription(LODIndex, MeshDescription))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Could not clone mesh description"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Could not clone mesh description");
 		return;
 	}
 
 	if (!PropsNotifyClass || PropsNotifyClass == URelativeBodyAnimNotifyBase::StaticClass())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativePropsAnimNotify. Reason: Must specify valid relative body notify subclass to create"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativePropsAnimNotify. Reason: Must specify valid relative body notify subclass to create");
 		return;
 	}
 
 	if (!PhysicsAssetOverride)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!"))
+		UE_LOGF(LogAnimation, Warning, "RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!")
 	}
 
 	//Cache
@@ -293,7 +293,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativePropAnimNotify. Reason: Must specify valid physics asset"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativePropAnimNotify. Reason: Must specify valid physics asset");
 		return;
 	}
 
@@ -319,20 +319,20 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 		FMeshDescription* PropsMeshDescription = PropsData[PropsIdx].GetMeshDescription(0); // LOD 0
 		if (!PropsMeshDescription)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("RelativePropAnimModifier: Bad propdata at index [%d]. \n\tReason: PropsMeshDescription Error!"), PropsIdx);
+			UE_LOGF(LogAnimation, Warning, "RelativePropAnimModifier: Bad propdata at index [%d]. \n\tReason: PropsMeshDescription Error!", PropsIdx);
 			continue;
 		}
 		
 		if (PropsData[PropsIdx].PropStaticMeshAsset && PropsData[PropsIdx].PropAnimSequence && !PropsData[PropsIdx].PropSkeletalMeshAsset)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("RelativePropAnimModifier: Bad propdata at index [%d]. \n\tReason: Need SkeletalMesh to support Prop Animation!"), PropsIdx);
+			UE_LOGF(LogAnimation, Warning, "RelativePropAnimModifier: Bad propdata at index [%d]. \n\tReason: Need SkeletalMesh to support Prop Animation!", PropsIdx);
 			continue;
 		}
 		
 		FName CheckPropBone = GetPropAttachInfo(PropAttachTfms[PropsIdx], PropsData[PropsIdx], SkeletalMeshAsset);
 		if (CheckPropBone == NAME_None)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("RelativePropAnimModifier: Bad propdata at index [%d]. \n\tReason: Attach socket/bone '%s' not found in skeletal mesh '%s'!"), PropsIdx, *PropsData[PropsIdx].SocketName.ToString(), *GetNameSafe(SkeletalMeshAsset));
+			UE_LOGF(LogAnimation, Warning, "RelativePropAnimModifier: Bad propdata at index [%d]. \n\tReason: Attach socket/bone '%ls' not found in skeletal mesh '%ls'!", PropsIdx, *PropsData[PropsIdx].SocketName.ToString(), *GetNameSafe(SkeletalMeshAsset));
 			continue;
 		}
 		
@@ -374,7 +374,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 		if (bUseDenseNotifyInfo)
 		{
 			FName TrackName("RelProps-<" + SkeletalMeshAsset->GetName() + ">");
-			UE_LOG(LogAnimation, Verbose, TEXT("TrackName %d: '%s'."), GeneratedNotifyTracks.Num() - 1, *TrackName.ToString());
+			UE_LOGF(LogAnimation, Verbose, "TrackName %d: '%ls'.", GeneratedNotifyTracks.Num() - 1, *TrackName.ToString());
 			const bool bDoesTrackNameAlreadyExist = UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName);
 			if (!bDoesTrackNameAlreadyExist)
 			{
@@ -522,7 +522,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 							VertexPosition = PropsLocalToWorld.InverseTransformPosition(VertexPosition);
 							FVector3d NearestPointTemp = PropsTreeData[PropsIdx].AABBTree.FindNearestPoint(VertexPosition);
 							double DistSqr = FVector3d::DistSquared(VertexPosition, NearestPointTemp);
-							// UE_LOG(LogAnimation, Warning, TEXT("QueryVertexIndex %d: Dist=%f (%f,%f,%f)."), QueryVertexIndex, DistSqr, NearestPointTemp.X, NearestPointTemp.Y, NearestPointTemp.Z);
+							// UE_LOGF(LogAnimation, Warning, "QueryVertexIndex %d: Dist=%f (%f,%f,%f).", QueryVertexIndex, DistSqr, NearestPointTemp.X, NearestPointTemp.Y, NearestPointTemp.Z);
 							if (DistSqr < MinDist)
 							{
 								NearestQueryVertexIndex = QueryVertexIndex;
@@ -530,7 +530,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 								MinDist = DistSqr;
 							}
 						}
-						// UE_LOG(LogAnimation, Warning, TEXT("MinDIst %f: (%f,%f,%f)."), MinDist, NearestPoint.X, NearestPoint.Y, NearestPoint.Z);
+						// UE_LOGF(LogAnimation, Warning, "MinDIst %f: (%f,%f,%f).", MinDist, NearestPoint.X, NearestPoint.Y, NearestPoint.Z);
 						if (NearestQueryVertexIndex != INDEX_NONE)
 						{
 							FName BoneName1 = PropAttachBones[PropsIdx];
@@ -547,7 +547,7 @@ void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimati
 							// BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = Loc2;
 							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = PropOffsetTfm.TransformPosition(Loc1);
 							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = SourceBodyRot.TransformPosition(Loc2);
-							//UE_LOG(LogAnimation, Warning, TEXT("NumVertsIDX %d: (%f,%f,%f)."), NearestQueryVertexIndex, Loc1.X, Loc1.Y, Loc1.Z);
+							//UE_LOGF(LogAnimation, Warning, "NumVertsIDX %d: (%f,%f,%f).", NearestQueryVertexIndex, Loc1.X, Loc1.Y, Loc1.Z);
 						}
 						Count++;
 					}

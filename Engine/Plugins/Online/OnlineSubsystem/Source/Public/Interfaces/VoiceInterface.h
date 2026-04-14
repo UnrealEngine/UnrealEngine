@@ -12,24 +12,24 @@ class FVoicePacket;
 ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogVoiceEngine, Log, All);
 #define UE_LOG_ONLINE_VOICEENGINE(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogVoiceEngine, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogVoiceEngine, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 #define UE_CLOG_ONLINE_VOICEENGINE(Conditional, Verbosity, Format, ...) \
 { \
-	UE_CLOG(Conditional, LogVoiceEngine, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_CLOGF(Conditional, LogVoiceEngine, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogOnlineVoice, Log, All);
 
 #define UE_LOG_ONLINE_VOICE(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogOnlineVoice, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogOnlineVoice, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 #define UE_CLOG_ONLINE_VOICE(Conditional, Verbosity, Format, ...) \
 { \
-	UE_CLOG(Conditional, LogOnlineVoice, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_CLOGF(Conditional, LogOnlineVoice, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 /** Enable to pipe local voice data back to this client as remote data */

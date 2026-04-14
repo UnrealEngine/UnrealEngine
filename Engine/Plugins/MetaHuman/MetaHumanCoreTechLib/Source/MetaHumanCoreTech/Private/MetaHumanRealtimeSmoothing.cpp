@@ -396,7 +396,7 @@ bool FMetaHumanRealtimeSmoothing::ProcessFrame(const TArray<FName>& InPropertyNa
 {
 	if (RollingAverageMaxBufferSize == 0)
 	{
-		UE_LOG(LogMetaHumanRealtimeSmoothing, Warning, TEXT("Invalid max buffer size. All values are unmodified."));
+		UE_LOGF(LogMetaHumanRealtimeSmoothing, Warning, "Invalid max buffer size. All values are unmodified.");
 		return false;
 	}
 
@@ -427,7 +427,7 @@ bool FMetaHumanRealtimeSmoothing::ProcessFrame(const TArray<FName>& InPropertyNa
 
 			if (RollIndex == INDEX_NONE || PitchIndex == INDEX_NONE || YawIndex == INDEX_NONE)
 			{
-				UE_LOG(LogMetaHumanRealtimeSmoothing, Warning, TEXT("Specified property name HeadRoll/HeadPitch/HeadYaw not found. Check pre processor configuration."));
+				UE_LOGF(LogMetaHumanRealtimeSmoothing, Warning, "Specified property name HeadRoll/HeadPitch/HeadYaw not found. Check pre processor configuration.");
 				continue;
 			}
 		}
@@ -437,7 +437,7 @@ bool FMetaHumanRealtimeSmoothing::ProcessFrame(const TArray<FName>& InPropertyNa
 
 			if (PropertyIndex == INDEX_NONE)
 			{
-				UE_LOG(LogMetaHumanRealtimeSmoothing, Warning, TEXT("Specified property name %s not found. Check pre processor configuration."), *PropertyName.ToString());
+				UE_LOGF(LogMetaHumanRealtimeSmoothing, Warning, "Specified property name %ls not found. Check pre processor configuration.", *PropertyName.ToString());
 				continue;
 			}
 		}
@@ -448,7 +448,7 @@ bool FMetaHumanRealtimeSmoothing::ProcessFrame(const TArray<FName>& InPropertyNa
 
 			if (FrameCount <= 0)
 			{
-				UE_LOG(LogMetaHumanRealtimeSmoothing, Error, TEXT("Encountered invalid frame count %d for property name %s. Skipping."), FrameCount, *PropertyName.ToString());
+				UE_LOGF(LogMetaHumanRealtimeSmoothing, Error, "Encountered invalid frame count %d for property name %ls. Skipping.", FrameCount, *PropertyName.ToString());
 				continue;
 			}
 
@@ -557,8 +557,8 @@ for (const TPair<FName, FMetaHumanRealtimeSmoothingParam>& SmoothingParamPair : 
 	}
 }
 
-UE_LOG(LogTemp, Warning, TEXT("%s"), *Rolling);
-UE_LOG(LogTemp, Warning, TEXT("%s"), *Euro);
+UE_LOGF(LogTemp, Warning, "%ls", *Rolling);
+UE_LOGF(LogTemp, Warning, "%ls", *Euro);
 
 return true;
 #endif

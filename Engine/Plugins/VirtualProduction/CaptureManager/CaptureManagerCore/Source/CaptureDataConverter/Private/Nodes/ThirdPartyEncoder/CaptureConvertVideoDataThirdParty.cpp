@@ -145,7 +145,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	{
 		Video.PathType = FTakeMetadataPathUtils::DetectPathType(Video.Path);
 		FString PathTypeString = FTakeMetadataPathUtils::PathTypeToString(Video.PathType.GetValue());
-		UE_LOG(LogCaptureConvertVideoDataThirdParty, Display, TEXT("PathType for %s is unspecified, setting to detected type %s"), *Video.Path, *PathTypeString);
+		UE_LOGF(LogCaptureConvertVideoDataThirdParty, Display, "PathType for %ls is unspecified, setting to detected type %ls", *Video.Path, *PathTypeString);
 	}
 	else
 	{
@@ -179,7 +179,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 				FText::FromString(DestinationDirectory)
 			);
 
-			UE_LOG(LogCaptureConvertVideoDataThirdParty, Error, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogCaptureConvertVideoDataThirdParty, Error, "%ls", *Message.ToString());
 			return MakeError(MoveTemp(Message));
 		}
 	}
@@ -196,7 +196,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 				FText::FromString(VideoFilePath)
 			);
 
-			UE_LOG(LogCaptureConvertVideoDataThirdParty, Error, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogCaptureConvertVideoDataThirdParty, Error, "%ls", *Message.ToString());
 			
 			return MakeError(MoveTemp(Message));
 		}
@@ -326,7 +326,7 @@ FCaptureConvertVideoDataThirdParty::FResult FCaptureConvertVideoDataThirdParty::
 	{
 		FText ExtensionPostfix = Video.Format.IsEmpty() ? FText() : FText::Format(LOCTEXT("CaptureConvertVideoTP_Extension", " with specified extension .{0}"), FText::FromString(Video.Format));
 		FText Message = FText::Format(LOCTEXT("CaptureConvertVideoNodeTP_EmptyData", "Copy image data failed. No image data found at {0}{1}"), FText::FromString(VideoFolderPath), ExtensionPostfix);
-		UE_LOG(LogCaptureConvertVideoDataThirdParty, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogCaptureConvertVideoDataThirdParty, Error, "%ls", *Message.ToString());
 
 		return MakeError(MoveTemp(Message));
 	}

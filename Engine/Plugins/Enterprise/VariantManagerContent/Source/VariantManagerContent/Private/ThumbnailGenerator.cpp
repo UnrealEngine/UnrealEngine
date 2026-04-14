@@ -153,7 +153,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromTexture(UTexture2D* Texture
 
 	if (TargetWidth == 0 || TargetHeight == 0 || !Texture->GetResource())
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Failed create a thumbnail from texture '%s'"), *Texture->GetName());
+		UE_LOGF(LogVariantContent, Error, "Failed create a thumbnail from texture '%ls'", *Texture->GetName());
 		return nullptr;
 	}
 
@@ -219,7 +219,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromTexture(UTexture2D* Texture
 
     if (Thumbnail == nullptr)
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Failed to generate thumbnail from texture '%s'"), *Texture->GetName());
+		UE_LOGF(LogVariantContent, Warning, "Failed to generate thumbnail from texture '%ls'", *Texture->GetName());
 	}
 
     return Thumbnail;
@@ -279,7 +279,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromCamera(UObject* WorldContex
 
     if (Thumbnail == nullptr)
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Failed to resize texture thumbnail texture from camera!"));
+		UE_LOGF(LogVariantContent, Warning, "Failed to resize texture thumbnail texture from camera!");
 	}
 
     return Thumbnail;
@@ -334,7 +334,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromEditorViewport()
 
     if (Thumbnail == nullptr)
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Failed to create thumbnail texture from viewport!"));
+		UE_LOGF(LogVariantContent, Warning, "Failed to create thumbnail texture from viewport!");
 	}
 
     return Thumbnail;
@@ -395,7 +395,7 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromObjectThumbnail(UObject* Ob
 
 		if (Thumbnail == nullptr)
 		{
-			UE_LOG(LogVariantContent, Warning, TEXT("Failed to create thumbnail texture from object '%s'!"), *Object->GetName());
+			UE_LOGF(LogVariantContent, Warning, "Failed to create thumbnail texture from object '%ls'!", *Object->GetName());
 		}
 
         return Thumbnail;

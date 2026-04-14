@@ -107,7 +107,7 @@ static FAutoConsoleCommandWithWorld BuoyancyLogMemory(
 		if (UBuoyancySubsystem* BuoyancySubsystem = World != nullptr ? World->GetSubsystem<UBuoyancySubsystem>() : nullptr)
 		{
 			const int32 AllocatedSize = BuoyancySubsystem->GetAllocatedSize();
-			UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Buoyancy Subsystem Allocated Bytes: %d"), AllocatedSize);
+			UE_LOGF(LogBuoyancySubsystem, Warning, "Buoyancy Subsystem Allocated Bytes: %d", AllocatedSize);
 		}
 	}));
 #endif // WITH_BUOYANCY_MEMORY_TRACKING
@@ -1278,7 +1278,7 @@ void FBuoyancySubsystemSimCallback::ProcessInteractions(Chaos::FPBDRigidsEvoluti
 		{
 			if (!Interaction.WaterSampler.IsValid())
 			{
-				UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction"));
+				UE_LOGF(LogBuoyancySubsystem, Warning, "Skipped invalid buoyancy interaction");
 				return;
 			}
 			else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ShallowWater
@@ -1307,7 +1307,7 @@ void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigids
 	
 	if (!Interaction.WaterSampler.IsValid())
 	{
-		UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction "));
+		UE_LOGF(LogBuoyancySubsystem, Warning, "Skipped invalid buoyancy interaction ");
 		return;
 	}
 	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ConstantSpline)
@@ -1412,7 +1412,7 @@ void FBuoyancySubsystemSimCallback::ProcessInteraction(Chaos::FPBDRigidsEvolutio
 	TSharedPtr<FBuoyancyConstantSplineSampler> ConstantSplineSampler;
 	if (!Interaction.WaterSampler.IsValid())
 	{
-		UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction "));
+		UE_LOGF(LogBuoyancySubsystem, Warning, "Skipped invalid buoyancy interaction ");
 		return;
 	}
 	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ConstantSpline)
@@ -1421,7 +1421,7 @@ void FBuoyancySubsystemSimCallback::ProcessInteraction(Chaos::FPBDRigidsEvolutio
 	}
 	else
 	{
-		UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped buoyancy interaction that isn't based on water splines"));
+		UE_LOGF(LogBuoyancySubsystem, Warning, "Skipped buoyancy interaction that isn't based on water splines");
 		return;
 	}
 	

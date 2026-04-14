@@ -84,7 +84,7 @@ void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtime
 		break;
 
 	default:
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unknown realtime model configuration"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "Unknown realtime model configuration");
 		break;
 	}
 }
@@ -967,12 +967,12 @@ bool FHyprsenseRealtimeNode::CheckModels(
 	// until SetInputTensorShapes() is called, so this must happen before variant matching.
 	if (InDetector->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, DetectorInputSizeY, DetectorInputSizeX}) }) != UE::NNE::EResultStatus::Ok)
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Failed to set inputs for FaceDetector"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "Failed to set inputs for FaceDetector");
 		return false;
 	}
 	if (InHeadpose->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, HeadposeInputSizeY, HeadposeInputSizeX}) }) != UE::NNE::EResultStatus::Ok)
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Failed to set inputs for FaceHeadPoseTracker"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "Failed to set inputs for FaceHeadPoseTracker");
 		return false;
 	}
 	// Solver input size can vary (standard 512x256 or small-faces 256x128).
@@ -992,7 +992,7 @@ bool FHyprsenseRealtimeNode::CheckModels(
 	}
 	if (!bSolverInputSet)
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Failed to set inputs for FaceSolver"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "Failed to set inputs for FaceSolver");
 		return false;
 	}
 
@@ -1001,25 +1001,25 @@ bool FHyprsenseRealtimeNode::CheckModels(
 	OutValidationResult.DetectorVariantIndex = FindMatchingVariant(InDetector, ModelVariants::Detector);
 	if (OutValidationResult.DetectorVariantIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("FaceDetector: output tensor names/shapes don't match any known variant"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "FaceDetector: output tensor names/shapes don't match any known variant");
 		return false;
 	}
 
 	OutValidationResult.HeadposeVariantIndex = FindMatchingVariant(InHeadpose, ModelVariants::Headpose);
 	if (OutValidationResult.HeadposeVariantIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("FaceHeadPoseTracker: output tensor names/shapes don't match any known variant"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "FaceHeadPoseTracker: output tensor names/shapes don't match any known variant");
 		return false;
 	}
 
 	OutValidationResult.SolverVariantIndex = FindMatchingVariant(InSolver, ModelVariants::Solver);
 	if (OutValidationResult.SolverVariantIndex == INDEX_NONE)
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("FaceSolver: output tensor names/shapes don't match any known variant"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "FaceSolver: output tensor names/shapes don't match any known variant");
 		return false;
 	}
 
-	UE_LOG(LogMetaHumanPipeline, Log, TEXT("Model variants resolved - Detector:%d, Headpose:%d, Solver:%d"),
+	UE_LOGF(LogMetaHumanPipeline, Log, "Model variants resolved - Detector:%d, Headpose:%d, Solver:%d",
 		OutValidationResult.DetectorVariantIndex, OutValidationResult.HeadposeVariantIndex, OutValidationResult.SolverVariantIndex);
 
 	return true;
@@ -1032,14 +1032,14 @@ bool FHyprsenseRealtimeNode::LoadModels()
 	const FString Backend = GetNNEBackend();
 	if (Backend.IsEmpty())
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("No NNE backend specified"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "No NNE backend specified");
 		return false;
 	}
 	
 	if (!GetRuntime(Backend).IsValid())
 	{
 		const FString Registered = FString::Join(GetAllRuntimeNames(), TEXT("', '"));
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("NNE backend '%s' is not available. Registered backends: '%s'"), *Backend, *Registered);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "NNE backend '%ls' is not available. Registered backends: '%ls'", *Backend, *Registered);
 		return false;
 	}
 
@@ -1047,7 +1047,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 	UNNEModelData* FaceDetectorModelData = Cast<UNNEModelData>(FaceDetectorModelAsset.LoadSynchronous());
 	if (!FaceDetectorModelData)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load face detector model"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to load face detector model");
 		return false;
 	}
 	
@@ -1055,7 +1055,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 	UNNEModelData* HeadposeModelData = Cast<UNNEModelData>(HeadposeModelAsset.LoadSynchronous());
 	if (!HeadposeModelData)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load headpose model"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to load headpose model");
 		return false;
 	}
 
@@ -1063,7 +1063,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 	UNNEModelData* SolverModelData = Cast<UNNEModelData>(SolverAsset.LoadSynchronous());
 	if (!SolverModelData)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load solver model"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to load solver model");
 		return false;
 	}
 	
@@ -1084,7 +1084,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 			{
 				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceNPU())
 				{
-					UE_LOG(LogMetaHumanPipeline, Log, TEXT("%s: using NPU runtime (%s)"), ModelName, *Backend);
+					UE_LOGF(LogMetaHumanPipeline, Log, "%ls: using NPU runtime (%ls)", ModelName, *Backend);
 					return Instance;
 				}
 			}
@@ -1098,7 +1098,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 			{
 				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceGPU())
 				{
-					UE_LOG(LogMetaHumanPipeline, Log, TEXT("%s: using GPU runtime (%s)"), ModelName, *Backend);
+					UE_LOGF(LogMetaHumanPipeline, Log, "%ls: using GPU runtime (%ls)", ModelName, *Backend);
 					return Instance;
 				}
 			}
@@ -1112,13 +1112,13 @@ bool FHyprsenseRealtimeNode::LoadModels()
 			{
 				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceCPU())
 				{
-					UE_LOG(LogMetaHumanPipeline, Log, TEXT("%s: using CPU runtime (%s)"), ModelName, *Backend);
+					UE_LOGF(LogMetaHumanPipeline, Log, "%ls: using CPU runtime (%ls)", ModelName, *Backend);
 					return Instance;
 				}
 			}
 		}
 
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("%s: failed to create model instance (backend '%s')"), ModelName, *Backend);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "%ls: failed to create model instance (backend '%ls')", ModelName, *Backend);
 		return nullptr;
 	};
 
@@ -1128,7 +1128,7 @@ bool FHyprsenseRealtimeNode::LoadModels()
 
 	if (!FaceDetector || !Headpose || !Solver)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create one or more NNE model instances"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to create one or more NNE model instances");
 		return false;
 	}
 
@@ -1269,7 +1269,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		const TArray<Bbox> ResultBoxes = HardNMS(Scores, Boxes, IouThreshold, ProbThreshold, DetectorOutputCount, TopK);
 		if (ResultBoxes.IsEmpty())
 		{
-			UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("No face detected"));
+			UE_LOGF(LogMetaHumanPipeline, Verbose, "No face detected");
 			State = EHyprsenseRealtimeNodeState::NoFace;
 		}
 		else
@@ -1291,10 +1291,10 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			Face.Y2 *= Input.Height;
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE1 %f"), Face.X1);
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE2 %f"), Face.Y1);
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE3 %f"), Face.X2 - Face.X1);
-			UE_LOG(LogTemp, Warning, TEXT("JGC FACE4 %f"), Face.Y2 - Face.Y1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE1 %f", Face.X1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE2 %f", Face.Y1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE3 %f", Face.X2 - Face.X1);
+			UE_LOGF(LogTemp, Warning, "JGC FACE4 %f", Face.Y2 - Face.Y1);
 #endif
 
 #ifdef USE_OPENCV
@@ -1429,14 +1429,14 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		if (FaceScore <= FaceScoreThreshold)
 		{
 			bFaceDetected = false;
-			UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("No face detected"));
+			UE_LOGF(LogMetaHumanPipeline, Verbose, "No face detected");
 			State = EHyprsenseRealtimeNodeState::NoFace;
 		}
 		else
 		{
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS1 %f"), Points[0]);
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS2 %f"), Points[1]);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS1 %f", Points[0]);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS2 %f", Points[1]);
 #endif
 
 			// Tracking points in headpose image coords
@@ -1447,8 +1447,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			}
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS3 %f"), TrackingPoints[0].X);
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS4 %f"), TrackingPoints[0].Y);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS3 %f", TrackingPoints[0].X);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS4 %f", TrackingPoints[0].Y);
 #endif
 
 			if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Headpose)
@@ -1484,8 +1484,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			}
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS8 %f"), TrackingPoints[0].X);
-			UE_LOG(LogTemp, Warning, TEXT("JGC LANDMARKS9 %f"), TrackingPoints[0].Y);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS8 %f", TrackingPoints[0].X);
+			UE_LOGF(LogTemp, Warning, "JGC LANDMARKS9 %f", TrackingPoints[0].Y);
 #endif
 
 			if (DebugImageCopy == EHyprsenseRealtimeNodeDebugImage::Trackers)
@@ -1557,9 +1557,9 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			}
 
 #ifdef PRINT_RESULTS
-			UE_LOG(LogTemp, Warning, TEXT("JGC CONTROL1 %f"), Controls[0]);
-			UE_LOG(LogTemp, Warning, TEXT("JGC CONTROL2 %f"), Controls[10]);
-			UE_LOG(LogTemp, Warning, TEXT("JGC CONTROL3 %f"), Controls[30]);
+			UE_LOGF(LogTemp, Warning, "JGC CONTROL1 %f", Controls[0]);
+			UE_LOGF(LogTemp, Warning, "JGC CONTROL2 %f", Controls[10]);
+			UE_LOGF(LogTemp, Warning, "JGC CONTROL3 %f", Controls[30]);
 #endif
 
 			// Convert solver controls to raw controls
@@ -1719,8 +1719,8 @@ FHyprsenseRealtimeNode::Matrix23f FHyprsenseRealtimeNode::GetTransformFromPoints
 	if (bInIsStableBox)
 	{
 #ifdef PRINT_RESULTS
-		UE_LOG(LogTemp, Warning, TEXT("JGC ROT1 %f"), RotatedPoints[0].X);
-		UE_LOG(LogTemp, Warning, TEXT("JGC ROT2 %f"), RotatedPoints[0].Y);
+		UE_LOGF(LogTemp, Warning, "JGC ROT1 %f", RotatedPoints[0].X);
+		UE_LOGF(LogTemp, Warning, "JGC ROT2 %f", RotatedPoints[0].Y);
 #endif
 
 		const int32 AnchorIndex1 = 835;
@@ -1751,7 +1751,7 @@ FHyprsenseRealtimeNode::Matrix23f FHyprsenseRealtimeNode::GetTransformFromPoints
 		Scale = InSize.X / Width;
 
 #ifdef PRINT_RESULTS
-		UE_LOG(LogTemp, Warning, TEXT("JGC SCALE %f"), Scale);
+		UE_LOGF(LogTemp, Warning, "JGC SCALE %f", Scale);
 #endif
 	}
 	else

@@ -80,11 +80,11 @@ AGeoReferencingSystem* AGeoReferencingSystem::GetGeoReferencingSystem(UObject* W
 		int NbActors = Actors.Num();
 		if (NbActors == 0)
 		{
-			UE_LOG(LogGeoReferencing, Error, TEXT("GeoReferencingSystem actor not found. Please add one to your world to configure your geo referencing system."));
+			UE_LOGF(LogGeoReferencing, Error, "GeoReferencingSystem actor not found. Please add one to your world to configure your geo referencing system.");
 		}
 		else if (NbActors > 1)
 		{
-			UE_LOG(LogGeoReferencing, Error, TEXT("Multiple GeoReferencingSystem actors found. Only one actor should be used to configure your geo referencing system"));
+			UE_LOGF(LogGeoReferencing, Error, "Multiple GeoReferencingSystem actors found. Only one actor should be used to configure your geo referencing system");
 		}
 		else
 		{
@@ -153,7 +153,7 @@ void AGeoReferencingSystem::Initialize()
 {
 	if (GetWorld() && GetWorld()->GetWorldSettings()->bEnableWorldBoundsChecks)
 	{
-		UE_LOG(LogGeoReferencing, Display, TEXT("Enable World Bounds Checks is enabled in your World Settings. You might consider disabling it when working with large terrains, otherwise your pawns won't be able to go too far from the Origin"));
+		UE_LOGF(LogGeoReferencing, Display, "Enable World Bounds Checks is enabled in your World Settings. You might consider disabling it when working with large terrains, otherwise your pawns won't be able to go too far from the Origin");
 	}
 
 
@@ -655,7 +655,7 @@ bool AGeoReferencingSystem::FGeoReferencingSystemInternals::GetEllipsoid(FString
 			{
 				int ErrorNumber = proj_context_errno(ProjContext);
 				FString ProjError = FString(proj_errno_string(ErrorNumber));
-				UE_LOG(LogGeoReferencing, Error, TEXT("AGeoReferencingSystem::GetEllipsoid failed in proj_ellipsoid_get_parameters : %s "), *ProjError);
+				UE_LOGF(LogGeoReferencing, Error, "AGeoReferencingSystem::GetEllipsoid failed in proj_ellipsoid_get_parameters : %ls ", *ProjError);
 				bSuccess = false;
 			}
 
@@ -665,7 +665,7 @@ bool AGeoReferencingSystem::FGeoReferencingSystemInternals::GetEllipsoid(FString
 		{
 			int ErrorNumber = proj_context_errno(ProjContext);
 			FString ProjError = FString(proj_errno_string(ErrorNumber));
-			UE_LOG(LogGeoReferencing, Error, TEXT("AGeoReferencingSystem::GetEllipsoid failed in proj_get_ellipsoid : %s "), *ProjError);
+			UE_LOGF(LogGeoReferencing, Error, "AGeoReferencingSystem::GetEllipsoid failed in proj_get_ellipsoid : %ls ", *ProjError);
 			bSuccess = false;
 		}
 
@@ -675,8 +675,8 @@ bool AGeoReferencingSystem::FGeoReferencingSystemInternals::GetEllipsoid(FString
 	{
 		int ErrorNumber = proj_context_errno(ProjContext);
 		FString ProjError = FString(proj_errno_string(ErrorNumber));
-		UE_LOG(LogGeoReferencing, Error, TEXT("AGeoReferencingSystem::GetEllipsoid failed in proj_create : %s "), *ProjError);
-		UE_LOG(LogGeoReferencing, Display, TEXT("CRSString was : %s "), *CRSString);
+		UE_LOGF(LogGeoReferencing, Error, "AGeoReferencingSystem::GetEllipsoid failed in proj_create : %ls ", *ProjError);
+		UE_LOGF(LogGeoReferencing, Display, "CRSString was : %ls ", *CRSString);
 		bSuccess = false;
 	}
 
@@ -791,13 +791,13 @@ static void ProjLog(void* app_data, int level, const char* message)
 	switch (level)
 	{
 	case PJ_LOG_ERROR:
-		UE_LOG(LogGeoReferencing, Error, TEXT("%s"), Message.Get());
+		UE_LOGF(LogGeoReferencing, Error, "%ls", Message.Get());
 		break;
 	case PJ_LOG_DEBUG:
-		UE_LOG(LogGeoReferencing, Verbose, TEXT("%s"), Message.Get());
+		UE_LOGF(LogGeoReferencing, Verbose, "%ls", Message.Get());
 		break;
 	case PJ_LOG_TRACE:
-		UE_LOG(LogGeoReferencing, VeryVerbose, TEXT("%s"), Message.Get());
+		UE_LOGF(LogGeoReferencing, VeryVerbose, "%ls", Message.Get());
 		break;
 	}
 }
@@ -808,7 +808,7 @@ void AGeoReferencingSystem::FGeoReferencingSystemInternals::InitPROJLibrary()
 	ProjContext = proj_context_create();
 	if (ProjContext == nullptr)
 	{
-		UE_LOG(LogGeoReferencing, Error, TEXT("proj_context_create() failed"));
+		UE_LOGF(LogGeoReferencing, Error, "proj_context_create() failed");
 		return;
 	}
 
@@ -820,7 +820,7 @@ void AGeoReferencingSystem::FGeoReferencingSystemInternals::InitPROJLibrary()
 	FString PluginBaseDir = IPluginManager::Get().FindPlugin("GeoReferencing")->GetBaseDir();
 	FString ProjDataPath = FPaths::Combine(*PluginBaseDir, TEXT("Resources/PROJ"));
 
-	UE_LOG(LogGeoReferencing, Display, TEXT("Setting search path in %s "), *ProjDataPath);
+	UE_LOGF(LogGeoReferencing, Display, "Setting search path in %ls ", *ProjDataPath);
 
 
 	FTCHARToUTF8 Utf8ProjDataPath(*ProjDataPath);
@@ -845,12 +845,12 @@ void AGeoReferencingSystem::FGeoReferencingSystemInternals::InitPROJLibrary()
 	{
 		// Ask the system for the expected location of the proj.db file, using ConvertToAbsolutePathForExternalAppForWrite (not ***Read, that falls back on the original location)
 		FString ProjDBFileSandboxPath = PlatformFile.ConvertToAbsolutePathForExternalAppForWrite(*ProjDBFilePath);
-		UE_LOG(LogGeoReferencing, Warning, TEXT("Running in Sandboxed mode with Proj.db expected in %s "), *ProjDBFileSandboxPath);
+		UE_LOGF(LogGeoReferencing, Warning, "Running in Sandboxed mode with Proj.db expected in %ls ", *ProjDBFileSandboxPath);
 
 		// Check if the file is missing there
 		if (!IFileManager::Get().FileExists(*ProjDBFileSandboxPath))
 		{
-			UE_LOG(LogGeoReferencing, Warning, TEXT("Missing PROJ data files in then Sandbox environment --> Copy them!"));
+			UE_LOGF(LogGeoReferencing, Warning, "Missing PROJ data files in then Sandbox environment --> Copy them!");
 
 			// Create the target dir, and deploy the content. 
 			FString TargetFolder = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*ProjDataPath); // Use **Write for the actual Sandboxed path. 
@@ -869,7 +869,7 @@ void AGeoReferencingSystem::FGeoReferencingSystemInternals::InitPROJLibrary()
 		// Setup UFS for PROJ
 		if (!proj_context_set_fileapi(ProjContext, &FUFSProj::FunctionTable, nullptr))
 		{
-			UE_LOG(LogGeoReferencing, Error, TEXT("proj_context_set_fileapi() failed"));
+			UE_LOGF(LogGeoReferencing, Error, "proj_context_set_fileapi() failed");
 		}
 	}
 }
@@ -913,10 +913,10 @@ PJ* AGeoReferencingSystem::FGeoReferencingSystemInternals::GetPROJProjection(FSt
 	{
 		int ErrorNumber = proj_context_errno(ProjContext);
 		FString ProjError = FString(proj_errno_string(ErrorNumber));
-		UE_LOG(LogGeoReferencing, Error, TEXT("AGeoReferencingSystem::BuildProjection failed in proj_create_crs_to_crs : %s "), *ProjError);
+		UE_LOGF(LogGeoReferencing, Error, "AGeoReferencingSystem::BuildProjection failed in proj_create_crs_to_crs : %ls ", *ProjError);
 
-		UE_LOG(LogGeoReferencing, Display, TEXT("SourceCRS was : %s "), *SourceCRS);
-		UE_LOG(LogGeoReferencing, Display, TEXT("DestinationCRS was : %s "), *DestinationCRS);
+		UE_LOGF(LogGeoReferencing, Display, "SourceCRS was : %ls ", *SourceCRS);
+		UE_LOGF(LogGeoReferencing, Display, "DestinationCRS was : %ls ", *DestinationCRS);
 
 		return nullptr;
 	}
@@ -928,7 +928,7 @@ PJ* AGeoReferencingSystem::FGeoReferencingSystemInternals::GetPROJProjection(FSt
 	{
 		int ErrorNumber = proj_context_errno(ProjContext);
 		FString ProjError = FString(proj_errno_string(ErrorNumber));
-		UE_LOG(LogGeoReferencing, Error, TEXT("AGeoReferencingSystem::BuildProjection failed in proj_normalize_for_visualization : %s "), *ProjError);
+		UE_LOGF(LogGeoReferencing, Error, "AGeoReferencingSystem::BuildProjection failed in proj_normalize_for_visualization : %ls ", *ProjError);
 	}
 
 	proj_destroy(TempPJ);

@@ -155,13 +155,13 @@ void FComputeKernelShaderType::BeginCompileShader(
 	NewJob->Input.VirtualSourceFilePath = SourceFilePath;
 	NewJob->Input.EntryPointName = InKernel->GetEntryPoint();
 	NewJob->Input.Environment.IncludeVirtualPathToContentsMap.Add(GeneratedFilePath, InKernel->GetHLSLSource());
-	UE_LOG(LogComputeFramework, Verbose, TEXT("%s"), *InKernel->GetHLSLSource());
+	UE_LOGF(LogComputeFramework, Verbose, "%ls", *InKernel->GetHLSLSource());
 	
 	AddUniformBufferIncludesToEnvironment(NewJob->Input.Environment, InPlatform);
 
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogComputeFramework, Verbose, TEXT("			%s"), GetName());
+	UE_LOGF(LogComputeFramework, Verbose, "			%ls", GetName());
 	COOK_STAT(ComputeKernelShaderCookStats::ShadersCompiled++);
 
 	InKernel->SetupCompileEnvironment(PermutationId, ShaderEnvironment);
@@ -314,7 +314,7 @@ void FComputeKernelShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogComputeFramework, Fatal, TEXT("Trying to compile ComputeKernel shader %s at run-time, which is not supported on consoles!"), *InKernel->GetFriendlyName() );
+		UE_LOGF(LogComputeFramework, Fatal, "Trying to compile ComputeKernel shader %ls at run-time, which is not supported on consoles!", *InKernel->GetFriendlyName() );
 	}
 	else
 	{
@@ -334,7 +334,7 @@ void FComputeKernelShaderMap::Compile(
 		{
 			// Assign a unique identifier so that shaders from this shader map can be associated with it after a deferred compile
 			CompilingId = FShaderCommonCompileJob::GetNextJobId();
-			UE_LOG(LogComputeFramework, Verbose, TEXT("CompilingId = %p %d"), InKernel, CompilingId);
+			UE_LOGF(LogComputeFramework, Verbose, "CompilingId = %p %d", InKernel, CompilingId);
 			InKernel->AddCompileId(CompilingId);
 
 			// Setup the compilation environment.
@@ -394,7 +394,7 @@ void FComputeKernelShaderMap::Compile(
   
 			if (!Kernel)
 			{
-				UE_LOG(LogComputeFramework, Verbose, TEXT("		%u Shaders"), NumShaders);
+				UE_LOGF(LogComputeFramework, Verbose, "		%u Shaders", NumShaders);
 			}
 
 			// Register this shader map in the global ComputeKernel->shadermap map
@@ -487,7 +487,7 @@ bool FComputeKernelShaderMap::TryToAddToExistingCompilationTask(FComputeKernelRe
 	{
 		CorrespondingKernels->AddUnique(InKernel);
 
-		UE_LOG(LogComputeFramework, Verbose, TEXT("TryToAddToExistingCompilationTask %p %d"), InKernel, GetCompilingId());
+		UE_LOGF(LogComputeFramework, Verbose, "TryToAddToExistingCompilationTask %p %d", InKernel, GetCompilingId());
 
 		return true;
 	}
@@ -507,7 +507,7 @@ bool FComputeKernelShaderMap::IsComputeKernelShaderComplete(const FComputeKernel
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogComputeFramework, Warning, TEXT("Incomplete shader %s, missing FComputeKernelShader %s."), *InKernel->GetFriendlyName(), InShaderType->GetName());
+					UE_LOGF(LogComputeFramework, Warning, "Incomplete shader %ls, missing FComputeKernelShader %ls.", *InKernel->GetFriendlyName(), InShaderType->GetName());
 				}
 				return false;
 			}

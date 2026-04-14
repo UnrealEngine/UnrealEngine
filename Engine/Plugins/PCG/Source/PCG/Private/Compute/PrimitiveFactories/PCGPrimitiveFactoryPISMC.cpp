@@ -83,7 +83,7 @@ bool FPCGPrimitiveFactoryPISMC::Create(FPCGContext* InContext)
 	{
 		if (InContext->ExecutionSource.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("FPCGPrimitiveFactoryPISMC: This primitive factory currently requires a PCG component execution source."));
+			UE_LOGF(LogPCG, Error, "FPCGPrimitiveFactoryPISMC: This primitive factory currently requires a PCG component execution source.");
 		}
 
 		return true;

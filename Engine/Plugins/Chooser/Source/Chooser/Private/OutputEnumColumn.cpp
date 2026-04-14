@@ -36,7 +36,7 @@ void FOutputEnumColumn::SetOutputs(FChooserEvaluationContext& Context, int RowIn
 #if CHOOSER_DEBUGGING_ENABLED
 			UE_ASSET_LOG(LogChooser, Error, Context.DebuggingInfo.CurrentChooser, TEXT("Invalid index %d passed to FOutputEnumColumn::SetOutputs"), RowIndex);
 #else
-			UE_LOG(LogChooser, Error, TEXT("Invalid index %d passed to FOutputEnumColumn::SetOutputs"), RowIndex);
+			UE_LOGF(LogChooser, Error, "Invalid index %d passed to FOutputEnumColumn::SetOutputs", RowIndex);
 #endif
 		}
 	}

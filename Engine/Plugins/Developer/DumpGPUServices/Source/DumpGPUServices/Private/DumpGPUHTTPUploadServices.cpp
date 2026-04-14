@@ -171,16 +171,16 @@ private:
 				{
 					check(CompressedSize <= MaxCompressedSize);
 					CompressedArray.SetNum(CompressedSize, EAllowShrinking::No);
-					UE_LOG(LogDumpGPUServices, Verbose, TEXT("Compress %s completed"), *RelativeFilePath);
+					UE_LOGF(LogDumpGPUServices, Verbose, "Compress %ls completed", *RelativeFilePath);
 				}
 				else
 				{
-					UE_LOG(LogDumpGPUServices, Warning, TEXT("Failed to compress %s"), *RelativeFilePath);
+					UE_LOGF(LogDumpGPUServices, Warning, "Failed to compress %ls", *RelativeFilePath);
 				}
 			}
 			else
 			{
-				UE_LOG(LogDumpGPUServices, Warning, TEXT("Failed to load %s"), *RelativeFilePath);
+				UE_LOGF(LogDumpGPUServices, Warning, "Failed to load %ls", *RelativeFilePath);
 			}
 
 			if (bSuccess)
@@ -220,7 +220,7 @@ private:
 
 			if (RequestStatus == EHttpRequestStatus::Succeeded && ResponseCode == 201)
 			{
-				UE_LOG(LogDumpGPUServices, Verbose, TEXT("Upload %s completed"), *RelativeFilePath);
+				UE_LOGF(LogDumpGPUServices, Verbose, "Upload %ls completed", *RelativeFilePath);
 
 				FilesCompleted++;
 
@@ -233,14 +233,14 @@ private:
 
 				if ((FilesCompleted % 20) == 0)
 				{
-					UE_LOG(LogDumpGPUServices, Display, TEXT("Uploaded %d out of %d files"), FilesCompleted, Files.Num());
+					UE_LOGF(LogDumpGPUServices, Display, "Uploaded %d out of %d files", FilesCompleted, Files.Num());
 				}
 
 				StartNextFileUpload();
 			}
 			else
 			{
-				UE_LOG(LogDumpGPUServices, Warning, TEXT("Upload %s failed"), *RelativeFilePath);
+				UE_LOGF(LogDumpGPUServices, Warning, "Upload %ls failed", *RelativeFilePath);
 				AbortDueToError();
 			}
 		});
@@ -278,8 +278,8 @@ private:
 		if (bAbort == false)
 		{
 			IPlatformFile::GetPlatformPhysical().DeleteDirectoryRecursively(*DumpParamters.LocalPath);
-			UE_LOG(LogDumpGPUServices, Display, TEXT("DumpGPU HTTP Upload to %s completed"), *DumpUploadURL);
-			UE_LOG(LogDumpGPUServices, Display, TEXT("%s has been deleted"), *AbsDumpingDirectoryPath);
+			UE_LOGF(LogDumpGPUServices, Display, "DumpGPU HTTP Upload to %ls completed", *DumpUploadURL);
+			UE_LOGF(LogDumpGPUServices, Display, "%ls has been deleted", *AbsDumpingDirectoryPath);
 
 			#if WITH_EDITOR && PLATFORM_DESKTOP
 				FPlatformProcess::LaunchURL(*DumpUploadURL, nullptr, nullptr);
@@ -287,8 +287,8 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogDumpGPUServices, Warning, TEXT("DumpGPU HTTP Upload to %s failed"), *DumpUploadURL);
-			UE_LOG(LogDumpGPUServices, Display, TEXT("%s is still available on disk"), *AbsDumpingDirectoryPath);
+			UE_LOGF(LogDumpGPUServices, Warning, "DumpGPU HTTP Upload to %ls failed", *DumpUploadURL);
+			UE_LOGF(LogDumpGPUServices, Display, "%ls is still available on disk", *AbsDumpingDirectoryPath);
 		}
 
 		if (Provider->PendingUploads.Contains(this))

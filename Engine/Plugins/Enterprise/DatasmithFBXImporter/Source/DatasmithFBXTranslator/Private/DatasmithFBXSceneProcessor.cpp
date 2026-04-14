@@ -462,7 +462,7 @@ void FDatasmithFBXSceneProcessor::FixMeshNames()
 				if (!FFileHelper::IsFilenameValidForSaving(FPaths::GetBaseFilename(MeshName), Error))
 				{
 					FString MeshNameFixed = MeshName + "_Fixed";
-					UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Mesh name \"%s\" is invalid, renaming to \"%s\", error: %s"), *MeshName, *MeshNameFixed, *Error.ToString());
+					UE_LOGF(LogDatasmithFBXImport, Warning, "Mesh name \"%ls\" is invalid, renaming to \"%ls\", error: %ls", *MeshName, *MeshNameFixed, *Error.ToString());
 					Node->Mesh->Name = MeshNameFixed;
 				}
 			}

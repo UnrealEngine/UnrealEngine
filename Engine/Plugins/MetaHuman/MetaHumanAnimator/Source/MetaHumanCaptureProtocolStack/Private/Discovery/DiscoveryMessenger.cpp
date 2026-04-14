@@ -72,7 +72,7 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
 
     if (InPacket.GetMessageType() == FDiscoveryPacket::EMessageType::Request)
     {
-        UE_LOG(LogCPSDiscoveryMessenger, Error, TEXT("Client currently doesn't support requests."));
+        UE_LOGF(LogCPSDiscoveryMessenger, Error, "Client currently doesn't support requests.");
         return;
     }
     else if (InPacket.GetMessageType() == FDiscoveryPacket::EMessageType::Response)
@@ -83,7 +83,7 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
 
         if (DeserializeResult.IsError())
         {
-            UE_LOG(LogCPSDiscoveryMessenger, Error, TEXT("Failed to parse the response message."));
+            UE_LOGF(LogCPSDiscoveryMessenger, Error, "Failed to parse the response message.");
             return;
         }
 
@@ -100,7 +100,7 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
 
         if (DeserializeResult.IsError())
         {
-            UE_LOG(LogCPSDiscoveryMessenger, Error, TEXT("Failed to parse the notify message."));
+            UE_LOGF(LogCPSDiscoveryMessenger, Error, "Failed to parse the notify message.");
             return;
         }
 
@@ -111,7 +111,7 @@ void FDiscoveryMessenger::OnPacketArrived(FDiscoveryPacket InPacket)
     }
     else
     {
-        UE_LOG(LogCPSDiscoveryMessenger, Error, TEXT("Invalid message arrived."));
+        UE_LOGF(LogCPSDiscoveryMessenger, Error, "Invalid message arrived.");
         return;
     }
 }

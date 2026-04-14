@@ -79,10 +79,10 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 	{
 		if (!Context->UsdInfoCache->IsMaterialUsed(PrimPath))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsdMdl,
 				Verbose,
-				TEXT("Skipping creating assets for material prim '%s' as it is not currently bound by any prim."),
+				"Skipping creating assets for material prim '%ls' as it is not currently bound by any prim.",
 				*PrimPath.GetString()
 			);
 			return;
@@ -188,7 +188,7 @@ void FMdlUsdShadeMaterialTranslator::CreateAssets()
 				{
 					FString FullPath = FPaths::Combine(MdlSearchPath, MdlOrigAssetPath);
 					FPaths::NormalizeFilename(FullPath);
-					UE_LOG(LogUsdMdl, Warning, TEXT("Failed to load MDL material from file '%s'. Does the file exist?"), *FullPath);
+					UE_LOGF(LogUsdMdl, Warning, "Failed to load MDL material from file '%ls'. Does the file exist?", *FullPath);
 					return nullptr;
 				}
 

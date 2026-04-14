@@ -550,7 +550,7 @@ double UNavigationPath::GetLengthFromPosition(FVector Position, int32 NextPathPo
 
 	if (NextPathPointIndex < 0)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("Negative PathPointIndex passed in (%d)."), NextPathPointIndex);
+		UE_LOGF(LogNavigation, Warning, "Negative PathPointIndex passed in (%d).", NextPathPointIndex);
 		return 0.;
 	}
 

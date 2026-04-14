@@ -39,13 +39,13 @@ FString FTmvMediaTranscodeJobSettings::GetAbsoluteInputPath() const
 
 		if (MediaPath.IsEmpty())
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Media Source \"%s\" is not a supported codec for transcoding."), *MediaSource->GetUrl());
+			UE_LOGF(LogTmvMedia, Error, "Media Source \"%ls\" is not a supported codec for transcoding.", *MediaSource->GetUrl());
 		}
 
 		return MediaPath;
 	}
 
-	UE_LOG(LogTmvMedia, Error, TEXT("Unable to load asset \"%s\"."), *InputMediaSource.ToString());
+	UE_LOGF(LogTmvMedia, Error, "Unable to load asset \"%ls\".", *InputMediaSource.ToString());
 	return FString();
 }
 
@@ -79,7 +79,7 @@ FFrameRate FTmvMediaTranscodeJobSettings::GetInputFramerate() const
 		}
 		else
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Unable to load asset \"%s\"."), *InputMediaSource.ToString());
+			UE_LOGF(LogTmvMedia, Error, "Unable to load asset \"%ls\".", *InputMediaSource.ToString());
 		}
 	}
 
@@ -112,7 +112,7 @@ void UTmvMediaTranscodeJob::SetId(const FGuid& InId)
 
 bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 {
-	UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Job for \"%s\" Started."), *Settings.GetInputPath());
+	UE_LOGF(LogTmvMedia, Verbose, "Transcode Job for \"%ls\" Started.", *Settings.GetInputPath());
 	
 	JobStatus = ETmvMediaTranscodeJobStatus::Running;
 	StopReason = ETmvMediaTranscodeJobStopReason::None;
@@ -123,7 +123,7 @@ bool UTmvMediaTranscodeJob::Start(double InCurrentTime)
 	UTmvMediaFrameProducer* FrameProducer = GetStage<UTmvMediaFrameProducer>();
 	if (!FrameProducer)
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Transcode Job for \"%s\" failed to start: missing the Frame Producer stage."), *Settings.GetInputPath());
+		UE_LOGF(LogTmvMedia, Error, "Transcode Job for \"%ls\" failed to start: missing the Frame Producer stage.", *Settings.GetInputPath());
 		SafeReportError(this, LOCTEXT("ErrorMissingFrameProducer", "Missing Frame Producer Stage"));
 		JobStatus = ETmvMediaTranscodeJobStatus::Stopped;
 		OnStopped(InCurrentTime);
@@ -175,7 +175,7 @@ void UTmvMediaTranscodeJob::OnStopped(double InCurrentTime)
 
 void UTmvMediaTranscodeJob::RequestStop(double InCurrentTime, ETmvMediaTranscodeJobStopReason InReason)
 {
-	UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Job for \"%s\" Stopped. Reason: %s"),
+	UE_LOGF(LogTmvMedia, Verbose, "Transcode Job for \"%ls\" Stopped. Reason: %ls",
 		*Settings.GetInputPath(), *UE::TmvMedia::Utils::StaticEnumToString(InReason)); 
 	
 	if (IsRunning())
@@ -185,7 +185,7 @@ void UTmvMediaTranscodeJob::RequestStop(double InCurrentTime, ETmvMediaTranscode
 	}
 	else
 	{
-		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Job for \"%s\" was already stopping"), *Settings.GetInputPath()); 
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode Job for \"%ls\" was already stopping", *Settings.GetInputPath()); 
 	}
 
 	// Stop the stages anyway.
@@ -212,11 +212,11 @@ void UTmvMediaTranscodeJob::Discard(double InCurrentTime)
 {
 	if (IsRunning())
 	{
-		UE_LOG(LogTmvMedia, Warning, TEXT("Transcode Job for \"%s\" is being discarded while still running. Stopping... "), *Settings.GetInputPath());
+		UE_LOGF(LogTmvMedia, Warning, "Transcode Job for \"%ls\" is being discarded while still running. Stopping... ", *Settings.GetInputPath());
 		RequestStop(InCurrentTime, ETmvMediaTranscodeJobStopReason::Discarded);
 	}
 	
-	UE_LOG(LogTmvMedia, Verbose, TEXT("Discarding Transcode Job for \"%s\"."), *Settings.GetInputPath()); 
+	UE_LOGF(LogTmvMedia, Verbose, "Discarding Transcode Job for \"%ls\".", *Settings.GetInputPath()); 
 	ITmvMediaTranscodeJobManager::SafeUnregisterTranscodeJob(this);
 }
 

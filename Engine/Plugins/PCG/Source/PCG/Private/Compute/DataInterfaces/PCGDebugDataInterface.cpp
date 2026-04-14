@@ -96,11 +96,11 @@ FComputeDataProviderRenderProxy* UPCGDebugDataProvider::GetRenderProxy()
 
 		const float* DataAsFloat = static_cast<const float*>(InData);
 
-		UE_LOG(LogPCG, Warning, TEXT("%s - %s"), *SettingsName, *KernelName);
+		UE_LOGF(LogPCG, Warning, "%ls - %ls", *SettingsName, *KernelName);
 
 		for (int Index = 0; Index < InNumBytes / sizeof(float); ++Index)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("\t%d:\t%f"), Index, DataAsFloat[Index]);
+			UE_LOGF(LogPCG, Warning, "\t%d:\t%f", Index, DataAsFloat[Index]);
 		}
 	};
 

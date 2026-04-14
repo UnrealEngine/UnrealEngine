@@ -29,7 +29,7 @@ namespace UE::PixelStreaming2Servers
 			, bCloseRequested(false)
 		{
 			WebSocket->OnConnectionError().AddLambda([Url, &bShouldAttemptReconnect = bShouldAttemptReconnect](const FString& Error) {
-				UE_LOG(LogPixelStreaming2Servers, Log, TEXT("Probing websocket %s | Msg= \"%s\" | Retrying..."), *Utils::ToString(Url), *Error);
+				UE_LOGF(LogPixelStreaming2Servers, Log, "Probing websocket %ls | Msg= \"%ls\" | Retrying...", *Utils::ToString(Url), *Error);
 				bShouldAttemptReconnect = true;
 			});
 		}

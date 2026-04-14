@@ -329,17 +329,17 @@ namespace UE::Chaos::ClothAsset::Private
 			if(!ensure(OutPropertyFacade.IsIntrinsic(OutKeyIndex) == InPropertyFacade.IsIntrinsic(InKeyIndex)))
 			{
 				const FString PropertyNameString = PropertyName.ToString();
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in intrinsic flag onto %s property"), *PropertyNameString);
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "MergeClothCollectionsNode: Mismatch in intrinsic flag onto %ls property", *PropertyNameString);
 			}
 			if(!ensure(OutPropertyFacade.IsLegacy(OutKeyIndex) == InPropertyFacade.IsLegacy(InKeyIndex)))
 			{
 				const FString PropertyNameString = PropertyName.ToString();
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in legacy flag onto %s property"), *PropertyNameString);
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "MergeClothCollectionsNode: Mismatch in legacy flag onto %ls property", *PropertyNameString);
 			}
 			if(!ensure(OutPropertyFacade.IsInterpolable(OutKeyIndex) == InPropertyFacade.IsInterpolable(InKeyIndex)))
 			{
 				const FString PropertyNameString = PropertyName.ToString();
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("MergeClothCollectionsNode: Mismatch in interpolable flag onto %s property"), *PropertyNameString);
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "MergeClothCollectionsNode: Mismatch in interpolable flag onto %ls property", *PropertyNameString);
 			}
 		}
 		return PropertyFlags;

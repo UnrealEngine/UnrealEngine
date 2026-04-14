@@ -716,7 +716,7 @@ FConcertSessionFileShare MakeFileSharingChallenge(TSharedPtr<IConcertFileSharing
 
 	if (!FileShare.bFileShareEnabled)
 	{
-		UE_LOG(LogConcert, Display, TEXT("File sharing is disabled this client."));
+		UE_LOGF(LogConcert, Display, "File sharing is disabled this client.");
 	}
 
 	return FileShare;
@@ -872,7 +872,7 @@ private:
 		FKnownServer* Info = KnownServers.Find(Message->ConcertEndpointId);
 		if (Info == nullptr)
 		{
-			UE_LOG(LogConcert, Display, TEXT("Server %s discovered."), *Message->ServerName);
+			UE_LOGF(LogConcert, Display, "Server %ls discovered.", *Message->ServerName);
 			KnownServers.Emplace(Message->ConcertEndpointId, FKnownServer{ Context.UtcNow, FConcertServerInfo{ Message->ConcertEndpointId, Message->ServerName, Message->InstanceInfo, Message->ServerFlags } });
 			
 			SetServersUpdatedFlag();
@@ -924,7 +924,7 @@ private:
 			if (It->Value.LastDiscoveryTime + DiscoveryTimeoutSpan <= UtcNow)
 			{
 				TimeoutOccurred = true;
-				UE_LOG(LogConcert, Display, TEXT("Server %s lost."), *It->Value.ServerInfo.ServerName);
+				UE_LOGF(LogConcert, Display, "Server %ls lost.", *It->Value.ServerInfo.ServerName);
 				It.RemoveCurrent();
 				continue;
 			}

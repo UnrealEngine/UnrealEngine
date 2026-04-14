@@ -891,7 +891,7 @@ namespace UE::Chaos::ClothAsset
 			// Get the reference bone transform for this cloth
 			if (!ComponentSpaceTransforms.IsValidIndex(ReferenceBoneIndex))
 			{
-				UE_CLOG(!bHasInvalidReferenceBoneTransforms, LogChaosClothAsset, Warning, TEXT("Failed to write back clothing simulation data for component %s as bone transforms are invalid."),
+				UE_CLOGF(!bHasInvalidReferenceBoneTransforms, LogChaosClothAsset, Warning, "Failed to write back clothing simulation data for component %ls as bone transforms are invalid.",
 					OwnerComponent.GetSkinnedAsset() ? *OwnerComponent.GetSkinnedAsset()->GetName() : *OwnerComponent.GetName());
 				bHasInvalidReferenceBoneTransforms = true;
 				continue;
@@ -983,7 +983,7 @@ namespace UE::Chaos::ClothAsset
 			}
 			if (bSimulationDataCheckFinite)
 			{
-				UE_CLOG(!bSimDataIsFinite, LogChaosClothAsset, Warning, TEXT("Failed to write back clothing simulation data for component %s as simulation contains non-finite values."), *OwnerComponent.GetName());
+				UE_CLOGF(!bSimDataIsFinite, LogChaosClothAsset, Warning, "Failed to write back clothing simulation data for component %ls as simulation contains non-finite values.", *OwnerComponent.GetName());
 				ensure(bSimDataIsFinite);
 				if (!bSimDataIsFinite && bSimulationDataResetOnNonFinite)
 				{

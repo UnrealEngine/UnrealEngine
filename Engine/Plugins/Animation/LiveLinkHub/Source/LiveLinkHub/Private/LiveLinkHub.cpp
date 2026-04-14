@@ -467,7 +467,7 @@ void FLiveLinkHub::OnFrameDataReceived_AnyThread(const FLiveLinkSubjectKey& InSu
 
 void FLiveLinkHub::OnSubjectMarkedPendingKill_AnyThread(const FLiveLinkSubjectKey& InSubjectKey) const
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Removed subject %s"), *InSubjectKey.SubjectName.ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Removed subject %ls", *InSubjectKey.SubjectName.ToString());
 
 	// Send an update to connected clients as well.
 	const FName OverridenName = LiveLinkHubClient->GetRebroadcastName(InSubjectKey);

@@ -162,7 +162,7 @@ int32 FRawInputWindows::RegisterInputDevice(const int32 DeviceType, const int32 
 	if (bResult == FALSE)
 	{
 		const DWORD LastErrorCode = GetLastError();
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Error registering device %d (%d). Code %d"), DeviceID, PageID, LastErrorCode);
+		UE_LOGF(LogRawInputWindows, Warning, "Error registering device %d (%d). Code %d", DeviceID, PageID, LastErrorCode);
 	}
 	else
 	{
@@ -184,19 +184,19 @@ int32 FRawInputWindows::RegisterInputDevice(const int32 DeviceType, const int32 
 					FRawWindowsDeviceEntry& RegisteredDeviceInfo = RegisteredDeviceList[DeviceHandle];
 					CopyConnectedDeviceInfo(RegisteredDeviceInfo, &ConnectedDeviceInfo);
 
-					UE_LOG(LogRawInputWindows, Log, TEXT("VendorID:%04X ProductID:%04X"), RegisteredDeviceInfo.DeviceData.VendorID, RegisteredDeviceInfo.DeviceData.ProductID);
+					UE_LOGF(LogRawInputWindows, Log, "VendorID:%04X ProductID:%04X", RegisteredDeviceInfo.DeviceData.VendorID, RegisteredDeviceInfo.DeviceData.ProductID);
 
 					bWasConnected = true;
 
 					SetupBindings(DeviceHandle, true);
 
-					UE_LOG(LogRawInputWindows, Log, TEXT("Device was registered succesfully and is connected (Usage:%d UsagePage:%d)"), DeviceData.Usage, DeviceData.UsagePage);
+					UE_LOGF(LogRawInputWindows, Log, "Device was registered succesfully and is connected (Usage:%d UsagePage:%d)", DeviceData.Usage, DeviceData.UsagePage);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogRawInputWindows, Warning, TEXT("Device already registered."));
+			UE_LOGF(LogRawInputWindows, Warning, "Device already registered.");
 		}
 	}
 	return DeviceHandle;
@@ -405,7 +405,7 @@ void FRawInputWindows::BindButtonForDevice(const int32 DeviceHandle, const FName
 {
 	if (ButtonIndex > MAX_NUM_CONTROLLER_BUTTONS)
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid button index: %d"), ButtonIndex);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid button index: %d", ButtonIndex);
 		return;
 	}
 	FRawWindowsDeviceEntry* DeviceEntry = RegisteredDeviceList.Find(DeviceHandle);
@@ -415,7 +415,7 @@ void FRawInputWindows::BindButtonForDevice(const int32 DeviceHandle, const FName
 	}
 	else
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid device handle: %d"),DeviceHandle);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid device handle: %d",DeviceHandle);
 	}
 }
 
@@ -423,7 +423,7 @@ void FRawInputWindows::BindAnalogForDevice(const int32 DeviceHandle, const FName
 {
 	if (AxisIndex > MAX_NUM_CONTROLLER_ANALOG)
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid axis index:%d"), AxisIndex);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid axis index:%d", AxisIndex);
 		return;
 	}
 	FRawWindowsDeviceEntry* DeviceEntry = RegisteredDeviceList.Find(DeviceHandle);
@@ -433,7 +433,7 @@ void FRawInputWindows::BindAnalogForDevice(const int32 DeviceHandle, const FName
 	}
 	else
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid device handle:%d"), DeviceHandle);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid device handle:%d", DeviceHandle);
 	}
 }
 
@@ -441,7 +441,7 @@ void FRawInputWindows::SetAnalogAxisIsInverted(const int32 DeviceHandle, const i
 {
 	if (AxisIndex >= MAX_NUM_CONTROLLER_ANALOG)
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid axis index:%d"), AxisIndex);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid axis index:%d", AxisIndex);
 		return;
 	}
 	FRawWindowsDeviceEntry* DeviceEntry = RegisteredDeviceList.Find(DeviceHandle);
@@ -461,7 +461,7 @@ void FRawInputWindows::SetAnalogAxisIsInverted(const int32 DeviceHandle, const i
 	}
 	else
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid device handle:%d"), DeviceHandle);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid device handle:%d", DeviceHandle);
 	}
 }
 
@@ -469,7 +469,7 @@ void FRawInputWindows::SetAnalogAxisOffset(const int32 DeviceHandle, const int32
 {
 	if (AxisIndex >= MAX_NUM_CONTROLLER_ANALOG)
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid axis index:%d"), AxisIndex);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid axis index:%d", AxisIndex);
 		return;
 	}
 	FRawWindowsDeviceEntry* DeviceEntry = RegisteredDeviceList.Find(DeviceHandle);
@@ -489,7 +489,7 @@ void FRawInputWindows::SetAnalogAxisOffset(const int32 DeviceHandle, const int32
 	}
 	else
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Invalid device handle:%d"), DeviceHandle);
+		UE_LOGF(LogRawInputWindows, Warning, "Invalid device handle:%d", DeviceHandle);
 	}
 }
 
@@ -654,7 +654,7 @@ void FRawInputWindows::ParseInputData(const int32 InHandle, const RAWINPUT* InRa
 		
 	if (HIDStatus != HIDP_STATUS_SUCCESS)
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Failed to read button caps: %x:%s"), (int32)HIDStatus, *GetErrorString(HIDStatus));
+		UE_LOGF(LogRawInputWindows, Warning, "Failed to read button caps: %x:%ls", (int32)HIDStatus, *GetErrorString(HIDStatus));
 	}
 	else
 	{
@@ -668,7 +668,7 @@ void FRawInputWindows::ParseInputData(const int32 InHandle, const RAWINPUT* InRa
 		HIDStatus = DLLPointers.HidP_GetUsages(HIDP_REPORT_TYPE::HidP_Input, ButtonCapsBuffer[0].UsagePage, 0, ButtonDataBuffer, &UsageNumButtonCaps, InPreParsedData, (PCHAR)InRawInputDataBuffer->data.hid.bRawData, InRawInputDataBuffer->data.hid.dwSizeHid);
 		if (HIDStatus != HIDP_STATUS_SUCCESS)
 		{
-			UE_LOG(LogRawInputWindows, Warning, TEXT("Failed to read button data: %x:%s"), (int32)HIDStatus, *GetErrorString(HIDStatus));
+			UE_LOGF(LogRawInputWindows, Warning, "Failed to read button data: %x:%ls", (int32)HIDStatus, *GetErrorString(HIDStatus));
 		}
 		else
 		{
@@ -703,7 +703,7 @@ void FRawInputWindows::ParseInputData(const int32 InHandle, const RAWINPUT* InRa
 	HIDStatus = DLLPointers.HidP_GetValueCaps(HIDP_REPORT_TYPE::HidP_Input, ValueCapsBuffer, &NumValueCaps, InPreParsedData);
 	if (HIDStatus != HIDP_STATUS_SUCCESS)
 	{
-		UE_LOG(LogRawInputWindows, Warning, TEXT("Failed to read value caps: %x:%s"), (int32)HIDStatus, *GetErrorString(HIDStatus));
+		UE_LOGF(LogRawInputWindows, Warning, "Failed to read value caps: %x:%ls", (int32)HIDStatus, *GetErrorString(HIDStatus));
 	}
 	else
 	{
@@ -715,7 +715,7 @@ void FRawInputWindows::ParseInputData(const int32 InHandle, const RAWINPUT* InRa
 				HIDStatus = DLLPointers.HidP_GetUsageValue(HIDP_REPORT_TYPE::HidP_Input, ValueCapsBuffer[iValue].UsagePage, 0, ValueCapsBuffer[iValue].Range.UsageMin, &EachValue, InPreParsedData, (PCHAR)InRawInputDataBuffer->data.hid.bRawData, InRawInputDataBuffer->data.hid.dwSizeHid);
 				if (HIDStatus != HIDP_STATUS_SUCCESS)
 				{
-					UE_LOG(LogRawInputWindows, Warning, TEXT("Failed to read value %d. %x:%s"), iValue, (int32)HIDStatus, *GetErrorString(HIDStatus));
+					UE_LOGF(LogRawInputWindows, Warning, "Failed to read value %d. %x:%ls", iValue, (int32)HIDStatus, *GetErrorString(HIDStatus));
 				}
 				else
 				{
@@ -767,7 +767,7 @@ void FRawInputWindows::QueryConnectedDevices()
 		//Force the use of ANSI versions of these calls
 		if (GetRawInputDeviceInfoA(Device.hDevice, RIDI_DEVICENAME, nullptr, &NameLen) == RAW_INPUT_ERROR)
 		{
-			UE_LOG(LogRawInputWindows, Warning, TEXT("Error reading device name length"));
+			UE_LOGF(LogRawInputWindows, Warning, "Error reading device name length");
 			continue;
 		}
 
@@ -778,7 +778,7 @@ void FRawInputWindows::QueryConnectedDevices()
 			const DWORD LastErrorCode = GetLastError();
 			if (LastErrorCode != ERROR_FILE_NOT_FOUND)
 			{
-				UE_LOG(LogRawInputWindows, Warning, TEXT("Error reading device name (GetLastError = %d)"), LastErrorCode);
+				UE_LOGF(LogRawInputWindows, Warning, "Error reading device name (GetLastError = %d)", LastErrorCode);
 			}
 			continue;
 		}
@@ -787,25 +787,25 @@ void FRawInputWindows::QueryConnectedDevices()
 		FString DeviceName = ANSI_TO_TCHAR(DeviceNameBuffer.GetData());
 		DeviceName.ReplaceInline(TEXT("#"), TEXT("\\"), ESearchCase::CaseSensitive);
 		
-		UE_LOG(LogRawInputWindows, Verbose, TEXT("Found device %s"), *DeviceName);
+		UE_LOGF(LogRawInputWindows, Verbose, "Found device %ls", *DeviceName);
 
 		RID_DEVICE_INFO RawDeviceInfo = { 0 };
 		UINT DeviceInfoLen = 0;
 		if (GetRawInputDeviceInfoA(Device.hDevice, RIDI_DEVICEINFO, nullptr, &DeviceInfoLen) == RAW_INPUT_ERROR)
 		{
-			UE_LOG(LogRawInputWindows, Warning, TEXT("Error reading device info size for %s"), *DeviceName);
+			UE_LOGF(LogRawInputWindows, Warning, "Error reading device info size for %ls", *DeviceName);
 			continue;
 		}
 
 		if (DeviceInfoLen != sizeof(RawDeviceInfo))
 		{
-			UE_LOG(LogRawInputWindows, Warning, TEXT("Device info size mismatch. Expected for %d but was actually %d"), sizeof( RawDeviceInfo), DeviceInfoLen);
+			UE_LOGF(LogRawInputWindows, Warning, "Device info size mismatch. Expected for %d but was actually %d", sizeof( RawDeviceInfo), DeviceInfoLen);
 			continue;
 		}
 
 		if (GetRawInputDeviceInfo(Device.hDevice,RIDI_DEVICEINFO, &RawDeviceInfo, &DeviceInfoLen) == RAW_INPUT_ERROR)
 		{
-			UE_LOG(LogRawInputWindows, Warning, TEXT("Error reading device info for %s"), *DeviceName);
+			UE_LOGF(LogRawInputWindows, Warning, "Error reading device info for %ls", *DeviceName);
 			continue;
 		}
 
@@ -833,7 +833,7 @@ void FRawInputWindows::QueryConnectedDevices()
 					// If this is the first connection, apply bindings now
 					SetupBindings(DeviceEntryPair.Key, true);
 					
-					UE_LOG(LogRawInputWindows, Log, TEXT("Device was connected after registration (Usage:%d UsagePage:%d)"), DeviceEntryPair.Value.DeviceData.Usage, DeviceEntryPair.Value.DeviceData.UsagePage);				
+					UE_LOGF(LogRawInputWindows, Log, "Device was connected after registration (Usage:%d UsagePage:%d)", DeviceEntryPair.Value.DeviceData.Usage, DeviceEntryPair.Value.DeviceData.UsagePage);				
 				}
 
 				break;
@@ -846,7 +846,7 @@ void FRawInputWindows::QueryConnectedDevices()
 		}
 	}
 
-	UE_LOG(LogRawInputWindows, Log, TEXT("QueryConnectedDevices found %d devices"), ConnectedDeviceInfoList.Num());
+	UE_LOGF(LogRawInputWindows, Log, "QueryConnectedDevices found %d devices", ConnectedDeviceInfoList.Num());
 }
 
 FString FRawInputWindows::GetErrorString(const int32 StatusCode) const
@@ -958,19 +958,19 @@ void FRawInputWindows::CopyConnectedDeviceInfo(FRawWindowsDeviceEntry& Registere
 
 void FRawInputWindows::ShowDeviceInfo(const FConnectedDeviceInfo& DeviceInfo) const
 {
-	UE_LOG(LogRawInputWindows, Verbose, TEXT("%s"), *DeviceInfo.DeviceName);
-	UE_LOG(LogRawInputWindows, Verbose, TEXT("Device type %d"), DeviceInfo.RIDDeviceInfo.dwType);
+	UE_LOGF(LogRawInputWindows, Verbose, "%ls", *DeviceInfo.DeviceName);
+	UE_LOGF(LogRawInputWindows, Verbose, "Device type %d", DeviceInfo.RIDDeviceInfo.dwType);
 	switch( DeviceInfo.RIDDeviceInfo.dwType)
 	{
 	case RIM_TYPEMOUSE:
-		UE_LOG(LogRawInputWindows, Verbose, TEXT("dwId:%d, dwNumberOfButtons:%d, dwSampleRate:%d, fHasHorizontalWheel:%d"),
+		UE_LOGF(LogRawInputWindows, Verbose, "dwId:%d, dwNumberOfButtons:%d, dwSampleRate:%d, fHasHorizontalWheel:%d",
 		DeviceInfo.RIDDeviceInfo.mouse.dwId,
 		DeviceInfo.RIDDeviceInfo.mouse.dwNumberOfButtons,
 		DeviceInfo.RIDDeviceInfo.mouse.dwSampleRate,
 		DeviceInfo.RIDDeviceInfo.mouse.fHasHorizontalWheel);
 		break;
 	case RIM_TYPEKEYBOARD:
-		UE_LOG(LogRawInputWindows, Verbose, TEXT("dwType:%d, dwSubType:%d, dwKeyboardMode:%d, dwNumberOfFunctionKeys:%d,dwNumberOfIndicators:%d,dwNumberOfKeysTotal:%d"),
+		UE_LOGF(LogRawInputWindows, Verbose, "dwType:%d, dwSubType:%d, dwKeyboardMode:%d, dwNumberOfFunctionKeys:%d,dwNumberOfIndicators:%d,dwNumberOfKeysTotal:%d",
 		DeviceInfo.RIDDeviceInfo.keyboard.dwType,
 		DeviceInfo.RIDDeviceInfo.keyboard.dwSubType,
 		DeviceInfo.RIDDeviceInfo.keyboard.dwKeyboardMode,
@@ -979,7 +979,7 @@ void FRawInputWindows::ShowDeviceInfo(const FConnectedDeviceInfo& DeviceInfo) co
 		DeviceInfo.RIDDeviceInfo.keyboard.dwNumberOfKeysTotal);
 		break;
 	case RIM_TYPEHID:
-		UE_LOG(LogRawInputWindows, Verbose, TEXT("dwVendorId:%04X, dwProductId:%04X, dwVersionNumber:%d, usUsagePage:%d,usUsage:%d"),
+		UE_LOGF(LogRawInputWindows, Verbose, "dwVendorId:%04X, dwProductId:%04X, dwVersionNumber:%d, usUsagePage:%d,usUsage:%d",
 		DeviceInfo.RIDDeviceInfo.hid.dwVendorId,
 		DeviceInfo.RIDDeviceInfo.hid.dwProductId,
 		DeviceInfo.RIDDeviceInfo.hid.dwVersionNumber,

@@ -102,7 +102,7 @@ namespace PCGSettingsHelpers
 
 			if (!AttributeAccessor->Get<T>(OutValue, FirstEntry, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible))
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[PCGSettingsHelpers::GetOverrideValue] '%s' parameter cannot be converted from '%s' attribute, incompatible types."), *Param->Label.ToString(), *AttributeName.ToString());
+				UE_LOGF(LogPCG, Warning, "[PCGSettingsHelpers::GetOverrideValue] '%ls' parameter cannot be converted from '%ls' attribute, incompatible types.", *Param->Label.ToString(), *AttributeName.ToString());
 				return false;
 			}
 

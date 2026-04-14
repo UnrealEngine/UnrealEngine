@@ -233,7 +233,7 @@ void FIdentityTreeNode::UpdateSceneComponentInstanceProperty(FProperty* InProper
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("UpdateSceneComponentInstanceProperty called with a property named '%s' that doesn't exist in class %s"), *InProperty->GetFName().ToString(), *PreviewSceneComponent->GetClass()->GetName());
+			UE_LOGF(LogMetaHumanIdentity, Error, "UpdateSceneComponentInstanceProperty called with a property named '%ls' that doesn't exist in class %ls", *InProperty->GetFName().ToString(), *PreviewSceneComponent->GetClass()->GetName());
 		}
 	}
 }
@@ -520,7 +520,7 @@ void SMetaHumanIdentityPartsEditor::AddPartsFromAsset(UObject* InAsset, bool bIn
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to create a CaptureData from mesh of type '%s'. It should be either a Static or Skeletal mesh"), *InAsset->GetClass()->GetName());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Unable to create a CaptureData from mesh of type '%ls'. It should be either a Static or Skeletal mesh", *InAsset->GetClass()->GetName());
 			}
 		}
 		else if (InAsset->IsA<UFootageCaptureData>())
@@ -578,12 +578,12 @@ void SMetaHumanIdentityPartsEditor::AddPartsFromAsset(UObject* InAsset, bool bIn
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to create a Face from mesh of type '%s'. It should be either a Static or Skeletal mesh"), *InAsset->GetClass()->GetName());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Unable to create a Face from mesh of type '%ls'. It should be either a Static or Skeletal mesh", *InAsset->GetClass()->GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Error creating Components from asset. Asset is not valid"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Error creating Components from asset. Asset is not valid");
 	}
 }
 
@@ -895,7 +895,7 @@ void SMetaHumanIdentityPartsEditor::HandleAddIdentityPartOfClass(TSubclassOf<UMe
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Trying to add a Part that the MetaHuman Identity already has: '%s'"), *InIdentityPartClass->GetName());
+		UE_LOGF(LogMetaHumanIdentity, Error, "Trying to add a Part that the MetaHuman Identity already has: '%ls'", *InIdentityPartClass->GetName());
 	}
 }
 
@@ -945,12 +945,12 @@ void SMetaHumanIdentityPartsEditor::HandleAddIdentityPoseOfClass(TSubclassOf<UMe
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to find the Face node to add the new Pose to."));
+				UE_LOGF(LogMetaHumanIdentity, Error, "Failed to find the Face node to add the new Pose to.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Trying to add a Pose that the MetaHuman Identity already has: '%s' of type '%s'"), *InIdentityPose->GetName(), *UMetaHumanIdentityPose::PoseTypeAsString(InPoseType));
+			UE_LOGF(LogMetaHumanIdentity, Error, "Trying to add a Pose that the MetaHuman Identity already has: '%ls' of type '%ls'", *InIdentityPose->GetName(), *UMetaHumanIdentityPose::PoseTypeAsString(InPoseType));
 		}
 	}
 }
@@ -1059,7 +1059,7 @@ void SMetaHumanIdentityPartsEditor::HandleIdentityTreeDeleteSelectedNode()
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to remove MetaHuman Identity Part '%s'"), *IdentityPart->GetPartName().ToString())
+				UE_LOGF(LogMetaHumanIdentity, Error, "Failed to remove MetaHuman Identity Part '%ls'", *IdentityPart->GetPartName().ToString())
 			}
 		}
 		else if (Node->IdentityPose.IsValid())
@@ -1087,7 +1087,7 @@ void SMetaHumanIdentityPartsEditor::HandleIdentityTreeDeleteSelectedNode()
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to remove MetaHuman Identity Pose '%s'"), *Pose->PoseName.ToString())
+						UE_LOGF(LogMetaHumanIdentity, Error, "Failed to remove MetaHuman Identity Pose '%ls'", *Pose->PoseName.ToString())
 					}
 				}
 			}

@@ -61,7 +61,7 @@ static FAutoConsoleCommand GCmdSetNiagaraQualityLevelOverride(
 			if(Args.Num() == 0)
 			{
 				FNiagaraPlatformSet::ClearNiagaraQualityLevelOverride();
-				UE_LOG(LogNiagara, Display, TEXT("Clearing the Niagara Quality Level override and returning quality level to %s"), *FNiagaraPlatformSet::GetQualityLevelText(FNiagaraPlatformSet::GetQualityLevel()).ToString());
+				UE_LOGF(LogNiagara, Display, "Clearing the Niagara Quality Level override and returning quality level to %ls", *FNiagaraPlatformSet::GetQualityLevelText(FNiagaraPlatformSet::GetQualityLevel()).ToString());
 			}
 			else if(Args.Num() == 1)
 			{
@@ -71,7 +71,7 @@ static FAutoConsoleCommand GCmdSetNiagaraQualityLevelOverride(
 					if(ensure(NewQualityLevel >= 0 && NewQualityLevel <= 4))
 					{
 						FNiagaraPlatformSet::SetNiagaraQualityLevelOverride(NewQualityLevel);
-						UE_LOG(LogNiagara, Display, TEXT("Set the global Niagara quality level to %s"), *FNiagaraPlatformSet::GetQualityLevelText(FNiagaraPlatformSet::GetQualityLevel()).ToString());
+						UE_LOGF(LogNiagara, Display, "Set the global Niagara quality level to %ls", *FNiagaraPlatformSet::GetQualityLevelText(FNiagaraPlatformSet::GetQualityLevel()).ToString());
 					}
 				}
 			}
@@ -169,7 +169,7 @@ static FAutoConsoleCommand GCmdSetNiagaraPlatformOverride(
 					UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, NiagaraQualityLevelName, *LexToString(GNiagaraBackupQualityLevel), ECVF_SetByMask);
 				}
 				GNiagaraBackupQualityLevel = INDEX_NONE;
-				UE_LOG(LogNiagara, Warning, TEXT("Niagara Clearing Override DeviceProfile"));
+				UE_LOGF(LogNiagara, Warning, "Niagara Clearing Override DeviceProfile");
 			}
 			else
 			{
@@ -187,11 +187,11 @@ static FAutoConsoleCommand GCmdSetNiagaraPlatformOverride(
 
 				if (GNiagaraPlatformOverride.IsValid())
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Niagara Setting Override DeviceProfile '%s'"), *Args[0]);
+					UE_LOGF(LogNiagara, Warning, "Niagara Setting Override DeviceProfile '%ls'", *Args[0]);
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Niagara Failed to Find Override DeviceProfile '%s'"), *Args[0]);
+					UE_LOGF(LogNiagara, Warning, "Niagara Failed to Find Override DeviceProfile '%ls'", *Args[0]);
 				}
 			}
 		}
@@ -510,7 +510,7 @@ int32 FNiagaraPlatformSet::GetActiveQualityMaskForDeviceProfile(const UDevicePro
 		QLMask = CreateQualityLevelMask(QualityLevel);
 	}
 
-	//UE_LOG(LogNiagara, Warning, TEXT("%s - DeviceProfile(%d)"), *Profile->GetName(), QLMask);
+	//UE_LOGF(LogNiagara, Warning, "%ls - DeviceProfile(%d)", *Profile->GetName(), QLMask);
 
 	CachedQLMasksPerDeviceProfile.Add(Profile) = QLMask;
 	return QLMask;
@@ -803,14 +803,14 @@ bool FNiagaraPlatformSet::ApplyRedirects()
 			IConsoleVariable* CVar = FNiagaraPlatformSet::GetCVar(*Redirect.CVarConditionEnabled.CVarName.ToString());
 			if (!CVar)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Could not find CVar %s when trying to apply PlatformSet Redirects."), *Redirect.CVarConditionEnabled.CVarName.ToString());
+				UE_LOGF(LogNiagara, Warning, "Could not find CVar %ls when trying to apply PlatformSet Redirects.", *Redirect.CVarConditionEnabled.CVarName.ToString());
 				bSuccess  = false;
 				continue;
 			}
 			CVar = FNiagaraPlatformSet::GetCVar(*Redirect.CVarConditionDisabled.CVarName.ToString());
 			if (!CVar)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Could not find CVar %s when trying to apply PlatformSet Redirects."), *Redirect.CVarConditionDisabled.CVarName.ToString());
+				UE_LOGF(LogNiagara, Warning, "Could not find CVar %ls when trying to apply PlatformSet Redirects.", *Redirect.CVarConditionDisabled.CVarName.ToString());
 				bSuccess = false;
 				continue;
 			}
@@ -831,13 +831,13 @@ bool FNiagaraPlatformSet::ApplyRedirects()
 				
 // 				if (DPEntry.SetQualityLevelMask != INDEX_NONE)
 // 				{
-// 					UE_LOG(LogNiagara, Warning, TEXT("Cannot redirect entry for device profile %s with a CVar as it is not set for all quality levels."), *DPEntry.ProfileName.ToString());
+// 					UE_LOGF(LogNiagara, Warning, "Cannot redirect entry for device profile %ls with a CVar as it is not set for all quality levels.", *DPEntry.ProfileName.ToString());
 // 					continue;
 // 				}
 // 
 // 				if (DPEntry.QualityLevelMask != INDEX_NONE && DPEntry.QualityLevelMask != 0)
 // 				{
-// 					UE_LOG(LogNiagara, Warning, TEXT("Cannot redirect entry for device profile %s with a CVar as it is not set for all quality levels."), *DPEntry.ProfileName.ToString());
+// 					UE_LOGF(LogNiagara, Warning, "Cannot redirect entry for device profile %ls with a CVar as it is not set for all quality levels.", *DPEntry.ProfileName.ToString());
 // 					continue;
 // 				}
 
@@ -883,7 +883,7 @@ bool FNiagaraPlatformSet::ApplyRedirects()
 						bool bMatch = QLMask == Entry.QualityLevelMask && SetMask == Entry.SetQualityLevelMask;
 						if (!bMatch)
 						{
-							UE_LOG(LogNiagara, Warning, TEXT("Found conflicting entries when trying to apply DP redirect from %s to %s"), *Entry.ProfileName.ToString(), *Redirect.RedirectProfileName.ToString());
+							UE_LOGF(LogNiagara, Warning, "Found conflicting entries when trying to apply DP redirect from %ls to %ls", *Entry.ProfileName.ToString(), *Redirect.RedirectProfileName.ToString());
 							bSuccess = false;
 							break;
 						}
@@ -902,7 +902,7 @@ bool FNiagaraPlatformSet::ApplyRedirects()
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Bad Mode for Platform Set Redirect!"));
+			UE_LOGF(LogNiagara, Warning, "Bad Mode for Platform Set Redirect!");
 			bSuccess = false;
 		}
 	}
@@ -1351,7 +1351,7 @@ FNiagaraPlatformSet::FPlatformIniSettings& FNiagaraPlatformSet::GetPlatformIniSe
 		EQStr += FString::Printf(TEXT("EQ:%d = NQL:%d\n"), EQ, NiagaraQualityLevelForEQ);
 	}
 
-	//UE_LOG(LogNiagara, Warning, TEXT("\n=====================================================\n%s - PlatformSettings(%d, %d, %d)\n%s\n========================================="), *PlatformName, CanChangeEffectQuality, PruneEmittersOnCook, EffectsQuality, *EQStr);
+	//UE_LOGF(LogNiagara, Warning, "\n=====================================================\n%ls - PlatformSettings(%d, %d, %d)\n%ls\n=========================================", *PlatformName, CanChangeEffectQuality, PruneEmittersOnCook, EffectsQuality, *EQStr);
 	return NewSetting;
 }
 
@@ -1637,7 +1637,7 @@ bool FNiagaraPlatformSetCVarCondition::Evaluate(const UDeviceProfile* DeviceProf
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Niagara Platform Set is trying to use a CVar that doesn't exist. %s"), *CVarName.ToString());
+		UE_LOGF(LogNiagara, Warning, "Niagara Platform Set is trying to use a CVar that doesn't exist. %ls", *CVarName.ToString());
 	}
 
 	return false;

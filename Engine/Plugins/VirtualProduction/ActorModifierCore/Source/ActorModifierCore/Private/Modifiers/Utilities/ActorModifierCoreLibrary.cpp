@@ -61,7 +61,7 @@ bool UActorModifierCoreLibrary::InsertModifier(UActorModifierCoreStack* InModifi
 
 	if (!FailReason.IsEmpty())
 	{
-		UE_LOG(LogActorModifierCoreLibrary, Warning, TEXT("InsertModifier %s failing reason : %s"), *InsertOp.NewModifierName.ToString(), *FailReason.ToString())
+		UE_LOGF(LogActorModifierCoreLibrary, Warning, "InsertModifier %ls failing reason : %ls", *InsertOp.NewModifierName.ToString(), *FailReason.ToString())
 	}
 
 	return !!OutNewModifier;
@@ -92,7 +92,7 @@ bool UActorModifierCoreLibrary::CloneModifier(UActorModifierCoreStack* InModifie
 
 	if (!FailReason.IsEmpty())
 	{
-		UE_LOG(LogActorModifierCoreLibrary, Warning, TEXT("CloneModifier %s failing reason : %s"), *CloneOp.CloneModifier->GetModifierName().ToString(), *FailReason.ToString())
+		UE_LOGF(LogActorModifierCoreLibrary, Warning, "CloneModifier %ls failing reason : %ls", *CloneOp.CloneModifier->GetModifierName().ToString(), *FailReason.ToString())
 	}
 
 	if (NewModifiers.IsEmpty())
@@ -130,7 +130,7 @@ bool UActorModifierCoreLibrary::MoveModifier(UActorModifierCoreStack* InModifier
 
 	if (!FailReason.IsEmpty())
 	{
-		UE_LOG(LogActorModifierCoreLibrary, Warning, TEXT("MoveModifier %s failing reason : %s"), *MoveOp.MoveModifier->GetModifierName().ToString(), *FailReason.ToString())
+		UE_LOGF(LogActorModifierCoreLibrary, Warning, "MoveModifier %ls failing reason : %ls", *MoveOp.MoveModifier->GetModifierName().ToString(), *FailReason.ToString())
 	}
 
 	return bModifierMoved;
@@ -160,7 +160,7 @@ bool UActorModifierCoreLibrary::RemoveModifier(UActorModifierCoreStack* InModifi
 
 	if (!FailReason.IsEmpty())
 	{
-		UE_LOG(LogActorModifierCoreLibrary, Warning, TEXT("RemoveModifier %s failing reason : %s"), *RemoveOp.RemoveModifier->GetModifierName().ToString(), *FailReason.ToString())
+		UE_LOGF(LogActorModifierCoreLibrary, Warning, "RemoveModifier %ls failing reason : %ls", *RemoveOp.RemoveModifier->GetModifierName().ToString(), *FailReason.ToString())
 	}
 
 	return bModifierRemoved;

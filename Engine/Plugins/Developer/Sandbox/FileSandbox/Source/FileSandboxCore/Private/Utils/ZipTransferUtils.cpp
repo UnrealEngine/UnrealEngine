@@ -45,7 +45,7 @@ static bool WriteToZip(const FString& InSandboxRoot, IFileHandle& InZipFile, TCo
 		const TUniquePtr<FArchive> Reader = TUniquePtr<FArchive>(FileManager.CreateFileReader(*FileToCompress));
 		if (!Reader)
 		{
-			UE_LOG(LogFileSandbox, Error, TEXT("Failed to open %s for reading"), *FileToCompress)
+			UE_LOGF(LogFileSandbox, Error, "Failed to open %ls for reading", *FileToCompress)
 			return false;
 		}
 		
@@ -108,8 +108,8 @@ bool ExportSandboxToZip(const FString& InSandboxRoot, const FString& InOutputZip
 		// Unfortunately, FZipArchiveWriter API does not provide any API for cancelling. ~FZipArchiveWriter will just write, so we have to undo. 
 		// It could be that before the operation, CleansedOutput already contained a file which is being overwritten.
 		// In that case, this DeleteFile is an unfortunate casualty, but we'll assume that the user has already confirmed overwriting.
-		UE_CLOG(bZipExisted, LogFileSandbox, Warning, 
-			TEXT("Failed to export sandbox. The Zip %s already existed before. Clearing invalid data."), *CleansedOutput
+		UE_CLOGF(bZipExisted, LogFileSandbox, Warning, 
+			"Failed to export sandbox. The Zip %ls already existed before. Clearing invalid data.", *CleansedOutput
 			)
 		PlatformFile.DeleteFile(*CleansedOutput);
 		return false;

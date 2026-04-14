@@ -70,19 +70,19 @@ class FAxFLog {
 public:
 	void Error(const FString& Message)
 	{
-		UE_LOG(LogAxFImporter, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogAxFImporter, Error, "%ls", *Message);
 		Messages.Emplace(AxFImporterLogging::EMessageSeverity::Error, Message);
 	}
 
 	void Warn(const FString& Message)
 	{
-		UE_LOG(LogAxFImporter, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogAxFImporter, Warning, "%ls", *Message);
 		Messages.Emplace(AxFImporterLogging::EMessageSeverity::Warning, Message);
 	}
 
 	void Info(const FString& Message)
 	{
-		UE_LOG(LogAxFImporter, Display, TEXT("%s"), *Message);
+		UE_LOGF(LogAxFImporter, Display, "%ls", *Message);
 	}
 
 	TArray<AxFImporterLogging::FLogMessage> Messages;

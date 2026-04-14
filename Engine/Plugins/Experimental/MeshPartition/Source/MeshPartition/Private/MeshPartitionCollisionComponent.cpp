@@ -122,7 +122,7 @@ void UMeshPartitionCollisionComponent::SetCollisionData(TSharedPtr<FMeshPartitio
 		RebuildPhysicsData();
 
 		Timer.Stop();
-		UE_LOG(LogMegaMesh, Verbose, TEXT("UMeshPartitionCollisionComponent::SetMeshCollision created physics state in %.2f seconds"), Time);
+		UE_LOGF(LogMegaMesh, Verbose, "UMeshPartitionCollisionComponent::SetMeshCollision created physics state in %.2f seconds", Time);
 	}
 
 	if (CollisionData.IsValid())
@@ -188,7 +188,7 @@ void UMeshPartitionCollisionComponent::RebuildPhysicsData(bool bAllowAsyncBuild)
 	}
 
 	AsyncBodySetup = CreateBodySetupHelper();
-	UE_LOG(LogMegaMesh, Verbose, TEXT("UMeshPartitionCollisionComponent::RebuildPhysicsData enqueuing async physics generation.  guid=%s"), *AsyncBodySetup->BodySetupGuid.ToString());
+	UE_LOGF(LogMegaMesh, Verbose, "UMeshPartitionCollisionComponent::RebuildPhysicsData enqueuing async physics generation.  guid=%ls", *AsyncBodySetup->BodySetupGuid.ToString());
 
 	AsyncBodySetup->CreatePhysicsMeshesAsync(FOnAsyncPhysicsCookFinished::CreateUObject(this, &UMeshPartitionCollisionComponent::FinishPhysicsAsyncCook, AsyncBodySetup.Get()));
 }
@@ -197,7 +197,7 @@ void UMeshPartitionCollisionComponent::FinishPhysicsAsyncCook(bool bSuccess, UBo
 {
 	if (FinishedBodySetup != AsyncBodySetup)
 	{
-		UE_LOG(LogMegaMesh, Display, TEXT("UMeshPartitionCollisionComponent::FinishPhysicsAsyncCook discarding cancelled UBodySetup generation.  guid=%s"), *FinishedBodySetup->BodySetupGuid.ToString());
+		UE_LOGF(LogMegaMesh, Display, "UMeshPartitionCollisionComponent::FinishPhysicsAsyncCook discarding cancelled UBodySetup generation.  guid=%ls", *FinishedBodySetup->BodySetupGuid.ToString());
 		return;
 	}
 
@@ -205,7 +205,7 @@ void UMeshPartitionCollisionComponent::FinishPhysicsAsyncCook(bool bSuccess, UBo
 	// It will be false if the physics has no collision (so nothing to cook), but in that case we still apply the empty-collision body setup
 
 	// Received the UBodySetup containing the cooked physics data.  Apply it.
-	UE_LOG(LogMegaMesh, Verbose, TEXT("UMeshPartitionCollisionComponent::FinishPhysicsAsyncCook applying new UBodySetup.  guid=%s"), *FinishedBodySetup->BodySetupGuid.ToString());
+	UE_LOGF(LogMegaMesh, Verbose, "UMeshPartitionCollisionComponent::FinishPhysicsAsyncCook applying new UBodySetup.  guid=%ls", *FinishedBodySetup->BodySetupGuid.ToString());
 	MeshBodySetup = FinishedBodySetup;
 	AsyncBodySetup = nullptr;
 
@@ -216,7 +216,7 @@ void UMeshPartitionCollisionComponent::AbortPendingPhysicsCook()
 {
 	if (AsyncBodySetup)
 	{
-		UE_LOG(LogMegaMesh, Display, TEXT("UMeshPartitionCollisionComponent::AbortPendingPhysicsCook aborting stale UBodySetup generation.  guid=%s"), *AsyncBodySetup->BodySetupGuid.ToString());
+		UE_LOGF(LogMegaMesh, Display, "UMeshPartitionCollisionComponent::AbortPendingPhysicsCook aborting stale UBodySetup generation.  guid=%ls", *AsyncBodySetup->BodySetupGuid.ToString());
 		AsyncBodySetup->AbortPhysicsMeshAsyncCreation();
 		AsyncBodySetup = nullptr;
 	}
@@ -264,7 +264,7 @@ bool UMeshPartitionCollisionComponent::GetPhysicsTriMeshData(struct FTriMeshColl
 		}
 	}
 #else
-	UE_LOG(LogMegaMesh, Warning, TEXT("Mesh Partition Collision Component's complex collision mesh not available at runtime."));
+	UE_LOGF(LogMegaMesh, Warning, "Mesh Partition Collision Component's complex collision mesh not available at runtime.");
 #endif
 	return false; 
 }
@@ -275,7 +275,7 @@ bool UMeshPartitionCollisionComponent::ContainsPhysicsTriMeshData(bool /*InUseAl
 	const FTriMeshCollisionData* Mesh = GetCollisionMesh();
 	return Mesh && !Mesh->Indices.IsEmpty();
 #else
-	UE_LOG(LogMegaMesh, Warning, TEXT("Mesh Partition Collision Component's complex collision mesh not available at runtime."));
+	UE_LOGF(LogMegaMesh, Warning, "Mesh Partition Collision Component's complex collision mesh not available at runtime.");
 	return false;
 #endif
 }
@@ -615,32 +615,32 @@ int32 UMeshPartitionCollisionComponent::GetNumMaterials() const
 
 void UMeshPartitionCollisionComponent::SetMaterial(int32 Index, UMaterialInterface* InMaterial)
 {
-	UE_LOG(LogMegaMesh, Warning, TEXT("Mesh Partition Collision Components do not support SetMaterial"));
+	UE_LOGF(LogMegaMesh, Warning, "Mesh Partition Collision Components do not support SetMaterial");
 }
 
 void UMeshPartitionCollisionComponent::SetMaterialByName(FName MaterialSlotName, class UMaterialInterface* Material)
 {
-	UE_LOG(LogMegaMesh, Warning, TEXT("Mesh Partition Collision Components do not support SetMaterialByName"));
+	UE_LOGF(LogMegaMesh, Warning, "Mesh Partition Collision Components do not support SetMaterialByName");
 }
 
 
 UMaterialInstanceDynamic* UMeshPartitionCollisionComponent::CreateAndSetMaterialInstanceDynamic(int32 ElementIndex)
 {
-	UE_LOG(LogMegaMesh, Warning, TEXT("CreateAndSetMaterialInstanceDynamic on %s: Mesh Partition Collision Components only use rendering materials to indirectly set physical materials, and should not updated via this method."), *GetPathName());
+	UE_LOGF(LogMegaMesh, Warning, "CreateAndSetMaterialInstanceDynamic on %ls: Mesh Partition Collision Components only use rendering materials to indirectly set physical materials, and should not updated via this method.", *GetPathName());
 
 	return nullptr;
 }
 
 UMaterialInstanceDynamic* UMeshPartitionCollisionComponent::CreateAndSetMaterialInstanceDynamicFromMaterial(int32 ElementIndex, class UMaterialInterface* Parent)
 {
-	UE_LOG(LogMegaMesh, Warning, TEXT("CreateAndSetMaterialInstanceDynamicFromMaterial on %s: Mesh Partition Collision Components only use rendering materials to indirectly set physical materials, and should not updated via this method."), *GetPathName());
+	UE_LOGF(LogMegaMesh, Warning, "CreateAndSetMaterialInstanceDynamicFromMaterial on %ls: Mesh Partition Collision Components only use rendering materials to indirectly set physical materials, and should not updated via this method.", *GetPathName());
 
 	return nullptr;
 }
 
 UMaterialInstanceDynamic* UMeshPartitionCollisionComponent::CreateDynamicMaterialInstance(int32 ElementIndex, class UMaterialInterface* SourceMaterial, FName OptionalName)
 {
-	UE_LOG(LogMegaMesh, Warning, TEXT("CreateDynamicMaterialInstance on %s: Mesh Partition Collision Components only use rendering materials to indirectly set physical materials, and should not updated via this method."), *GetPathName());
+	UE_LOGF(LogMegaMesh, Warning, "CreateDynamicMaterialInstance on %ls: Mesh Partition Collision Components only use rendering materials to indirectly set physical materials, and should not updated via this method.", *GetPathName());
 
 	return nullptr;
 }

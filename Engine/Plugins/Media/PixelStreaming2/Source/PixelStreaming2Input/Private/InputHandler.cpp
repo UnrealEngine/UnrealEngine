@@ -76,7 +76,7 @@ namespace UE::PixelStreaming2Input
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2Input, Error, TEXT("No message type called '%s' was found in ToStreamer protocol"), *MessageType);
+			UE_LOGF(LogPixelStreaming2Input, Error, "No message type called '%ls' was found in ToStreamer protocol", *MessageType);
 		}
 	}
 
@@ -192,7 +192,7 @@ namespace UE::PixelStreaming2Input
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2Input, Warning, TEXT("No handler registered for message with id %d"), MessageType);
+			UE_LOGF(LogPixelStreaming2Input, Warning, "No handler registered for message with id %d", MessageType);
 		}
 	}
 
@@ -249,7 +249,7 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnKeyChar(TCHAR Character)
 	{
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("KEY_PRESSED: Character = '%c'"), Character);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "KEY_PRESSED: Character = '%c'", Character);
 		// A key char event is never repeated, so set it to false. It's value
 		// ultimately doesn't matter as this paramater isn't used later
 		return MessageHandler->OnKeyChar(Character, false);
@@ -264,7 +264,7 @@ namespace UE::PixelStreaming2Input
 		uint32 Character = CharacterPtr ? *CharacterPtr : 0;
 
 		PixelStreamerApplicationWrapper->UpdateModifierKey(&Key, true);
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("KEY_DOWN: Key = %d; Character = %d; IsRepeat = %s"), KeyCode, Character, bIsRepeat ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "KEY_DOWN: Key = %d; Character = %d; IsRepeat = %ls", KeyCode, Character, bIsRepeat ? TEXT("True") : TEXT("False"));
 		return MessageHandler->OnKeyDown((int32)KeyCode, (int32)Character, bIsRepeat);
 	}
 
@@ -277,13 +277,13 @@ namespace UE::PixelStreaming2Input
 		uint32 Character = CharacterPtr ? *CharacterPtr : 0;
 
 		PixelStreamerApplicationWrapper->UpdateModifierKey(&Key, false);
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("KEY_UP: Key = %d; Character = %d"), KeyCode, Character);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "KEY_UP: Key = %d; Character = %d", KeyCode, Character);
 		return MessageHandler->OnKeyUp((int32)KeyCode, (int32)Character, false);
 	}
 
 	bool FPixelStreaming2InputHandler::OnTouchStarted(FIntPoint TouchLocation, int32 TouchIndex, float TouchForce)
 	{
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("TOUCH_START: TouchIndex = %d; CursorPos = (%d, %d); Force = %.3f"), TouchIndex, static_cast<int>(TouchLocation.X), static_cast<int>(TouchLocation.Y), TouchForce);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "TOUCH_START: TouchIndex = %d; CursorPos = (%d, %d); Force = %.3f", TouchIndex, static_cast<int>(TouchLocation.X), static_cast<int>(TouchLocation.Y), TouchForce);
 
 		bool bHandled = false;
 
@@ -314,7 +314,7 @@ namespace UE::PixelStreaming2Input
 				} 
 				else
 				{
-					UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+					UE_LOGF(LogPixelStreaming2Input, Warning, "Wrapped application is no longer valid");
 				}
 				PixelStreamerApplicationWrapper->Cursor->SetPosition(OldCursorLocation.X, OldCursorLocation.Y);
 				FSlateApplication::Get().OverridePlatformApplication(PixelStreamerApplicationWrapper);
@@ -332,7 +332,7 @@ namespace UE::PixelStreaming2Input
 			} 
 			else
 			{
-				UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+				UE_LOGF(LogPixelStreaming2Input, Warning, "Wrapped application is no longer valid");
 			}
 
 			bHandled = MessageHandler->OnTouchStarted(PixelStreamerApplicationWrapper->GetWindowUnderCursor(), TouchLocation, TouchForce, TouchIndex, 0); // TODO: ControllerId?
@@ -347,7 +347,7 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnTouchMoved(FIntPoint TouchLocation, int32 TouchIndex, float TouchForce)
 	{
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("TOUCH_MOVE: TouchIndex = %d; CursorPos = (%d, %d); Force = %.3f"), TouchIndex, static_cast<int>(TouchLocation.X), static_cast<int>(TouchLocation.Y), TouchForce);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "TOUCH_MOVE: TouchIndex = %d; CursorPos = (%d, %d); Force = %.3f", TouchIndex, static_cast<int>(TouchLocation.X), static_cast<int>(TouchLocation.Y), TouchForce);
 
 		FCachedTouchEvent& TouchEvent = CachedTouchEvents.FindOrAdd(TouchIndex);
 		TouchEvent.Force = TouchForce;
@@ -383,7 +383,7 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnTouchEnded(FIntPoint TouchLocation, int32 TouchIndex)
 	{
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("TOUCH_END: TouchIndex = %d; CursorPos = (%d, %d)"), TouchIndex, static_cast<int>(TouchLocation.X), static_cast<int>(TouchLocation.Y));
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "TOUCH_END: TouchIndex = %d; CursorPos = (%d, %d)", TouchIndex, static_cast<int>(TouchLocation.X), static_cast<int>(TouchLocation.Y));
 
 		bool bHandled = false;
 
@@ -422,7 +422,7 @@ namespace UE::PixelStreaming2Input
 			} 
 			else
 			{
-				UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+				UE_LOGF(LogPixelStreaming2Input, Warning, "Wrapped application is no longer valid");
 			}
 		}
 
@@ -446,7 +446,7 @@ namespace UE::PixelStreaming2Input
 		// Specific implementation for this method is handled per streamer
 		OnSendMessage.Broadcast(EPixelStreaming2FromStreamerMessage::GamepadResponse, FMemoryReader(Data));
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("GAMEPAD_CONNECTED: ControllerId = %d"), NextControllerId);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "GAMEPAD_CONNECTED: ControllerId = %d", NextControllerId);
 
 		return NextControllerId;
 	}
@@ -480,7 +480,7 @@ namespace UE::PixelStreaming2Input
 			return false;
 		}
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("GAMEPAD_PRESSED: ControllerId = %d; KeyName = %s; IsRepeat = %s;"), ControllerIndex, *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "GAMEPAD_PRESSED: ControllerId = %d; KeyName = %ls; IsRepeat = %ls;", ControllerIndex, *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"));
 
 		return MessageHandler->OnControllerButtonPressed(Key.GetFName(), PlatformUserId, DeviceId, bIsRepeat);
 	}
@@ -494,7 +494,7 @@ namespace UE::PixelStreaming2Input
 			return false;
 		}
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("GAMEPAD_RELEASED: ControllerId = %d; KeyName = %s;"), ControllerIndex, *Key.ToString());
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "GAMEPAD_RELEASED: ControllerId = %d; KeyName = %ls;", ControllerIndex, *Key.ToString());
 
 		return MessageHandler->OnControllerButtonReleased(Key.GetFName(), PlatformUserId, DeviceId, false);
 	}
@@ -503,7 +503,7 @@ namespace UE::PixelStreaming2Input
 	{
 		FInputDevice::GetInputDevice()->OnControllerDisconnected(ControllerIndex);
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("GAMEPAD_DISCONNECTED: ControllerId = %d"), ControllerIndex);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "GAMEPAD_DISCONNECTED: ControllerId = %d", ControllerIndex);
 
 		return true;
 	}
@@ -537,11 +537,11 @@ namespace UE::PixelStreaming2Input
 			} 
 			else
 			{
-				UE_LOG(LogPixelStreaming2Input, Warning, TEXT("Wrapped application is no longer valid"));
+				UE_LOGF(LogPixelStreaming2Input, Warning, "Wrapped application is no longer valid");
 			}
 		}
 		bIsMouseActive = false;
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_LEAVE"));
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "MOUSE_LEAVE");
 		return true;
 	}
 
@@ -553,7 +553,7 @@ namespace UE::PixelStreaming2Input
 			OnMouseEnter();
 		}
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_UP: Button = %d"), Button);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "MOUSE_UP: Button = %d", Button);
 
 		if (InputType == EPixelStreaming2InputType::RouteToWidget)
 		{
@@ -597,7 +597,7 @@ namespace UE::PixelStreaming2Input
 			OnMouseEnter();
 		}
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_DOWN: Button = %d; Pos = (%d, %d)"), Button, ScreenLocation.X, ScreenLocation.Y);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "MOUSE_DOWN: Button = %d; Pos = (%d, %d)", Button, ScreenLocation.X, ScreenLocation.Y);
 		// Set cursor pos on mouse down - we may not have moved if this is the very first click
 		FSlateApplication& SlateApplication = FSlateApplication::Get();
 		SlateApplication.OnCursorSet();
@@ -649,7 +649,7 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnMouseMove(FIntPoint ScreenLocation, FIntPoint Delta)
 	{
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_MOVE: Pos = (%d, %d); Delta = (%d, %d)"), ScreenLocation.X, ScreenLocation.Y, Delta.X, Delta.Y);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "MOUSE_MOVE: Pos = (%d, %d); Delta = (%d, %d)", ScreenLocation.X, ScreenLocation.Y, Delta.X, Delta.Y);
 		FSlateApplication& SlateApplication = FSlateApplication::Get();
 		SlateApplication.OnCursorSet();
 		PixelStreamerApplicationWrapper->Cursor->SetPosition(ScreenLocation.X, ScreenLocation.Y);
@@ -684,7 +684,7 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnMouseWheel(FIntPoint ScreenLocation, float MouseWheelDelta)
 	{
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_WHEEL: Delta = %.4f; Pos = (%d, %d)"), MouseWheelDelta, ScreenLocation.X, ScreenLocation.Y);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "MOUSE_WHEEL: Delta = %.4f; Pos = (%d, %d)", MouseWheelDelta, ScreenLocation.X, ScreenLocation.Y);
 
 		if (InputType == EPixelStreaming2InputType::RouteToWidget)
 		{
@@ -719,7 +719,7 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnMouseDoubleClick(EMouseButtons::Type Button, FIntPoint ScreenLocation)
 	{
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("MOUSE_DOWN: Button = %d; Pos = (%d, %d)"), Button, ScreenLocation.X, ScreenLocation.Y);
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "MOUSE_DOWN: Button = %d; Pos = (%d, %d)", Button, ScreenLocation.X, ScreenLocation.Y);
 		// Force window focus
 		FSlateApplication& SlateApplication = FSlateApplication::Get();
 		SlateApplication.ProcessApplicationActivationEvent(true);
@@ -794,7 +794,7 @@ namespace UE::PixelStreaming2Input
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FInputDeviceId				ControllerId = DeviceMapper.GetDefaultInputDevice();
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("XR_TOUCHED: ControllerId = %d; KeyName = %s; IsRepeat = %s;"), ControllerId.GetId(), *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "XR_TOUCHED: ControllerId = %d; KeyName = %ls; IsRepeat = %ls;", ControllerId.GetId(), *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"));
 
 		return MessageHandler->OnControllerButtonPressed(Key.GetFName(), PLATFORMUSERID_NONE /* Not used */, ControllerId, bIsRepeat);
 	}
@@ -804,7 +804,7 @@ namespace UE::PixelStreaming2Input
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FInputDeviceId				ControllerId = DeviceMapper.GetDefaultInputDevice();
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("XR_TOUCH_RELEASED: ControllerId = %d; KeyName = %s;"), ControllerId.GetId(), *Key.ToString());
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "XR_TOUCH_RELEASED: ControllerId = %d; KeyName = %ls;", ControllerId.GetId(), *Key.ToString());
 
 		return MessageHandler->OnControllerButtonReleased(Key.GetFName(), PLATFORMUSERID_NONE /* Not used */, ControllerId, false);
 	}
@@ -814,7 +814,7 @@ namespace UE::PixelStreaming2Input
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FInputDeviceId				ControllerId = DeviceMapper.GetDefaultInputDevice();
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("XR_PRESSED: ControllerId = %d; KeyName = %s; IsRepeat = %s"), ControllerId.GetId(), *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "XR_PRESSED: ControllerId = %d; KeyName = %ls; IsRepeat = %ls", ControllerId.GetId(), *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"));
 
 		return MessageHandler->OnControllerButtonPressed(Key.GetFName(), PLATFORMUSERID_NONE /* Not used */, ControllerId, bIsRepeat);
 	}
@@ -824,7 +824,7 @@ namespace UE::PixelStreaming2Input
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FInputDeviceId				ControllerId = DeviceMapper.GetDefaultInputDevice();
 
-		UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("XR_RELEASED: ControllerId = %d; KeyName = %s;"), ControllerId.GetId(), *Key.ToString());
+		UE_LOGF(LogPixelStreaming2Input, Verbose, "XR_RELEASED: ControllerId = %d; KeyName = %ls;", ControllerId.GetId(), *Key.ToString());
 
 		return MessageHandler->OnControllerButtonReleased(Key.GetFName(), PLATFORMUSERID_NONE /* Not used */, ControllerId, false);
 	}
@@ -842,7 +842,7 @@ namespace UE::PixelStreaming2Input
 		AnalogEvent.bIsRepeat = false;
 		AnalogEventsReceivedThisTick.FindOrAdd(ControllerId).FindOrAdd(Key) = AnalogEvent;
 
-		UE_LOG(LogPixelStreaming2Input, VeryVerbose, TEXT("XR_ANALOG: ControllerId = %d; KeyName = %s; IsRepeat = False; AnalogValue = %.4f; [Queued for Tick()]"), ControllerId.GetId(), *Key.ToString(), AnalogEvent.Value);
+		UE_LOGF(LogPixelStreaming2Input, VeryVerbose, "XR_ANALOG: ControllerId = %d; KeyName = %ls; IsRepeat = False; AnalogValue = %.4f; [Queued for Tick()]", ControllerId.GetId(), *Key.ToString(), AnalogEvent.Value);
 
 		return true;
 	}
@@ -941,7 +941,7 @@ namespace UE::PixelStreaming2Input
 					FVector2D OutTemp = bIncludeOffset
 						? (ScreenLocation * WindowClientSize) + WindowOrigin + WindowClientOffset
 						: (ScreenLocation * WindowClientSize);
-					UE_LOG(LogPixelStreaming2Input, Verbose, TEXT("%.4f, %.4f"), ScreenLocation.X, ScreenLocation.Y);
+					UE_LOGF(LogPixelStreaming2Input, Verbose, "%.4f, %.4f", ScreenLocation.X, ScreenLocation.Y);
 					OutVector = FIntPoint((int32)OutTemp.X, (int32)OutTemp.Y);
 				}
 			}
@@ -963,7 +963,7 @@ namespace UE::PixelStreaming2Input
 		}
 		else if (TSharedPtr<FIntPoint> ScreenSize = TargetScreenSize.Pin())
 		{
-			UE_LOG(LogPixelStreaming2Input, Warning, TEXT("You're using deprecated functionality by setting a target screen size. This functionality will be removed in later versions. Please use SetTargetScreenRect instead!"));
+			UE_LOGF(LogPixelStreaming2Input, Warning, "You're using deprecated functionality by setting a target screen size. This functionality will be removed in later versions. Please use SetTargetScreenRect instead!");
 			FIntPoint SizeInScreen = *ScreenSize;
 			FVector2D OutTemp = FVector2D(SizeInScreen) * ScreenLocation;
 			OutVector = FIntPoint((int32)OutTemp.X, (int32)OutTemp.Y);
@@ -1025,7 +1025,7 @@ namespace UE::PixelStreaming2Input
 
 				// Pass an analog input along the engine's input processing system
 				bool bHandled = MessageHandler->OnControllerAnalog(Key.GetFName(), PLATFORMUSERID_NONE /* Not used */, ControllerId, AnalogValue.Value);
-				UE_LOG(LogPixelStreaming2Input, VeryVerbose, TEXT("TICKED ANALOG Input: ControllerId = %d; KeyName = %s; IsRepeat = %s; AnalogValue = %.4f; Handled = %s; [Queued for Tick()]"), ControllerId.GetId(), *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"), AnalogValue.Value, bHandled ? TEXT("True") : TEXT("False"));
+				UE_LOGF(LogPixelStreaming2Input, VeryVerbose, "TICKED ANALOG Input: ControllerId = %d; KeyName = %ls; IsRepeat = %ls; AnalogValue = %.4f; Handled = %ls; [Queued for Tick()]", ControllerId.GetId(), *Key.ToString(), bIsRepeat ? TEXT("True") : TEXT("False"), AnalogValue.Value, bHandled ? TEXT("True") : TEXT("False"));
 
 				// Remove current analog key unless it has the special `bKeepUnlessZero` flag set.
 				// This flag is used to continuously apply input values across ticks because

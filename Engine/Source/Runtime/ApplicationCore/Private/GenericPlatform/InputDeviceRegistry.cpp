@@ -16,14 +16,14 @@ bool FInputDeviceRegistry::RegisterDevice(const FInputDeviceDescriptor& Descript
 {
 	if (!Descriptor.HardwareDeviceHandle.IsValid())
 	{
-		UE_LOG(LogInputDeviceRegistry, Warning, TEXT("RegisterDevice failed: HardwareDeviceHandle is not valid. %s"), *Descriptor.ToString());
+		UE_LOGF(LogInputDeviceRegistry, Warning, "RegisterDevice failed: HardwareDeviceHandle is not valid. %ls", *Descriptor.ToString());
 		return false;
 	}
 
 	FInputDeviceRegistry& Registry = Get();
 	FWriteScopeLock ScopeLock(Registry.Lock);
 
-	UE_LOG(LogInputDeviceRegistry, Log, TEXT("RegisterDevice: %s"), *Descriptor.ToString());
+	UE_LOGF(LogInputDeviceRegistry, Log, "RegisterDevice: %ls", *Descriptor.ToString());
 	
 	Registry.Descriptors.Add(Descriptor.HardwareDeviceHandle, Descriptor);
 	return true;
@@ -31,7 +31,7 @@ bool FInputDeviceRegistry::RegisterDevice(const FInputDeviceDescriptor& Descript
 
 void FInputDeviceRegistry::RemoveDevice(const FInputDeviceId DeviceId)
 {
-	UE_LOG(LogInputDeviceRegistry, Log, TEXT("RemoveDevice: DeviceId=%d"), DeviceId.GetId());
+	UE_LOGF(LogInputDeviceRegistry, Log, "RemoveDevice: DeviceId=%d", DeviceId.GetId());
 	
 	FInputDeviceRegistry& Registry = Get();
 	FWriteScopeLock ScopeLock(Registry.Lock);
@@ -71,7 +71,7 @@ TOptional<FInputDeviceDescriptor> FInputDeviceRegistry::FindDescriptor(const FIn
 
 void FInputDeviceRegistry::SetSimulatedDescriptor(const FInputDeviceId DeviceId, const FInputDeviceDescriptor& SimulatedDescriptor)
 {
-	UE_LOG(LogInputDeviceRegistry, Log, TEXT("SetSimulatedDescriptor: DeviceId=%d %s"), DeviceId.GetId(), *SimulatedDescriptor.ToString());
+	UE_LOGF(LogInputDeviceRegistry, Log, "SetSimulatedDescriptor: DeviceId=%d %ls", DeviceId.GetId(), *SimulatedDescriptor.ToString());
 
 	FInputDeviceRegistry& Registry = Get();
 	FWriteScopeLock ScopeLock(Registry.Lock);
@@ -80,7 +80,7 @@ void FInputDeviceRegistry::SetSimulatedDescriptor(const FInputDeviceId DeviceId,
 
 void FInputDeviceRegistry::ClearSimulatedDescriptor(const FInputDeviceId DeviceId)
 {
-	UE_LOG(LogInputDeviceRegistry, Log, TEXT("ClearSimulatedDescriptor: DeviceId=%d"), DeviceId.GetId());
+	UE_LOGF(LogInputDeviceRegistry, Log, "ClearSimulatedDescriptor: DeviceId=%d", DeviceId.GetId());
 
 	FInputDeviceRegistry& Registry = Get();
 	FWriteScopeLock ScopeLock(Registry.Lock);
@@ -89,7 +89,7 @@ void FInputDeviceRegistry::ClearSimulatedDescriptor(const FInputDeviceId DeviceI
 
 void FInputDeviceRegistry::ClearAllSimulatedDescriptors()
 {
-	UE_LOG(LogInputDeviceRegistry, Log, TEXT("ClearAllSimulatedDescriptors"));
+	UE_LOGF(LogInputDeviceRegistry, Log, "ClearAllSimulatedDescriptors");
 
 	FInputDeviceRegistry& Registry = Get();
 	FWriteScopeLock ScopeLock(Registry.Lock);
@@ -111,8 +111,8 @@ static FAutoConsoleCommand CmdSetSimulatedDescriptor(
 	{
 		if (Args.Num() < 2)
 		{
-			UE_LOG(LogInputDeviceRegistry, Warning,
-				TEXT("Input.Devices.SetDeviceDesc: expected 2 arguments: <DeviceId> <InputDeviceName>::<HardwareDeviceIdentifier>"));
+			UE_LOGF(LogInputDeviceRegistry, Warning,
+				"Input.Devices.SetDeviceDesc: expected 2 arguments: <DeviceId> <InputDeviceName>::<HardwareDeviceIdentifier>");
 			return;
 		}
 
@@ -120,8 +120,8 @@ static FAutoConsoleCommand CmdSetSimulatedDescriptor(
 		const FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(RawDeviceId);
 		if (!DeviceId.IsValid())
 		{
-			UE_LOG(LogInputDeviceRegistry, Warning,
-				TEXT("Input.Devices.SetDeviceDesc: DeviceId '%s' is not valid."), *Args[0]);
+			UE_LOGF(LogInputDeviceRegistry, Warning,
+				"Input.Devices.SetDeviceDesc: DeviceId '%ls' is not valid.", *Args[0]);
 			return;
 		}
 
@@ -130,8 +130,8 @@ static FAutoConsoleCommand CmdSetSimulatedDescriptor(
 		FString HardwareDeviceIdentifier;
 		if (!Args[1].Split(TEXT("::"), &InputDeviceName, &HardwareDeviceIdentifier))
 		{
-			UE_LOG(LogInputDeviceRegistry, Warning,
-				TEXT("Input.Devices.SetDeviceDesc: argument '%s' is not in the expected format <InputDeviceName>::<HardwareDeviceIdentifier>"),
+			UE_LOGF(LogInputDeviceRegistry, Warning,
+				"Input.Devices.SetDeviceDesc: argument '%ls' is not in the expected format <InputDeviceName>::<HardwareDeviceIdentifier>",
 				*Args[1]);
 			return;
 		}
@@ -153,8 +153,8 @@ static FAutoConsoleCommand CmdClearSimulatedDescriptor(
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogInputDeviceRegistry, Warning,
-				TEXT("Input.Devices.ClearSimulatedDescriptor: expected 1 argument: <DeviceId>"));
+			UE_LOGF(LogInputDeviceRegistry, Warning,
+				"Input.Devices.ClearSimulatedDescriptor: expected 1 argument: <DeviceId>");
 			return;
 		}
 
@@ -162,8 +162,8 @@ static FAutoConsoleCommand CmdClearSimulatedDescriptor(
 		const FInputDeviceId DeviceId = FInputDeviceId::CreateFromInternalId(RawDeviceId);
 		if (!DeviceId.IsValid())
 		{
-			UE_LOG(LogInputDeviceRegistry, Warning,
-				TEXT("Input.Devices.ClearSimulatedDescriptor: DeviceId '%s' is not valid."), *Args[0]);
+			UE_LOGF(LogInputDeviceRegistry, Warning,
+				"Input.Devices.ClearSimulatedDescriptor: DeviceId '%ls' is not valid.", *Args[0]);
 			return;
 		}
 

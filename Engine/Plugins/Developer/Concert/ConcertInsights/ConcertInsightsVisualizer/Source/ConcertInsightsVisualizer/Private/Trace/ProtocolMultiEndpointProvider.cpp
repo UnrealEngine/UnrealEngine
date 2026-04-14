@@ -27,7 +27,7 @@ namespace UE::ConcertInsightsVisualizer
 
 		static void LogInitMessage(const TCHAR* Preamble, FEndpointId TraceFileId, const FInitMessage& Init)
 		{
-			UE_LOG(LogConcertInsights, Log, TEXT("%s %llu: bIsServer: %d, DisplayName: %s, UTC: %s"),
+			UE_LOGF(LogConcertInsights, Log, "%ls %llu: bIsServer: %d, DisplayName: %ls, UTC: %ls",
 				Preamble,
 				TraceFileId,
 				Init.IsServer(),
@@ -60,7 +60,7 @@ namespace UE::ConcertInsightsVisualizer
 			// The proper solution would be as follows:
 			// 1. FProtocolMultiEndpointProvider::ProcessGeneratedTraceData should occur on a separate thread because it takes long
 			// 2. That new thread and the game thread should be synchronized with custom read / write locks, we'd have to introduce, as well.
-			UE_LOG(LogConcertInsights, Warning, TEXT("ConcertInsights will not work because console variable Insights.Concert.EnableGameThreadAggregation is set to false."));
+			UE_LOGF(LogConcertInsights, Warning, "ConcertInsights will not work because console variable Insights.Concert.EnableGameThreadAggregation is set to false.");
 			return FTSTicker::FDelegateHandle{};
 		}
 		
@@ -303,7 +303,7 @@ namespace UE::ConcertInsightsVisualizer
 		{
 			// This can happen when you start recording in editor, stop, and start recording again.
 			// TODO: Recalculate time offsets.
-			UE_LOG(LogConcertInsights, Warning, TEXT("Received init message twice for main trace file %u. Investigate."), Session.GetTraceId());
+			UE_LOGF(LogConcertInsights, Warning, "Received init message twice for main trace file %u. Investigate.", Session.GetTraceId());
 		}
 	}
 
@@ -355,7 +355,7 @@ namespace UE::ConcertInsightsVisualizer
 		const TraceServices::FAnalysisSessionEditScope EditScope(Session);
 		if (!ensure(!EndpointInitData.Contains(EndpointId)))
 		{
-			UE_LOG(LogConcertInsights, Warning, TEXT("Received init message twice for aggregated trace file %llu. Investigate."), EndpointId);
+			UE_LOGF(LogConcertInsights, Warning, "Received init message twice for aggregated trace file %llu. Investigate.", EndpointId);
 			return;
 		}
 		
@@ -367,7 +367,7 @@ namespace UE::ConcertInsightsVisualizer
 		});
 		if (bDuplicateEndpoint)
 		{
-			UE_CLOG(bDuplicateEndpoint, LogConcertInsights, Warning, TEXT("Session endpoint (endpoint:%s, bServer:%d) now encountered in trace file %llu is from was already encountered before. Investigate."),
+			UE_CLOGF(bDuplicateEndpoint, LogConcertInsights, Warning, "Session endpoint (endpoint:%ls, bServer:%d) now encountered in trace file %llu is from was already encountered before. Investigate.",
 				Init.GetEndpointId() ? *(Init.GetEndpointId()->ToString()) : TEXT("none"),
 				Init.IsServer(),
 				EndpointId
@@ -389,7 +389,7 @@ namespace UE::ConcertInsightsVisualizer
 
 		if (const TOptional<double> ConvertedStart = ConvertEndpointCycleToTime(Info.EndpointId, Message.Time))
 		{
-			UE_LOG(LogConcertInsights, Verbose, TEXT("ObjectTraceBegin: Time: %f, EventName: %s, Context: %s"), *ConvertedStart, Message.EventName, *Info.ToString());
+			UE_LOGF(LogConcertInsights, Verbose, "ObjectTraceBegin: Time: %f, EventName: %ls, Context: %ls", *ConvertedStart, Message.EventName, *Info.ToString());
 			
 			FEndpointCpuTimeline& CpuTimeline = FindOrAddSequenceEndpointData(Info).CpuTimeline;
 			CpuTimeline.AppendBeginEvent(*ConvertedStart, { Message.EventName });
@@ -405,7 +405,7 @@ namespace UE::ConcertInsightsVisualizer
 
 		if (const TOptional<double> ConvertedEnd = ConvertEndpointCycleToTime(Info.EndpointId, Message.Time))
 		{
-			UE_LOG(LogConcertInsights, Verbose, TEXT("ObjectTraceEnd: Time: %f, EventName: %s, Context: %s"), *ConvertedEnd, Message.EventName, *Info.ToString());
+			UE_LOGF(LogConcertInsights, Verbose, "ObjectTraceEnd: Time: %f, EventName: %ls, Context: %ls", *ConvertedEnd, Message.EventName, *Info.ToString());
 			
 			FEndpointCpuTimeline& CpuTimeline = FindOrAddSequenceEndpointData(Info).CpuTimeline;
 			CpuTimeline.AppendEndEvent(*ConvertedEnd);
@@ -434,14 +434,14 @@ namespace UE::ConcertInsightsVisualizer
 		}
 		
 		const FEndpointScopeInfo Info { Message.Protocol, Message.ObjectPath, Message.SequenceId, EndpointId };
-		UE_LOG(LogConcertInsights, Verbose, TEXT("ObjectTraceEnd: Time: %f, Context: %s"), *ConvertedTime, *Info.ToString());
+		UE_LOGF(LogConcertInsights, Verbose, "ObjectTraceEnd: Time: %f, Context: %ls", *ConvertedTime, *Info.ToString());
 		UpdateSequenceStats_AlreadyConverted(Info, *ConvertedTime);
 
 		// UpdateSequenceStats allocates FPerSequenceData so Info should be mapped.
 		FPerSequenceData& SequenceData = FindSequenceDataChecked(Info);
 		const bool bOpenedScope = OpenNetworkScopeIfNotOpen(Info, *ConvertedTime, SequenceData);
-		UE_CLOG(!bOpenedScope, LogConcertInsights, Warning,
-			TEXT("A network scope was already open when processing %s. Was there a duplicate transmission receive or was the receive enqueued after a CPU scope was started?"), *Info.ToString()
+		UE_CLOGF(!bOpenedScope, LogConcertInsights, Warning,
+			"A network scope was already open when processing %ls. Was there a duplicate transmission receive or was the receive enqueued after a CPU scope was started?", *Info.ToString()
 			);
 	}
 
@@ -486,7 +486,7 @@ namespace UE::ConcertInsightsVisualizer
 	
 	void FProtocolMultiEndpointProvider::EndOpenNetworkScope(double ConvertedTime, const FEndpointScopeInfo& Info)
 	{
-		UE_LOG(LogConcertInsights, Verbose, TEXT("EndNetworkScope: Time: %f, Context: %s"), ConvertedTime, *Info.ToString());
+		UE_LOGF(LogConcertInsights, Verbose, "EndNetworkScope: Time: %f, Context: %ls", ConvertedTime, *Info.ToString());
 		UpdateSequenceStats_AlreadyConverted(Info, ConvertedTime);
 		
 		FPerSequenceEndpointData& EndpointData = FindOrAddSequenceEndpointData(Info);
@@ -501,7 +501,7 @@ namespace UE::ConcertInsightsVisualizer
 		}
 		else
 		{
-			UE_LOG(LogConcertInsights, Warning, TEXT("No network scope was open when processing %s. Was there a duplicate transmission start?"), *Info.ToString());
+			UE_LOGF(LogConcertInsights, Warning, "No network scope was open when processing %ls. Was there a duplicate transmission start?", *Info.ToString());
 		}
 	}
 
@@ -562,7 +562,7 @@ namespace UE::ConcertInsightsVisualizer
 		}
 		else
 		{
-			UE_LOG(LogConcertInsights, Warning, TEXT("Endpoint %llu has no init data. Ignoring received event."), Endpoint);
+			UE_LOGF(LogConcertInsights, Warning, "Endpoint %llu has no init data. Ignoring received event.", Endpoint);
 			return {};
 		}
 	}

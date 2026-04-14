@@ -29,7 +29,7 @@ namespace UE::ApvMedia
 	{
 		if (InStream.AtEnd() || !InStream.IsValid())
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("FApvParser::ParseFrameInfo: No more data to read."));
+			UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: No more data to read.");
 			return false;
 		}
 
@@ -40,7 +40,7 @@ namespace UE::ApvMedia
 
 		if (AccessUnitEnd - InStream.Tell() < static_cast<int32>(sizeof(Signature)))
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("FApvParser::ParseFrameInfo: Not enough data to read signature."));
+			UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: Not enough data to read signature.");
 			return false;
 		}
 
@@ -48,7 +48,7 @@ namespace UE::ApvMedia
 
 		if (Signature != Apv1Signature)
 		{
-			UE_LOG(LogApvMedia, Error, TEXT("FApvParser::ParseFrameInfo: Unexpected access unit signature."));
+			UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: Unexpected access unit signature.");
 			return false;
 		}
 
@@ -64,7 +64,7 @@ namespace UE::ApvMedia
 
 			if (PbuSize < 0 || (PbuSize + PbuStartOffset) > AccessUnitEnd)
 			{
-				UE_LOG(LogApvMedia, Error, TEXT("FApvParser::ParseFrameInfo: Unexpected pbu size (%d)."), PbuSize);
+				UE_LOGF(LogApvMedia, Error, "FApvParser::ParseFrameInfo: Unexpected pbu size (%d).", PbuSize);
 				return false;
 			}
 			

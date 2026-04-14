@@ -115,17 +115,17 @@ bool UNiagaraDataInterfaceGrid2DCollectionReader::InitPerInstanceData(void* PerI
 			// error if the reader is trying to access a grid that has both named and unnamed attributes
 			if (InstanceData->OtherInstanceData != nullptr && GridInterface->NumAttributes > 0 && GridInterface->NumAttributes != InstanceData->OtherInstanceData->NumAttributes)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Grid2DCollectionReaders are not compatible with Emitter %s and DataInterface %s.  Do not use unnamed and named grids together."), *this->EmitterName, *this->DIName);				
+				UE_LOGF(LogNiagara, Warning, "Grid2DCollectionReaders are not compatible with Emitter %ls and DataInterface %ls.  Do not use unnamed and named grids together.", *this->EmitterName, *this->DIName);				
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Grid2DCollectionReader %s refers to an invalid Grid2D Collection DI"), *this->DIName);				
+			UE_LOGF(LogNiagara, Warning, "Grid2DCollectionReader %ls refers to an invalid Grid2D Collection DI", *this->DIName);				
 		}
 	}
 	else 
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Grid2DCollectionReader %s has invalid emitter"), *this->DIName);
+		UE_LOGF(LogNiagara, Warning, "Grid2DCollectionReader %ls has invalid emitter", *this->DIName);
 	}
 
 	// Push Updates to Proxy.

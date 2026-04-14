@@ -22,7 +22,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogPartialDownloadTest, Log, All);
  */
 void TestPartialDownload()
 {
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("=== Testing Partial Download Functionality ==="));
+	UE_LOGF(LogPartialDownloadTest, Display, "=== Testing Partial Download Functionality ===");
 
 	// Parse command-line parameters
 	FString Namespace;
@@ -32,20 +32,20 @@ void TestPartialDownload()
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("Namespace="), Namespace))
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Missing required parameter: -Namespace"));
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("Usage: -TestPartialDownload -Namespace=\"fortnite.oplog\" -Bucket=\"fortnitegame.staged-build.fortnite-main.android-client\" -BuildId=\"09c6562cc1b21dd2c0258ea5\" -DownloadPath=\"D:/TestDownload\""));
+		UE_LOGF(LogPartialDownloadTest, Error, "Missing required parameter: -Namespace");
+		UE_LOGF(LogPartialDownloadTest, Display, "Usage: -TestPartialDownload -Namespace=\"fortnite.oplog\" -Bucket=\"fortnitegame.staged-build.fortnite-main.android-client\" -BuildId=\"09c6562cc1b21dd2c0258ea5\" -DownloadPath=\"D:/TestDownload\"");
 		return;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("Bucket="), Bucket))
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Missing required parameter: -Bucket"));
+		UE_LOGF(LogPartialDownloadTest, Error, "Missing required parameter: -Bucket");
 		return;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("BuildId="), BuildId))
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Missing required parameter: -BuildId"));
+		UE_LOGF(LogPartialDownloadTest, Error, "Missing required parameter: -BuildId");
 		return;
 	}
 
@@ -53,18 +53,18 @@ void TestPartialDownload()
 	{
 		// Default to temp directory
 		DownloadPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("PartialDownloadTest"));
-		UE_LOG(LogPartialDownloadTest, Warning, TEXT("No -DownloadPath specified, using default: %s"), *DownloadPath);
+		UE_LOGF(LogPartialDownloadTest, Warning, "No -DownloadPath specified, using default: %ls", *DownloadPath);
 	}
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Parameters:"));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Namespace: %s"), *Namespace);
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Bucket: %s"), *Bucket);
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  BuildId: %s"), *BuildId);
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  DownloadPath: %s"), *DownloadPath);
+	UE_LOGF(LogPartialDownloadTest, Display, "Parameters:");
+	UE_LOGF(LogPartialDownloadTest, Display, "  Namespace: %ls", *Namespace);
+	UE_LOGF(LogPartialDownloadTest, Display, "  Bucket: %ls", *Bucket);
+	UE_LOGF(LogPartialDownloadTest, Display, "  BuildId: %ls", *BuildId);
+	UE_LOGF(LogPartialDownloadTest, Display, "  DownloadPath: %ls", *DownloadPath);
 
 	// Step 1: Get zen.exe and oidc paths
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 1: Locating zen.exe and OidcToken.exe"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 1: Locating zen.exe and OidcToken.exe");
 
 	FString ZenExePath;
 	FString OidcExePath;
@@ -79,34 +79,34 @@ void TestPartialDownload()
 
 	if (!FPaths::FileExists(OidcExePath))
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
+		UE_LOGF(LogPartialDownloadTest, Error, "OidcToken.exe not found at: %ls", *OidcExePath);
 		return;
 	}
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  zen.exe: %s"), *ZenExePath);
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  OidcToken.exe: %s"), *OidcExePath);
+	UE_LOGF(LogPartialDownloadTest, Display, "  zen.exe: %ls", *ZenExePath);
+	UE_LOGF(LogPartialDownloadTest, Display, "  OidcToken.exe: %ls", *OidcExePath);
 
 	// Step 2: Create download directory
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 2: Creating download directory"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 2: Creating download directory");
 
 	if (!IFileManager::Get().DirectoryExists(*DownloadPath))
 	{
 		if (!IFileManager::Get().MakeDirectory(*DownloadPath, true))
 		{
-			UE_LOG(LogPartialDownloadTest, Error, TEXT("Failed to create download directory: %s"), *DownloadPath);
+			UE_LOGF(LogPartialDownloadTest, Error, "Failed to create download directory: %ls", *DownloadPath);
 			return;
 		}
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("  Created: %s"), *DownloadPath);
+		UE_LOGF(LogPartialDownloadTest, Display, "  Created: %ls", *DownloadPath);
 	}
 	else
 	{
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("  Directory exists: %s"), *DownloadPath);
+		UE_LOGF(LogPartialDownloadTest, Display, "  Directory exists: %ls", *DownloadPath);
 	}
 
 	// Step 3: Download .utoc files (not .ucas - this simulates partial download mode)
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 3: Downloading .utoc files (partial download mode)"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 3: Downloading .utoc files (partial download mode)");
 
 	FString ProxyUrl = TEXT("https://jupiter.devtools.epicgames.com");
 	FString Wildcard = TEXT("*.utoc;*.uondemandtoc;*.umeta");
@@ -130,13 +130,13 @@ void TestPartialDownload()
 		*Wildcard
 	);
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Running: zen.exe %s"), *DownloadCommand);
+	UE_LOGF(LogPartialDownloadTest, Display, "  Running: zen.exe %ls", *DownloadCommand);
 
 	void* ReadPipe = nullptr;
 	void* WritePipe = nullptr;
 	if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Failed to create pipe"));
+		UE_LOGF(LogPartialDownloadTest, Error, "Failed to create pipe");
 		return;
 	}
 
@@ -155,7 +155,7 @@ void TestPartialDownload()
 
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Failed to launch zen.exe"));
+		UE_LOGF(LogPartialDownloadTest, Error, "Failed to launch zen.exe");
 		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 		return;
 	}
@@ -173,7 +173,7 @@ void TestPartialDownload()
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 		if (ElapsedTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPartialDownloadTest, Error, TEXT("Download timed out after %.1f seconds"), ElapsedTime);
+			UE_LOGF(LogPartialDownloadTest, Error, "Download timed out after %.1f seconds", ElapsedTime);
 			FPlatformProcess::TerminateProc(ProcHandle, true);
 			FPlatformProcess::ClosePipe(ReadPipe, 0);
 			FPlatformProcess::CloseProc(ProcHandle);
@@ -190,7 +190,7 @@ void TestPartialDownload()
 			{
 				DownloadOutput = DownloadOutput.Right(MaxOutputSize);
 			}
-			UE_LOG(LogPartialDownloadTest, Display, TEXT("  %s"), *Output.TrimStartAndEnd());
+			UE_LOGF(LogPartialDownloadTest, Display, "  %ls", *Output.TrimStartAndEnd());
 		}
 		FPlatformProcess::Sleep(0.1f);
 	}
@@ -211,39 +211,39 @@ void TestPartialDownload()
 
 	if (DownloadExitCode != 0)
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Download failed with exit code: %d"), DownloadExitCode);
+		UE_LOGF(LogPartialDownloadTest, Error, "Download failed with exit code: %d", DownloadExitCode);
 		return;
 	}
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Download completed successfully"));
+	UE_LOGF(LogPartialDownloadTest, Display, "  Download completed successfully");
 
 	// Step 4: Verify .utoc files were downloaded
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 4: Verifying downloaded files"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 4: Verifying downloaded files");
 
 	TArray<FString> UtocFiles;
 	IFileManager::Get().FindFilesRecursive(UtocFiles, *DownloadPath, TEXT("*.utoc"), true, false);
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Found %d .utoc files"), UtocFiles.Num());
+	UE_LOGF(LogPartialDownloadTest, Display, "  Found %d .utoc files", UtocFiles.Num());
 	for (const FString& UtocFile : UtocFiles)
 	{
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("    %s"), *UtocFile);
+		UE_LOGF(LogPartialDownloadTest, Display, "    %ls", *UtocFile);
 	}
 
 	if (UtocFiles.Num() == 0)
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("No .utoc files found!"));
+		UE_LOGF(LogPartialDownloadTest, Error, "No .utoc files found!");
 		return;
 	}
 
 	// Verify no .ucas files were downloaded (we're in partial mode)
 	TArray<FString> UcasFiles;
 	IFileManager::Get().FindFilesRecursive(UcasFiles, *DownloadPath, TEXT("*.ucas"), true, false);
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Found %d .ucas files (should be 0 for partial download)"), UcasFiles.Num());
+	UE_LOGF(LogPartialDownloadTest, Display, "  Found %d .ucas files (should be 0 for partial download)", UcasFiles.Num());
 
 	// Step 5: Initialize partial download platform file
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 5: Initializing partial download system"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 5: Initializing partial download system");
 
 	// Save the original platform file so we can restore it later
 	IPlatformFile* OriginalPlatformFile = &FPlatformFileManager::Get().GetPlatformFile();
@@ -264,31 +264,31 @@ void TestPartialDownload()
 		BuildId,
 		ProxyUrl))
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Failed to initialize partial download system"));
+		UE_LOGF(LogPartialDownloadTest, Error, "Failed to initialize partial download system");
 		return;
 	}
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Partial download system initialized"));
+	UE_LOGF(LogPartialDownloadTest, Display, "  Partial download system initialized");
 
 	// Step 6: Parse all .utoc files to build block maps
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 6: Parsing .utoc files to build block maps"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 6: Parsing .utoc files to build block maps");
 
 	PartialDownloadPlatformFile->ParseTocFiles();
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  TOC files parsed successfully"));
+	UE_LOGF(LogPartialDownloadTest, Display, "  TOC files parsed successfully");
 
 	// Step 7: Install as the topmost platform file
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 7: Installing partial download platform file"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 7: Installing partial download platform file");
 
 	FPlatformFileManager::Get().SetPlatformFile(*PartialDownloadPlatformFile);
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Platform file installed"));
+	UE_LOGF(LogPartialDownloadTest, Display, "  Platform file installed");
 
 	// Step 8: Load containers (this will trigger on-demand block fetching)
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 8: Loading containers (will trigger on-demand block fetching)"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 8: Loading containers (will trigger on-demand block fetching)");
 
 	int32 ContainersLoaded = 0;
 	int32 ChunksLoaded = 0;
@@ -298,7 +298,7 @@ void TestPartialDownload()
 
 	for (const FString& UtocFile : UtocFiles)
 	{
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("  Loading container: %s"), *UtocFile);
+		UE_LOGF(LogPartialDownloadTest, Display, "  Loading container: %ls", *UtocFile);
 
 		// Create IoStoreReader
 		TUniquePtr<FIoStoreReader> Reader = MakeUnique<FIoStoreReader>();
@@ -314,7 +314,7 @@ void TestPartialDownload()
 
 		if (!Status.IsOk())
 		{
-			UE_LOG(LogPartialDownloadTest, Warning, TEXT("    Failed to initialize reader: %s"), *Status.ToString());
+			UE_LOGF(LogPartialDownloadTest, Warning, "    Failed to initialize reader: %ls", *Status.ToString());
 			continue;
 		}
 
@@ -329,7 +329,7 @@ void TestPartialDownload()
 			// Read first 5 chunks from each container to test partial download
 			if (ChunkCount <= 5)
 			{
-				UE_LOG(LogPartialDownloadTest, Display, TEXT("    Reading chunk %d (ID: %s, Size: %lld)"),
+				UE_LOGF(LogPartialDownloadTest, Display, "    Reading chunk %d (ID: %ls, Size: %lld)",
 					ChunkCount, *LexToString(ChunkInfo.Id), ChunkInfo.Size);
 
 				FIoReadOptions ReadOptions;
@@ -338,18 +338,18 @@ void TestPartialDownload()
 				if (Result.IsOk())
 				{
 					ChunksLoaded++;
-					UE_LOG(LogPartialDownloadTest, Display, TEXT("      Successfully read %lld bytes"), Result.ValueOrDie().DataSize());
+					UE_LOGF(LogPartialDownloadTest, Display, "      Successfully read %lld bytes", Result.ValueOrDie().DataSize());
 				}
 				else
 				{
-					UE_LOG(LogPartialDownloadTest, Warning, TEXT("      Failed to read chunk: %s"), *Result.Status().ToString());
+					UE_LOGF(LogPartialDownloadTest, Warning, "      Failed to read chunk: %ls", *Result.Status().ToString());
 				}
 			}
 
 			return true; // Continue enumeration
 		});
 
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("    Container has %d total chunks"), ChunkCount);
+		UE_LOGF(LogPartialDownloadTest, Display, "    Container has %d total chunks", ChunkCount);
 
 		// Keep the reader alive for now
 		Readers.Add(MoveTemp(Reader));
@@ -357,62 +357,62 @@ void TestPartialDownload()
 		// Only test first 3 containers to keep test time reasonable
 		if (Readers.Num() >= 3)
 		{
-			UE_LOG(LogPartialDownloadTest, Display, TEXT("  (Limiting test to first 3 valid containers for performance)"));
+			UE_LOGF(LogPartialDownloadTest, Display, "  (Limiting test to first 3 valid containers for performance)");
 			break;
 		}
 	}
 
 	// Step 9: Verify results
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 9: Test Results"));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Containers loaded: %d / %d"), ContainersLoaded, UtocFiles.Num());
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Chunks successfully read: %d"), ChunksLoaded);
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 9: Test Results");
+	UE_LOGF(LogPartialDownloadTest, Display, "  Containers loaded: %d / %d", ContainersLoaded, UtocFiles.Num());
+	UE_LOGF(LogPartialDownloadTest, Display, "  Chunks successfully read: %d", ChunksLoaded);
 
 	// Check if any .ucas files were created by partial downloads
 	UcasFiles.Reset();
 	IFileManager::Get().FindFilesRecursive(UcasFiles, *DownloadPath, TEXT("*.ucas"), true, false);
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  .ucas files created by partial download: %d"), UcasFiles.Num());
+	UE_LOGF(LogPartialDownloadTest, Display, "  .ucas files created by partial download: %d", UcasFiles.Num());
 
 	if (UcasFiles.Num() > 0)
 	{
 		for (const FString& UcasFile : UcasFiles)
 		{
 			int64 FileSize = IFileManager::Get().FileSize(*UcasFile);
-			UE_LOG(LogPartialDownloadTest, Display, TEXT("    %s (%lld bytes)"), *UcasFile, FileSize);
+			UE_LOGF(LogPartialDownloadTest, Display, "    %ls (%lld bytes)", *UcasFile, FileSize);
 		}
 	}
 
 	// Final verdict
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
 	if (ContainersLoaded > 0 && ChunksLoaded > 0)
 	{
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("=== TEST PASSED ==="));
-		UE_LOG(LogPartialDownloadTest, Display, TEXT("Partial download system is working correctly!"));
+		UE_LOGF(LogPartialDownloadTest, Display, "=== TEST PASSED ===");
+		UE_LOGF(LogPartialDownloadTest, Display, "Partial download system is working correctly!");
 	}
 	else
 	{
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("=== TEST FAILED ==="));
-		UE_LOG(LogPartialDownloadTest, Error, TEXT("Partial download system did not load containers or chunks successfully"));
+		UE_LOGF(LogPartialDownloadTest, Error, "=== TEST FAILED ===");
+		UE_LOGF(LogPartialDownloadTest, Error, "Partial download system did not load containers or chunks successfully");
 	}
 
 	// Step 10: Cleanup - must be done in correct order to avoid crashes
-	UE_LOG(LogPartialDownloadTest, Display, TEXT(""));
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("Step 10: Cleanup"));
+	UE_LOGF(LogPartialDownloadTest, Display, "");
+	UE_LOGF(LogPartialDownloadTest, Display, "Step 10: Cleanup");
 
 	// First: Destroy all IoStoreReaders to complete any pending async I/O
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Destroying IoStoreReaders and waiting for async I/O..."));
+	UE_LOGF(LogPartialDownloadTest, Display, "  Destroying IoStoreReaders and waiting for async I/O...");
 	Readers.Reset();
 
 	// Give async tasks a moment to complete
 	FPlatformProcess::Sleep(0.5f);
 
 	// Second: Restore the original platform file
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Restoring original platform file..."));
+	UE_LOGF(LogPartialDownloadTest, Display, "  Restoring original platform file...");
 	FPlatformFileManager::Get().SetPlatformFile(*OriginalPlatformFile);
 
 	// Third: Let the platform file be destroyed (destructor will shutdown coordinator)
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Destroying platform file (coordinator shutdown happens in destructor)..."));
+	UE_LOGF(LogPartialDownloadTest, Display, "  Destroying platform file (coordinator shutdown happens in destructor)...");
 	PartialDownloadPlatformFile.Reset();
 
-	UE_LOG(LogPartialDownloadTest, Display, TEXT("  Cleanup complete"));
+	UE_LOGF(LogPartialDownloadTest, Display, "  Cleanup complete");
 }

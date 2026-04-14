@@ -37,19 +37,19 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromScheme
 {
 	if (!IsValid(InMediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSchemePath"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSchemePath");
 		return {};
 	}
 
 	if (InScheme.IsNone())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Scheme in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSchemePath"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Scheme in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSchemePath");
 		return {};
 	}
 
 	if (InPath.IsEmpty())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Path in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSchemePath"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Path in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSchemePath");
 		return {};
 	}
 
@@ -60,13 +60,13 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromAsset(
 {
 	if (!IsValid(InMediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromAsset"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromAsset");
 		return {};
 	}
 
 	if (InObject.IsNull())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Asset in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromAsset"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Asset in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromAsset");
 		return {};
 	}
 
@@ -77,13 +77,13 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromStream
 {
 	if (!IsValid(InMediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromStreamName"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromStreamName");
 		return {};
 	}
 
 	if (InStreamName.IsNone())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Stream Name in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromStreamName"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Stream Name in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromStreamName");
 		return {};
 	}
 
@@ -94,13 +94,13 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromFile(U
 {
 	if (!IsValid(InMediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromFile"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromFile");
 		return {};
 	}
 
 	if (InFileName.IsEmpty())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid File Name in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromFile"));
+		UE_LOGF(LogMediaStream, Error, "Invalid File Name in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromFile");
 		return {};
 	}
 
@@ -111,19 +111,19 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSubobj
 {
 	if (!IsValid(InMediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject");
 		return {};
 	}
 
 	if (!IsValid(InObject))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Object in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Object in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject");
 		return {};
 	}
 
 	if (InObject->IsAsset())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Asset given instead of Subobject in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject [%s]"), *InObject->GetPathName());
+		UE_LOGF(LogMediaStream, Error, "Asset given instead of Subobject in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject [%ls]", *InObject->GetPathName());
 		return {};
 	}
 
@@ -131,7 +131,7 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSubobj
 
 	if (!FMediaStreamObjectHandlerManager::Get().CanHandleObject(ObjectClass))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("No registered handler for class in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject [%s]"), *ObjectClass->GetName());
+		UE_LOGF(LogMediaStream, Error, "No registered handler for class in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject [%ls]", *ObjectClass->GetName());
 		return {};
 	}
 
@@ -140,7 +140,7 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSubobj
 
 	if (FullPath == RelativePath)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Subobject is not a descendant of the Root Object in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject"));
+		UE_LOGF(LogMediaStream, Error, "Subobject is not a descendant of the Root Object in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromObject");
 		return {};
 	}
 
@@ -151,19 +151,19 @@ FMediaStreamSource UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromSubobj
 {
 	if (!IsValid(InMediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromClass"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromClass");
 		return {};
 	}
 
 	if (!IsValid(InClass))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Class in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromClass"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Class in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromClass");
 		return {};
 	}
 
 	if (!FMediaStreamObjectHandlerManager::Get().CanHandleObject(InClass))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("No registered handler for class in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromClass [%s]"), *InClass->GetName());
+		UE_LOGF(LogMediaStream, Error, "No registered handler for class in UMediaStreamSourceBlueprintLibrary::MakeMediaSourceFromClass [%ls]", *InClass->GetName());
 		return {};
 	}
 

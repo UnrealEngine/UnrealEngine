@@ -47,7 +47,7 @@ FMetaHumanAudioLiveLinkSubject::~FMetaHumanAudioLiveLinkSubject()
 	{
 		if (!MediaPlayer->Close())
 		{
-			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
+			UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to close media player");
 		}
 	});
 

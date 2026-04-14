@@ -36,7 +36,7 @@ void ASpectatorBeaconHost::PostInitProperties()
 
 bool ASpectatorBeaconHost::InitHostBeacon(int32 InMaxReservations, FName InSessionName)
 {
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("InitHostBeacon MaxSize:%d"), InMaxReservations);
+	UE_LOGF(LogSpectatorBeacon, Verbose, "InitHostBeacon MaxSize:%d", InMaxReservations);
 	if (InMaxReservations > 0)
 	{
 		State = NewObject<USpectatorBeaconState>(GetTransientPackage(), GetSpectatorBeaconHostClass());
@@ -53,7 +53,7 @@ bool ASpectatorBeaconHost::InitFromBeaconState(USpectatorBeaconState* PrevState)
 {
 	if (!State && PrevState)
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("InitFromBeaconState MaxSize:%d"), PrevState->MaxReservations);
+		UE_LOGF(LogSpectatorBeacon, Verbose, "InitFromBeaconState MaxSize:%d", PrevState->MaxReservations);
 		State = PrevState;
 		return true;
 	}
@@ -97,7 +97,7 @@ void ASpectatorBeaconHost::Tick(float DeltaTime)
 						}
 						else
 						{
-							UE_LOG(LogSpectatorBeacon, Error, TEXT("Missing SpectatorBeaconClient found in ClientActors array"));
+							UE_LOGF(LogSpectatorBeacon, Error, "Missing SpectatorBeaconClient found in ClientActors array");
 							ClientActors.RemoveAtSwap(ClientIdx);
 							ClientIdx--;
 						}
@@ -125,7 +125,7 @@ void ASpectatorBeaconHost::Tick(float DeltaTime)
 							int32 FoundIdx = State->PlayersPendingJoin.IndexOfByPredicate(PlayerMatch);
 							if (FoundIdx != INDEX_NONE)
 							{
-								UE_LOG(LogSpectatorBeacon, Display, TEXT("Beacon (%s): pending player %s found in session (%s), removing."),
+								UE_LOGF(LogSpectatorBeacon, Display, "Beacon (%ls): pending player %ls found in session (%ls), removing.",
 									*GetName(),
 									*(PlayerEntry.UniqueId.ToDebugString()),
 									*SessionName.ToString());
@@ -184,7 +184,7 @@ void ASpectatorBeaconHost::Tick(float DeltaTime)
 							}
 						}
 
-						UE_LOG(LogSpectatorBeacon, Display, TEXT("Beacon (%s): pending player logout due to timeout for %s, elapsed time = %0.3f, removing"),
+						UE_LOGF(LogSpectatorBeacon, Display, "Beacon (%ls): pending player logout due to timeout for %ls, elapsed time = %0.3f, removing",
 							*GetName(),
 							*UniqueId->ToDebugString(),
 							ElapsedSessionTime);
@@ -210,7 +210,7 @@ void ASpectatorBeaconHost::SendReservationUpdates()
 		{
 			if (NumRemaining > 0)
 			{
-				UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Sending reservation update %d"), NumRemaining);
+				UE_LOGF(LogSpectatorBeacon, Verbose, "Sending reservation update %d", NumRemaining);
 				for (AOnlineBeaconClient* ClientActor : ClientActors)
 				{
 					ASpectatorBeaconClient* SpectatorBeaconClient = Cast<ASpectatorBeaconClient>(ClientActor);
@@ -222,7 +222,7 @@ void ASpectatorBeaconHost::SendReservationUpdates()
 			}
 			else
 			{
-				UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Sending reservation full"));
+				UE_LOGF(LogSpectatorBeacon, Verbose, "Sending reservation full");
 				for (AOnlineBeaconClient* ClientActor : ClientActors)
 				{
 					ASpectatorBeaconClient* SpectatorBeaconClient = Cast<ASpectatorBeaconClient>(ClientActor);
@@ -246,19 +246,19 @@ void ASpectatorBeaconHost::NewPlayerAdded(const FPlayerReservation& NewPlayer)
 			int32 FoundIdx = State->PlayersPendingJoin.IndexOfByPredicate(PlayerMatch);
 			if (FoundIdx == INDEX_NONE)
 			{
-				UE_LOG(LogSpectatorBeacon, Verbose, TEXT("Beacon adding pending player %s"), *NewPlayer.UniqueId.ToDebugString());
+				UE_LOGF(LogSpectatorBeacon, Verbose, "Beacon adding pending player %ls", *NewPlayer.UniqueId.ToDebugString());
 				State->PlayersPendingJoin.Add(NewPlayer.UniqueId.GetUniqueNetId());
 				OnNewPlayerAdded().ExecuteIfBound(NewPlayer);
 			}
 		}
 		else
 		{
-			UE_LOG(LogSpectatorBeacon, Warning, TEXT("Beacon skipping PlayersPendingJoin for beacon with no state!"));
+			UE_LOGF(LogSpectatorBeacon, Warning, "Beacon skipping PlayersPendingJoin for beacon with no state!");
 		}
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Warning, TEXT("Beacon skipping PlayersPendingJoin for invalid player!"));
+		UE_LOGF(LogSpectatorBeacon, Warning, "Beacon skipping PlayersPendingJoin for invalid player!");
 	}
 }
 
@@ -275,7 +275,7 @@ void ASpectatorBeaconHost::HandlePlayerLogout(const FUniqueNetIdRepl& PlayerId)
 {
 	if (PlayerId.IsValid())
 	{
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("HandlePlayerLogout %s"), *PlayerId->ToDebugString());
+		UE_LOGF(LogSpectatorBeacon, Verbose, "HandlePlayerLogout %ls", *PlayerId->ToDebugString());
 
 		if (State)
 		{
@@ -297,8 +297,8 @@ bool ASpectatorBeaconHost::PlayerHasReservation(const FUniqueNetId& PlayerId) co
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, no reservations."),
+		UE_LOGF(LogSpectatorBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, no reservations.",
 			*GetBeaconType());
 	}
 
@@ -316,8 +316,8 @@ bool ASpectatorBeaconHost::GetPlayerValidation(const FUniqueNetId& PlayerId, FSt
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, no validation."),
+		UE_LOGF(LogSpectatorBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, no validation.",
 			*GetBeaconType());
 	}
 
@@ -376,7 +376,7 @@ ESpectatorReservationResult::Type ASpectatorBeaconHost::AddSpectatorReservation(
 				if (MemberExistingSpectatorReservationIdx != INDEX_NONE)
 				{
 					const FSpectatorReservation& MemberExistingSpectatorReservation = Reservations[MemberExistingSpectatorReservationIdx];
-					UE_LOG(LogSpectatorBeacon, Display, TEXT("ASpectatorBeaconHost::AddSpectatorReservation: Found existing reservation for spectator %s"), *Spectator.UniqueId.ToDebugString());
+					UE_LOGF(LogSpectatorBeacon, Display, "ASpectatorBeaconHost::AddSpectatorReservation: Found existing reservation for spectator %ls", *Spectator.UniqueId.ToDebugString());
 					ReservationRequest.Dump();
 					MemberExistingSpectatorReservation.Dump();
 					bContainsExistingMembers = true;
@@ -388,7 +388,7 @@ ESpectatorReservationResult::Type ASpectatorBeaconHost::AddSpectatorReservation(
 					int32 FoundIdx = State->PlayersPendingJoin.IndexOfByPredicate(PlayerMatch);
 					if (FoundIdx != INDEX_NONE)
 					{
-						UE_LOG(LogSpectatorBeacon, Display, TEXT("ASpectatorBeaconHost::AddSpectatorReservation: Found spectator %s in the pending player list"), *Spectator.UniqueId.ToDebugString());
+						UE_LOGF(LogSpectatorBeacon, Display, "ASpectatorBeaconHost::AddSpectatorReservation: Found spectator %ls in the pending player list", *Spectator.UniqueId.ToDebugString());
 						ReservationRequest.Dump();
 						bContainsExistingMembers = true;
 					}
@@ -476,7 +476,7 @@ ESpectatorReservationResult::Type ASpectatorBeaconHost::RemoveSpectatorReservati
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Warning, TEXT("Failed to find reservation to cancel for spectator %s:"), Spectator.IsValid() ? *Spectator->ToString() : TEXT("INVALID"));
+		UE_LOGF(LogSpectatorBeacon, Warning, "Failed to find reservation to cancel for spectator %ls:", Spectator.IsValid() ? *Spectator->ToString() : TEXT("INVALID"));
 		return ESpectatorReservationResult::ReservationNotFound;
 	}
 }
@@ -489,8 +489,8 @@ void ASpectatorBeaconHost::RegisterAuthTicket(const FUniqueNetIdRepl& InSpectato
 	}
 	else
 	{
-		UE_LOG(LogSpectatorBeacon, Warning,
-			TEXT("Beacon (%s) hasn't been initialized yet, not able to register auth ticket."),
+		UE_LOGF(LogSpectatorBeacon, Warning,
+			"Beacon (%ls) hasn't been initialized yet, not able to register auth ticket.",
 			*GetBeaconType());
 	}
 }
@@ -515,7 +515,7 @@ bool ASpectatorBeaconHost::DoesSessionMatch(const FString& SessionId) const
 
 void ASpectatorBeaconHost::ProcessReservationRequest(ASpectatorBeaconClient* Client, const FString& SessionId, const FSpectatorReservation& ReservationRequest)
 {
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ProcessReservationRequest %s SessionId %s Spectator: %s from (%s)"),
+	UE_LOGF(LogSpectatorBeacon, Verbose, "ProcessReservationRequest %ls SessionId %ls Spectator: %ls from (%ls)",
 		Client ? *Client->GetName() : TEXT("NULL"),
 		*SessionId,
 		ReservationRequest.SpectatorId.IsValid() ? *ReservationRequest.SpectatorId->ToString() : TEXT("INVALID"),
@@ -533,7 +533,7 @@ void ASpectatorBeaconHost::ProcessReservationRequest(ASpectatorBeaconClient* Cli
 			Result = AddSpectatorReservation(ReservationRequest);
 		}
 
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ProcessReservationRequest result: %s"), ESpectatorReservationResult::ToString(Result));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "ProcessReservationRequest result: %ls", ESpectatorReservationResult::ToString(Result));
 		if (UE_LOG_ACTIVE(LogSpectatorBeacon, Verbose) &&
 			(Result != ESpectatorReservationResult::ReservationAccepted))
 		{
@@ -546,7 +546,7 @@ void ASpectatorBeaconHost::ProcessReservationRequest(ASpectatorBeaconClient* Cli
 
 void ASpectatorBeaconHost::ProcessCancelReservationRequest(ASpectatorBeaconClient* Client, const FUniqueNetIdRepl& Spectator)
 {
-	UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ProcessCancelReservationRequest %s Spectator: %s from (%s)"),
+	UE_LOGF(LogSpectatorBeacon, Verbose, "ProcessCancelReservationRequest %ls Spectator: %ls from (%ls)",
 		Client ? *Client->GetName() : TEXT("NULL"),
 		Spectator.IsValid() ? *Spectator->ToString() : TEXT("INVALID"),
 		Client ? *Client->GetNetConnection()->LowLevelDescribe() : TEXT("NULL"));
@@ -554,7 +554,7 @@ void ASpectatorBeaconHost::ProcessCancelReservationRequest(ASpectatorBeaconClien
 	if (Client)
 	{
 		ESpectatorReservationResult::Type Result = RemoveSpectatorReservation(Spectator);
-		UE_LOG(LogSpectatorBeacon, Verbose, TEXT("ProcessCancelReservationRequest result: %s"), ESpectatorReservationResult::ToString(Result));
+		UE_LOGF(LogSpectatorBeacon, Verbose, "ProcessCancelReservationRequest result: %ls", ESpectatorReservationResult::ToString(Result));
 		if (UE_LOG_ACTIVE(LogSpectatorBeacon, Verbose) &&
 			(Result != ESpectatorReservationResult::ReservationRequestCanceled))
 		{
@@ -567,11 +567,11 @@ void ASpectatorBeaconHost::ProcessCancelReservationRequest(ASpectatorBeaconClien
 
 void ASpectatorBeaconHost::DumpReservations() const
 {
-	UE_LOG(LogSpectatorBeacon, Display, TEXT("Debug info for Beacon: %s"), *GetBeaconType());
+	UE_LOGF(LogSpectatorBeacon, Display, "Debug info for Beacon: %ls", *GetBeaconType());
 	if (State)
 	{
 		State->DumpReservations();
 	}
-	UE_LOG(LogSpectatorBeacon, Display, TEXT(""));
+	UE_LOGF(LogSpectatorBeacon, Display, "");
 }
 

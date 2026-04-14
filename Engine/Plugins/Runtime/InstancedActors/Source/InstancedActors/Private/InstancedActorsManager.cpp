@@ -252,11 +252,11 @@ void AInstancedActorsManager::BeginPlay()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(AInstancedActorsManager::BeginPlay);
 
-	UE_LOG(LogInstancedActors, Verbose, TEXT("%s (%d instances) BeginPlay"), *GetPathName(), GetNumValidInstances());
+	UE_LOGF(LogInstancedActors, Verbose, "%ls (%d instances) BeginPlay", *GetPathName(), GetNumValidInstances());
 	UMassEntitySubsystem* EntitySubsystem = World->GetSubsystem<UMassEntitySubsystem>();
 	if (!ensure(EntitySubsystem))
 	{
-		UE_LOG(LogInstancedActors, Error, TEXT("%s BeginPlay fail due to missing UMassEntitySubsystem"), *GetPathName());
+		UE_LOGF(LogInstancedActors, Error, "%ls BeginPlay fail due to missing UMassEntitySubsystem", *GetPathName());
 		return;
 	}
 	MassEntityManager = EntitySubsystem->GetMutableEntityManager().AsShared();
@@ -475,8 +475,8 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 			return;
 		}
 
-		UE_CLOG(UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, TEXT("%s loading persistent data"), *GetPathName());
-		UE_CLOG(!UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, TEXT("%s saving persistent data"), *GetPathName());
+		UE_CLOGF(UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, "%ls loading persistent data", *GetPathName());
+		UE_CLOGF(!UnderlyingArchive.IsLoading(), LogInstancedActors, Verbose, "%ls saving persistent data", *GetPathName());
 
 		if (UnderlyingArchive.IsLoading())
 		{
@@ -514,7 +514,7 @@ void AInstancedActorsManager::Serialize(FStructuredArchive::FRecord Record)
 
 				if (InstanceData == nullptr)
 				{
-					UE_LOG(LogInstancedActors, Warning, TEXT("%s - no IAD found with ID %u to restore persistent data. Data will be ignored and expunged on re-save"), *GetPathName(), InstanceDataID);
+					UE_LOGF(LogInstancedActors, Warning, "%ls - no IAD found with ID %u to restore persistent data. Data will be ignored and expunged on re-save", *GetPathName(), InstanceDataID);
 				}
 			}
 			else
@@ -679,8 +679,8 @@ void AInstancedActorsManager::SerializeInstancePersistenceData(FStructuredArchiv
 				}
 
 				// Skip IAC data block which we no longer have a matching IAC to read with
-				UE_CLOG(!InstanceData, LogInstancedActors, Error, TEXT("No UInstancedActorComponent with PersistenceID %u found due to no IAD found to get exemplar for! Skipping this IAC data block which will be lost on resave!"), IACPersistenceID);
-				UE_CLOG(InstanceData, LogInstancedActors, Error, TEXT("No UInstancedActorComponent with PersistenceID %u found in %s ExemplarActor. Skipping this IAC data block which will be lost on resave!"), IACPersistenceID, *InstanceData->ActorClass->GetPathName());
+				UE_CLOGF(!InstanceData, LogInstancedActors, Error, "No UInstancedActorComponent with PersistenceID %u found due to no IAD found to get exemplar for! Skipping this IAC data block which will be lost on resave!", IACPersistenceID);
+				UE_CLOGF(InstanceData, LogInstancedActors, Error, "No UInstancedActorComponent with PersistenceID %u found in %ls ExemplarActor. Skipping this IAC data block which will be lost on resave!", IACPersistenceID, *InstanceData->ActorClass->GetPathName());
 				UnderlyingArchive.Seek(UnderlyingArchive.Tell() + IACPersistenceDataSize);
 			}
 
@@ -1389,7 +1389,7 @@ void AInstancedActorsManager::AddModifierVolume(UInstancedActorsModifierVolumeCo
 	check(!ModifierVolumes.Contains(&ModifierVolume));
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogInstancedActors, Verbose, TEXT("%s @ %s adding modifier volume %s @ %s"), *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
+	UE_LOGF(LogInstancedActors, Verbose, "%ls @ %ls adding modifier volume %ls @ %ls", *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
 #endif
 
 	ModifierVolumes.Add(&ModifierVolume);
@@ -1412,7 +1412,7 @@ void AInstancedActorsManager::RemoveModifierVolume(UInstancedActorsModifierVolum
 	check(ModifierVolumes.Contains(&ModifierVolume));
 
 #if WITH_INSTANCEDACTORS_DEBUG
-	UE_LOG(LogInstancedActors, Verbose, TEXT("%s @ %s removing modifier volume %s @ %s"), *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
+	UE_LOGF(LogInstancedActors, Verbose, "%ls @ %ls removing modifier volume %ls @ %ls", *GetPathName(), *GetActorLocation().ToString(), *ModifierVolume.GetReadableName(), *ModifierVolume.GetComponentLocation().ToString());
 #endif
 
 	int32 ModifierVolumeIndex = ModifierVolumes.IndexOfByKey(&ModifierVolume);
@@ -2078,7 +2078,7 @@ FInstancedActorsInstanceHandle AInstancedActorsManager::ActorInstanceHandleFromF
 		}
 	}
 
-	UE_LOG(LogInstancedActors, Error, TEXT("%s - no Instanced Actor found for %s index %d."), *GetPathName(), *InstanceId.ISMComponent->GetName(), InstanceId.InstanceIndex);
+	UE_LOGF(LogInstancedActors, Error, "%ls - no Instanced Actor found for %ls index %d.", *GetPathName(), *InstanceId.ISMComponent->GetName(), InstanceId.InstanceIndex);
 	return FInstancedActorsInstanceHandle();
 }
 //~ End ISMInstanceManager Overrides

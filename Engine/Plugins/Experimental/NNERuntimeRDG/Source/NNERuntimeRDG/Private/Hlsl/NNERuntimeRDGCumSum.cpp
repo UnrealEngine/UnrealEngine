@@ -42,13 +42,13 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			const FTensorRef AxisTensor = InputTensors[1];
 			if(!AxisTensor->HasPreparedData())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Tensor `axis` (name: %s) must be CPU constant."), *InputTensors[1]->GetName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Tensor `axis` (name: %ls) must be CPU constant.", *InputTensors[1]->GetName());
 				return -1;
 			}
 			
 			if(AxisTensor->GetVolume() != 1)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Tensor `axis` (name: %s) must be 0-D."), *InputTensors[1]->GetName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Tensor `axis` (name: %ls) must be 0-D.", *InputTensors[1]->GetName());
 				return -1;
 			}
 
@@ -63,7 +63,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (Axis > InputRank || Axis  < -InputRank)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Tensor 'axis' should contain a value in the range [-r,r] with r being the rank of the input (name: %s) however got %d while rank is %d."), *InputTensors[0]->GetName(), Axis, InputRank);
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Tensor 'axis' should contain a value in the range [-r,r] with r being the rank of the input (name: %ls) however got %d while rank is %d.", *InputTensors[0]->GetName(), Axis, InputRank);
 				return -1;
 			}
 
@@ -83,7 +83,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 				if(OutThreadGroupCount.X > GRHIMaxDispatchThreadGroupsPerDimension.X)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Input tensor (name: %s) has axis dimension greater than %d. This is not supported."), 
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Input tensor (name: %ls) has axis dimension greater than %d. This is not supported.", 
 						*InputTensor.GetName(), GRHIMaxDispatchThreadGroupsPerDimension.X);
 					return FIntVector{};
 				}
@@ -102,14 +102,14 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				OutThreadGroupCount.Y = NumElemBeforeAxis;
 				if(OutThreadGroupCount.Y > GRHIMaxDispatchThreadGroupsPerDimension.Y)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Input tensor (name: %s) has number of elements before axis greater than %d. This is not supported."), 
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Input tensor (name: %ls) has number of elements before axis greater than %d. This is not supported.", 
 						*InputTensor.GetName(), GRHIMaxDispatchThreadGroupsPerDimension.X);
 					return FIntVector{};
 				}
 				OutThreadGroupCount.Z = NumElemAfterAxis;
 				if(OutThreadGroupCount.Z > GRHIMaxDispatchThreadGroupsPerDimension.Z)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Input tensor (name: %s) has number of elements after axis greater than %d. This is not supported."), 
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Input tensor (name: %ls) has number of elements after axis greater than %d. This is not supported.", 
 						*InputTensor.GetName(), GRHIMaxDispatchThreadGroupsPerDimension.Z);
 					return FIntVector{};
 				}
@@ -138,14 +138,14 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			int32 Exclusive = Attributes.GetValueOrDefault<int32>(TEXT("exclusive"), 0);
 			if(Exclusive == 1)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Attribute `exclusive` not yet supported."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Attribute `exclusive` not yet supported.");
 				return false;
 			}
 
 			int32 Reverse = Attributes.GetValueOrDefault<int32>(TEXT("reverse"), 0);
 			if(Reverse == 1)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("CumSum: Attribute `reverse` not yet supported."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "CumSum: Attribute `reverse` not yet supported.");
 				return false;
 			}
 

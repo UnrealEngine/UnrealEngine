@@ -32,7 +32,7 @@ bool FMediaCaptureHelper::AreInputsValid(const UE::MediaCaptureData::FCaptureFra
 		const bool bIsCompressedFormat = IsDXTCBlockCompressedTextureFormat(Args.GetFormat());
 		if (!bIsCompressedFormat && (!UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(Args.GetFormat()) || !Args.MediaCapture->DesiredCaptureOptions.bConvertToDesiredPixelFormat))
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. The Source pixel format doesn't match with the user requested pixel format. %sRequested: %s Source: %s")
+			UE_LOGF(LogMediaIOCore, Error, "The capture will stop for '%ls'. The Source pixel format doesn't match with the user requested pixel format. %lsRequested: %ls Source: %ls"
 				, *Args.MediaCapture->MediaOutputName
 				, (UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(Args.GetFormat()) && !Args.MediaCapture->DesiredCaptureOptions.bConvertToDesiredPixelFormat) ? TEXT("Please enable \"Convert To Desired Pixel Format\" option in Media Capture settings. ") : TEXT("")
 				, GetPixelFormatString(Args.MediaCapture->GetDesiredPixelFormat())
@@ -45,7 +45,7 @@ bool FMediaCaptureHelper::AreInputsValid(const UE::MediaCaptureData::FCaptureFra
 	if (Args.MediaCapture->DesiredCaptureOptions.ResizeMethod == EMediaCaptureResizeMethod::ResizeInCapturePass &&
 		Args.MediaCapture->GetConversionOperation() != EMediaCaptureConversionOperation::CUSTOM)
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. The resize method of ResizeInCapturePass expects GetConversionOperation() to return EMediaCaptureConversionOperation::CUSTOM")
+		UE_LOGF(LogMediaIOCore, Error, "The capture will stop for '%ls'. The resize method of ResizeInCapturePass expects GetConversionOperation() to return EMediaCaptureConversionOperation::CUSTOM"
 			, *Args.MediaCapture->MediaOutputName);
 
 		return false;	
@@ -102,7 +102,7 @@ bool FMediaCaptureHelper::AreInputsValid(const UE::MediaCaptureData::FCaptureFra
 			{
 				Args.MediaCapture->bIsAutoRestartRequired = true;
 
-				UE_LOG(LogMediaIOCore, Log, TEXT("The capture will auto restart for '%s'. The Source size doesn't match with the user requested size. Requested: %d,%d  Source: %d,%d")
+				UE_LOGF(LogMediaIOCore, Log, "The capture will auto restart for '%ls'. The Source size doesn't match with the user requested size. Requested: %d,%d  Source: %d,%d"
 					, *Args.MediaCapture->MediaOutputName
 					, RequestSize.X, RequestSize.Y
 					, Args.GetSizeX(), Args.GetSizeY());
@@ -111,7 +111,7 @@ bool FMediaCaptureHelper::AreInputsValid(const UE::MediaCaptureData::FCaptureFra
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. The Source size doesn't match with the user requested size. Requested: %d,%d  Source: %d,%d")
+				UE_LOGF(LogMediaIOCore, Error, "The capture will stop for '%ls'. The Source size doesn't match with the user requested size. Requested: %d,%d  Source: %d,%d"
 					, *Args.MediaCapture->MediaOutputName
 					, RequestSize.X, RequestSize.Y
 					, Args.GetSizeX(), Args.GetSizeY());
@@ -131,7 +131,7 @@ bool FMediaCaptureHelper::CaptureFrame(const UE::MediaCaptureData::FCaptureFrame
 
 	if (!Args.HasValidResource())
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("Can't grab the Texture to capture for '%s'."), *Args.MediaCapture->MediaOutputName);
+		UE_LOGF(LogMediaIOCore, Error, "Can't grab the Texture to capture for '%ls'.", *Args.MediaCapture->MediaOutputName);
 		return false;
 	}
 
@@ -229,8 +229,7 @@ void FMediaCaptureHelper::ExecuteSyncPointPass(FRHICommandListImmediate& RHICmdL
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT(
-					"GetAvailableSyncHandler of MediaCapture '%s' failed to provide a fence, the captured buffers may not become available anymore."),
+				UE_LOGF(LogMediaIOCore, Error, "GetAvailableSyncHandler of MediaCapture '%ls' failed to provide a fence, the captured buffers may not become available anymore.",
 					*MediaCapture->MediaOutputName);
 			}
 		}
@@ -239,7 +238,7 @@ void FMediaCaptureHelper::ExecuteSyncPointPass(FRHICommandListImmediate& RHICmdL
 
 void FMediaCaptureHelper::OnReadbackComplete(UMediaCapture* MediaCapture, TSharedPtr<UE::MediaCaptureData::FCaptureFrame> ReadyFrame)
 {
-	UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s - %s] - Processing pending frame %d"), *MediaCapture->GetMediaOutputName(), *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->GetId());
+	UE_LOGF(LogMediaIOCore, Verbose, "[%ls - %ls] - Processing pending frame %d", *MediaCapture->GetMediaOutputName(), *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->GetId());
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMediaCapture::OnReadbackComplete);
 
 	{
@@ -365,7 +364,7 @@ void FMediaCaptureHelper::OnReadbackComplete(UMediaCapture* MediaCapture, TShare
 		ReadyFrame->bDoingGPUCopy = false;
 		ReadyFrame->bReadbackRequested = false;
 
-		UE_LOG(LogMediaIOCore, Verbose, TEXT("[%s - %s] - Completed pending frame %d."), *MediaCapture->GetMediaOutputName(), *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->GetId());
+		UE_LOGF(LogMediaIOCore, Verbose, "[%ls - %ls] - Completed pending frame %d.", *MediaCapture->GetMediaOutputName(), *FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId()), ReadyFrame->GetId());
 		MediaCapture->FrameManager->CompleteNextPending(*ReadyFrame);
 		--MediaCapture->PendingFrameCount;
 	};

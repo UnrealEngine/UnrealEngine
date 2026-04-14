@@ -125,7 +125,7 @@ bool UMetasoundEditorGraphNode::SyncLocationFromFrontendNode(bool bUpdateEditorN
 			{
 				if (Node->Style.Display.Locations.Num() != 1)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Style location map for node %s should only contain one location (legacy support for multiple location values should be migrated by this point)"), *Node->GetID().ToString());
+					UE_LOGF(LogMetaSound, Warning, "Style location map for node %ls should only contain one location (legacy support for multiple location values should be migrated by this point)", *Node->GetID().ToString());
 				}
 				for (const TPair<FGuid, FVector2D>& IDLocationPair : Node->Style.Display.Locations)
 				{

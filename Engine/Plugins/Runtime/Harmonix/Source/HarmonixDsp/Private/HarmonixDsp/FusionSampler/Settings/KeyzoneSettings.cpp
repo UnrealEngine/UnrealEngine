@@ -29,7 +29,7 @@ void FKeyzoneSettings::InitProxyData(const Audio::FProxyDataInitParams& InitPara
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FKeyzoneSettings_InitProxyData);
 
-	UE_LOG(LogKeyzoneSettings, Verbose, TEXT("Initializing new KeyzoneSettings proxy"));
+	UE_LOGF(LogKeyzoneSettings, Verbose, "Initializing new KeyzoneSettings proxy");
 	
 	// we should only be initializing the proxy data if the sound wave is valid
 	if (!ensure(SoundWave))

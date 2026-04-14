@@ -697,7 +697,7 @@ bool FDisplayClusterConfiguratorBlueprintEditor::ExportConfig()
 		// Add log
 		UDisplayClusterConfigurationData* EditorData = GetEditorData();
 		check(EditorData != nullptr);
-		UE_LOG(DisplayClusterConfiguratorLog, Log, TEXT("Successfully exported config with the path: %s"), *EditorData->PathToConfig);
+		UE_LOGF(DisplayClusterConfiguratorLog, Log, "Successfully exported config with the path: %ls", *EditorData->PathToConfig);
 	}
 	
 	return bResult;
@@ -1051,7 +1051,7 @@ void FDisplayClusterConfiguratorBlueprintEditor::ImportConfig_Clicked()
 		// Add log
 		UDisplayClusterConfigurationData* EditorData = GetEditorData();
 		check(EditorData != nullptr);
-		UE_LOG(DisplayClusterConfiguratorLog, Log, TEXT("Successfully imported config with the path: %s"), *EditorData->PathToConfig);
+		UE_LOGF(DisplayClusterConfiguratorLog, Log, "Successfully imported config with the path: %ls", *EditorData->PathToConfig);
 	}
 }
 
@@ -1062,7 +1062,7 @@ void FDisplayClusterConfiguratorBlueprintEditor::ExportToFile_Clicked()
 		// Add log
 		UDisplayClusterConfigurationData* EditorData = GetEditorData();
 		check(EditorData != nullptr);
-		UE_LOG(DisplayClusterConfiguratorLog, Log, TEXT("Successfully exported config with the path: %s"), *EditorData->PathToConfig);
+		UE_LOGF(DisplayClusterConfiguratorLog, Log, "Successfully exported config with the path: %ls", *EditorData->PathToConfig);
 	}
 }
 

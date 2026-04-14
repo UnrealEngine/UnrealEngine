@@ -68,7 +68,7 @@ void FPCGActorMeshParsingContext::CreateTagAttributes(AActor* InActor)
 
 		if (TagData.HasBeenSanitized())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Sanitized tag string on actor '%s' to remove invalid characters: '%s' -> '%s'"), *InActor->GetName(), *TagData.GetOriginalAttribute(), *TagData.Attribute);
+			UE_LOGF(LogPCG, Warning, "Sanitized tag string on actor '%ls' to remove invalid characters: '%ls' -> '%ls'", *InActor->GetName(), *TagData.GetOriginalAttribute(), *TagData.Attribute);
 		}
 
 		TagToAttributeMap->Add(OriginalAttributeName, Metadata->GetMutableAttribute(SanitizedAttributeName));

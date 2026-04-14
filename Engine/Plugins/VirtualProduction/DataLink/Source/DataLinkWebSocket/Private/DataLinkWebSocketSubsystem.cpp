@@ -28,7 +28,7 @@ bool UDataLinkWebSocketSubsystem::CreateWebSocket(const FDataLinkWebSocketSettin
 	OutResult.Handle = WebSocketHandle;
 	return true;
 #else
-	UE_LOG(LogDataLinkWebSocket, Error, TEXT("Failed to create web socket. Web Sockets are disabled."));
+	UE_LOGF(LogDataLinkWebSocket, Error, "Failed to create web socket. Web Sockets are disabled.");
 	return false;
 #endif
 }

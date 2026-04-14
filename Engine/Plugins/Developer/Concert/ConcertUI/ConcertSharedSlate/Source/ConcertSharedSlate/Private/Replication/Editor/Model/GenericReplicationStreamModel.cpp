@@ -187,7 +187,7 @@ namespace UE::ConcertSharedSlate
 		UClass* Class = AssignedProperties->ClassPath.TryLoadClass<UObject>();
 		if (!Class)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("FGenericReplicationStreamModel::AddProperties: Failed to resolve class %s"), *AssignedProperties->ClassPath.ToString());
+			UE_LOGF(LogConcert, Warning, "FGenericReplicationStreamModel::AddProperties: Failed to resolve class %ls", *AssignedProperties->ClassPath.ToString());
 			return;
 		}
 
@@ -235,7 +235,7 @@ namespace UE::ConcertSharedSlate
 			// Removal should not fail if the class is not available
 			if (!Class)
 			{
-				UE_CLOG(!bLoggedWarning, LogConcert, Warning, TEXT("FGenericReplicationStreamModel::RemoveProperties: Failed to resolve class %s"), *AssignedProperties->ClassPath.ToString());
+				UE_CLOGF(!bLoggedWarning, LogConcert, Warning, "FGenericReplicationStreamModel::RemoveProperties: Failed to resolve class %ls", *AssignedProperties->ClassPath.ToString());
 				bLoggedWarning = true;
 				continue;
 			}
@@ -295,7 +295,7 @@ namespace UE::ConcertSharedSlate
 				const FProperty* ResolvedProperty = PropertyChain.ResolveProperty(*ObjectClass, bLog);
 				if (!ResolvedProperty || !ConcertSyncCore::PropertyChain::IsReplicatableProperty(*ResolvedProperty))
 				{
-					UE_LOG(LogConcert, Warning, TEXT("Property \"%s\" is not a valid property to assign to object \"%s\"."), *PropertyChain.ToString(), *Object.GetPathName());
+					UE_LOGF(LogConcert, Warning, "Property \"%ls\" is not a valid property to assign to object \"%ls\".", *PropertyChain.ToString(), *Object.GetPathName());
 					return;
 				}
 

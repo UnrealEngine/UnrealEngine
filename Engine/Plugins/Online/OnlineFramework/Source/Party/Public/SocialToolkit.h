@@ -244,7 +244,7 @@ private:
 	template <typename OnlineUserT>
 	void ProcessUserList(const TArray<TSharedRef<OnlineUserT>>& OssUserList, ESocialSubsystem SubsystemType, FOnRelationshipEstablished& RelationshipEvent)
 	{
-		UE_LOG(LogParty, Verbose, TEXT("SocialToolkit [%d] processing queried list of [%d] users on subsystem [%s]"), GetLocalUserNum(), OssUserList.Num(), ToString(SubsystemType));
+		UE_LOGF(LogParty, Verbose, "SocialToolkit [%d] processing queried list of [%d] users on subsystem [%ls]", GetLocalUserNum(), OssUserList.Num(), ToString(SubsystemType));
 		for (const TSharedRef<OnlineUserT>& OssUserInfo : OssUserList)
 		{
 			QueueUserDependentActionInternal(OssUserInfo->GetUserId(), SubsystemType,

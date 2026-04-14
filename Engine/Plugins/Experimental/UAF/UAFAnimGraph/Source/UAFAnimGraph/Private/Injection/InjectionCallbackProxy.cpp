@@ -33,7 +33,7 @@ bool UInjectionCallbackProxy::Inject(
 {
 	if (AnimNextComponent == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("UInjectionCallbackProxy::Inject: Failed to inject - UAFComponent is not valid."));
+		UE_LOGF(LogAnimation, Warning, "UInjectionCallbackProxy::Inject: Failed to inject - UAFComponent is not valid.");
 		return false;
 	}
 

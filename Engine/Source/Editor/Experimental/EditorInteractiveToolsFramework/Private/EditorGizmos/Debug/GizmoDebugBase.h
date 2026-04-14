@@ -38,14 +38,14 @@ namespace UE::Editor::InteractiveToolsFramework
 			auto StoredValue = InObject.TryGet<const DecayedStoredType*>();
 			if (!StoredValue || !*StoredValue)
 			{
-				UE_LOG(LogTemp, Error, TEXT("GizmoDebugObjectVariant is not a %s"), *DecayedStoredType::StaticClass()->GetName());
+				UE_LOGF(LogTemp, Error, "GizmoDebugObjectVariant is not a %ls", *DecayedStoredType::StaticClass()->GetName());
 				return nullptr;
 			}
 
 			auto TypedValue = Cast<DecayedDerivedType>(*StoredValue);
 			if (!TypedValue)
 			{
-				UE_LOG(LogTemp, Error, TEXT("GizmoDebugObjectVariant is not a %s"), *DecayedDerivedType::StaticClass()->GetName());
+				UE_LOGF(LogTemp, Error, "GizmoDebugObjectVariant is not a %ls", *DecayedDerivedType::StaticClass()->GetName());
 				return nullptr;
 			}
 

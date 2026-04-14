@@ -201,7 +201,7 @@ void FCEClonerAttachmentGroupBehavior::OnItemAttached(FCEClonerAttachmentTree& I
 							FText::FromString(ClonerActor->GetActorNameOrLabel()),
 							FText::FromString(Actor->GetActorNameOrLabel())));
 
-						UE_LOG(LogCECloner, Warning, TEXT("%s : %s bounds mismatch, cached size (%s) vs actor size (%s), verify attached actor"), *ClonerActor->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel(), *BakedMeshSize->ToString(), *AttachmentSize.ToString());
+						UE_LOGF(LogCECloner, Warning, "%ls : %ls bounds mismatch, cached size (%ls) vs actor size (%ls), verify attached actor", *ClonerActor->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel(), *BakedMeshSize->ToString(), *AttachmentSize.ToString());
 					}
 				}
 
@@ -420,7 +420,7 @@ void FCEClonerAttachmentGroupBehavior::OnComponentTransformed(FCEClonerAttachmen
 		return;
 	}
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Transform state changed for %s"), *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Transform state changed for %ls", *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
 
 	Item->MeshStatus = ECEClonerAttachmentStatus::Outdated;
 	InvalidateMesh(InTree, Owner);
@@ -458,7 +458,7 @@ void FCEClonerAttachmentGroupBehavior::OnMeshChanged(FCEClonerAttachmentTree& In
 		return;
 	}
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Detected mesh change for %s"), *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Detected mesh change for %ls", *ClonerActor->GetActorNameOrLabel(), *InActor->GetActorNameOrLabel());
 
 	Item->MeshStatus = ECEClonerAttachmentStatus::Outdated;
 	InvalidateMesh(InTree, InActor);
@@ -489,7 +489,7 @@ void FCEClonerAttachmentGroupBehavior::OnRenderStateDirty(FCEClonerAttachmentTre
 		return;
 	}
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Render state changed for %s"), *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Render state changed for %ls", *ClonerActor->GetActorNameOrLabel(), *Owner->GetActorNameOrLabel());
 
 	// Rebind delegates as new components might be available
 	BindActorDelegates(InTree, Owner);
@@ -555,7 +555,7 @@ void FCEClonerAttachmentGroupBehavior::OnCheckMaterialChanged(FCEClonerAttachmen
 			}
 		}
 
-		UE_LOG(LogCECloner, Verbose, TEXT("%s : Detected material change for %s"), *ClonerActor->GetActorNameOrLabel(), *ActorChanged->GetActorNameOrLabel());
+		UE_LOGF(LogCECloner, Verbose, "%ls : Detected material change for %ls", *ClonerActor->GetActorNameOrLabel(), *ActorChanged->GetActorNameOrLabel());
 
 		if (AttachmentItem->MeshStatus == ECEClonerAttachmentStatus::Outdated)
 		{

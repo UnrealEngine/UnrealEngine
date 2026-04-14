@@ -82,7 +82,7 @@ bool FMetaHumanMediaAudioSourceReader::Open(const FString& URL)
 	HRESULT Result = ::MFCreateSourceReaderFromURL(*URL, nullptr, &SourceReader);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Cannot open the audio file %s: %d"), *URL, Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Cannot open the audio file %ls: %d", *URL, Result);
 		return false;
 	}
 
@@ -92,7 +92,7 @@ bool FMetaHumanMediaAudioSourceReader::Open(const FString& URL)
 	Result = SourceReader->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &DurationVar);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the video file duration: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the video file duration: %d", Result);
 		return false;
 	}
 
@@ -101,7 +101,7 @@ bool FMetaHumanMediaAudioSourceReader::Open(const FString& URL)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the video file duration value: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the video file duration value: %d", Result);
 		return false;
 	}
 
@@ -110,42 +110,42 @@ bool FMetaHumanMediaAudioSourceReader::Open(const FString& URL)
 	Result = SourceReader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, false);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Stream Selection Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Stream Selection Failed: %d", Result);
 		return false;
 	}
 
 	Result = SourceReader->SetStreamSelection(MF_SOURCE_READER_FIRST_AUDIO_STREAM, true);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Stream Selection Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Stream Selection Failed: %d", Result);
 		return false;
 	}
 
 	Result = ::MFCreateMediaType(&AudioMediaTypeIn);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
 	Result = AudioMediaTypeIn->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
 	Result = AudioMediaTypeIn->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
 	Result = AudioMediaTypeIn->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
@@ -153,14 +153,14 @@ bool FMetaHumanMediaAudioSourceReader::Open(const FString& URL)
 	Result = SourceReader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, nullptr, AudioMediaTypeIn);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed!: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed!: %d", Result);
 		return false;
 	}
 
 	Result = SourceReader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM, &AudioMediaTypeOut);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed!: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed!: %d", Result);
 		return false;
 	}
 
@@ -170,7 +170,7 @@ bool FMetaHumanMediaAudioSourceReader::Open(const FString& URL)
 	Result = ::MFCreateWaveFormatExFromMFMediaType(AudioMediaTypeOut, &WaveFormatOut, &WaveFormatSize);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the video file duration: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the video file duration: %d", Result);
 		return false;
 	}
 
@@ -199,13 +199,13 @@ IMediaAudioSample* FMetaHumanMediaAudioSourceReader::Next()
 	HRESULT Result = SourceReader->ReadSample(MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, nullptr, &Flags, &TimeStamp, &MFSample);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the next sample: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the next sample: %d", Result);
 		return nullptr;
 	}
 
 	if (Flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the next sample: Flags(%d)"), Flags);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the next sample: Flags(%d)", Flags);
 		return nullptr;
 	}
 
@@ -217,14 +217,14 @@ IMediaAudioSample* FMetaHumanMediaAudioSourceReader::Next()
 
 	if (!MFSample)
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the next sample"));
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the next sample");
 		return nullptr;
 	}
 
 	Result = MFSample->GetSampleTime(&TimeStamp);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the audio sample time: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the audio sample time: %d", Result);
 		return nullptr;
 	}
 	Sample.Time = FMediaTimeStamp(FTimespan(TimeStamp));
@@ -232,7 +232,7 @@ IMediaAudioSample* FMetaHumanMediaAudioSourceReader::Next()
 	Result = MFSample->GetSampleDuration(&Duration);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the audio sample duration: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the audio sample duration: %d", Result);
 		return nullptr;
 	}
 	Sample.Duration = FTimespan(Duration);
@@ -240,7 +240,7 @@ IMediaAudioSample* FMetaHumanMediaAudioSourceReader::Next()
 	Result = MFSample->ConvertToContiguousBuffer(&Buffer);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the audio sample information: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the audio sample information: %d", Result);
 		return nullptr;
 	}
 
@@ -250,7 +250,7 @@ IMediaAudioSample* FMetaHumanMediaAudioSourceReader::Next()
 	Result = Buffer->Lock(&AudioData, nullptr, &AudioDataSize);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the audio data: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the audio data: %d", Result);
 		return nullptr;
 	}
 
@@ -395,14 +395,14 @@ bool FMetaHumanMediaVideoSourceReader::Open(const FString& URL)
 	HRESULT Result = ::MFCreateAttributes(&Attributes, 0);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Reader configuration failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Reader configuration failed: %d", Result);
 		return false;
 	}
 
 	Result = ::MFCreateSourceReaderFromURL(*URL, Attributes, &SourceReader);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Cannot open the video file %s: %d"), *URL, Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Cannot open the video file %ls: %d", *URL, Result);
 		return false;
 	}
 
@@ -412,7 +412,7 @@ bool FMetaHumanMediaVideoSourceReader::Open(const FString& URL)
 	Result = SourceReader->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE, MF_PD_DURATION, &DurationVar);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the video file duration: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the video file duration: %d", Result);
 		return false;
 	}
 
@@ -421,7 +421,7 @@ bool FMetaHumanMediaVideoSourceReader::Open(const FString& URL)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the video file duration value: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the video file duration value: %d", Result);
 		return false;
 	}
 
@@ -430,21 +430,21 @@ bool FMetaHumanMediaVideoSourceReader::Open(const FString& URL)
 	Result = SourceReader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, false);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Stream Selection Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Stream Selection Failed: %d", Result);
 		return false;
 	}
 
 	Result = SourceReader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, true);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Stream Selection Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Stream Selection Failed: %d", Result);
 		return false;
 	}
 
 	Result = SourceReader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &VideoMediaType);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
@@ -455,27 +455,27 @@ bool FMetaHumanMediaVideoSourceReader::Open(const FString& URL)
 	Result = ::MFGetAttributeSize(VideoMediaType, MF_MT_FRAME_SIZE, &VideoWidth, &VideoHeight);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
 	Result = VideoMediaType->GetGUID(MF_MT_SUBTYPE, &VideoSubType);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
 	if (VideoSubType != MFVideoFormat_MJPG)
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Only MJPG video format is currently supported"));
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Only MJPG video format is currently supported");
 		return false;
 	}
 
 	Result = SourceReader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, VideoMediaType);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Media Type Configuration Failed: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Media Type Configuration Failed: %d", Result);
 		return false;
 	}
 
@@ -503,13 +503,13 @@ IMediaTextureSample* FMetaHumanMediaVideoSourceReader::Next()
 	HRESULT Result = SourceReader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &Flags, &TimeStamp, &MFSample);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the next sample: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the next sample: %d", Result);
 		return nullptr;
 	}
 
 	if (Flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the next sample: Flags(%d)"), Flags);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the next sample: Flags(%d)", Flags);
 		return nullptr;
 	}
 
@@ -521,14 +521,14 @@ IMediaTextureSample* FMetaHumanMediaVideoSourceReader::Next()
 
 	if (!MFSample)
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the next sample"));
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the next sample");
 		return nullptr;
 	}
 
 	Result = MFSample->GetSampleTime(&TimeStamp);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the video sample time: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the video sample time: %d", Result);
 		return nullptr;
 	}
 	Sample.Time = FMediaTimeStamp(FTimespan(TimeStamp));
@@ -536,7 +536,7 @@ IMediaTextureSample* FMetaHumanMediaVideoSourceReader::Next()
 	Result = MFSample->GetSampleDuration(&Duration);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to read the video sample duration: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to read the video sample duration: %d", Result);
 		return nullptr;
 	}
 	Sample.Duration = FTimespan(Duration);
@@ -544,7 +544,7 @@ IMediaTextureSample* FMetaHumanMediaVideoSourceReader::Next()
 	Result = MFSample->ConvertToContiguousBuffer(&Buffer);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the video sample buffer: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the video sample buffer: %d", Result);
 		return nullptr;
 	}
 
@@ -554,7 +554,7 @@ IMediaTextureSample* FMetaHumanMediaVideoSourceReader::Next()
 	{
 		Buffer->Unlock();
 
-		UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to retrieve the video data: %d"), Result);
+		UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to retrieve the video data: %d", Result);
 		return nullptr;
 	}
 

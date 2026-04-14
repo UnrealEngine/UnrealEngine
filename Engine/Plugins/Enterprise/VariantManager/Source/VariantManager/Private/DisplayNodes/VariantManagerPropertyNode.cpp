@@ -193,7 +193,7 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 {
 	if (PropertyValues.Num() < 1)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("PropertyNode has no UPropertyValues!"));
+		UE_LOGF(LogVariantManager, Error, "PropertyNode has no UPropertyValues!");
 		return SNew(SBox);
 	}
 
@@ -202,7 +202,7 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 
 	if (!FirstPropertyValue)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("PropertyNode has no first property value!"));
+		UE_LOGF(LogVariantManager, Error, "PropertyNode has no first property value!");
 		return SNew(SBox);
 	}
 
@@ -211,13 +211,13 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 	{
 		if (!PropertyValue.IsValid())
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("PropertyValue was invalid!"));
+			UE_LOGF(LogVariantManager, Error, "PropertyValue was invalid!");
 			return SNew(SBox);
 		}
 
 		if (PropertyValue.Get()->GetPropertyPathHash() != FirstPropHash)
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("A PropertyNode's PropertyValue array describes properties with different paths!"));
+			UE_LOGF(LogVariantManager, Error, "A PropertyNode's PropertyValue array describes properties with different paths!");
 			return SNew(SBox);
 		}
 	}
@@ -248,7 +248,7 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 
 	if (bSomeFailedToResolve)
 	{
-		UE_LOG(LogVariantManager, Warning, TEXT("Some properties of capture '%s' failed to resolve!"), *GetDisplayName().ToString());
+		UE_LOGF(LogVariantManager, Warning, "Some properties of capture '%ls' failed to resolve!", *GetDisplayName().ToString());
 	}
 
 	if (!PropertiesHaveSameValue())
@@ -607,7 +607,7 @@ FReply FVariantManagerPropertyNode::ResetMultipleValuesToDefault()
 
 	if (DefaultValue.Num() == 0)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Failed to find a valid default value for property '%s'"), *GetDisplayName().ToString());
+		UE_LOGF(LogVariantManager, Error, "Failed to find a valid default value for property '%ls'", *GetDisplayName().ToString());
 		return FReply::Handled();
 	}
 

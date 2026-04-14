@@ -422,7 +422,7 @@ void FLiveLinkFbxProviderLoop::SnapSubframesToCleanFractions(int32 InSubframeDiv
 		return;
 	}
 
-	UE_LOG(LogLiveLinkFbxProvider, Log, TEXT("Snapping subframes (divisor: %d)"), InSubframeDivisor);
+	UE_LOGF(LogLiveLinkFbxProvider, Log, "Snapping subframes (divisor: %d)", InSubframeDivisor);
 
 	const float Step = 100.0f / static_cast<float>(InSubframeDivisor);
 	for (FLiveLinkFbxFrame& Frame : Frames)
@@ -528,12 +528,12 @@ bool FLiveLinkFbxProviderLoop::ReadFbx(const FString& InFbxFilename)
 
 	if (NominalFramePeriodSec > SMALL_NUMBER)
 	{
-		UE_LOG(LogLiveLinkFbxProvider, Log, TEXT("FBX native frame period: %.3f ms (%.3f fps)"),
+		UE_LOGF(LogLiveLinkFbxProvider, Log, "FBX native frame period: %.3f ms (%.3f fps)",
 			NominalFramePeriodSec * 1000.0, 1.0 / NominalFramePeriodSec);
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkFbxProvider, Warning, TEXT("FBX native frame period: %.3f ms (invalid, cannot compute fps)"),
+		UE_LOGF(LogLiveLinkFbxProvider, Warning, "FBX native frame period: %.3f ms (invalid, cannot compute fps)",
 			NominalFramePeriodSec * 1000.0);
 	}
 
@@ -623,7 +623,7 @@ bool FLiveLinkFbxProviderLoop::ReadFbx(const FString& InFbxFilename)
 						FirstFrameTimecode = Timecode;
 					}
 
-					UE_LOG(LogLiveLinkFbxProvider, VeryVerbose, TEXT("Seconds: %03.03f - Timecode: %s"),
+					UE_LOGF(LogLiveLinkFbxProvider, VeryVerbose, "Seconds: %03.03f - Timecode: %ls",
 						Frame.FrameTimeSeconds, *Frame.Timecode->ToString(true, true));
 				}
 			}
@@ -718,7 +718,7 @@ void FLiveLinkFbxProviderLoop::StartProvider()
 	LiveLinkProvider = ILiveLinkProvider::CreateLiveLinkProvider(InitArgs.SourceName);
 	check(LiveLinkProvider);
 
-	UE_LOG(LogLiveLinkFbxProvider, Display, TEXT("%s Initialized"), *InitArgs.SourceName);
+	UE_LOGF(LogLiveLinkFbxProvider, Display, "%ls Initialized", *InitArgs.SourceName);
 
 	for (const TSharedRef<FLiveLinkFbxSubject>& Subject : Subjects)
 	{
@@ -787,7 +787,7 @@ double FLiveLinkFbxProviderLoop::Tick()
 
 				const double TimeSinceLoopStart = Now - LoopStartTime;
 				const double LoopDelta = TimeSinceLoopStart - Frame->FrameTimeSeconds;
-				UE_LOG(LogLiveLinkFbxProvider, VeryVerbose, TEXT("Sending frame %i (%s) (intra-tick Δ %.3f ms) (TC Δ %.3f ms)"),
+				UE_LOGF(LogLiveLinkFbxProvider, VeryVerbose, "Sending frame %i (%ls) (intra-tick Δ %.3f ms) (TC Δ %.3f ms)",
 					NextFrameIdx, *Frame->Timecode->ToString(true, true), IntraFrameSendDelta * 1000.0, IntraFrameTcDelta * 1000.0);
 			}
 

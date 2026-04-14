@@ -113,7 +113,7 @@ UMDLImporterFactory::UMDLImporterFactory(const FObjectInitializer& ObjectInitial
 		Formats.Add(Extension);
 	}
 #else
-	UE_LOG(LogMDLImporter, Log, TEXT("MDL SDK was not available when plugin was build - MDL plugin won't be functional!"));
+	UE_LOGF(LogMDLImporter, Log, "MDL SDK was not available when plugin was build - MDL plugin won't be functional!");
 #endif
 }
 
@@ -191,7 +191,7 @@ UObject* UMDLImporterFactory::FactoryCreateFile(UClass*           InClass,
 	const int ElapsedMin = int(ElapsedSeconds / 60.f);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 
-	UE_LOG(LogMDLImporter, Log, TEXT("Imported %s in [%d min %.3f s]"), *Filepath, ElapsedMin, ElapsedSeconds);
+	UE_LOGF(LogMDLImporter, Log, "Imported %ls in [%d min %.3f s]", *Filepath, ElapsedMin, ElapsedSeconds);
 #else
 	TArray<MDLImporterLogging::FLogMessage> Error;
 	Error.Emplace(MDLImporterLogging::EMessageSeverity::Error, TEXT("MDL Plugin was not compiled with MDL SDK!"));

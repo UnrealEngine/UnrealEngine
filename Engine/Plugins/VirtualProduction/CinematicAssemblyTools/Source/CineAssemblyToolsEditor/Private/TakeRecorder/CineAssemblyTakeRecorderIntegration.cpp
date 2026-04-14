@@ -174,7 +174,7 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingStopped(UTakeRecorder* Tak
 					}
 					else
 					{
-						UE_LOG(LogCineAssemblyTakeRecorderIntegration, Error, TEXT("No sources found on stop recording. Unable determine how to save %s."), *Assembly->GetFName().ToString());
+						UE_LOGF(LogCineAssemblyTakeRecorderIntegration, Error, "No sources found on stop recording. Unable determine how to save %ls.", *Assembly->GetFName().ToString());
 					}
 				}
 			}

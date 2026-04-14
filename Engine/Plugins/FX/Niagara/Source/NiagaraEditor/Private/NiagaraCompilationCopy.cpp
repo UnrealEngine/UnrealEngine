@@ -276,7 +276,7 @@ void FNiagaraPrecompileData::FinishPrecompile(
 					EncounteredVariables.AddUnique(Var);
 					if (Var.GetType() == FNiagaraTypeDefinition::GetGenericNumericDef())
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid numeric parameter found! %s"), *Var.GetName().ToString())
+						UE_LOGF(LogNiagaraEditor, Log, "Invalid numeric parameter found! %ls", *Var.GetName().ToString())
 					}
 
 					if (Var.GetType().IsStatic())
@@ -300,7 +300,7 @@ void FNiagaraPrecompileData::FinishPrecompile(
 								{
 									if (UNiagaraScript::LogCompileStaticVars > 0)
 									{
-										UE_LOG(LogNiagaraEditor, Log, TEXT("Mismatch in static vars %s: \"%s\" vs \"%s\""), *BuilderVar.GetName().ToString(),
+										UE_LOGF(LogNiagaraEditor, Log, "Mismatch in static vars %ls: \"%ls\" vs \"%ls\"", *BuilderVar.GetName().ToString(),
 											*BuilderVar.ToString(), *Builder.StaticVariables[LastIndex].ToString());
 									}
 
@@ -322,7 +322,7 @@ void FNiagaraPrecompileData::FinishPrecompile(
 				{
 					for (auto Iter : History.PinToConstantValues)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("History [%d] Pin: %s Value: %s"), HistoryIdx, *Iter.Key.ToString(), *Iter.Value);
+						UE_LOGF(LogNiagaraEditor, Log, "History [%d] Pin: %ls Value: %ls", HistoryIdx, *Iter.Key.ToString(), *Iter.Value);
 					}
 				}
 				PinToConstantValues.Append(History.PinToConstantValues);
@@ -336,7 +336,7 @@ void FNiagaraPrecompileData::FinishPrecompile(
 
 			if (UNiagaraScript::LogCompileStaticVars > 0)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Builder.StaticVariables After Param Map Traversal............................"));
+				UE_LOGF(LogNiagaraEditor, Log, "Builder.StaticVariables After Param Map Traversal............................");
 			}
 
 			for (int32 StaticIdx = 0; StaticIdx < Builder.StaticVariables.Num(); StaticIdx++)
@@ -346,7 +346,7 @@ void FNiagaraPrecompileData::FinishPrecompile(
 
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("%s > %s"), *Var.ToString(), bProcess ? TEXT("EXPORT") : TEXT("SkipExport"));
+					UE_LOGF(LogNiagaraEditor, Log, "%ls > %ls", *Var.ToString(), bProcess ? TEXT("EXPORT") : TEXT("SkipExport"));
 				}
 
 				if (!bProcess)
@@ -362,7 +362,7 @@ void FNiagaraPrecompileData::FinishPrecompile(
 			{
 				for (auto Iter : PinToConstantValues)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Pin: %s Value: %s"), *Iter.Key.ToString(), *Iter.Value);
+					UE_LOGF(LogNiagaraEditor, Log, "Pin: %ls Value: %ls", *Iter.Key.ToString(), *Iter.Value);
 				}
 			}
 
@@ -570,7 +570,7 @@ void FNiagaraCompilationCopyData::CreateParameterMapHistory(const FNiagaraSystem
 					const FNiagaraVariable& Var = History.Variables[VarIdx];
 					if (Var.GetType() == FNiagaraTypeDefinition::GetGenericNumericDef())
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid numeric parameter found! %s"), *Var.GetName().ToString())
+						UE_LOGF(LogNiagaraEditor, Log, "Invalid numeric parameter found! %ls", *Var.GetName().ToString())
 					}
 				}
 			}

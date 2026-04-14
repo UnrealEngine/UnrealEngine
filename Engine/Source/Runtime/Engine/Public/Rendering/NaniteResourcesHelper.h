@@ -306,10 +306,9 @@ namespace Nanite
 						const FString BlendModeName = GetBlendModeString(Entry.Material->GetBlendMode());
 						if (Private::IsMaterialSkeletalMesh(*Component))
 						{
-							UE_LOG
-							(
+							UE_LOGF(
 								LogSkeletalMesh, Warning,
-								TEXT("Invalid material [%s] used on Nanite skeletal mesh [%s]. Only opaque or masked blend modes are currently supported, [%s] blend mode was specified."),
+								"Invalid material [%ls] used on Nanite skeletal mesh [%ls]. Only opaque or masked blend modes are currently supported, [%ls] blend mode was specified.",
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*BlendModeName
@@ -317,10 +316,9 @@ namespace Nanite
 						}
 						else
 						{
-							UE_LOG
-							(
+							UE_LOGF(
 								LogStaticMesh, Warning,
-								TEXT("1 Invalid material [%s] used on Nanite static mesh [%s]. Only opaque or masked blend modes are currently supported, [%s] blend mode was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)"),
+								"1 Invalid material [%ls] used on Nanite static mesh [%ls]. Only opaque or masked blend modes are currently supported, [%ls] blend mode was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*BlendModeName
@@ -332,10 +330,9 @@ namespace Nanite
 						const FString ShadingModelString = GetShadingModelFieldString(Entry.Material->GetShadingModels());
 						if (Private::IsMaterialSkeletalMesh(*Component))
 						{
-							UE_LOG
-							(
+							UE_LOGF(
 								LogSkeletalMesh, Warning,
-								TEXT("Invalid material [%s] used on Nanite skeletal mesh [%s]. The SingleLayerWater shading model is currently not supported, [%s] shading model was specified."),
+								"Invalid material [%ls] used on Nanite skeletal mesh [%ls]. The SingleLayerWater shading model is currently not supported, [%ls] shading model was specified.",
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*ShadingModelString
@@ -343,10 +340,9 @@ namespace Nanite
 						}
 						else
 						{
-							UE_LOG
-							(
+							UE_LOGF(
 								LogStaticMesh, Warning,
-								TEXT("2 Invalid material [%s] used on Nanite static mesh [%s]. The SingleLayerWater shading model is currently not supported, [%s] shading model was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)"),
+								"2 Invalid material [%ls] used on Nanite static mesh [%ls]. The SingleLayerWater shading model is currently not supported, [%ls] shading model was specified. (NOTE: \"Disallow Nanite\" on static mesh components can be used to suppress this warning and forcibly render the object as non-Nanite.)",
 								*Entry.Material->GetName(),
 								*Audit.AssetName,
 								*ShadingModelString

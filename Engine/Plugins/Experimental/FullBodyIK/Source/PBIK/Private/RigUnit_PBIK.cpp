@@ -113,7 +113,7 @@ FRigUnit_PBIK_Execute()
 		// initialize
 		if (!WorkData.Solver.Initialize())
 		{
-			UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: Solver failed to initialize in '%s'"), *GetPathNameSafe(Hierarchy));
+			UE_LOGF(LogPBIKSolver, Warning, "PBIK: Solver failed to initialize in '%ls'", *GetPathNameSafe(Hierarchy));
 		}
 		WorkData.bNeedsInit = false;
 		WorkData.HashInitializedWith = Hash;

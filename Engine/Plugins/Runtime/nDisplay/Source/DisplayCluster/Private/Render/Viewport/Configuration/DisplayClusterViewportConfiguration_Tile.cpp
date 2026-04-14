@@ -52,7 +52,7 @@ void ForEachReadyToSplitTileSourceViewport(const FDisplayClusterViewportConfigur
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("ForEachReadyToSplitTileSourceViewport() - ViewportManager not found. "));
+		UE_LOGF(LogDisplayClusterViewport, Warning, "ForEachReadyToSplitTileSourceViewport() - ViewportManager not found. ");
 	}
 }
 
@@ -83,7 +83,7 @@ void FDisplayClusterViewportConfiguration_Tile::ImplBeginReallocateViewports() c
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Tile:BeginReallocate - ViewportManager not found. "));
+		UE_LOGF(LogDisplayClusterViewport, Warning, "Tile:BeginReallocate - ViewportManager not found. ");
 	}
 }
 
@@ -115,6 +115,6 @@ void FDisplayClusterViewportConfiguration_Tile::ImplFinishReallocateViewports() 
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Tile:FinishReallocate - ViewportManager not found. "));
+		UE_LOGF(LogDisplayClusterViewport, Warning, "Tile:FinishReallocate - ViewportManager not found. ");
 	}
 }

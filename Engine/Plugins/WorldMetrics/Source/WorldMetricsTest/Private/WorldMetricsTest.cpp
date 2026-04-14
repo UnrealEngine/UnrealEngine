@@ -30,15 +30,15 @@ static FAutoConsoleCommandWithWorldAndArgs CmdWorldMetricsSelfTest(
 			const UWorldMetricsSubsystem* Subsystem = UWorldMetricsSubsystem::Get(World);
 			if (!ensure(Subsystem))
 			{
-				UE_LOG(LogWorldMetrics, Warning, TEXT("Cannot run SelfTest without a valid World Metrics subsystem."))
+				UE_LOGF(LogWorldMetrics, Warning, "Cannot run SelfTest without a valid World Metrics subsystem.")
 				return;
 			}
 
 			if (Subsystem->HasAnyMetric())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogWorldMetrics, Warning,
-					TEXT("Cannot run SelfTest in a World Metrics subsystem with pre-existing metrics."))
+					"Cannot run SelfTest in a World Metrics subsystem with pre-existing metrics.")
 				return;
 			}
 			TestAll(World);

@@ -96,7 +96,7 @@ void UPVPresetLoaderSettings::FillPresetVariationsInfo()
 
 	if (!Preset)
 	{
-		UE_LOG(LogProceduralVegetation, Log, TEXT("Preset is null, no preset info can be filled."));
+		UE_LOGF(LogProceduralVegetation, Log, "Preset is null, no preset info can be filled.");
 		return;
 	}
 

@@ -30,7 +30,7 @@ namespace DataprepGeometryOperationsUtils
 	{
 		if( InActorsToTestAgainst.Num() == 0 || InActorsToTest.Num() == 0 )
 		{
-			UE_LOG( LogDataprepGeometryOperations, Warning, TEXT("FindOverlappingActors: No actors to process. Aborting...") );
+			UE_LOGF( LogDataprepGeometryOperations, Warning, "FindOverlappingActors: No actors to process. Aborting..." );
 			return;
 		}
 
@@ -101,7 +101,7 @@ namespace DataprepGeometryOperationsUtils
 
 		if (StaticMeshComponents.Num() == 0)
 		{
-			UE_LOG( LogDataprepGeometryOperations, Warning, TEXT("FindOverlappingActors: No meshes to create a volume from. Aborting...") );
+			UE_LOGF( LogDataprepGeometryOperations, Warning, "FindOverlappingActors: No meshes to create a volume from. Aborting..." );
 			return;
 		}
 
@@ -127,14 +127,14 @@ namespace DataprepGeometryOperationsUtils
 
 		if (Geometry.Num() == 0)
 		{
-			UE_LOG( LogDataprepGeometryOperations, Warning, TEXT("FindOverlappingActors: No geometry to process. Aborting..."));
+			UE_LOGF( LogDataprepGeometryOperations, Warning, "FindOverlappingActors: No geometry to process. Aborting...");
 			return;
 		}
 
 		TUniquePtr<IProxyLODVolume> Volume(IProxyLODVolume::CreateSDFVolumeFromMeshArray(Geometry, InJacketingAccuracy));
 		if (!Volume.IsValid())
 		{
-			UE_LOG( LogDataprepGeometryOperations, Error, TEXT("FindOverlappingActors: Voxelization of geometry failed. Aborting process...") );
+			UE_LOGF( LogDataprepGeometryOperations, Error, "FindOverlappingActors: Voxelization of geometry failed. Aborting process..." );
 			return;
 		}
 
@@ -148,7 +148,7 @@ namespace DataprepGeometryOperationsUtils
 		if (HoleRadius > .5 * BBoxMinorAxis)
 		{
 			HoleRadius = .5 * BBoxMinorAxis;
-			UE_LOG( LogDataprepGeometryOperations, Warning, TEXT("FindOverlappingActors: Merge distance %f too large, clamped to %f."), InJacketingAccuracy, float(2. * HoleRadius) );
+			UE_LOGF( LogDataprepGeometryOperations, Warning, "FindOverlappingActors: Merge distance %f too large, clamped to %f.", InJacketingAccuracy, float(2. * HoleRadius) );
 		}
 
 		// Used in gap-closing.  This max is to bound a potentially expensive computation.
@@ -182,7 +182,7 @@ namespace DataprepGeometryOperationsUtils
 
 		if( ComponentsToTest.Num() == 0 )
 		{
-			UE_LOG(LogDataprepGeometryOperations, Warning, TEXT("FindOverlappingActors: No meshes to process. Aborting..."));
+			UE_LOGF(LogDataprepGeometryOperations, Warning, "FindOverlappingActors: No meshes to process. Aborting...");
 			return;
 		}
 
@@ -298,7 +298,7 @@ namespace DataprepGeometryOperationsUtils
 
 		if( ComponentsToMerge.Num() == 0 )
 		{
-			UE_LOG(LogDataprepGeometryOperations, Warning, TEXT("FindOverlappingActors: No meshes to process. Aborting..."));
+			UE_LOGF(LogDataprepGeometryOperations, Warning, "FindOverlappingActors: No meshes to process. Aborting...");
 			return;
 		}
 
@@ -328,7 +328,7 @@ namespace DataprepGeometryOperationsUtils
 		UStaticMesh* MergedMesh = nullptr;
 		if( !CreatedAssets.FindItemByClass( &MergedMesh ) )
 		{
-			UE_LOG(LogDataprepGeometryOperations, Error, TEXT("MergeStaticMeshActors failed. No mesh was created."));
+			UE_LOGF(LogDataprepGeometryOperations, Error, "MergeStaticMeshActors failed. No mesh was created.");
 			return;
 		}
 

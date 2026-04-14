@@ -42,7 +42,7 @@ void FAnimNextEvaluationMirroringTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	// We don't support mirroring additive pose at the moment.
 	if (Keyframe->Pose.IsAdditive())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FAnimNextEvaluationMirroringTask::Execute - Mirroring an additive pose is not supported."))
+		UE_LOGF(LogAnimation, Warning, "FAnimNextEvaluationMirroringTask::Execute - Mirroring an additive pose is not supported.")
 	
 		// Force a bind pose to make it obvious.
 		Keyframe->Pose.SetIdentity(true);
@@ -152,7 +152,7 @@ void FAnimNextEvaluationMirroringTask::EnsureCache(const UE::UAF::FEvaluationVM&
 		// Clear data to terminate task early.
 		Cache.Clear();
 	
-		UE_LOG(LogAnimation, Warning, TEXT("FAnimNextEvaluationMirroringTask::EnsureCache - Failed to get skeletal mesh asset from reference pose."))
+		UE_LOGF(LogAnimation, Warning, "FAnimNextEvaluationMirroringTask::EnsureCache - Failed to get skeletal mesh asset from reference pose.")
 	}
 
 	// Keep track of latest assets used to build the cache

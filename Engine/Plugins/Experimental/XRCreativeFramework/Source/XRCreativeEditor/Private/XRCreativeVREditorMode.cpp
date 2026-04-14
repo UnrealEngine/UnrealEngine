@@ -247,7 +247,7 @@ void UXRCreativeVREditorMode::EnableStereo()
 	
 	if (Contexts.IsEmpty())
 	{
-		UE_LOG(LogXRCreativeEditor, Warning, TEXT("No UInputMappingContexts provided in the UXRCreativeToolset. Action bindings will not be visible to the OpenXR runtime."));
+		UE_LOGF(LogXRCreativeEditor, Warning, "No UInputMappingContexts provided in the UXRCreativeToolset. Action bindings will not be visible to the OpenXR runtime.");
 	}
 
 	Contexts.Empty(); // TODO this is a temporary fix because OpenXRInput.cpp does not respect input priorities. So instead we force it to fall back to legacy bindings because these actually work. 
@@ -293,7 +293,7 @@ void UXRCreativeVREditorMode::InvalidSettingNotification(const FText& ErrorDetai
 {
 	FText NotificationHeading = LOCTEXT("InvalidSettingNotificationTitle", "Unable to initialize XR Creative mode");
 
-	UE_LOG(LogXRCreativeEditor, Error, TEXT("%s: %s"), *NotificationHeading.ToString(), *ErrorDetails.ToString());
+	UE_LOGF(LogXRCreativeEditor, Error, "%ls: %ls", *NotificationHeading.ToString(), *ErrorDetails.ToString());
 
 	FNotificationInfo Info(NotificationHeading);
 	Info.SubText = ErrorDetails;

@@ -16,14 +16,14 @@ void FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction::OnAddDependency
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not add dependency for Actor - UAF Component is not valid."));
+		UE_LOGF(LogAnimation, Warning, "FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not add dependency for Actor - UAF Component is not valid.");
 		return;
 	}
 
 	AActor* Actor = AnimNextComponent->GetOwner();
 	if(Actor == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not add dependency for Actor - UAF Component has no valid owner."));
+		UE_LOGF(LogAnimation, Warning, "FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not add dependency for Actor - UAF Component has no valid owner.");
 		return;
 	}
 
@@ -42,14 +42,14 @@ void FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction::OnRemoveDepende
 	UActorComponent* AnimNextComponent = Cast<UActorComponent>(InContext.Object);
 	if(AnimNextComponent == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not remove dependency for Actor - UAF Component is not valid."));
+		UE_LOGF(LogAnimation, Warning, "FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not remove dependency for Actor - UAF Component is not valid.");
 		return;
 	}
 
 	AActor* Actor = AnimNextComponent->GetOwner();
 	if(Actor == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not remove dependency for Actor"));
+		UE_LOGF(LogAnimation, Warning, "FRigVMTrait_ModuleEventDependency_ActorPrimaryTickFunction: Could not remove dependency for Actor");
 		return;
 	}
 

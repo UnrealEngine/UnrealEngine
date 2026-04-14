@@ -102,7 +102,7 @@ namespace UE::LevelSnapshots::nDisplay::Private
 					}
 				}
 
-				UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to save %s that is supposed to be a subobject of %s"), *Value->GetPathName(), *EditorObject->GetPathName());
+				UE_LOGF(LogLevelSnapshots, Error, "Failed to save %ls that is supposed to be a subobject of %ls", *Value->GetPathName(), *EditorObject->GetPathName());
 			}
 		}
 		virtual UObject* FindOrRecreateSubobjectInSnapshotWorld(UObject* SnapshotObject, const ISnapshotSubobjectMetaData& ObjectData, const ICustomSnapshotSerializationData& DataStorage) override

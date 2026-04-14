@@ -908,7 +908,7 @@ bool FNiagaraBakerRenderer::ExportVolume(FStringView FilePath, FIntVector ImageS
 	const FString FileExtension = FPaths::GetExtension(FilePath.GetData(), true);
 	if (FileExtension == TEXT(".vdb"))
 	{
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Exporting vdb grids from the Niagara Baker is no longer supported."));
+		UE_LOGF(LogNiagaraEditor, Warning, "Exporting vdb grids from the Niagara Baker is no longer supported.");
 
 		return false;
 	}

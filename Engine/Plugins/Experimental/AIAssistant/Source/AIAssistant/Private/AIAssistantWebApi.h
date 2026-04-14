@@ -692,9 +692,9 @@ namespace UE::AIAssistant
 					OptionsType ParsedOptions;
 					if (Result.bJsonIsError || !ParsedOptions.FromJson(Result.Json))
 					{
-						UE_LOG(
+						UE_LOGF(
 							LogAIAssistant, Error,
-							TEXT("Javascript Error running callback: %s"),
+							"Javascript Error running callback: %ls",
 							*Result.Json);
 						return UAIAssistantWebJavaScriptResultDelegate::
 							EHandlerStatus::Unregister;

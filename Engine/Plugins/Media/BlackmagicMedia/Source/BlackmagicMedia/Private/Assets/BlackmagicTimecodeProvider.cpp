@@ -89,7 +89,7 @@ namespace BlackmagicTimecodeProviderHelpers
 				//We expect the timecode to be processed in the library. What we receive will be a "linear" timecode even for frame rates greater than 30.
 				if ((int32)InFrameInfo.Timecode.Frames >= FMath::RoundToInt(FrameRate.AsDecimal()))
 				{
-					UE_LOG(LogBlackmagicMedia, Warning, TEXT("BlackmagicTimecodeProvider input '%d' received an invalid Timecode frame number (%d) for the current frame rate (%s)."), ChannelInfo.DeviceIndex, InFrameInfo.Timecode.Frames, *FrameRate.ToPrettyText().ToString());
+					UE_LOGF(LogBlackmagicMedia, Warning, "BlackmagicTimecodeProvider input '%d' received an invalid Timecode frame number (%d) for the current frame rate (%ls).", ChannelInfo.DeviceIndex, InFrameInfo.Timecode.Frames, *FrameRate.ToPrettyText().ToString());
 				}
 
 				Timecode = FTimecode(InFrameInfo.Timecode.Hours, InFrameInfo.Timecode.Minutes, InFrameInfo.Timecode.Seconds, InFrameInfo.Timecode.Frames, InFrameInfo.Timecode.bIsDropFrame);
@@ -97,7 +97,7 @@ namespace BlackmagicTimecodeProviderHelpers
 			else if (!bHasWarnedMissingTimecode)
 			{
 				bHasWarnedMissingTimecode = true;
-				UE_LOG(LogBlackmagicMedia, Warning, TEXT("BlackmagicTimecodeProvider input '%d' didn't receive any timecode in the last frame. Is your source configured correctly?"), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicMedia, Warning, "BlackmagicTimecodeProvider input '%d' didn't receive any timecode in the last frame. Is your source configured correctly?", ChannelInfo.DeviceIndex);
 			}
 		}
 
@@ -140,7 +140,7 @@ namespace BlackmagicTimecodeProviderHelpers
 				}
 			}
 
-			UE_LOG(LogBlackmagicMedia, Error, TEXT("The video format changed."));
+			UE_LOGF(LogBlackmagicMedia, Error, "The video format changed.");
 			State = ETimecodeProviderSynchronizationState::Error;
 		}
 
@@ -204,19 +204,19 @@ bool UBlackmagicTimecodeProvider::Initialize(class UEngine* InEngine)
 {
 	if (!TimecodeConfiguration.MediaConfiguration.IsValid())
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The configuration of '%s' is not valid."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The configuration of '%ls' is not valid.", *GetName());
 		return false;
 	}
 
 	if (!IBlackmagicMediaModule::Get().IsInitialized())
 	{
-		UE_LOG(LogBlackmagicMedia, Error, TEXT("The TimecodeProvider '%s' can't be initialized. Blackmagic is not initialized on your machine."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Error, "The TimecodeProvider '%ls' can't be initialized. Blackmagic is not initialized on your machine.", *GetName());
 		return false;
 	}
 
 	if (TimecodeConfiguration.TimecodeFormat == EMediaIOAutoDetectableTimecodeFormat::None)
 	{
-		UE_LOG(LogBlackmagicMedia, Error, TEXT("The TimecodeProvider '%s' can't be initialized. Selected timecode format is invalid."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Error, "The TimecodeProvider '%ls' can't be initialized. Selected timecode format is invalid.", *GetName());
 		return false;
 	}
 

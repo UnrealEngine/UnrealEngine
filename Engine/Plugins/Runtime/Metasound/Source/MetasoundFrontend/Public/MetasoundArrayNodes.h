@@ -283,7 +283,7 @@ namespace Metasound
 #if WITH_METASOUND_DEBUG_ENVIRONMENT
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Attempt to get value at invalid index [ArraySize:%d, Index:%d] in MetaSound Graph \"%s\"."), ArrayRef.Num(), IndexValue, *GraphName);
+					UE_LOGF(LogMetaSound, Warning, "Attempt to get value at invalid index [ArraySize:%d, Index:%d] in MetaSound Graph \"%ls\".", ArrayRef.Num(), IndexValue, *GraphName);
 				}
 #endif // WITH_METASOUND_DEBUG_ENVIRONMENT
 			}
@@ -434,7 +434,7 @@ namespace Metasound
 #if WITH_METASOUND_DEBUG_ENVIRONMENT
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Attempt to set value at invalid index [ArraySize:%d, Index:%d] in MetaSound Graph \"%s\"."), ArrayRef.Num(), IndexValue, *GraphName);
+					UE_LOGF(LogMetaSound, Warning, "Attempt to set value at invalid index [ArraySize:%d, Index:%d] in MetaSound Graph \"%ls\".", ArrayRef.Num(), IndexValue, *GraphName);
 				}
 #endif // WITH_METASOUND_DEBUG_ENVIRONMENT
 			}

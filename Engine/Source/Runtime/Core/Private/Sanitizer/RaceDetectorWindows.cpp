@@ -134,9 +134,8 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool EnsureTlsCleanupValidated()
 		else
 		{
 			TlsCleanupState = -1;
-			UE_LOG(LogRaceDetector, Warning,
-				TEXT("TLS shadow cleanup disabled: could not validate TEB/PE TLS assumptions on this OS version. ")
-				TEXT("TLS-related false positives may occur."));
+			UE_LOGF(LogRaceDetector, Warning,
+				"TLS shadow cleanup disabled: could not validate TEB/PE TLS assumptions on this OS version. " "TLS-related false positives may occur.");
 		}
 	}
 	return TlsCleanupState > 0;

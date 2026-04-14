@@ -14,8 +14,8 @@ static void PrintBatchWorkerCommandletUsage();
 
 void UE::Private::PrintBatchWorkerCommandletUsage()
 {
-	UE_LOG(LogBatchProcess, Display, TEXT("UnrealEditor ProjectName -run=BatchWorkerCommandlet <CoordinatorIP> <WorkerId>"));
-	UE_LOG(LogBatchProcess, Display, TEXT("  or: -run=BatchWorkerCommandlet -singlecommand='{\"function\":\"...\",\"arguments\":[{...}]}'"));
+	UE_LOGF(LogBatchProcess, Display, "UnrealEditor ProjectName -run=BatchWorkerCommandlet <CoordinatorIP> <WorkerId>");
+	UE_LOGF(LogBatchProcess, Display, "  or: -run=BatchWorkerCommandlet -singlecommand='{\"function\":\"...\",\"arguments\":[{...}]}'");
 }
 
 UBatchWorkerCommandlet::UBatchWorkerCommandlet(const FObjectInitializer& ObjectInitializer)
@@ -71,7 +71,7 @@ int32 UBatchWorkerCommandlet::Main(const FString& Params)
 	const bool bSucceeded = Worker.PerformWork(CoordinatorAddrStr, WorkerId, CoordinatorPid);
 	if(!bSucceeded)
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("Worker failed"));
+		UE_LOGF(LogBatchProcess, Error, "Worker failed");
 	}
 	return bSucceeded ? 0 : -1;
 }

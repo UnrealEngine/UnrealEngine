@@ -128,7 +128,7 @@ namespace AudioPropertiesParserPrivate
 
 		if (bShouldApplyMetadata)
 		{
-			UE_LOG(LogAudioProperties, Log, TEXT("Sheet Property '%s' needs to be clamped to be properly applied to Target Property '%s'"), *TargetPropertyName.ToString(), *TargetProperty.GetFName().ToString())	
+			UE_LOGF(LogAudioProperties, Log, "Sheet Property '%ls' needs to be clamped to be properly applied to Target Property '%ls'", *TargetPropertyName.ToString(), *TargetProperty.GetFName().ToString())	
 		}
 
 		return bShouldApplyMetadata;
@@ -333,7 +333,7 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 		const FName& TargetObjectClassName = TargetObject.GetClass()->GetFName();
 		const FName& ParsingDataClassName = ParsingData.TargetClass->GetFName();
 
-		UE_LOG(LogAudioProperties, Warning, TEXT("Trying to inject property values for object %s of class %s with parsing data targeting class %s. Injection aborted"), *TargetObjectName.ToString(), *TargetObjectClassName.ToString(), *ParsingDataClassName.ToString());
+		UE_LOGF(LogAudioProperties, Warning, "Trying to inject property values for object %ls of class %ls with parsing data targeting class %ls. Injection aborted", *TargetObjectName.ToString(), *TargetObjectClassName.ToString(), *ParsingDataClassName.ToString());
 		return;
 	}
 
@@ -375,7 +375,7 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 
 						if (bPropertiesHaveSameValue)
 						{
-							UE_LOG(LogAudioProperties, Verbose, TEXT("Skipping copy property %s to object %s - value is identical"), *PropertyName.ToString(), *TargetObjectName.ToString());
+							UE_LOGF(LogAudioProperties, Verbose, "Skipping copy property %ls to object %ls - value is identical", *PropertyName.ToString(), *TargetObjectName.ToString());
 							continue;
 						}
 						
@@ -387,11 +387,11 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 
 						if (!bSuccessfulCopy)
 						{
-							UE_LOG(LogAudioProperties, Verbose, TEXT("Failed to copy property %s to object %s."), *PropertyName.ToString(), *TargetObjectName.ToString());
+							UE_LOGF(LogAudioProperties, Verbose, "Failed to copy property %ls to object %ls.", *PropertyName.ToString(), *TargetObjectName.ToString());
 						}
 						else
 						{
-							UE_LOG(LogAudioProperties, Verbose, TEXT("Successfully copied property %s to object %s, marking package dirty"), *PropertyName.ToString(), *TargetObjectName.ToString());
+							UE_LOGF(LogAudioProperties, Verbose, "Successfully copied property %ls to object %ls, marking package dirty", *PropertyName.ToString(), *TargetObjectName.ToString());
 						}
 					}
 				}
@@ -444,7 +444,7 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 								
 						if (InstancedObject && InstancedObject->IsA(InstancedObjectClass))
 						{
-							UE_LOG(LogAudioProperties, Verbose, TEXT("Injecting Properties to Instanced Object %s (%s)"), *InstancedObject->GetName(), *Property->GetName());
+							UE_LOGF(LogAudioProperties, Verbose, "Injecting Properties to Instanced Object %ls (%ls)", *InstancedObject->GetName(), *Property->GetName());
 							InjectPropertyValuesIntoObject(*InstancedObject, InstancedObjectParsingData);
 						}
 						
@@ -461,7 +461,7 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 								ObjectProperty->SetObjectPropertyValue(PropertyValueAddress, NewInstancedObject);
 								TargetObject.MarkPackageDirty();
 
-								UE_LOG(LogAudioProperties, Verbose, TEXT("Created new instanced object %s (%s)"), *NewInstancedObject->GetName(), *Property->GetName());
+								UE_LOGF(LogAudioProperties, Verbose, "Created new instanced object %ls (%ls)", *NewInstancedObject->GetName(), *Property->GetName());
 									
 							}
 						}
@@ -484,7 +484,7 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 								
 								if (InstancedObject && InstancedObject->IsA(InstancedObjectClass))
 								{
-									UE_LOG(LogAudioProperties, Verbose, TEXT("Injecting Properties to Instanced Object %s (%s[%d])"), *InstancedObject->GetName(), *ArrayProperty->GetName(), Index);
+									UE_LOGF(LogAudioProperties, Verbose, "Injecting Properties to Instanced Object %ls (%ls[%d])", *InstancedObject->GetName(), *ArrayProperty->GetName(), Index);
 									InjectPropertyValuesIntoObject(*InstancedObject, InstancedObjectParsingData);
 									bHasInstancedObject = true;
 								}
@@ -505,7 +505,7 @@ void FAudioPropertiesParser::InjectPropertyValuesIntoObject(UObject& TargetObjec
 									InnerObjectProperty->SetObjectPropertyValue(NewElementPtr, NewInstancedObject);
 									TargetObject.MarkPackageDirty();
 
-									UE_LOG(LogAudioProperties, Verbose, TEXT("Created new instanced object %s (%s[%d])"), *NewInstancedObject->GetName(), *ArrayProperty->GetName(), NewIndex);
+									UE_LOGF(LogAudioProperties, Verbose, "Created new instanced object %ls (%ls[%d])", *NewInstancedObject->GetName(), *ArrayProperty->GetName(), NewIndex);
 									
 								}
 							}

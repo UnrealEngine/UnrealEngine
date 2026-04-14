@@ -18,14 +18,14 @@ bool UTmvMediaTestFrameEncoder::Start(UTmvMediaTranscodeJob* InParentJob)
 	const FString OutPath = InParentJob->Settings.GetAbsoluteOutputPath();
 	if (OutPath.IsEmpty())
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("TestFrameEncoder: OutputPath is empty; cannot write test frames."));
+		UE_LOGF(LogTmvMedia, Error, "TestFrameEncoder: OutputPath is empty; cannot write test frames.");
 		return false;
 	}
 	
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	if (!PlatformFile.CreateDirectoryTree(*OutPath))
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("TestFrameEncoder: Failed to create output directory: %s"), *OutPath);
+		UE_LOGF(LogTmvMedia, Error, "TestFrameEncoder: Failed to create output directory: %ls", *OutPath);
 		return false;
 	}
 	
@@ -40,8 +40,8 @@ void UTmvMediaTestFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, 
 	{
 		if (!MipBuffer)
 		{
-			UE_LOG(LogTmvMedia, Warning,
-				TEXT("TestFrameEncoder: Null mip buffer for frame %d (mip %d). Skipping."),
+			UE_LOGF(LogTmvMedia, Warning,
+				"TestFrameEncoder: Null mip buffer for frame %d (mip %d). Skipping.",
 				InMips->TimeInfo.FrameIndex, MipIndex);
 			++MipIndex;
 			continue;
@@ -57,13 +57,13 @@ void UTmvMediaTestFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, 
 			FString Name = FPaths::Combine(OutPath, FileName);
 			if (!FImageUtils::SaveImageAutoFormat(*Name, ImageView))
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("TestFrameEncoder: Failed to save image %s (%d x %d) format %s."), 
+				UE_LOGF(LogTmvMedia, Error, "TestFrameEncoder: Failed to save image %ls (%d x %d) format %ls.", 
 					*Name, ImageView.SizeX, ImageView.SizeY, ERawImageFormat::GetName(ImageView.Format));
 			}
 		}
 		else // todo: for yuv planar formats, we can use Y4M format.
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("TestFrameEncoder: Failed to save mip buffer for frame %d: %s"),
+			UE_LOGF(LogTmvMedia, Error, "TestFrameEncoder: Failed to save mip buffer for frame %d: %ls",
 				InMips->TimeInfo.FrameIndex, *FailureReason);
 		}
 		++MipIndex;

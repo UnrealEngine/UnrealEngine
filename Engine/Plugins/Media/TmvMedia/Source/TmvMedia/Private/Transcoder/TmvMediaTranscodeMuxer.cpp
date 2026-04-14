@@ -26,7 +26,7 @@ int32 UTmvMediaTranscodeMuxer::OpenStream(UTmvMediaTranscodeJob* InParentJob, co
 	{
 		const FText Message = FText::Format(LOCTEXT("InvalidStream", "Invalid stream name or extension (Name=\"{0}\", Ext=\"{1}\""),
 			FText::FromString(InStreamName), FText::FromString(InExtension));
-		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::OpenStream: %s."), *Message.ToString());
+		UE_LOGF(LogTmvMedia, Error, "TranscodeMuxer::OpenStream: %ls.", *Message.ToString());
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return INDEX_NONE;
 	}
@@ -36,7 +36,7 @@ int32 UTmvMediaTranscodeMuxer::OpenStream(UTmvMediaTranscodeJob* InParentJob, co
 	if (OutPath.IsEmpty())
 	{
 		const FText Message = LOCTEXT("EmptyOutputPath", "OutputPath is empty");
-		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::OpenStream: %s."), *Message.ToString());
+		UE_LOGF(LogTmvMedia, Error, "TranscodeMuxer::OpenStream: %ls.", *Message.ToString());
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return INDEX_NONE;
 	}
@@ -46,7 +46,7 @@ int32 UTmvMediaTranscodeMuxer::OpenStream(UTmvMediaTranscodeJob* InParentJob, co
 		if (!FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*OutPath))
 		{
 			const FText Message = FText::Format(LOCTEXT("FailedCreateOutputDir", "Failed to create output directory \"{0}\""), FText::FromString(OutPath));
-			UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::OpenStream: %s."), *Message.ToString());
+			UE_LOGF(LogTmvMedia, Error, "TranscodeMuxer::OpenStream: %ls.", *Message.ToString());
 			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return INDEX_NONE;
 		}
@@ -66,14 +66,14 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 	if (!InAccessUnit.IsValid())
 	{
 		const FText Message = LOCTEXT("InvalidAccessUnit", "Null access unit");
-		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+		UE_LOGF(LogTmvMedia, Error, "TranscodeMuxer::ReceiveAccessUnit: %ls.", *Message.ToString());
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		return; 
 	}
 
 	if (InAccessUnit->Num() == 0)
 	{
-		UE_LOG(LogTmvMedia, Warning, TEXT("ReceiveAccessUnit: Empty access unit (stream %d, frame %d)."), InStreamId, InTimeInfo.FrameIndex);
+		UE_LOGF(LogTmvMedia, Warning, "ReceiveAccessUnit: Empty access unit (stream %d, frame %d).", InStreamId, InTimeInfo.FrameIndex);
 		return;
 	}
 
@@ -83,7 +83,7 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 		if (!Streams.IsValidIndex(InStreamId))
 		{
 			const FText Message = LOCTEXT("InvalidStreamId", "Invalid stream id");
-			UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+			UE_LOGF(LogTmvMedia, Error, "TranscodeMuxer::ReceiveAccessUnit: %ls.", *Message.ToString());
 			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return;
 		}
@@ -92,7 +92,7 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 
 	if (!InParentJob)
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("ReceiveAccessUnit: Invalid Transcode Job."));
+		UE_LOGF(LogTmvMedia, Error, "ReceiveAccessUnit: Invalid Transcode Job.");
 		return;
 	}
 
@@ -110,14 +110,14 @@ void UTmvMediaTranscodeMuxer::ReceiveAccessUnit(
 		if (!File->Write(InAccessUnit->GetData(), InAccessUnit->Num()))
 		{
 			const FText Message = FText::Format(LOCTEXT("WriteFailed", "Failed to write access unit to file \"{0}\""), FText::FromString(FullFileName));
-			UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+			UE_LOGF(LogTmvMedia, Error, "TranscodeMuxer::ReceiveAccessUnit: %ls.", *Message.ToString());
 			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 		}
 	}
 	else
 	{
 		const FText Message = FText::Format(LOCTEXT("OpenFailed", "Failed to open output file for writing: \"{0}\""), FText::FromString(FullFileName));
-		UE_LOG(LogTmvMedia, Error, TEXT("TranscodeMuxer::ReceiveAccessUnit: %s."), *Message.ToString());
+		UE_LOGF(LogTmvMedia, Error, "TranscodeMuxer::ReceiveAccessUnit: %ls.", *Message.ToString());
 		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 	}
 }

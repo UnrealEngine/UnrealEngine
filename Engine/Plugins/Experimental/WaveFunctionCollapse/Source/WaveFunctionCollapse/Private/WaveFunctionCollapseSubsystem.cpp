@@ -15,11 +15,11 @@ AActor* UWaveFunctionCollapseSubsystem::Collapse(int32 TryCount /* = 1 */, int32
 {
 	if (!WFCModel)
 	{
-		UE_LOG(LogWFC, Error, TEXT("Invalid WFC Model"));
+		UE_LOGF(LogWFC, Error, "Invalid WFC Model");
 		return nullptr;
 	}
 	
-	UE_LOG(LogWFC, Display, TEXT("Starting WFC - Model: %s, Resolution %dx%dx%d"), *WFCModel->GetFName().ToString(), Resolution.X, Resolution.Y, Resolution.Z);
+	UE_LOGF(LogWFC, Display, "Starting WFC - Model: %ls, Resolution %dx%dx%d", *WFCModel->GetFName().ToString(), Resolution.X, Resolution.Y, Resolution.Z);
 
 	// Determinism settings
 	int32 ChosenRandomSeed = (RandomSeed != 0 ? RandomSeed : FMath::RandRange(1, TNumericLimits<int32>::Max()));
@@ -47,7 +47,7 @@ AActor* UWaveFunctionCollapseSubsystem::Collapse(int32 TryCount /* = 1 */, int32
 		while (!bSuccessfulSolve && CurrentTry<TryCount)
 		{
 			CurrentTry += 1;
-			UE_LOG(LogWFC, Warning, TEXT("Failed with Seed Value: %d. Trying again.  Attempt number: %d"), ChosenRandomSeed, CurrentTry);
+			UE_LOGF(LogWFC, Warning, "Failed with Seed Value: %d. Trying again.  Attempt number: %d", ChosenRandomSeed, CurrentTry);
 			ChosenRandomSeed = RandomStream.RandRange(1, TNumericLimits<int32>::Max());
 			
 			// Start from Original Initialized tiles
@@ -63,7 +63,7 @@ AActor* UWaveFunctionCollapseSubsystem::Collapse(int32 TryCount /* = 1 */, int32
 	}
 	else
 	{
-		UE_LOG(LogWFC, Error, TEXT("Invalid TryCount on Collapse: %d"), TryCount);
+		UE_LOGF(LogWFC, Error, "Invalid TryCount on Collapse: %d", TryCount);
 		return nullptr;
 	}
 
@@ -71,12 +71,12 @@ AActor* UWaveFunctionCollapseSubsystem::Collapse(int32 TryCount /* = 1 */, int32
 	if (bSuccessfulSolve)
 	{
 		AActor* SpawnedActor = SpawnActorFromTiles(Tiles);
-		UE_LOG(LogWFC, Display, TEXT("Success! Seed Value: %d. Spawned Actor: %s"), ChosenRandomSeed, *SpawnedActor->GetActorLabel());
+		UE_LOGF(LogWFC, Display, "Success! Seed Value: %d. Spawned Actor: %ls", ChosenRandomSeed, *SpawnedActor->GetActorLabel());
 		return SpawnedActor;
 	}
 	else
 	{
-		UE_LOG(LogWFC, Error, TEXT("Failed after %d tries."), TryCount);
+		UE_LOGF(LogWFC, Error, "Failed after %d tries.", TryCount);
 		return nullptr;
 	}
 }
@@ -159,7 +159,7 @@ void UWaveFunctionCollapseSubsystem::InitializeWFC(TArray<FWaveFunctionCollapseT
 	}
 	else
 	{
-		UE_LOG(LogWFC, Error, TEXT("Could not create Initial Tile from Model"));
+		UE_LOGF(LogWFC, Error, "Could not create Initial Tile from Model");
 	}
 
 }
@@ -513,7 +513,7 @@ bool UWaveFunctionCollapseSubsystem::Propagate(TArray<FWaveFunctionCollapseTile>
 				else
 				{
 					// Encountered Contradiction
-					UE_LOG(LogWFC, Error, TEXT("Encountered Contradiction on Index %d"), ObservationAdjacenctElement.Key);
+					UE_LOGF(LogWFC, Error, "Encountered Contradiction on Index %d", ObservationAdjacenctElement.Key);
 					return false;
 				}
 			}
@@ -648,12 +648,12 @@ AActor* UWaveFunctionCollapseSubsystem::SpawnActorFromTiles(const TArray<FWaveFu
 			}
 			else
 			{
-				UE_LOG(LogWFC, Warning, TEXT("Invalid Type, skipping: %s"), *BaseObject.ToString());
+				UE_LOGF(LogWFC, Warning, "Invalid Type, skipping: %ls", *BaseObject.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogWFC, Warning, TEXT("Unable to load object, skipping: %s"), *BaseObject.ToString());
+			UE_LOGF(LogWFC, Warning, "Unable to load object, skipping: %ls", *BaseObject.ToString());
 		}
 	}
 
@@ -684,7 +684,7 @@ void UWaveFunctionCollapseSubsystem::DeriveGridFromTransformBounds(const TArray<
 {
 	if (Transforms.IsEmpty())
 	{
-		UE_LOG(LogWFC, Error, TEXT("Empty Transform Array."));
+		UE_LOGF(LogWFC, Error, "Empty Transform Array.");
 		return;
 	}
 
@@ -773,7 +773,7 @@ void UWaveFunctionCollapseSubsystem::DeriveGridFromTransforms(const TArray<FTran
 {
 	if (Transforms.IsEmpty())
 	{
-		UE_LOG(LogWFC, Error, TEXT("Empty Transform Array."));
+		UE_LOGF(LogWFC, Error, "Empty Transform Array.");
 		return;
 	}
 
@@ -851,6 +851,6 @@ void UWaveFunctionCollapseSubsystem::DeriveGridFromTransforms(const TArray<FTran
 	}
 	for (TPair<FIntVector,FWaveFunctionCollapseOption> StarterOption : StarterOptions)
 	{
-		UE_LOG(LogWFC, Display, TEXT("StartOption at: %d,%d,%d"), StarterOption.Key.X, StarterOption.Key.Y, StarterOption.Key.Z);
+		UE_LOGF(LogWFC, Display, "StartOption at: %d,%d,%d", StarterOption.Key.X, StarterOption.Key.Y, StarterOption.Key.Z);
 	}
 }

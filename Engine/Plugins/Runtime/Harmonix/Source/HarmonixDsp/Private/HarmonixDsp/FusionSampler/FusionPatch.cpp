@@ -95,7 +95,7 @@ void UFusionPatch::PostEditChangeChainProperty(FPropertyChangedChainEvent& Prope
 	const FProperty* ChildChanged = PropertyChangedChainEvent.PropertyChain.GetHead()->GetNextNode()->GetValue();
 	if (ChildChanged && ChildChanged->GetFName() == GET_MEMBER_NAME_CHECKED(FFusionPatchData, Settings))
 	{
-		UE_LOG(LogFusionPatch, Log, TEXT("Fusion patch settings changed"));
+		UE_LOGF(LogFusionPatch, Log, "Fusion patch settings changed");
 		bSettingsChanged = true;
 	}
 
@@ -206,7 +206,7 @@ void UFusionPatch::Serialize(FArchive& Ar)
 	{
 		if (Version < FFusionPatchCustomVersion::PitchShifterNameRedirects)
 		{
-			UE_LOG(LogFusionPatch, Warning, TEXT("Fusion patch was loaded with an outdated version. Asset requires reimport: %s"), *GetPathName());
+			UE_LOGF(LogFusionPatch, Warning, "Fusion patch was loaded with an outdated version. Asset requires reimport: %ls", *GetPathName());
 		}
 
 		if (Version < FFusionPatchCustomVersion::DeprecatedPresets)
@@ -218,7 +218,7 @@ void UFusionPatch::Serialize(FArchive& Ar)
 
 			if (FusionPatchData.Presets_DEPRECATED.Num() > 1)
 			{
-				UE_LOG(LogFusionPatch, Warning, TEXT("Fusion patch (%s) has more than one preset, but presets have been deprecated. Only the first (Default) preset will be loaded"), *GetPathName());
+				UE_LOGF(LogFusionPatch, Warning, "Fusion patch (%ls) has more than one preset, but presets have been deprecated. Only the first (Default) preset will be loaded", *GetPathName());
 			}
 		}
 

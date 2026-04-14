@@ -50,7 +50,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				int32 RHSValue = RHSIndex >= 0 ? RHSInput.GetData()[RHSIndex] : 1;
 				if (LHSValue != RHSValue && LHSValue != 1 && RHSValue != 1)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("ElementWiseBinary: Could not compute the shape, input shapes are not compatible"));
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "ElementWiseBinary: Could not compute the shape, input shapes are not compatible");
 					return -1;
 				}
 				int32 OutputValue = FMath::Max(LHSValue, RHSValue);
@@ -65,7 +65,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (OutputTensors[0]->GetDataType() != ENNETensorDataType::Float && !OutputTensors[0]->HasPreparedData())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("ElementWiseBinary: Output tensor could not be made constant nor it was of float type. Only floats are supported at the moment."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "ElementWiseBinary: Output tensor could not be made constant nor it was of float type. Only floats are supported at the moment.");
 				return -1;
 			}
 			

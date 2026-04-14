@@ -415,7 +415,7 @@ void FRewindDebugger::RefreshDebugTracks()
 		{
 			if (DebugTrack->Update())
 			{
-				UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed by: '%s'"), *DebugTrack->GetDisplayName().ToString());
+				UE_LOGF(LogRewindDebugger, Verbose, "List changed by: '%ls'", *DebugTrack->GetDisplayName().ToString());
 				bChanged = true;
 			}
 		}
@@ -1634,7 +1634,7 @@ void FRewindDebugger::MakeWorldsMenu(UToolMenu* Menu)
 				const FObjectInfo* ObjectInfo = GameplayProvider->FindObjectInfo(WorldInfo.Id);
 				if (ObjectInfo == nullptr)
 				{
-					UE_LOG(LogRewindDebugger, Error, TEXT("Unable to find Object information associated to the provided World Id. Might be caused by missing data in the recording."));
+					UE_LOGF(LogRewindDebugger, Error, "Unable to find Object information associated to the provided World Id. Might be caused by missing data in the recording.");
 					return;
 				}
 				FString Name = ObjectInfo->Name;
@@ -2007,7 +2007,7 @@ void FRewindDebugger::SetObjectToDebug(const RewindDebugger::FObjectId ObjectId)
 
 	if (GetAnalysisSession() == nullptr)
 	{
-		UE_LOG(LogRewindDebugger, Log, TEXT("Unable to set the object to debug since there is no active session"));
+		UE_LOGF(LogRewindDebugger, Log, "Unable to set the object to debug since there is no active session");
 		return;
 	}
 

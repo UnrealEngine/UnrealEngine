@@ -256,7 +256,7 @@ void FCommonInputPreprocessor::RefreshCurrentInputMethod(ECommonInputType InputM
 				const FName BestGamepadType = UCommonInputPlatformSettings::Get()->GetBestGamepadNameForHardware(GamepadInputType, DeviceScope.InputClassName, HardwareDeviceIdentifierString);
 				if (BestGamepadType != GamepadInputType)
 				{
-					UE_LOG(LogCommonInput, Log, TEXT("UCommonInputSubsystem: Autodetect changed GamepadInputType to %s"), *BestGamepadType.ToString());
+					UE_LOGF(LogCommonInput, Log, "UCommonInputSubsystem: Autodetect changed GamepadInputType to %ls", *BestGamepadType.ToString());
 					InputSubsystem.SetGamepadInputType(BestGamepadType);
 					OnGamepadChangeDetected.Broadcast(BestGamepadType);
 				}

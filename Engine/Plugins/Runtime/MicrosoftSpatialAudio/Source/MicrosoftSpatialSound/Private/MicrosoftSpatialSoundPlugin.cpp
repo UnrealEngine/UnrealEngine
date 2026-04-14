@@ -137,7 +137,7 @@ static void LogMicrosoftSpatialAudioError(HRESULT Result, int32 LineNumber)
 	ErrorString = FString::Printf(TEXT("UKNOWN: '%d'"), (int32)Result);
 #endif
 	ErrorString = FString::Printf(TEXT("%s, line number %d"), *ErrorString, LineNumber);
-	UE_LOG(LogMicrosoftSpatialSound, Error, TEXT("%s"), *ErrorString);
+	UE_LOGF(LogMicrosoftSpatialSound, Error, "%ls", *ErrorString);
 }
 
 // Macro to check result code for XAudio2 failure, get the string version, log, and goto a cleanup
@@ -285,7 +285,7 @@ void FMicrosoftSpatialSound::ProcessAudio(const FAudioPluginSourceInputData& Inp
 
 	if (SamplesWritten != NumSamplesToPush)
 	{
-		UE_LOG(LogMicrosoftSpatialSound, Warning, TEXT("Source circular buffers should be bigger!"));
+		UE_LOGF(LogMicrosoftSpatialSound, Warning, "Source circular buffers should be bigger!");
 	}
 
 	FVector NewPosition = UnrealToMicrosoftSpatialSoundCoordinates(InputData.SpatializationParams->EmitterPosition, InputData.SpatializationParams->Distance);
@@ -330,7 +330,7 @@ uint32 FMicrosoftSpatialSound::Run()
 	{
 		if (!bWarnedMicrosoftSpatialSoundDynamicObjectCountIsZero && SAC->GetMaxDynamicObjects() == 0)
 		{
-			UE_LOG(LogMicrosoftSpatialSound, Warning, TEXT("Microsoft Spatial Sound has zero MaxDynamicObjects.  No sounds can play!  You need to enable Spatial Sound (Windows Sonic for Headphones) in your PC audio settings then restart Unreal."));
+			UE_LOGF(LogMicrosoftSpatialSound, Warning, "Microsoft Spatial Sound has zero MaxDynamicObjects.  No sounds can play!  You need to enable Spatial Sound (Windows Sonic for Headphones) in your PC audio settings then restart Unreal.");
 			bWarnedMicrosoftSpatialSoundDynamicObjectCountIsZero = true;
 		}
 
@@ -342,7 +342,7 @@ uint32 FMicrosoftSpatialSound::Run()
 	{
 		if (SAC->WaitTillBufferCompletionEvent())
 		{
-			//UE_LOG(LogMicrosoftSpatialSound, Warning, TEXT("Microsoft Spatial Sound buffer completion event timed out."));
+			//UE_LOGF(LogMicrosoftSpatialSound, Warning, "Microsoft Spatial Sound buffer completion event timed out.");
 		}
 
 		// We need to lock while updating the spatial renderer		
@@ -383,7 +383,7 @@ uint32 FMicrosoftSpatialSound::Run()
 				}
 				else
 				{
-					UE_LOG(LogTemp, Log, TEXT("Foo"));
+					UE_LOGF(LogTemp, Log, "Foo");
 					float* OutBuffer = nullptr;
 					uint32 BufferLength = 0;
 					Result = Object.ObjectHandle->GetBuffer((BYTE**)&OutBuffer, &BufferLength);
@@ -422,7 +422,7 @@ void FMicrosoftSpatialSoundModule::StartupModule()
 	LibraryHandle = FPlatformProcess::GetDllHandle(*(ThirdPartyDir / DllName));
 	if (LibraryHandle == nullptr)
 	{
-		UE_LOG(LogMicrosoftSpatialSound, Warning, TEXT("Failed to load the SpatialAudioClientInterop DLL"));
+		UE_LOGF(LogMicrosoftSpatialSound, Warning, "Failed to load the SpatialAudioClientInterop DLL");
 	}
 
 	IModularFeatures::Get().RegisterModularFeature(FMicrosoftSpatialSoundPluginFactory::GetModularFeatureName(), &PluginFactory);

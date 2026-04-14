@@ -133,7 +133,7 @@ int32 FChaosVDRecordingControls::GetMaxConnectionRetriesInternal() const
 	}
 
 	const int32 DefaultValue = FRecordingControls::GetMaxConnectionRetriesInternal();
-	UE_LOG(LogChaosVDEditor, Warning, TEXT("Failed to obtain setting object. Setting the retries attempts to connect to a session to %d as a fallback."), DefaultValue);
+	UE_LOGF(LogChaosVDEditor, Warning, "Failed to obtain setting object. Setting the retries attempts to connect to a session to %d as a fallback.", DefaultValue);
 	return DefaultValue;
 }
 
@@ -145,7 +145,7 @@ UE::TraceBasedDebuggers::ETraceTransportMode FChaosVDRecordingControls::GetTrans
 	}
 
 	UE::TraceBasedDebuggers::ETraceTransportMode DefaultValue = FRecordingControls::GetTransportModeOverrideForTargetTypeInternal(InBuildTarget);
-	UE_LOG(LogChaosVDEditor, Warning, TEXT("Failed to obtain setting object. Setting the retries attempts to connect to a session to %s as a fallback."), *UEnum::GetValueAsString(DefaultValue));
+	UE_LOGF(LogChaosVDEditor, Warning, "Failed to obtain setting object. Setting the retries attempts to connect to a session to %ls as a fallback.", *UEnum::GetValueAsString(DefaultValue));
 	return DefaultValue;
 }
 

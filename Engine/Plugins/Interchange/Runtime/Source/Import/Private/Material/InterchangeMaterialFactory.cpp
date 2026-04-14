@@ -1098,7 +1098,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("No parent material was found."))
+						UE_LOGF(LogInterchangeImport, Error, "No parent material was found.")
 					}
 				}
 #endif
@@ -1139,7 +1139,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::BeginIm
 			}
 			else
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Invalid Decal Material Parent Path. Can't create a Decal Material Instance."));
+				UE_LOGF(LogInterchangeImport, Error, "Invalid Decal Material Parent Path. Can't create a Decal Material Instance.");
 			}
 		}
 #endif // #if WITH_EDITOR
@@ -1179,14 +1179,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFactory::ImportA
 
 	if (!MaterialObject)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not import the Material asset %s because the asset does not exist."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not import the Material asset %ls because the asset does not exist.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
 	UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(MaterialObject);
 	if (!ensure(MaterialInterface))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not cast to Material asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not cast to Material asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -2352,7 +2352,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeMaterialFunctionFactory:
 
 	if (!MaterialObject)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not import the Material asset %s because the asset does not exist."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not import the Material asset %ls because the asset does not exist.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 

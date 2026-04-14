@@ -99,7 +99,7 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 		TArray<UMovieGraphRenderPassNode*> Renderers = EvaluatedConfig->GetSettingsForBranch<UMovieGraphRenderPassNode>(Branch, bIncludeCDOs, bExactMatch);
 		if (RenderLayerNode && Renderers.Num() == 0)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found RenderLayer: \"%s\" but no Renderers defined."), *Branch.ToString());
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Found RenderLayer: \"%ls\" but no Renderers defined.", *Branch.ToString());
 		}
 
 		for (UMovieGraphRenderPassNode* RenderPassNode : Renderers)
@@ -123,7 +123,7 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 		}
 	}
 
-	//UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found: %d Render Passes:"), OutputPasses.Num());
+	//UE_LOGF(LogMovieRenderPipeline, Warning, "Found: %d Render Passes:", OutputPasses.Num());
 	int32 TotalLayerCount = 0;
 	int32 CameraCount = 1;
 	for (const FMovieGraphPass& Pass : OutputPasses)
@@ -165,7 +165,7 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 		RenderPassesInUse.Add(RenderPassCDO);
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished initializing %d Render Passes (with %d total layers and %d cameras)."), OutputPasses.Num(), TotalLayerCount, CameraCount);
+	UE_LOGF(LogMovieRenderPipeline, Log, "Finished initializing %d Render Passes (with %d total layers and %d cameras).", OutputPasses.Num(), TotalLayerCount, CameraCount);
 }
 
 void UMovieGraphDefaultRenderer::TeardownRenderingPipelineForShot(UMoviePipelineExecutorShot* InShot)
@@ -551,10 +551,10 @@ void UMovieGraphDefaultRenderer::WarnAboutAnimatedOverscan(float InInitialOversc
 	{
 		UMoviePipelineExecutorShot* CurrentShot = GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()];
 		
-		UE_LOG(
+		UE_LOGF(
 			LogMovieRenderPipeline,
 			Warning,
-			TEXT("Overscan on camera %s changed since start of frame in shot %s, using cached overscan value of %f instead"),
+			"Overscan on camera %ls changed since start of frame in shot %ls, using cached overscan value of %f instead",
 			*CurrentShot->OuterName,
 			*CurrentShot->InnerName,
 			InInitialOverscan);
@@ -589,7 +589,7 @@ TObjectPtr<UTextureRenderTarget2D> UMovieGraphDefaultRenderer::CreateViewRenderT
 	NewTarget->TargetGamma = InInitParams.TargetGamma;
 	NewTarget->InitCustomFormat(InInitParams.Size.X, InInitParams.Size.Y, InInitParams.PixelFormat, InInitParams.bForceLinearGamma);
 	int32 ResourceSizeBytes = NewTarget->GetResourceSizeBytes(EResourceSizeMode::Type::EstimatedTotal);
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a View Render Target sized: (%d, %d), Bytes: %d"), InInitParams.Size.X, InInitParams.Size.Y, ResourceSizeBytes);
+	UE_LOGF(LogMovieRenderPipeline, Log, "Allocated a View Render Target sized: (%d, %d), Bytes: %d", InInitParams.Size.X, InInitParams.Size.Y, ResourceSizeBytes);
 
 	return NewTarget;
 }
@@ -613,7 +613,7 @@ FMoviePipelineSurfaceQueuePtr UMovieGraphDefaultRenderer::CreateSurfaceQueue(con
 	// ToDo: Refactor these to be dynamically sized, but also allow putting a cap on them. We need at least enough to submit everything for one render
 	FMoviePipelineSurfaceQueuePtr SurfaceQueue = MakeShared<FMoviePipelineSurfaceQueue, ESPMode::ThreadSafe>(InInitParams.Size, InInitParams.PixelFormat, 6, true);
 	
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a Surface Queue sized: (%d, %d)"), InInitParams.Size.X, InInitParams.Size.Y);
+	UE_LOGF(LogMovieRenderPipeline, Log, "Allocated a Surface Queue sized: (%d, %d)", InInitParams.Size.X, InInitParams.Size.Y);
 	return SurfaceQueue;
 }
 

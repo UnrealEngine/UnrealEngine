@@ -35,7 +35,7 @@ bool FAvaPlaybackServerProcess::Launch()
 {
 	if (IsLaunched())
 	{
-		UE_LOG(LogAvaMedia, Warning, TEXT("Local playback server is already running."));
+		UE_LOGF(LogAvaMedia, Warning, "Local playback server is already running.");
 		return true;
 	}
 
@@ -64,8 +64,8 @@ bool FAvaPlaybackServerProcess::Launch()
 	constexpr bool bLaunchWindowHidden = false;
 	constexpr uint32 PriorityModifier = 0;
 
-	UE_LOG(LogAvaMedia, Log, TEXT("Launching a playback server in game mode in a new process with the following command line:"));
-	UE_LOG(LogAvaMedia, Log, TEXT("%s %s"), *ExecutablePath, *CommandLine);
+	UE_LOGF(LogAvaMedia, Log, "Launching a playback server in game mode in a new process with the following command line:");
+	UE_LOGF(LogAvaMedia, Log, "%ls %ls", *ExecutablePath, *CommandLine);
 
 	ProcessHandle = FPlatformProcess::CreateProc(
 		*ExecutablePath, *CommandLine, bLaunchDetached,
@@ -105,8 +105,8 @@ TSharedPtr<FAvaPlaybackServerProcess> FAvaPlaybackServerProcess::Find(const FAva
 			}
 
 			// Warn about the server name collision issue.
-			UE_LOG(LogAvaMedia, Warning, TEXT("Found Connected Server \"%s\" but it is not a local process."), *LocalServerName);
-			UE_LOG(LogAvaMedia, Warning, TEXT("This indicates a name collision between the servers. The local server should be renamed."));
+			UE_LOGF(LogAvaMedia, Warning, "Found Connected Server \"%ls\" but it is not a local process.", *LocalServerName);
+			UE_LOGF(LogAvaMedia, Warning, "This indicates a name collision between the servers. The local server should be renamed.");
 		}
 	}
 

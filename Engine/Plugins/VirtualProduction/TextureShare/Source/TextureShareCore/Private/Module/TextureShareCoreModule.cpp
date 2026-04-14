@@ -21,12 +21,12 @@ ITextureShareCoreAPI& FTextureShareCoreModule::GetTextureShareCoreAPI()
 
 void FTextureShareCoreModule::StartupModule()
 {
-	UE_LOG(LogTextureShareCore, Log, TEXT("TextureShareCore module startup"));
+	UE_LOGF(LogTextureShareCore, Log, "TextureShareCore module startup");
 }
 
 void FTextureShareCoreModule::ShutdownModule()
 {
-	UE_LOG(LogTextureShareCore, Log, TEXT("TextureShareCore module shutdown"));
+	UE_LOGF(LogTextureShareCore, Log, "TextureShareCore module shutdown");
 
 	ShutdownModuleImpl();
 }

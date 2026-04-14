@@ -226,11 +226,11 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 			{
 				World->DestroyActor(OldActor);
 
-				UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behavior sets Blueprint Asset %s"), *InSetterObject->GetName());
+				UE_LOGF(LogRemoteControl, Verbose, "Path Behavior sets Blueprint Asset %ls", *InSetterObject->GetName());
 				return true;
 			}
 
-			UE_LOG(LogRemoteControl, Error, TEXT("Path Behavior unable to delete old Actor %s"), *OldActor->GetName());
+			UE_LOGF(LogRemoteControl, Error, "Path Behavior unable to delete old Actor %ls", *OldActor->GetName());
 			OldActor->UObject::Rename(*OldActorName.ToString(), OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			OldActor->RegisterAllComponents();
 
@@ -256,7 +256,7 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 						{
 							if (ObjectProperty->PropertyClass && (SetterObjectClass == ObjectProperty->PropertyClass || SetterObjectClass->IsChildOf(ObjectProperty->PropertyClass)))
 							{
-								UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behavior sets Array Property %s"), *InSetterObject->GetName());
+								UE_LOGF(LogRemoteControl, Verbose, "Path Behavior sets Array Property %ls", *InSetterObject->GetName());
 								SubPropertyHandle->SetValue(InSetterObject);
 								return true;
 							}
@@ -269,14 +269,14 @@ bool URCSetAssetByPathActionNew::SetInternalAsset(UObject* InSetterObject)
 		{
 			if (ObjectProperty->PropertyClass && (SetterObjectClass == ObjectProperty->PropertyClass || SetterObjectClass->IsChildOf(ObjectProperty->PropertyClass)))
 			{
-				UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behavior sets Property %s"), *InSetterObject->GetName());
+				UE_LOGF(LogRemoteControl, Verbose, "Path Behavior sets Property %ls", *InSetterObject->GetName());
 				PropertyHandle->SetValue(InSetterObject);
 				return true;
 			}
 		}
 	}
 
-	UE_LOG(LogRemoteControl, Error, TEXT("Path Behavior fails to set Asset %s"), *InSetterObject->GetName());
+	UE_LOGF(LogRemoteControl, Error, "Path Behavior fails to set Asset %ls", *InSetterObject->GetName());
 	return false;
 }
 

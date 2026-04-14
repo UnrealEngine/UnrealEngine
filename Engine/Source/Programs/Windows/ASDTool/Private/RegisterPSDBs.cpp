@@ -93,7 +93,7 @@ public:
 
 	HRESULT STDMETHODCALLTYPE HandleDriverUpdate(ID3DShaderCacheInstaller* pInstaller)
 	{
-		UE_LOG(LogASDTool, Display, TEXT("Driver update notification received"));
+		UE_LOGF(LogASDTool, Display, "Driver update notification received");
 		return S_OK;
 	}
 
@@ -118,11 +118,11 @@ public:
 		{
 			// COM is already initialized on this thread with a different apartment model.
 			// This is non-fatal -- do not treat as failure, and do not call CoUninitialize on exit.
-			UE_LOG(LogASDTool, Verbose, TEXT("COM already initialized with different apartment model (RPC_E_CHANGED_MODE) -- continuing"));
+			UE_LOGF(LogASDTool, Verbose, "COM already initialized with different apartment model (RPC_E_CHANGED_MODE) -- continuing");
 		}
 		else if (FAILED(hr))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to initialize COM: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "Failed to initialize COM: 0x%08X", hr);
 			return false;
 		}
 		else
@@ -133,7 +133,7 @@ public:
 		hr = D3D12GetInterface(CLSID_D3DShaderCacheInstallerFactory, IID_PPV_ARGS(&Factory));
 		if (FAILED(hr) || !Factory)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to get D3DShaderCacheInstallerFactory: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "Failed to get D3DShaderCacheInstallerFactory: 0x%08X", hr);
 			Shutdown();  // COM was initialized -- must uninitialize before returning
 			return false;
 		}
@@ -144,12 +144,12 @@ public:
 
 		if (FAILED(hr) || !Installer)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to create shader cache installer: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "Failed to create shader cache installer: 0x%08X", hr);
 			Shutdown();  // COM was initialized -- must uninitialize before returning
 			return false;
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("Shader cache installer initialized"));
+		UE_LOGF(LogASDTool, Display, "Shader cache installer initialized");
 
 		// Create explorer (needed for Unregister to look up apps by exe path)
 		IDXGIFactory* DXGIFactory = nullptr;
@@ -166,7 +166,7 @@ public:
 
 		if (FAILED(hr) || !Explorer)
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Failed to create shader cache explorer: 0x%08X (Unregister will not work)"), hr);
+			UE_LOGF(LogASDTool, Warning, "Failed to create shader cache explorer: 0x%08X (Unregister will not work)", hr);
 		}
 
 		return true;
@@ -192,13 +192,13 @@ public:
 		HRESULT hr = Installer->RegisterApplication(*ExePath, &AppDesc, IID_PPV_ARGS(&Application));
 		if (FAILED(hr) || !Application)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to register application: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "Failed to register application: 0x%08X", hr);
 			return false;
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("Application registered: %s"), *AppName);
-		UE_LOG(LogASDTool, Display, TEXT("  Exe: %s"), *ExeFilename);
-		UE_LOG(LogASDTool, Display, TEXT("  Path: %s"), *ExePath);
+		UE_LOGF(LogASDTool, Display, "Application registered: %ls", *AppName);
+		UE_LOGF(LogASDTool, Display, "  Exe: %ls", *ExeFilename);
+		UE_LOGF(LogASDTool, Display, "  Path: %ls", *ExePath);
 		return true;
 	}
 
@@ -228,15 +228,15 @@ public:
 
 		if (FAILED(hr))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to register component '%s': 0x%08X"), *ComponentName, hr);
+			UE_LOGF(LogASDTool, Error, "Failed to register component '%ls': 0x%08X", *ComponentName, hr);
 			return false;
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("Component registered: %s"), *ComponentName);
-		UE_LOG(LogASDTool, Display, TEXT("  SODB: %s"), *SODBPath);
+		UE_LOGF(LogASDTool, Display, "Component registered: %ls", *ComponentName);
+		UE_LOGF(LogASDTool, Display, "  SODB: %ls", *SODBPath);
 		for (const auto& Entry : PSDBEntries)
 		{
-			UE_LOG(LogASDTool, Display, TEXT("  PSDB [%s]: %s"), *Entry.Key, *Entry.Value);
+			UE_LOGF(LogASDTool, Display, "  PSDB [%ls]: %ls", *Entry.Key, *Entry.Value);
 		}
 
 		if (Component) { Component->Release(); }
@@ -255,7 +255,7 @@ public:
 		uint32 MaxCount = Installer->GetMaxPrecompileTargetCount();
 		if (MaxCount == 0)
 		{
-			UE_LOG(LogASDTool, Display, TEXT("No precompile targets available"));
+			UE_LOGF(LogASDTool, Display, "No precompile targets available");
 			return true;
 		}
 
@@ -276,20 +276,20 @@ public:
 
 		if (FAILED(hr))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to get precompile targets: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "Failed to get precompile targets: 0x%08X", hr);
 			return false;
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT(""));
-		UE_LOG(LogASDTool, Display, TEXT("=== Available Precompile Targets ==="));
+		UE_LOGF(LogASDTool, Display, "");
+		UE_LOGF(LogASDTool, Display, "=== Available Precompile Targets ===");
 		for (uint32 i = 0; i < TargetCount; i++)
 		{
-			UE_LOG(LogASDTool, Display, TEXT("  Target %d:"), i);
-			UE_LOG(LogASDTool, Display, TEXT("    Adapter Family: %s"), Targets[i].szAdapterFamily);
-			UE_LOG(LogASDTool, Display, TEXT("    ABI Support: %llu - %llu"),
+			UE_LOGF(LogASDTool, Display, "  Target %d:", i);
+			UE_LOGF(LogASDTool, Display, "    Adapter Family: %ls", Targets[i].szAdapterFamily);
+			UE_LOGF(LogASDTool, Display, "    ABI Support: %llu - %llu",
 				Targets[i].MinimumABISupportVersion, Targets[i].MaximumABISupportVersion);
-			UE_LOG(LogASDTool, Display, TEXT("    Compiler Version: 0x%016llX"), Targets[i].CompilerVersion.Version);
-			UE_LOG(LogASDTool, Display, TEXT("    App Profile Version: 0x%016llX"), Targets[i].ApplicationProfileVersion.Version);
+			UE_LOGF(LogASDTool, Display, "    Compiler Version: 0x%016llX", Targets[i].CompilerVersion.Version);
+			UE_LOGF(LogASDTool, Display, "    App Profile Version: 0x%016llX", Targets[i].ApplicationProfileVersion.Version);
 		}
 
 		return true;
@@ -300,8 +300,8 @@ public:
 		if (!Installer) { return false; }
 
 		uint32 AppCount = Installer->GetApplicationCount();
-		UE_LOG(LogASDTool, Display, TEXT(""));
-		UE_LOG(LogASDTool, Display, TEXT("=== Registered Applications: %d ==="), AppCount);
+		UE_LOGF(LogASDTool, Display, "");
+		UE_LOGF(LogASDTool, Display, "=== Registered Applications: %d ===", AppCount);
 
 		for (uint32 i = 0; i < AppCount; i++)
 		{
@@ -315,11 +315,11 @@ public:
 			D3D_SHADER_CACHE_APPLICATION_DESC Desc = {};
 			App->GetDesc(&Desc);
 
-			UE_LOG(LogASDTool, Display, TEXT(""));
-			UE_LOG(LogASDTool, Display, TEXT("  [%d] %s"), i, Desc.pName ? Desc.pName : TEXT("(null)"));
-			UE_LOG(LogASDTool, Display, TEXT("      Exe: %s"), Desc.pExeFilename ? Desc.pExeFilename : TEXT("(null)"));
-			UE_LOG(LogASDTool, Display, TEXT("      Path: %s"), ExePath ? ExePath : TEXT("(null)"));
-			UE_LOG(LogASDTool, Display, TEXT("      Engine: %s"), Desc.pEngineName ? Desc.pEngineName : TEXT("(null)"));
+			UE_LOGF(LogASDTool, Display, "");
+			UE_LOGF(LogASDTool, Display, "  [%d] %ls", i, Desc.pName ? Desc.pName : TEXT("(null)"));
+			UE_LOGF(LogASDTool, Display, "      Exe: %ls", Desc.pExeFilename ? Desc.pExeFilename : TEXT("(null)"));
+			UE_LOGF(LogASDTool, Display, "      Path: %ls", ExePath ? ExePath : TEXT("(null)"));
+			UE_LOGF(LogASDTool, Display, "      Engine: %ls", Desc.pEngineName ? Desc.pEngineName : TEXT("(null)"));
 
 			uint32 CompCount = App->GetComponentCount();
 			for (uint32 j = 0; j < CompCount; j++)
@@ -334,8 +334,8 @@ public:
 				const wchar_t* SODBPath = nullptr;
 				Comp->GetStateObjectDatabasePath(&SODBPath);
 
-				UE_LOG(LogASDTool, Display, TEXT("      Component [%d]: %s"), j, CompName ? CompName : TEXT("(null)"));
-				UE_LOG(LogASDTool, Display, TEXT("        SODB: %s"), SODBPath ? SODBPath : TEXT("(null)"));
+				UE_LOGF(LogASDTool, Display, "      Component [%d]: %ls", j, CompName ? CompName : TEXT("(null)"));
+				UE_LOGF(LogASDTool, Display, "        SODB: %ls", SODBPath ? SODBPath : TEXT("(null)"));
 
 				uint32 PSDBCount = Comp->GetPrecompiledShaderDatabaseCount();
 				if (PSDBCount > 0)
@@ -346,7 +346,7 @@ public:
 					{
 						for (uint32 k = 0; k < PSDBCount; k++)
 						{
-							UE_LOG(LogASDTool, Display, TEXT("        PSDB [%s]: %s"),
+							UE_LOGF(LogASDTool, Display, "        PSDB [%ls]: %ls",
 								PSDBProps[k].pAdapterFamily ? PSDBProps[k].pAdapterFamily : TEXT("(null)"),
 								PSDBProps[k].pPsdbPath ? PSDBProps[k].pPsdbPath : TEXT("(null)"));
 						}
@@ -369,11 +369,11 @@ public:
 		HRESULT hr = Installer->ClearAllState();
 		if (FAILED(hr))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to clear all registrations: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "Failed to clear all registrations: 0x%08X", hr);
 			return false;
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("All shader cache registrations cleared"));
+		UE_LOGF(LogASDTool, Display, "All shader cache registrations cleared");
 		return true;
 	}
 
@@ -381,7 +381,7 @@ public:
 	{
 		if (!Explorer)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Shader cache explorer not available - cannot unregister"));
+			UE_LOGF(LogASDTool, Error, "Shader cache explorer not available - cannot unregister");
 			return false;
 		}
 
@@ -390,7 +390,7 @@ public:
 
 		if (FAILED(hr) || !AppToRemove)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Application not found for path: %s (0x%08X)"), *ExePath, hr);
+			UE_LOGF(LogASDTool, Error, "Application not found for path: %ls (0x%08X)", *ExePath, hr);
 			return false;
 		}
 
@@ -399,11 +399,11 @@ public:
 
 		if (FAILED(hr))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to remove application: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "Failed to remove application: 0x%08X", hr);
 			return false;
 		}
 
-		UE_LOG(LogASDTool, Display, TEXT("Application unregistered: %s"), *ExePath);
+		UE_LOGF(LogASDTool, Display, "Application unregistered: %ls", *ExePath);
 		return true;
 	}
 
@@ -489,25 +489,25 @@ struct FRegisterPSDBsArgs
 
 static void PrintRegisterPSDBsUsage()
 {
-	UE_LOG(LogASDTool, Display, TEXT("RegisterPSDBs: register Precompiled Shader Databases with the D3D12 runtime"));
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("Required flags (for registration):"));
-	UE_LOG(LogASDTool, Display, TEXT("    -PSDBDir=<dir>            Directory with .psdb or .psdb.oodle files"));
-	UE_LOG(LogASDTool, Display, TEXT("    -SODBPath=<file>          Path to the SODB file"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Name=<string>            Application name"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ExeFilename=<string>     Application exe filename"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ExePath=<path>           Full path to application exe"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>          Engine name"));
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("Optional flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ComponentName=<string>   Component name (default: \"default\")"));
-	UE_LOG(LogASDTool, Display, TEXT("    -OutputDir=<dir>          Where to write decompressed PSDBs (default: next to .oodle files)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -AdapterFamily=<string>   Register only for this adapter family (default: auto-detect local GPU)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ListOnly                 List existing registrations"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Unregister               Remove registration for this app"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ClearAll                 Clear ALL registrations (WARNING)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -QueryTargets             Query available precompile targets"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Help                     Print this help message"));
+	UE_LOGF(LogASDTool, Display, "RegisterPSDBs: register Precompiled Shader Databases with the D3D12 runtime");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Required flags (for registration):");
+	UE_LOGF(LogASDTool, Display, "    -PSDBDir=<dir>            Directory with .psdb or .psdb.oodle files");
+	UE_LOGF(LogASDTool, Display, "    -SODBPath=<file>          Path to the SODB file");
+	UE_LOGF(LogASDTool, Display, "    -Name=<string>            Application name");
+	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>     Application exe filename");
+	UE_LOGF(LogASDTool, Display, "    -ExePath=<path>           Full path to application exe");
+	UE_LOGF(LogASDTool, Display, "    -Engine=<string>          Engine name");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Optional flags:");
+	UE_LOGF(LogASDTool, Display, "    -ComponentName=<string>   Component name (default: \"default\")");
+	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>          Where to write decompressed PSDBs (default: next to .oodle files)");
+	UE_LOGF(LogASDTool, Display, "    -AdapterFamily=<string>   Register only for this adapter family (default: auto-detect local GPU)");
+	UE_LOGF(LogASDTool, Display, "    -ListOnly                 List existing registrations");
+	UE_LOGF(LogASDTool, Display, "    -Unregister               Remove registration for this app");
+	UE_LOGF(LogASDTool, Display, "    -ClearAll                 Clear ALL registrations (WARNING)");
+	UE_LOGF(LogASDTool, Display, "    -QueryTargets             Query available precompile targets");
+	UE_LOGF(LogASDTool, Display, "    -Help                     Print this help message");
 }
 
 // Always returns true -- required field validation is deferred to ValidateRegistrationArgs()
@@ -547,12 +547,12 @@ static bool ValidateRegistrationArgs(const FRegisterPSDBsArgs& Args)
 		Args.ExeFilename.IsEmpty() || Args.ExePath.IsEmpty() || Args.EngineName.IsEmpty())
 	{
 		PrintRegisterPSDBsUsage();
-		if (Args.PSDBDir.IsEmpty())     UE_LOG(LogASDTool, Error, TEXT("Missing -PSDBDir"));
-		if (Args.SODBPath.IsEmpty())    UE_LOG(LogASDTool, Error, TEXT("Missing -SODBPath"));
-		if (Args.AppName.IsEmpty())     UE_LOG(LogASDTool, Error, TEXT("Missing -Name"));
-		if (Args.ExeFilename.IsEmpty()) UE_LOG(LogASDTool, Error, TEXT("Missing -ExeFilename"));
-		if (Args.ExePath.IsEmpty())     UE_LOG(LogASDTool, Error, TEXT("Missing -ExePath"));
-		if (Args.EngineName.IsEmpty())  UE_LOG(LogASDTool, Error, TEXT("Missing -Engine"));
+		if (Args.PSDBDir.IsEmpty())     UE_LOGF(LogASDTool, Error, "Missing -PSDBDir");
+		if (Args.SODBPath.IsEmpty())    UE_LOGF(LogASDTool, Error, "Missing -SODBPath");
+		if (Args.AppName.IsEmpty())     UE_LOGF(LogASDTool, Error, "Missing -Name");
+		if (Args.ExeFilename.IsEmpty()) UE_LOGF(LogASDTool, Error, "Missing -ExeFilename");
+		if (Args.ExePath.IsEmpty())     UE_LOGF(LogASDTool, Error, "Missing -ExePath");
+		if (Args.EngineName.IsEmpty())  UE_LOGF(LogASDTool, Error, "Missing -Engine");
 		return false;
 	}
 	return true;
@@ -566,7 +566,7 @@ static int32 FindPSDBFiles(
 {
 	if (Args.PSDBDir.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("PSDBDir is empty -- cannot search for PSDB files"));
+		UE_LOGF(LogASDTool, Error, "PSDBDir is empty -- cannot search for PSDB files");
 		return 1;
 	}
 
@@ -596,11 +596,11 @@ static int32 FindPSDBFiles(
 
 	if (OutPSDBFiles.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("No PSDB files found for adapter family '%s' in '%s'"), *AdapterFamily, *Args.PSDBDir);
+		UE_LOGF(LogASDTool, Error, "No PSDB files found for adapter family '%ls' in '%ls'", *AdapterFamily, *Args.PSDBDir);
 		return 1;
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("Found %d PSDB file(s) for %s"), OutPSDBFiles.Num(), *AdapterFamily);
+	UE_LOGF(LogASDTool, Display, "Found %d PSDB file(s) for %ls", OutPSDBFiles.Num(), *AdapterFamily);
 
 	return 0;
 }
@@ -630,7 +630,7 @@ static int32 PrepareRegistrationEntries(
 
 			if (!DecompressFile(PSDBFile, FinalPSDBPath, PSDB_COMPRESSED_MAGIC))
 			{
-				UE_LOG(LogASDTool, Error, TEXT("Failed to decompress: %s"), *PSDBFile);
+				UE_LOGF(LogASDTool, Error, "Failed to decompress: %ls", *PSDBFile);
 				return 1;
 			}
 		}
@@ -662,7 +662,7 @@ static int32 HandleUtilityCommand(const FRegisterPSDBsArgs& Args, FShaderCacheRe
 	{
 		if (Args.ExePath.IsEmpty())
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Missing -ExePath for unregister"));
+			UE_LOGF(LogASDTool, Error, "Missing -ExePath for unregister");
 			return 1;
 		}
 		return Registration.Unregister(Args.ExePath) ? 0 : 1;
@@ -672,7 +672,7 @@ static int32 HandleUtilityCommand(const FRegisterPSDBsArgs& Args, FShaderCacheRe
 	{
 		if (Args.ExeFilename.IsEmpty() || Args.AppName.IsEmpty() || Args.EngineName.IsEmpty())
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Missing -Name, -ExeFilename, or -Engine for query"));
+			UE_LOGF(LogASDTool, Error, "Missing -Name, -ExeFilename, or -Engine for query");
 			return 1;
 		}
 		return Registration.QueryPrecompileTargets(Args.ExeFilename, Args.AppName, Args.EngineName, AppVersion, EngineVersion) ? 0 : 1;
@@ -730,14 +730,14 @@ int32 RegisterPSDBs()
 	FString AdapterFamily = Args.AdapterFamilyOverride;
 	if (AdapterFamily.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Display, TEXT("Auto-detecting local adapter family..."));
+		UE_LOGF(LogASDTool, Display, "Auto-detecting local adapter family...");
 		if (!Registration.GetLocalAdapterFamily(Args.ExeFilename, Args.AppName, Args.EngineName, AppVersion, EngineVersion, AdapterFamily))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to detect local adapter family. Use -AdapterFamily= to specify manually."));
+			UE_LOGF(LogASDTool, Error, "Failed to detect local adapter family. Use -AdapterFamily= to specify manually.");
 			return 1;
 		}
 	}
-	UE_LOG(LogASDTool, Display, TEXT("Target adapter family: %s"), *AdapterFamily);
+	UE_LOGF(LogASDTool, Display, "Target adapter family: %ls", *AdapterFamily);
 
 	// ---- Find PSDB files for this adapter family ----
 
@@ -772,8 +772,8 @@ int32 RegisterPSDBs()
 		return 1;
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("Registration completed successfully."));
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Registration completed successfully.");
 
 	return 0;
 }

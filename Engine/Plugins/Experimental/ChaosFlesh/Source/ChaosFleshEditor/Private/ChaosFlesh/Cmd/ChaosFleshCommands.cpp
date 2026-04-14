@@ -125,7 +125,7 @@ void FChaosFleshCommands::ImportFile(const TArray<FString>& Args, UWorld* World)
 				FFleshAssetEdit EditObject = FleshAsset->EditCollection();
 				if (FFleshCollection* Collection = EditObject.GetFleshCollection())
 				{
-					UE_LOG(UChaosFleshCommandsLogging, Log, TEXT("FChaosFleshCommands::ImportFile"));
+					UE_LOGF(UChaosFleshCommandsLogging, Log, "FChaosFleshCommands::ImportFile");
 					if (TUniquePtr<FFleshCollection> InCollection = FFleshAssetConversion::ImportTetFromFile(Args[0]))
 					{
 						Collection->CopyMatchingAttributesFrom(*InCollection);
@@ -137,7 +137,7 @@ void FChaosFleshCommands::ImportFile(const TArray<FString>& Args, UWorld* World)
 	}
 	else
 	{
-		UE_LOG(UChaosFleshCommandsLogging, Error, TEXT("Failed to import file for flesh asset."));
+		UE_LOGF(UChaosFleshCommandsLogging, Error, "Failed to import file for flesh asset.");
 	}
 }
 
@@ -309,8 +309,8 @@ FChaosFleshCommands::FindQualifyingTetrahedra(const TArray<FString>& Args, UWorl
 								{
 									IndicesStr.Append(TEXT("]"));
 								}
-								UE_LOG(UChaosFleshCommandsLogging, Log,
-									TEXT("ChaosDeformableCommands.FindQualifyingTetrahedra - '%s.%s' Found %d qualifying tetrahedra: \n%s"),
+								UE_LOGF(UChaosFleshCommandsLogging, Log,
+									"ChaosDeformableCommands.FindQualifyingTetrahedra - '%ls.%ls' Found %d qualifying tetrahedra: \n%ls",
 									*Actor->GetName(),
 									*FleshComponent->GetName(),
 									Indices.Num(),
@@ -389,8 +389,8 @@ namespace GeometryCacheTranslatorImpl {
 		const TArray<int32>& Map = MLDLOD.MeshToImportVertexMap;
 		if (Map.IsEmpty())
 		{
-			UE_LOG(UChaosFleshCommandsLogging, Warning, 
-				TEXT("MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx)."));
+			UE_LOGF(UChaosFleshCommandsLogging, Warning, 
+				"MeshToImportVertexMap is empty. MLDeformer Asset should be an imported SkeletalMesh (e.g. from fbx).");
 			return None;
 		}
 
@@ -408,8 +408,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 	USelection* SelectedActors = GEditor->GetSelectedActors();
 	if (!SelectedActors)
 	{
-		UE_LOG(UChaosFleshCommandsLogging, Error,
-			TEXT("CreateGeometryCache - No ChaosCacheManager or Actor with FleshComponent(s) found in selection."));
+		UE_LOGF(UChaosFleshCommandsLogging, Error,
+			"CreateGeometryCache - No ChaosCacheManager or Actor with FleshComponent(s) found in selection.");
 		return;
 	}
 
@@ -429,8 +429,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 	{
 		if (!PlatformFile.FileExists(*UsdFileOverride))
 		{
-			UE_LOG(UChaosFleshCommandsLogging, Error,
-				TEXT("CreateGeometryCache - File not found: '%s'"), *UsdFileOverride);
+			UE_LOGF(UChaosFleshCommandsLogging, Error,
+				"CreateGeometryCache - File not found: '%ls'", *UsdFileOverride);
 			return;
 		}
 	}
@@ -449,8 +449,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 		}
 		if (!CacheManager)
 		{
-			UE_LOG(UChaosFleshCommandsLogging, Error,
-				TEXT("CreateGeometryCache - No ChaosCacheManager found in selection, and no cache file specified."));
+			UE_LOGF(UChaosFleshCommandsLogging, Error,
+				"CreateGeometryCache - No ChaosCacheManager found in selection, and no cache file specified.");
 			return;
 		}
 	}
@@ -505,8 +505,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 						}
 						else
 						{
-							UE_LOG(UChaosFleshCommandsLogging, Warning,
-								TEXT("CreateGeometryCache - Failed to find USD file: '%s'"),
+							UE_LOGF(UChaosFleshCommandsLogging, Warning,
+								"CreateGeometryCache - Failed to find USD file: '%ls'",
 								*CacheFilePath);
 						}
 					}
@@ -523,8 +523,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 		}
 		if (FleshComponents.IsEmpty() || SkeletalMeshComponents.IsEmpty())
 		{
-			UE_LOG(UChaosFleshCommandsLogging, Warning,
-				TEXT("CreateGeometryCache - Failed to find any FleshComponents with a valid simulation cache file and a skeletal mesh component for actor: '%s'"),
+			UE_LOGF(UChaosFleshCommandsLogging, Warning,
+				"CreateGeometryCache - Failed to find any FleshComponents with a valid simulation cache file and a skeletal mesh component for actor: '%ls'",
 				*Actor->GetName());
 			continue;
 		}
@@ -546,15 +546,15 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				Flags);
 		if (!GeometryCache)
 		{
-				UE_LOG(UChaosFleshCommandsLogging, Error, 
-					TEXT("CreateGeometryCache - Failed to create geometry cache instance for actor: '%s'"),
+				UE_LOGF(UChaosFleshCommandsLogging, Error, 
+					"CreateGeometryCache - Failed to create geometry cache instance for actor: '%ls'",
 					*InParent->GetName());
 				continue;
 		}
 		else
 		{
-			UE_LOG(UChaosFleshCommandsLogging, Log,
-				TEXT("CreateGeometryCache - Created geometry cache instance: '%s'"),
+			UE_LOGF(UChaosFleshCommandsLogging, Log,
+				"CreateGeometryCache - Created geometry cache instance: '%ls'",
 				*GeometryCache->GetName());
 		}
 
@@ -604,15 +604,15 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				const int32 TetIndex = TetBindings.GetTetMeshIndex(MeshIdName, LODIndex);
 				if (TetIndex == INDEX_NONE)
 				{
-					UE_LOG(UChaosFleshCommandsLogging, Error,
-						TEXT("CreateGeometryCache - No tet mesh index associated with mesh '%s' LOD: %d"),
+					UE_LOGF(UChaosFleshCommandsLogging, Error,
+						"CreateGeometryCache - No tet mesh index associated with mesh '%ls' LOD: %d",
 						*MeshId, LODIndex);
 					continue;
 				}
 				if (!TetBindings.ReadBindingsGroup(TetIndex, MeshIdName, LODIndex))
 				{
-					UE_LOG(UChaosFleshCommandsLogging, Error,
-						TEXT("CreateGeometryCache - Failed to read bindings group associated with mesh '%s' LOD: %d"),
+					UE_LOGF(UChaosFleshCommandsLogging, Error,
+						"CreateGeometryCache - Failed to read bindings group associated with mesh '%ls' LOD: %d",
 						*MeshId, LODIndex);
 					continue;
 				}
@@ -622,8 +622,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				const GeometryCollection::Facades::FTetrahedralBindings::Evaluator& BindingsEval = *BindingsEvalPtr.Get();
 				if (!BindingsEval.IsValid())
 				{
-					UE_LOG(UChaosFleshCommandsLogging, Error,
-						TEXT("CreateGeometryCache - Bindings group associated with mesh '%s' LOD: %d has invalid data."),
+					UE_LOGF(UChaosFleshCommandsLogging, Error,
+						"CreateGeometryCache - Bindings group associated with mesh '%ls' LOD: %d has invalid data.",
 						*MeshId, LODIndex);
 					continue;
 				}
@@ -643,8 +643,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				}
 				else
 				{
-					UE_LOG(UChaosFleshCommandsLogging, Log,
-						TEXT("CreateGeometryCache - Opened USD stage: '%s'"),
+					UE_LOGF(UChaosFleshCommandsLogging, Log,
+						"CreateGeometryCache - Opened USD stage: '%ls'",
 						*USDCacheFilePath);
 				}
 
@@ -680,8 +680,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				// Deform render geometry, storing per frame data in CurrFramePositions.
 				//
 
-				UE_LOG(UChaosFleshCommandsLogging, Log,
-					TEXT("CreateGeometryCache - FleshComponent '%s' deforming SkeleltalMesh '%s' render geometry over %d time samples..."),
+				UE_LOGF(UChaosFleshCommandsLogging, Log,
+					"CreateGeometryCache - FleshComponent '%ls' deforming SkeleltalMesh '%ls' render geometry over %d time samples...",
 					*FleshComponent->GetName(), *SkeletalMesh->GetName(), TimeSamples.Num());
 
 				FramePositions.SetNum(TimeSamples.Num());
@@ -711,8 +711,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				// Write deformed render vertices to GeometryCache.
 				//
 
-				UE_LOG(UChaosFleshCommandsLogging, Log,
-					TEXT("CreateGeometryCache - FleshComponent '%s' writing deformed SkeleltalMesh '%s' render geometry to geometry cache: '%s'"),
+				UE_LOGF(UChaosFleshCommandsLogging, Log,
+					"CreateGeometryCache - FleshComponent '%ls' writing deformed SkeleltalMesh '%ls' render geometry to geometry cache: '%ls'",
 					*FleshComponent->GetName(), *SkeletalMesh->GetName(), *GeometryCache->GetName());
 
 				UE::GeometryCacheHelpers::FGeometryCacheConstantTopologyWriter::FConfig Config;
@@ -723,8 +723,8 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				const int32 Index = UE::GeometryCacheHelpers::AddTrackWriterFromSkinnedAsset(Writer, *SkeletalMesh);
 				if (Index == INDEX_NONE)
 				{
-					UE_LOG(UChaosFleshCommandsLogging, Error,
-						TEXT("CreateGeometryCache - FleshComponent '%s' failed to write topology to geometry cache."),
+					UE_LOGF(UChaosFleshCommandsLogging, Error,
+						"CreateGeometryCache - FleshComponent '%ls' failed to write topology to geometry cache.",
 						*FleshComponent->GetName());
 					continue;
 				}
@@ -742,21 +742,21 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 				TArrayView<TArray<FVector3f>> FramePositionsView(FramePositions);
 				if (!TrackWriter.WriteAndClose(FramePositionsView))
 				{
-					UE_LOG(UChaosFleshCommandsLogging, Error,
-						TEXT("CreateGeometryCache - FleshComponent '%s' failed to write vertices track to geometry cache."),
+					UE_LOGF(UChaosFleshCommandsLogging, Error,
+						"CreateGeometryCache - FleshComponent '%ls' failed to write vertices track to geometry cache.",
 						*FleshComponent->GetName());
 					continue;
 				}
 
-				UE_LOG(UChaosFleshCommandsLogging, Log,
-					TEXT("CreateGeometryCache - FleshComponent '%s' wrote %d frames of %d vertices to geometry cache: '%s'"),
+				UE_LOGF(UChaosFleshCommandsLogging, Log,
+					"CreateGeometryCache - FleshComponent '%ls' wrote %d frames of %d vertices to geometry cache: '%ls'",
 					*FleshComponent->GetName(), FramePositions.Num(), NumVertices,
 					*GeometryCache->GetName());
 				PackagesToSave.AddUnique(GeometryCache->GetOutermost());
 
 #else // USE_USD_SDK && DO_USD_CACHING
 				// TODO: Get points from chaos cache?
-				UE_LOG(UChaosFleshCommandsLogging, Error, TEXT("USD Caching is not supported on this platform."));
+				UE_LOGF(UChaosFleshCommandsLogging, Error, "USD Caching is not supported on this platform.");
 				return;
 #endif // USE_USD_SDK && DO_USD_CACHING
 			} // end for USkeletalMesh

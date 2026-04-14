@@ -297,7 +297,7 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 
 		if (!DynFrontMaterial || !DynBackMaterial || !DynExtrudeMaterial || !DynBevelMaterial)
 		{
-			UE_LOG(LogText3D, Error, TEXT("Failed to retrieve dynamic material in Text3D material extension"))
+			UE_LOGF(LogText3D, Error, "Failed to retrieve dynamic material in Text3D material extension")
 			return EText3DExtensionResult::Failed;
 		}
 
@@ -375,7 +375,7 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 
 		if (!StyleExtension)
 		{
-			UE_LOG(LogText3D, Warning, TEXT("Invalid style extension retrieved in material extension, cannot proceed."))
+			UE_LOGF(LogText3D, Warning, "Invalid style extension retrieved in material extension, cannot proceed.")
 			return EText3DExtensionResult::Failed;
 		}
 

@@ -184,7 +184,7 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 	UBehaviorTreeComponent* BTComponent = MyOwner ? MyOwner->FindComponentByClass<UBehaviorTreeComponent>() : NULL;
 	if (!BTComponent)
 	{
-		UE_LOG(LogBehaviorTree, Warning, TEXT("%s [%s]: Unable to find behavior tree to notify about finished query!")
+		UE_LOGF(LogBehaviorTree, Warning, "%ls [%ls]: Unable to find behavior tree to notify about finished query!"
 			, ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(MyOwner));
 		return;
 	}

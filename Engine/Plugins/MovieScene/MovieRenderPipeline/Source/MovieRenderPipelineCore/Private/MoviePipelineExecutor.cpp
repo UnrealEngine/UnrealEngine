@@ -12,7 +12,7 @@ bool UMoviePipelineExecutorBase::ConnectSocket(const FString& InHostName, const 
 {
 	if (IsSocketConnected())
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("ConnectSocket called while existing socket connected, call DisconnectSocket first if you wish to change socket hosts. Ignoring request."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "ConnectSocket called while existing socket connected, call DisconnectSocket first if you wish to change socket hosts. Ignoring request.");
 		return false;
 	}
 
@@ -29,7 +29,7 @@ bool UMoviePipelineExecutorBase::ConnectSocket(const FString& InHostName, const 
 
 	if (!bIsValid)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Could not parse IP address for socket."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Could not parse IP address for socket.");
 		return false;
 	}
 
@@ -50,7 +50,7 @@ bool UMoviePipelineExecutorBase::SendSocketMessage(const FString& InMessage)
 {
 	if (!IsSocketConnected())
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Attempted to send a socket message but no socket connected, ignoring..."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Attempted to send a socket message but no socket connected, ignoring...");
 		return false;
 	}
 
@@ -58,14 +58,14 @@ bool UMoviePipelineExecutorBase::SendSocketMessage(const FString& InMessage)
 	int32 MessageLength = FCStringAnsi::Strlen(TCHAR_TO_UTF8(*InMessage));
 	if (!BlockingSendSocketMessageImpl((uint8*)&MessageLength, sizeof(uint32)))
 	{
-		UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("SendSocketMessage size write failed with code %d"), (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
+		UE_LOGF(LogMovieRenderPipeline, Verbose, "SendSocketMessage size write failed with code %d", (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
 		return false;
 	}
 
 	// send the actual message
 	if (!BlockingSendSocketMessageImpl((uint8*)TCHAR_TO_UTF8(*InMessage), MessageLength))
 	{
-		UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("SendSocketMessage write failed with code %d"), (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
+		UE_LOGF(LogMovieRenderPipeline, Verbose, "SendSocketMessage write failed with code %d", (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
 		return false;
 	}
 
@@ -146,7 +146,7 @@ bool UMoviePipelineExecutorBase::ProcessIncomingSocketData()
 			BytesRead = 0;
 			if (!ExternalSocket->Recv(MessagesizeData.GetData(), sizeof(uint32), BytesRead))
 			{
-				UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("In progress read failed with code %s"), *GetReadableErrorCode());
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "In progress read failed with code %ls", *GetReadableErrorCode());
 				return false;
 			}
 
@@ -157,7 +157,7 @@ bool UMoviePipelineExecutorBase::ProcessIncomingSocketData()
 
 			if (RecvMessageDataRemaining <= 0)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Read failed due to invalid Message Size: %d"), RecvMessageDataRemaining);
+				UE_LOGF(LogMovieRenderPipeline, Error, "Read failed due to invalid Message Size: %d", RecvMessageDataRemaining);
 				return false;
 			}
 
@@ -168,7 +168,7 @@ bool UMoviePipelineExecutorBase::ProcessIncomingSocketData()
 		BytesRead = 0;
 		if (!ExternalSocket->Recv(RecvMessageData->GetData() + RecvMessageData->Num() - RecvMessageDataRemaining, RecvMessageDataRemaining, BytesRead))
 		{
-			UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("Read failed with code %s"), *GetReadableErrorCode());
+			UE_LOGF(LogMovieRenderPipeline, Verbose, "Read failed with code %ls", *GetReadableErrorCode());
 			return false;
 		}
 
@@ -208,7 +208,7 @@ void UMoviePipelineExecutorBase::SetPostRenderAction_Implementation(const EMovie
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Attempting to set a post-render action on an executor that does not support them."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Attempting to set a post-render action on an executor that does not support them.");
 	}
 }
 

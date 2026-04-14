@@ -115,7 +115,7 @@ bool TAvaMaskMaterialHandle<HandleDataType>::SetMaskParameters(UTexture* InTextu
 {
 	if (UMaterialInstanceDynamic* MaterialInstance = GetMaterialInstance())
 	{
-		UE_LOG(LogAvaMask, Verbose, TEXT("SetParameters: Material:%s"), *MaterialInstance->GetName());
+		UE_LOGF(LogAvaMask, Verbose, "SetParameters: Material:%ls", *MaterialInstance->GetName());
 
 		// note this does no longer deal with textures as the mask texture parameter is deprecated.
 		// and this will not deal with texture parameter collections as this mask handle system is deprecated too.
@@ -145,7 +145,7 @@ bool TAvaMaskMaterialHandle<HandleDataType>::HasRequiredParameters(TArray<FStrin
 			, OutMissingParameterNames);
 	}
 
-	UE_LOG(LogAvaMask, Warning, TEXT("HasRequiredParameters: Material was invalid."));
+	UE_LOGF(LogAvaMask, Warning, "HasRequiredParameters: Material was invalid.");
 
 	return false;
 }

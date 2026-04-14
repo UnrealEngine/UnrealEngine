@@ -205,7 +205,7 @@ public:
 		{
 			FObjectMigrationRequests& MigrationRequests = PendingObjectMigrationRequests[MigrationRequestsIndex];
 
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations processing (%d) requests for obj %s"),
+			UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations processing (%d) requests for obj %ls",
 					MigrationRequests.IndividualRequests.Num(),
 					*MigrationRequests.ObjectId.ToString());
 
@@ -237,7 +237,7 @@ public:
 
 			if (CanonicalRootObjectId.IsValid())
 			{
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations from %s: obj %s (is local)"), *FRemoteServerId::GetLocalServerId().ToString(),
+				UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations from %ls: obj %ls (is local)", *FRemoteServerId::GetLocalServerId().ToString(),
 					*MigrationRequests.ObjectId.ToString()); 
 
 				// look at the list of requests for this object and pick the one with the highest priority for arbitration
@@ -251,7 +251,7 @@ public:
 					check(!IsHigherPriority(Request->RequestPriority, HighestPriorityRequest->RequestPriority));
 				}
 
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations obj %s highest priority request is %s"),
+				UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations obj %ls highest priority request is %ls",
 					*MigrationRequests.ObjectId.ToString(),
 					*HighestPriorityRequest->RequestPriority.ToString());
 
@@ -280,7 +280,7 @@ public:
 					UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(SendObjectRegionName);
 
 					// send the object
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations sending obj %s to %s %s"),
+					UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations sending obj %ls to %ls %ls",
 						*HighestPriorityRequest->ObjectId.ToString(),
 						*HighestPriorityRequest->DestinationServerId.ToString(),
 						*HighestPriorityRequest->RequestPriority.ToString());
@@ -342,7 +342,7 @@ public:
 					for (TObjectPtr<UObject> SO : SentObjects)
 					{
 						FRemoteObjectId SubObjectId = SO.GetRemoteId();
-						UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations sending obj %s sent subobject : %s [%s]"),
+						UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations sending obj %ls sent subobject : %ls [%ls]",
 							*HighestPriorityRequest->ObjectId.ToString(),
 							*SubObjectId.ToString(),
 							*SO.GetName());
@@ -393,7 +393,7 @@ public:
 						{
 							if (MigrationRequest->DestinationServerId != HighestPriorityRequest->DestinationServerId)
 							{
-								UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations obj %s forwarding request for server %s"),
+								UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations obj %ls forwarding request for server %ls",
 									*MigrationRequests.ObjectId.ToString(),
 									*MigrationRequest->DestinationServerId.ToString());
 
@@ -401,7 +401,7 @@ public:
 							}
 							else
 							{
-								UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations obj %s denying request to server %s"),
+								UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations obj %ls denying request to server %ls",
 									*MigrationRequests.ObjectId.ToString(),
 									*MigrationRequest->DestinationServerId.ToString());
 
@@ -418,7 +418,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations obj %s is locked, continuing"),
+					UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations obj %ls is locked, continuing",
 						*MigrationRequests.ObjectId.ToString());
 
 					// object is locked, do we need to report it?
@@ -427,7 +427,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TickObjectMigrations obj %s is remote, forwarding requests"),
+				UE_LOGF(LogRemoteObject, VeryVerbose, "TickObjectMigrations obj %ls is remote, forwarding requests",
 					*MigrationRequests.ObjectId.ToString());
 
 				// we found a request for an object we don't have, we need to forward all of these
@@ -529,11 +529,11 @@ public:
 			
 					if (bUpdatingPriority)
 					{
-						UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectTransferQueue: TickRequest(%s) sent updated priority for %s %s to server %s (%d pending requests)"), *ActiveRequest->GetRequestId().ToString(), *RequiredObjectId.ToString(), *HighestPriorityRequest->Priority.ToString(), *CurrentResidentServerId.ToString(), PendingObjectRequests.Num());
+						UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectTransferQueue: TickRequest(%ls) sent updated priority for %ls %ls to server %ls (%d pending requests)", *ActiveRequest->GetRequestId().ToString(), *RequiredObjectId.ToString(), *HighestPriorityRequest->Priority.ToString(), *CurrentResidentServerId.ToString(), PendingObjectRequests.Num());
 					}
 					else
 					{
-						UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectTransferQueue: TickRequest(%s) sent request for %s %s to server %s (%d pending requests)"), *ActiveRequest->GetRequestId().ToString(), *RequiredObjectId.ToString(), *HighestPriorityRequest->Priority.ToString(), *CurrentResidentServerId.ToString(), PendingObjectRequests.Num());
+						UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectTransferQueue: TickRequest(%ls) sent request for %ls %ls to server %ls (%d pending requests)", *ActiveRequest->GetRequestId().ToString(), *RequiredObjectId.ToString(), *HighestPriorityRequest->Priority.ToString(), *CurrentResidentServerId.ToString(), PendingObjectRequests.Num());
 					}
 				}
 			}
@@ -569,7 +569,7 @@ public:
 		ActiveRequest->UsedObjects.Reset();
 		ActiveRequest->NewRequiredObject = FRemoteObjectId();
 
-		UE_CLOG(ActiveRequest->RequiredObjects.Num() || PendingObjectRequests.Num(), LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: TickRequest(%s) %d required objs (%d pending requests):"),
+		UE_CLOGF(ActiveRequest->RequiredObjects.Num() || PendingObjectRequests.Num(), LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: TickRequest(%ls) %d required objs (%d pending requests):",
 			*ActiveRequest->GetRequestId().ToString(), ActiveRequest->RequiredObjects.Num(), PendingObjectRequests.Num());
 
 #if !NO_LOGGING
@@ -578,7 +578,7 @@ public:
 			for (const FRemoteObjectId& RequiredObjectId : ActiveRequest->RequiredObjects)
 			{
 				FRemoteObjectId* CanonicalObjectId = ActiveRequest->RequiredObjectsCanonicalRootByObjectID.Find(RequiredObjectId);
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: TickRequest(%s) %s [root %s] <%s>"), 
+				UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: TickRequest(%ls) %ls [root %ls] <%ls>", 
 					*ActiveRequest->GetRequestId().ToString(), 
 					*RequiredObjectId.ToString(), 
 					CanonicalObjectId ? *(CanonicalObjectId->ToString()) : TEXT("<unk>"), 
@@ -614,7 +614,7 @@ public:
 			}
 		}
 
-		UE_CLOG(ActiveRequest->RequiredObjects.Num(), LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: TickRequest(%s) all %d required objects are local"), *ActiveRequest->GetRequestId().ToString(), ActiveRequest->RequiredObjects.Num());
+		UE_CLOGF(ActiveRequest->RequiredObjects.Num(), LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: TickRequest(%ls) all %d required objects are local", *ActiveRequest->GetRequestId().ToString(), ActiveRequest->RequiredObjects.Num());
 
 		return true;
 	}
@@ -631,7 +631,7 @@ public:
 		check(MultiServerCommitSentObjects.Num() == 0);
 		check(MultiServerCommitReferencedObjects.Num() == 0);
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: BeginMultiServerCommit has %d used objects"), ActiveRequest->UsedObjects.Num());
+		UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: BeginMultiServerCommit has %d used objects", ActiveRequest->UsedObjects.Num());
 
 		// are any of our used objects borrowed?
 		for (FRemoteObjectId UsedObjectId : ActiveRequest->UsedObjects)
@@ -668,7 +668,7 @@ public:
 
 			if (RootOwnerServerId != FRemoteServerId::GetLocalServerId() && !RootOwnerServerId.IsAsset())
 			{
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: borrowed obj: %s (%s) owner server: %s (root: %s (%s) root owner: %s)"),
+				UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: borrowed obj: %ls (%ls) owner server: %ls (root: %ls (%ls) root owner: %ls)",
 					*UsedObjectId.ToString(),
 					*UsedObject->GetName(),
 					*OwnerServerId.ToString(),
@@ -699,7 +699,7 @@ public:
 			FRemoteObjectId ObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
 			FRemoteServerId OwnerServerId = Handle::GetOwnerServerId(Object);
 
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: ExecuteMultiServerCommit sending root object %s back to %s"), *ObjectId.ToString(), *OwnerServerId.ToString());
+			UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: ExecuteMultiServerCommit sending root object %ls back to %ls", *ObjectId.ToString(), *OwnerServerId.ToString());
 
 			// NOTE: we need to run SerializeObjectData in the CLOSED because it turns out some of the
 			// serialization code ends up mutating the object, so we need to be able to undo those
@@ -725,7 +725,7 @@ public:
 				for (UObject* SO : SentObjects)
 				{
 					FRemoteObjectId SOId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: ExecuteMultiServerCommit sent object %s (subobject %s %s)"), *ObjectId.ToString(), *SOId.ToString(), *SO->GetName());
+					UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: ExecuteMultiServerCommit sent object %ls (subobject %ls %ls)", *ObjectId.ToString(), *SOId.ToString(), *SO->GetName());
 				}
 
 				MultiServerCommitSentObjects.Append(SentObjects);
@@ -750,12 +750,12 @@ public:
 		using namespace UE::RemoteObject::Serialization;
 		using namespace UE::RemoteObject::Private;
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit"));
+		UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: CommitMultiServerCommit");
 
 		for (UObject* ReferencedObject : MultiServerCommitReferencedObjects)
 		{
 			FRemoteObjectId ReferencedObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReferencedObject);
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit setting RemoteReference %s"), *ReferencedObjectId.ToString());
+			UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: CommitMultiServerCommit setting RemoteReference %ls", *ReferencedObjectId.ToString());
 
 			MarkAsRemoteReference(ReferencedObject);
 		}
@@ -780,7 +780,7 @@ public:
 			MigrationContext.CacheObjectStatus(SentObjectId);
 			FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("FRemoteObjectTransferQueue: CommitMultiServerCommit postmigrate %s"), *SentObjectId.ToString());
+			UE_LOGF(LogRemoteObject, VeryVerbose, "FRemoteObjectTransferQueue: CommitMultiServerCommit postmigrate %ls", *SentObjectId.ToString());
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			SentObject->PostMigrate(MigrationContext);
@@ -867,7 +867,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogRemoteObject, Log, TEXT("%hs: Restoring ObjectId %s from Database and Forwarding to %s"), __func__, *ObjectId.ToString(), *DestinationServerId.ToString());
+			UE_LOGF(LogRemoteObject, Log, "%s: Restoring ObjectId %ls from Database and Forwarding to %ls", __func__, *ObjectId.ToString(), *DestinationServerId.ToString());
 			// We are intercepting a request to pull-migrate since we believe the object resides in our database, migrate it "from" the database to us
 			// Inside the database call, it will fix-up these migration context parameters to make us the owner
 			FUObjectMigrationContext MigrationContext {
@@ -903,7 +903,7 @@ public:
 	{
 		check(!AutoRTFM::IsClosed());
 
-		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectTransferQueue(%s) SendRemoteObject %s (mid: %s)"),
+		UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectTransferQueue(%ls) SendRemoteObject %ls (mid: %ls)",
 			*FRemoteServerId::GetLocalServerId().ToString(),
 			*Params.MigrationContext.ObjectId.ToString(),
 			*Params.ObjectData.MigrationId.ToString(ERemoteIdToStringVerbosity::Id));
@@ -941,7 +941,7 @@ public:
 
 		checkf(ObjectData.MigrationId.IsValid(), TEXT("Received RemoteObjectData with an invalid migration id"));
 
-		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectTransferQueue(%s): FulfillReceiveRequest %s (mid: %s, was requested: %s, owner server id: %s, transferring ownership: %s)"),
+		UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectTransferQueue(%ls): FulfillReceiveRequest %ls (mid: %ls, was requested: %ls, owner server id: %ls, transferring ownership: %ls)",
 			*FRemoteServerId::GetLocalServerId().ToString(),
 			*MigrationContext.ObjectId.ToString(),
 			*ObjectData.MigrationId.ToString(ERemoteIdToStringVerbosity::Id),
@@ -1006,7 +1006,7 @@ public:
 
 		const bool bFoundRequest = (FoundPendingRequestIndex != INDEX_NONE);
 
-		UE_LOG(LogRemoteObject, Verbose, TEXT("FRemoteObjectTransferQueue: DenyReceiveRequest %s, (was requested: %d)"), *ObjectId.ToString(), bFoundRequest);
+		UE_LOGF(LogRemoteObject, Verbose, "FRemoteObjectTransferQueue: DenyReceiveRequest %ls, (was requested: %d)", *ObjectId.ToString(), bFoundRequest);
 
 		if (bFoundRequest)
 		{
@@ -1026,7 +1026,7 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 
 	TRefCountPtr<FTransactionalMigrationData> MigratedData = new FTransactionalMigrationData(ObjectData, MigrationContext);
 
-	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("%s received %d objects"), *FRemoteServerId::GetLocalServerId().ToString(), MigratedData->Data.SerializedObjectHeaders.Num());
+	UE_LOGF(LogRemoteObject, VeryVerbose, "%ls received %d objects", *FRemoteServerId::GetLocalServerId().ToString(), MigratedData->Data.SerializedObjectHeaders.Num());
 
 	for (FSerializedRemoteObjectIterator It(MigratedData->Data); It; ++It)
 	{
@@ -1123,19 +1123,19 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 
 		if (UE_LOG_ACTIVE(LogRemoteObject, VeryVerbose))
 		{
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("PeerId:%s deserialized object data (%d bytes)"), *FRemoteServerId::GetLocalServerId().ToString(), ObjectData.GetNumBytes());
+			UE_LOGF(LogRemoteObject, VeryVerbose, "PeerId:%ls deserialized object data (%d bytes)", *FRemoteServerId::GetLocalServerId().ToString(), ObjectData.GetNumBytes());
 			for (int32 SubObjectIndex = 0; SubObjectIndex < ReceivedObjects.Num(); SubObjectIndex++)
 			{
 				FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[SubObjectIndex]);
 				check(ReceivedObjectRemoteIds[SubObjectIndex] == SubObjectId);
 
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         subobject[%2d] : %s %s"),
+				UE_LOGF(LogRemoteObject, VeryVerbose, "         subobject[%2d] : %ls %ls",
 					SubObjectIndex,
 					*SubObjectId.ToString(),
 					(SubObjectIndex == InOutMigratedData.RequestedObjectIndex) ? TEXT("<requested>") : TEXT(""));
 			}
 
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         <done listing subobjects>"));
+			UE_LOGF(LogRemoteObject, VeryVerbose, "         <done listing subobjects>");
 		}
 
 		// Let's make sure we received data for all of the objects
@@ -1157,7 +1157,7 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 		const bool bSameNumberOfObjects = (1 + AllSubObjects.Num() == FilteredReceivedObjects.Num());
 		if (!bSameNumberOfObjects)
 		{
-			UE_LOG(LogRemoteObject, Warning, TEXT("While migrating '%s' [%s -> %s] we received %d Objects whereas %d Objects got instantiated after deserialization.  Differences:"), *GetNameSafe(RootObject), *MigrationContext.RemoteServerId.ToString(), *LocalServerId.ToString(), ReceivedObjects.Num(), 1 + AllSubObjects.Num());
+			UE_LOGF(LogRemoteObject, Warning, "While migrating '%ls' [%ls -> %ls] we received %d Objects whereas %d Objects got instantiated after deserialization.  Differences:", *GetNameSafe(RootObject), *MigrationContext.RemoteServerId.ToString(), *LocalServerId.ToString(), ReceivedObjects.Num(), 1 + AllSubObjects.Num());
 			TArray<UObject*> ReceivedButNotInstanced;
 			for (UObject* Obj : FilteredReceivedObjects)
 			{
@@ -1173,15 +1173,15 @@ void DeserializeObjectsFromMigratedData(FTransactionalMigrationData& InOutMigrat
 			}
 
 			auto WrappedGetNameSafe = [](const UObject* O) { return FString::Printf(TEXT("%s (%s)"), *GetNameSafe(O), *(FObjectPtr{ const_cast<UObject*>(O) }.GetRemoteId().ToString())); };
-			UE_CLOG(!ReceivedButNotInstanced.IsEmpty(), LogRemoteObject, Warning, TEXT(" Received objects but they weren't instanced: %s"), *FString::JoinBy(ReceivedButNotInstanced, TEXT(", "), WrappedGetNameSafe));
-			UE_CLOG(!AllSubObjects.IsEmpty(), LogRemoteObject, Warning, TEXT(" New (or Existing) instances not received: %s"), *FString::JoinBy(AllSubObjects, TEXT(", "), WrappedGetNameSafe));
+			UE_CLOGF(!ReceivedButNotInstanced.IsEmpty(), LogRemoteObject, Warning, " Received objects but they weren't instanced: %ls", *FString::JoinBy(ReceivedButNotInstanced, TEXT(", "), WrappedGetNameSafe));
+			UE_CLOGF(!AllSubObjects.IsEmpty(), LogRemoteObject, Warning, " New (or Existing) instances not received: %ls", *FString::JoinBy(AllSubObjects, TEXT(", "), WrappedGetNameSafe));
 
 			if (CVarRemoveMissingMigratedComponents.GetValueOnGameThread())
 			{
 				// Let's remove all of those instances that we shouldn't have
 				for (UObject* Obj : AllSubObjects)
 				{
-					UE_LOG(LogRemoteObject, Warning, TEXT(" Removing: %s"), *GetNameSafe(Obj));
+					UE_LOGF(LogRemoteObject, Warning, " Removing: %ls", *GetNameSafe(Obj));
 					Obj->MarkAsGarbage();
 				}
 			}
@@ -1369,7 +1369,7 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
 
-	UE_LOG(LogRemoteObject, Verbose, TEXT("Aborting transaction, server %s needs obj id %s from server %s"),
+	UE_LOGF(LogRemoteObject, Verbose, "Aborting transaction, server %ls needs obj id %ls from server %ls",
 		*FRemoteServerId::GetLocalServerId().ToString(),
 		*ObjectId.ToString(),
 		*CurrentOwnerServerId.ToString());
@@ -1438,7 +1438,7 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 			ANSICHAR HumanReadableString[8192] = { 0 };
 			constexpr int32 SkipNumCalls = 5;
 			FGenericPlatformStackWalk::StackWalkAndDump(HumanReadableString, sizeof(HumanReadableString), SkipNumCalls);
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("Callstack: %hs"), HumanReadableString);
+			UE_LOGF(LogRemoteObject, VeryVerbose, "Callstack: %s", HumanReadableString);
 		}
 	};
 
@@ -1516,7 +1516,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	};
     FScopedObjectMigrationContext ScopedMigrationContext(MigrationContext);
 	
-	UE_LOG(LogRemoteObject, Verbose, TEXT("TransferObjectOwnershipToRemoteServer %s (%s) root %s (%s) to %s"),
+	UE_LOGF(LogRemoteObject, Verbose, "TransferObjectOwnershipToRemoteServer %ls (%ls) root %ls (%ls) to %ls",
 		*ObjectId.ToString(),
 		*Object->GetName(),
 		*CanonicalRootObjectId.ToString(),
@@ -1529,7 +1529,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	FRemoteObjectData ObjectData = SerializeObjectData(Object, SentObjects, ReferencedObjects, &MigrationContext);
 	MigrationContext.CacheObjectStatus(ObjectData);
 
-	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TransferObjectOwnershipToRemoteServer %s serialization complete (%d bytes)"),
+	UE_LOGF(LogRemoteObject, VeryVerbose, "TransferObjectOwnershipToRemoteServer %ls serialization complete (%d bytes)",
 		*ObjectId.ToString(),
 		ObjectData.GetNumBytes());
 
@@ -1541,7 +1541,7 @@ void TransferObjectOwnershipToRemoteServer(UObject* Object, FRemoteServerId Dest
 	for (UObject* SO : SentObjects)
 	{
 		FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("TransferObjectOwnershipToRemoteServer %s sent subobject : %s (%s)"),
+		UE_LOGF(LogRemoteObject, VeryVerbose, "TransferObjectOwnershipToRemoteServer %ls sent subobject : %ls (%ls)",
 			*ObjectId.ToString(),
 			*SubObjectId.ToString(),
 			*GetNameSafe(SO));
@@ -2012,7 +2012,7 @@ bool FRemoteObjectReference::Serialize(FArchive& Ar)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 void UObject::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 {
-	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("PostMigrate %s %s"),
+	UE_LOGF(LogRemoteObject, VeryVerbose, "PostMigrate %ls %ls",
 		MigrationContext.MigrationSide == EObjectMigrationSide::Receive ? TEXT("Receiving") : TEXT("Sending"),
 		*FRemoteObjectId(this).ToString(ERemoteIdToStringVerbosity::PathName));
 

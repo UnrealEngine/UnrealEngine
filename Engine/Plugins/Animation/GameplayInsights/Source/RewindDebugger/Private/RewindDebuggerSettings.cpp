@@ -96,7 +96,7 @@ void URewindDebuggerSettings::SetTransportModeForTargetType(const EBuildTargetTy
 	case EBuildTargetType::Unknown:
 	case EBuildTargetType::Program:
 	default:
-		UE_LOG(LogRewindDebugger, Error, TEXT("%hs Changing transport mode in the selected target type is not supported. Target type [%s]"), __func__, LexToString(InTargetType));
+		UE_LOGF(LogRewindDebugger, Error, "%s Changing transport mode in the selected target type is not supported. Target type [%ls]", __func__, LexToString(InTargetType));
 	}
 }
 

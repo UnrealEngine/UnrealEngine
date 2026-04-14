@@ -18,7 +18,7 @@ FProcessRunnerResult FProcessRunner::Run(
 	const FStopToken* InStopToken, 
 	const TOptional<int32> InTimeoutSeconds)
 {
-	UE_LOG(LogCaptureManagerProcessRunner, Log, TEXT("Executing \"%s\" with arguments \"%s\""), *FPaths::GetCleanFilename(InProcessPath), *InProcessArguments);
+	UE_LOGF(LogCaptureManagerProcessRunner, Log, "Executing \"%ls\" with arguments \"%ls\"", *FPaths::GetCleanFilename(InProcessPath), *InProcessArguments);
 
 	void* StdOutReadPipe = nullptr;
 	void* StdOutWritePipe = nullptr;
@@ -79,7 +79,7 @@ FProcessRunnerResult FProcessRunner::Run(
 
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogCaptureManagerProcessRunner, Error, TEXT("Failed to launch \"%s\" with arguments \"%s\""), *FPaths::GetCleanFilename(InProcessPath), *InProcessArguments);
+		UE_LOGF(LogCaptureManagerProcessRunner, Error, "Failed to launch \"%ls\" with arguments \"%ls\"", *FPaths::GetCleanFilename(InProcessPath), *InProcessArguments);
 		return MakeError(EProcessRunnerError::LaunchFailed);
 	}
 
@@ -106,7 +106,7 @@ FProcessRunnerResult FProcessRunner::Run(
 			if ((FDateTime::Now() - StartDateTime).GetSeconds() > TimeoutSeconds)
 			{
 				bTerminateOnScopeExit = true;
-				UE_LOG(LogCaptureManagerProcessRunner, Error, TEXT("\"%s\" timed out after %d seconds"), *FPaths::GetCleanFilename(InProcessPath), TimeoutSeconds);
+				UE_LOGF(LogCaptureManagerProcessRunner, Error, "\"%ls\" timed out after %d seconds", *FPaths::GetCleanFilename(InProcessPath), TimeoutSeconds);
 				return MakeError(EProcessRunnerError::Timeout);
 			}
 		}
@@ -114,7 +114,7 @@ FProcessRunnerResult FProcessRunner::Run(
 		if (InStopToken && InStopToken->IsStopRequested())
 		{
 			bTerminateOnScopeExit = true;
-			UE_LOG(LogCaptureManagerProcessRunner, Warning, TEXT("\"%s\" cancelled by the user"), *FPaths::GetCleanFilename(InProcessPath));
+			UE_LOGF(LogCaptureManagerProcessRunner, Warning, "\"%ls\" cancelled by the user", *FPaths::GetCleanFilename(InProcessPath));
 			return MakeError(EProcessRunnerError::Cancelled);
 		}
 	}
@@ -126,24 +126,24 @@ FProcessRunnerResult FProcessRunner::Run(
 	int32 ReturnCode = 0;
 	if (!FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode))
 	{
-		UE_LOG(LogCaptureManagerProcessRunner, Error, TEXT("Failed to get return code when running \"%s\""), *FPaths::GetCleanFilename(InProcessPath))
+		UE_LOGF(LogCaptureManagerProcessRunner, Error, "Failed to get return code when running \"%ls\"", *FPaths::GetCleanFilename(InProcessPath))
 		return MakeError(EProcessRunnerError::FailedToGetReturnCode);
 	}
 
 	if (ReturnCode != 0)
 	{
-		UE_LOG(LogCaptureManagerProcessRunner, Error, TEXT("\"%s\" exited with error code %d"), *FPaths::GetCleanFilename(InProcessPath), ReturnCode);
+		UE_LOGF(LogCaptureManagerProcessRunner, Error, "\"%ls\" exited with error code %d", *FPaths::GetCleanFilename(InProcessPath), ReturnCode);
 
 		if (!StandardOutput.IsEmpty())
 		{
 			FString StandardOutputString = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(StandardOutput.GetData()), StandardOutput.Num());
-			UE_LOG(LogCaptureManagerProcessRunner, Log, TEXT("Standard output:\n>>>>>>\n%s<<<<<<"), *StandardOutputString);
+			UE_LOGF(LogCaptureManagerProcessRunner, Log, "Standard output:\n>>>>>>\n%ls<<<<<<", *StandardOutputString);
 		}
 
 		if (!StandardError.IsEmpty())
 		{
 			FString StandardErrorString = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(StandardError.GetData()), StandardError.Num());
-			UE_LOG(LogCaptureManagerProcessRunner, Log, TEXT("Error output:\n>>>>>>\n%s<<<<<<\n"), *StandardErrorString);
+			UE_LOGF(LogCaptureManagerProcessRunner, Log, "Error output:\n>>>>>>\n%ls<<<<<<\n", *StandardErrorString);
 		}
 
 		return MakeError(EProcessRunnerError::ExitedWithError);

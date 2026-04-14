@@ -682,12 +682,12 @@ void ULensDistortionSolverOpenCV::InitCameraIntrinsics(
 {	
 	if (bUseCanonicalPlaneInit)
 	{
-		UE_LOG(LogCameraCalibrationSolver, Verbose, TEXT("Using homography-based initialization for objects point in a canonical plane"));
+		UE_LOGF(LogCameraCalibrationSolver, Verbose, "Using homography-based initialization for objects point in a canonical plane");
 		InitIntrinsicsFromCanonicalPlane(ObjectPoints, ImagePoints, NumPoints, ImageSize, CameraMatrix);
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationSolver, Verbose, TEXT("Using 3D point initialization for object points in general world coordinates"));
+		UE_LOGF(LogCameraCalibrationSolver, Verbose, "Using 3D point initialization for object points in general world coordinates");
 		InitIntrinsicsFrom3DPoints(ObjectPoints, ImagePoints, NumPoints, ImageSize, CameraMatrix);
 	}
 }
@@ -727,7 +727,7 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFromCanonicalPlane(
 
 		if (HomographyMat.empty() || HomographyMat.rows != 3 || HomographyMat.cols != 3 || HomographyMat.type() != CV_64F)
 		{
-			UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("findHomography failed or returned invalid matrix for image %d"), ImageIndex);
+			UE_LOGF(LogCameraCalibrationSolver, Warning, "findHomography failed or returned invalid matrix for image %d", ImageIndex);
 			continue;
 		}
 
@@ -792,7 +792,7 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFromCanonicalPlane(
 	// Check if we have enough valid homographies for focal length estimation
 	if (ValidImageCount < 2)
 	{
-		UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("InitIntrinsicsFromCanonicalPlane: Insufficient valid homographies (%d) for focal length estimation. Need at least 2."), ValidImageCount);
+		UE_LOGF(LogCameraCalibrationSolver, Warning, "InitIntrinsicsFromCanonicalPlane: Insufficient valid homographies (%d) for focal length estimation. Need at least 2.", ValidImageCount);
 
 		// Fallback to basic initialization
 		const double Fx = ImageSize.width;
@@ -818,7 +818,7 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFromCanonicalPlane(
 
 	if (FxFy[0] < MinFocalLength || FxFy[1] < MinFocalLength)
 	{
-		UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("InitIntrinsicsFromPlane2d: FxFy did not have reasonable values: [%f, %f]. "),
+		UE_LOGF(LogCameraCalibrationSolver, Warning, "InitIntrinsicsFromPlane2d: FxFy did not have reasonable values: [%f, %f]. ",
 			FxFy[0], FxFy[1]
 		);
 
@@ -938,7 +938,7 @@ void ULensDistortionSolverOpenCV::InitCameraExtrinsics(
 	}
 	else // Case of not being in a 2d canonical plane
 	{
-		UE_LOG(LogCameraCalibrationSolver, Verbose, TEXT("Initializing extrinsics for non-planar 3D points using solvePnP"));
+		UE_LOGF(LogCameraCalibrationSolver, Verbose, "Initializing extrinsics for non-planar 3D points using solvePnP");
 		
 		// For 3D world coordinates, use cv::solvePnP to get initial pose estimate
 		// Convert ObjectPoints format: from (3 x NumPoints) to (NumPoints x 3)
@@ -962,7 +962,7 @@ void ULensDistortionSolverOpenCV::InitCameraExtrinsics(
 			
 			if (!bSolveSuccess)
 			{
-				UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("solvePnP failed, using identity pose"));
+				UE_LOGF(LogCameraCalibrationSolver, Warning, "solvePnP failed, using identity pose");
 				cv::Mat RotationMatrix = cv::Mat::eye(3, 3, CV_64F);
 				cv::Rodrigues(RotationMatrix, Rotation);
 				Translation.setTo(cv::Scalar::all(0));
@@ -970,7 +970,7 @@ void ULensDistortionSolverOpenCV::InitCameraExtrinsics(
 		}
 		catch (const cv::Exception& e)
 		{
-			UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("solvePnP exception: %s, using identity pose"), ANSI_TO_TCHAR(e.what()));
+			UE_LOGF(LogCameraCalibrationSolver, Warning, "solvePnP exception: %ls, using identity pose", ANSI_TO_TCHAR(e.what()));
 			cv::Mat RotationMatrix = cv::Mat::eye(3, 3, CV_64F);
 			cv::Rodrigues(RotationMatrix, Rotation);
 			Translation.setTo(cv::Scalar::all(0));
@@ -2120,7 +2120,7 @@ double FOptimizeNodalOffsetSolver::calc(const double* x) const
 	const FQuat Rotation = FQuat(x[0], x[1], x[2], x[3]).GetNormalized();
 	const FVector Location = FVector(x[4], x[5], x[6]);
 
-	UE_LOG(LogCameraCalibrationSolver, VeryVerbose, TEXT("Nodal Offset Candidate:  Rotation: (%lf, %lf, %lf, %lf)  Location: (%lf, %lf, %lf)"),
+	UE_LOGF(LogCameraCalibrationSolver, VeryVerbose, "Nodal Offset Candidate:  Rotation: (%lf, %lf, %lf, %lf)  Location: (%lf, %lf, %lf)",
 		Rotation.X, Rotation.Y, Rotation.Z, Rotation.W, Location.X, Location.Y, Location.Z);
 
 	FTransform NodalOffsetCandidate;
@@ -2151,7 +2151,7 @@ double FOptimizeNodalOffsetSolver::calc(const double* x) const
 
 	const double RootMeanSquareError = FMath::Sqrt(ReprojectionErrorTotal / NumTotalPoints);
 
-	UE_LOG(LogCameraCalibrationSolver, VeryVerbose, TEXT("Reprojection Error: %lf"), RootMeanSquareError);
+	UE_LOGF(LogCameraCalibrationSolver, VeryVerbose, "Reprojection Error: %lf", RootMeanSquareError);
 
 	return RootMeanSquareError;
 }
@@ -2237,13 +2237,13 @@ void ULensDistortionSolverOpenCV::InitIntrinsicsFrom3DPoints(
 			cv::CALIB_USE_INTRINSIC_GUESS
 		);
 		
-		UE_LOG(LogCameraCalibrationSolver, Log, TEXT("Initialized intrinsics from 3D points: Fx=%.2f, Fy=%.2f, Cx=%.2f, Cy=%.2f"), 
+		UE_LOGF(LogCameraCalibrationSolver, Log, "Initialized intrinsics from 3D points: Fx=%.2f, Fy=%.2f, Cx=%.2f, Cy=%.2f", 
 			CameraMatrix.at<double>(0, 0), CameraMatrix.at<double>(1, 1), 
 			CameraMatrix.at<double>(0, 2), CameraMatrix.at<double>(1, 2));
 	}
 	catch (const cv::Exception& e)
 	{
-		UE_LOG(LogCameraCalibrationSolver, Warning, TEXT("cv::calibrateCamera failed for 3D point initialization: %s"), ANSI_TO_TCHAR(e.what()));
+		UE_LOGF(LogCameraCalibrationSolver, Warning, "cv::calibrateCamera failed for 3D point initialization: %ls", ANSI_TO_TCHAR(e.what()));
 		
 		// Fallback to basic initialization
 		const double Fx = ImageSize.width;

@@ -39,7 +39,7 @@ UMediaCapture* UAvaBroadcastDisplayMediaOutput::CreateMediaCaptureImpl()
 	UMediaCapture* Result = NewObject<UAvaBroadcastDisplayMediaCapture>();
 	if (Result)
 	{
-		UE_LOG(LogAvaBroadcastDisplayMedia, Log, TEXT("Created Motion Design Display Media Capture"));
+		UE_LOGF(LogAvaBroadcastDisplayMedia, Log, "Created Motion Design Display Media Capture");
 		Result->SetMediaOutput(this);
 	}
 	return Result;

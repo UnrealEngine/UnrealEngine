@@ -106,7 +106,7 @@ void UMovieSceneAudioControlBusMixTrack::PostLoad()
 	if (MixSections.Num() > 0 && GetDisplayName().EqualTo(FText::FromString(Cast<UMovieSceneAudioControlBusMixSection>(MixSections[0])->MixBus->GetName())))
 	{
 		UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
-		UE_LOG(LogMovieScene, Display, TEXT("Control Bus Mix Track: Removing display name %s from %s because it matches default asset name and will not update automatically with asset changes"), *MixSections[0]->GetName(), *GetNameSafe(Sequence));
+		UE_LOGF(LogMovieScene, Display, "Control Bus Mix Track: Removing display name %ls from %ls because it matches default asset name and will not update automatically with asset changes", *MixSections[0]->GetName(), *GetNameSafe(Sequence));
 		SetDisplayName(FText::GetEmpty());
 	}
 	Super::PostLoad();

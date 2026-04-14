@@ -127,7 +127,7 @@ void ULiveLinkUAssetRecording::LoadEntireRecording()
 		const int32 SavedMaxFrames = GetMaxFrames();
 		if (SavedMaxFrames <= 0)
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not load the recording because the max frame size is 0."));
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not load the recording because the max frame size is 0.");
 			return;
 		}
 		// Start from a clean state.
@@ -220,7 +220,7 @@ void ULiveLinkUAssetRecording::LoadRecordingData(int32 InInitialFrame, int32 InN
 		// Signal to the async thread we're changing the desired frames, so it will restart itself using
 		// the most up-to-date requested frame. 
 		StreamingFrameChangeFromFrame = InitialFrameToStream;
-		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Stream initial frame changed from: %d to %d "), InInitialFrame, InitialFrameToStream);
+		UE_LOGF(LogLiveLinkHub, Verbose, "Stream initial frame changed from: %d to %d ", InInitialFrame, InitialFrameToStream);
 	}
 	
 	InitialFrameToStream = InInitialFrame;
@@ -257,7 +257,7 @@ void ULiveLinkUAssetRecording::UnloadRecordingData()
 	const UPackage* Package = (GetOuter() == nullptr) ? nullptr : GetPackage();
 	if (IsSavingRecordingData() || (Package && Package->HasAnyPackageFlags(PKG_IsSaving)))
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Attempted to unload %s while the package was still being saved"), *GetName());
+		UE_LOGF(LogLiveLinkHub, Warning, "Attempted to unload %ls while the package was still being saved", *GetName());
 		return;
 	}
 
@@ -570,7 +570,7 @@ void ULiveLinkUAssetRecording::SaveFrameData(FArchive* InFileWriter, const FLive
 
 	if (NumFrames == 0)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("No frames recorded."));
+		UE_LOGF(LogLiveLinkHub, Error, "No frames recorded.");
 		return;
 	}
 	
@@ -684,7 +684,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 	InCurrentFrame = FMath::Clamp(InCurrentFrame, 0, MaxPossibleFrame);
 	const int32 EndFrame = InStartFrame + InNumFramesToLoad;
 
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Loading recording StartFrame: %d, CurrentFrame: %d, EndFrame: %d "), InStartFrame, InCurrentFrame, EndFrame);
+	UE_LOGF(LogLiveLinkHub, Verbose, "Loading recording StartFrame: %d, CurrentFrame: %d, EndFrame: %d ", InStartFrame, InCurrentFrame, EndFrame);
 	
 	ON_SCOPE_EXIT
 	{
@@ -721,7 +721,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 		// If we modify the RecordingVersion we can perform import logic here.
 		if (LoadedRecordingVersion != CurrentRecordingVersion)
 		{
-			UE_LOG(LogLiveLinkHub, Log, TEXT("Converting version %d to %d"), LoadedRecordingVersion, CurrentRecordingVersion);
+			UE_LOGF(LogLiveLinkHub, Log, "Converting version %d to %d", LoadedRecordingVersion, CurrentRecordingVersion);
 		}
 			
 		RecordingVersionBeingLoaded = LoadedRecordingVersion;
@@ -803,7 +803,7 @@ void ULiveLinkUAssetRecording::LoadRecordingAsync(int32 InStartFrame, int32 InCu
 				}
 				else
 				{
-					UE_LOG(LogLiveLinkHub, Error, TEXT("FrameDataSubjectKey is missing for recording %s."), *GetName());
+					UE_LOGF(LogLiveLinkHub, Error, "FrameDataSubjectKey is missing for recording %ls.", *GetName());
 					CompletedTasks++;
 				}
 			}
@@ -898,7 +898,7 @@ bool ULiveLinkUAssetRecording::LoadInitialFrameData(UE::LiveLinkHub::FrameData::
 			OutFrameData.LoadedStruct = FindObject<UScriptStruct>(nullptr, *StructTypeName, EFindObjectFlags::ExactClass);
 			if (!OutFrameData.LoadedStruct.IsValid())
 			{
-				UE_LOG(LogLiveLinkHub, Error, TEXT("Script struct type '%s' not found."), *StructTypeName);
+				UE_LOGF(LogLiveLinkHub, Error, "Script struct type '%ls' not found.", *StructTypeName);
 				return false;
 			}
 
@@ -1453,7 +1453,7 @@ bool ULiveLinkUAssetRecording::LoadFrameFromDisk(const int32 InFrame,
 	// Ensure the parsed frame index matches the expected frame
 	if (!ensure(ParsedFrameIdx == InFrame))
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Frame index mismatch: expected %d, got %d"), InFrame, ParsedFrameIdx);
+		UE_LOGF(LogLiveLinkHub, Error, "Frame index mismatch: expected %d, got %d", InFrame, ParsedFrameIdx);
 		return false;
 	}
 			
@@ -1472,7 +1472,7 @@ bool ULiveLinkUAssetRecording::LoadFrameFromDisk(const int32 InFrame,
 	UScriptStruct* LoadedStruct = InFrameData.LoadedStruct.Get();
 	if (LoadedStruct == nullptr)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Script struct type not found."));
+		UE_LOGF(LogLiveLinkHub, Error, "Script struct type not found.");
 		return false;
 	}
 
@@ -1540,7 +1540,7 @@ bool ULiveLinkUAssetRecording::LoadTimestampFromDisk(const int32 InFrame, const 
 	// Ensure the parsed frame index matches the expected frame
 	if (ParsedFrameIdx != InFrame)
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Frame index mismatch: expected %d, got %d"), InFrame, ParsedFrameIdx);
+		UE_LOGF(LogLiveLinkHub, Error, "Frame index mismatch: expected %d, got %d", InFrame, ParsedFrameIdx);
 		return false;
 	}
 			

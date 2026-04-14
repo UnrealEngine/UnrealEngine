@@ -21,7 +21,7 @@ void UInteractionInstigatorComponent::OnAttemptToBeginInteractions(const TArray<
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInteractionInstigatorComponent::OnAttemptToBeginInteractions);
 	
-	UE_LOG(LogInteractions, Log, TEXT("[%hs] %s is attempting to being interaction with targets..."), __func__, *GetNameSafe(this));
+	UE_LOGF(LogInteractions, Log, "[%s] %ls is attempting to being interaction with targets...", __func__, *GetNameSafe(this));
 
 	FInteractionContextData ContextData = {};
 	ContextData.Instigator = this;

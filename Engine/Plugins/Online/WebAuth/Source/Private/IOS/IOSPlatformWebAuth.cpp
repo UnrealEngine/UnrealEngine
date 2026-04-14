@@ -170,11 +170,11 @@ void MigrateCredentialsData(NSString* EnvironmentName, NSData* CredentialsData)
 		SecItemDelete((CFDictionaryRef)OldLocationSearchDictionary);
 		[OldLocationSearchDictionary release];
 		
-		UE_LOG(LogWebAuth, Verbose, TEXT("Migrated credentials to new location."));
+		UE_LOGF(LogWebAuth, Verbose, "Migrated credentials to new location.");
 	}
 	else
 	{
-		UE_LOG(LogWebAuth, Warning, TEXT("Failed to migrate credentials. Status = %d"), Status);
+		UE_LOGF(LogWebAuth, Warning, "Failed to migrate credentials. Status = %d", Status);
 	}
 	
 	[NewLocationSearchDictionary release];
@@ -197,7 +197,7 @@ bool FIOSWebAuth::SaveCredentials(const FString& IdStr, const FString& TokenStr,
 	// if we have nil/empty params, we just delete and leave
 	if (Id == nil || Id.length == 0 || Token == nil || Token.length == 0)
 	{
-		UE_LOG(LogWebAuth, Verbose, TEXT("Cleared existing credentials"));
+		UE_LOGF(LogWebAuth, Verbose, "Cleared existing credentials");
 		return true;
 	}
 
@@ -209,11 +209,11 @@ bool FIOSWebAuth::SaveCredentials(const FString& IdStr, const FString& TokenStr,
 	OSStatus Status = SecItemAdd((CFDictionaryRef)SearchDictionary, NULL);
 	if (Status == errSecSuccess)
 	{
-		UE_LOG(LogWebAuth, Verbose, TEXT("Saved credentials"));
+		UE_LOGF(LogWebAuth, Verbose, "Saved credentials");
 	}
 	else
 	{
-		UE_LOG(LogWebAuth, Warning, TEXT("Failed to save credentials. Status = %d"), Status);
+		UE_LOGF(LogWebAuth, Warning, "Failed to save credentials. Status = %d", Status);
 	}
     
     [SearchDictionary release];
@@ -253,11 +253,11 @@ bool FIOSWebAuth::LoadCredentials(FString& OutIdStr, FString& OutTokenStr, const
 			CStr = [Token UTF8String];
 			OutTokenStr = FString(CStr);
 
-			UE_LOG(LogWebAuth, Verbose, TEXT("Retrieved credentials successfully"));
+			UE_LOGF(LogWebAuth, Verbose, "Retrieved credentials successfully");
 		}
 		else
 		{
-			UE_LOG(LogWebAuth, Warning, TEXT("Retrieved credentials, but they were poorly formatted, failing."));
+			UE_LOGF(LogWebAuth, Warning, "Retrieved credentials, but they were poorly formatted, failing.");
 			Status = errSecParam;
 		}
 	}
@@ -265,11 +265,11 @@ bool FIOSWebAuth::LoadCredentials(FString& OutIdStr, FString& OutTokenStr, const
 	{
 		if (Status == errSecItemNotFound)
 		{
-			UE_LOG(LogWebAuth, Log, TEXT("Failed to retrieve credentials, no credentials found"));
+			UE_LOGF(LogWebAuth, Log, "Failed to retrieve credentials, no credentials found");
 		}
 		else
 		{
-			UE_LOG(LogWebAuth, Warning, TEXT("Failed to retrieve credentials, status = %d"), Status);
+			UE_LOGF(LogWebAuth, Warning, "Failed to retrieve credentials, status = %d", Status);
 		}
 	}
 

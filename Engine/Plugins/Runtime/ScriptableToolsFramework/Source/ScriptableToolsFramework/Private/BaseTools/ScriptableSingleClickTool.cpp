@@ -79,7 +79,7 @@ FScriptableToolModifierStates UScriptableSingleClickTool::GetActiveModifiers()
 
 FInputRayHit UScriptableSingleClickTool::TestIfHitByClick_Implementation(FInputDeviceRay ClickPos, const FScriptableToolModifierStates& Modifiers)
 {
-	UE_LOG(LogTemp, Warning, TEXT("UScriptableSingleClickTool: Default TestIfHitByClick Implementation always consumes hit"));
+	UE_LOGF(LogTemp, Warning, "UScriptableSingleClickTool: Default TestIfHitByClick Implementation always consumes hit");
 
 	// always return a hit
 	return FInputRayHit(0.0f);
@@ -91,7 +91,7 @@ FInputRayHit UScriptableSingleClickTool::IsHitByClick(const FInputDeviceRay& Cli
 
 void UScriptableSingleClickTool::OnHitByClick_Implementation(FInputDeviceRay ClickPos, const FScriptableToolModifierStates& Modifiers)
 {
-	UE_LOG(LogTemp, Warning, TEXT("UScriptableSingleClickTool: Empty OnHitByClick Implementation"));
+	UE_LOGF(LogTemp, Warning, "UScriptableSingleClickTool: Empty OnHitByClick Implementation");
 }
 void UScriptableSingleClickTool::OnClicked(const FInputDeviceRay& ClickPos)
 {

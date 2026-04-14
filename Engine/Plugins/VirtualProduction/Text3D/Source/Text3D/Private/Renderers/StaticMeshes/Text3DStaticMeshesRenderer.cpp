@@ -79,7 +79,7 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 
 	if (!TextRoot)
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Invalid root component for %s renderer, cannot proceed!"), *GetFriendlyName().ToString())
+		UE_LOGF(LogText3D, Warning, "Invalid root component for %ls renderer, cannot proceed!", *GetFriendlyName().ToString())
 		return;
 	}
 
@@ -144,12 +144,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Warning, "Invalid component index for character %i", InIndex)
 			}
 		});
 
@@ -184,12 +184,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Warning, "Invalid component index for character %i", InIndex)
 			}
 		});
 
@@ -235,12 +235,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				}
 				else
 				{
-					UE_LOG(LogText3D, Verbose, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Verbose, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Verbose, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Verbose, "Invalid component index for character %i", InIndex)
 			}
 		});
 	}
@@ -266,12 +266,12 @@ void UText3DStaticMeshesRenderer::OnUpdate(const UE::Text3D::Renderer::FUpdatePa
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid component object for character %i"), InIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid component object for character %i", InIndex)
 				}
 			}
 			else
 			{
-				UE_LOG(LogText3D, Warning, TEXT("Invalid component index for character %i"), InIndex)
+				UE_LOGF(LogText3D, Warning, "Invalid component index for character %i", InIndex)
 			}
 		});
 	}
@@ -488,11 +488,11 @@ void UText3DStaticMeshesRenderer::ConvertToStaticMesh()
 
 	if (UE::Text3D::Utilities::Conversion::ConvertToStaticMesh(Text3DComponent))
 	{
-		UE_LOG(LogText3D, Log, TEXT("%s : ConvertToStaticMesh Completed"), *Owner->GetActorNameOrLabel())
+		UE_LOGF(LogText3D, Log, "%ls : ConvertToStaticMesh Completed", *Owner->GetActorNameOrLabel())
 	}
 	else
 	{
-		UE_LOG(LogText3D, Warning, TEXT("%s : ConvertToStaticMesh Failed"), *Owner->GetActorNameOrLabel())
+		UE_LOGF(LogText3D, Warning, "%ls : ConvertToStaticMesh Failed", *Owner->GetActorNameOrLabel())
 	}
 }
 

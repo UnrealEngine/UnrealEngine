@@ -40,7 +40,7 @@ void FRemoteControlWebInterfaceProcess::Start()
 
 	if (!PlatformFile.DirectoryExists(*Root))
 	{
-		UE_LOG(LogRemoteControlWebInterface, Warning, TEXT("WebApp folder does not exists (%s)"), *Root);
+		UE_LOGF(LogRemoteControlWebInterface, Warning, "WebApp folder does not exists (%ls)", *Root);
 		return;
 	}
 
@@ -240,7 +240,7 @@ uint32 FRemoteControlWebInterfaceProcess::Run()
 				}
 				else
 				{
-					UE_LOG(LogRemoteControlWebInterface, Log, TEXT("%s"), *Line);
+					UE_LOGF(LogRemoteControlWebInterface, Log, "%ls", *Line);
 				}
 			}
 		}
@@ -248,7 +248,7 @@ uint32 FRemoteControlWebInterfaceProcess::Run()
 		return ProcessOutput.Len();
 	};
 
-	UE_LOG(LogRemoteControlWebInterface, Log, TEXT("WebApp started, initial launch will take longer as it will be building the WebApp"));
+	UE_LOGF(LogRemoteControlWebInterface, Log, "WebApp started, initial launch will take longer as it will be building the WebApp");
 
 	while (Status != EStatus::Stopped && FPlatformProcess::IsProcRunning(Process))
 	{
@@ -273,7 +273,7 @@ uint32 FRemoteControlWebInterfaceProcess::Run()
 	}
 	else
 	{
-		UE_LOG(LogRemoteControlWebInterface, Log, TEXT("WebApp exited"));
+		UE_LOGF(LogRemoteControlWebInterface, Log, "WebApp exited");
 	}
 
 	Status = EStatus::Stopped;

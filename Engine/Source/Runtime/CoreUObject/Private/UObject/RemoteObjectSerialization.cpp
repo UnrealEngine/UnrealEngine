@@ -390,8 +390,8 @@ protected:
 
 		const int64 TotalSize = NameTableSize + ObjectData.GetNumBytes();
 
-		UE_LOG(LogRemoteSerialization, Log, TEXT("%s Object Data stats for %s %s (Object Data toal: %d, total: %lld):"), *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
-		UE_LOG(LogRemoteSerialization, Log, TEXT("  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)"), NameTableSize, ObjectData.Tables.Names.Num(), ObjectData.Tables.RemoteIds.Num(), ObjectData.PathNames.Num());
+		UE_LOGF(LogRemoteSerialization, Log, "%ls Object Data stats for %ls %ls (Object Data toal: %d, total: %lld):", *GetArchiveName(), *FRemoteObjectId(RootObject).ToString(), *GetFullNameSafe(RootObject), ObjectData.GetNumBytes(), TotalSize);
+		UE_LOGF(LogRemoteSerialization, Log, "  Name Table total size: %lld (Names: %d, RemoteIds: %d, Paths: %d)", NameTableSize, ObjectData.Tables.Names.Num(), ObjectData.Tables.RemoteIds.Num(), ObjectData.PathNames.Num());
 
 		TArray<FString> SortedPathNames;
 		for (const FPackedRemoteObjectPathName& PathName : ObjectData.PathNames)
@@ -401,7 +401,7 @@ protected:
 		SortedPathNames.Sort();
 		for (const FString& PathName : SortedPathNames)
 		{
-			UE_LOG(LogRemoteSerialization, Log, TEXT("    %s"), *PathName);
+			UE_LOGF(LogRemoteSerialization, Log, "    %ls", *PathName);
 		}
 
 		for (const TPair<FString, TMap<FProperty*, FMigratedPropertyStats>>& ObjectStatsPair : ObjectPropertyStats)
@@ -416,13 +416,13 @@ protected:
 				Total += Stats.Size;
 			}
 
-			UE_LOG(LogRemoteSerialization, Log, TEXT("  Data serialized for %s (Total: %lld):"), Obj.Len() ? *Obj : TEXT("Native Serialize"), Total);
+			UE_LOGF(LogRemoteSerialization, Log, "  Data serialized for %ls (Total: %lld):", Obj.Len() ? *Obj : TEXT("Native Serialize"), Total);
 
 			for (const TPair<FProperty*, FMigratedPropertyStats>& PropertyPair : PropStats)
 			{
 				FProperty* Prop = PropertyPair.Key;
 				const FMigratedPropertyStats& Stats = PropertyPair.Value;
-				UE_LOG(LogRemoteSerialization, Log, TEXT("    %s: size: %lld, count: %lld"), Prop ? *GetFullNameSafe(Prop) : TEXT("Native Serialize"), Stats.Size, Stats.Count);
+				UE_LOGF(LogRemoteSerialization, Log, "    %ls: size: %lld, count: %lld", Prop ? *GetFullNameSafe(Prop) : TEXT("Native Serialize"), Stats.Size, Stats.Count);
 			}
 		}
 	}
@@ -874,7 +874,7 @@ public:
 			return InstanceScope;
 		}
 
-		UE_LOG(LogRemoteSerialization, Warning, TEXT("FArchetypeDeltaWriter does not contain an archetype mapping for %s"), *GetPathNameSafe(InArchetype));
+		UE_LOGF(LogRemoteSerialization, Warning, "FArchetypeDeltaWriter does not contain an archetype mapping for %ls", *GetPathNameSafe(InArchetype));
 		return FArchiveRemoteObjectWriter::GetArchetypeFromLoader(InArchetype);
 	}
 
@@ -1123,7 +1123,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	else
 	{
 		Outer = StaticFindObjectFastInternal(Header.Outer.GetRemoteId());
-		UE_CLOG(!Outer, LogRemoteSerialization, Fatal, TEXT("Failed to resolve an Outer when constructing remote object"))
+		UE_CLOGF(!Outer, LogRemoteSerialization, Fatal, "Failed to resolve an Outer when constructing remote object")
 	}
 #endif
 	FName Name = ObjectData.GetName(Header.Name);
@@ -1135,7 +1135,7 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	{
 		if (FRemoteObjectId(Object) != SerializedObjectId)
 		{
-			UE_LOG(LogRemoteSerialization, Warning, TEXT("Received remote object %s with identical pathname (%s) as a local object %s. Remote object will be renamed."), *SerializedObjectId.ToString(), *Object->GetPathName(), *FRemoteObjectId(Object).ToString());
+			UE_LOGF(LogRemoteSerialization, Warning, "Received remote object %ls with identical pathname (%ls) as a local object %ls. Remote object will be renamed.", *SerializedObjectId.ToString(), *Object->GetPathName(), *FRemoteObjectId(Object).ToString());
 			Name = FName();
 			Object = nullptr;
 		}
@@ -1178,8 +1178,8 @@ UObject* ConstructRemoteObject(const FRemoteObjectData& ObjectData, const FRemot
 	}
 	else if (MigrationContext)
 	{
-		UE_CLOG(MigrationContext->GetObjectMigrationRecvType(SerializedObjectId) == EObjectMigrationRecvType::Borrowed,
-			LogRemoteSerialization, Warning, TEXT("Received a borrowed object that was not reconstructed %s (IsValid: %s, Residence: %s, UseExistingObjects: %s)"), *SerializedObjectId.ToString(),
+		UE_CLOGF(MigrationContext->GetObjectMigrationRecvType(SerializedObjectId) == EObjectMigrationRecvType::Borrowed,
+			LogRemoteSerialization, Warning, "Received a borrowed object that was not reconstructed %ls (IsValid: %ls, Residence: %ls, UseExistingObjects: %ls)", *SerializedObjectId.ToString(),
 			IsValid(Object) ? TEXT("yes") : TEXT("no"),
 			EnumToString(MigrationContext->GetResidence(SerializedObjectId)),
 			EnumHasAnyFlags(DeserializeFlags, ERemoteObjectSerializationFlags::UseExistingObjects) ? TEXT("yes") : TEXT("no")
@@ -1335,7 +1335,7 @@ void SerializeObjectDataInternal(FArchiveRemoteObjectWriter& Ar, UObject* Reques
 				}
 				else
 				{
-					UE_LOG(LogRemoteSerialization, Warning, TEXT("Unable to serialize object (asset: %s) %s"), 
+					UE_LOGF(LogRemoteSerialization, Warning, "Unable to serialize object (asset: %ls) %ls", 
 						FRemoteObjectId(ObjectToSerialize).IsAsset() ? TEXT("yes") : TEXT("no"),
 						*ObjectToSerialize->GetPathName());
 				}
@@ -1412,7 +1412,7 @@ FRemoteObjectData SerializeObjectData(UObject* InObject, TSet<UObject*>& OutObje
 	AllSubobjects.RemoveAll([OutObjects](UObject* SubObj) { return OutObjects.Contains(SubObj); });
 
 	auto WrappedGetNameSafe = [](const UObject* O) { return FString::Printf(TEXT("%s (%s)"), *GetNameSafe(O), *(FObjectPtr{ const_cast<UObject*>(O) }.GetRemoteId().ToString())); };
-	UE_CLOG(!AllSubobjects.IsEmpty(), LogRemoteSerialization, Warning, TEXT("SerializeObjectData for %s did not serialize all of its SubObjects. Missed:\n  %s"), *GetNameSafe(InObject), *FString::JoinBy(AllSubobjects, TEXT(", "), WrappedGetNameSafe));
+	UE_CLOGF(!AllSubobjects.IsEmpty(), LogRemoteSerialization, Warning, "SerializeObjectData for %ls did not serialize all of its SubObjects. Missed:\n  %ls", *GetNameSafe(InObject), *FString::JoinBy(AllSubobjects, TEXT(", "), WrappedGetNameSafe));
 #endif
 
 	return MoveTemp(ObjectData);

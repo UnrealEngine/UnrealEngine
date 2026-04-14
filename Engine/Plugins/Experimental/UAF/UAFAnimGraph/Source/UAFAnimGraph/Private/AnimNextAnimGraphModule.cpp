@@ -362,8 +362,8 @@ void FAnimNextAnimGraphModule::ListNodeTemplates(const TArray<FString>& Args)
 	const FNodeTemplateRegistry& NodeTemplateRegistry = FNodeTemplateRegistry::Get();
 	const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
 
-	UE_LOG(LogAnimation, Log, TEXT("===== UAF Node Templates ====="));
-	UE_LOG(LogAnimation, Log, TEXT("Template Buffer Size: %u bytes"), NodeTemplateRegistry.TemplateBuffer.GetAllocatedSize());
+	UE_LOGF(LogAnimation, Log, "===== UAF Node Templates =====");
+	UE_LOGF(LogAnimation, Log, "Template Buffer Size: %u bytes", NodeTemplateRegistry.TemplateBuffer.GetAllocatedSize());
 
 	for (auto It = NodeTemplateRegistry.TemplateUIDToHandleMap.CreateConstIterator(); It; ++It)
 	{
@@ -372,11 +372,11 @@ void FAnimNextAnimGraphModule::ListNodeTemplates(const TArray<FString>& Args)
 
 		const uint32 NumTraits = NodeTemplate->GetNumTraits();
 
-		UE_LOG(LogAnimation, Log, TEXT("[%x] has %u traits ..."), NodeTemplate->GetUID(), NumTraits);
-		UE_LOG(LogAnimation, Log, TEXT("    Template Size: %u bytes"), NodeTemplate->GetNodeTemplateSize());
-		UE_LOG(LogAnimation, Log, TEXT("    Shared Data Size: %u bytes"), NodeTemplate->GetNodeSharedDataSize());
-		UE_LOG(LogAnimation, Log, TEXT("    Instance Data Size: %u bytes"), NodeTemplate->GetNodeInstanceDataSize());
-		UE_LOG(LogAnimation, Log, TEXT("    Traits ..."));
+		UE_LOGF(LogAnimation, Log, "[%x] has %u traits ...", NodeTemplate->GetUID(), NumTraits);
+		UE_LOGF(LogAnimation, Log, "    Template Size: %u bytes", NodeTemplate->GetNodeTemplateSize());
+		UE_LOGF(LogAnimation, Log, "    Shared Data Size: %u bytes", NodeTemplate->GetNodeSharedDataSize());
+		UE_LOGF(LogAnimation, Log, "    Instance Data Size: %u bytes", NodeTemplate->GetNodeInstanceDataSize());
+		UE_LOGF(LogAnimation, Log, "    Traits ...");
 
 		const FTraitTemplate* TraitTemplates = NodeTemplate->GetTraits();
 		for (uint32 TraitIndex = 0; TraitIndex < NumTraits; ++TraitIndex)
@@ -392,13 +392,13 @@ void FAnimNextAnimGraphModule::ListNodeTemplates(const TArray<FString>& Args)
 			const uint32 EndOfNextTraitInstanceData = NextTraitIndex < NumTraits ? TraitTemplates[NextTraitIndex].GetNodeInstanceOffset() : NodeTemplate->GetNodeInstanceDataSize();
 			const uint32 TraitInstanceDataSize = EndOfNextTraitInstanceData - TraitTemplate->GetNodeInstanceOffset();
 
-			UE_LOG(LogAnimation, Log, TEXT("            %u: [%x] %s (%s)"), TraitIndex, TraitTemplate->GetUID().GetUID(), *TraitName, TraitTemplate->GetMode() == ETraitMode::Base ? TEXT("Base") : TEXT("Additive"));
-			UE_LOG(LogAnimation, Log, TEXT("                Shared Data: [Offset: %u bytes, Size: %u bytes]"), TraitTemplate->GetNodeSharedOffset(), TraitSharedDataSize);
+			UE_LOGF(LogAnimation, Log, "            %u: [%x] %ls (%ls)", TraitIndex, TraitTemplate->GetUID().GetUID(), *TraitName, TraitTemplate->GetMode() == ETraitMode::Base ? TEXT("Base") : TEXT("Additive"));
+			UE_LOGF(LogAnimation, Log, "                Shared Data: [Offset: %u bytes, Size: %u bytes]", TraitTemplate->GetNodeSharedOffset(), TraitSharedDataSize);
 			if (TraitTemplate->HasLatentProperties() && Trait != nullptr)
 			{
-				UE_LOG(LogAnimation, Log, TEXT("                Shared Data Latent Property Handles: [Offset: %u bytes, Count: %u]"), TraitTemplate->GetNodeSharedLatentPropertyHandlesOffset(), Trait->GetNumLatentTraitProperties());
+				UE_LOGF(LogAnimation, Log, "                Shared Data Latent Property Handles: [Offset: %u bytes, Count: %u]", TraitTemplate->GetNodeSharedLatentPropertyHandlesOffset(), Trait->GetNumLatentTraitProperties());
 			}
-			UE_LOG(LogAnimation, Log, TEXT("                Instance Data: [Offset: %u bytes, Size: %u bytes]"), TraitTemplate->GetNodeInstanceOffset(), TraitInstanceDataSize);
+			UE_LOGF(LogAnimation, Log, "                Instance Data: [Offset: %u bytes, Size: %u bytes]", TraitTemplate->GetNodeInstanceOffset(), TraitInstanceDataSize);
 		}
 	}
 
@@ -434,8 +434,8 @@ void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 	const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
 	const bool bDetailedOutput = true;
 
-	UE_LOG(LogAnimation, Log, TEXT("===== UAF Modules ====="));
-	UE_LOG(LogAnimation, Log, TEXT("Num Graphs: %u"), AnimationGraphs.Num());
+	UE_LOGF(LogAnimation, Log, "===== UAF Modules =====");
+	UE_LOGF(LogAnimation, Log, "Num Graphs: %u", AnimationGraphs.Num());
 
 	for (const UUAFAnimGraph* AnimationGraph : AnimationGraphs)
 	{
@@ -457,10 +457,10 @@ void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 			}
 		}
 
-		UE_LOG(LogAnimation, Log, TEXT("    %s ..."), *AnimationGraph->GetPathName());
-		UE_LOG(LogAnimation, Log, TEXT("        Shared Data Size: %.2f KB"), double(AnimationGraph->SharedDataBuffer.Num()) / 1024.0);
-		UE_LOG(LogAnimation, Log, TEXT("        Max Instance Data Size: %.2f KB"), double(TotalInstanceSize) / 1024.0);
-		UE_LOG(LogAnimation, Log, TEXT("        Num Nodes: %u"), NumNodes);
+		UE_LOGF(LogAnimation, Log, "    %ls ...", *AnimationGraph->GetPathName());
+		UE_LOGF(LogAnimation, Log, "        Shared Data Size: %.2f KB", double(AnimationGraph->SharedDataBuffer.Num()) / 1024.0);
+		UE_LOGF(LogAnimation, Log, "        Max Instance Data Size: %.2f KB", double(TotalInstanceSize) / 1024.0);
+		UE_LOGF(LogAnimation, Log, "        Num Nodes: %u", NumNodes);
 
 		if (bDetailedOutput)
 		{
@@ -474,10 +474,10 @@ void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 
 				const uint32 NumTraits = NodeTemplate->GetNumTraits();
 
-				UE_LOG(LogAnimation, Log, TEXT("        Node %u: [Template %x with %u traits]"), NodeDesc->GetUID().GetNodeIndex(), NodeTemplate->GetUID(), NumTraits);
-				UE_LOG(LogAnimation, Log, TEXT("            Shared Data: [Offset: %u bytes, Size: %u bytes]"), NodeOffset, NodeTemplate->GetNodeSharedDataSize());
-				UE_LOG(LogAnimation, Log, TEXT("            Instance Data Size: %u bytes"), NodeDesc->GetNodeInstanceDataSize());
-				UE_LOG(LogAnimation, Log, TEXT("            Traits ..."));
+				UE_LOGF(LogAnimation, Log, "        Node %u: [Template %x with %u traits]", NodeDesc->GetUID().GetNodeIndex(), NodeTemplate->GetUID(), NumTraits);
+				UE_LOGF(LogAnimation, Log, "            Shared Data: [Offset: %u bytes, Size: %u bytes]", NodeOffset, NodeTemplate->GetNodeSharedDataSize());
+				UE_LOGF(LogAnimation, Log, "            Instance Data Size: %u bytes", NodeDesc->GetNodeInstanceDataSize());
+				UE_LOGF(LogAnimation, Log, "            Traits ...");
 
 				const FTraitTemplate* TraitTemplates = NodeTemplate->GetTraits();
 				for (uint32 TraitIndex = 0; TraitIndex < NumTraits; ++TraitIndex)
@@ -493,13 +493,13 @@ void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 					const uint32 EndOfNextTraitInstanceData = NextTraitIndex < NumTraits ? TraitTemplates[NextTraitIndex].GetNodeInstanceOffset() : NodeTemplate->GetNodeInstanceDataSize();
 					const uint32 TraitInstanceDataSize = EndOfNextTraitInstanceData - TraitTemplate->GetNodeInstanceOffset();
 
-					UE_LOG(LogAnimation, Log, TEXT("                    %u: [%x] %s (%s)"), TraitIndex, TraitTemplate->GetUID().GetUID(), *TraitName, TraitTemplate->GetMode() == ETraitMode::Base ? TEXT("Base") : TEXT("Additive"));
-					UE_LOG(LogAnimation, Log, TEXT("                        Shared Data: [Offset: %u bytes, Size: %u bytes]"), TraitTemplate->GetNodeSharedOffset(), TraitSharedDataSize);
+					UE_LOGF(LogAnimation, Log, "                    %u: [%x] %ls (%ls)", TraitIndex, TraitTemplate->GetUID().GetUID(), *TraitName, TraitTemplate->GetMode() == ETraitMode::Base ? TEXT("Base") : TEXT("Additive"));
+					UE_LOGF(LogAnimation, Log, "                        Shared Data: [Offset: %u bytes, Size: %u bytes]", TraitTemplate->GetNodeSharedOffset(), TraitSharedDataSize);
 					if (TraitTemplate->HasLatentProperties() && Trait != nullptr)
 					{
-						UE_LOG(LogAnimation, Log, TEXT("                        Shared Data Latent Property Handles: [Offset: %u bytes, Count: %u]"), TraitTemplate->GetNodeSharedLatentPropertyHandlesOffset(), Trait->GetNumLatentTraitProperties());
+						UE_LOGF(LogAnimation, Log, "                        Shared Data Latent Property Handles: [Offset: %u bytes, Count: %u]", TraitTemplate->GetNodeSharedLatentPropertyHandlesOffset(), Trait->GetNumLatentTraitProperties());
 					}
-					UE_LOG(LogAnimation, Log, TEXT("                        Instance Data: [Offset: %u bytes, Size: %u bytes]"), TraitTemplate->GetNodeInstanceOffset(), TraitInstanceDataSize);
+					UE_LOGF(LogAnimation, Log, "                        Instance Data: [Offset: %u bytes, Size: %u bytes]", TraitTemplate->GetNodeInstanceOffset(), TraitInstanceDataSize);
 				}
 
 				NodeOffset += NodeTemplate->GetNodeSharedDataSize();

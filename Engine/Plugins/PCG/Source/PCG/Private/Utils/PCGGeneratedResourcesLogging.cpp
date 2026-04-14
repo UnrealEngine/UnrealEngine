@@ -50,7 +50,7 @@ namespace PCGGeneratedResourcesLogging
 	{
 		if (const UPCGManagedActors* ManagedActors = Cast<UPCGManagedActors>(InResource))
 		{
-			UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         Managed actors (%d):"),
+			UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]         Managed actors (%d):",
 				*GetExecutionSourceString(InExecutionSource),
 				*GetExecutionSourceGraphString(InExecutionSource),
 				ManagedActors->GetConstGeneratedActors().Num());
@@ -66,7 +66,7 @@ namespace PCGGeneratedResourcesLogging
 
 				if (Actor.Get())
 				{
-					UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- '%s' (%d/%d)"), 
+					UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]                 |- '%ls' (%d/%d)", 
 						*GetExecutionSourceString(InExecutionSource), 
 						*GetExecutionSourceGraphString(InExecutionSource),
 						*Actor->GetFName().ToString(),
@@ -75,7 +75,7 @@ namespace PCGGeneratedResourcesLogging
 				}
 				else
 				{
-					UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- NULL (%d/%d)"),
+					UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]                 |- NULL (%d/%d)",
 						*GetExecutionSourceString(InExecutionSource),
 						*GetExecutionSourceGraphString(InExecutionSource),
 						Count, ManagedActors->GetConstGeneratedActors().Num());
@@ -86,14 +86,14 @@ namespace PCGGeneratedResourcesLogging
 		{
 			if (ManagedComponent->GeneratedComponent)
 			{
-				UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         Managed component: '%s'"),
+				UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]         Managed component: '%ls'",
 					*GetExecutionSourceString(InExecutionSource),
 					*GetExecutionSourceGraphString(InExecutionSource),
 					*ManagedComponent->GeneratedComponent->GetReadableName());
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         NULL managed component or no owner"),
+				UE_LOGF(LogPCG, Warning, "[PCGMANAGEDRESOURCES] [%ls/%ls]         NULL managed component or no owner",
 					*GetExecutionSourceString(InExecutionSource),
 					*GetExecutionSourceGraphString(InExecutionSource));
 			}
@@ -102,13 +102,13 @@ namespace PCGGeneratedResourcesLogging
 		{
 			if (InResource)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         Unidentified managed resource"),
+				UE_LOGF(LogPCG, Warning, "[PCGMANAGEDRESOURCES] [%ls/%ls]         Unidentified managed resource",
 					*GetExecutionSourceString(InExecutionSource),
 					*GetExecutionSourceGraphString(InExecutionSource));
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]         NULL unidentified resource"),
+				UE_LOGF(LogPCG, Warning, "[PCGMANAGEDRESOURCES] [%ls/%ls]         NULL unidentified resource",
 					*GetExecutionSourceString(InExecutionSource),
 					*GetExecutionSourceGraphString(InExecutionSource));
 			}
@@ -132,7 +132,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] AddToManagedResources:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] AddToManagedResources:",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource));
 
@@ -148,8 +148,8 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES]")); // Blank line
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocal, bReleaseManagedResources: %d"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES]"); // Blank line
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CleanupLocal, bReleaseManagedResources: %d",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource),
 			bReleaseManagedResources);
@@ -164,8 +164,8 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES]")); // Blank line
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocalImmediate BEGIN, bHardRelease: %d, GeneratedResources.Num() = %d"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES]"); // Blank line
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CleanupLocalImmediate BEGIN, bHardRelease: %d, GeneratedResources.Num() = %d",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource),
 			bHardRelease,
@@ -183,7 +183,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocalImmediate:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CleanupLocalImmediate:",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource));
 		
@@ -199,7 +199,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupLocalImmediate FINISHED, Final GeneratedResources (%d):"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CleanupLocalImmediate FINISHED, Final GeneratedResources (%d):",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource),
 			GeneratedResources.Num());
@@ -216,7 +216,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CreateCleanupTask, bReleaseManagedResources: %d"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CreateCleanupTask, bReleaseManagedResources: %d",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource),
 			bReleaseManagedResources);
@@ -231,7 +231,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CreateCleanupTask::CleanupTask:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CreateCleanupTask::CleanupTask:",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource));
 
@@ -247,7 +247,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource),
 			InGeneratedResources ? InGeneratedResources->Num() : -1);
@@ -262,7 +262,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] CreateCleanupTask::CleanupTask FINISHED, GeneratedResources.Num() = %d",
 			InGeneratedResources ? InGeneratedResources->Num() : -1);
 #endif
 	}
@@ -275,7 +275,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupUnusedManagedResources BEGIN, GeneratedResources.Num() = %d"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CleanupUnusedManagedResources BEGIN, GeneratedResources.Num() = %d",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource),
 			GeneratedResources.Num());
@@ -290,7 +290,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupUnusedManagedResources:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CleanupUnusedManagedResources:",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource));
 
@@ -306,7 +306,7 @@ namespace PCGGeneratedResourcesLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] CleanupUnusedManagedResources, FINISHED:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] CleanupUnusedManagedResources, FINISHED:",
 			*GetExecutionSourceString(InExecutionSource),
 			*GetExecutionSourceGraphString(InExecutionSource));
 
@@ -324,7 +324,7 @@ namespace PCGGeneratedResourcesLogging
 
 		const IPCGGraphExecutionSource* ExecutionSource = InResource ? InResource->GetImplementingOuter<IPCGGraphExecutionSource>() : nullptr;
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedResource::Release, SOFT release:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] UPCGManagedResource::Release, SOFT release:",
 			*GetExecutionSourceString(ExecutionSource),
 			*GetExecutionSourceGraphString(ExecutionSource));
 
@@ -342,7 +342,7 @@ namespace PCGGeneratedResourcesLogging
 
 		const IPCGGraphExecutionSource* ExecutionSource = InResource ? InResource->GetImplementingOuter<IPCGGraphExecutionSource>() : nullptr;
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedResource::Release, HARD release:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] UPCGManagedResource::Release, HARD release:",
 			*GetExecutionSourceString(ExecutionSource),
 			*GetExecutionSourceGraphString(ExecutionSource));
 
@@ -361,7 +361,7 @@ namespace PCGGeneratedResourcesLogging
 		const IPCGGraphExecutionSource* ExecutionSource = InResource ? InResource->GetImplementingOuter<IPCGGraphExecutionSource>() : nullptr;
 		const bool bMarkedTransientOnLoad = InResource && InResource->IsMarkedTransientOnLoad();
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedActors::Release, %s release, bMarkedTransientOnLoad: %d, bOnlyMarkedForCleanup: %d, actor count %d scheduled for delete"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] UPCGManagedActors::Release, %ls release, bMarkedTransientOnLoad: %d, bOnlyMarkedForCleanup: %d, actor count %d scheduled for delete",
 			*GetExecutionSourceString(ExecutionSource),
 			*GetExecutionSourceGraphString(ExecutionSource),
 			bHardRelease ? TEXT("HARD") : TEXT("SOFT"),
@@ -380,7 +380,7 @@ namespace PCGGeneratedResourcesLogging
 
 			if (ActorToDelete)
 			{
-				UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- '%s' (%d/%d)"),
+				UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]                 |- '%ls' (%d/%d)",
 					*GetExecutionSourceString(ExecutionSource),
 					*GetExecutionSourceGraphString(ExecutionSource),
 					*ActorToDelete->GetFName().ToString(),
@@ -389,7 +389,7 @@ namespace PCGGeneratedResourcesLogging
 			}
 			else
 			{
-				UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s]                 |- NULL (%d/%d)"),
+				UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls]                 |- NULL (%d/%d)",
 					*GetExecutionSourceString(ExecutionSource),
 					*GetExecutionSourceGraphString(ExecutionSource),
 					Count,
@@ -409,7 +409,7 @@ namespace PCGGeneratedResourcesLogging
 
 		const IPCGGraphExecutionSource* ExecutionSource = InResource ? InResource->GetImplementingOuter<IPCGGraphExecutionSource>() : nullptr;
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedComponent::Release, hidden, component:"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] UPCGManagedComponent::Release, hidden, component:",
 			*GetExecutionSourceString(ExecutionSource),
 			*GetExecutionSourceGraphString(ExecutionSource));
 
@@ -427,7 +427,7 @@ namespace PCGGeneratedResourcesLogging
 
 		const IPCGGraphExecutionSource* ExecutionSource = InResource ? InResource->GetImplementingOuter<IPCGGraphExecutionSource>() : nullptr;
 
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGManagedComponent::Release, delete null component"),
+		UE_LOGF(LogPCG, Log, "[PCGMANAGEDRESOURCES] [%ls/%ls] UPCGManagedComponent::Release, delete null component",
 			*GetExecutionSourceString(ExecutionSource),
 			*GetExecutionSourceGraphString(ExecutionSource));
 #endif

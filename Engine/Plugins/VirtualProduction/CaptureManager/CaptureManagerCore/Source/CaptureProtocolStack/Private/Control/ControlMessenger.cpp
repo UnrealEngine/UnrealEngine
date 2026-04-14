@@ -159,7 +159,7 @@ void FControlMessenger::KeepAlive()
 
 			if (KeepAliveFailures.HasReached(3))
 			{
-				UE_LOG(LogCPSControlMessenger, Warning, TEXT("Server failed to respond to Keep Alive message"))
+				UE_LOGF(LogCPSControlMessenger, Warning, "Server failed to respond to Keep Alive message")
 				Stop();
 			}
 		}
@@ -178,7 +178,7 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
 	if (DeserializeResult.HasError())
 	{
 		FCaptureProtocolError DeserializeError = DeserializeResult.StealError();
-		UE_LOG(LogCPSControlMessenger, Error, TEXT("Failed to parse: %s"), *DeserializeError.GetMessage());
+		UE_LOGF(LogCPSControlMessenger, Error, "Failed to parse: %ls", *DeserializeError.GetMessage());
 		return;
 	}
 
@@ -186,7 +186,7 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
 
 	if (Message.GetType() == FControlMessage::EType::Request)
 	{
-		UE_LOG(LogCPSControlMessenger, Error, TEXT("Client currently doesn't support requests."));
+		UE_LOGF(LogCPSControlMessenger, Error, "Client currently doesn't support requests.");
 		return;
 	}
 	else if (Message.GetType() == FControlMessage::EType::Response)
@@ -199,7 +199,7 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
 
 			if (Message.GetAddressPath() != RequestContext->Request.GetAddressPath())
 			{
-				UE_LOG(LogCPSControlMessenger, Error, TEXT("Invalid response arrived"));
+				UE_LOGF(LogCPSControlMessenger, Error, "Invalid response arrived");
 				return;
 			}
 
@@ -220,7 +220,7 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
 
 			if (UpdateCreateResult.HasError())
 			{
-				UE_LOG(LogCPSControlMessenger, Error, TEXT("%s"), *(UpdateCreateResult.StealError().GetMessage()));
+				UE_LOGF(LogCPSControlMessenger, Error, "%ls", *(UpdateCreateResult.StealError().GetMessage()));
 				return;
 			}
 
@@ -229,7 +229,7 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
 			TProtocolResult<void> ParseResult = Update->Parse(Message.GetBody());
 			if (ParseResult.HasError())
 			{
-				UE_LOG(LogCPSControlMessenger, Error, TEXT("Failed to parse update: %s"), *(ParseResult.StealError().GetMessage()));
+				UE_LOGF(LogCPSControlMessenger, Error, "Failed to parse update: %ls", *(ParseResult.StealError().GetMessage()));
 				return;
 			}
 
@@ -240,14 +240,14 @@ void FControlMessenger::MessageHandler(FControlPacket InPacket)
 	}
 	else
 	{
-		UE_LOG(LogCPSControlMessenger, Error, TEXT("Invalid message arrived"));
+		UE_LOGF(LogCPSControlMessenger, Error, "Invalid message arrived");
 		return;
 	}
 }
 
 void FControlMessenger::CommunicationStoppedHandler()
 {
-	UE_LOG(LogCPSControlMessenger, Display, TEXT("Server disconnected."));
+	UE_LOGF(LogCPSControlMessenger, Display, "Server disconnected.");
 	
 	if (KeepAliveTimer.IsValid())
 	{

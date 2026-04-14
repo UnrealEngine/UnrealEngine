@@ -633,7 +633,7 @@ AActor* FDatasmithActorImporter::ImportEnvironment(FDatasmithImportContext& Impo
 		}
 		else
 		{
-			UE_LOG(LogDatasmithImport, Warning, TEXT("Cannot load mesh StaticMesh'/Engine/EditorMeshes/EditorSphere.EditorSphere'"));
+			UE_LOGF(LogDatasmithImport, Warning, "Cannot load mesh StaticMesh'/Engine/EditorMeshes/EditorSphere.EditorSphere'");
 		}
 	}
 	else

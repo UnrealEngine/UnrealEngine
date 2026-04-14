@@ -19438,7 +19438,7 @@ void URigVMController::OrphanPins(const TArray<FRepopulatePinsNodeData>& NodesPi
 			if (URigVMPin* Pin = NodeData.Node->FindPin(PinPath))
 			{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("Orphaning pin '%s'."), *PinPath);
+				UE_LOGF(LogRigVMDeveloper, Display, "Orphaning pin '%ls'.", *PinPath);
 #endif
 				const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
 				check(Pin->IsRootPin() || bIsTraitPin);
@@ -19915,7 +19915,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 								NodeData.bRequireRecreateLinks = true;
 								NodeData.bRequirePinStates = true;
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-								UE_LOG(LogRigVMDeveloper, Display, TEXT("Previously existing pin '%s' needs to be orphaned."), *RootPin->GetPinPath());
+								UE_LOGF(LogRigVMDeveloper, Display, "Previously existing pin '%ls' needs to be orphaned.", *RootPin->GetPinPath());
 #endif
 							}
 						}
@@ -19927,7 +19927,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 			{
 				NodeData.PreviousPinsToRemove.Add(Index);
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("Previously existing pin '%s' is now obsolete."), *PinPath);
+				UE_LOGF(LogRigVMDeveloper, Display, "Previously existing pin '%ls' is now obsolete.", *PinPath);
 #endif
 			}
 		}
@@ -19975,7 +19975,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 									NodeData.bRequireRecreateLinks = true;
 									NodeData.bRequirePinStates = true;
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-									UE_LOG(LogRigVMDeveloper, Display, TEXT("Previously existing pin '%s' needs to be orphaned."), *RootPin->GetPinPath());
+									UE_LOGF(LogRigVMDeveloper, Display, "Previously existing pin '%ls' needs to be orphaned.", *RootPin->GetPinPath());
 #endif
 								}
 							}
@@ -19992,8 +19992,8 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 			const FString PreviousDirection = StaticEnum<ERigVMPinDirection>()->GetDisplayNameTextByValue((int64)NodeData.PreviousPinInfos[Index].Direction).ToString();
 			const FString NewDirection = StaticEnum<ERigVMPinDirection>()->GetDisplayNameTextByValue((int64)NodeData.NewPinInfos[NewIndex].Direction).ToString();
 
-			UE_LOG(LogRigVMDeveloper, Display,
-				TEXT("Previous pin '%s' (Index %d, %s, %s) differs with new pin (Index %d, %s, %s)."),
+			UE_LOGF(LogRigVMDeveloper, Display,
+				"Previous pin '%ls' (Index %d, %ls, %ls) differs with new pin (Index %d, %ls, %ls).",
 				*PinPath,
 				Index,
 				*PreviousCPPType.ToString(),
@@ -20013,7 +20013,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 		{
 			NodeData.NewPinsToAdd.Add(Index);
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("Newly required pin '%s' needs to be added."), *PinPath);
+			UE_LOGF(LogRigVMDeveloper, Display, "Newly required pin '%ls' needs to be added.", *PinPath);
 #endif
 		}
 		else
@@ -20025,7 +20025,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 				NodeData.NewPinsToAdd.AddUnique(Index);
 
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("Orphaned pin '%s' needs to be re-added."), *PinPath);
+				UE_LOGF(LogRigVMDeveloper, Display, "Orphaned pin '%ls' needs to be re-added.", *PinPath);
 #endif
 			}
 		}
@@ -20088,7 +20088,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	if (NodeData.bRecreateLinks && NodeData.bRequireRecreateLinks)
 	{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("Detaching links of node %s."), *InNode->GetPathName());
+		UE_LOGF(LogRigVMDeveloper, Display, "Detaching links of node %ls.", *InNode->GetPathName());
 #endif
 		LinkedPaths = GetLinkedPaths(InNode);
 		FastBreakLinkedPaths(LinkedPaths);
@@ -20097,7 +20097,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	// we can do a simpler version of the update and simply
 	// add new pins, remove obsolete pins and change types as needed 
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-	UE_LOG(LogRigVMDeveloper, Display, TEXT("Performing fast update of node %s ..."), *InNode->GetPathName());
+	UE_LOGF(LogRigVMDeveloper, Display, "Performing fast update of node %ls ...", *InNode->GetPathName());
 #endif
 
 	// orphan pins
@@ -20107,7 +20107,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 		if (URigVMPin* Pin = InNode->FindPin(PinPath))
 		{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("Orphaning pin '%s'."), *PinPath);
+			UE_LOGF(LogRigVMDeveloper, Display, "Orphaning pin '%ls'.", *PinPath);
 #endif
 			const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
 			check(Pin->IsRootPin() || bIsTraitPin);
@@ -20140,7 +20140,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 		if (URigVMPin* Pin = InNode->FindPin(PinPath))
 		{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("Removing pin '%s'."), *PinPath);
+			UE_LOGF(LogRigVMDeveloper, Display, "Removing pin '%ls'.", *PinPath);
 #endif
 			RemovePin(Pin, false);
 		}
@@ -20158,7 +20158,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 
 		CreatePinFromPinInfo(Registry, NodeData.PreviousPinInfos, NodeData.NewPinInfos[NodeData.NewPinsToAdd[Index]], PinPath, OuterForPin);
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("Adding new pin '%s'."), *PinPath);
+		UE_LOGF(LogRigVMDeveloper, Display, "Adding new pin '%ls'.", *PinPath);
 #endif
 	}
 	// update existing pins
@@ -20185,7 +20185,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 
 				const FRigVMTemplateArgumentType& NewType = Registry.GetType(NewPinInfo->TypeIndex);
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("Changing pin '%s' type from %s to %s."),
+				UE_LOGF(LogRigVMDeveloper, Display, "Changing pin '%ls' type from %ls to %ls.",
 					*PinPath,
 					*Pin->CPPType,
 					*NewType.CPPType.ToString()
@@ -20267,7 +20267,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 				{
 					Notify(ERigVMGraphNotifType::PinIndexChanged, Pins[Index]);
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-					UE_LOG(LogRigVMDeveloper, Display, TEXT("Pin '%s' changed index from %d to %d."),
+					UE_LOGF(LogRigVMDeveloper, Display, "Pin '%ls' changed index from %d to %d.",
 						*Pins[Index]->GetPinPath(),
 						PreviousPins.Find(Pins[Index]),
 						Index
@@ -20305,7 +20305,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	if (!PinStates.IsEmpty())
 	{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("Reapplying pin-states of node %s..."), *InNode->GetPathName());
+		UE_LOGF(LogRigVMDeveloper, Display, "Reapplying pin-states of node %ls...", *InNode->GetPathName());
 #endif
 		ApplyPinStates(InNode, PinStates, RedirectedPinPaths);
 	}
@@ -20315,7 +20315,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	if (!LinkedPaths.IsEmpty())
 	{
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("Reattaching links of node %s..."), *InNode->GetPathName());
+		UE_LOGF(LogRigVMDeveloper, Display, "Reattaching links of node %ls...", *InNode->GetPathName());
 #endif
 
 		FRestoreLinkedPathSettings Settings;
@@ -20331,7 +20331,7 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 	}
 
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-	UE_LOG(LogRigVMDeveloper, Display, TEXT("Repopulate of node %s is completed.\n"), *InNode->GetPathName());
+	UE_LOGF(LogRigVMDeveloper, Display, "Repopulate of node %ls is completed.\n", *InNode->GetPathName());
 #endif
 }
 
@@ -20873,12 +20873,12 @@ void URigVMController::ReportInfo(const FString& InMessage) const
 	{
 		if (UPackage* Package = Cast<UPackage>(Graph->GetOutermost()))
 		{
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("%s : %s"), *Package->GetPathName(), *InMessage);
+			UE_LOGF(LogRigVMDeveloper, Display, "%ls : %ls", *Package->GetPathName(), *InMessage);
 			return;
 		}
 	}
 
-	UE_LOG(LogRigVMDeveloper, Display, TEXT("%s"), *InMessage);
+	UE_LOGF(LogRigVMDeveloper, Display, "%ls", *InMessage);
 }
 
 void URigVMController::ReportWarning(const FString& InMessage) const
@@ -20950,9 +20950,9 @@ void URigVMController::ReportAndNotifyError(const FString& InMessage) const
 void URigVMController::ReportPinTypeChange(URigVMPin* InPin, const FString& InNewCPPType)
 {
 	/*
-	UE_LOG(LogRigVMDeveloper,
+	UE_LOGF(LogRigVMDeveloper,
 		Warning,
-		TEXT("Pin '%s' is about to change type from '%s' to '%s'."),
+		"Pin '%ls' is about to change type from '%ls' to '%ls'.",
 		*InPin->GetPinPath(),
 		*InPin->GetCPPType(),
 		*InNewCPPType

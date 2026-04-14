@@ -994,7 +994,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (!bExceedingComponentLimits)
 				{
-					UE_LOG(LogRigidMeshCollision, Warning, TEXT("Number of Collision DI primitives (%d boxes, %d spheres, %d capsules) is higher than the %d limit for System[%s].  Please increase it."),
+					UE_LOGF(LogRigidMeshCollision, Warning, "Number of Collision DI primitives (%d boxes, %d spheres, %d capsules) is higher than the %d limit for System[%ls].  Please increase it.",
 						TotalBoxCount, TotalSphereCount, TotalCapsuleCount,
 						AssetArrays->MaxPrimitives,
 						*GetNameSafe(SystemInstance->GetSystem()));
@@ -1880,7 +1880,7 @@ void UNiagaraDataInterfaceRigidMeshCollisionQuery::GetVMExternalFunction(const F
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Could not find data interface external function in %s. %s\n"),
+		UE_LOGF(LogNiagara, Display, "Could not find data interface external function in %ls. %ls\n",
 			*GetPathNameSafe(this), *BindingInfo.Name.ToString());
 	}
 }

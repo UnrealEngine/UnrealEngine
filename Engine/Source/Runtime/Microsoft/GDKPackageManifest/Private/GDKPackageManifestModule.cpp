@@ -124,7 +124,7 @@ public:
 		// get chunk availability
 		XPackageChunkAvailability ChunkAvailability = XPackageChunkAvailability::Unavailable;
 		HRESULT hResult = XPackageFindChunkAvailability(ManifestInfo.PackageIdentifier, 1, &ChunkSelector, &ChunkAvailability);
-		UE_CLOG(FAILED(hResult), LogInit, Error, TEXT("Failed to query pak chunk %d availability for %s. 0x%X"), *UnrealChunkIDPtr, *CleanFilename, hResult);
+		UE_CLOGF(FAILED(hResult), LogInit, Error, "Failed to query pak chunk %d availability for %ls. 0x%X", *UnrealChunkIDPtr, *CleanFilename, hResult);
 
 		return SUCCEEDED(hResult) && (ChunkAvailability == XPackageChunkAvailability::Ready);
 #else

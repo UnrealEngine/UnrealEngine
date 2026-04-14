@@ -59,7 +59,7 @@ void UProceduralVegetationPreset::LoadFromVariantFiles(const TMap<FString, FStri
 {
 	for (const auto& [VariantName, VariantFile] : InVariantFiles)
 	{
-		UE_LOG(LogProceduralVegetation, Log, TEXT("Loaded variant : %s"), *VariantName);
+		UE_LOGF(LogProceduralVegetation, Log, "Loaded variant : %ls", *VariantName);
 		FManagedArrayCollection Collection;
 		if (FString OutError; PV::JSON::LoadMegaPlantsJsonToCollection(Collection, VariantFile, OutError))
 		{
@@ -70,10 +70,10 @@ void UProceduralVegetationPreset::LoadFromVariantFiles(const TMap<FString, FStri
  
 void UProceduralVegetationPreset::UpdateDataAsset()
 {
-	UE_LOG(LogProceduralVegetation, Log, TEXT("UpdateDataAsset Clicked"));
+	UE_LOGF(LogProceduralVegetation, Log, "UpdateDataAsset Clicked");
 	if (JsonDirectoryPath.Path.IsEmpty())
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("Please specify a JSON path"));
+		UE_LOGF(LogProceduralVegetation, Warning, "Please specify a JSON path");
 		return;
 	}
 	FString OutError;
@@ -89,7 +89,7 @@ void UProceduralVegetationPreset::UpdateDataAsset()
  
 	if (!FileNames.Contains(FoliageDataFileName))
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to find Foliage Data file"));
+		UE_LOGF(LogProceduralVegetation, Warning, "Unable to find Foliage Data file");
 		return;
 	}
 	else
@@ -103,7 +103,7 @@ void UProceduralVegetationPreset::UpdateDataAsset()
  
 	if (!PV::PVFoliageJSONHelper::LoadFoliageData(FoliageDataPath, FoliageFolder.Path, FoliageVariationsMap, OutError))
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to load Foliage Data :  Error : %s"), *OutError);
+		UE_LOGF(LogProceduralVegetation, Warning, "Unable to load Foliage Data :  Error : %ls", *OutError);
 	}
 	
 	TArray<TSharedPtr<FJsonObject>> MetaFiles;
@@ -114,7 +114,7 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		FString MetaJsonError;
 		if ( PV::JSON::LoadMegaPlantsJsonToCollection(Collection, FullPath, OutError))
 		{
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Variant %s loaded from file"), *FPaths::GetBaseFilename(FullPath));
+			UE_LOGF(LogProceduralVegetation, Log, "Variant %ls loaded from file", *FPaths::GetBaseFilename(FullPath));
 			Variants.Add(FPaths::GetBaseFilename(FullPath), Collection);
 		}
 		else if (TSharedPtr<FJsonObject> MetaJson = PV::JSON::LoadMetaFileIntoJsonObject(FullPath, MetaJsonError))
@@ -125,11 +125,11 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		
 		if (!MetaJsonError.IsEmpty())
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Invalid meta json file %s %s"),*FullPath, *MetaJsonError);
+			UE_LOGF(LogProceduralVegetation, Warning, "Invalid meta json file %ls %ls",*FullPath, *MetaJsonError);
 		}
 		if (!OutError.IsEmpty())
 		{
-			UE_LOG(LogProceduralVegetation, Warning, TEXT("Invalid growth data json File %s %s"),*FullPath, *OutError);
+			UE_LOGF(LogProceduralVegetation, Warning, "Invalid growth data json File %ls %ls",*FullPath, *OutError);
 		}
 	}
 	
@@ -152,7 +152,7 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 			
 			if (!PV::PVFoliageJSONHelper::LoadFoliageDataInCollection(Pair.Value, VariationPresetPath, FoliageVariationsMap[Pair.Key], OutError))
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Unable to load foliage data in collection:  Error : %s"), *OutError);
+				UE_LOGF(LogProceduralVegetation, Warning, "Unable to load foliage data in collection:  Error : %ls", *OutError);
 			}
 		}
 		
@@ -253,7 +253,7 @@ void UProceduralVegetationPreset::UpdateFoliageAndMaterialPath()
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Material name is empty"));
+				UE_LOGF(LogProceduralVegetation, Warning, "Material name is empty");
 			}
 		}
 	}

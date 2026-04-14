@@ -163,7 +163,7 @@ void FFileLockManager::RegisterWithEditor()
 {
 	if (!GEditor)
 	{
-		UE_LOG(LogAIAssistant, Warning, TEXT("RegisterWithEditor called without a valid GEditor"));
+		UE_LOGF(LogAIAssistant, Warning, "RegisterWithEditor called without a valid GEditor");
 		return;
 	}
 
@@ -175,7 +175,7 @@ void FFileLockManager::RegisterWithEditor()
 		GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	if (!AssetEditorSubsystem)
 	{
-		UE_LOG(LogAIAssistant, Warning, TEXT("Could not access AssetEditorSubsystem"));
+		UE_LOGF(LogAIAssistant, Warning, "Could not access AssetEditorSubsystem");
 		return;
 	}
 
@@ -212,10 +212,10 @@ void LockFileCommand(const TArray<FString>& Args)
 
 	if (Args.Num() == 0)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning, 
-			TEXT("AIAssistant.LockFile: Please provide a package path. "
-				 "Usage: AIAssistant.LockFile <PackagePath>"));
+			"AIAssistant.LockFile: Please provide a package path. "
+				 "Usage: AIAssistant.LockFile <PackagePath>");
 		return;
 	}
 
@@ -223,15 +223,15 @@ void LockFileCommand(const TArray<FString>& Args)
 
 	if (FFileLockManager::AddLockedFile(PackagePath))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Log,
-			TEXT("AIAssistant.LockFile: Successfully locked file: %s"), *PackagePath);
+			"AIAssistant.LockFile: Successfully locked file: %ls", *PackagePath);
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("AIAssistant.LockFile: File is already locked: %s"), *PackagePath);
+			"AIAssistant.LockFile: File is already locked: %ls", *PackagePath);
 	}
 }
 
@@ -241,10 +241,10 @@ void UnlockFileCommand(const TArray<FString>& Args)
 
 	if (Args.Num() == 0)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("AIAssistant.UnlockFile: Please provide a package path. "
-				 "Usage: AIAssistant.UnlockFile <PackagePath>"));
+			"AIAssistant.UnlockFile: Please provide a package path. "
+				 "Usage: AIAssistant.UnlockFile <PackagePath>");
 		return;
 	}
 
@@ -252,15 +252,15 @@ void UnlockFileCommand(const TArray<FString>& Args)
 
 	if (FFileLockManager::RemoveLockedFile(PackagePath))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Log,
-			TEXT("AIAssistant.UnlockFile: Successfully unlocked file: %s"), *PackagePath);
+			"AIAssistant.UnlockFile: Successfully unlocked file: %ls", *PackagePath);
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Warning,
-			TEXT("AIAssistant.UnlockFile: File was not locked: %s"), *PackagePath);
+			"AIAssistant.UnlockFile: File was not locked: %ls", *PackagePath);
 	}
 }
 
@@ -270,18 +270,18 @@ void ListLockedFilesCommand()
 
 	if (LockedFiles.Num() == 0)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Log,
-			TEXT("AIAssistant.ListLockedFiles: No files are currently locked."));
+			"AIAssistant.ListLockedFiles: No files are currently locked.");
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Log,
-			TEXT("AIAssistant.ListLockedFiles: %d file(s) are locked:"), LockedFiles.Num());
+			"AIAssistant.ListLockedFiles: %d file(s) are locked:", LockedFiles.Num());
 		for (const FString& FilePath : LockedFiles)
 		{
-			UE_LOG(LogAIAssistant, Log, TEXT("  - %s"), *FilePath);
+			UE_LOGF(LogAIAssistant, Log, "  - %ls", *FilePath);
 		}
 	}
 }
@@ -289,8 +289,8 @@ void ListLockedFilesCommand()
 void ClearLockedFilesCommand()
 {
 	UE::AIAssistant::FFileLockManager::ClearLockedFiles();
-	UE_LOG(
-		LogAIAssistant, Log, TEXT("AIAssistant.ClearLockedFiles: All locked files have been cleared."));
+	UE_LOGF(
+		LogAIAssistant, Log, "AIAssistant.ClearLockedFiles: All locked files have been cleared.");
 }
 
 FAutoConsoleCommand CCmdLockFile(

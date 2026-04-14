@@ -1544,7 +1544,7 @@ void FTG_Editor::RefreshDetailsView() const
 
 void FTG_Editor::SaveAsset_Execute()
 {
-	UE_LOG(LogTextureGraphEditor, Log, TEXT("Saving Texture Graph %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogTextureGraphEditor, Log, "Saving Texture Graph %ls", *GetEditingObjects()[0]->GetName());
 
 	// Extra nodes are replicated on asset save, to be saved in the underlying TextureGraph
 	ReplicateExtraNodes();
@@ -1557,7 +1557,7 @@ void FTG_Editor::SaveAsset_Execute()
 
 void FTG_Editor::SaveAssetAs_Execute()
 {
-	UE_LOG(LogTextureGraphEditor, Log, TEXT("Saving Texture Graph As %s"), *GetEditingObjects()[0]->GetName());
+	UE_LOGF(LogTextureGraphEditor, Log, "Saving Texture Graph As %ls", *GetEditingObjects()[0]->GetName());
 
 	// Extra nodes are replicated on asset save, to be saved in the underlying TextureGraph
 	ReplicateExtraNodes();

@@ -495,9 +495,9 @@ void UPropertyAnimatorCoreBase::OnAnimatorRemoved(EPropertyAnimatorCoreUpdateEve
 
 void UPropertyAnimatorCoreBase::OnAnimatorEnabled(EPropertyAnimatorCoreUpdateEvent InType)
 {
-	UE_LOG(LogPropertyAnimatorCore
+	UE_LOGF(LogPropertyAnimatorCore
 		, Verbose
-		, TEXT("%s : PropertyAnimator %s (%s) enabled %i")
+		, "%ls : PropertyAnimator %ls (%ls) enabled %i"
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
 		, *GetAnimatorDisplayName().ToString()
 		, *GetAnimatorMetadata()->Name.ToString()
@@ -506,9 +506,9 @@ void UPropertyAnimatorCoreBase::OnAnimatorEnabled(EPropertyAnimatorCoreUpdateEve
 
 void UPropertyAnimatorCoreBase::OnAnimatorDisabled(EPropertyAnimatorCoreUpdateEvent InType)
 {
-	UE_LOG(LogPropertyAnimatorCore
+	UE_LOGF(LogPropertyAnimatorCore
 		, Verbose
-		, TEXT("%s : PropertyAnimator %s (%s) disabled %i")
+		, "%ls : PropertyAnimator %ls (%ls) disabled %i"
 		, GetAnimatorActor() ? *GetAnimatorActor()->GetActorNameOrLabel() : TEXT("Invalid Actor")
 		, *GetAnimatorDisplayName().ToString()
 		, *GetAnimatorMetadata()->Name.ToString()

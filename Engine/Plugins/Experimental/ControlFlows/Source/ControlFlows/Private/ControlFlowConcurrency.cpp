@@ -30,7 +30,7 @@ bool FConcurrencySubFlowContainer::IsCompleteOrCancelled() const
 
 void FConcurrencySubFlowContainer::Execute(TWeakPtr<FConcurrentControlFlows::FParallelFlowLock> InFlowLock)
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlowContainer - Executing %s"), *GetDebugName());
+	UE_LOGF(LogControlFlows, Verbose, "ConcurrentControlFlowContainer - Executing %ls", *GetDebugName());
 
 	if (ensureAlways(!IsCompleteOrCancelled()))
 	{
@@ -42,7 +42,7 @@ void FConcurrencySubFlowContainer::Execute(TWeakPtr<FConcurrentControlFlows::FPa
 
 void FConcurrencySubFlowContainer::Cancel()
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlowContainer - Cancelling %s"), *GetDebugName());
+	UE_LOGF(LogControlFlows, Verbose, "ConcurrentControlFlowContainer - Cancelling %ls", *GetDebugName());
 
 	bHasBeenCancelled = true;
 	if (SubFlow->IsRunning())
@@ -145,7 +145,7 @@ void FConcurrentControlFlows::HandleConcurrentFlowDone(int32 FlowIndex, const bo
 {
 	check(ConcurrentFlows.Contains(FlowIndex));
 
-	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow %s: %s"), bCompleted ? TEXT("Finished") : TEXT("Cancelled"), *ConcurrentFlows[FlowIndex]->GetDebugName());
+	UE_LOGF(LogControlFlows, Verbose, "ConcurrentControlFlow %ls: %ls", bCompleted ? TEXT("Finished") : TEXT("Cancelled"), *ConcurrentFlows[FlowIndex]->GetDebugName());
 
 	if (ExecutionBehavior == EConcurrentExecution::Parallel)
 	{
@@ -167,7 +167,7 @@ void FConcurrentControlFlows::CheckToBroadcastComplete()
 		}
 		else
 		{
-			UE_LOG(LogControlFlows, Verbose, TEXT("Other flows are still running"));
+			UE_LOGF(LogControlFlows, Verbose, "Other flows are still running");
 		}
 	}
 	else
@@ -199,7 +199,7 @@ void FConcurrentControlFlows::Execute()
 
 		ParallelFor(FlowsToExecute.Num(), [this, &FlowsToExecute](int32 Index)
 			{
-				UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow::Execute - Executing Subflow %s"), *FlowsToExecute[Index]->GetDebugName());
+				UE_LOGF(LogControlFlows, Verbose, "ConcurrentControlFlow::Execute - Executing Subflow %ls", *FlowsToExecute[Index]->GetDebugName());
 				FlowsToExecute[Index]->Execute(ParallelFlowLock);
 			});
 
@@ -237,7 +237,7 @@ void FConcurrentControlFlows::Execute()
 
 		for (const TSharedRef<FConcurrencySubFlowContainer>& Flow : FlowsToExecute)
 		{
-			UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow::Execute - Executing Subflow %s"), *Flow->GetDebugName());
+			UE_LOGF(LogControlFlows, Verbose, "ConcurrentControlFlow::Execute - Executing Subflow %ls", *Flow->GetDebugName());
 
 			Flow->Execute(nullptr);
 
@@ -253,13 +253,13 @@ void FConcurrentControlFlows::CancelAll()
 {
 	if (!bCancelAllHasBegun)
 	{
-		UE_LOG(LogControlFlows, Verbose, TEXT("FConcurrentControlFlows::CancelAll() called"));
+		UE_LOGF(LogControlFlows, Verbose, "FConcurrentControlFlows::CancelAll() called");
 
 		bCancelAllHasBegun = true;
 
 		for (TPair<int32, TSharedRef<FConcurrencySubFlowContainer>>& PairIt : ConcurrentFlows)
 		{
-			UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow::Cancel All - Cancelling Subflow %s"), *PairIt.Value->GetDebugName());
+			UE_LOGF(LogControlFlows, Verbose, "ConcurrentControlFlow::Cancel All - Cancelling Subflow %ls", *PairIt.Value->GetDebugName());
 
 			PairIt.Value->Cancel();
 		}
@@ -270,7 +270,7 @@ void FConcurrentControlFlows::CancelAll()
 
 void FConcurrentControlFlows::OnAllCompleted()
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ConcurrentControlFlow::OnAllCompleted()"));
+	UE_LOGF(LogControlFlows, Verbose, "ConcurrentControlFlow::OnAllCompleted()");
 
 	ConcurrentFlows.Reset();
 	OnConcurrencyCompleted.ExecuteIfBound();

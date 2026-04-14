@@ -34,32 +34,32 @@ bool UDynamicWindBlueprintLibrary::ConvertPivotPainterTreeToSkeletalMesh(
 {
 	if (!TreeStaticMesh)
 	{
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("No static mesh given"));
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "No static mesh given");
 		return false;
 	}
 	if (!TreePivotPosTexture)
 	{
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("No pivot pos texture given"));
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "No pivot pos texture given");
 		return false;
 	}
 	if (!TargetSkeletalMesh)
 	{
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("No target skeletal mesh given"));
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "No target skeletal mesh given");
 		return false;
 	}
 	if (!TargetSkeleton)
 	{
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("No target skeleton given"));
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "No target skeleton given");
 		return false;
 	}
 	if (TargetSkeletalMesh->GetLODNum() != 0 || TargetSkeletalMesh->GetSkeleton() || TargetSkeletalMesh->GetRefSkeleton().GetNum() != 0)
 	{
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("Target skeletal mesh is not empty"));
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "Target skeletal mesh is not empty");
 		return false;
 	}
 	if (TargetSkeleton->GetReferenceSkeleton().GetNum() != 0)
 	{
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("Target skeleton is not empty"));
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "Target skeleton is not empty");
 		return false;
 	}
 	
@@ -70,7 +70,7 @@ bool UDynamicWindBlueprintLibrary::ConvertPivotPainterTreeToSkeletalMesh(
 	{
 		if (!TreeStaticMesh->CloneMeshDescription(0, MeshDescription))
 		{
-			UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("No valid geometry found on tree mesh"));
+			UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "No valid geometry found on tree mesh");
 			return false;
 		}
 	}
@@ -84,7 +84,7 @@ bool UDynamicWindBlueprintLibrary::ConvertPivotPainterTreeToSkeletalMesh(
 	
 	if (TreePivotUVIndex < 0 || TreePivotUVIndex >= UVCoords.GetNumChannels())
 	{
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error, TEXT("Invalid Pivot UV layer %d (Max layers: %d)"), TreePivotUVIndex, UVCoords.GetNumChannels());
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error, "Invalid Pivot UV layer %d (Max layers: %d)", TreePivotUVIndex, UVCoords.GetNumChannels());
 	}
 
 	FImage PivotImage;
@@ -374,8 +374,8 @@ bool UDynamicWindBlueprintLibrary::ImportDynamicWindSkeletalDataFromFile(USkelet
 			}
 		}
 
-		UE_LOG(LogDynamicWindBlueprintLibrary, Error,
-			TEXT("ImportDynamicWindSkeletalDataFromFile: Failed to load dynamic wind skeletal data from %s for SkeletalMesh %s."),
+		UE_LOGF(LogDynamicWindBlueprintLibrary, Error,
+			"ImportDynamicWindSkeletalDataFromFile: Failed to load dynamic wind skeletal data from %ls for SkeletalMesh %ls.",
 			*FileNames[0], *TargetSkeletalMesh->GetFullName()
 			);
 	}

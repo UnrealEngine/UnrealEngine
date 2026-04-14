@@ -66,7 +66,7 @@ void UMotoSynthPreset::DumpRuntimeMemoryUsage()
 		DecelRuntime = Settings.DecelerationSource->GetRuntimeMemoryUsageMB();
 	}
 
-	UE_LOG(LogMotoSynth, Display, TEXT("Moto Synth Preset Memory: %s, Accel: %.2f MB, Decel: %.2f MB, Total: %.2f MB"), *GetName(), AccelRuntime, DecelRuntime, AccelRuntime + DecelRuntime);
+	UE_LOGF(LogMotoSynth, Display, "Moto Synth Preset Memory: %ls, Accel: %.2f MB, Decel: %.2f MB, Total: %.2f MB", *GetName(), AccelRuntime, DecelRuntime, AccelRuntime + DecelRuntime);
 }
 
 void UMotoSynthPreset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -216,7 +216,7 @@ void FMotoSynthEnginePreviewer::OnNewSubmixBuffer(const USoundSubmix* OwningSubm
 		CurrentPreviewCurveTime = (float)AudioClock - CurrentPreviewCurveStartTime;
 	}
 
-	//UE_LOG(LogTemp, Log, TEXT("RPM CURVE TIME: %.2f"), CurrentPreviewCurveTime);
+	//UE_LOGF(LogTemp, Log, "RPM CURVE TIME: %.2f", CurrentPreviewCurveTime);
 
 	// This should be a value between 0.0 and 1.0
 	float CurrentRPMCurveValue = PreviewRPMCurve.Eval(CurrentPreviewCurveTime);

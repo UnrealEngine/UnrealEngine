@@ -47,7 +47,7 @@ namespace UE::ConcertSyncTests::RenameEditAndDeleteMapsFlowTest
 		const TTestActivityArray<int64> Activities = CreateActivityHistory(SessionDatabase, SessionDatabase.GetEndpoint());
 		
 		const ConcertSyncCore::FActivityDependencyGraph DependencyGraph = ConcertSyncCore::BuildDependencyGraphFrom(SessionDatabase);
-		UE_LOG(LogConcert, Log, TEXT("%s tested graph in Graphviz format:\n\n%s"), *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
+		UE_LOGF(LogConcert, Log, "%ls tested graph in Graphviz format:\n\n%ls", *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
 		return ValidateExpectedDependencies(*this, Activities, DependencyGraph);
 	}
 	
@@ -198,7 +198,7 @@ namespace UE::ConcertSyncTests::DeletingAndRecreatingActorIsHardDependency
 		const TArray<FActivityID> TestActivities = FillDatabase(SessionDatabase);
 
 		const FActivityDependencyGraph DependencyGraph = BuildDependencyGraphFrom(SessionDatabase);
-		UE_LOG(LogConcert, Log, TEXT("%s tested graph in Graphviz format:\n\n%s"), *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
+		UE_LOGF(LogConcert, Log, "%ls tested graph in Graphviz format:\n\n%ls", *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
 
 		const TOptional<FActivityNodeID> CreateActorNodeID = DependencyGraph.FindNodeByActivity(TestActivities[CreateActor]);
 		const TOptional<FActivityNodeID> DeleteActorNodeID = DependencyGraph.FindNodeByActivity(TestActivities[DeleteActor]);
@@ -380,7 +380,7 @@ namespace UE::ConcertSyncTests::PackageEditedDependencyTest
 		TArray<FActivityID> Activities = FillDatabase(SessionDatabase);
 		
 		const FActivityDependencyGraph DependencyGraph = BuildDependencyGraphFrom(SessionDatabase);
-		UE_LOG(LogConcert, Log, TEXT("%s tested graph in Graphviz format:\n\n%s"), *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
+		UE_LOGF(LogConcert, Log, "%ls tested graph in Graphviz format:\n\n%ls", *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
 		TArray<FActivityNodeID> Nodes = ConcertSyncTests::ValidateEachActivityHasNode(*this, Activities, DependencyGraph, ActivityCount, [](const uint32 ActivityType){ return FString::FromInt(ActivityType); });
 
 		// _1_CreateActor
@@ -535,7 +535,7 @@ namespace UE::ConcertSyncTests::RenamingDependencyEdgeCases
 		TArray<FActivityID> Activities = FillDatabase(SessionDatabase);
 		
 		const FActivityDependencyGraph DependencyGraph = BuildDependencyGraphFrom(SessionDatabase);
-		UE_LOG(LogConcert, Log, TEXT("%s tested graph in Graphviz format:\n\n%s"), *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
+		UE_LOGF(LogConcert, Log, "%ls tested graph in Graphviz format:\n\n%ls", *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
 		TArray<FActivityNodeID> Nodes = ConcertSyncTests::ValidateEachActivityHasNode(*this, Activities, DependencyGraph, ActivityCount, [](const uint32 ActivityType){ return FString::FromInt(ActivityType); });
 
 		// _7_RenameFooToBar
@@ -606,7 +606,7 @@ namespace UE::ConcertSyncTests::TransactionDependencyEdgeCases
 		TArray<FActivityID> Activities = FillDatabase(SessionDatabase);
 		
 		const FActivityDependencyGraph DependencyGraph = BuildDependencyGraphFrom(SessionDatabase);
-		UE_LOG(LogConcert, Log, TEXT("%s tested graph in Graphviz format:\n\n%s"), *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
+		UE_LOGF(LogConcert, Log, "%ls tested graph in Graphviz format:\n\n%ls", *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
 		TArray<FActivityNodeID> Nodes = ConcertSyncTests::ValidateEachActivityHasNode(*this, Activities, DependencyGraph, ActivityCount, [](const uint32 ActivityType){ return FString::FromInt(ActivityType); });
 
 		// The main take away from this test:

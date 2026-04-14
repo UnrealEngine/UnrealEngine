@@ -168,7 +168,7 @@ int32 UNiagaraTraversalCacheAuditCommandlet::Main(const FString& Params)
 		int32 WaitSeconds = 20;
 
 		const double EndSeconds = FPlatformTime::Seconds() + WaitSeconds;
-		UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Display, TEXT("Pausing for %i seconds."), WaitSeconds);
+		UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Display, "Pausing for %i seconds.", WaitSeconds);
 		while (FPlatformTime::Seconds() < EndSeconds)
 		{
 			FPlatformProcess::Sleep(1);
@@ -183,7 +183,7 @@ int32 UNiagaraTraversalCacheAuditCommandlet::Main(const FString& Params)
 			}
 		}
 
-		UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Display, TEXT("Pause finished."));
+		UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Display, "Pause finished.");
 	}
 
 	int32 MaxErrorsParam;
@@ -297,7 +297,7 @@ void UNiagaraTraversalCacheAuditCommandlet::AuditScript(UNiagaraSystem& AuditSys
 			FString ScriptName = AuditScriptData.EmitterHandle != nullptr
 				? FString::Printf(TEXT("%s - %s"), *AuditScriptData.EmitterHandle->GetUniqueInstanceName(), *TopLevelScriptToScriptName(AuditScriptData.Script))
 				: TopLevelScriptToScriptName(AuditScriptData.Script);
-			UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Error, TEXT("System: %s - Script %s - Function %s - Not found in traversal cache data."),
+			UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Error, "System: %ls - Script %ls - Function %ls - Not found in traversal cache data.",
 				*AuditSystem.GetPathName(), *ScriptName, *AuditFunctionData.FunctionCallNode->GetFunctionName());
 		}
 		else
@@ -361,7 +361,7 @@ void UNiagaraTraversalCacheAuditCommandlet::LogSystemResult(const FAuditResultSy
 {
 	for (const FAuditResultScriptData& ScriptResult : SystemResult.ScriptDatas)
 	{
-		UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Error, TEXT("[%i] System: %s Emitter: %s"),
+		UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Error, "[%i] System: %ls Emitter: %ls",
 			SystemResultIndex + 1, *SystemResult.SystemPath, *ScriptResult.EmitterName);
 		for (const FAuditResultFunctionData& FunctionResult : ScriptResult.FunctionDatas)
 		{
@@ -383,7 +383,7 @@ void UNiagaraTraversalCacheAuditCommandlet::LogSystemResult(const FAuditResultSy
 				DifferenceStrings.Add(TEXT("Hidden Static Pins"));
 			}
 			FString DifferenceString = FString::Join(DifferenceStrings, TEXT(", "));;
-			UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Error, TEXT("[%i] Script: %s Function: %s%s Function Script: %s Difference: %s"),
+			UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Error, "[%i] Script: %ls Function: %ls%ls Function Script: %ls Difference: %ls",
 				SystemResultIndex + 1,
 				*ScriptResult.ScriptName,
 				*FunctionResult.FunctionName,
@@ -411,11 +411,11 @@ void UNiagaraTraversalCacheAuditCommandlet::AuditSystems(const TArray<FString>& 
 			SystemData.System = LoadObject<UNiagaraSystem>(GetTransientPackage(), *SystemData.SystemPath);
 			if (SystemData.System == nullptr)
 			{
-				UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Warning, TEXT("[%i / %i] Load failed - %s"), SystemPathIndex + 1, SystemPaths.Num(), *SystemData.SystemPath);
+				UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Warning, "[%i / %i] Load failed - %ls", SystemPathIndex + 1, SystemPaths.Num(), *SystemData.SystemPath);
 			}
 			else
 			{
-				UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Display, TEXT("[%i / %i] Loaded - %s"), SystemPathIndex + 1, SystemPaths.Num(), *SystemData.SystemPath);
+				UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Display, "[%i / %i] Loaded - %ls", SystemPathIndex + 1, SystemPaths.Num(), *SystemData.SystemPath);
 				SystemData.System->WaitForCompilationComplete();
 			}
 		}
@@ -430,7 +430,7 @@ void UNiagaraTraversalCacheAuditCommandlet::AuditSystems(const TArray<FString>& 
 				continue;
 			}
 
-			UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Display, TEXT("[%i / %i] Collecting Legacy Data - %s"), SystemPathIndex + 1, SystemPaths.Num(), *SystemPaths[SystemPathIndex]);
+			UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Display, "[%i / %i] Collecting Legacy Data - %ls", SystemPathIndex + 1, SystemPaths.Num(), *SystemPaths[SystemPathIndex]);
 			CollectScriptDataForSystem(SystemData);
 		}
 
@@ -446,11 +446,11 @@ void UNiagaraTraversalCacheAuditCommandlet::AuditSystems(const TArray<FString>& 
 			FSystemData& AuditSystemData = BatchSystems[BatchSystemIndex];
 			if (AuditSystemData.System == nullptr)
 			{
-				UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Warning, TEXT("[%i / %i] Skipping Validation - %s wasn't loaded"), SystemPathIndex + 1, SystemPaths.Num(), *SystemPaths[SystemPathIndex]);
+				UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Warning, "[%i / %i] Skipping Validation - %ls wasn't loaded", SystemPathIndex + 1, SystemPaths.Num(), *SystemPaths[SystemPathIndex]);
 				return;
 			}
 
-			UE_LOG(LogNiagaraTraversalCacheAuditCommandlet, Display, TEXT("[%i / %i] Validating - %s"), SystemPathIndex + 1, SystemPaths.Num(), *SystemPaths[SystemPathIndex]);
+			UE_LOGF(LogNiagaraTraversalCacheAuditCommandlet, Display, "[%i / %i] Validating - %ls", SystemPathIndex + 1, SystemPaths.Num(), *SystemPaths[SystemPathIndex]);
 
 			TArray<FAuditResultScriptData> ScriptResults;
 			for (FScriptData& AuditScriptData : AuditSystemData.ScriptDatas)

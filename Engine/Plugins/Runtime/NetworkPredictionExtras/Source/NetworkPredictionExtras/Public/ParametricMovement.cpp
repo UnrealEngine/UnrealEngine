@@ -120,7 +120,7 @@ void FParametricMovementSimulation::SimulationTick(const FNetSimTimeStep& TimeSt
 	{
 		FTransform ActualTransform = GetUpdateComponentTransform();
 		FVector ActualDelta = NewTransform.GetLocation() - ActualTransform.GetLocation();
-		UE_LOG(LogParametricMovement, Warning, TEXT("Blocking hit occurred when trying to move parametric mover. ActualDelta: %s"), *ActualDelta.ToString());
+		UE_LOGF(LogParametricMovement, Warning, "Blocking hit occurred when trying to move parametric mover. ActualDelta: %ls", *ActualDelta.ToString());
 	}
 }
 

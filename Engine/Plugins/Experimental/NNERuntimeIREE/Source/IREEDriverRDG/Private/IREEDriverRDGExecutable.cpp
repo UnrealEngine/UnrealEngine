@@ -67,7 +67,7 @@ private:
 	static void Destroy(iree_hal_executable_t* BaseExecutable)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		FExecutable* Executable = Cast(BaseExecutable);
 

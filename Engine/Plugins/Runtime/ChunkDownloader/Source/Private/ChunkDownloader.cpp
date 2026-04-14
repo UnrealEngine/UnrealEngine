@@ -32,7 +32,7 @@ bool FChunkDownloader::CheckFileSha1Hash(const FString& FullPathOnDisk, const FS
 	IFileHandle* FilePtr = IPlatformFile::GetPlatformPhysical().OpenRead(*FullPathOnDisk);
 	if (FilePtr == nullptr)
 	{
-		UE_LOG(LogChunkDownloader, Error, TEXT("Unable to open %s for hash verify."), *FullPathOnDisk);
+		UE_LOGF(LogChunkDownloader, Error, "Unable to open %ls for hash verify.", *FullPathOnDisk);
 		return false;
 	}
 
@@ -56,7 +56,7 @@ bool FChunkDownloader::CheckFileSha1Hash(const FString& FullPathOnDisk, const FS
 			// read dem bytes
 			if (!FilePtr->Read(Buffer, SizeToRead))
 			{
-				UE_LOG(LogChunkDownloader, Error, TEXT("Read error while validating '%s' at offset %lld."), *FullPathOnDisk, Pointer);
+				UE_LOGF(LogChunkDownloader, Error, "Read error while validating '%ls' at offset %lld.", *FullPathOnDisk, Pointer);
 
 				// don't forget to close
 				delete FilePtr;
@@ -99,12 +99,12 @@ static bool WriteStringAsUtf8TextFile(const FString& FileText, const FString& Fi
 		// write to the file
 		if (ManifestFile->Write(reinterpret_cast<const uint8*>(PakFileUtf8.Get()), PakFileUtf8.Length()))
 		{
-			UE_LOG(LogChunkDownloader, Log, TEXT("Wrote to %s"), *FilePath);
+			UE_LOGF(LogChunkDownloader, Log, "Wrote to %ls", *FilePath);
 			bSuccess = true;
 		}
 		else
 		{
-			UE_LOG(LogChunkDownloader, Error, TEXT("Write error writing to %s"), *FilePath);
+			UE_LOGF(LogChunkDownloader, Error, "Write error writing to %ls", *FilePath);
 		}
 
 		// close the file
@@ -112,7 +112,7 @@ static bool WriteStringAsUtf8TextFile(const FString& FileText, const FString& Fi
 	}
 	else
 	{
-		UE_LOG(LogChunkDownloader, Error, TEXT("Unable open %s for writing."), *FilePath);
+		UE_LOGF(LogChunkDownloader, Error, "Unable open %ls for writing.", *FilePath);
 	}
 	return bSuccess;
 }
@@ -207,13 +207,13 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogChunkDownloader, Error, TEXT("Unable to mount %s from chunk %d (mount operation failed)"), *FullPathOnDisk, ChunkId);
+					UE_LOGF(LogChunkDownloader, Error, "Unable to mount %ls from chunk %d (mount operation failed)", *FullPathOnDisk, ChunkId);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogChunkDownloader, Error, TEXT("Unable to mount chunk %d (no FCoreDelegates::MountPak bound)"), ChunkId);
+			UE_LOGF(LogChunkDownloader, Error, "Unable to mount chunk %d (no FCoreDelegates::MountPak bound)", ChunkId);
 		}
 	}
 
@@ -264,7 +264,7 @@ static TArray<FPakFileEntry> ParseManifest(const FString& ManifestPath, TMap<FSt
 		const uint64 FileSize = ManifestFile->Size();
 		if (FileSize > 0)
 		{
-			UE_LOG(LogChunkDownloader, Log, TEXT("Found manifest at %s"), *ManifestPath);
+			UE_LOGF(LogChunkDownloader, Log, "Found manifest at %ls", *ManifestPath);
 
 			// read the whole file into a buffer (expecting UTF-8 so null terminate)
 			char* FileBuffer = new char[FileSize + 8]; // little extra since we're forcing null term in places outside bounds of a field
@@ -370,12 +370,12 @@ static TArray<FPakFileEntry> ParseManifest(const FString& ManifestPath, TMap<FSt
 			}
 			else
 			{
-				UE_LOG(LogChunkDownloader, Error, TEXT("Read error loading manifest at %s"), *ManifestPath);
+				UE_LOGF(LogChunkDownloader, Error, "Read error loading manifest at %ls", *ManifestPath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogChunkDownloader, Log, TEXT("Empty manifest found at %s"), *ManifestPath);
+			UE_LOGF(LogChunkDownloader, Log, "Empty manifest found at %ls", *ManifestPath);
 		}
 		
 		// close the file
@@ -383,12 +383,12 @@ static TArray<FPakFileEntry> ParseManifest(const FString& ManifestPath, TMap<FSt
 	}
 	else
 	{
-		UE_LOG(LogChunkDownloader, Log, TEXT("No manifest found at %s"), *ManifestPath);
+		UE_LOGF(LogChunkDownloader, Log, "No manifest found at %ls", *ManifestPath);
 	}
 
 	if (ExpectedEntries >= 0 && ExpectedEntries != Entries.Num())
 	{
-		UE_LOG(LogChunkDownloader, Error, TEXT("Corrupt manifest at %s (expected %d entries, got %d)"), *ManifestPath, ExpectedEntries, Entries.Num());
+		UE_LOGF(LogChunkDownloader, Error, "Corrupt manifest at %ls (expected %d entries, got %d)", *ManifestPath, ExpectedEntries, Entries.Num());
 		Entries.Empty();
 		if (Properties != nullptr)
 		{
@@ -403,7 +403,7 @@ void FChunkDownloader::Initialize(const FString& InPlatformName, int32 TargetDow
 {
 	check(PakFiles.Num() == 0); // this means we didn't call Finalize
 	check(!InPlatformName.IsEmpty());
-	UE_LOG(LogChunkDownloader, Display, TEXT("Initializing with platform='%s'"), *InPlatformName);
+	UE_LOGF(LogChunkDownloader, Display, "Initializing with platform='%ls'", *InPlatformName);
     
     FPlatformMisc::AddAdditionalRootDirectory(FPaths::Combine(*FPaths::ProjectPersistentDownloadDir(), TEXT("pakcache")));
 
@@ -422,7 +422,7 @@ void FChunkDownloader::Initialize(const FString& InPlatformName, int32 TargetDow
 	IFileManager& FileManager = IFileManager::Get();
 	if (!FileManager.MakeDirectory(*CacheFolder, true))
 	{
-		UE_LOG(LogChunkDownloader, Error, TEXT("Unable to create cache folder at '%s'"), *CacheFolder);
+		UE_LOGF(LogChunkDownloader, Error, "Unable to create cache folder at '%ls'", *CacheFolder);
 	}
 
 	// see what's in the embedded chunks folder
@@ -459,7 +459,7 @@ void FChunkDownloader::Initialize(const FString& InPlatformName, int32 TargetDow
 				if (FileInfo->SizeOnDisk > Entry.FileSize)
 				{
 					// abort adding this file info (it's too big, we'll delete it)
-					UE_LOG(LogChunkDownloader, Warning, TEXT("Found '%s' on disk with size larger than LocalManifest indicates"), *LocalPath);
+					UE_LOGF(LogChunkDownloader, Warning, "Found '%ls' on disk with size larger than LocalManifest indicates", *LocalPath);
 					bNeedsManifestSave = true;
 					continue;
 				}
@@ -477,7 +477,7 @@ void FChunkDownloader::Initialize(const FString& InPlatformName, int32 TargetDow
 			else
 			{
 				// remove this from the local manifest and resave (may be that we crashed before the file download successfully started)
-				UE_LOG(LogChunkDownloader, Log, TEXT("'%s' appears in LocalManifest but is not on disk (not necessarily a problem)"), *LocalPath);
+				UE_LOGF(LogChunkDownloader, Log, "'%ls' appears in LocalManifest but is not on disk (not necessarily a problem)", *LocalPath);
 				bNeedsManifestSave = true;
 			}
 
@@ -491,11 +491,11 @@ void FChunkDownloader::Initialize(const FString& InPlatformName, int32 TargetDow
 	{
 		bNeedsManifestSave = true;
 		FString FullPathOnDisk = CacheFolder / Orphan;
-		UE_LOG(LogChunkDownloader, Log, TEXT("Deleting orphaned file '%s'"), *FullPathOnDisk);
+		UE_LOGF(LogChunkDownloader, Log, "Deleting orphaned file '%ls'", *FullPathOnDisk);
 		if (!ensure(FileManager.Delete(*FullPathOnDisk)))
 		{
 			// log an error (best we can do)
-			UE_LOG(LogChunkDownloader, Error, TEXT("Unable to delete '%s'"), *FullPathOnDisk);
+			UE_LOGF(LogChunkDownloader, Error, "Unable to delete '%ls'", *FullPathOnDisk);
 		}
 	}
 
@@ -524,7 +524,7 @@ void FChunkDownloader::SetContentBuildId(const FString& DeploymentName, const FS
 	// save the content build id
 	ContentBuildId = NewContentBuildId;
 	LastDeploymentName = DeploymentName;
-	UE_LOG(LogChunkDownloader, Display, TEXT("Deployment = %s, ContentBuildId = %s"), *DeploymentName, *ContentBuildId);
+	UE_LOGF(LogChunkDownloader, Display, "Deployment = %ls, ContentBuildId = %ls", *DeploymentName, *ContentBuildId);
 
 	// read CDN urls from deployment configs
 	TArray<FString> CdnBaseUrls;
@@ -536,7 +536,7 @@ void FChunkDownloader::SetContentBuildId(const FString& DeploymentName, const FS
 		GConfig->GetArray(TEXT("/Script/Plugins.ChunkDownloader"), TEXT("CdnBaseUrls"), CdnBaseUrls, GGameIni);
 		if (CdnBaseUrls.Num() <= 0)
 		{
-			UE_LOG(LogChunkDownloader, Warning, TEXT("No CDN base URLs configured in [%s]. Chunk downloading will only be able to use embedded cache."), *ConfigSectionName);
+			UE_LOGF(LogChunkDownloader, Warning, "No CDN base URLs configured in [%ls]. Chunk downloading will only be able to use embedded cache.", *ConfigSectionName);
 		}
 	}
 
@@ -547,7 +547,7 @@ void FChunkDownloader::SetContentBuildId(const FString& DeploymentName, const FS
 		const FString& BaseUrl = CdnBaseUrls[i];
 		check(!BaseUrl.IsEmpty());
 		FString BuildUrl = BaseUrl / ContentBuildId;
-		UE_LOG(LogChunkDownloader, Display, TEXT("ContentBaseUrl[%d] = %s"), i, *BuildUrl);
+		UE_LOGF(LogChunkDownloader, Display, "ContentBaseUrl[%d] = %ls", i, *BuildUrl);
 		BuildBaseUrls.Add(BuildUrl);
 	}
 }
@@ -575,7 +575,7 @@ void FChunkDownloader::UpdateBuild(const FString& DeploymentName, const FString&
 
 void FChunkDownloader::Finalize()
 {
-	UE_LOG(LogChunkDownloader, Display, TEXT("Finalizing."));
+	UE_LOGF(LogChunkDownloader, Display, "Finalizing.");
 
 	// wait for all mounts to finish
 	WaitForMounts();
@@ -695,7 +695,7 @@ void FChunkDownloader::WaitForMounts()
 		{
 			if (!bWaiting)
 			{
-				UE_LOG(LogChunkDownloader, Display, TEXT("Waiting for chunk mounts to complete..."));
+				UE_LOGF(LogChunkDownloader, Display, "Waiting for chunk mounts to complete...");
 				bWaiting = true;
 			}
 
@@ -710,7 +710,7 @@ void FChunkDownloader::WaitForMounts()
 
 	if (bWaiting)
 	{
-		UE_LOG(LogChunkDownloader, Display, TEXT("...chunk mounts finished."));
+		UE_LOGF(LogChunkDownloader, Display, "...chunk mounts finished.");
 	}
 }
 
@@ -740,12 +740,12 @@ void FChunkDownloader::UnmountPakFile(const TSharedRef<FPakFile>& PakFile)
 			}
 			else
 			{
-				UE_LOG(LogChunkDownloader, Error, TEXT("Unable to unmount %s"), *FullPathOnDisk);
+				UE_LOGF(LogChunkDownloader, Error, "Unable to unmount %ls", *FullPathOnDisk);
 			}
 		}
 		else
 		{
-			UE_LOG(LogChunkDownloader, Error, TEXT("Unable to unmount %s because no OnUnmountPak is bound"), *PakFile->Entry.FileName);
+			UE_LOGF(LogChunkDownloader, Error, "Unable to unmount %ls because no OnUnmountPak is bound", *PakFile->Entry.FileName);
 		}
 	}
 }
@@ -820,11 +820,11 @@ void FChunkDownloader::DumpLoadedChunks()
 	TArray<int32> ChunkIdList;
 	ChunkDownloader->GetAllChunkIds(ChunkIdList);
 
-	UE_LOG(LogChunkDownloader, Display, TEXT("Dumping loaded chunk status\n--------------------------"));
+	UE_LOGF(LogChunkDownloader, Display, "Dumping loaded chunk status\n--------------------------");
 	for (int32 ChunkId : ChunkIdList)
 	{
 		auto ChunkStatus = ChunkDownloader->GetChunkStatus(ChunkId);
-		UE_LOG(LogChunkDownloader, Display, TEXT("Chunk #%d => %s"), ChunkId, ChunkStatusToString(ChunkStatus));
+		UE_LOGF(LogChunkDownloader, Display, "Chunk #%d => %ls", ChunkId, ChunkStatusToString(ChunkStatus));
 	}
 #endif
 }
@@ -851,7 +851,7 @@ int FChunkDownloader::FlushCache()
 	// wait for all mounts to finish
 	WaitForMounts();
 
-	UE_LOG(LogChunkDownloader, Display, TEXT("Flushing chunk caches at %s"), *CacheFolder);
+	UE_LOGF(LogChunkDownloader, Display, "Flushing chunk caches at %ls", *CacheFolder);
 	int FilesDeleted = 0, FilesSkipped = 0;
 	for (const auto& It : Chunks)
 	{
@@ -878,7 +878,7 @@ int FChunkDownloader::FlushCache()
 				if (PakFile->SizeOnDisk > 0)
 				{
 					// log that we skipped this one
-					UE_LOG(LogChunkDownloader, Warning, TEXT("Could not flush %s (chunk %d) due to download in progress."), *PakFile->Entry.FileName, Chunk->ChunkId);
+					UE_LOGF(LogChunkDownloader, Warning, "Could not flush %ls (chunk %d) due to download in progress.", *PakFile->Entry.FileName, Chunk->ChunkId);
 					++FilesSkipped;
 				}
 			}
@@ -894,7 +894,7 @@ int FChunkDownloader::FlushCache()
 					FString FullPathOnDisk = CacheFolder / PakFile->Entry.FileName;
 					if (ensure(FileManager.Delete(*FullPathOnDisk)))
 					{
-						UE_LOG(LogChunkDownloader, Log, TEXT("Deleted %s (chunk %d)."), *FullPathOnDisk, Chunk->ChunkId);
+						UE_LOGF(LogChunkDownloader, Log, "Deleted %ls (chunk %d).", *FullPathOnDisk, Chunk->ChunkId);
 						++FilesDeleted;
 
 						// flag uncached (may have been partial)
@@ -905,7 +905,7 @@ int FChunkDownloader::FlushCache()
 					else
 					{
 						// log an error (best we can do)
-						UE_LOG(LogChunkDownloader, Error, TEXT("Unable to delete %s"), *FullPathOnDisk);
+						UE_LOGF(LogChunkDownloader, Error, "Unable to delete %ls", *FullPathOnDisk);
 						++FilesSkipped;
 					}
 				}
@@ -916,7 +916,7 @@ int FChunkDownloader::FlushCache()
 	// resave the manifest
 	SaveLocalManifest(false);
 
-	UE_LOG(LogChunkDownloader, Display, TEXT("Chunk cache flush complete. %d files deleted. %d files skipped."), FilesDeleted, FilesSkipped);
+	UE_LOGF(LogChunkDownloader, Display, "Chunk cache flush complete. %d files deleted. %d files skipped.", FilesDeleted, FilesSkipped);
 	return FilesSkipped;
 }
 
@@ -927,7 +927,7 @@ int FChunkDownloader::ValidateCache()
 	// wait for all mounts to finish
 	WaitForMounts();
 
-	UE_LOG(LogChunkDownloader, Display, TEXT("Starting inline chunk validation."));
+	UE_LOGF(LogChunkDownloader, Display, "Starting inline chunk validation.");
 	int ValidFiles = 0, InvalidFiles = 0, SkippedFiles = 0;
 	for (const auto& It : PakFiles)
 	{
@@ -944,7 +944,7 @@ int FChunkDownloader::ValidateCache()
 			else
 			{
 				// we don't know how to validate this version format
-				UE_LOG(LogChunkDownloader, Warning, TEXT("Unable to validate %s with version '%s'."), *PakFile->Entry.FileName, *PakFile->Entry.FileVersion);
+				UE_LOGF(LogChunkDownloader, Warning, "Unable to validate %ls with version '%ls'.", *PakFile->Entry.FileName, *PakFile->Entry.FileVersion);
 				++SkippedFiles;
 				continue;
 			}
@@ -953,20 +953,20 @@ int FChunkDownloader::ValidateCache()
 			if (bFileIsValid)
 			{
 				// log valid
-				UE_LOG(LogChunkDownloader, Log, TEXT("%s matches hash '%s'."), *PakFile->Entry.FileName, *PakFile->Entry.FileVersion);
+				UE_LOGF(LogChunkDownloader, Log, "%ls matches hash '%ls'.", *PakFile->Entry.FileName, *PakFile->Entry.FileVersion);
 				++ValidFiles;
 			}
 			else
 			{
 				// log invalid
-				UE_LOG(LogChunkDownloader, Warning, TEXT("%s does NOT match hash '%s'."), *PakFile->Entry.FileName, *PakFile->Entry.FileVersion);
+				UE_LOGF(LogChunkDownloader, Warning, "%ls does NOT match hash '%ls'.", *PakFile->Entry.FileName, *PakFile->Entry.FileVersion);
 				++InvalidFiles;
 
 				// delete invalid files
 				FString FullPathOnDisk = CacheFolder / PakFile->Entry.FileName;
 				if (ensure(FileManager.Delete(*FullPathOnDisk)))
 				{
-					UE_LOG(LogChunkDownloader, Log, TEXT("Deleted invalid pak %s (chunk %d)."), *FullPathOnDisk, PakFile->Entry.ChunkId);
+					UE_LOGF(LogChunkDownloader, Log, "Deleted invalid pak %ls (chunk %d).", *FullPathOnDisk, PakFile->Entry.ChunkId);
 					PakFile->bIsCached = false;
 					PakFile->SizeOnDisk = 0;
 					bNeedsManifestSave = true;
@@ -978,7 +978,7 @@ int FChunkDownloader::ValidateCache()
 	// resave the manifest
 	SaveLocalManifest(false);
 
-	UE_LOG(LogChunkDownloader, Display, TEXT("Chunk validation complete. %d valid, %d invalid, %d skipped"), ValidFiles, InvalidFiles, SkippedFiles);
+	UE_LOGF(LogChunkDownloader, Display, "Chunk validation complete. %d valid, %d invalid, %d skipped", ValidFiles, InvalidFiles, SkippedFiles);
 	return InvalidFiles;
 }
 
@@ -989,7 +989,7 @@ void FChunkDownloader::BeginLoadingMode(const FCallback& Callback)
 	// see if we're already in loading mode
 	if (PostLoadCallbacks.Num() > 0)
 	{
-		UE_LOG(LogChunkDownloader, Log, TEXT("JoinLoadingMode"));
+		UE_LOGF(LogChunkDownloader, Log, "JoinLoadingMode");
 
 		// just wait on the existing loading mode to finish
 		PostLoadCallbacks.Add(Callback);
@@ -997,7 +997,7 @@ void FChunkDownloader::BeginLoadingMode(const FCallback& Callback)
 	}
 
 	// start loading mode
-	UE_LOG(LogChunkDownloader, Log, TEXT("BeginLoadingMode"));
+	UE_LOGF(LogChunkDownloader, Log, "BeginLoadingMode");
 #if PLATFORM_ANDROID || PLATFORM_IOS
 	FPlatformApplicationMisc::ControlScreensaver(FPlatformApplicationMisc::Disable);
 #endif
@@ -1041,7 +1041,7 @@ bool FChunkDownloader::UpdateLoadingMode()
 		if (++LoadingCompleteLatch >= NUM_CONSECUTIVE_IDLE_FRAMES_FOR_LOADING_COMPLETION)
 		{
 			// end loading mode
-			UE_LOG(LogChunkDownloader, Log, TEXT("EndLoadingMode (%d files downloaded, %d chunks mounted)"), LoadingModeStats.FilesDownloaded, LoadingModeStats.ChunksMounted);
+			UE_LOGF(LogChunkDownloader, Log, "EndLoadingMode (%d files downloaded, %d chunks mounted)", LoadingModeStats.FilesDownloaded, LoadingModeStats.ChunksMounted);
 #if PLATFORM_ANDROID || PLATFORM_IOS
 			FPlatformApplicationMisc::ControlScreensaver(FPlatformApplicationMisc::Enable);
 #endif
@@ -1124,7 +1124,7 @@ void FChunkDownloader::TryLoadBuildManifest(int TryNumber)
 		// if we have no CDN configured, we're done
 		if (BuildBaseUrls.Num() <= 0)
 		{
-			UE_LOG(LogChunkDownloader, Error, TEXT("Unable to download build manifest. No CDN urls configured."));
+			UE_LOGF(LogChunkDownloader, Error, "Unable to download build manifest. No CDN urls configured.");
 			LoadingModeStats.LastError = LOCTEXT("UnableToDownloadManifest", "Unable to download build manifest. (NoCDN)");
 
 			// execute and clear the callback
@@ -1149,7 +1149,7 @@ void FChunkDownloader::TryLoadBuildManifest(int TryNumber)
 		}
 
 		// set a ticker to delay
-		UE_LOG(LogChunkDownloader, Log, TEXT("Will re-attempt manifest download in %f seconds"), SecondsToDelay);
+		UE_LOGF(LogChunkDownloader, Log, "Will re-attempt manifest download in %f seconds", SecondsToDelay);
 		TWeakPtr<FChunkDownloader> WeakThisPtr = AsShared();
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThisPtr, TryNumber](float Unused) {
 			TSharedPtr<FChunkDownloader> SharedThis = WeakThisPtr.Pin();
@@ -1177,7 +1177,7 @@ void FChunkDownloader::TryDownloadBuildManifest(int TryNumber)
 	// download the manifest from CDN, then load it
 	FString ManifestFileName = FString::Printf(TEXT("BuildManifest-%s.txt"), *PlatformName);
 	FString Url = BuildBaseUrls[TryNumber % BuildBaseUrls.Num()] / ManifestFileName;
-	UE_LOG(LogChunkDownloader, Log, TEXT("Downloading build manifest (attempt #%d) from %s"), TryNumber+1, *Url);
+	UE_LOGF(LogChunkDownloader, Log, "Downloading build manifest (attempt #%d) from %ls", TryNumber+1, *Url);
 
 	// download the manifest from the root CDN
 	FHttpModule& HttpModule = FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
@@ -1198,19 +1198,19 @@ void FChunkDownloader::TryDownloadBuildManifest(int TryNumber)
 				// Save the manifest to a file
 				if (!WriteStringAsUtf8TextFile(HttpResponse->GetContentAsString(), CachedManifestFullPath))
 				{
-					UE_LOG(LogChunkDownloader, Error, TEXT("Failed to write manifest to '%s'"), *CachedManifestFullPath);
+					UE_LOGF(LogChunkDownloader, Error, "Failed to write manifest to '%ls'", *CachedManifestFullPath);
 					LastError = FText::Format(LOCTEXT("FailedToWriteManifest", "[Try {0}] Failed to write manifest."), FText::AsNumber(TryNumber));
 				}
 			}
 			else
 			{
-				UE_LOG(LogChunkDownloader, Error, TEXT("HTTP %d while downloading manifest from '%s'"), HttpStatus, *HttpRequest->GetURL());
+				UE_LOGF(LogChunkDownloader, Error, "HTTP %d while downloading manifest from '%ls'", HttpStatus, *HttpRequest->GetURL());
 				LastError = FText::Format(LOCTEXT("ManifestHttpError_FailureCode", "[Try {0}] Manifest download failed (HTTP {1})"), FText::AsNumber(TryNumber), FText::AsNumber(HttpStatus));
 			}
 		}
 		else
 		{
-			UE_LOG(LogChunkDownloader, Error, TEXT("HTTP connection issue while downloading manifest '%s'"), *HttpRequest->GetURL());
+			UE_LOGF(LogChunkDownloader, Error, "HTTP connection issue while downloading manifest '%ls'", *HttpRequest->GetURL());
 			LastError = FText::Format(LOCTEXT("ManifestHttpError_Generic", "[Try {0}] Connection issues downloading manifest. Check your network connection..."), FText::AsNumber(TryNumber));
 		}
 
@@ -1218,7 +1218,7 @@ void FChunkDownloader::TryDownloadBuildManifest(int TryNumber)
 		TSharedPtr<FChunkDownloader> SharedThis = WeakThisPtr.Pin();
 		if (!SharedThis.IsValid())
 		{
-			UE_LOG(LogChunkDownloader, Warning, TEXT("FChunkDownloader was destroyed while downloading manifest '%s'"), *HttpRequest->GetURL());
+			UE_LOGF(LogChunkDownloader, Warning, "FChunkDownloader was destroyed while downloading manifest '%ls'", *HttpRequest->GetURL());
 			return;
 		}
 		SharedThis->ManifestRequest.Reset();
@@ -1236,7 +1236,7 @@ void FChunkDownloader::TryDownloadBuildManifest(int TryNumber)
 // then unload any chunks that no longer exist (cancel downloads and unmount all paks)
 void FChunkDownloader::LoadManifest(const TArray<FPakFileEntry>& ManifestPakFiles)
 {
-	UE_LOG(LogChunkDownloader, Display, TEXT("Beginning manifest load."));
+	UE_LOGF(LogChunkDownloader, Display, "Beginning manifest load.");
 
 	// wait for all mounts to finish
 	WaitForMounts();
@@ -1332,7 +1332,7 @@ void FChunkDownloader::LoadManifest(const TArray<FPakFileEntry>& ManifestPakFile
 		}
 
 		// log the chunk and pak file count
-		UE_LOG(LogChunkDownloader, Verbose, TEXT("Found chunk %d (%d pak files)."), ChunkId, Chunk->PakFiles.Num());
+		UE_LOGF(LogChunkDownloader, Verbose, "Found chunk %d (%d pak files).", ChunkId, Chunk->PakFiles.Num());
 		++NumChunks;
 		NumPaks += Chunk->PakFiles.Num();
 
@@ -1378,7 +1378,7 @@ void FChunkDownloader::LoadManifest(const TArray<FPakFileEntry>& ManifestPakFile
 	for (const auto& It : OldPakFiles)
 	{
 		const TSharedRef<FPakFile>& File = It.Value;
-		UE_LOG(LogChunkDownloader, Log, TEXT("Removing orphaned pak file %s (was chunk %d)."), *File->Entry.FileName, File->Entry.ChunkId);
+		UE_LOGF(LogChunkDownloader, Log, "Removing orphaned pak file %ls (was chunk %d).", *File->Entry.FileName, File->Entry.ChunkId);
 
 		// cancel downloads of pak files that are no longer valid
 		if (File->Download.IsValid())
@@ -1400,7 +1400,7 @@ void FChunkDownloader::LoadManifest(const TArray<FPakFileEntry>& ManifestPakFile
 			FString FullPathOnDisk = CacheFolder / File->Entry.FileName;
 			if (!ensure(FileManager.Delete(*FullPathOnDisk)))
 			{
-				UE_LOG(LogChunkDownloader, Error, TEXT("Failed to delete orphaned pak %s."), *FullPathOnDisk);
+				UE_LOGF(LogChunkDownloader, Error, "Failed to delete orphaned pak %ls.", *FullPathOnDisk);
 			}
 		}
 	}
@@ -1410,12 +1410,12 @@ void FChunkDownloader::LoadManifest(const TArray<FPakFileEntry>& ManifestPakFile
 
 	// log end
 	check(ManifestPakFiles.Num() == NumPaks);
-	UE_LOG(LogChunkDownloader, Display, TEXT("Manifest load complete. %d chunks with %d pak files."), NumChunks, NumPaks);
+	UE_LOGF(LogChunkDownloader, Display, "Manifest load complete. %d chunks with %d pak files.", NumChunks, NumPaks);
 }
 
 void FChunkDownloader::DownloadChunkInternal(const FChunk& Chunk, const FCallback& Callback, int32 Priority)
 {
-	UE_LOG(LogChunkDownloader, Log, TEXT("Chunk %d download requested."), Chunk.ChunkId);
+	UE_LOGF(LogChunkDownloader, Log, "Chunk %d download requested.", Chunk.ChunkId);
 
 	// see if we need to download anything at all
 	bool bNeedsDownload = false;
@@ -1436,7 +1436,7 @@ void FChunkDownloader::DownloadChunkInternal(const FChunk& Chunk, const FCallbac
 	// make sure we have CDN configured
 	if (BuildBaseUrls.Num() <= 0)
 	{
-		UE_LOG(LogChunkDownloader, Error, TEXT("Unable to download Chunk %d (no CDN urls)."), Chunk.ChunkId);
+		UE_LOGF(LogChunkDownloader, Error, "Unable to download Chunk %d (no CDN urls).", Chunk.ChunkId);
 		ExecuteNextTick(Callback, false);
 		return;
 	}
@@ -1482,7 +1482,7 @@ void FChunkDownloader::MountChunkInternal(FChunk& Chunk, const FCallback& Callba
 	if (bAllPaksCached)
 	{
 		// if all pak files are cached, mount now
-		UE_LOG(LogChunkDownloader, Log, TEXT("Chunk %d mount requested (%d pak sequence)."), Chunk.ChunkId, Chunk.PakFiles.Num());
+		UE_LOGF(LogChunkDownloader, Log, "Chunk %d mount requested (%d pak sequence).", Chunk.ChunkId, Chunk.PakFiles.Num());
 
 		// spin up a background task to mount the pak file
 		check(Chunk.MountTask == nullptr);
@@ -1587,7 +1587,7 @@ void FChunkDownloader::IssueDownloads()
 		}
 
 		// log that we're starting a download
-		UE_LOG(LogChunkDownloader, Log, TEXT("Pak file %s download requested (%s)."),
+		UE_LOGF(LogChunkDownloader, Log, "Pak file %ls download requested (%ls).",
 			*DownloadPakFile->Entry.FileName,
 			*DownloadPakFile->Entry.RelativeUrl
 		);
@@ -1634,11 +1634,11 @@ void FChunkDownloader::CompleteMountTask(FChunk& Chunk)
 	Chunk.bIsMounted = bAllPaksMounted;
 	if (Chunk.bIsMounted)
 	{
-		UE_LOG(LogChunkDownloader, Log, TEXT("Chunk %d mount succeeded."), Chunk.ChunkId);
+		UE_LOGF(LogChunkDownloader, Log, "Chunk %d mount succeeded.", Chunk.ChunkId);
 	}
 	else
 	{
-		UE_LOG(LogChunkDownloader, Error, TEXT("Chunk %d mount failed."), Chunk.ChunkId);
+		UE_LOGF(LogChunkDownloader, Error, "Chunk %d mount failed.", Chunk.ChunkId);
 	}
 
 	// trigger the post-mount callbacks
@@ -1694,7 +1694,7 @@ void FChunkDownloader::DownloadChunk(int32 ChunkId, const FCallback& Callback, i
 	{
 		// a chunk that doesn't exist or one with no pak files are both considered "complete" for the purposes of this call
 		// use GetChunkStatus to differentiate from chunks that mounted successfully
-		UE_LOG(LogChunkDownloader, Warning, TEXT("Ignoring download request for chunk %d (no mapped pak files)."), ChunkId);
+		UE_LOGF(LogChunkDownloader, Warning, "Ignoring download request for chunk %d (no mapped pak files).", ChunkId);
 		ExecuteNextTick(Callback, true);
 		return;
 	}
@@ -1734,7 +1734,7 @@ void FChunkDownloader::DownloadChunks(const TArray<int32>& ChunkIds, const FCall
 				continue;
 			}
 		}
-		UE_LOG(LogChunkDownloader, Warning, TEXT("Ignoring download request for chunk %d (no mapped pak files)."), ChunkId);
+		UE_LOGF(LogChunkDownloader, Warning, "Ignoring download request for chunk %d (no mapped pak files).", ChunkId);
 	}
 
 	// make sure there are some chunks to mount (saves a frame)
@@ -1778,7 +1778,7 @@ void FChunkDownloader::MountChunk(int32 ChunkId, const FCallback& Callback)
 	{
 		// a chunk that doesn't exist or one with no pak files are both considered "complete" for the purposes of this call
 		// use GetChunkStatus to differentiate from chunks that mounted successfully
-		UE_LOG(LogChunkDownloader, Warning, TEXT("Ignoring mount request for chunk %d (no mapped pak files)."), ChunkId);
+		UE_LOGF(LogChunkDownloader, Warning, "Ignoring mount request for chunk %d (no mapped pak files).", ChunkId);
 		ExecuteNextTick(Callback, true);
 		return;
 	}
@@ -1819,7 +1819,7 @@ void FChunkDownloader::MountChunks(const TArray<int32>& ChunkIds, const FCallbac
 				continue;
 			}
 		}
-		UE_LOG(LogChunkDownloader, Warning, TEXT("Ignoring mount request for chunk %d (no mapped pak files)."), ChunkId);
+		UE_LOGF(LogChunkDownloader, Warning, "Ignoring mount request for chunk %d (no mapped pak files).", ChunkId);
 	}
 
 	// make sure there are some chunks to mount (saves a frame)

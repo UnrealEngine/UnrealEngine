@@ -671,7 +671,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to register MetaSound DataType %s"), *GetMetasoundDataTypeName<TDataType>().ToString());
+				UE_LOGF(LogMetaSound, Error, "Failed to register MetaSound DataType %ls", *GetMetasoundDataTypeName<TDataType>().ToString());
 			}
 			
 			return bSucceeded;

@@ -1413,7 +1413,7 @@ void IRigVMEditorAssetInterface::PostLoad()
 		if (IPluginManager::Get().FindEnabledPlugin(*RequiredPlugin) == nullptr)
 		{
 			const FString Message = FString::Printf(TEXT("%s requires the '%s' plugin to be enabled."), *GetObject()->GetPackage()->GetPathName(), *RequiredPlugin);
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("%s"), *Message);
+			UE_LOGF(LogRigVMDeveloper, Error, "%ls", *Message);
 
 			FNotificationInfo Info(FText::FromString(Message));
 			Info.bUseSuccessFailIcons = true;
@@ -2149,7 +2149,7 @@ void IRigVMEditorAssetInterface::HandleReportFromCompiler(EMessageSeverity::Type
 		{
 			BroadCastReportCompilerMessage(InSeverity, InSubject, InMessage);
 		}
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("%s"), *InMessage);
+		UE_LOGF(LogRigVMDeveloper, Display, "%ls", *InMessage);
 	}
 
 	if (URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(SubjectForMessage))
@@ -3832,8 +3832,8 @@ void IRigVMEditorAssetInterface::PatchLinksWithCast()
 			Controller->BreakLink(Tuple.Get<2>(), Tuple.Get<3>(), false);
 
 			// notify the user that the link has been broken.
-			UE_LOG(LogRigVMDeveloper, Warning,
-				TEXT("A link was removed in %s (%s) - it contained different types on source and target pin (former cast link?)."),
+			UE_LOGF(LogRigVMDeveloper, Warning,
+				"A link was removed in %ls (%ls) - it contained different types on source and target pin (former cast link?).",
 				*Controller->GetGraph()->GetNodePath(),
 				*URigVMLink::GetPinPathRepresentation(Tuple.Get<2>(), Tuple.Get<3>())
 			);

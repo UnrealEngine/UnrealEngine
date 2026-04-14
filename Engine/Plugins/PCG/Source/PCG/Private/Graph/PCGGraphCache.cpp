@@ -86,7 +86,7 @@ static TAutoConsoleVariable<bool> CVarCacheEnabled_DEPRECATED(
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
-		UE_LOG(LogPCG, Warning, TEXT("pcg.Cache.Enabled is deprecated in 5.7. use pcg.Cache.Editor.Enabled and pcg.Cache.Runtime.Enabled instead."));
+		UE_LOGF(LogPCG, Warning, "pcg.Cache.Enabled is deprecated in 5.7. use pcg.Cache.Editor.Enabled and pcg.Cache.Runtime.Enabled instead.");
 		check(InVariable);
 		bool bNewValue = true;
 		InVariable->GetValue(bNewValue);
@@ -100,7 +100,7 @@ static TAutoConsoleVariable<int32> CVarCacheMemoryBudgetMB_DEPRECATED(
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
 		// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
-		UE_LOG(LogPCG, Warning, TEXT("pcg.Cache.MemoryBudgetMB is deprecated in 5.7. use pcg.Cache.Editor.MemoryBudgetMB and pcg.Cache.Runtime.MemoryBudgetMB instead."));
+		UE_LOGF(LogPCG, Warning, "pcg.Cache.MemoryBudgetMB is deprecated in 5.7. use pcg.Cache.Editor.MemoryBudgetMB and pcg.Cache.Runtime.MemoryBudgetMB instead.");
 		check(InVariable);
 		int32 NewValue = 6144;
 		InVariable->GetValue(NewValue);
@@ -143,7 +143,7 @@ void FPCGGraphCache::LogStats()
 	PCG::TScopeLock ScopedLock(CacheLock);
 	const float HitRate = Stats.GetCount > 0 ? ((float)Stats.HitCount / Stats.GetCount) * 100.f : 0.f;
 
-	UE_LOG(LogPCG, Log, TEXT("Cache Stats : %lld Stores, %lld Hits / %lld Gets (%.2f %%), %lld Grow count / %lld Remove count / %d Entry count / %.2f Memory(MB)"), 
+	UE_LOGF(LogPCG, Log, "Cache Stats : %lld Stores, %lld Hits / %lld Gets (%.2f %%), %lld Grow count / %lld Remove count / %d Entry count / %.2f Memory(MB)", 
 		Stats.StoreCount, 
 		Stats.HitCount, 
 		Stats.GetCount, 
@@ -180,12 +180,12 @@ void FPCGGraphCache::LogStats()
 
 	for (const auto& [ClassPtr, ClassStats] : PerClassStats)
 	{
-		UE_LOG(LogPCG, Log, TEXT("Cache Stats: %s : %d Instances : %.2f Memory(MB)"), *ClassPtr->GetPathName(), ClassStats.Instances, ClassStats.TotalMemoryUsed / 1024.f / 1024.f);
+		UE_LOGF(LogPCG, Log, "Cache Stats: %ls : %d Instances : %.2f Memory(MB)", *ClassPtr->GetPathName(), ClassStats.Instances, ClassStats.TotalMemoryUsed / 1024.f / 1024.f);
 	}
 
 	if (UnknownStats.Instances > 0)
 	{
-		UE_LOG(LogPCG, Log, TEXT("Cache Stats: <Unknown type> : %d Instances : %.2f Memory(MB)"), UnknownStats.Instances, UnknownStats.TotalMemoryUsed / 1024.f / 1024.f);
+		UE_LOGF(LogPCG, Log, "Cache Stats: <Unknown type> : %d Instances : %.2f Memory(MB)", UnknownStats.Instances, UnknownStats.TotalMemoryUsed / 1024.f / 1024.f);
 	}
 }
 
@@ -213,7 +213,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 
 	if(!InDependenciesCrc.IsValid())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Invalid dependencies passed to FPCGGraphCache::GetFromCache(), lookup aborted."));
+		UE_LOGF(LogPCG, Warning, "Invalid dependencies passed to FPCGGraphCache::GetFromCache(), lookup aborted.");
 		return false;
 	}
 
@@ -230,7 +230,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 			if (bDebuggingEnabled)
 			{
 				// Leading spaces to align log content with warnings below - helps readability a lot.
-				UE_LOG(LogPCG, Log, TEXT("         [%s] %s\t\tCACHE HIT %u"), *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
+				UE_LOGF(LogPCG, Log, "         [%ls] %ls\t\tCACHE HIT %u", *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
 			}
 
 			OutOutput = *Value;
@@ -242,7 +242,7 @@ bool FPCGGraphCache::GetFromCache(const FPCGGetFromCacheParams& Params, FPCGData
 		{
 			if (bDebuggingEnabled)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[%s] %s\t\tCACHE MISS %u"), *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
+				UE_LOGF(LogPCG, Warning, "[%ls] %ls\t\tCACHE MISS %u", *InExecutionSource->GetExecutionState().GetDebugName(), *InNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString(), InDependenciesCrc.GetValue());
 			}
 
 			return false;
@@ -339,7 +339,7 @@ void FPCGGraphCache::CleanFromCache(const IPCGElement* InElement, const UPCGSett
 
 	if (IsDebuggingEnabled())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("[] \t\tCACHE: PURGED [%s]"), InSettings ? *InSettings->GetDefaultNodeTitle().ToString() : TEXT("AnonymousElement"));
+		UE_LOGF(LogPCG, Warning, "[] \t\tCACHE: PURGED [%ls]", InSettings ? *InSettings->GetDefaultNodeTitle().ToString() : TEXT("AnonymousElement"));
 	}
 
 	{
@@ -576,7 +576,7 @@ static void MigrateCVarsIfNeeded()
 		CVarCacheEnabledRuntime->Set(bValue, (EConsoleVariableFlags)CacheEnabledSetBy);
 		CVarCacheEnabledEditor->Set(bValue, (EConsoleVariableFlags)CacheEnabledSetBy);
 
-		UE_LOG(LogPCG, Warning, TEXT("Cvar 'pcg.Cache.Enabled' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.Enabled=%d, pcg.Cache.Editor.Enabled=%d (SetBy=0x%x)."), bValue, bValue, CacheEnabledSetBy);
+		UE_LOGF(LogPCG, Warning, "Cvar 'pcg.Cache.Enabled' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.Enabled=%d, pcg.Cache.Editor.Enabled=%d (SetBy=0x%x).", bValue, bValue, CacheEnabledSetBy);
 	}
 
 	const uint32 CacheBudgetFlags = CVarCacheMemoryBudgetMB_DEPRECATED->GetFlags();
@@ -590,7 +590,7 @@ static void MigrateCVarsIfNeeded()
 		CVarCacheMemoryBudgetRuntimeMB->Set(Value, (EConsoleVariableFlags)CacheBudgetSetBy);
 		CVarCacheMemoryBudgetEditorMB->Set(Value, (EConsoleVariableFlags)CacheBudgetSetBy);
 
-		UE_LOG(LogPCG, Warning, TEXT("Cvar 'pcg.Cache.MemoryBudgetMB' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.MemoryBudgetMB=%d, pcg.Cache.Editor.MemoryBudgetMB=%d (SetBy=0x%x)."), Value, Value, CacheBudgetSetBy);
+		UE_LOGF(LogPCG, Warning, "Cvar 'pcg.Cache.MemoryBudgetMB' was set from ini but is deprecated in 5.7. Migrated value to pcg.Cache.Runtime.MemoryBudgetMB=%d, pcg.Cache.Editor.MemoryBudgetMB=%d (SetBy=0x%x).", Value, Value, CacheBudgetSetBy);
 	}
 }
 

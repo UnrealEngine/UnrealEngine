@@ -25,7 +25,7 @@ namespace UE::VCamCore
 		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
 		{
 			UEnhancedInputDeveloperSettings* Settings = GetMutableDefault<UEnhancedInputDeveloperSettings>();
-			UE_CLOG(!Settings->bEnableUserSettings, LogVCamCore, Log, TEXT("Overriding Settings->bEnableUserSettings = true because it is required for VCam to work properly."));
+			UE_CLOGF(!Settings->bEnableUserSettings, LogVCamCore, Log, "Overriding Settings->bEnableUserSettings = true because it is required for VCam to work properly.");
 			Settings->bEnableUserSettings = true;
 		});
 	}

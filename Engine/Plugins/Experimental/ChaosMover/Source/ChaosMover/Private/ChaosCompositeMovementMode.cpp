@@ -81,7 +81,7 @@ void UChaosCompositeMovementMode::SimulationTick_Implementation(const FSimulatio
 	}
 	else
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCompositeMovementMode (%s): No MoveExecutor set. Mode will do nothing."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCompositeMovementMode (%ls): No MoveExecutor set. Mode will do nothing.", *GetName());
 	}
 
 	if (MoveSource)

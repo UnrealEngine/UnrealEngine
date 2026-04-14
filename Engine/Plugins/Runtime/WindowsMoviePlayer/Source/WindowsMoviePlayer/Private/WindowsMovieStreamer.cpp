@@ -492,7 +492,7 @@ FIntPoint FVideoPlayer::OpenFile(const FString& FilePath, class FSampleGrabberCa
 		}
 		else
 		{
-			UE_LOG(LogWindowsMoviePlayer, Log, TEXT("Unable to load movie: %s"), *PathPlusExt );
+			UE_LOGF(LogWindowsMoviePlayer, Log, "Unable to load movie: %ls", *PathPlusExt );
 			MovieIsFinished.Set(1);
 		}
 

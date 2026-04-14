@@ -86,14 +86,14 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 	const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
 	if (!AttributeTypedSet)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, AttributeTypedSet not found"));
+		UE_LOGF(LogAnimNextWarping, Error, "FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, AttributeTypedSet not found");
 		return;
 	}
 
 	const FAttributeSetIndex SetIndex = AttributeTypedSet->FindIndex(UE::Anim::IAnimRootMotionProvider::AttributeName);
 	if (!SetIndex)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, SetIndex for IAnimRootMotionProvider not found"));
+		UE_LOGF(LogAnimNextWarping, Error, "FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, SetIndex for IAnimRootMotionProvider not found");
 		return;
 	}
 
@@ -103,7 +103,7 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 
 	if (!Map)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, This attribute exists within our named set but isn't present in the output value bundle"));
+		UE_LOGF(LogAnimNextWarping, Error, "FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion, This attribute exists within our named set but isn't present in the output value bundle");
 		return;
 	}
 

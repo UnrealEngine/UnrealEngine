@@ -17,7 +17,7 @@ FWaveformEditorSequenceDataProvider::FWaveformEditorSequenceDataProvider(TObject
 
 	if (!SoundWaveToRender->GetImportedSoundWaveData(ImportedRawPCMData, ImportedSampleRate, ImportedNumChannels))
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Failed to get transformations render data for: %s"), *SoundWaveToRender->GetPathName());
+		UE_LOGF(LogAudio, Warning, "Failed to get transformations render data for: %ls", *SoundWaveToRender->GetPathName());
 		return;
 	}
 }

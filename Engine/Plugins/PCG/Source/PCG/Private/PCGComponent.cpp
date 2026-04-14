@@ -366,7 +366,7 @@ bool UPCGComponent::ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger R
 		const bool bShouldGenerate = RequestedGenerationTrigger == EPCGComponentGenerationTrigger::GenerateAtRuntime;
 		if (!bShouldGenerate)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Generation request with trigger %d denied as this component is managed by the runtime generation scheduler."), (int)RequestedGenerationTrigger);
+			UE_LOGF(LogPCG, Warning, "Generation request with trigger %d denied as this component is managed by the runtime generation scheduler.", (int)RequestedGenerationTrigger);
 		}
 
 		return bShouldGenerate;
@@ -680,7 +680,7 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 						else
 						{
 							// Duplication failed, don't keep that data
-							UE_LOG(LogPCG, Warning, TEXT("Failed data duplication in the PostProcessGraph - will be missing from the generated output data."));
+							UE_LOGF(LogPCG, Warning, "Failed data duplication in the PostProcessGraph - will be missing from the generated output data.");
 							continue;
 						}
 					}
@@ -727,7 +727,7 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 						{
 							OutputTaggedData.Data = PointArrayData->ToPointData(Context);
 
-							UE_LOG(LogPCG, Warning, TEXT("UPCGPointArrayData was converted to UPCGPointData. Please update your code to support UPCGBasePointData if needed and set pcg.Advanced.ConvertToPointDataInPostProcessGraph to 0"));
+							UE_LOGF(LogPCG, Warning, "UPCGPointArrayData was converted to UPCGPointData. Please update your code to support UPCGBasePointData if needed and set pcg.Advanced.ConvertToPointDataInPostProcessGraph to 0");
 						}
 					}
 
@@ -809,7 +809,7 @@ void UPCGComponent::CallPostGenerateFunctions(FPCGContext* Context) const
 				// Validate that the function take the right number of arguments
 				if (PostGenerateFunc->NumParms != 1)
 				{
-					UE_LOG(LogPCG, Error, TEXT("[UPCGComponent] PostGenerateFunction \"%s\" from actor \"%s\" doesn't have exactly 1 parameter. Will skip the call."), *FunctionName.ToString(), *Owner->GetFName().ToString());
+					UE_LOGF(LogPCG, Error, "[UPCGComponent] PostGenerateFunction \"%ls\" from actor \"%ls\" doesn't have exactly 1 parameter. Will skip the call.", *FunctionName.ToString(), *Owner->GetFName().ToString());
 					continue;
 				}
 
@@ -838,12 +838,12 @@ void UPCGComponent::CallPostGenerateFunctions(FPCGContext* Context) const
 				}
 				else
 				{
-					UE_LOG(LogPCG, Error, TEXT("[UPCGComponent] PostGenerateFunction \"%s\" from actor \"%s\" parameter type is not PCGDataCollection. Will skip the call."), *FunctionName.ToString(), *Owner->GetFName().ToString());
+					UE_LOGF(LogPCG, Error, "[UPCGComponent] PostGenerateFunction \"%ls\" from actor \"%ls\" parameter type is not PCGDataCollection. Will skip the call.", *FunctionName.ToString(), *Owner->GetFName().ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogPCG, Error, TEXT("[UPCGComponent] PostGenerateFunction \"%s\" was not found in the component owner \"%s\"."), *FunctionName.ToString(), *Owner->GetFName().ToString());
+				UE_LOGF(LogPCG, Error, "[UPCGComponent] PostGenerateFunction \"%ls\" was not found in the component owner \"%ls\".", *FunctionName.ToString(), *Owner->GetFName().ToString());
 			}
 		}
 	}
@@ -897,7 +897,7 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 {
 	if (!bQuiet)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Process Graph was called but aborted, check for errors in log if you expected a result."));
+		UE_LOGF(LogPCG, Warning, "Process Graph was called but aborted, check for errors in log if you expected a result.");
 	}
 
 #if WITH_EDITOR
@@ -945,7 +945,7 @@ void UPCGComponent::Cleanup()
 {
 	if (IsManagedByRuntimeGenSystem())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Cleanup request denied as this component is managed by the runtime generation scheduler."));
+		UE_LOGF(LogPCG, Warning, "Cleanup request denied as this component is managed by the runtime generation scheduler.");
 		return;
 	}
 
@@ -1029,7 +1029,7 @@ void UPCGComponent::PurgeUnlinkedResources(const AActor* InActor)
 
 	if (!bCanPurge)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[UPCGComponent::PurgeUnlinkedResources] Coouldd not purge resources because some were inacessible."));
+		UE_LOGF(LogPCG, Error, "[UPCGComponent::PurgeUnlinkedResources] Coouldd not purge resources because some were inacessible.");
 		return;
 	}
 
@@ -1386,7 +1386,7 @@ bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params
 	const AActor* Owner = GetOwner();
 	if (!Owner)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[UPCGComponent::MoveResourcesToNewActor] Owner is null, child actor not created."));
+		UE_LOGF(LogPCG, Error, "[UPCGComponent::MoveResourcesToNewActor] Owner is null, child actor not created.");
 		return false;
 	}
 
@@ -1490,7 +1490,7 @@ bool UPCGComponent::MoveResourcesToNewActor(const FPCGMoveResourceParams& Params
 			}
 			else
 			{
-				UE_LOG(LogPCG, Error, TEXT("[UPCGComponent::MoveResourcesToNewActor] Null generated resource encountered on actor \"%s\" and will be skipped."), *Owner->GetFName().ToString());
+				UE_LOGF(LogPCG, Error, "[UPCGComponent::MoveResourcesToNewActor] Null generated resource encountered on actor \"%ls\" and will be skipped.", *Owner->GetFName().ToString());
 			}
 		}
 	}
@@ -1605,7 +1605,7 @@ FPCGTaskId UPCGComponent::CreateCleanupTask(bool bRemoveComponents, const TArray
 {
 	if (GetSubsystem() && GetSubsystem()->IsGraphCacheDebuggingEnabled())
 	{
-		UE_LOG(LogPCG, Log, TEXT("[%s] --- CLEANUP COMPONENT ---"), GetOwner() ? *GetOwner()->GetName() : TEXT("MissingComponent"));
+		UE_LOGF(LogPCG, Log, "[%ls] --- CLEANUP COMPONENT ---", GetOwner() ? *GetOwner()->GetName() : TEXT("MissingComponent"));
 	}
 
 	FPCGManagedResourceContainerHelper ContainerHelper(this);
@@ -2573,7 +2573,7 @@ void UPCGComponent::DirtyGenerated(EPCGComponentDirtyFlag DirtyFlag, const bool 
 {
 	if (GetSubsystem() && GetSubsystem()->IsGraphCacheDebuggingEnabled())
 	{
-		UE_LOG(LogPCG, Log, TEXT("[%s] --- DIRTY GENERATED ---"), *GetOwner()->GetName());
+		UE_LOGF(LogPCG, Log, "[%ls] --- DIRTY GENERATED ---", *GetOwner()->GetName());
 	}
 
 	bDirtyGenerated = true;

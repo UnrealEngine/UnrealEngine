@@ -60,7 +60,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 
 	if (BranchFacade.GetElementCount() == 0)
 	{
-		UE_LOG(LogProceduralVegetation, Log, TEXT("No branch data available for generating mesh."));
+		UE_LOGF(LogProceduralVegetation, Log, "No branch data available for generating mesh.");
 		return;
 	}
 
@@ -147,7 +147,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Unassigned Material for section %i, MaterialID %i not found in MaterialSetups."),
+				UE_LOGF(LogProceduralVegetation, Warning, "Unassigned Material for section %i, MaterialID %i not found in MaterialSetups.",
 					SectionId, MaterialID);
 			}
 
@@ -158,7 +158,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Null Material for section %i, Assign Material slot no %i in MaterialSetups."),
+				UE_LOGF(LogProceduralVegetation, Warning, "Null Material for section %i, Assign Material slot no %i in MaterialSetups.",
 					SectionId, MaterialID);
 			}
 
@@ -1350,7 +1350,7 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 
 	if (!BranchFacade.IsValid() || !PointFacade.IsValid() || !PlantFacade.IsValid())
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("Fail to evaluate, InCollection dose not match the schema."));
+		UE_LOGF(LogProceduralVegetation, Warning, "Fail to evaluate, InCollection dose not match the schema.");
 		return;
 	}
 
@@ -1429,8 +1429,8 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 #endif
 		if (MeshBuilderParams.DisplacementTexture->SRGB)
 		{
-			UE_LOG(LogProceduralVegetation, Warning,
-				TEXT("Displacement texture selected has sRGB enabled! This will corrupt displacement data. Please disable it."));
+			UE_LOGF(LogProceduralVegetation, Warning,
+				"Displacement texture selected has sRGB enabled! This will corrupt displacement data. Please disable it.");
 		}
 	}
 
@@ -1464,7 +1464,7 @@ bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Textu
 	if (!Texture)
 	{
 		OutError = "ExtractDisplacementData: Texture is null.";
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("%s"), *OutError);
+		UE_LOGF(LogProceduralVegetation, Warning, "%ls", *OutError);
 		return false;
 	}
 
@@ -1472,14 +1472,14 @@ bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Textu
 	if (!Source.IsValid())
 	{
 		OutError = FString::Printf(TEXT("ExtractDisplacementData: No source data found on texture %s."), *Texture->GetName());
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("%s"), *OutError);
+		UE_LOGF(LogProceduralVegetation, Warning, "%ls", *OutError);
 		return false;
 	}
 
 	if (!Source.AreAllBlocksPowerOfTwo())
 	{
 		OutError = FString::Printf(TEXT("ExtractDisplacementData: Texture %s is not power of two, Only Power of 2 textures are supported."), *Texture->GetName());
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("%s"), *OutError);
+		UE_LOGF(LogProceduralVegetation, Warning, "%ls", *OutError);
 		return false;
 	}
 
@@ -1552,7 +1552,7 @@ bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Textu
 		break;
 	default:
 		OutError = FString::Printf(TEXT("ExtractDisplacementData: Unsupported source format %d on texture %s."), Source.GetFormat(), *Texture->GetName());
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("%s"),*OutError);
+		UE_LOGF(LogProceduralVegetation, Warning, "%ls",*OutError);
 		bSuccess = false;
 		break;
 	}
@@ -1562,7 +1562,7 @@ bool FPVMeshBuilder::ExtractDisplacementData(const TObjectPtr<UTexture2D>& Textu
 	return bSuccess;
 #else
 	OutError = "ExtractDisplacementData only works in editor builds (WITH_EDITOR).";
-	UE_LOG(LogProceduralVegetation, Warning, TEXT("%s"), *OutError);
+	UE_LOGF(LogProceduralVegetation, Warning, "%ls", *OutError);
 	return false;
 #endif
 }

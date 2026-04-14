@@ -124,7 +124,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 		HordeMetaClient = MakeUnique<FUbaHordeMetaClient>();
 		if (!HordeMetaClient->RefreshHttpClient())
 		{
-			UE_LOG(LogUbaHorde, Warning, TEXT("Failed to create HttpClient for cache server request"));
+			UE_LOGF(LogUbaHorde, Warning, "Failed to create HttpClient for cache server request");
 			HordeMetaClient.Reset();
 			return false;
 		}
@@ -148,7 +148,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 		TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> ClusterPromise = HordeMetaClient->RequestClusterId(HordeRequestJsonBody);
 		if (!ClusterPromise)
 		{
-			UE_LOG(LogUbaHorde, Warning, TEXT("Failed to resolve Horde cluster ID for cache server request"));
+			UE_LOGF(LogUbaHorde, Warning, "Failed to resolve Horde cluster ID for cache server request");
 			return false;
 		}
 		TFuture<TTuple<FHttpResponsePtr, FHordeClusterInfo>> ClusterFuture = ClusterPromise->GetFuture();
@@ -163,7 +163,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 	TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->RequestCacheServer(*ClusterInfo.ClusterId);
 	if (!Promise)
 	{
-		UE_LOG(LogUbaHorde, Warning, TEXT("Failed to request Horde cache server from cluster: %s"), *ClusterInfo.ClusterId);
+		UE_LOGF(LogUbaHorde, Warning, "Failed to request Horde cache server from cluster: %ls", *ClusterInfo.ClusterId);
 		return false;
 	}
 
@@ -173,7 +173,7 @@ bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FStrin
 
 	if (CacheInfo.CacheEndpoint.IsEmpty())
 	{
-		UE_LOG(LogUbaHorde, Display, TEXT("No cache server available from Horde cluster: %s"), *ClusterInfo.ClusterId);
+		UE_LOGF(LogUbaHorde, Display, "No cache server available from Horde cluster: %ls", *ClusterInfo.ClusterId);
 		return false;
 	}
 

@@ -282,13 +282,13 @@ void UMultiUserSubsystem::SendCustomEvent(const FConcertBlueprintEvent& EventDat
 	using namespace UE::MultiUserSubsystem::Private;
 	if (!ConcertManager.IsValid())
 	{
-		UE_LOG(LogConcert, Error, TEXT("No concert manager initialized. Unable to send Blueprint RPC over Multi-user."));
+		UE_LOGF(LogConcert, Error, "No concert manager initialized. Unable to send Blueprint RPC over Multi-user.");
 		return;
 	}
 
 	if (!ConcertManager->WeakSession.IsValid())
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Attempting to send a Multi-user custom event when not in a multi-user session. "));
+		UE_LOGF(LogConcert, Warning, "Attempting to send a Multi-user custom event when not in a multi-user session. ");
 		return;
 	}
 
@@ -304,10 +304,10 @@ bool UMultiUserSubsystem::RegisterCustomEventHandler(const UStruct* EventType, F
 	FCustomEventHandler* Handler = CustomEventHandlerTable.Find(EventTypeName);
 	if (Handler != nullptr)
 	{
-		UE_LOG(LogConcert, Error, TEXT("Multi-user Subsystem: A custom event handler for %s already exists and a new handler cannot be registered."), *EventTypeName.ToString());
+		UE_LOGF(LogConcert, Error, "Multi-user Subsystem: A custom event handler for %ls already exists and a new handler cannot be registered.", *EventTypeName.ToString());
 		return false;
 	}
-	UE_LOG(LogConcert, Display, TEXT("Multi-user Subsystem: Registered custom event handler for %s messages."), *EventTypeName.ToString());
+	UE_LOGF(LogConcert, Display, "Multi-user Subsystem: Registered custom event handler for %ls messages.", *EventTypeName.ToString());
 	CustomEventHandlerTable.Emplace(EventTypeName, MoveTemp(InEventHandler));
 	return true;
 #else
@@ -324,7 +324,7 @@ bool UMultiUserSubsystem::UnregisterCustomEventHandler(const UStruct* EventType)
 	{
 		return false;
 	}
-	UE_LOG(LogConcert, Display, TEXT("Multi-user Subsystem: Unregistered custom event handler for %s messages."), *EventTypeName.ToString());
+	UE_LOGF(LogConcert, Display, "Multi-user Subsystem: Unregistered custom event handler for %ls messages.", *EventTypeName.ToString());
 	CustomEventHandlerTable.Remove(EventTypeName);
 
 	return true;

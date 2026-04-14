@@ -52,7 +52,7 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 			}
 			else
 			{
-				UE_LOG(LogIKRigEditor, Warning, TEXT("Auto FBIK created goal for a limb, but it did not have a retarget chain. %s"), *ExpectedChain.ChainName.ToString());
+				UE_LOGF(LogIKRigEditor, Warning, "Auto FBIK created goal for a limb, but it did not have a retarget chain. %ls", *ExpectedChain.ChainName.ToString());
 			}
 		}
 
@@ -104,7 +104,7 @@ void FAutoFBIKCreator::CreateFBIKSetup(const UIKRigController& IKRigController, 
 		const int32 BoneIndex = MeshAbstractHierarchy.GetBoneIndex(BoneSettings.BoneToApplyTo, ECleanOrFullName::Clean);
 		if (BoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogIKRigEditor, Warning, TEXT("Auto FBIK using a template with settings for a bone that is not in this skeletal mesh: %s"), *BoneSettings.BoneToApplyTo.ToString());
+			UE_LOGF(LogIKRigEditor, Warning, "Auto FBIK using a template with settings for a bone that is not in this skeletal mesh: %ls", *BoneSettings.BoneToApplyTo.ToString());
 			continue;
 		}
 		const FName BoneFullName = MeshAbstractHierarchy.GetBoneName(BoneIndex, ECleanOrFullName::Full);

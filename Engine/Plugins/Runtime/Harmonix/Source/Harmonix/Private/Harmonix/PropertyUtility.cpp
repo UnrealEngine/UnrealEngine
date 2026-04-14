@@ -75,7 +75,7 @@ void Harmonix::LogPropertyValue(void* PropValuePtr, FProperty* Property)
 
 	FString ValueString;
 	Property->ExportTextItem_Direct(ValueString, PropValuePtr, nullptr, nullptr, 0);
-	UE_LOG(LogPropertyUtility, Log, TEXT("\t%s = %s"), *Property->GetName(), *ValueString);
+	UE_LOGF(LogPropertyUtility, Log, "\t%ls = %ls", *Property->GetName(), *ValueString);
 }
 
 bool Harmonix::CopyStructRecursive(void* InDest, void* InSrc, const UScriptStruct* ScriptStruct)
@@ -160,19 +160,19 @@ void Harmonix::LogStructRecursive(void* PropPtr, const UScriptStruct* ScriptStru
 
 		if (FStructProperty* StructProp = CastField<FStructProperty>(Property))
 		{
-			UE_LOG(LogPropertyUtility, Log, TEXT("%s: {"), *Property->GetName());
+			UE_LOGF(LogPropertyUtility, Log, "%ls: {", *Property->GetName());
 			LogStructRecursive(PropValuePtr, StructProp->Struct);
-			UE_LOG(LogPropertyUtility, Log, TEXT("} ~%s"), *Property->GetName());
+			UE_LOGF(LogPropertyUtility, Log, "} ~%ls", *Property->GetName());
 		}
 		else if (FArrayProperty* ArrayProp = CastField<FArrayProperty>(Property))
 		{
-			UE_LOG(LogPropertyUtility, Log, TEXT("%s: ["), *Property->GetName());
+			UE_LOGF(LogPropertyUtility, Log, "%ls: [", *Property->GetName());
 			if (FStructProperty* InnerStruct = CastField<FStructProperty>(ArrayProp->Inner))
 			{
 				int idx = 0;
 				while (void* ElemPtr = ArrayProp->GetValueAddressAtIndex_Direct(InnerStruct, PropValuePtr, idx))
 				{
-					UE_LOG(LogPropertyUtility, Log, TEXT("Property: %s Idx: %d"), *Property->GetName(), idx);
+					UE_LOGF(LogPropertyUtility, Log, "Property: %ls Idx: %d", *Property->GetName(), idx);
 					LogStructRecursive(ElemPtr, InnerStruct->Struct);
 					++idx;
 				}
@@ -182,11 +182,11 @@ void Harmonix::LogStructRecursive(void* PropPtr, const UScriptStruct* ScriptStru
 				int idx = 0;
 				while (void* ElemPtr = ArrayProp->GetValueAddressAtIndex_Direct(InnerStruct, PropValuePtr, idx))
 				{
-					UE_LOG(LogPropertyUtility, Log, TEXT("Property: %s Idx: %d"), *Property->GetName(), idx);
+					UE_LOGF(LogPropertyUtility, Log, "Property: %ls Idx: %d", *Property->GetName(), idx);
 					LogPropertyValue(ElemPtr, ArrayProp->Inner);
 				}
 			}
-			UE_LOG(LogPropertyUtility, Log, TEXT("] ~%s"), *Property->GetName());
+			UE_LOGF(LogPropertyUtility, Log, "] ~%ls", *Property->GetName());
 		}
 		else
 		{

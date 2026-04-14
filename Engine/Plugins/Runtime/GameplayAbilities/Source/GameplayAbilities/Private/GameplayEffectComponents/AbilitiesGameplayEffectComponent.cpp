@@ -35,14 +35,14 @@ void UAbilitiesGameplayEffectComponent::OnInhibitionChanged(FActiveGameplayEffec
 	UAbilitySystemComponent* ASC = ActiveGEHandle.GetOwningAbilitySystemComponent();
 	if (!ensure(ASC))
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("%hs was passed an ActiveGEHandle %s which did not have a valid associated AbilitySystemComponent (is it PendingRemove?)"), __FUNCTION__, *ActiveGEHandle.ToString());
+		UE_LOGF(LogGameplayEffects, Error, "%s was passed an ActiveGEHandle %ls which did not have a valid associated AbilitySystemComponent (is it PendingRemove?)", __FUNCTION__, *ActiveGEHandle.ToString());
 		return;
 	}
 
 	const FActiveGameplayEffect* ActiveGE = ASC->GetActiveGameplayEffect(ActiveGEHandle);
 	if (!ensure(ActiveGE))
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("ActiveGEHandle %s did not corresponds to Active Gameplay Effect on %s. This is unexpected since GetOwningAbilitySystemComponent succeeded."), *ActiveGEHandle.ToString(), *ASC->GetName());
+		UE_LOGF(LogGameplayEffects, Error, "ActiveGEHandle %ls did not corresponds to Active Gameplay Effect on %ls. This is unexpected since GetOwningAbilitySystemComponent succeeded.", *ActiveGEHandle.ToString(), *ASC->GetName());
 		return;
 	}
 
@@ -61,7 +61,7 @@ void UAbilitiesGameplayEffectComponent::GrantAbilities(UAbilitySystemComponent& 
 {
 	if (ASC.bSuppressGrantAbility)
 	{
-		UE_LOG(LogGameplayEffects, Log, TEXT("%s suppressed by %s bSuppressGrantAbility"), *GetName(), *ASC.GetName());
+		UE_LOGF(LogGameplayEffects, Log, "%ls suppressed by %ls bSuppressGrantAbility", *GetName(), *ASC.GetName());
 		return;
 	}
 
@@ -159,7 +159,7 @@ void UAbilitiesGameplayEffectComponent::OnActiveGameplayEffectRemoved(const FGam
 	const FActiveGameplayEffect* ActiveGE = RemovalInfo.ActiveEffect;
 	if (!ensure(ActiveGE))
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FGameplayEffectRemovalInfo::ActiveEffect was not populated in %hs"), __FUNCTION__);
+		UE_LOGF(LogGameplayEffects, Error, "FGameplayEffectRemovalInfo::ActiveEffect was not populated in %s", __FUNCTION__);
 		return;
 	}
 

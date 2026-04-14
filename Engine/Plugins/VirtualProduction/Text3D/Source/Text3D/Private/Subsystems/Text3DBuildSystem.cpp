@@ -73,7 +73,7 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 	}
 
 	UE::Text3D::FScopedLog ScopedLog;
-	UE_LOG(LogText3D, VeryVerbose, TEXT("%sRequesting %s text build for component '%s'. Flags %0.2d")
+	UE_LOGF(LogText3D, VeryVerbose, "%lsRequesting %ls text build for component '%ls'. Flags %0.2d"
 		, ScopedLog.GetLogPrefix()
 		, bInBlockingBuild ? TEXT("BLOCKING") : TEXT("incremental")
 		, *InComponent->GetReadableName()
@@ -105,7 +105,7 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 			// But we do want to cancel a Layout build when requesting a Geometry&Layout build
 			if (EnumHasAllFlags(InFlags, CandidateBuilder.GetFlags()))
 			{
-				UE_LOG(LogText3D, VeryVerbose, TEXT("%sCanceling active builder '%s'. A newer build request was made.")
+				UE_LOGF(LogText3D, VeryVerbose, "%lsCanceling active builder '%ls'. A newer build request was made."
 					, UE::Text3D::FScopedLog().GetLogPrefix()
 					, *CandidateBuilder.GetDebugName());
 				CandidateBuilder.CancelBuild();
@@ -114,7 +114,7 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 
 			if (AreBuilderFlagsCompatible(CandidateBuilder) && EnumHasAllFlags(CandidateBuilder.GetFlags(), InFlags))
 			{
-				UE_LOG(LogText3D, VeryVerbose, TEXT("%sFound candidate active builder '%s'.")
+				UE_LOGF(LogText3D, VeryVerbose, "%lsFound candidate active builder '%ls'."
 					, UE::Text3D::FScopedLog().GetLogPrefix()	
 					, *CandidateBuilder.GetDebugName());
 				Builder = &CandidateBuilder;
@@ -130,7 +130,7 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 		{
 			if (IsBuilderRelevant(CandidateBuilder) && AreBuilderFlagsCompatible(CandidateBuilder))
 			{
-				UE_LOG(LogText3D, VeryVerbose, TEXT("%sFound candidate queued builder '%s'.")
+				UE_LOGF(LogText3D, VeryVerbose, "%lsFound candidate queued builder '%ls'."
 					, UE::Text3D::FScopedLog().GetLogPrefix()
 					, *CandidateBuilder.GetDebugName());
 				Builder = &CandidateBuilder;
@@ -148,7 +148,7 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 		Builder = &QueuedBuilders.Emplace_GetRef(InComponent);
 		Builder->PrepareFlags(InFlags);
 
-		UE_LOG(LogText3D, VeryVerbose, TEXT("%sNo candidate text builder was found. Queueing a new builder '%s'")
+		UE_LOGF(LogText3D, VeryVerbose, "%lsNo candidate text builder was found. Queueing a new builder '%ls'"
 			, UE::Text3D::FScopedLog().GetLogPrefix()
 			, *Builder->GetDebugName());
 	}
@@ -179,7 +179,7 @@ int32 UText3DBuildSystem::RemoveTextBuild(TNotNull<UText3DComponent*> InComponen
 	RemovedCount += QueuedBuilders.RemoveAll(IsMatchingComponent);
 	RemovedCount += TextBuilders.RemoveAll(IsMatchingComponent);
 
-	UE_CLOG(RemovedCount > 0, LogText3D, Verbose, TEXT("Removed '%s' from %d builders"), *InComponent->GetReadableName(), RemovedCount);
+	UE_CLOGF(RemovedCount > 0, LogText3D, Verbose, "Removed '%ls' from %d builders", *InComponent->GetReadableName(), RemovedCount);
 	return RemovedCount;
 }
 
@@ -202,7 +202,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	};
 
 	UE::Text3D::FScopedLog ScopedLog;
-	UE_LOG(LogText3D, VeryVerbose, TEXT("%sPerforming incremental Text3D build..."), ScopedLog.GetLogPrefix());
+	UE_LOGF(LogText3D, VeryVerbose, "%lsPerforming incremental Text3D build...", ScopedLog.GetLogPrefix());
 
 	TextBuilders.Append(MoveTemp(QueuedBuilders));
 	QueuedBuilders.Reset();
@@ -211,7 +211,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 	TextBuilders.RemoveAll(
 		[](const UE::Text3D::FTextBuilder& InBuilder)
 		{
-			UE_CLOG(InBuilder.IsComplete(), LogText3D, VeryVerbose, TEXT("%sRemoving finished builder '%s'")
+			UE_CLOGF(InBuilder.IsComplete(), LogText3D, VeryVerbose, "%lsRemoving finished builder '%ls'"
 				, UE::Text3D::FScopedLog().GetLogPrefix()
 				, *InBuilder.GetDebugName());
 			return InBuilder.IsComplete();
@@ -219,7 +219,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 
 	if (!IsBuildingText())
 	{
-		UE_LOG(LogText3D, VeryVerbose, TEXT("%sIncremental Text3D build finished. No more build jobs left."), UE::Text3D::FScopedLog().GetLogPrefix());
+		UE_LOGF(LogText3D, VeryVerbose, "%lsIncremental Text3D build finished. No more build jobs left.", UE::Text3D::FScopedLog().GetLogPrefix());
 		TextBuilders.Empty();
 		QueuedBuilders.Empty();
 		SetTickableTickType(ETickableTickType::Never);

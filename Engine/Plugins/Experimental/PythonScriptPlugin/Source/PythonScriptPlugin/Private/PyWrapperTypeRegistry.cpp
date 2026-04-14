@@ -1067,7 +1067,7 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypes(bool bAllowMultithreadedGenera
 
 	NotifyModulesDirtied(DirtyModules);
 
-	UE_LOG(LogPython, Verbose, TEXT("Took %f seconds to generate and initialize Python wrapped types for the initial load."), GenerateDuration);
+	UE_LOGF(LogPython, Verbose, "Took %f seconds to generate and initialize Python wrapped types for the initial load.", GenerateDuration);
 }
 
 void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleName)
@@ -1134,7 +1134,7 @@ void FPyWrapperTypeRegistry::GenerateWrappedTypesForModule(const FName ModuleNam
 
 	NotifyModulesDirtied(DirtyModules);
 
-	UE_LOG(LogPython, Verbose, TEXT("Took %f seconds to generate and initialize Python wrapped types for '%s'."), GenerateDuration, *ModuleName.ToString());
+	UE_LOGF(LogPython, Verbose, "Took %f seconds to generate and initialize Python wrapped types for '%ls'.", GenerateDuration, *ModuleName.ToString());
 }
 
 void FPyWrapperTypeRegistry::OrphanWrappedTypesForModule(const FName ModuleName)
@@ -2970,7 +2970,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes)
 
-	UE_LOG(LogPython, Display, TEXT("Generating Python API stub file..."));
+	UE_LOGF(LogPython, Display, "Generating Python API stub file...");
 
 	// Suspend the hang and hitch heartbeats, as this is a long running task.
 	FSlowHeartBeatScope SuspendHeartBeat;
@@ -3115,7 +3115,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	TSet<FSoftObjectPath> GeneratedTypesToSkip;
 
 	// Process native glue code (types)
-	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: glue code (types)"));
+	UE_LOGF(LogPython, Display, "  ...generating Python API: glue code (types)");
 	PythonScript.WriteLine(TEXT("##### Glue Code #####"));
 	PythonScript.WriteNewLine();
 
@@ -3148,7 +3148,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	{
 		if (OnlineDocsSection.IsValid())
 		{
-			UE_LOG(LogPython, Display, TEXT("  ...generating Python API: %s"), *OnlineDocsSection->GetName());
+			UE_LOGF(LogPython, Display, "  ...generating Python API: %ls", *OnlineDocsSection->GetName());
 			PythonScript.WriteLine(FString::Printf(TEXT("##### %s #####"), *OnlineDocsSection->GetName()));
 			PythonScript.WriteNewLine();
 		}
@@ -3270,7 +3270,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	ProcessWrappedDataArray(PythonWrappedClasses, OnlineDocsClassTypesSection);
 
 	// Process native glue code (methods)
-	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: glue code (methods)"));
+	UE_LOGF(LogPython, Display, "  ...generating Python API: glue code (methods)");
 	PythonScript.WriteLine(TEXT("##### Glue Code #####"));
 	PythonScript.WriteNewLine();
 
@@ -3295,7 +3295,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 	}
 
 	// Append any additional Python code now that all the reflected API has been exported
-	UE_LOG(LogPython, Display, TEXT("  ...generating Python API: additional code"));
+	UE_LOGF(LogPython, Display, "  ...generating Python API: additional code");
 	PythonScript.WriteLine(TEXT("##### Additional Code #####"));
 	PythonScript.WriteNewLine();
 
@@ -3306,7 +3306,7 @@ void FPyWrapperTypeRegistry::GenerateStubCodeForWrappedTypes(const EPyOnlineDocs
 
 	const FString PythonSourceFilename = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir()) / TEXT("PythonStub") / TEXT("unreal.py");
 	PythonScript.SaveFile(*PythonSourceFilename);
-	UE_LOG(LogPython, Display, TEXT("  ...generated: %s"), *PythonSourceFilename);
+	UE_LOGF(LogPython, Display, "  ...generated: %ls", *PythonSourceFilename);
 
 	if (OnlineDocsWriter.IsValid())
 	{

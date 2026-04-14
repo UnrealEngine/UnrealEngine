@@ -38,8 +38,8 @@ FQuicEndpointManager::FQuicEndpointManager(
 
 	if (QUIC_FAILED(Status = MsQuicOpen2(&MsQuic)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not open MsQuic: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not open MsQuic: %ls.",
 			*QuicUtils::ConvertResult(Status));
 
 		return;
@@ -51,8 +51,8 @@ FQuicEndpointManager::FQuicEndpointManager(
 	if (QUIC_FAILED(Status = MsQuic->RegistrationOpen(&RegistrationConfig,
 		&Registration)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not open registration: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not open registration: %ls.",
 			*QuicUtils::ConvertResult(Status));
 
 		return;
@@ -70,8 +70,8 @@ FQuicEndpointManager::FQuicEndpointManager(
 		});
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose, 
-		TEXT("[EndpointManager] Started endpoint manager."));
+	UE_LOGF(LogQuicMessagingTransport, Verbose, 
+		"[EndpointManager] Started endpoint manager.");
 }
 
 
@@ -100,8 +100,8 @@ FQuicEndpointManager::~FQuicEndpointManager()
 		MsQuicClose(MsQuic);
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose, 
-		TEXT("[EndpointManager] Stopped endpoint manager."));
+	UE_LOGF(LogQuicMessagingTransport, Verbose, 
+		"[EndpointManager] Stopped endpoint manager.");
 }
 
 
@@ -135,8 +135,8 @@ void FQuicEndpointManager::Shutdown()
 		}
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose, 
-		TEXT("[EndpointManager] Shutdown completed."));
+	UE_LOGF(LogQuicMessagingTransport, Verbose, 
+		"[EndpointManager] Shutdown completed.");
 }
 
 
@@ -187,8 +187,8 @@ HQUIC FQuicEndpointManager::LoadClientConfiguration() const
 	if (QUIC_FAILED(Status = MsQuic->ConfigurationOpen(Registration, &Alpn, 1,
 		&QuicSettings, sizeof(QuicSettings), NULL, &ClientConfiguration)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not open client configuration: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not open client configuration: %ls.",
 			*QuicUtils::ConvertResult(Status));
 
 		return nullptr;
@@ -199,8 +199,8 @@ HQUIC FQuicEndpointManager::LoadClientConfiguration() const
 	 */
 	if (QUIC_FAILED(Status = MsQuic->ConfigurationLoadCredential(ClientConfiguration, &CredConfig)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not load client config credentials: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not load client config credentials: %ls.",
 			*QuicUtils::ConvertResult(Status));
 
 		return nullptr;
@@ -265,8 +265,8 @@ HQUIC FQuicEndpointManager::LoadServerConfiguration(
 	if (QUIC_FAILED(Status = MsQuic->ConfigurationOpen(Registration, &Alpn, 1,
 		&QuicSettings, sizeof(QuicSettings), NULL, &ServerConfiguration)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not open server configuration: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not open server configuration: %ls.",
 			*QuicUtils::ConvertResult(Status));
 
 		return nullptr;
@@ -274,8 +274,8 @@ HQUIC FQuicEndpointManager::LoadServerConfiguration(
 
 	if (QUIC_FAILED(Status = MsQuic->ConfigurationLoadCredential(ServerConfiguration, &Config.CredConfig)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not load server config credentials: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not load server config credentials: %ls.",
 			*QuicUtils::ConvertResult(Status));
 
 		return nullptr;
@@ -294,20 +294,20 @@ void FQuicEndpointManager::InitializeServer()
 
 	if (ServerEndpointConfig->AuthenticationMode == EAuthenticationMode::Disabled)
 	{
-		UE_LOG(LogQuicMessagingTransport, Warning, 
-			TEXT("[EndpointManager] Authentication disabled."));
+		UE_LOGF(LogQuicMessagingTransport, Warning, 
+			"[EndpointManager] Authentication disabled.");
 	}
 	else
 	{
-		UE_LOG(LogQuicMessagingTransport, Verbose, 
-			TEXT("[EndpointManager] Authentication enabled."));
+		UE_LOGF(LogQuicMessagingTransport, Verbose, 
+			"[EndpointManager] Authentication enabled.");
 	}
 
 	if (ServerEndpointConfig->ConnCooldownMode == EConnectionCooldownMode::Enabled)
 	{
-		UE_LOG(LogQuicMessagingTransport, Verbose,
-			TEXT("[EndpointManager] Connection cooldown active: "
-			"MaxAttempts: %d, TimePeriod: %ds, Cooldown: %ds, MaxCooldown: %ds."),
+		UE_LOGF(LogQuicMessagingTransport, Verbose,
+			"[EndpointManager] Connection cooldown active: "
+			"MaxAttempts: %d, TimePeriod: %ds, Cooldown: %ds, MaxCooldown: %ds.",
 			ServerEndpointConfig->ConnCooldownMaxAttempts,
 			ServerEndpointConfig->ConnCooldownPeriodSec,
 			ServerEndpointConfig->ConnCooldownSec,
@@ -346,8 +346,8 @@ void FQuicEndpointManager::InitializeServer()
 	{
 		if (!QuicCertificateUtils::CreateSelfSigned())
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[EndpointManager] Could not generate self-signed certificate."));
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[EndpointManager] Could not generate self-signed certificate.");
 
 			return;
 		}
@@ -356,16 +356,16 @@ void FQuicEndpointManager::InitializeServer()
 		Certificate = SelfSigned.Key;
 		PrivateKey = SelfSigned.Value;
 
-		UE_LOG(LogQuicMessagingTransport, Verbose, 
-			TEXT("[EndpointManager] Generated self-signed certificate."));
+		UE_LOGF(LogQuicMessagingTransport, Verbose, 
+			"[EndpointManager] Generated self-signed certificate.");
 	}
 
 	CurrentConfiguration = LoadServerConfiguration(Certificate, PrivateKey);
 
 	if (!CurrentConfiguration)
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Server could not be started."));
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Server could not be started.");
 
 		return;
 	}
@@ -389,8 +389,8 @@ void FQuicEndpointManager::InitializeServer()
 		Endpoints.Add(ServerEndpointConfig->Endpoint, LocalEndpoint);
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[EndpointManager] Configured endpoint manager to run in server mode."));
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[EndpointManager] Configured endpoint manager to run in server mode.");
 }
 
 
@@ -406,8 +406,8 @@ void FQuicEndpointManager::AddClient(const FIPv4Endpoint& ClientEndpoint)
 
 		if (const FQuicEndpointPtr* Endpoint = Endpoints.Find(ClientEndpoint))
 		{
-			UE_LOG(LogQuicMessagingTransport, Verbose,
-				TEXT("[EndpointManager] AddClient: endpoint %s still connected, removing it."),
+			UE_LOGF(LogQuicMessagingTransport, Verbose,
+				"[EndpointManager] AddClient: endpoint %ls still connected, removing it.",
 				*ClientEndpoint.ToString());
 
 			if (!(*Endpoint)->IsStopping())
@@ -430,8 +430,8 @@ void FQuicEndpointManager::AddClient(const FIPv4Endpoint& ClientEndpoint)
 
 		if (!CurrentConfiguration)
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[EndpointManager] Client could not be started."));
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[EndpointManager] Client could not be started.");
 
 			return;
 		}
@@ -455,8 +455,8 @@ void FQuicEndpointManager::AddClient(const FIPv4Endpoint& ClientEndpoint)
 		Endpoints.Add(ClientEndpoint, RemoteEndpoint);
     }
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[EndpointManager] Added client endpoint %s."),
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[EndpointManager] Added client endpoint %ls.",
 		*ClientEndpoint.ToString());
 }
 
@@ -475,8 +475,8 @@ void FQuicEndpointManager::RemoveClient(const FIPv4Endpoint& ClientEndpoint)
 
 			Endpoints.Remove(ClientEndpoint);
 
-			UE_LOG(LogQuicMessagingTransport, Verbose,
-				TEXT("[EndpointManager] Removed client endpoint %s."),
+			UE_LOGF(LogQuicMessagingTransport, Verbose,
+				"[EndpointManager] Removed client endpoint %ls.",
 				*ClientEndpoint.ToString());
 		}
 	}
@@ -491,8 +491,8 @@ void FQuicEndpointManager::RemoveClient(const FIPv4Endpoint& ClientEndpoint)
  */
 void FQuicEndpointManager::ReconnectClient(const FIPv4Endpoint ClientEndpoint)
 {
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[EndpointManager] Reconnecting client %s."),
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[EndpointManager] Reconnecting client %ls.",
 		*ClientEndpoint.ToString());
 
 	if (!ReconnectAttempts.Contains(ClientEndpoint))
@@ -534,8 +534,8 @@ void FQuicEndpointManager::SetEndpointAuthenticated(const FGuid& NodeId)
 
 	if (!SearchNode)
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not find node to set as authenticated: %s"),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not find node to set as authenticated: %ls",
 			*NodeId.ToString());
 
 		return;
@@ -552,8 +552,8 @@ void FQuicEndpointManager::SetEndpointAuthenticated(const FGuid& NodeId)
 
 		if (!LocalEndpoint)
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[EndpointManager] Could not find server endpoint to set handler as authenticated."));
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[EndpointManager] Could not find server endpoint to set handler as authenticated.");
 			
 			return;
 		}
@@ -571,8 +571,8 @@ void FQuicEndpointManager::DisconnectNode(const FGuid& NodeId)
 
 	if (!SearchNode)
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not find node to disconnect: %s"),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not find node to disconnect: %ls",
 			*NodeId.ToString());
 
 		return;
@@ -597,8 +597,8 @@ void FQuicEndpointManager::DisconnectEndpoint(const FIPv4Endpoint& Endpoint)
 
 	if (!LocalEndpoint)
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[EndpointManager] Could not find server endpoint to disconnect handler."));
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[EndpointManager] Could not find server endpoint to disconnect handler.");
 
 		return;
 	}
@@ -634,8 +634,8 @@ void FQuicEndpointManager::EnqueueOutboundMessages(FQuicPayloadPtr Data,
 
 			if (!RecipientNode)
 			{
-				UE_LOG(LogQuicMessagingTransport, Error,
-					TEXT("[EndpointManager] Could not find message recipient node %s"),
+				UE_LOGF(LogQuicMessagingTransport, Error,
+					"[EndpointManager] Could not find message recipient node %ls",
 					*Recipient.ToString());
 
 				continue;
@@ -660,8 +660,8 @@ void FQuicEndpointManager::EnqueueOutboundMessages(FQuicPayloadPtr Data,
 
 		if (!SendingEndpoint)
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[EndpointManager] Could not find sending endpoint to enqueue message on: %s"),
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[EndpointManager] Could not find sending endpoint to enqueue message on: %ls",
 				*SendingEndpointAddress.ToString());
 
 			continue;
@@ -781,8 +781,8 @@ void FQuicEndpointManager::EndpointNodeDiscovered(const FGuid NodeId,
 
 		if (FQuicNodeInfo* ExistingNode = KnownNodes.Find(NodeId))
 		{
-			UE_LOG(LogQuicMessagingTransport, Display,
-				TEXT("[EndpointManager] Discovered node already known."));
+			UE_LOGF(LogQuicMessagingTransport, Display,
+				"[EndpointManager] Discovered node already known.");
 
 			if (ExistingNode->Endpoint != NodeEndpoint)
 			{
@@ -816,8 +816,8 @@ void FQuicEndpointManager::EndpointNodeLost(const FGuid NodeId, const FIPv4Endpo
 
 		if (!ExistingNode)
 		{
-			UE_LOG(LogQuicMessagingTransport, Warning,
-				TEXT("[EndpointManager] Node to forget not found."));
+			UE_LOGF(LogQuicMessagingTransport, Warning,
+				"[EndpointManager] Node to forget not found.");
 
 			return;
 		}
@@ -917,8 +917,8 @@ FMessageTransportStatistics FQuicEndpointManager::GetStats(FGuid NodeId) const
 void FQuicEndpointManager::EndpointDisconnected(
 	const FIPv4Endpoint DisconnectedEndpoint, EQuicEndpointError Reason)
 {
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[EndpointManager] Endpoint disconnected: %s / Reason: %d."),
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[EndpointManager] Endpoint disconnected: %ls / Reason: %d.",
 		*DisconnectedEndpoint.ToString(), Reason);
 
 	{

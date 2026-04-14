@@ -351,7 +351,7 @@ private:
 
 				if (!Info)
 				{
-					UE_LOG(LogLiveLinkEditor, Warning, TEXT("Could not find or create VirtualProduction Place Actor Category"));
+					UE_LOGF(LogLiveLinkEditor, Warning, "Could not find or create VirtualProduction Place Actor Category");
 					return;
 				}
 

@@ -68,7 +68,7 @@ FPCGElementPtr UPCGProjectionSpawnerSettings::CreateElement() const
 bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOG(LogPCGMegaMeshInterop, Error, TEXT("PCG Mega Mesh modifier spawning is not supported at runtime."));
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh modifier spawning is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 
@@ -235,7 +235,7 @@ bool FPCGProjectionSpawnerElement::PrepareDataInternal(FPCGContext* InContext) c
 bool FPCGProjectionSpawnerElement::ExecuteInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOG(LogPCGMegaMeshInterop, Error, TEXT("PCG Mega Mesh modifier spawning is not supported at runtime."));
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh modifier spawning is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 

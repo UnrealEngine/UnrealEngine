@@ -358,7 +358,7 @@ void FNetworkPredictionProvider::WriteReconcile(int32 TraceID, int32 LocalFrameO
 	
 	if (SimulationData.Analysis.PendingReconcileStr == nullptr)
 	{
-		UE_LOG(LogNetworkPredictionTraceProvider, Warning, TEXT("NP Reconcile happened without traced string. Use UE_NP_TRACE_RECONCILE"));
+		UE_LOGF(LogNetworkPredictionTraceProvider, Warning, "NP Reconcile happened without traced string. Use UE_NP_TRACE_RECONCILE");
 	}
 }
 

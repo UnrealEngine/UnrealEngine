@@ -37,8 +37,8 @@ namespace UE::ApvMedia
 		case 4:
 			return OAPV_CF_YCBCR4444;
 		default:
-			UE_LOG(LogApvMedia, Error,
-				TEXT("GetApvColorFormat: Unsupported number of planes (%d)."), InMipInfo.Planes.Num());
+			UE_LOGF(LogApvMedia, Error,
+				"GetApvColorFormat: Unsupported number of planes (%d).", InMipInfo.Planes.Num());
 			return OAPV_CF_UNKNOWN;
 		}
 	}

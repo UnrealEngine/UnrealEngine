@@ -319,7 +319,7 @@ void FPCGModule::LoadAdditionalKernelSources()
 		{
 			if (!ensure(SourcePath.TryLoad()))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Failed to load compute source asset '%s'."), *SourcePath.ToString());
+				UE_LOGF(LogPCG, Error, "Failed to load compute source asset '%ls'.", *SourcePath.ToString());
 			}
 		}
 	};

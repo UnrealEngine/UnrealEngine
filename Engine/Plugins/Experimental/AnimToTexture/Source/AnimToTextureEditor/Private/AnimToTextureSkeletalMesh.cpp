@@ -132,7 +132,7 @@ void GetSkinWeights(const USkeletalMesh* SkeletalMesh, const int32 LODIndex,
 
 	if (!RenderData->LODRenderData.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogAnimToTextureEditor, Warning, TEXT("Invalid LODIndex: %i"), LODIndex)
+		UE_LOGF(LogAnimToTextureEditor, Warning, "Invalid LODIndex: %i", LODIndex)
 		return;
 	}
 

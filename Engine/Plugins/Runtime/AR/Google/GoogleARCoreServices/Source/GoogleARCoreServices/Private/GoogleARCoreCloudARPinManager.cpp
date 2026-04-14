@@ -36,7 +36,7 @@ namespace {
 			return EARPinCloudTaskResult::ResourceExhausted;
 #endif
 		default:
-			UE_LOG(LogGoogleARCoreServices, Warning, TEXT("ToCloudTaskResult defaulting to EARPinCloudTaskResult::Failed for ArStatus %d"), Status);
+			UE_LOGF(LogGoogleARCoreServices, Warning, "ToCloudTaskResult defaulting to EARPinCloudTaskResult::Failed for ArStatus %d", Status);
 			ensureAlwaysMsgf(false, TEXT("Unknown conversion from ArStatus %d to EARPinCloudTaskResult"), Status);
 			return EARPinCloudTaskResult::Failed;
 		}
@@ -218,10 +218,10 @@ public:
 				case AR_SUCCESS:
 					break;
 				case AR_UNAVAILABLE_DEVICE_NOT_COMPATIBLE:
-					UE_LOG(LogGoogleARCoreServices, Error, TEXT("Failed to enable CloudARPin. Device is not compatable."));
+					UE_LOGF(LogGoogleARCoreServices, Error, "Failed to enable CloudARPin. Device is not compatable.");
 					break;
 				case AR_ERROR_INVALID_ARGUMENT:
-					UE_LOG(LogGoogleARCoreServices, Error, TEXT("Failed to enable CloudARPin. Invalid API Key"));
+					UE_LOGF(LogGoogleARCoreServices, Error, "Failed to enable CloudARPin. Invalid API Key");
 					break;
 				default:
 					ensureMsgf(false, TEXT("Unhandled error %d in ArSession_create on iOS!"), Status);
@@ -316,14 +316,14 @@ void FGoogleARCoreCloudARPinManager::UpdateCloudARPin(UCloudARPin* CloudARPin, A
 	}
 	case AR_FUTURE_STATE_CANCELLED:
 	{
-		UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("UpdateCloudARPin Future for CloudARPin %s %s CANCELLED"), *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
+		UE_LOGF(LogGoogleARCoreServices, Verbose, "UpdateCloudARPin Future for CloudARPin %ls %ls CANCELLED", *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
 		CloudARPin->UpdateCloudState(ECloudARPinCloudState::Cancelled);
 		CloudARPin->ReleaseFuture();
 		return;
 	}
 	case AR_FUTURE_STATE_DONE:
 	{
-		UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("UpdateCloudARPin Future for CloudARPin %s %s DONE"), *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
+		UE_LOGF(LogGoogleARCoreServices, Verbose, "UpdateCloudARPin Future for CloudARPin %ls %ls DONE", *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
 
 		switch (CloudARPin->GetFuture()->GetFutureType())
 		{
@@ -337,7 +337,7 @@ void FGoogleARCoreCloudARPinManager::UpdateCloudARPin(UCloudARPin* CloudARPin, A
 
 			if (CloudAnchorState == AR_CLOUD_ANCHOR_STATE_SUCCESS)
 			{
-				UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("UpdateCloudARPin Future for Host of CloudARPin %s (%s) AR_CLOUD_ANCHOR_STATE_SUCCESS"), *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
+				UE_LOGF(LogGoogleARCoreServices, Verbose, "UpdateCloudARPin Future for Host of CloudARPin %ls (%ls) AR_CLOUD_ANCHOR_STATE_SUCCESS", *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
 
 				char* RawCloudID;
 				ArHostCloudAnchorFuture_acquireResultCloudAnchorId(SessionHandle, HostFuture, &RawCloudID);
@@ -346,7 +346,7 @@ void FGoogleARCoreCloudARPinManager::UpdateCloudARPin(UCloudARPin* CloudARPin, A
 			}
 			else
 			{
-				UE_LOG(LogGoogleARCoreServices, Warning, TEXT("UpdateCloudARPin Future for Host of CloudARPin %s (%s) not success: %i %s"), *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID(), (int)CloudAnchorState, ToTCHAR(CloudAnchorState));
+				UE_LOGF(LogGoogleARCoreServices, Warning, "UpdateCloudARPin Future for Host of CloudARPin %ls (%ls) not success: %i %ls", *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID(), (int)CloudAnchorState, ToTCHAR(CloudAnchorState));
 			}
 
 			CloudARPin->ReleaseFuture();
@@ -361,7 +361,7 @@ void FGoogleARCoreCloudARPinManager::UpdateCloudARPin(UCloudARPin* CloudARPin, A
 
 			if (CloudAnchorState == AR_CLOUD_ANCHOR_STATE_SUCCESS)
 			{
-				UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("UpdateCloudARPin Future for Resolve of CloudARPin %s (%s) AR_CLOUD_ANCHOR_STATE_SUCCESS"), *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
+				UE_LOGF(LogGoogleARCoreServices, Verbose, "UpdateCloudARPin Future for Resolve of CloudARPin %ls (%ls) AR_CLOUD_ANCHOR_STATE_SUCCESS", *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID());
 
 				ArAnchor* AnchorHandle = nullptr;
 				ArResolveCloudAnchorFuture_acquireResultAnchor(SessionHandle, ResolveFuture, &AnchorHandle);
@@ -373,7 +373,7 @@ void FGoogleARCoreCloudARPinManager::UpdateCloudARPin(UCloudARPin* CloudARPin, A
 				ArAnchor_getPose(SessionHandle, AnchorHandle, PoseHandle);
 
 				FTransform PinTrackingTransform = ARCorePoseToUnrealTransform(PoseHandle, SessionHandle, WorldToMeterScale);
-				UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("UpdateCloudARPin PinTrackingTransform %s"), *PinTrackingTransform.ToString());
+				UE_LOGF(LogGoogleARCoreServices, Verbose, "UpdateCloudARPin PinTrackingTransform %ls", *PinTrackingTransform.ToString());
 				CloudARPin->InitARPin(ARSystem, nullptr, PinTrackingTransform, nullptr, FName(TEXT("Cloud AR Pin(Acquired)")));
 				CloudARPin->UpdateCloudState(ToARPinCloudState(CloudAnchorState));
 
@@ -383,7 +383,7 @@ void FGoogleARCoreCloudARPinManager::UpdateCloudARPin(UCloudARPin* CloudARPin, A
 			}
 			else
 			{
-				UE_LOG(LogGoogleARCoreServices, Warning, TEXT("UpdateCloudARPin Future for Resolve of CloudARPin %s (%s) not success: %i %s"), *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID(), (int)CloudAnchorState, ToTCHAR(CloudAnchorState));
+				UE_LOGF(LogGoogleARCoreServices, Warning, "UpdateCloudARPin Future for Resolve of CloudARPin %ls (%ls) not success: %i %ls", *CloudARPin->GetDebugName().ToString(), *CloudARPin->GetCloudID(), (int)CloudAnchorState, ToTCHAR(CloudAnchorState));
 			}
 
 			CloudARPin->ReleaseFuture();
@@ -434,7 +434,7 @@ UCloudARPin* FGoogleARCoreCloudARPinManager::CreateAndHostCloudARPin(UARPin* Pin
 	OutTaskResult = ToCloudTaskResult(ArSession_hostAndAcquireNewCloudAnchor(SessionHandle, AnchorHandle, &NewAnchorHandle));
 #endif
 
-	UE_LOG(LogGoogleARCoreServices, Log, TEXT("ArSession_hostAndAcquireNewCloudAnchor returns TaskResult: %u, Anchor: %p"), (int)OutTaskResult, NewAnchorHandle);
+	UE_LOGF(LogGoogleARCoreServices, Log, "ArSession_hostAndAcquireNewCloudAnchor returns TaskResult: %u, Anchor: %p", (int)OutTaskResult, NewAnchorHandle);
 
 	UCloudARPin* NewCloudARPin = nullptr;
 
@@ -467,7 +467,7 @@ UCloudARPin* FGoogleARCoreCloudARPinManager::ResolveAndCreateCloudARPin(FString 
 
 	OutTaskResult = ToCloudTaskResult(
 		ArSession_resolveAndAcquireNewCloudAnchor(SessionHandle, TCHAR_TO_ANSI(*CloudID), &AnchorHandle));
-	UE_LOG(LogGoogleARCoreServices, Log, TEXT("ArSession_resolveAndAcquireNewCloudAnchor returns TaskResult: %d, Anchor: %p, CloudID: %s"), (int)OutTaskResult, AnchorHandle, *CloudID);
+	UE_LOGF(LogGoogleARCoreServices, Log, "ArSession_resolveAndAcquireNewCloudAnchor returns TaskResult: %d, Anchor: %p, CloudID: %ls", (int)OutTaskResult, AnchorHandle, *CloudID);
 	ensure(AnchorHandle != nullptr);
 
 	ArAnchor_getPose(SessionHandle, AnchorHandle, PoseHandle);
@@ -508,7 +508,7 @@ UCloudARPin* FGoogleARCoreCloudARPinManager::CreateAndHostCloudARPin(UARPin* Pin
 
 	ArStatus Result = ArSession_hostCloudAnchorAsync(SessionHandle, AnchorHandle, LifetimeInDays, nullptr, nullptr, FutureHolder->GetHostFuturePtr());
 	OutTaskResult = ToCloudTaskResult(Result);
-	UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("ArSession_hostCloudAnchorAsync returns TaskResult: %i for Anchor: %p"), (int)OutTaskResult, AnchorHandle);
+	UE_LOGF(LogGoogleARCoreServices, Verbose, "ArSession_hostCloudAnchorAsync returns TaskResult: %i for Anchor: %p", (int)OutTaskResult, AnchorHandle);
 
 #elif PLATFORM_IOS
 	ARKitAnchor* AnchorHandle = nullptr;
@@ -522,7 +522,7 @@ UCloudARPin* FGoogleARCoreCloudARPinManager::CreateAndHostCloudARPin(UARPin* Pin
 	PoseHandle = nullptr;
 
 	OutTaskResult = ToCloudTaskResult(ArSession_hostAndAcquireNewCloudAnchor(SessionHandle, ExistingAnchorHandle, &AnchorHandle));
-	UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("ArSession_hostAndAcquireNewCloudAnchor returns TaskResult: %u, Anchor: %p"), (int)OutTaskResult, AnchorHandle);
+	UE_LOGF(LogGoogleARCoreServices, Verbose, "ArSession_hostAndAcquireNewCloudAnchor returns TaskResult: %u, Anchor: %p", (int)OutTaskResult, AnchorHandle);
 #endif
 
 	UCloudARPin* NewCloudARPin = nullptr;

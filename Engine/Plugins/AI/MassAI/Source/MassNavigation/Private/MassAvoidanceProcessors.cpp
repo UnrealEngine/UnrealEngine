@@ -792,7 +792,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 				// Skip invalid entities.
 				if (!EntityManager.IsEntityValid(OtherEntity.Entity))
 				{
-					UE_LOG(LogAvoidanceObstacles, VeryVerbose, TEXT("Close entity is invalid, skipped."));
+					UE_LOGF(LogAvoidanceObstacles, VeryVerbose, "Close entity is invalid, skipped.");
 					continue;
 				}
 				
@@ -1253,7 +1253,7 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 				// Skip invalid entities.
 				if (!EntityManager.IsEntityValid(OtherEntity.Entity))
 				{
-					UE_LOG(LogAvoidanceObstacles, VeryVerbose, TEXT("Close entity is invalid, skipped."));
+					UE_LOGF(LogAvoidanceObstacles, VeryVerbose, "Close entity is invalid, skipped.");
 					continue;
 				}
 

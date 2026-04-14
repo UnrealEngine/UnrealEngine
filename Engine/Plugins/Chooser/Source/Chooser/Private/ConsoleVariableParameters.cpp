@@ -15,7 +15,7 @@ bool FBoolCVarProperty::GetValue(FChooserEvaluationContext& Context, bool& OutRe
  		return true;
  	}
  	
- 	UE_LOG(LogChooser, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+ 	UE_LOGF(LogChooser, Warning, "Failed to find console variable '%ls'.", *VariableName);
  	return false;
 }
 
@@ -28,7 +28,7 @@ bool FBoolCVarProperty::SetValue(FChooserEvaluationContext& Context, bool InValu
 		return true;
 	}
 	
-	UE_LOG(LogChooser, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+	UE_LOGF(LogChooser, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	return false;
 }
 
@@ -46,7 +46,7 @@ bool FFloatCVarProperty::GetValue(FChooserEvaluationContext& Context, double& Ou
 		return true;
 	}
 	
-	UE_LOG(LogChooser, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+	UE_LOGF(LogChooser, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	return false;
 }
 
@@ -59,7 +59,7 @@ bool FFloatCVarProperty::SetValue(FChooserEvaluationContext& Context, double InV
 		return true;
 	}
 	
-	UE_LOG(LogChooser, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+	UE_LOGF(LogChooser, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	return false;
 }
 
@@ -77,7 +77,7 @@ bool FEnumCVarProperty::GetValue(FChooserEvaluationContext& Context, uint8& OutR
 		return true;
 	}
 	
-	UE_LOG(LogChooser, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+	UE_LOGF(LogChooser, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	return false;
 }
 
@@ -90,7 +90,7 @@ bool FEnumCVarProperty::SetValue(FChooserEvaluationContext& Context, uint8 InVal
 		return true;
 	}
 	
-	UE_LOG(LogChooser, Warning, TEXT("Failed to find console variable '%s'."), *VariableName);
+	UE_LOGF(LogChooser, Warning, "Failed to find console variable '%ls'.", *VariableName);
 	return false;
 }
 

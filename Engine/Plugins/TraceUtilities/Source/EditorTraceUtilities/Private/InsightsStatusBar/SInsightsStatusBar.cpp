@@ -797,7 +797,7 @@ void SInsightsStatusBarWidget::ToggleTrace_OnClicked()
 
 		if (bResult)
 		{
-			UE_LOG(LogTraceUtilities, Log, TEXT("Stopped tracing to %s."), *TraceDestinationStr);
+			UE_LOGF(LogTraceUtilities, Log, "Stopped tracing to %ls.", *TraceDestinationStr);
 		}
 		else
 		{
@@ -815,7 +815,7 @@ void SInsightsStatusBarWidget::ToggleTrace_OnClicked()
 				TraceDestinationStr = TEXT("External Target");
 			}
 
-			UE_LOG(LogTraceUtilities, Log, TEXT("Trace started. Trace is now active and saving to the following location (file or trace store): %s"), *TraceDestinationStr);
+			UE_LOGF(LogTraceUtilities, Log, "Trace started. Trace is now active and saving to the following location (file or trace store): %ls", *TraceDestinationStr);
 		}
 		else
 		{

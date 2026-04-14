@@ -17,7 +17,7 @@ void ReadPose(USkeletalMeshComponent* InputComponent, FAnimNextGraphLODPose& Out
 
 	if(InputComponent == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Could not read from skeletal mesh component - No valid skeletal mesh component found."));
+		UE_LOGF(LogAnimation, Warning, "Could not read from skeletal mesh component - No valid skeletal mesh component found.");
 		OutPose.LODPose.SetRefPose();
 		return;
 	}

@@ -468,7 +468,7 @@ struct FMovementModifierDeleter
 	uint8 NumModifiersToSerialize;
 	if (Ar.IsSaving())
 	{
-		UE_CLOG(ModifierArray.Num() > MaxNumModifiersToSerialize, LogMover, Warning, TEXT("Too many Modifiers (%d!) to net serialize. Clamping to %d"),
+		UE_CLOGF(ModifierArray.Num() > MaxNumModifiersToSerialize, LogMover, Warning, "Too many Modifiers (%d!) to net serialize. Clamping to %d",
 			ModifierArray.Num(), MaxNumModifiersToSerialize);
 
 		NumModifiersToSerialize = FMath::Min<int32>(ModifierArray.Num(), MaxNumModifiersToSerialize);

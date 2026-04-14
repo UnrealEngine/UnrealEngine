@@ -191,7 +191,7 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 {
 	if (!bIsRegistered)
 	{
-		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to register proxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
+		UE_LOGF(LogDynamicWind, Verbose, "Trying to register proxy (SkinnedAsset=%ls), when the provider is not registered.", *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
 		return;
 	}
 
@@ -281,7 +281,7 @@ void FDynamicWindTransformProvider::UnregisterProxy(const FSkinningSceneExtensio
 {
 	if (!bIsRegistered)
 	{
-		UE_LOG(LogDynamicWind, Verbose, TEXT("Trying to unregister proxy (SkinnedAsset=%s), when the provider is not registered."), *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
+		UE_LOGF(LogDynamicWind, Verbose, "Trying to unregister proxy (SkinnedAsset=%ls), when the provider is not registered.", *GetNameSafe(ExtensionProxy->GetSkinnedAsset()));
 		return;
 	}
 

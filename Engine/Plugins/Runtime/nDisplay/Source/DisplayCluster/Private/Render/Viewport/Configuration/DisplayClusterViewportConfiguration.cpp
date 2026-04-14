@@ -610,7 +610,7 @@ TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayCluster
 
 	if (!NewProjectionPolicy.IsValid())
 	{
-		UE_LOG(LogDisplayClusterViewport, Error, TEXT("Can't create ICVFX projection policy '%s' for node '%s'."), *ProjectionPolicyId, *ClusterNodeId);
+		UE_LOGF(LogDisplayClusterViewport, Error, "Can't create ICVFX projection policy '%ls' for node '%ls'.", *ProjectionPolicyId, *ClusterNodeId);
 
 		return nullptr;
 	}
@@ -649,7 +649,7 @@ TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayCluster
 
 	if (!NewProjectionPolicy.IsValid())
 	{
-		UE_LOG(LogDisplayClusterViewport, Error, TEXT("Can't create Tile viewport projection policy '%s' for node '%s'."), *ProjectionPolicyId, *ClusterNodeId);
+		UE_LOGF(LogDisplayClusterViewport, Error, "Can't create Tile viewport projection policy '%ls' for node '%ls'.", *ProjectionPolicyId, *ClusterNodeId);
 
 		return nullptr;
 	}

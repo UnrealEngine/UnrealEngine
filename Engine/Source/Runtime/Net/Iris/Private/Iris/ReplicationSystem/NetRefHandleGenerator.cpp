@@ -19,7 +19,7 @@ void URemoteObjectNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBin
 			// which will be embedded in the NetRefHandle serial.
 			const uint64 Serial = (RemoteObjectIdValue >> REMOTE_OBJECT_RESERVED_BIT_SIZE);
 
-			UE_LOG(LogIris, Verbose, TEXT("URemoteObjectNetRefHandleGenerator: Mapping FNetRefHandle from FRemoteObjectId for object %s"), *ObjectPtr->GetName());
+			UE_LOGF(LogIris, Verbose, "URemoteObjectNetRefHandleGenerator: Mapping FNetRefHandle from FRemoteObjectId for object %ls", *ObjectPtr->GetName());
 
 			return Serial;
 		});
@@ -38,7 +38,7 @@ void URemoteObjectNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBin
 	}
 #else
 	ensureMsgf(0, TEXT("URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined."));
-	UE_LOG(LogIris, Error, TEXT("URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined."));
+	UE_LOGF(LogIris, Error, "URemoteObjectNetRefHandleGenerator: Requires UE_WITH_REMOTE_OBJECT_HANDLE to be defined.");
 #endif
 }
 
@@ -51,14 +51,14 @@ void UMultiServerNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBind
 
 	if (LocalNumServerIdBits <= 0 || NumServerIdBits >= UE_NET_IRIS_NETREFHANDLE_SERIAL_SIZE)
 	{
-		UE_LOG(LogIris, Error, TEXT("UMultiServerNetRefHandleGenerator: An invalid value of NumServerIdBits was provided."));
+		UE_LOGF(LogIris, Error, "UMultiServerNetRefHandleGenerator: An invalid value of NumServerIdBits was provided.");
 		return;
 	}
 
 	const uint64 NumSerialBits = UE_NET_IRIS_NETREFHANDLE_SERIAL_SIZE - NumServerIdBits;
 	if (NumSerialBits <= 0)
 	{
-		UE_LOG(LogIris, Error, TEXT("UMultiServerNetRefHandleGenerator: No space has been reserved for the serial number."))
+		UE_LOGF(LogIris, Error, "UMultiServerNetRefHandleGenerator: No space has been reserved for the serial number.")
 		return;
 	}
 
@@ -73,7 +73,7 @@ void UMultiServerNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBind
 		return;
 	}
 
-	UE_LOG(LogIris, Log, TEXT("UMultiServerNetRefHandleGenerator: ServerId=%u NumServerIdBits=%llu InitialSerial=%llu"), ServerId, LocalNumServerIdBits, NextSerial);
+	UE_LOGF(LogIris, Log, "UMultiServerNetRefHandleGenerator: ServerId=%u NumServerIdBits=%llu InitialSerial=%llu", ServerId, LocalNumServerIdBits, NextSerial);
 
 	if (ensure(Params.ObjectToNetRefHandleSerial))
 	{
@@ -91,7 +91,7 @@ void UMultiServerNetRefHandleGenerator::Bind(UE::Net::FNetRefHandleGeneratorBind
 
 			const uint64 FinalNetRefHandleSerial = (Serial << LocalNumServerIdBits) | LocalServerId;
 
-			UE_LOG(LogIris, Verbose, TEXT("UMultiServerNetRefHandleGenerator: Assigning FNetRefHandle serial %llu (ServerId=%u Serial=%llu) for object %s"), 
+			UE_LOGF(LogIris, Verbose, "UMultiServerNetRefHandleGenerator: Assigning FNetRefHandle serial %llu (ServerId=%u Serial=%llu) for object %ls", 
 				FinalNetRefHandleSerial,
 				LocalServerId,
 				Serial,

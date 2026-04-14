@@ -48,7 +48,7 @@ bool FPaperAtlasTextureHelpers::ReadSpriteTexture(UTexture* SourceTexture, const
 	}
 	else
 	{
-		UE_LOG(LogPaper2DEditor, Error, TEXT("Couldn't retrive the source texture of the Sprite texture %s while building the atlas for the sprite."), *SourceTexture->GetName());
+		UE_LOGF(LogPaper2DEditor, Error, "Couldn't retrive the source texture of the Sprite texture %ls while building the atlas for the sprite.", *SourceTexture->GetName());
 		return false;
 	}
 

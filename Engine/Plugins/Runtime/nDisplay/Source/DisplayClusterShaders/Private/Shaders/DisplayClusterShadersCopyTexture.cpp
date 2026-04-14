@@ -365,7 +365,7 @@ namespace UE::DisplayClusterShaders::Private
 			// Check the permutation vectors. This should prevent a crash when no shader permutation is found.
 			if (!FColorEncodingCopyRectPSPermutation::ShouldCompileCommonPSPermutation(OutPermutationVector))
 			{
-				UE_LOG(LogDisplayClusterShaders, Warning, TEXT("Invalid permutation vector %d for shader `FColorEncodingCopyRectPS`"), OutPermutationVector.ToDimensionValueId());
+				UE_LOGF(LogDisplayClusterShaders, Warning, "Invalid permutation vector %d for shader `FColorEncodingCopyRectPS`", OutPermutationVector.ToDimensionValueId());
 
 				return false;
 			}

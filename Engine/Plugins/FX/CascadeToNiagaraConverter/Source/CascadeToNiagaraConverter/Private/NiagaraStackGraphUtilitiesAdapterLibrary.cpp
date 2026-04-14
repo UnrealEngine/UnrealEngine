@@ -220,7 +220,7 @@ FAssetData UFXConverterUtilitiesLibrary::CreateAssetData(FString InPath)
 	}
 	else
 	{
-		UE_LOG(LogScript, Error, TEXT("Failed to make path %s") , *InPath);
+		UE_LOGF(LogScript, Error, "Failed to make path %ls" , *InPath);
 	}
 	
 	return Out;
@@ -2158,7 +2158,7 @@ void UNiagaraEmitterConversionContext::InternalFinalizeStackEntryAddActions()
 
 		if (PasteWarning.IsEmpty() == false)
 		{
-			UE_LOG(LogFXConverter, Error, TEXT("%s"), *PasteWarning.ToString());
+			UE_LOGF(LogFXConverter, Error, "%ls", *PasteWarning.ToString());
 			return;
 		}
 	};
@@ -2197,7 +2197,7 @@ void UNiagaraEmitterConversionContext::InternalFinalizeStackEntryAddActions()
 
 		if (PasteWarning.IsEmpty() == false)
 		{
-			UE_LOG(LogFXConverter, Error, TEXT("%s"), *PasteWarning.ToString());
+			UE_LOGF(LogFXConverter, Error, "%ls", *PasteWarning.ToString());
 			return;
 		}
 
@@ -2257,7 +2257,7 @@ void UNiagaraEmitterConversionContext::InternalFinalizeStackEntryAddActions()
 			RendererStackItemGroup->Paste(ClipboardContent, PasteWarning);
 			if (PasteWarning.IsEmpty() == false)
 			{
-				UE_LOG(LogFXConverter, Warning, TEXT("%s"), *PasteWarning.ToString());
+				UE_LOGF(LogFXConverter, Warning, "%ls", *PasteWarning.ToString());
 			}
 		}
 	}
@@ -2304,7 +2304,7 @@ void UNiagaraEmitterConversionContext::SetDetailBitMask(int32 BitMask)
 		const int32 NiagaraBitIndex = NiagaraSettings->QualityLevels.IndexOfByPredicate([&CascadeDetailText](const FText& Value) { return Value.EqualTo(CascadeDetailText); });
 		if (NiagaraBitIndex == INDEX_NONE)
 		{
-			UE_LOG(LogFXConverter, Error, TEXT("Failed to find Niagara quality level for \"%s\", this will be ignored!"), *CascadeDetailText.ToString());
+			UE_LOGF(LogFXConverter, Error, "Failed to find Niagara quality level for \"%ls\", this will be ignored!", *CascadeDetailText.ToString());
 			continue;
 		}
 
@@ -2329,40 +2329,40 @@ void UNiagaraEmitterConversionContext::SetRendererBinding(UNiagaraRendererProper
 				return;
 			}
 		}
-		UE_LOG(LogFXConverter, Error, TEXT("Tried to set component renderer binding \"%s\" but it was not supported for component!"), *BindingName.ToString());
+		UE_LOGF(LogFXConverter, Error, "Tried to set component renderer binding \"%ls\" but it was not supported for component!", *BindingName.ToString());
 		return;
 	}
 
 	FProperty* ObjectProp = InRendererProperties->GetClass()->FindPropertyByName(BindingName);
 	if (!ObjectProp)
 	{
-		UE_LOG(LogFXConverter, Error, TEXT("Tried to set renderer binding \"%s\" but the property could not be found!"), *BindingName.ToString());
+		UE_LOGF(LogFXConverter, Error, "Tried to set renderer binding \"%ls\" but the property could not be found!", *BindingName.ToString());
 		return;
 	}
 
 	FStructProperty* ObjectStructProp = CastField<FStructProperty>(ObjectProp);
 	if (!ObjectStructProp)
 	{
-		UE_LOG(LogFXConverter, Error, TEXT("Tried to set renderer binding \"%s\" but the property could be cast to a struct property!"), *BindingName.ToString());
+		UE_LOGF(LogFXConverter, Error, "Tried to set renderer binding \"%ls\" but the property could be cast to a struct property!", *BindingName.ToString());
 		return;
 	}
 
 	if (!ObjectStructProp->Struct)
 	{
-		UE_LOG(LogFXConverter, Error, TEXT("Tried to set renderer binding \"%s\" but the struct property did not have a valid UStruct!"), *BindingName.ToString());
+		UE_LOGF(LogFXConverter, Error, "Tried to set renderer binding \"%ls\" but the struct property did not have a valid UStruct!", *BindingName.ToString());
 		return;
 	}
 
 	if (!ObjectStructProp->Struct->IsChildOf(FNiagaraVariableAttributeBinding::StaticStruct()))
 	{
-		UE_LOG(LogFXConverter, Error, TEXT("Tried to set renderer binding \"%s\" but the ustruct of the property was not a child of FNiagaraVariableAttributeBinding static struct!"), *BindingName.ToString());
+		UE_LOGF(LogFXConverter, Error, "Tried to set renderer binding \"%ls\" but the ustruct of the property was not a child of FNiagaraVariableAttributeBinding static struct!", *BindingName.ToString());
 		return;
 	}
 
 	FNiagaraVariableAttributeBinding* AttributeBinding = ObjectStructProp->ContainerPtrToValuePtr<FNiagaraVariableAttributeBinding>(InRendererProperties);
 	if(!AttributeBinding)
 	{
-		UE_LOG(LogFXConverter, Error, TEXT("Tried to set renderer binding \"%s\" but failed to get the container to value ptr of the FPropertyStruct!"), *BindingName.ToString());
+		UE_LOGF(LogFXConverter, Error, "Tried to set renderer binding \"%ls\" but failed to get the container to value ptr of the FPropertyStruct!", *BindingName.ToString());
 		return;
 	}
 

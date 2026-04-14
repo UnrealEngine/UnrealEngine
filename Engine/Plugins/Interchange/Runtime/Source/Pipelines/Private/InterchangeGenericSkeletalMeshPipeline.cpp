@@ -106,7 +106,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 				Classes.Add(UInterchangeGenericMeshPipeline::StaticClass());
 				if (!DoClassesIncludeAllEditableStructProperties(Classes, FSkeletalMeshBuildSettings::StaticStruct()))
 				{
-					UE_LOG(LogInterchangePipeline, Log, TEXT("UInterchangeGenericMeshPipeline: The generic pipeline does not cover all skeletal mesh build options."));
+					UE_LOGF(LogInterchangePipeline, Log, "UInterchangeGenericMeshPipeline: The generic pipeline does not cover all skeletal mesh build options.");
 				}
 			}
 		});
@@ -139,7 +139,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
 	if (MeshUidsPerSkeletonRootUid.Num() > 0)
 	{
 #if !WITH_EDITOR || !WITH_EDITORONLY_DATA
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("Cannot import skeletalMesh asset in runtime, this is an editor only feature."));
+		UE_LOGF(LogInterchangePipeline, Warning, "Cannot import skeletalMesh asset in runtime, this is an editor only feature.");
 #else
 		const FString SourceFileName = SourceDatas.Num() ? SourceDatas[0]->GetFilename() : TEXT("No Source File Specified");
 
@@ -403,7 +403,7 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 	bool bRecomputeTangents = CommonMeshesProperties->bRecomputeTangents;
 	if (bRecomputeTangents && HasNaniteAssemblyDependencies())
 	{
-		UE_LOG(LogInterchangePipeline, Log, TEXT("UInterchangeGenericMeshPipeline: Disabling unnecessary tangent recomputation on Nanite skeletalmesh %s"), *DisplayLabel);
+		UE_LOGF(LogInterchangePipeline, Log, "UInterchangeGenericMeshPipeline: Disabling unnecessary tangent recomputation on Nanite skeletalmesh %ls", *DisplayLabel);
 		bRecomputeTangents = false;
 	}
 

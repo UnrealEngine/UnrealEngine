@@ -123,7 +123,7 @@ void FPixelStreamingVideoInputBackBufferComposited::OnBackBufferReady(SWindow& S
 	 * Finally, the composited frame is extracted from the RDG pipeline and we send it on its way through the PixelCapturer
 	 *
 	 */
-	UE_LOG(LogPixelStreamingBackBufferComposited, Verbose, TEXT("Type: %s"), *SlateWindow.GetTitle().ToString());
+	UE_LOGF(LogPixelStreamingBackBufferComposited, Verbose, "Type: %ls", *SlateWindow.GetTitle().ToString());
 
 	{
 		FScopeLock Lock(&TopLevelWindowsCriticalSection);

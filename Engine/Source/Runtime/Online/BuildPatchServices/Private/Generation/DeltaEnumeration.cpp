@@ -179,7 +179,7 @@ namespace BuildPatchServices
 
 			if (!(SizeRead == StreamBufferReadSize || Streamer->IsEndOfData()))
 			{
-				UE_LOG(LogDeltaEnumeration, Error, TEXT("Failed to read from chunk stream."));
+				UE_LOGF(LogDeltaEnumeration, Error, "Failed to read from chunk stream.");
 				bIsSuccess = false;
 				break;
 			}

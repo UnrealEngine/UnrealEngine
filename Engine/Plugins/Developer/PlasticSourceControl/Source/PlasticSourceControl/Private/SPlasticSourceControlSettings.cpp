@@ -559,7 +559,7 @@ FText SPlasticSourceControlSettings::GetInitialCommitMessage() const
 
 FReply SPlasticSourceControlSettings::OnClickedCreatePlasticWorkspace()
 {
-	UE_LOG(LogSourceControl, Log, TEXT("CreatePlasticWorkspace(%s, %s, %s) PartialWorkspace=%d CreateIgnore=%d Commit=%d"),
+	UE_LOGF(LogSourceControl, Log, "CreatePlasticWorkspace(%ls, %ls, %ls) PartialWorkspace=%d CreateIgnore=%d Commit=%d",
 		*WorkspaceParams.WorkspaceName.ToString(), *WorkspaceParams.RepositoryName.ToString(), *WorkspaceParams.ServerUrl.ToString(),
 		WorkspaceParams.bCreatePartialWorkspace, bAutoCreateIgnoreFile, WorkspaceParams.bAutoInitialCommit);
 

@@ -39,7 +39,7 @@ void UPCGProxyForGPUData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 void UPCGProxyForGPUData::ReleaseTransientResources(const TCHAR* InReason)
 {
 #ifdef PCG_DATA_USAGE_LOGGING
-	UE_LOG(LogPCG, Warning, TEXT("Releasing GPU data for '%s' due to %s"), *GetName(), InReason ? InReason : TEXT("NOREASON"));
+	UE_LOGF(LogPCG, Warning, "Releasing GPU data for '%ls' due to %ls", *GetName(), InReason ? InReason : TEXT("NOREASON"));
 #endif
 
 	DataCollectionOnGPU.Reset();
@@ -121,7 +121,7 @@ UPCGProxyForGPUData::FReadbackResult UPCGProxyForGPUData::GetCPUData(FPCGContext
 	TSharedPtr<FPCGProxyForGPUDataCollection> DataOnGPU = GetGPUInfoMutable();
 	if (!DataOnGPU)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Data collection lost! Enabling the define PCG_DATA_USAGE_LOGGING may help to identify when resource was released."));
+		UE_LOGF(LogPCG, Error, "Data collection lost! Enabling the define PCG_DATA_USAGE_LOGGING may help to identify when resource was released.");
 
 		return FReadbackResult{ .bComplete = true };
 	}

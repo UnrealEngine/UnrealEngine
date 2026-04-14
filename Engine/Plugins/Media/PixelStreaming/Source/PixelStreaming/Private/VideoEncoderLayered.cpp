@@ -93,13 +93,13 @@ namespace
 			switch(Reason)
 			{
 				case EncodedImageCallback::DropReason::kDroppedByEncoder:
-					UE_LOG(LogPixelStreaming, Warning, TEXT("Frame was dropped by the encoder."))
+					UE_LOGF(LogPixelStreaming, Warning, "Frame was dropped by the encoder.")
 					break;
 				case EncodedImageCallback::DropReason::kDroppedByMediaOptimizations:
-					UE_LOG(LogPixelStreaming, Warning, TEXT("Frame was dropped due to media optimization (perhaps bitrate limits)."))
+					UE_LOGF(LogPixelStreaming, Warning, "Frame was dropped due to media optimization (perhaps bitrate limits).")
 					break;
 				default:
-					UE_LOG(LogPixelStreaming, Warning, TEXT("Frame was dropped due to unknown drop reason, perhaps we need a new case here.)."))
+					UE_LOGF(LogPixelStreaming, Warning, "Frame was dropped due to unknown drop reason, perhaps we need a new case here.).")
 			}
 		}
 

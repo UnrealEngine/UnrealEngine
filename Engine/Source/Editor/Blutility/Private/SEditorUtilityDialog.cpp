@@ -149,7 +149,7 @@ EAppReturnType::Type SEditorUtilityDialog::ShowModal()
 			Widget->OnDialogButtonPressed(CancelResult);
 			Widget->OnDialogCancelled();
 		}
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("SEditorUtilityDialog::ShowModal called in unattended mode, returning default Cancel."));
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "SEditorUtilityDialog::ShowModal called in unattended mode, returning default Cancel.");
 	}
 
 	return LastPressedButton;
@@ -167,7 +167,7 @@ void SEditorUtilityDialog::Show(FOnEditorUtilityDialogSlateClosedNative InOnClos
 	else
 	{
 		OnClosedDelegate.ExecuteIfBound(LastPressedButton);
-		UE_LOG(LogEditorUtilityBlueprint, Warning, TEXT("SEditorUtilityDialog::Show called in unattended mode, firing OnClosed immediately."));
+		UE_LOGF(LogEditorUtilityBlueprint, Warning, "SEditorUtilityDialog::Show called in unattended mode, firing OnClosed immediately.");
 	}
 }
 

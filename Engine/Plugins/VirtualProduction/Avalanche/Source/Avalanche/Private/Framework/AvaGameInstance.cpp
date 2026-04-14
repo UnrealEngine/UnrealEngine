@@ -170,14 +170,14 @@ bool UAvaGameInstance::BeginPlayWorld(const FAvaInstancePlaySettings& InWorldPla
 	LocalPlayer = ViewportClient->SetupInitialLocalPlayer(Error);
 	if (!LocalPlayer)
 	{
-		UE_LOG(LogAva, Error, TEXT("Couldn't create initial local player: %s"), *Error);
+		UE_LOGF(LogAva, Error, "Couldn't create initial local player: %ls", *Error);
 	}
 
 	PlayWorld->InitializeActorsForPlay(PlayWorld->URL);
 
 	if (!LocalPlayer->SpawnPlayActor(TEXT(""), Error, PlayWorld))
 	{
-		UE_LOG(LogAva, Error, TEXT("Couldn't spawn play actor: %s"), *Error);
+		UE_LOGF(LogAva, Error, "Couldn't spawn play actor: %ls", *Error);
 	}
 
 #if WITH_EDITOR

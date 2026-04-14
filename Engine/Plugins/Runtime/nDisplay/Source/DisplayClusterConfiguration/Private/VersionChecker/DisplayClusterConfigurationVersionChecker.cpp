@@ -34,7 +34,7 @@ EDisplayClusterConfigurationVersion FDisplayClusterConfigurationVersionChecker::
 	// Load json text to the string object
 	if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
 	{
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't read file: %s"), *FilePath);
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't read file: %ls", *FilePath);
 		return EDisplayClusterConfigurationVersion::Unknown;
 	}
 
@@ -42,7 +42,7 @@ EDisplayClusterConfigurationVersion FDisplayClusterConfigurationVersionChecker::
 	FDisplayClusterConfigurationVersionContainer JsonData;
 	if (!FJsonObjectConverter::JsonObjectStringToUStruct<FDisplayClusterConfigurationVersionContainer>(JsonText, &JsonData, 0, 0))
 	{
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't deserialize json file: %s"), *FilePath);
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't deserialize json file: %ls", *FilePath);
 		return EDisplayClusterConfigurationVersion::Unknown;
 	}
 
@@ -72,10 +72,10 @@ FDisplayClusterConfigurationVersionChecker::EConfigFileType FDisplayClusterConfi
 	const FString Extension = FPaths::GetExtension(InConfigPath).ToLower();
 	if (Extension.Equals(FString(DisplayClusterConfigurationStrings::file::FileExtJson), ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogDisplayClusterConfiguration, Log, TEXT("JSON config: %s"), *InConfigPath);
+		UE_LOGF(LogDisplayClusterConfiguration, Log, "JSON config: %ls", *InConfigPath);
 		return EConfigFileType::Json;
 	}
 
-	UE_LOG(LogDisplayClusterConfiguration, Warning, TEXT("Unknown file extension: %s"), *Extension);
+	UE_LOGF(LogDisplayClusterConfiguration, Warning, "Unknown file extension: %ls", *Extension);
 	return EConfigFileType::Unknown;
 }

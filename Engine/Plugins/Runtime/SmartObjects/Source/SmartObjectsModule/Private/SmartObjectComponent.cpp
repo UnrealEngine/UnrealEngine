@@ -360,9 +360,9 @@ void USmartObjectComponent::SetDefinition(USmartObjectDefinition* Definition)
 {
 	if (IsBoundToSimulation())
 	{
-		UE_LOG(LogSmartObject, Warning,
-			TEXT("Changing Definition is not supported when the component is registered to the simulation."
-				" Call UnregisterSmartObject before, set the definition, then register again to update the runtime instance with the new definition."));
+		UE_LOGF(LogSmartObject, Warning,
+			"Changing Definition is not supported when the component is registered to the simulation."
+				" Call UnregisterSmartObject before, set the definition, then register again to update the runtime instance with the new definition.");
 		return;
 	}
 

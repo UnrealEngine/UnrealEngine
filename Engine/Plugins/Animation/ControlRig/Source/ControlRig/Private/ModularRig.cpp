@@ -1269,10 +1269,10 @@ UControlRig* UModularRig::GetModuleRig(FString InModulePath)
 		{
 			return ModuleRig;
 		}
-		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModulePath);
+		UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't contain a rig instance.", *InModulePath);
 		return nullptr;
 	}
-	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModulePath);
+	UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't exist.", *InModulePath);
 	return nullptr;
 }
 
@@ -1290,10 +1290,10 @@ UControlRig* UModularRig::GetModuleRigByName(FName InModuleName)
 		{
 			return ModuleRig;
 		}
-		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't contain a rig instance.", *InModuleName.ToString());
 		return nullptr;
 	}
-	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModuleName.ToString());
+	UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't exist.", *InModuleName.ToString());
 	return nullptr;
 }
 
@@ -1472,7 +1472,7 @@ TArray<FName> UModularRig::ExecuteEventOnAllModules(FName InEvent)
 	TArray<FName> ModulesWhichRanEvent;
 	if(QueueForEvent.IsEmpty())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Event '%s' is not supported by any module on this modular rig."), *InEvent.ToString());
+		UE_LOGF(LogControlRig, Error, "Event '%ls' is not supported by any module on this modular rig.", *InEvent.ToString());
 		return ModulesWhichRanEvent;
 	}
 	
@@ -1488,7 +1488,7 @@ TArray<FName> UModularRig::ExecuteEventOnAllModules(FName InEvent)
 		}
 		else
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Module '%s' did not run event '%s' successfully."), *ExecutionElement.ModuleName.ToString(), *InEvent.ToString());
+			UE_LOGF(LogControlRig, Error, "Module '%ls' did not run event '%ls' successfully.", *ExecutionElement.ModuleName.ToString(), *InEvent.ToString());
 		}
 	}
 		
@@ -1505,13 +1505,13 @@ bool UModularRig::ExecuteEventOnModuleForBP(FName InEvent, FString InModulePath)
 			{
 				return ExecuteEventOnModule(InEvent, Module); 
 			}
-			UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't support the event '%s'."), *InModulePath, *InEvent.ToString());
+			UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't support the event '%ls'.", *InModulePath, *InEvent.ToString());
 			return false;
 		}
-		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModulePath);
+		UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't contain a rig instance.", *InModulePath);
 		return false;
 	}
-	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModulePath);
+	UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't exist.", *InModulePath);
 	return false;
 }
 
@@ -1525,13 +1525,13 @@ bool UModularRig::ExecuteEventOnModuleByNameForBP(FName InEvent, FName InModuleN
 			{
 				return ExecuteEventOnModule(InEvent, Module); 
 			}
-			UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't support the event '%s'."), *InModuleName.ToString(), *InEvent.ToString());
+			UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't support the event '%ls'.", *InModuleName.ToString(), *InEvent.ToString());
 			return false;
 		}
-		UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't contain a rig instance."), *InModuleName.ToString());
+		UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't contain a rig instance.", *InModuleName.ToString());
 		return false;
 	}
-	UE_LOG(LogControlRig, Error, TEXT("Module '%s' doesn't exist."), *InModuleName.ToString());
+	UE_LOGF(LogControlRig, Error, "Module '%ls' doesn't exist.", *InModuleName.ToString());
 	return false;
 }
 

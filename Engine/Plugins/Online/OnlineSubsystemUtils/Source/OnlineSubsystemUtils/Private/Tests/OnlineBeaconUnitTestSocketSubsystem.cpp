@@ -191,21 +191,21 @@ bool FSocketBeaconUnitTest::SendTo(const uint8* Data, int32 Count, int32& OutByt
 
 	if (Count > FUnitTestNetworkPacket::MaxPacketSize)
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, Warning, TEXT("[%hs] Unable to send data, data over maximum size. Amount=[%d/%d] DestinationAddress = (%s)"), __FUNCTION__, Count, FUnitTestNetworkPacket::MaxPacketSize, *Destination.ToString(true));
+		UE_LOGF(LogUnitTestSocketSubsystem, Warning, "[%s] Unable to send data, data over maximum size. Amount=[%d/%d] DestinationAddress = (%ls)", __FUNCTION__, Count, FUnitTestNetworkPacket::MaxPacketSize, *Destination.ToString(true));
 		SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EMSGSIZE);
 		return false;
 	}
 
 	if (Count < 0)
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, Warning, TEXT("[%hs] Unable to send data, data invalid. Amount=[%d/%d] DestinationAddress = (%s)"), __FUNCTION__, Count, FUnitTestNetworkPacket::MaxPacketSize, *Destination.ToString(true));
+		UE_LOGF(LogUnitTestSocketSubsystem, Warning, "[%s] Unable to send data, data invalid. Amount=[%d/%d] DestinationAddress = (%ls)", __FUNCTION__, Count, FUnitTestNetworkPacket::MaxPacketSize, *Destination.ToString(true));
 		SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
 	}
 
 	if (!Destination.IsValid())
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, Warning, TEXT("[%hs] Unable to send data, invalid destination address. DestinationAddress = (%s)"), __FUNCTION__, *Destination.ToString(true));
+		UE_LOGF(LogUnitTestSocketSubsystem, Warning, "[%s] Unable to send data, invalid destination address. DestinationAddress = (%ls)", __FUNCTION__, *Destination.ToString(true));
 		SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EADDRNOTAVAIL);
 		return false;
 	}
@@ -218,7 +218,7 @@ bool FSocketBeaconUnitTest::SendTo(const uint8* Data, int32 Count, int32& OutByt
 	FMemory::Memcpy(SendPacket.Data.GetData(), Data, Count);
 	OutBytesSent = Count;
 
-	UE_LOG(LogUnitTestSocketSubsystem, VeryVerbose, TEXT("[%hs] Outbound message queued. Socket: %p, FromPort: %d, ToPort: %d"), __FUNCTION__, this, LocalAddress.GetPort(), Destination.GetPort());
+	UE_LOGF(LogUnitTestSocketSubsystem, VeryVerbose, "[%s] Outbound message queued. Socket: %p, FromPort: %d, ToPort: %d", __FUNCTION__, this, LocalAddress.GetPort(), Destination.GetPort());
 
 	SendBuffer.Enqueue(MoveTemp(SendPacket));
 	return true;
@@ -246,7 +246,7 @@ bool FSocketBeaconUnitTest::RecvFrom(uint8* Data, int32 BufferSize, int32& Bytes
 
 	if (BufferSize < 0)
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, Error, TEXT("[%hs] Unable to receive data, receiving buffer was invalid. BufferSize = (%d)"), __FUNCTION__, BufferSize);
+		UE_LOGF(LogUnitTestSocketSubsystem, Error, "[%s] Unable to receive data, receiving buffer was invalid. BufferSize = (%d)", __FUNCTION__, BufferSize);
 
 		SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
@@ -255,7 +255,7 @@ bool FSocketBeaconUnitTest::RecvFrom(uint8* Data, int32 BufferSize, int32& Bytes
 	if (Flags != ESocketReceiveFlags::None)
 	{
 		// We do not support peaking / blocking until a packet comes
-		UE_LOG(LogUnitTestSocketSubsystem, Error, TEXT("[%hs] Socket receive flags (%d) are not supported"), __FUNCTION__, int32(Flags));
+		UE_LOGF(LogUnitTestSocketSubsystem, Error, "[%s] Socket receive flags (%d) are not supported", __FUNCTION__, int32(Flags));
 
 		SocketSubsystem->SetLastSocketError(ESocketErrors::SE_EOPNOTSUPP);
 		return false;
@@ -274,7 +274,7 @@ bool FSocketBeaconUnitTest::RecvFrom(uint8* Data, int32 BufferSize, int32& Bytes
 		return false;
 	}
 
-	UE_LOG(LogUnitTestSocketSubsystem, VeryVerbose, TEXT("[%hs] Inbound message received. Socket: %p, FromPort: %d, ToPort: %d"), __FUNCTION__, this, ReceivePacket->FromAddr.GetPort(), LocalAddress.GetPort());
+	UE_LOGF(LogUnitTestSocketSubsystem, VeryVerbose, "[%s] Inbound message received. Socket: %p, FromPort: %d, ToPort: %d", __FUNCTION__, this, ReceivePacket->FromAddr.GetPort(), LocalAddress.GetPort());
 
 	FInternetAddrBeaconUnitTest& SourceAddress = static_cast<FInternetAddrBeaconUnitTest&>(Source);
 	SourceAddress = ReceivePacket->FromAddr;
@@ -446,7 +446,7 @@ void FSocketBeaconUnitTest::FlushSendBuffer()
 
 	if (EnumHasAnyFlags(UnitTestFlags, BeaconUnitTest::ESocketFlags::SendEnabled) && !SendBuffer.IsEmpty())
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, VeryVerbose, TEXT("[%hs] Flushing send buffer. Socket: %p, FromPort: %d"), __FUNCTION__, this, LocalAddress.GetPort());
+		UE_LOGF(LogUnitTestSocketSubsystem, VeryVerbose, "[%s] Flushing send buffer. Socket: %p, FromPort: %d", __FUNCTION__, this, LocalAddress.GetPort());
 
 		while (FUnitTestNetworkPacket* SendPacket = SendBuffer.Peek())
 		{
@@ -601,12 +601,12 @@ void FOnlineBeaconUnitTestSocketSubsystem::DispatchTestPacket(FUnitTestNetworkPa
 {
 	if (FSocketInfo* SocketInfo = FindUnitTestSocketInfo(Packet.ToAddr))
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, VeryVerbose, TEXT("[%hs] Dispatching packet to socket. ToSocket: %p, FromPort: %d, ToPort: %d"), __FUNCTION__, SocketInfo->Socket.Get(), Packet.FromAddr.GetPort(), Packet.ToAddr.GetPort());
+		UE_LOGF(LogUnitTestSocketSubsystem, VeryVerbose, "[%s] Dispatching packet to socket. ToSocket: %p, FromPort: %d, ToPort: %d", __FUNCTION__, SocketInfo->Socket.Get(), Packet.FromAddr.GetPort(), Packet.ToAddr.GetPort());
 		SocketInfo->Socket->ReceiveBuffer.Enqueue(MoveTemp(Packet));
 	}
 	else
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, VeryVerbose, TEXT("[%hs] Failed to find socket for destination. FromPort: %d, ToPort: %d"), __FUNCTION__, Packet.FromAddr.GetPort(), Packet.ToAddr.GetPort());
+		UE_LOGF(LogUnitTestSocketSubsystem, VeryVerbose, "[%s] Failed to find socket for destination. FromPort: %d, ToPort: %d", __FUNCTION__, Packet.FromAddr.GetPort(), Packet.ToAddr.GetPort());
 	}
 }
 
@@ -650,7 +650,7 @@ FInternetAddrBeaconUnitTest FOnlineBeaconUnitTestSocketSubsystem::BindSocket(FSo
 		ResolvedAddress.SetPort(AllocateEphemeralPort());
 	}
 
-	UE_LOG(LogUnitTestSocketSubsystem, Verbose, TEXT("[%hs] Binding socket to requested address. Socket: %p, Port: %d"), __FUNCTION__, Socket, RequestedAddress.GetPort());
+	UE_LOGF(LogUnitTestSocketSubsystem, Verbose, "[%s] Binding socket to requested address. Socket: %p, Port: %d", __FUNCTION__, Socket, RequestedAddress.GetPort());
 
 	// Unbind current socket if already bound.
 	UnbindSocket(*SocketInfo);
@@ -658,7 +658,7 @@ FInternetAddrBeaconUnitTest FOnlineBeaconUnitTestSocketSubsystem::BindSocket(FSo
 	// Remove previous use of address discarding any messages pending flush to prevent tests interfering with each other.
 	if (FSocketInfo* ExistingBind = FindUnitTestSocketInfo(ResolvedAddress))
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, Verbose, TEXT("[%hs] Unbinding existing socket from requested address. Socket: %p, Port: %d"), __FUNCTION__, ExistingBind->Socket.Get(), RequestedAddress.GetPort());
+		UE_LOGF(LogUnitTestSocketSubsystem, Verbose, "[%s] Unbinding existing socket from requested address. Socket: %p, Port: %d", __FUNCTION__, ExistingBind->Socket.Get(), RequestedAddress.GetPort());
 		UnbindSocket(*ExistingBind);
 	}
 
@@ -680,7 +680,7 @@ void FOnlineBeaconUnitTestSocketSubsystem::DestroySocket(class FSocket* Socket, 
 			const bool bHasMessagesPendingTransmit = !SocketInfo->Socket->SendBuffer.IsEmpty() && EnumHasAnyFlags(SocketInfo->Socket->UnitTestFlags, BeaconUnitTest::ESocketFlags::SendEnabled);
 			if (bHasMessagesPendingTransmit)
 			{
-				UE_LOG(LogUnitTestSocketSubsystem, Verbose, TEXT("[%hs] Setting socket for pending destroy due to buffered outbound messages. Socket: %p, Port: %d"), __FUNCTION__, Socket, Socket->GetPortNo());
+				UE_LOGF(LogUnitTestSocketSubsystem, Verbose, "[%s] Setting socket for pending destroy due to buffered outbound messages. Socket: %p, Port: %d", __FUNCTION__, Socket, Socket->GetPortNo());
 				SocketInfo->bDestroyPendingFlush = true;
 			}
 			else
@@ -691,7 +691,7 @@ void FOnlineBeaconUnitTestSocketSubsystem::DestroySocket(class FSocket* Socket, 
 	}
 	else
 	{
-		UE_LOG(LogUnitTestSocketSubsystem, Verbose, TEXT("[%hs] Destroying socket. Socket: %p, Port: %d"), __FUNCTION__, Socket, Socket->GetPortNo());
+		UE_LOGF(LogUnitTestSocketSubsystem, Verbose, "[%s] Destroying socket. Socket: %p, Port: %d", __FUNCTION__, Socket, Socket->GetPortNo());
 
 		Sockets.SetNum(Algo::RemoveIf(Sockets, [Socket](const FSocketInfo& SocketInfo)
 		{

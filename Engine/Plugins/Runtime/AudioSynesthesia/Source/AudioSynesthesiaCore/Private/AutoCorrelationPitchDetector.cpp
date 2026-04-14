@@ -65,7 +65,7 @@ namespace Audio
 
 		if (MinFreqNumSamples > MaximumWindowSize)
 		{
-			UE_LOG(LogAudioSynesthesiaCore, Warning, TEXT("Pitches at minimum frequency (%f hz) may not be detected due to limit of internal window size"), Settings.MinimumFrequency);
+			UE_LOGF(LogAudioSynesthesiaCore, Warning, "Pitches at minimum frequency (%f hz) may not be detected due to limit of internal window size", Settings.MinimumFrequency);
 			MinFreqNumSamples = MaximumWindowSize;
 		}
 

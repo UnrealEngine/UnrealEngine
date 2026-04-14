@@ -220,7 +220,7 @@ namespace Audio
 			if (RenderTimeCount % 32 == 0)
 			{
 				RenderTimeSinceLastLog /= 32.0f;
-				UE_LOG(LogAudioMixerDebug, Display, TEXT("Render Time [id:%d] - Max: %.2f ms, MaxDelta: %.2f ms, Delta Avg: %.2f ms, Global Avg: %.2f ms"), 
+				UE_LOGF(LogAudioMixerDebug, Display, "Render Time [id:%d] - Max: %.2f ms, MaxDelta: %.2f ms, Delta Avg: %.2f ms, Global Avg: %.2f ms", 
 					RenderInstanceId, 
 					(float)MaxRenderTime * 1000.0f, 
 					(float)MaxSinceTick * 1000.0f,
@@ -319,7 +319,7 @@ namespace Audio
 		static const int32 HeartBeatRate = 500;
 		if ((ExtraAudioMixerDeviceLoggingCVar > 0) && (++CallCounterMixNextBuffer > HeartBeatRate))
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("FOutputBuffer::MixNextBuffer() called %i times"), HeartBeatRate);
+			UE_LOGF(LogAudioMixer, Display, "FOutputBuffer::MixNextBuffer() called %i times", HeartBeatRate);
 			CallCounterMixNextBuffer = 0;
 		}
 
@@ -418,7 +418,7 @@ namespace Audio
 		{						
 			if (!AudioFadeEvent->Wait(FadeoutTimeoutCVar))
 			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("FadeOutEvent timed out"));
+				UE_LOGF(LogAudioMixer, Warning, "FadeOutEvent timed out");
 			}
 		}
 
@@ -464,7 +464,7 @@ namespace Audio
 		const bool bLog = (ExtraAudioMixerDeviceLoggingCVar > 0) && (++CallCounterApplyAttenuationInternal > HeartBeatRate);
 		if (bLog)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::ApplyAttenuationInternal() called %i times"), HeartBeatRate);
+			UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::ApplyAttenuationInternal() called %i times", HeartBeatRate);
 			CallCounterApplyAttenuationInternal = 0;
 		}
 
@@ -486,7 +486,7 @@ namespace Audio
 			}
 			if (bLog)
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::ApplyAttenuationInternal() Faded from %f to %f"), FadeVolume, FadeParam.GetValue());
+				UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::ApplyAttenuationInternal() Faded from %f to %f", FadeVolume, FadeParam.GetValue());
 			}
 		}
 		else if (bFadedOut)
@@ -496,7 +496,7 @@ namespace Audio
 
 			if (bLog)
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::ApplyAttenuationInternal() Zero'd out buffer"));
+				UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::ApplyAttenuationInternal() Zero'd out buffer");
 			}
 		}
 
@@ -505,7 +505,7 @@ namespace Audio
 
 	void IAudioMixerPlatformInterface::StartRunningNullDevice()
 	{
-		UE_LOG(LogAudioMixer, Display, TEXT("StartRunningNullDevice() called, InstanceID=%d"), InstanceID);
+		UE_LOGF(LogAudioMixer, Display, "StartRunningNullDevice() called, InstanceID=%d", InstanceID);
 		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_StartRunningNullDevice, FColor::Blue);
 		
 		auto ThrowAwayBuffer = [this]() { this->ReadNextBuffer(); };
@@ -534,7 +534,7 @@ namespace Audio
 
 	void IAudioMixerPlatformInterface::StopRunningNullDevice()
 	{		
-		UE_LOG(LogAudioMixer, Display, TEXT("StopRunningNullDevice() called, InstanceID=%d"), InstanceID);
+		UE_LOGF(LogAudioMixer, Display, "StopRunningNullDevice() called, InstanceID=%d", InstanceID);
 		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_StopRunningNullDevice, FColor::Blue);
 
 		if (NullDeviceCallback.IsValid())
@@ -626,7 +626,7 @@ namespace Audio
 					// Underrun/Starvation:
 					// Things to try: Increase # output buffers, ensure audio-render thread has time to run (affinity and priority), debug your mix and reduce # sounds playing.
 
-					UE_LOG(LogAudioMixer, Display, TEXT("Audio Buffer Underrun (starvation) detected. InstanceID=%d"), InstanceID);
+					UE_LOGF(LogAudioMixer, Display, "Audio Buffer Underrun (starvation) detected. InstanceID=%d", InstanceID);
 					bWarnedBufferUnderrun = true;
 					TimeLastWarningCycles = FPlatformTime::Cycles64();
 				}
@@ -637,7 +637,7 @@ namespace Audio
 			// As soon as a valid buffer goes through, allow more warning
 			if (bWarnedBufferUnderrun)
 			{
-				UE_LOG(LogAudioMixerDebug, Log, TEXT("Audio had %d underruns [Total: %d], InstanceID=%d"), CurrentUnderrunCount, UnderrunCount, InstanceID);
+				UE_LOGF(LogAudioMixerDebug, Log, "Audio had %d underruns [Total: %d], InstanceID=%d", CurrentUnderrunCount, UnderrunCount, InstanceID);
 			}
 
 			CurrentUnderrunCount = 0;
@@ -671,7 +671,7 @@ namespace Audio
 
 		// Set the number of buffers to be one more than the number to queue.
 		NumOutputBuffers = FMath::Max(OpenStreamParams.NumBuffers, 2);
-		UE_LOG(LogAudioMixer, Display, TEXT("Output buffers initialized: Frames=%i, Channels=%i, Samples=%i, InstanceID=%d"), NumOutputFrames, NumOutputChannels, NumOutputSamples, InstanceID);
+		UE_LOGF(LogAudioMixer, Display, "Output buffers initialized: Frames=%i, Channels=%i, Samples=%i, InstanceID=%d", NumOutputFrames, NumOutputChannels, NumOutputSamples, InstanceID);
 
 
 		OutputBuffer.Init(AudioStreamInfo.AudioMixer, NumOutputSamples, NumOutputBuffers, AudioStreamInfo.DeviceInfo.Format);
@@ -759,7 +759,7 @@ namespace Audio
 
 		StopGeneratingAudioSignalTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogAudioMixer, Display, TEXT("SignalStopGeneratingAudio() called, InstanceID=%d"), InstanceID);
+		UE_LOGF(LogAudioMixer, Display, "SignalStopGeneratingAudio() called, InstanceID=%d", InstanceID);
 	}
 
 	bool IAudioMixerPlatformInterface::TryFinishStopGeneratingAudio()
@@ -782,9 +782,8 @@ namespace Audio
 				return false; // Still waiting for the render thread to exit
 			}
 
-			UE_LOG(LogAudioMixer, Error,
-				TEXT("TryFinishStopGeneratingAudio() timed out after %.2fs waiting for render thread to stop. ")
-				TEXT("Abandoning render thread to avoid deadlock. The thread may still be blocked in Task.Wait(). InstanceID=%d"),
+			UE_LOGF(LogAudioMixer, Error,
+				"TryFinishStopGeneratingAudio() timed out after %.2fs waiting for render thread to stop. " "Abandoning render thread to avoid deadlock. The thread may still be blocked in Task.Wait(). InstanceID=%d",
 				ElapsedSeconds, InstanceID);
 		}
 
@@ -803,7 +802,7 @@ namespace Audio
 				// running, causing use-after-free when the thread eventually exits.
 				// Release ownership without destroying - the thread will leak but the process won't deadlock.
 				(void)AudioRenderThread.Release();
-				UE_LOG(LogAudioMixer, Warning, TEXT("TryFinishStopGeneratingAudio() leaked render thread handle to avoid deadlock. InstanceID=%d"), InstanceID);
+				UE_LOGF(LogAudioMixer, Warning, "TryFinishStopGeneratingAudio() leaked render thread handle to avoid deadlock. InstanceID=%d", InstanceID);
 			}
 
 			AudioRenderThread.Reset();
@@ -858,7 +857,7 @@ namespace Audio
 
 	uint32 IAudioMixerPlatformInterface::RunInternal()
 	{
-		UE_LOG(LogAudioMixer, Display, TEXT("Starting AudioMixerPlatformInterface::RunInternal(), InstanceID=%d"), InstanceID);
+		UE_LOGF(LogAudioMixer, Display, "Starting AudioMixerPlatformInterface::RunInternal(), InstanceID=%d", InstanceID);
 
 		// Lets prime and submit the first buffer (which is going to be the buffer underrun buffer)
 		int32 NumSamplesPopped;
@@ -887,7 +886,7 @@ namespace Audio
 				RequestDeviceSwap(TEXT(""), /* force */true, TEXT("AudioMixerPlatformInterface. Timeout waiting for h/w."));
 
 				const float TimeWaited = FPlatformTime::Seconds() - WaitStartTime;
-				UE_LOG(LogAudioMixer, Warning, TEXT("AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w. InstanceID=%d"), TimeWaited,InstanceID);
+				UE_LOGF(LogAudioMixer, Warning, "AudioMixerPlatformInterface Timeout [%2.f Seconds] waiting for h/w. InstanceID=%d", TimeWaited,InstanceID);
 			}
 		}
 
@@ -966,21 +965,21 @@ namespace Audio
 			{
 				DeferredDeviceSwapId = DeviceID;
 				DeferredDeviceSwapReason = InReason ? InReason : TEXT("None specified");
-				UE_LOG(LogAudioMixer, Display, TEXT("Deferring force device swap request to '%s' (reason: '%s') until render thread stops."),
+				UE_LOGF(LogAudioMixer, Display, "Deferring force device swap request to '%ls' (reason: '%ls') until render thread stops.",
 					!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
 					*DeferredDeviceSwapReason
 				);
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("Ignoring non-force device swap request, waiting for render thread to stop from previous swap."));
+				UE_LOGF(LogAudioMixer, Display, "Ignoring non-force device swap request, waiting for render thread to stop from previous swap.");
 			}
 			return false;
 		}
 
 		if (AllowDeviceSwap(bInForce))
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Attempt to swap audio render device to new device: '%s', because: '%s', force=%d"),
+			UE_LOGF(LogAudioMixer, Display, "Attempt to swap audio render device to new device: '%ls', because: '%ls', force=%d",
 				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
 				InReason ? InReason : TEXT("None specified"),
 				(int32)bInForce
@@ -996,7 +995,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("NOT-ALLOWING attempt to swap audio render device to new device: '%s', because: '%s', force=%d [normal if occurring while suspended on consoles or if force=false and another swap is in-flight]"),
+			UE_LOGF(LogAudioMixer, Display, "NOT-ALLOWING attempt to swap audio render device to new device: '%ls', because: '%ls', force=%d [normal if occurring while suspended on consoles or if force=false and another swap is in-flight]",
 				!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
 				InReason ? InReason : TEXT("None specified"),
 				(int32)bInForce
@@ -1033,7 +1032,7 @@ namespace Audio
 
 		if (!IsInitialized())
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Unable to device swap until backend is initialized."));
+			UE_LOGF(LogAudioMixer, Display, "Unable to device swap until backend is initialized.");
 			return false;
 		}
 
@@ -1041,7 +1040,7 @@ namespace Audio
 		// bInForceSwap is true, in which case we'll replace the existing request.
 		if (ActiveDeviceSwap.IsValid() && !bInForceSwap)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Ignoring device swap request, swap already requested. bInForceSwap: %d"), bInForceSwap);
+			UE_LOGF(LogAudioMixer, Display, "Ignoring device swap request, swap already requested. bInForceSwap: %d", bInForceSwap);
 			return false;
 		}
 
@@ -1050,7 +1049,7 @@ namespace Audio
 			AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped &&
 			AudioStreamInfo.StreamState != EAudioOutputStreamState::SwappingDevice)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Ignoring device swap request, AudioStreamInfo.StreamState: %d"), AudioStreamInfo.StreamState.load());
+			UE_LOGF(LogAudioMixer, Display, "Ignoring device swap request, AudioStreamInfo.StreamState: %d", AudioStreamInfo.StreamState.load());
 			return false;
 		}
 
@@ -1058,7 +1057,7 @@ namespace Audio
 		static constexpr double MinSwapTimeSeconds = 10.0 / 1000.0;
 		if (TimeDelta <= MinSwapTimeSeconds && !bInForceSwap)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("IAudioMixerPlatformInterface::AllowDeviceSwap ignoring device swap due to rate-limit; LastDeviceSwapTime: %f CurrentTime: %f"), LastDeviceSwapTime, CurrentTime);
+			UE_LOGF(LogAudioMixer, Display, "IAudioMixerPlatformInterface::AllowDeviceSwap ignoring device swap due to rate-limit; LastDeviceSwapTime: %f CurrentTime: %f", LastDeviceSwapTime, CurrentTime);
 			return false;
 		}
 
@@ -1087,7 +1086,7 @@ namespace Audio
 
 			if (!PostDeviceSwap())
 			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PostDeviceSwap() failed"));
+				UE_LOGF(LogAudioMixer, Warning, "FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PostDeviceSwap() failed");
 			}
 
 			// If a force swap was requested while we were waiting, replay it now that
@@ -1098,7 +1097,7 @@ namespace Audio
 				FString ReplayReason = MoveTemp(DeferredDeviceSwapReason);
 				DeferredDeviceSwapId.Reset();
 
-				UE_LOG(LogAudioMixer, Display, TEXT("Replaying deferred device swap to '%s' (reason: '%s')"),
+				UE_LOGF(LogAudioMixer, Display, "Replaying deferred device swap to '%ls' (reason: '%ls')",
 					!ReplayDeviceId.IsEmpty() ? *ReplayDeviceId : TEXT("[System Default]"),
 					*ReplayReason);
 
@@ -1128,7 +1127,7 @@ namespace Audio
 
 				if (!PreDeviceSwap())
 				{
-					UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PreDeviceSwap() failed"));
+					UE_LOGF(LogAudioMixer, Display, "FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PreDeviceSwap() failed");
 					return bDidStopGeneratingAudio;
 				}
 
@@ -1165,7 +1164,7 @@ namespace Audio
 
 		if (!PreDeviceSwap())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice PreDeviceSwap() failed"));
+			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice PreDeviceSwap() failed");
 			return bDidStopGeneratingAudio;
 		}
 
@@ -1188,7 +1187,7 @@ namespace Audio
 		
 		if (!PostDeviceSwap())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice CompleteDeviceSwap() failed"));
+			UE_LOGF(LogAudioMixer, Warning, "FAudioMixerPlatformSwappable::MoveAudioStreamToNewAudioDevice CompleteDeviceSwap() failed");
 			return bDidStopGeneratingAudio;
 		}
 		
@@ -1198,7 +1197,7 @@ namespace Audio
 	void FAudioMixerPlatformSwappable::ResumePlaybackOnNewDevice()
 	{
 		SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_ResumePlaybackOnNewDevice, FColor::Blue);
-		UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerPlatformSwappable::ResumePlaybackOnNewDevice - resuming audio on new device: '%s'"), *AudioStreamInfo.DeviceInfo.Name);
+		UE_LOGF(LogAudioMixer, Display, "FAudioMixerPlatformSwappable::ResumePlaybackOnNewDevice - resuming audio on new device: '%ls'", *AudioStreamInfo.DeviceInfo.Name);
 
 		int32 NumSamplesPopped = 0;
 		TArrayView<const uint8> PoppedAudio = OutputBuffer.PopBufferData(NumSamplesPopped);

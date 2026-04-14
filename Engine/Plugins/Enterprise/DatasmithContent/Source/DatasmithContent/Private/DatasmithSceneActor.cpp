@@ -106,7 +106,7 @@ void ADatasmithSceneActor::EnsureDatasmithIdsForRelatedActors()
 			{
 				if (!UDatasmithAssetUserData::SetDatasmithUserDataValueForKey(Actor, UDatasmithAssetUserData::UniqueIdMetaDataKey, ActorPair.Key.ToString()))
 				{
-					UE_LOG(LogDatasmithContent, Warning, TEXT("Actor %s is referenced by datasmith scene but doesn't have a datasmith uniqueId."), *Actor->GetName());
+					UE_LOGF(LogDatasmithContent, Warning, "Actor %ls is referenced by datasmith scene but doesn't have a datasmith uniqueId.", *Actor->GetName());
 				}
 			}
 		}

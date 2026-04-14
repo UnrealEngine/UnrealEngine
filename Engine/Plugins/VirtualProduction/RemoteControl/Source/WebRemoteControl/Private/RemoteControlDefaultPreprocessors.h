@@ -57,7 +57,7 @@ namespace UE::WebRemoteControl
 		/** Deny request and respond with error message. */
 		static FPreprocessorResult Deny(const FString& ErrorMessage)
 		{
-			UE_LOG(LogRemoteControl, Error, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogRemoteControl, Error, "%ls", *ErrorMessage);
 			IRemoteControlModule::BroadcastError(ErrorMessage);
 
 			TUniquePtr<FHttpServerResponse> Response = WebRemoteControlInternalUtils::CreateHttpResponse();

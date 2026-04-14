@@ -169,10 +169,10 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			{
 				FString LoadedDisplacedMeshId = GetAggregatedIdString(LoadedDisplacedMesh->Parameters);
 
-				UE_LOG(
+				UE_LOGF(
 					LogNaniteDisplacedMesh,
 					Error,
-					TEXT("The NaniteDisplacementMesh parameters doesn't match the guid from its name (Current parameters: %s). Updating parameters of (%s). Consider saving the displaced mesh again to remove this error."),
+					"The NaniteDisplacementMesh parameters doesn't match the guid from its name (Current parameters: %ls). Updating parameters of (%ls). Consider saving the displaced mesh again to remove this error.",
 					*LoadedDisplacedMeshId,
 					*(LoadedDisplacedMesh->GetPathName())
 				);
@@ -277,10 +277,10 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogNaniteDisplacedMesh,
 				Error,
-				TEXT("Failed to create asset for %s in folder %.*s. Consult log for more details"),
+				"Failed to create asset for %ls in folder %.*ls. Consult log for more details",
 				*DisplacedMeshName,
 				InLinkParameters.DisplacedMeshFolder.Len(),
 				InLinkParameters.DisplacedMeshFolder.GetData()

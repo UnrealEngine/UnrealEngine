@@ -54,11 +54,11 @@ bool FP4LockdownService::WaitForAllowListData()
 
 	if (!DownloadTask.IsCompleted())
 	{		
-		UE_LOG(LogSubmitToolP4, Log, TEXT("Waiting for download of Stream Hardlock data..."));
+		UE_LOGF(LogSubmitToolP4, Log, "Waiting for download of Stream Hardlock data...");
 		DownloadTask.Wait(FTimespan::FromSeconds(5));
 		if (!DownloadTask.IsCompleted())
 		{
-			UE_LOG(LogSubmitToolP4, Warning, TEXT("Downloading config files from P4 timed out, hardlock status is not latest, will fallback to use cached files."));
+			UE_LOGF(LogSubmitToolP4, Warning, "Downloading config files from P4 timed out, hardlock status is not latest, will fallback to use cached files.");
 			return false; 
 		}
 	}
@@ -85,7 +85,7 @@ bool FP4LockdownService::WaitForAllowListData()
 					}
 					else
 					{
-						UE_LOG(LogSubmitToolP4, Warning, TEXT("Couldn't create lockdown file %s"), *Path)
+						UE_LOGF(LogSubmitToolP4, Warning, "Couldn't create lockdown file %ls", *Path)
 					}
 				}
 			}
@@ -97,7 +97,7 @@ bool FP4LockdownService::WaitForAllowListData()
 	}
 	else
 	{
-		UE_LOG(LogSubmitToolP4, Warning, TEXT("Downloading config files from P4 failed, hardlock status is not latest, will fallback to use cached files."));
+		UE_LOGF(LogSubmitToolP4, Warning, "Downloading config files from P4 failed, hardlock status is not latest, will fallback to use cached files.");
 	}
 	DownloadTask = {};
 	return bSuccess;
@@ -111,7 +111,7 @@ FSubmitToolLockdownData FP4LockdownService::ArePathsInLockdown(const TArray<FSCF
 
 	if (InPaths.IsEmpty())
 	{
-		UE_LOG(LogSubmitToolP4, Warning, TEXT("No files to check for lockdown"));
+		UE_LOGF(LogSubmitToolP4, Warning, "No files to check for lockdown");
 		return GlobalResult;
 	}
 
@@ -219,7 +219,7 @@ FSubmitToolLockdownData FP4LockdownService::IsPathInLockdown(const FSCFileRef& I
 			bOverallLockdownResult.RequiredTags.Reset();
 		}
 
-		UE_LOG(LogSubmitToolP4Debug, Warning, TEXT("File %s is %s locked down by %s.\n%s"), *InPath->GetDepotPath(), *StaticEnum<ELockdownType>()->GetNameStringByValue(static_cast<int64>(bOverallLockdownResult.LockdownType)), *FSubmitToolCoreUtils::StringBuilderJoin<64>(bOverallLockdownResult.GroupNames, TEXT(", ")), *FSubmitToolCoreUtils::StringBuilderJoin(bOverallLockdownResult.GroupMessages, TEXT("\n")));
+		UE_LOGF(LogSubmitToolP4Debug, Warning, "File %ls is %ls locked down by %ls.\n%ls", *InPath->GetDepotPath(), *StaticEnum<ELockdownType>()->GetNameStringByValue(static_cast<int64>(bOverallLockdownResult.LockdownType)), *FSubmitToolCoreUtils::StringBuilderJoin<64>(bOverallLockdownResult.GroupNames, TEXT(", ")), *FSubmitToolCoreUtils::StringBuilderJoin(bOverallLockdownResult.GroupMessages, TEXT("\n")));
 	}
 
 	return bOverallLockdownResult;
@@ -411,7 +411,7 @@ void FP4LockdownService::ParseAllowListFiles(const TMap<FString, FString>& InFil
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolP4Debug, Error, TEXT("File %s doesn't exist"), *Filepath);
+			UE_LOGF(LogSubmitToolP4Debug, Error, "File %ls doesn't exist", *Filepath);
 		}
 	}
 }

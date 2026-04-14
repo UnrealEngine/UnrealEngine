@@ -45,7 +45,7 @@ void FDatasmithFBXImporter::GetGeometriesForMeshElementAndRelease(const TSharedR
 	}
 	else
 	{
-		UE_LOG(LogDatasmithFBXImport, Error, TEXT("Failed to return FMeshDescription object for requested mesh element '%s'"), MeshElement->GetName());
+		UE_LOGF(LogDatasmithFBXImport, Error, "Failed to return FMeshDescription object for requested mesh element '%ls'", MeshElement->GetName());
 	}
 }
 

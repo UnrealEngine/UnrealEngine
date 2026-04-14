@@ -136,7 +136,7 @@ void UAvaMaterialCacheSettings::RegisterDefaultShaderProfile()
 
 void UAvaMaterialCacheSettings::ResolveShaderProfiles()
 {
-	UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Resolving Shader Profiles"));
+	UE_LOGF(LogAvaMaterialCache, Verbose, "Resolving Shader Profiles");
 
 	ResolvedShaderProfiles.Empty(ShaderProfiles.Num());
 
@@ -151,7 +151,7 @@ void UAvaMaterialCacheSettings::ResolveShaderProfile(const FAvaShaderProfile& In
 {
 	if (ResolvedShaderProfiles.Contains(InShaderProfile.ProfileName))
 	{
-		UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Shader Profile '%s' already exists. New entry will be ignored."), *InShaderProfile.ProfileName.ToString());
+		UE_LOGF(LogAvaMaterialCache, Verbose, "Shader Profile '%ls' already exists. New entry will be ignored.", *InShaderProfile.ProfileName.ToString());
 		return;
 	}
 
@@ -185,7 +185,7 @@ void UAvaMaterialCacheSettings::ResolveShaderProfile(const FAvaShaderProfile& In
 		const FVertexFactoryType* const VertexFactoryType = FVertexFactoryType::GetVFByName(GetHashedName(ShaderCombination.VertexFactoryType));
 		if (!VertexFactoryType)
 		{
-			UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Invalid Shader Config. Vertex Factory Type '%s' was not found"), *ShaderCombination.VertexFactoryType.ToString());
+			UE_LOGF(LogAvaMaterialCache, Verbose, "Invalid Shader Config. Vertex Factory Type '%ls' was not found", *ShaderCombination.VertexFactoryType.ToString());
 			continue;
 		}
 
@@ -194,7 +194,7 @@ void UAvaMaterialCacheSettings::ResolveShaderProfile(const FAvaShaderProfile& In
 			const FShaderPipelineType* PipelineType = FShaderPipelineType::GetShaderPipelineTypeByName(GetHashedName(PipelineTypeName));
 			if (!PipelineType)
 			{
-				UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Invalid Shader Config. Pipeline Type '%s' was found"), *PipelineTypeName.ToString());
+				UE_LOGF(LogAvaMaterialCache, Verbose, "Invalid Shader Config. Pipeline Type '%ls' was found", *PipelineTypeName.ToString());
 				continue;
 			}
 
@@ -208,7 +208,7 @@ void UAvaMaterialCacheSettings::ResolveShaderProfile(const FAvaShaderProfile& In
 			const FShaderType* ShaderType = FindShaderTypeByName(GetHashedName(ShaderTypeName));
 			if (!ShaderType)
 			{
-				UE_LOG(LogAvaMaterialCache, Verbose, TEXT("Invalid Shader Config. Shader Type '%s' was not found"), *ShaderTypeName.ToString());
+				UE_LOGF(LogAvaMaterialCache, Verbose, "Invalid Shader Config. Shader Type '%ls' was not found", *ShaderTypeName.ToString());
 				continue;
 			}
 

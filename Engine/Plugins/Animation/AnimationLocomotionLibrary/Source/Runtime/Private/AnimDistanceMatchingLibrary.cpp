@@ -132,7 +132,7 @@ namespace UE::Anim::DistanceMatchingUtility
 					// If the animation doesn't cover enough distance, we abandon the algorithm to avoid an infinite loop.
 					if (AccumulatedTime >= SequenceLength)
 					{
-						UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Failed to advance distance of (%.2f) after (%.2f) seconds on anim sequence (%s). Aborting."), 
+						UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Failed to advance distance of (%.2f) after (%.2f) seconds on anim sequence (%ls). Aborting.", 
 							DistanceTraveled, AccumulatedTime, *GetNameSafe(AnimSequence));
 						break;
 					}
@@ -140,12 +140,12 @@ namespace UE::Anim::DistanceMatchingUtility
 			}
 			else
 			{
-				UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Anim sequence (%s) is missing a distance curve or doesn't cover enough distance for GetTimeAfterDistanceTraveled."), *GetNameSafe(AnimSequence));
+				UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Anim sequence (%ls) is missing a distance curve or doesn't cover enough distance for GetTimeAfterDistanceTraveled.", *GetNameSafe(AnimSequence));
 			}
 		}
 		else
 		{
-			UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Invalid AnimSequence passed to GetTimeAfterDistanceTraveled"));
+			UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Invalid AnimSequence passed to GetTimeAfterDistanceTraveled");
 		}
 
 		return NewTime;
@@ -193,18 +193,18 @@ FSequenceEvaluatorReference UAnimDistanceMatchingLibrary::AdvanceTimeByDistanceM
 
 						if (!InSequenceEvaluator.SetExplicitTime(NewTime))
 						{
-							UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Could not set explicit time on sequence evaluator, value is not dynamic. Set it as Always Dynamic."));
+							UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Could not set explicit time on sequence evaluator, value is not dynamic. Set it as Always Dynamic.");
 						}
 					}
 					else
 					{
-						UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Sequence evaluator does not have an anim sequence to play."));
+						UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Sequence evaluator does not have an anim sequence to play.");
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("AdvanceTimeByDistanceMatching called with invalid context"));
+				UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "AdvanceTimeByDistanceMatching called with invalid context");
 			}
 		});
 
@@ -224,12 +224,12 @@ FSequenceEvaluatorReference UAnimDistanceMatchingLibrary::DistanceMatchToTarget(
 				const float NewTime = UE::Anim::DistanceMatchingUtility::GetAnimPositionFromDistance(AnimSequence, -DistanceToTarget, DistanceCurveName);
 				if (!InSequenceEvaluator.SetExplicitTime(NewTime))
 				{
-					UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Could not set explicit time on sequence evaluator, value is not dynamic. Set it as Always Dynamic."));
+					UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Could not set explicit time on sequence evaluator, value is not dynamic. Set it as Always Dynamic.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Sequence evaluator does not have an anim sequence to play."));
+				UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Sequence evaluator does not have an anim sequence to play.");
 			}
 			
 		});
@@ -262,22 +262,22 @@ FSequencePlayerReference UAnimDistanceMatchingLibrary::SetPlayrateToMatchSpeed(c
 
 						if (!InSequencePlayer.SetPlayRate(DesiredPlayRate))
 						{
-							UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Could not set play rate on sequence player, value is not dynamic. Set it as Always Dynamic."));
+							UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Could not set play rate on sequence player, value is not dynamic. Set it as Always Dynamic.");
 						}
 					}
 					else
 					{
-						UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Unable to adjust playrate for animation with no root motion delta (%s)."), *GetNameSafe(AnimSequence));
+						UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Unable to adjust playrate for animation with no root motion delta (%ls).", *GetNameSafe(AnimSequence));
 					}
 				}
 				else
 				{
-					UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Unable to adjust playrate for zero length animation (%s)."), *GetNameSafe(AnimSequence));
+					UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Unable to adjust playrate for zero length animation (%ls).", *GetNameSafe(AnimSequence));
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimDistanceMatchingLibrary, Warning, TEXT("Sequence player does not have an anim sequence to play."));
+				UE_LOGF(LogAnimDistanceMatchingLibrary, Warning, "Sequence player does not have an anim sequence to play.");
 			}
 		});
 

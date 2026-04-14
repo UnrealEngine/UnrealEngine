@@ -11,7 +11,7 @@ FExecutionContextHandle FExecutionContextRegistry::RegisterContext(const FSceneS
 {
 	check(InContext && !bIterating);
 
-	UE_LOG(LogSceneState, Verbose, TEXT("Registering Context [%p] '%s'"), InContext, *InContext->GetExecutionContextName());
+	UE_LOGF(LogSceneState, Verbose, "Registering Context [%p] '%ls'", InContext, *InContext->GetExecutionContextName());
 
 	FExecutionContextHandle Handle;
 	Handle.Id = NextHandleId++;
@@ -32,7 +32,7 @@ void FExecutionContextRegistry::UnregisterContext(const FSceneStateExecutionCont
 {
 	check(InContext && !bIterating);
 
-	UE_LOG(LogSceneState, Verbose, TEXT("Unregistering Context [%p]"), InContext);
+	UE_LOGF(LogSceneState, Verbose, "Unregistering Context [%p]", InContext);
 
 	const int32 Index = Contexts.Find(InContext);
 	check(Handles.IsValidIndex(Index));

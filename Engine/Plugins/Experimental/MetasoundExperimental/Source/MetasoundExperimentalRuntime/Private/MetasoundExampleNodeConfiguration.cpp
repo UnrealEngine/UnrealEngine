@@ -120,7 +120,7 @@ namespace Metasound::Experimental
 		: InputTriggers(MoveTemp(InInputTriggers))
 		, OutputTriggers(MoveTemp(InOutputTriggers))
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Did the configurable string make it: %s"), *InString);
+			UE_LOGF(LogMetaSound, Display, "Did the configurable string make it: %ls", *InString);
 		}
 
 		virtual void BindInputs(FInputVertexInterfaceData& InOutVertexData) override

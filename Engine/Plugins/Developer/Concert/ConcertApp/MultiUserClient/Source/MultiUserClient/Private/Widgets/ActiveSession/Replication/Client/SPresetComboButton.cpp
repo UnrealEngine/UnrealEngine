@@ -37,7 +37,7 @@ namespace UE::MultiUserClient::Replication::Private
 				return EBreakBehavior::Continue;
 			});
 		
-		UE_LOG(LogConcert, Warning, TEXT("No actors could be mapped to world %s for preset %s. Saved actors:\n%s"),
+		UE_LOGF(LogConcert, Warning, "No actors could be mapped to world %ls for preset %ls. Saved actors:\n%ls",
 			GWorld ? *GWorld->GetPathName() : TEXT("none"),
 			*Preset.GetPathName(),
 			*StringBuilder

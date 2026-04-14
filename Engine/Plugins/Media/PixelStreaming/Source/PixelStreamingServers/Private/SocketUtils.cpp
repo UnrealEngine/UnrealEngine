@@ -23,7 +23,7 @@ namespace UE::PixelStreaming
 			int32		  BoundPort = SocketSubsystem->BindNextPort(Socket.Get(), LocalHostAddr.Get(), NumRemainingPorts, 1);
 			if (BoundPort == 0)
 			{
-				UE_LOG(LogPixelStreamingServers, Warning, TEXT("Failed to find an available port!"));
+				UE_LOGF(LogPixelStreamingServers, Warning, "Failed to find an available port!");
 				return -1;
 			}
 			CandidateNextPort = BoundPort;

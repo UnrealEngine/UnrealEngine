@@ -90,7 +90,7 @@ FIoStoreReaderZenBuild::~FIoStoreReaderZenBuild()
 		InFlightProcesses.Empty();
 	}
 
-	UE_LOG(LogZenBuildReader, Display, TEXT("Zen build reader shut down"));
+	UE_LOGF(LogZenBuildReader, Display, "Zen build reader shut down");
 }
 
 FIoStatus FIoStoreReaderZenBuild::Initialize(
@@ -151,8 +151,8 @@ FIoStatus FIoStoreReaderZenBuild::Initialize(
 		DecryptionKey = *FindKey;
 	}
 
-	UE_LOG(LogZenBuildReader, Display, TEXT("Initialized zen build reader for container: %s"), *GetContainerName());
-	UE_LOG(LogZenBuildReader, Display, TEXT("  PartCache directory: %s"), *PartCacheDirectory);
+	UE_LOGF(LogZenBuildReader, Display, "Initialized zen build reader for container: %ls", *GetContainerName());
+	UE_LOGF(LogZenBuildReader, Display, "  PartCache directory: %ls", *PartCacheDirectory);
 
 	// Initialize async batching infrastructure
 	WakeEvent = FPlatformProcess::GetSynchEventFromPool(false);
@@ -168,13 +168,13 @@ FIoStatus FIoStoreReaderZenBuild::Initialize(
 
 	if (!FetchThreadHandle)
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Failed to create background fetch thread"));
+		UE_LOGF(LogZenBuildReader, Error, "Failed to create background fetch thread");
 		delete FetchRunnable;  // Clean up on failure - FRunnableThread::Create() does not delete the runnable on failure
 		FetchRunnable = nullptr;
 		return FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Failed to create background fetch thread");
 	}
 
-	UE_LOG(LogZenBuildReader, Display, TEXT("  Async batching enabled (MaxConcurrentDownloads=%d)"), MaxConcurrentDownloads);
+	UE_LOGF(LogZenBuildReader, Display, "  Async batching enabled (MaxConcurrentDownloads=%d)", MaxConcurrentDownloads);
 
 	return FIoStatus::Ok;
 }
@@ -272,7 +272,7 @@ void FIoStoreReaderZenBuild::ClearCache()
 
 	if (NumEntries > 0)
 	{
-		UE_LOG(LogZenBuildReader, Display, TEXT("Cleared download cache (%d cached chunks)"), NumEntries);
+		UE_LOGF(LogZenBuildReader, Display, "Cleared download cache (%d cached chunks)", NumEntries);
 	}
 }
 
@@ -365,13 +365,13 @@ TIoStatusOr<FIoBuffer> FIoStoreReaderZenBuild::Read(const FIoChunkId& Chunk, con
 			if (TArray64<uint8>* CachedData = DownloadedChunks.Find(CacheKey))
 			{
 				CompressedData = *CachedData;
-				UE_LOG(LogZenBuildReader, Display, TEXT("Cache hit for %s (%.2f KB)"), *CacheKey, CompressedData.Num() / 1024.0);
+				UE_LOGF(LogZenBuildReader, Display, "Cache hit for %ls (%.2f KB)", *CacheKey, CompressedData.Num() / 1024.0);
 				goto decompress_and_return;  // Skip download
 			}
 		}
 
 		// Cache miss - fetch from zen asynchronously
-		UE_LOG(LogZenBuildReader, Display, TEXT("Cache miss for %s - queuing async fetch"), *CacheKey);
+		UE_LOGF(LogZenBuildReader, Display, "Cache miss for %ls - queuing async fetch", *CacheKey);
 		if (!FetchRangeAsync(FirstPartitionIndex, ReadStartOffset, CompressedSize, CompressedData))
 		{
 			return FIoStatus(EIoErrorCode::ReadError, TEXT("Failed to fetch data from zen"));
@@ -380,7 +380,7 @@ TIoStatusOr<FIoBuffer> FIoStoreReaderZenBuild::Read(const FIoChunkId& Chunk, con
 	else
 	{
 		// Cross-partition read (rare but valid for large chunks near partition boundaries)
-		UE_LOG(LogZenBuildReader, Display, TEXT("Cross-partition read: chunk spans partitions %d-%d (%.2f KB total)"),
+		UE_LOGF(LogZenBuildReader, Display, "Cross-partition read: chunk spans partitions %d-%d (%.2f KB total)",
 			FirstPartitionIndex, LastPartitionIndex, CompressedSize / 1024.0);
 
 		CompressedData.SetNum(CompressedSize);
@@ -409,14 +409,14 @@ TIoStatusOr<FIoBuffer> FIoStoreReaderZenBuild::Read(const FIoChunkId& Chunk, con
 				{
 					PartitionData = *CachedData;
 					bFoundInCache = true;
-					UE_LOG(LogZenBuildReader, Display, TEXT("  Partition %d: cache hit (%.2f KB)"), PartIdx, ReadLength / 1024.0);
+					UE_LOGF(LogZenBuildReader, Display, "  Partition %d: cache hit (%.2f KB)", PartIdx, ReadLength / 1024.0);
 				}
 			}
 
 			// Fetch if not cached
 			if (!bFoundInCache)
 			{
-				UE_LOG(LogZenBuildReader, Display, TEXT("  Partition %d: fetching %.2f KB at offset %llu"), PartIdx, ReadLength / 1024.0, ReadOffset);
+				UE_LOGF(LogZenBuildReader, Display, "  Partition %d: fetching %.2f KB at offset %llu", PartIdx, ReadLength / 1024.0, ReadOffset);
 				if (!FetchRangeAsync(PartIdx, ReadOffset, ReadLength, PartitionData))
 				{
 					return FIoStatus(EIoErrorCode::ReadError, FString::Printf(TEXT("Failed to fetch cross-partition data from partition %d"), PartIdx));
@@ -428,7 +428,7 @@ TIoStatusOr<FIoBuffer> FIoStoreReaderZenBuild::Read(const FIoChunkId& Chunk, con
 			DestOffset += ReadLength;
 		}
 
-		UE_LOG(LogZenBuildReader, Display, TEXT("Cross-partition read complete: combined %llu bytes from %d partitions"),
+		UE_LOGF(LogZenBuildReader, Display, "Cross-partition read complete: combined %llu bytes from %d partitions",
 			DestOffset, LastPartitionIndex - FirstPartitionIndex + 1);
 	}
 
@@ -540,7 +540,7 @@ UE::Tasks::FTask FIoStoreReaderZenBuild::StartAsyncRead(
 				}
 				else
 				{
-					UE_LOG(LogZenBuildReader, Error, TEXT("Failed to fetch range [%lld, %lld) from partition %d"),
+					UE_LOGF(LogZenBuildReader, Error, "Failed to fetch range [%lld, %lld) from partition %d",
 						InPartitionOffset, InPartitionOffset + InReadAmount, InPartitionIndex);
 					OutSuccess->store(false);
 				}
@@ -554,7 +554,7 @@ UE::Tasks::FTask FIoStoreReaderZenBuild::StartAsyncRead(
 
 void FIoStoreReaderZenBuild::FetchThread()
 {
-	UE_LOG(LogZenBuildReader, Display, TEXT("Background fetch thread started (batch window: 150ms, max concurrent: %d)"), MaxConcurrentDownloads);
+	UE_LOGF(LogZenBuildReader, Display, "Background fetch thread started (batch window: 150ms, max concurrent: %d)", MaxConcurrentDownloads);
 
 	const uint32 BatchWindowMs = 150;  // Proven optimal by FPartialDownloadCoordinator
 
@@ -581,7 +581,7 @@ void FIoStoreReaderZenBuild::FetchThread()
 
 		if (Batch.Num() > 0)
 		{
-			UE_LOG(LogZenBuildReader, Display, TEXT("Processing batch of %d requests"), Batch.Num());
+			UE_LOGF(LogZenBuildReader, Display, "Processing batch of %d requests", Batch.Num());
 
 			// Wait for an available concurrency slot
 			WaitForConcurrencySlot();
@@ -592,10 +592,10 @@ void FIoStoreReaderZenBuild::FetchThread()
 	}
 
 	// Wait for all in-flight downloads before exiting
-	UE_LOG(LogZenBuildReader, Display, TEXT("Background fetch thread shutting down..."));
+	UE_LOGF(LogZenBuildReader, Display, "Background fetch thread shutting down...");
 	WaitForAllInFlightDownloads();
 
-	UE_LOG(LogZenBuildReader, Display, TEXT("Background fetch thread exited"));
+	UE_LOGF(LogZenBuildReader, Display, "Background fetch thread exited");
 }
 
 bool FIoStoreReaderZenBuild::FetchRangeAsync(int32 PartitionIndex, uint64 Offset, uint64 Length, TArray64<uint8>& OutData) const
@@ -603,7 +603,7 @@ bool FIoStoreReaderZenBuild::FetchRangeAsync(int32 PartitionIndex, uint64 Offset
 	// Reject new requests if shutting down
 	if (bShuttingDown)
 	{
-		UE_LOG(LogZenBuildReader, Warning, TEXT("Fetch request rejected - reader shutting down"));
+		UE_LOGF(LogZenBuildReader, Warning, "Fetch request rejected - reader shutting down");
 		return false;
 	}
 
@@ -642,14 +642,14 @@ bool FIoStoreReaderZenBuild::FetchRangeAsync(int32 PartitionIndex, uint64 Offset
 
 	if (!bSignaled)
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Fetch request timed out after %u ms"), TimeoutMs);
+		UE_LOGF(LogZenBuildReader, Error, "Fetch request timed out after %u ms", TimeoutMs);
 		Request->bTimedOut = true;  // Invalidate OutDataPtr - stack will be unwound
 		return false;
 	}
 
 	if (Request->bFailed)
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Fetch request failed"));
+		UE_LOGF(LogZenBuildReader, Error, "Fetch request failed");
 		return false;
 	}
 
@@ -693,7 +693,7 @@ void FIoStoreReaderZenBuild::PollInFlightProcesses() const
 void FIoStoreReaderZenBuild::WaitForAllInFlightDownloads() const
 {
 	// Phase 2: Will implement graceful shutdown wait
-	UE_LOG(LogZenBuildReader, Display, TEXT("Waiting for all in-flight downloads to complete..."));
+	UE_LOGF(LogZenBuildReader, Display, "Waiting for all in-flight downloads to complete...");
 
 	while (true)
 	{
@@ -709,7 +709,7 @@ void FIoStoreReaderZenBuild::WaitForAllInFlightDownloads() const
 		PollInFlightProcesses();
 	}
 
-	UE_LOG(LogZenBuildReader, Display, TEXT("All in-flight downloads complete"));
+	UE_LOGF(LogZenBuildReader, Display, "All in-flight downloads complete");
 }
 
 void FIoStoreReaderZenBuild::ExecuteFetchBatchAsync(TArray<TSharedPtr<FZenChunkFetchRequest>>& Batch) const
@@ -723,7 +723,7 @@ void FIoStoreReaderZenBuild::ExecuteFetchBatchAsync(TArray<TSharedPtr<FZenChunkF
 		PartitionGroups.FindOrAdd(Request->PartitionIndex).Add(Request);
 	}
 
-	UE_LOG(LogZenBuildReader, Display, TEXT("Batch split into %d partition group(s)"), PartitionGroups.Num());
+	UE_LOGF(LogZenBuildReader, Display, "Batch split into %d partition group(s)", PartitionGroups.Num());
 
 	// Launch zen.exe for each partition group
 	for (const auto& Group : PartitionGroups)
@@ -731,7 +731,7 @@ void FIoStoreReaderZenBuild::ExecuteFetchBatchAsync(TArray<TSharedPtr<FZenChunkF
 		int32 PartitionIndex = Group.Key;
 		const TArray<TSharedPtr<FZenChunkFetchRequest>>& Requests = Group.Value;
 
-		UE_LOG(LogZenBuildReader, Display, TEXT("  Partition %d: %d request(s)"), PartitionIndex, Requests.Num());
+		UE_LOGF(LogZenBuildReader, Display, "  Partition %d: %d request(s)", PartitionIndex, Requests.Num());
 
 		LaunchZenCommandAsync(PartitionIndex, Requests);
 	}
@@ -755,7 +755,7 @@ void FIoStoreReaderZenBuild::LaunchZenCommandAsync(int32 PartitionIndex, const T
 	// Create batch directory
 	if (!PlatformFile.CreateDirectoryTree(*BatchDirectory))
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Failed to create batch directory: %s"), *BatchDirectory);
+		UE_LOGF(LogZenBuildReader, Error, "Failed to create batch directory: %ls", *BatchDirectory);
 		SignalBatchFailure(Requests);
 		return;
 	}
@@ -764,7 +764,7 @@ void FIoStoreReaderZenBuild::LaunchZenCommandAsync(int32 PartitionIndex, const T
 	FString ManifestJson = GenerateBatchManifest(PartitionIndex, Requests);
 	if (ManifestJson.IsEmpty())
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Failed to generate batch manifest"));
+		UE_LOGF(LogZenBuildReader, Error, "Failed to generate batch manifest");
 		SignalBatchFailure(Requests);
 		return;
 	}
@@ -773,7 +773,7 @@ void FIoStoreReaderZenBuild::LaunchZenCommandAsync(int32 PartitionIndex, const T
 	FString ManifestPath = FPaths::Combine(PartCacheDirectory, FString::Printf(TEXT("manifest_batch_%d_part_%d.json"), BatchId, PartitionIndex));
 	if (!FFileHelper::SaveStringToFile(ManifestJson, *ManifestPath))
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Failed to write batch manifest to: %s"), *ManifestPath);
+		UE_LOGF(LogZenBuildReader, Error, "Failed to write batch manifest to: %ls", *ManifestPath);
 		SignalBatchFailure(Requests);
 		return;
 	}
@@ -800,7 +800,7 @@ void FIoStoreReaderZenBuild::LaunchZenCommandAsync(int32 PartitionIndex, const T
 	void* WritePipe = nullptr;
 	if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Failed to create pipe for zen output"));
+		UE_LOGF(LogZenBuildReader, Error, "Failed to create pipe for zen output");
 		SignalBatchFailure(Requests);
 		return;
 	}
@@ -822,7 +822,7 @@ void FIoStoreReaderZenBuild::LaunchZenCommandAsync(int32 PartitionIndex, const T
 
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Failed to launch zen.exe: %s"), *ZenExePath);
+		UE_LOGF(LogZenBuildReader, Error, "Failed to launch zen.exe: %ls", *ZenExePath);
 		FPlatformProcess::ClosePipe(ReadPipe, 0);
 		SignalBatchFailure(Requests);
 		return;
@@ -834,7 +834,7 @@ void FIoStoreReaderZenBuild::LaunchZenCommandAsync(int32 PartitionIndex, const T
 		InFlightProcesses.Add(ProcHandle);
 	}
 
-	UE_LOG(LogZenBuildReader, Display, TEXT("Launched zen.exe batch #%d for partition %d with %d requests"), BatchId, PartitionIndex, Requests.Num());
+	UE_LOGF(LogZenBuildReader, Display, "Launched zen.exe batch #%d for partition %d with %d requests", BatchId, PartitionIndex, Requests.Num());
 
 	// Launch completion poller task (non-blocking)
 	UE::Tasks::Launch(TEXT("ZenCompletionPoller"),
@@ -856,7 +856,7 @@ void FIoStoreReaderZenBuild::PollZenCompletion(FProcHandle ProcHandle, TArray<TS
 	{
 		if (FPlatformTime::Seconds() - StartTime > TimeoutSeconds)
 		{
-			UE_LOG(LogZenBuildReader, Error, TEXT("Zen batch #%d partition %d timed out after %.0f seconds"), BatchId, PartitionIndex, TimeoutSeconds);
+			UE_LOGF(LogZenBuildReader, Error, "Zen batch #%d partition %d timed out after %.0f seconds", BatchId, PartitionIndex, TimeoutSeconds);
 			FPlatformProcess::TerminateProc(ProcHandle);
 			bTimedOut = true;
 			break;
@@ -876,7 +876,7 @@ void FIoStoreReaderZenBuild::PollZenCompletion(FProcHandle ProcHandle, TArray<TS
 			}
 
 			// Log output for debugging (use Verbose to avoid spam in normal logs)
-			UE_LOG(LogZenBuildReader, Verbose, TEXT("Zen batch #%d partition %d: %s"), BatchId, PartitionIndex, *NewOutput.TrimStartAndEnd());
+			UE_LOGF(LogZenBuildReader, Verbose, "Zen batch #%d partition %d: %ls", BatchId, PartitionIndex, *NewOutput.TrimStartAndEnd());
 		}
 
 		FPlatformProcess::Sleep(0.1f);  // Poll every 100ms
@@ -887,7 +887,7 @@ void FIoStoreReaderZenBuild::PollZenCompletion(FProcHandle ProcHandle, TArray<TS
 	if (!FinalOutput.IsEmpty())
 	{
 		ZenOutput += FinalOutput;
-		UE_LOG(LogZenBuildReader, Verbose, TEXT("Zen batch #%d partition %d final: %s"), BatchId, PartitionIndex, *FinalOutput.TrimStartAndEnd());
+		UE_LOGF(LogZenBuildReader, Verbose, "Zen batch #%d partition %d final: %ls", BatchId, PartitionIndex, *FinalOutput.TrimStartAndEnd());
 	}
 
 	// Get exit code
@@ -912,14 +912,14 @@ void FIoStoreReaderZenBuild::PollZenCompletion(FProcHandle ProcHandle, TArray<TS
 	// Process result
 	if (bTimedOut || ReturnCode != 0)
 	{
-		UE_LOG(LogZenBuildReader, Error, TEXT("Zen batch #%d partition %d download failed (exit code: %d, timeout: %s)"),
+		UE_LOGF(LogZenBuildReader, Error, "Zen batch #%d partition %d download failed (exit code: %d, timeout: %ls)",
 			BatchId, PartitionIndex, ReturnCode, bTimedOut ? TEXT("yes") : TEXT("no"));
 
 		// Log last portion of output for error diagnosis (last 2000 chars to see the error)
 		if (ZenOutput.Len() > 0)
 		{
 			FString ErrorOutput = ZenOutput.Right(2000);
-			UE_LOG(LogZenBuildReader, Error, TEXT("Zen batch #%d partition %d output (last 2000 chars):\n%s"),
+			UE_LOGF(LogZenBuildReader, Error, "Zen batch #%d partition %d output (last 2000 chars):\n%ls",
 				BatchId, PartitionIndex, *ErrorOutput);
 		}
 
@@ -927,7 +927,7 @@ void FIoStoreReaderZenBuild::PollZenCompletion(FProcHandle ProcHandle, TArray<TS
 	}
 	else
 	{
-		UE_LOG(LogZenBuildReader, Display, TEXT("Zen batch #%d partition %d download completed successfully (%d requests)"),
+		UE_LOGF(LogZenBuildReader, Display, "Zen batch #%d partition %d download completed successfully (%d requests)",
 			BatchId, PartitionIndex, Requests.Num());
 		ProcessBatchSuccess(Requests, BatchDirectory);
 	}
@@ -961,7 +961,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 		TArray64<uint8> FileData;
 		if (!FFileHelper::LoadFileToArray(FileData, *PartFilePath))
 		{
-			UE_LOG(LogZenBuildReader, Error, TEXT("Failed to read .part file: %s"), *PartFilePath);
+			UE_LOGF(LogZenBuildReader, Error, "Failed to read .part file: %ls", *PartFilePath);
 			Request->bFailed = true;
 			Request->bCompleted = true;
 			if (Request->CompletionEvent)
@@ -974,7 +974,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 		// Verify size matches - if not, fail the request to prevent out-of-bounds access during decompression
 		if ((uint64)FileData.Num() != Request->Length)
 		{
-			UE_LOG(LogZenBuildReader, Error, TEXT("Part file size mismatch: expected %llu, got %d - failing request to prevent memory corruption"), Request->Length, FileData.Num());
+			UE_LOGF(LogZenBuildReader, Error, "Part file size mismatch: expected %llu, got %d - failing request to prevent memory corruption", Request->Length, FileData.Num());
 			Request->bFailed = true;
 			Request->bCompleted = true;
 			if (Request->CompletionEvent)
@@ -987,7 +987,7 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 		// Check if request timed out - if so, caller has given up and OutDataPtr is invalid
 		if (Request->bTimedOut)
 		{
-			UE_LOG(LogZenBuildReader, Warning, TEXT("Request completed after timeout - discarding result"));
+			UE_LOGF(LogZenBuildReader, Warning, "Request completed after timeout - discarding result");
 			// Still add to cache for future requests
 			FString CacheKey = FString::Printf(TEXT("%d:%llu:%llu"), Request->PartitionIndex, Request->Offset, Request->Length);
 			{
@@ -1015,14 +1015,14 @@ void FIoStoreReaderZenBuild::ProcessBatchSuccess(const TArray<TSharedPtr<FZenChu
 			Request->CompletionEvent->Trigger();
 		}
 
-		UE_LOG(LogZenBuildReader, Verbose, TEXT("Completed request: partition %d, offset %llu, length %llu"),
+		UE_LOGF(LogZenBuildReader, Verbose, "Completed request: partition %d, offset %llu, length %llu",
 			Request->PartitionIndex, Request->Offset, Request->Length);
 	}
 }
 
 void FIoStoreReaderZenBuild::SignalBatchFailure(const TArray<TSharedPtr<FZenChunkFetchRequest>>& Requests) const
 {
-	UE_LOG(LogZenBuildReader, Error, TEXT("Batch failed - marking %d requests as failed"), Requests.Num());
+	UE_LOGF(LogZenBuildReader, Error, "Batch failed - marking %d requests as failed", Requests.Num());
 
 	for (const TSharedPtr<FZenChunkFetchRequest>& Request : Requests)
 	{

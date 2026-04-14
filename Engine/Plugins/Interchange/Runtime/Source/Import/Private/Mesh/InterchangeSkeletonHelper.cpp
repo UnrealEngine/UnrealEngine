@@ -216,7 +216,7 @@ namespace UE::Interchange::Private
 		const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(JointNodeId));
 		if (!SceneNode)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid Skeleton Joint"));
+			UE_LOGF(LogInterchangeImport, Warning, "Invalid Skeleton Joint");
 			return;
 		}
 		
@@ -291,7 +291,7 @@ namespace UE::Interchange::Private
 			}
 			else
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid Skeleton Joint"));
+				UE_LOGF(LogInterchangeImport, Warning, "Invalid Skeleton Joint");
 			}
 			
 			return;

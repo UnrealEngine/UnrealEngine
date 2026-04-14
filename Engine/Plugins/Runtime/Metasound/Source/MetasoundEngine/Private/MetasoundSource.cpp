@@ -739,12 +739,12 @@ bool UMetaSoundSource::GetQualitySettings(
 			// Allow partial applications of settings, if some are non-zero.
 			if (const float Value = Found->BlockRate.GetValueForPlatform(InPlatformName); Value > 0.f)
 			{
-				UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] using Quality '%s', BlockRate=%3.3f" ), *GetName(), *QualitySetting.ToString(), Value);
+				UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] using Quality '%ls', BlockRate=%3.3f", *GetName(), *QualitySetting.ToString(), Value);
 				OutQualitySettings.BlockRate = Value;
 			}
 			if (const int32 Value = Found->SampleRate.GetValueForPlatform(InPlatformName); Value > 0)
 			{
-				UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] using Quality '%s', SampleRate=%d" ), *GetName(), *QualitySetting.ToString(), Value);
+				UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] using Quality '%ls', SampleRate=%d", *GetName(), *QualitySetting.ToString(), Value);
 				OutQualitySettings.SampleRate = Value;
 			}
 		}
@@ -753,17 +753,17 @@ bool UMetaSoundSource::GetQualitySettings(
 	// Query overrides defined on this asset.
 	if (const float SerializedBlockRate = BlockRateOverride.GetValueForPlatform(InPlatformName); SerializedBlockRate > 0.0f)
 	{
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] BlockRate Override: %3.3f"), *GetName(), SerializedBlockRate);
+		UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] BlockRate Override: %3.3f", *GetName(), SerializedBlockRate);
 		OutQualitySettings.BlockRate = SerializedBlockRate;
 	}
 	if (const int32 SerializedSampleRate = SampleRateOverride.GetValueForPlatform(InPlatformName); SerializedSampleRate > 0)
 	{
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] SampleRate Override: %d"), *GetName(), SerializedSampleRate);
+		UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] SampleRate Override: %d", *GetName(), SerializedSampleRate);
 		OutQualitySettings.SampleRate = SerializedSampleRate;
 	}
 	
 	// Success.
-	UE_LOG(LogMetaSound, Verbose, TEXT("Metasound [%s] using SampleRate=%d, BlockRate=%2.3f (not-cooked)"),
+	UE_LOGF(LogMetaSound, Verbose, "Metasound [%ls] using SampleRate=%d, BlockRate=%2.3f (not-cooked)",
 	 	*GetName(), OutQualitySettings.SampleRate.GetValue(), OutQualitySettings.BlockRate.GetValue()) ;
 	
 	return true;
@@ -775,16 +775,16 @@ bool UMetaSoundSource::GetQualitySettings(
 	{
 		if (const float SerializedBlockRate = CookedQualitySettings->BlockRate.GetValue(); SerializedBlockRate > 0.0f)
 		{
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] BlockRate: %3.3f"), *GetName(), SerializedBlockRate);
+			UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] BlockRate: %3.3f", *GetName(), SerializedBlockRate);
 			OutQualitySettings.BlockRate = SerializedBlockRate;
 		}
 		if (const int32 SerializedSampleRate = CookedQualitySettings->SampleRate.GetValue(); SerializedSampleRate > 0)
 		{
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("Metasound [%s] SampleRate: %d"), *GetName(), SerializedSampleRate);
+			UE_LOGF(LogMetaSound, VeryVerbose, "Metasound [%ls] SampleRate: %d", *GetName(), SerializedSampleRate);
 			OutQualitySettings.SampleRate = SerializedSampleRate;
 		}
 	
-		UE_LOG(LogMetaSound, Verbose, TEXT("Metasound [%s] using SampleRate=%d, BlockRate=%2.3f (cooked)"),
+		UE_LOGF(LogMetaSound, Verbose, "Metasound [%ls] using SampleRate=%d, BlockRate=%2.3f (cooked)",
 			*GetName(), OutQualitySettings.SampleRate.GetValue(), OutQualitySettings.BlockRate.GetValue()) ;
 		return true;
 	}
@@ -1006,7 +1006,7 @@ void UMetaSoundSource::ResolveQualitySettings(const UMetaSoundSettings* Settings
 	if (!Resolved)
 	{
 		// Disable the warning for now.
-		//UE_LOG(LogMetaSound, Warning, TEXT("Failed to resolve Quality '%s', resetting to the default."), *QualitySetting.ToString());
+		//UE_LOGF(LogMetaSound, Warning, "Failed to resolve Quality '%ls', resetting to the default.", *QualitySetting.ToString());
 
 		// Reset to defaults. (and make sure they are sane)
 		QualitySetting = GetDefault<UMetaSoundSource>()->QualitySetting;
@@ -1058,7 +1058,7 @@ void UMetaSoundSource::InitParameters(TArray<FAudioParameter>& ParametersToInit,
 			// that InitResources has been called before this method executes or else
 			// suffer the consequences of incurring significant performance losses 
 			// each time a parameter is set on the MetaSound. 
-			UE_CLOG(HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, TEXT("Initializing parameters on uninitialized UMetaSoundSource %s will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::InitParameters(...)"), *GetOwningAssetName());
+			UE_CLOGF(HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, "Initializing parameters on uninitialized UMetaSoundSource %ls will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::InitParameters(...)", *GetOwningAssetName());
 
 			// Do not create UObject proxies in the runtime input map because they proxies 
 			// stored there will not be used. The necessary proxies in the ParametersToInit 
@@ -1089,7 +1089,7 @@ void UMetaSoundSource::InitResources()
 		const bool bIsInGCSafeThread = IsInAudioThread() || IsInAsyncLoadingThread(); // Audio Thread is safe from GC, so we can safely construct the TWeakObjectPtr<> to this.
 		if (!bIsInGCSafeThread)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Attempt to call UMetaSoundSource::InitResources() on %s from thread which may not provide garbage collection safety of the UMetaSoundSource"), *GetOwningAssetName());
+			UE_LOGF(LogMetaSound, Warning, "Attempt to call UMetaSoundSource::InitResources() on %ls from thread which may not provide garbage collection safety of the UMetaSoundSource", *GetOwningAssetName());
 		}
 
 		ExecuteOnGameThread(
@@ -1215,7 +1215,7 @@ UMetaSoundSource::FResolvedSourceFormat UMetaSoundSource::ResolveSourceFormatAnd
 			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Custom format '%s' not found in channel registry"), *ChannelAgnosticCustomFormat.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Custom format '%ls' not found in channel registry", *ChannelAgnosticCustomFormat.ToString());
 				Result.NumChannels = ClampToMixerChannelCount(InParams.NumChannels);
 			}
 		}
@@ -1227,7 +1227,7 @@ UMetaSoundSource::FResolvedSourceFormat UMetaSoundSource::ResolveSourceFormatAnd
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to determine concrete format for ChannelAgnotistic output on source \"%s\""), *GetName()) ;
+			UE_LOGF(LogMetaSound, Error, "Failed to determine concrete format for ChannelAgnotistic output on source \"%ls\"", *GetName()) ;
 		}
 	}
 	else
@@ -1274,7 +1274,7 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 		else if(!bHasWarnedAboutStartTime)
 		{
 			const FString AssetName = GetName();
-			UE_LOG(LogMetaSound, Warning, TEXT("A non-zero StartTime (%.2f) was used in asset '%s' that doesn't implement the Start Time interface. StartTime will be ignored."), InParams.StartTime, *AssetName);
+			UE_LOGF(LogMetaSound, Warning, "A non-zero StartTime (%.2f) was used in asset '%ls' that doesn't implement the Start Time interface. StartTime will be ignored.", InParams.StartTime, *AssetName);
 			bHasWarnedAboutStartTime = true;
 		}
 	}
@@ -1414,7 +1414,7 @@ bool UMetaSoundSource::GetAllDefaultParameters(TArray<FAudioParameter>& OutParam
 		// cached as default parameters may be requested many times. 
 		if(!RuntimeInputData.bIsValid.load())
 		{
-			UE_CLOG(SourcePrivate::HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, TEXT("Default parameters will be ommitted. Accessing invalid runtime data on MetaSound %s. Ensure that UMetaSoundSource::InitResources() is executed on the game thread before calling UMetaSoundSource::GetAllDefaultParameters(...)"), *GetOwningAssetName());
+			UE_CLOGF(SourcePrivate::HasNotBeenLoggedForThisObject(*this, __LINE__), LogMetaSound, Warning, "Default parameters will be ommitted. Accessing invalid runtime data on MetaSound %ls. Ensure that UMetaSoundSource::InitResources() is executed on the game thread before calling UMetaSoundSource::GetAllDefaultParameters(...)", *GetOwningAssetName());
 			return false;
 		}
 
@@ -1568,7 +1568,7 @@ void UMetaSoundSource::InitParametersInternal(const Metasound::TSortedVertexName
 			if (::Metasound::MetaSoundParameterEnableWarningOnIgnoredParameterCVar)
 			{
 				const FString AssetName = GetName();
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed to set parameter '%s' in asset '%s': No name specified, no transmittable input found, or type mismatch."), *Parameter.ParamName.ToString(), *AssetName);
+				UE_LOGF(LogMetaSound, Warning, "Failed to set parameter '%ls' in asset '%ls': No name specified, no transmittable input found, or type mismatch.", *Parameter.ParamName.ToString(), *AssetName);
 			}
 #endif // !NO_LOGGING
 		}
@@ -1760,7 +1760,7 @@ TSharedPtr<Audio::IParameterTransmitter> UMetaSoundSource::CreateParameterTransm
 		if (!bIsBuilderActive)
 		{
 			// If we're not using a builder, that means the metasound cannot change and that the runtime input data should have been cached. 
-			UE_LOG(LogMetaSound, Warning, TEXT("Creating a Parameter Transmiiter on uninitialized UMetaSoundSource %s will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::CreateParameterTransmitter(...)"), *GetOwningAssetName());
+			UE_LOGF(LogMetaSound, Warning, "Creating a Parameter Transmiiter on uninitialized UMetaSoundSource %ls will result in slower performance. UMetaSoundSource::InitResources should finish executing on the game thread before attempting to call UMetaSoundSource::CreateParameterTransmitter(...)", *GetOwningAssetName());
 		}
 
 		// Do not create UObject proxies in the runtime input map because they proxies 
@@ -1788,7 +1788,7 @@ Metasound::FOperatorSettings UMetaSoundSource::GetOperatorSettings(Metasound::FS
 	// Fetch our quality settings.
 	// If we are cooked these are baked, if we are editor these are queried from the project settings and this assets overrides.
 	const bool bFoundQualitySettings = GetQualitySettings(FPlatformProperties::IniPlatformName(), Settings);
-	UE_CLOG(!bFoundQualitySettings && IsAsset(), LogMetaSound, Error, TEXT("Could not retrieve quality settings for asset %s"), *GetOwningAssetName());
+	UE_CLOGF(!bFoundQualitySettings && IsAsset(), LogMetaSound, Error, "Could not retrieve quality settings for asset %ls", *GetOwningAssetName());
 	
 	// Query CVars. (Override with CVars if they are > 0)
 	using namespace Metasound::Frontend;
@@ -1810,7 +1810,7 @@ Metasound::FOperatorSettings UMetaSoundSource::GetOperatorSettings(Metasound::FS
 	Settings.BlockRate = FMath::Clamp(Settings.BlockRate.GetValue(), BlockRange.GetLowerBoundValue(), BlockRange.GetUpperBoundValue());
 	Settings.SampleRate = FMath::Clamp(Settings.SampleRate.GetValue(), RateRange.GetLowerBoundValue(), RateRange.GetUpperBoundValue());
 
-	UE_LOG(LogMetaSound, Verbose, TEXT("Metasound [%s] GetOperatorSettings: SampleRate: %d, BlockRate: %3.3f"),
+	UE_LOGF(LogMetaSound, Verbose, "Metasound [%ls] GetOperatorSettings: SampleRate: %d, BlockRate: %3.3f",
 		*GetName(), Settings.SampleRate.GetValue(), Settings.BlockRate.GetValue());
 	
 	return Metasound::FOperatorSettings(
@@ -1976,7 +1976,7 @@ void UMetaSoundSource::OnBeginActiveBuilder()
 
 	if (bIsBuilderActive)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %s concurrently."), *GetOwningAssetName())
+		UE_LOGF(LogMetaSound, Error, "OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %ls concurrently.", *GetOwningAssetName())
 	}
 
 	bIsBuilderActive = true;
@@ -2019,7 +2019,7 @@ TSharedPtr<Metasound::DynamicGraph::FDynamicOperatorTransactor> UMetaSoundSource
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Failed to get existing graph for dynamic metasound %s. Initializing to empty graph."), *GetOwningAssetName());
+					UE_LOGF(LogMetaSound, Warning, "Failed to get existing graph for dynamic metasound %ls. Initializing to empty graph.", *GetOwningAssetName());
 					DynamicTransactor = MakeShared<FDynamicOperatorTransactor>();
 				}
 			}
@@ -2053,8 +2053,8 @@ UMetaSoundSource::FRuntimeInput UMetaSoundSource::CreateRuntimeInput(const Metas
 	const IDataTypeRegistryEntry* RegistryEntry = Registry.FindDataTypeRegistryEntry(Input.TypeName);
 	const FMetasoundFrontendClassInputDefault* Default = FindPreferredPage(InputDefualts, InPageOrder);
 
-	UE_CLOG(!RegistryEntry, LogMetaSound, Warning, TEXT("Failed to find data type '%s' in registry. Assuming data type is not transmittable"), *Input.TypeName.ToString());
-	UE_CLOG(!Default, LogMetaSound, Error, TEXT("Failed to find default literal for parameter %s"), *Input.Name.ToString());
+	UE_CLOGF(!RegistryEntry, LogMetaSound, Warning, "Failed to find data type '%ls' in registry. Assuming data type is not transmittable", *Input.TypeName.ToString());
+	UE_CLOGF(!Default, LogMetaSound, Error, "Failed to find default literal for parameter %ls", *Input.Name.ToString());
 
 	const bool bIsTransmittable = RegistryEntry? RegistryEntry->GetDataTypeInfo().bIsTransmittable : false;
 
@@ -2221,7 +2221,7 @@ const UMetaSoundSource& UMetaSoundSource::FindFirstNoninflatableSourceInternal(T
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Attempt to reference parent of metasound preset failed due to unexpected number of reference asses (%d) from MetaSound Preset %s"), ReferencedAssetClassObjects.Num(), *GetOwningAssetName());
+			UE_LOGF(LogMetaSound, Warning, "Attempt to reference parent of metasound preset failed due to unexpected number of reference asses (%d) from MetaSound Preset %ls", ReferencedAssetClassObjects.Num(), *GetOwningAssetName());
 		}
 	}
 

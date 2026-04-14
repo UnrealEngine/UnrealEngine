@@ -135,7 +135,7 @@ namespace UE::Interchange::AnalyticsHelpers
 				}
 				else
 				{
-					UE_LOG(LogInterchangeAnalytics, Error, TEXT("Failed to extract Analytic Attribute Value from %s"), *(InterchangeResult->GetText().ToString()));
+					UE_LOGF(LogInterchangeAnalytics, Error, "Failed to extract Analytic Attribute Value from %ls", *(InterchangeResult->GetText().ToString()));
 				}
 				break;
 			}
@@ -149,7 +149,7 @@ namespace UE::Interchange::AnalyticsHelpers
 				}
 				else
 				{
-					UE_LOG(LogInterchangeAnalytics, Error, TEXT("Failed to extract Analytic Attribute Value from %s"), *(InterchangeResult->GetText().ToString()));
+					UE_LOGF(LogInterchangeAnalytics, Error, "Failed to extract Analytic Attribute Value from %ls", *(InterchangeResult->GetText().ToString()));
 				}
 				break;
 			}

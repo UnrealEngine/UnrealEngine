@@ -19,7 +19,7 @@ void FUAFRigVMComponent::OnBindToInstance()
 	VM = Asset->RigVM;
 	if (VM == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FUAFRigVMComponent::OnBindToInstance: VM is not valid."));
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::OnBindToInstance: VM is not valid.");
 		return;
 	}
 
@@ -72,14 +72,14 @@ void FUAFRigVMComponent::StaticCallEvent(TStructView<FUAFScriptComponent> InScri
 
 	if(This.VM == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FUAFRigVMComponent::StaticCallEvent: Could not call event - RigVM is not valid."));
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: Could not call event - RigVM is not valid.");
 		return;
 	}
 
 	FName EventName = InContextData.Get<FUAFScriptContextData>().GetEventName();
 	if(!This.VM->ContainsEntry(EventName))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("FUAFRigVMComponent::StaticCallEvent: Could not call event - VM does not contain event [%s]"), *EventName.ToString());
+		UE_LOGF(LogAnimation, Warning, "FUAFRigVMComponent::StaticCallEvent: Could not call event - VM does not contain event [%ls]", *EventName.ToString());
 		return;
 	}
 

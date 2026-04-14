@@ -463,7 +463,7 @@ void UControlRigComponent::Initialize()
 				{
 					if(!TickDependencyErrorMessages.Contains(TickDependencyErrorMessage))
 					{
-						UE_LOG(LogControlRig, Warning, TEXT("%s"), *TickDependencyErrorMessage);
+						UE_LOGF(LogControlRig, Warning, "%ls", *TickDependencyErrorMessage);
 						TickDependencyErrorMessages.Add(TickDependencyErrorMessage);
 					}
 				}
@@ -487,7 +487,7 @@ void UControlRigComponent::Initialize()
 		FString Message = FString::Printf(
 				TEXT("Elements from the same component (%s) should not be mapped to both input and output,"
 					" because it creates ambiguity when inferring tick order."), *ErrorComponent.GetName());
-		UE_LOG(LogControlRig, Warning, TEXT("%s: %s"), *GetPathName(), *Message);
+		UE_LOGF(LogControlRig, Warning, "%ls: %ls", *GetPathName(), *Message);
 	}
 #endif
 }
@@ -2059,7 +2059,7 @@ bool UControlRigComponent::EnsureCalledOutsideOfBracket(const TCHAR* InCallingFu
 
 void UControlRigComponent::ReportError(const FString& InMessage)
 {
-	UE_LOG(LogControlRig, Warning, TEXT("%s: %s"), *GetPathName(), *InMessage);
+	UE_LOGF(LogControlRig, Warning, "%ls: %ls", *GetPathName(), *InMessage);
 
 #if WITH_EDITOR
 

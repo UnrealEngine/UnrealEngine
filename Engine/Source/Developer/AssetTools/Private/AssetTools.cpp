@@ -456,8 +456,8 @@ namespace UE::AssetTools::Private
 		FConsoleCommandWithArgsDelegate::CreateLambda(
 			[](const TArray<FString>& Args)
 			{
-				UE_LOG(LogAssetTools, Log, TEXT("Folder Read Permissions:\n%s"), *IAssetTools::Get().GetFolderPermissionList()->ToString());
-				UE_LOG(LogAssetTools, Log, TEXT("Folder Write Permissions:\n%s"), *IAssetTools::Get().GetWritableFolderPermissionList()->ToString());
+				UE_LOGF(LogAssetTools, Log, "Folder Read Permissions:\n%ls", *IAssetTools::Get().GetFolderPermissionList()->ToString());
+				UE_LOGF(LogAssetTools, Log, "Folder Write Permissions:\n%ls", *IAssetTools::Get().GetWritableFolderPermissionList()->ToString());
 			}));
 
 	static bool bEnablePublicAssetFeature = false;
@@ -574,9 +574,9 @@ namespace UE::AssetTools::Private
 				}
 				else
 				{
-					UE_LOG(LogAssetTools
+					UE_LOGF(LogAssetTools
 						, Error
-						, TEXT("{%s} does not appear to be a game Content folder. Migrated content only work if placed in a Content folder. Aborting the Migration.")
+						, "{%ls} does not appear to be a game Content folder. Migrated content only work if placed in a Content folder. Aborting the Migration."
 						, *DestinationFolder
 					);
 				}
@@ -1368,7 +1368,7 @@ UAssetToolsImpl::UAssetToolsImpl(const FObjectInitializer& ObjectInitializer)
 				FTopLevelAssetPath TypePath = UClass::TryConvertShortTypeNameToPathName<UStruct>(Type, ELogVerbosity::Warning, TEXT("AssetToolsImpl"));
 				if (TypePath.IsNull())
 				{
-					UE_LOG(LogAssetTools, Warning, TEXT("Failed to convert short type name \"%s\" to path name. Please update SupportedAssetTypes entries in [AssetTools] ini section"), *Type);
+					UE_LOGF(LogAssetTools, Warning, "Failed to convert short type name \"%ls\" to path name. Please update SupportedAssetTypes entries in [AssetTools] ini section", *Type);
 				}
 				else
 				{
@@ -1663,7 +1663,7 @@ EAssetTypeCategories::Type UAssetToolsImpl::RegisterAdvancedAssetCategory(FName 
 			Result = (EAssetTypeCategories::Type)NextUserCategoryBit;
 			AllocatedCategoryBits.Add(CategoryKey, FAdvancedAssetCategory(Result, CategoryDisplayName));
 
-			UE_LOG(LogAssetTools, Verbose, TEXT("RegisterAssetTypeCategory(\"%s\", \"%s\") used up bit 0x%x, Offset: %d"), *CategoryKey.ToString(), *CategoryDisplayName.ToString(), NextUserCategoryBit, FMath::FloorLog2(Result));
+			UE_LOGF(LogAssetTools, Verbose, "RegisterAssetTypeCategory(\"%ls\", \"%ls\") used up bit 0x%x, Offset: %d", *CategoryKey.ToString(), *CategoryDisplayName.ToString(), NextUserCategoryBit, FMath::FloorLog2(Result));
 
 			// Advance to the next bit, or store that we're out
 			if (NextUserCategoryBit == EAssetTypeCategories::LastUser)
@@ -1677,7 +1677,7 @@ EAssetTypeCategories::Type UAssetToolsImpl::RegisterAdvancedAssetCategory(FName 
 		}
 		else
 		{
-			UE_LOG(LogAssetTools, Warning, TEXT("RegisterAssetTypeCategory(\"%s\", \"%s\") failed as all user bits have been exhausted (placing into the Misc category instead)"), *CategoryKey.ToString(), *CategoryDisplayName.ToString());
+			UE_LOGF(LogAssetTools, Warning, "RegisterAssetTypeCategory(\"%ls\", \"%ls\") failed as all user bits have been exhausted (placing into the Misc category instead)", *CategoryKey.ToString(), *CategoryDisplayName.ToString());
 		}
 	}
 
@@ -2967,7 +2967,7 @@ void UAssetToolsImpl::ImportAssetTasks(const TArray<UAssetImportTask*>& ImportTa
 	{
 		if (!ImportTask)
 		{
-			UE_LOG(LogAssetTools, Warning, TEXT("ImportAssetTasks() supplied an empty task"));
+			UE_LOGF(LogAssetTools, Warning, "ImportAssetTasks() supplied an empty task");
 			continue;
 		}
 
@@ -3017,7 +3017,7 @@ void UAssetToolsImpl::ExportAssets(const TArray<FString>& AssetsToExport, const 
 		}
 		else
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("Could not load asset '%s' to export it"), *AssetStr);
+			UE_LOGF(LogAssetTools, Error, "Could not load asset '%ls' to export it", *AssetStr);
 		}
 	}
 
@@ -3060,7 +3060,7 @@ void UAssetToolsImpl::ExportAssetsWithDialog(const TArray<FString>& AssetsToExpo
 		}
 		else
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("Could not load asset '%s' to export it"), *AssetStr);
+			UE_LOGF(LogAssetTools, Error, "Could not load asset '%ls' to export it", *AssetStr);
 		}
 	}
 
@@ -3316,7 +3316,7 @@ void UAssetToolsImpl::DiffAssets(UObject* OldAsset, UObject* NewAsset, const str
 {
 	if (OldAsset == nullptr && NewAsset == nullptr)
 	{
-		UE_LOG(LogAssetTools, Warning, TEXT("DiffAssets: Both of the supplied assets were nullptr."));
+		UE_LOGF(LogAssetTools, Warning, "DiffAssets: Both of the supplied assets were nullptr.");
 		return;
 	}
 
@@ -3351,7 +3351,7 @@ void UAssetToolsImpl::DiffAssets(UObject* OldAsset, UObject* NewAsset, const str
 	}
 	else
 	{
-		UE_LOG(LogAssetTools, Warning, TEXT("DiffAssets: Classes were not the same."));
+		UE_LOGF(LogAssetTools, Warning, "DiffAssets: Classes were not the same.");
 	}
 }
 
@@ -3382,7 +3382,7 @@ FString UAssetToolsImpl::DumpAssetToTempFile(UObject* Asset) const
 	// Save text into temp file
 	if( !FFileHelper::SaveStringToFile( Archive, *AbsoluteTempFileName ) )
 	{
-		//UE_LOG(LogAssetTools, Warning, TEXT("DiffAssets: Could not write %s"), *AbsoluteTempFileName);
+		//UE_LOGF(LogAssetTools, Warning, "DiffAssets: Could not write %ls", *AbsoluteTempFileName);
 		return TEXT("");
 	}
 	else
@@ -3812,8 +3812,8 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				FMessageDialog::Open(EAppMsgType::Ok, Message);
 			}
 
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *ErrorMsg);
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *ErrorMsg);
+			UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 
 			continue;
 		}
@@ -3827,8 +3827,8 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				FMessageDialog::Open(EAppMsgType::Ok, Message);
 			}
 
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *ErrorMsg);
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *ErrorMsg);
+			UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 
 			continue;
 		}
@@ -4026,7 +4026,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 							// we found a second factory for this type
 							if ( Factory->ImportPriority == TestFactory->ImportPriority )
 							{
-								UE_LOG(LogAssetTools, Warning, TEXT("Two factories registered with same priority : %s and %s"), *Factory->GetName(), *TestFactory->GetName() );
+								UE_LOGF(LogAssetTools, Warning, "Two factories registered with same priority : %ls and %ls", *Factory->GetName(), *TestFactory->GetName() );
 							}
 							break;
 						}
@@ -4045,7 +4045,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 					
 					Factory = Factories[0];
 					
-					UE_LOG(LogAssetTools, Warning, TEXT("Factory did not pass FactoryCanImport, trying anyway : %s"), *Factory->GetName());
+					UE_LOGF(LogAssetTools, Warning, "Factory did not pass FactoryCanImport, trying anyway : %ls", *Factory->GetName());
 				}
 			}
 		}
@@ -4067,7 +4067,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 			Info.bUseSuccessFailIcons = true;
 			FSlateNotificationManager::Get().AddNotification(Info)->SetCompletionState(SNotificationItem::CS_Fail);
 
-			UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 		}
 
 		if(Factory != nullptr)
@@ -4110,7 +4110,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				{
 					FMessageDialog::Open(EAppMsgType::Ok, Message);
 				}
-				UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 				OnNewImportRecord(ImportAssetType, FileExtension, bImportSucceeded, bImportWasCancelled, ImportStartTime);
 				continue;
 			}
@@ -4250,7 +4250,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 								// Original object couldn't be deleted
 								const FText Message = FText::Format(LOCTEXT("ImportDeleteFailed", "Failed to delete '{0}'. The asset is referenced by other content."), FText::FromString(PackageName));
 								FMessageDialog::Open(EAppMsgType::Ok, Message);
-								UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+								UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 								OnNewImportRecord(ImportAssetType, FileExtension, bImportSucceeded, bImportWasCancelled, ImportStartTime);
 								continue;
 							}
@@ -4315,7 +4315,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 					{
 						FMessageDialog::Open(EAppMsgType::Ok, Message);
 					}
-					UE_LOG(LogAssetTools, Warning, TEXT("%s"), *Message.ToString());
+					UE_LOGF(LogAssetTools, Warning, "%ls", *Message.ToString());
 				}
 			}
 
@@ -4331,7 +4331,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 		bImportWasCancelled |= SlowTask.ShouldCancel();
 		if (bImportWasCancelled)
 		{
-			UE_LOG(LogAssetTools, Log, TEXT("The import task was canceled."));
+			UE_LOGF(LogAssetTools, Log, "The import task was canceled.");
 		}
 	}
 
@@ -4622,7 +4622,7 @@ void UAssetToolsImpl::ExportAssetsInternal(const TArray<UObject*>& ObjectsToExpo
 				SaveFileName /= ObjectToExport->GetName();
 			}
 			SaveFileName += FString::Printf(TEXT(".%s"), *FirstExtension);
-			UE_LOG(LogAssetTools, Log, TEXT("Exporting \"%s\" to \"%s\""), *ObjectToExport->GetPathName(), *SaveFileName);
+			UE_LOGF(LogAssetTools, Log, "Exporting \"%ls\" to \"%ls\"", *ObjectToExport->GetPathName(), *SaveFileName);
 		}
 
 		// Create the path, then make sure the target file is not read-only.
@@ -4887,7 +4887,7 @@ bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& Pa
 
 		if (!CanShowDialogs() && !bOverwriteExisting)
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("The asset '%s' already exists in package '%s'. CanCreateAsset cannot ask the user as the application is running unattended and will return false"), *AssetName, *PackageName);
+			UE_LOGF(LogAssetTools, Error, "The asset '%ls' already exists in package '%ls'. CanCreateAsset cannot ask the user as the application is running unattended and will return false", *AssetName, *PackageName);
 			return false;
 		}
 		
@@ -5189,7 +5189,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 	{
 		if(DestinationPath.IsEmpty())
 		{
-			UE_LOG(LogAssetTools, Error, TEXT("Migration Destination path cannot be empty."));
+			UE_LOGF(LogAssetTools, Error, "Migration Destination path cannot be empty.");
 			return;
 		}
 
@@ -5326,7 +5326,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 				{
 					if (!WritableFolderPermissionList->PassesFilter(MountPointRootPath))
 					{
-						UE_LOG(LogAssetTools, Error, TEXT("Migration Destination path is not a writable folder."));
+						UE_LOGF(LogAssetTools, Error, "Migration Destination path is not a writable folder.");
 						return;
 					}
 				}
@@ -5645,7 +5645,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 				}
 				else
 				{
-					UE_LOG(LogAssetTools, Error, TEXT("%s"), *Message.ToString());
+					UE_LOGF(LogAssetTools, Error, "%ls", *Message.ToString());
 				}
 				return;
 			}
@@ -5810,7 +5810,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 				if (!FPackageName::DoesPackageExist(PackageName, &SrcFilename))
 				{
 					const FText ErrorMessage = FText::Format(LOCTEXT("MigratePackages_PackageMissing", "{0} does not exist on disk."), FText::FromString(PackageName));
-					UE_LOG(LogAssetTools, Warning, TEXT("%s"), *ErrorMessage.ToString());
+					UE_LOGF(LogAssetTools, Warning, "%ls", *ErrorMessage.ToString());
 					CopyErrors += ErrorMessage.ToString() + LINE_TERMINATOR;
 				}
 				else if (SrcFilename.Contains(FPaths::EngineContentDir()))
@@ -5889,7 +5889,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 						}
 						else
 						{
-							UE_LOG(LogAssetTools, Warning, TEXT("Failed to copy %s to %s while migrating assets"), *SrcFilename, *DestFilename);
+							UE_LOGF(LogAssetTools, Warning, "Failed to copy %ls to %ls while migrating assets", *SrcFilename, *DestFilename);
 							CopyErrors += SrcFilename + LINE_TERMINATOR;
 						}
 					}
@@ -5919,7 +5919,7 @@ void UAssetToolsImpl::MigratePackages_ReportConfirmed(TSharedPtr<TArray<ReportPa
 
 			if (!IFileManager::Get().DeleteDirectory(*SrcDiskFolderFilename, /*RequireExists =*/ false, /*Tree =*/ true))
 			{
-				UE_LOG(LogAssetTools, Warning, TEXT("Failed to delete temporary directory %s while migrating assets"), *SrcDiskFolderFilename);
+				UE_LOGF(LogAssetTools, Warning, "Failed to delete temporary directory %ls while migrating assets", *SrcDiskFolderFilename);
 				CopyErrors += SrcDiskFolderFilename + LINE_TERMINATOR;
 			}
 		}
@@ -7225,7 +7225,7 @@ TOptional<FString> UAssetToolsImpl::GetDefaultAssetNameForClass(const UClass* Cl
 	FText ErrorText;
 	if (!FFileHelper::IsFilenameValidForSaving(SanitizedDefaultName, ErrorText))
 	{
-		UE_LOG(LogAssetTools, Warning, TEXT("The default name '%s' for class '%s' is invalid: %s"), *SanitizedDefaultName, *Class->GetName(), *ErrorText.ToString());
+		UE_LOGF(LogAssetTools, Warning, "The default name '%ls' for class '%ls' is invalid: %ls", *SanitizedDefaultName, *Class->GetName(), *ErrorText.ToString());
 		return TOptional<FString>();
 	}
 

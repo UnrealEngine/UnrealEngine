@@ -713,7 +713,7 @@ void UNiagaraRendererProperties::UpdateMaterialParametersMIC(const FNiagaraRende
 					const EInternalObjectFlags InternalFlags = ExistingObject->GetInternalFlags();
 					const EObjectFlags Flags = ExistingObject->GetFlags();
 
-					UE_LOG(LogNiagara, Log, TEXT("While trying to allocate %s UNiagaraRendererProperties::UpdateMaterialParametersMIC() found a pre-existing object.  This will result in a re-allocation!  FullName: %s | InternalFlags: %x | Flags: %x"),
+					UE_LOGF(LogNiagara, Log, "While trying to allocate %ls UNiagaraRendererProperties::UpdateMaterialParametersMIC() found a pre-existing object.  This will result in a re-allocation!  FullName: %ls | InternalFlags: %x | Flags: %x",
 						*NameBuilder, *FullName, InternalFlags, Flags);
 
 					if (UMaterialInstanceConstant* ExistingMIC = Cast<UMaterialInstanceConstant>(ExistingObject))

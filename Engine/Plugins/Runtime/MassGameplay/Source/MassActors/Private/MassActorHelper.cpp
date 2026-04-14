@@ -23,12 +23,12 @@ namespace UE::MassActor
 				EntityManager.AddTagToEntity(AgentHandle, &TagType);
 				return true;
 			}
-			UE_LOG(LogMassActor, Warning, TEXT("Failed to add tag %s to actor %s due to it not having an associated entity")
+			UE_LOGF(LogMassActor, Warning, "Failed to add tag %ls to actor %ls due to it not having an associated entity"
 				, *TagType.GetName(), *Actor.GetName());
 		}
 		else
 		{
-			UE_LOG(LogMassActor, Warning, TEXT("Failed to add tag %s to actor %s due to missing: %s%s")
+			UE_LOGF(LogMassActor, Warning, "Failed to add tag %ls to actor %ls due to missing: %ls%ls"
 				, *TagType.GetName(), *Actor.GetName(), EntitySubsystem ? TEXT("EntitySubsystem, ") : TEXT("")
 				, MassActorSubsystem ? TEXT("MassActorSubsystem, ") : TEXT(""));
 		}
@@ -49,12 +49,12 @@ namespace UE::MassActor
 				EntityManager.RemoveTagFromEntity(AgentHandle, &TagType);
 				return true;
 			}
-			UE_LOG(LogMassActor, Warning, TEXT("Failed to remove tag %s from actor %s due to it not having an associated entity")
+			UE_LOGF(LogMassActor, Warning, "Failed to remove tag %ls from actor %ls due to it not having an associated entity"
 				, *TagType.GetName(), *Actor.GetName());
 		}
 		else
 		{
-			UE_LOG(LogMassActor, Warning, TEXT("Failed to remove tag %s from actor %s due to missing: %s%s")
+			UE_LOGF(LogMassActor, Warning, "Failed to remove tag %ls from actor %ls due to missing: %ls%ls"
 				, *TagType.GetName(), *Actor.GetName(), EntitySubsystem ? TEXT("EntitySubsystem, ") : TEXT("")
 				, MassActorSubsystem ? TEXT("MassActorSubsystem, ") : TEXT(""));
 		}

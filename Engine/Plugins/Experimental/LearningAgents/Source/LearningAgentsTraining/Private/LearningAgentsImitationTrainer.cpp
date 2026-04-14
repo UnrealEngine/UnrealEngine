@@ -70,13 +70,13 @@ ULearningAgentsImitationTrainer* ULearningAgentsImitationTrainer::MakeImitationT
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeImitationTrainer: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeImitationTrainer: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeImitationTrainer: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeImitationTrainer: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -98,43 +98,43 @@ void ULearningAgentsImitationTrainer::SetupImitationTrainer(
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already performed!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already performed!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InInteractor is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InInteractor is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InInteractor->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InInteractor->GetName());
 		return;
 	}
 
 	if (!InPolicy)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InPolicy is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InPolicy is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InPolicy->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InPolicy->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InPolicy->GetName());
 		return;
 	}
 
 	if (!Communicator.Trainer)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Communicator's Trainer is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Communicator's Trainer is nullptr.", *GetName());
 		return;
 	}
 
@@ -156,25 +156,25 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (IsTraining())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot begin training as we are already training!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot begin training as we are already training!", *GetName());
 		return;
 	}
 
 	if (!Recording)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Recording is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Recording is nullptr.", *GetName());
 		return;
 	}
 
 	if (Recording->Records.IsEmpty())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Recording is empty!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Recording is empty!", *GetName());
 		return;
 	}
 
@@ -187,7 +187,7 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 
 	if (!ReplayBuffer)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: Recording contains no valid training data."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: Recording contains no valid training data.", *GetName());
 		return;
 	}
 
@@ -201,17 +201,17 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	TSharedRef<FJsonObject> ModelConfigObject = CreateModelConfig();
 	TSharedRef<FJsonObject> TrainerConfigObject = CreateTrainerConfig(ImitationTrainerTrainingSettings);
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Sending configs..."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Sending configs...", *GetName());
 	SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Imitation Training Started"), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Imitation Training Started", *GetName());
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Sending / Receiving initial policy..."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Sending / Receiving initial policy...", *GetName());
 	Response = Trainer->SendNetwork(PolicyNetworkId, *Policy->GetPolicyNetworkAsset()->NeuralNetworkData);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending policy to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending policy to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -220,7 +220,7 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	Response = Trainer->SendNetwork(EncoderNetworkId, *Policy->GetEncoderNetworkAsset()->NeuralNetworkData);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending encoder to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending encoder to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -229,17 +229,17 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	Response = Trainer->SendNetwork(DecoderNetworkId, *Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending decoder to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending decoder to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
 	}
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Sending Experience..."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Sending Experience...", *GetName());
 	Response = Trainer->SendReplayBuffer(ReplayBufferId, *ReplayBuffer);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending experience to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending experience to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -259,13 +259,13 @@ void ULearningAgentsImitationTrainer::ExportToFile(
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (IsTraining())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot export while training is active."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot export while training is active.", *GetName());
 		return;
 	}
 
@@ -286,13 +286,13 @@ void ULearningAgentsImitationTrainer::ExportToFile(
 	{
 		if (!Recording)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Recording is nullptr."), *GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Recording is nullptr.", *GetName());
 			return;
 		}
 
 		if (Recording->Records.IsEmpty())
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Recording is empty!"), *GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Recording is empty!", *GetName());
 			return;
 		}
 
@@ -304,7 +304,7 @@ void ULearningAgentsImitationTrainer::ExportToFile(
 
 		if (!ReplayBuffer)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Recording contains no valid training data."), *GetName());
+			UE_LOGF(LogLearning, Warning, "%ls: Recording contains no valid training data.", *GetName());
 			return;
 		}
 
@@ -331,7 +331,7 @@ void ULearningAgentsImitationTrainer::ExportToFile(
 		FileTrainer.SendReplayBuffer(ReplayBufferId, *ReplayBuffer);
 	}
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Export complete."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Export complete.", *GetName());
 }
 
 TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateDataConfig() const
@@ -469,7 +469,7 @@ void ULearningAgentsImitationTrainer::SendConfigs(const TSharedRef<FJsonObject>&
 
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending config to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending config to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -480,7 +480,7 @@ void ULearningAgentsImitationTrainer::DoneTraining()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -502,13 +502,13 @@ void ULearningAgentsImitationTrainer::EndTraining()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (IsTraining())
 	{
-		UE_LOG(LogLearning, Display, TEXT("%s: Stopping training..."), *GetName());
+		UE_LOGF(LogLearning, Display, "%ls: Stopping training...", *GetName());
 		if (Trainer)
 		{
 			Trainer->SendStop();
@@ -523,30 +523,30 @@ void ULearningAgentsImitationTrainer::IterateTraining()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsTraining())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Training not running."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Training not running.", *GetName());
 		return;
 	}
 
 	if (Trainer->HasNetworkOrCompleted())
 	{
-		UE_LOG(LogLearning, Display, TEXT("Receiving trained networks..."));
+		UE_LOGF(LogLearning, Display, "Receiving trained networks...");
 
 		UE::Learning::ETrainerResponse Response = Trainer->ReceiveNetwork(PolicyNetworkId, *Policy->GetPolicyNetworkAsset()->NeuralNetworkData);
 		if (Response == UE::Learning::ETrainerResponse::Completed)
 		{
-			UE_LOG(LogLearning, Display, TEXT("%s: Trainer completed training."), *GetName());
+			UE_LOGF(LogLearning, Display, "%ls: Trainer completed training.", *GetName());
 			DoneTraining();
 			return;
 		}
 		else if (Response != UE::Learning::ETrainerResponse::Success)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error receiving policy from trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+			UE_LOGF(LogLearning, Error, "%ls: Error receiving policy from trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 			bHasTrainingFailed = true;
 			EndTraining();
 			return;
@@ -556,7 +556,7 @@ void ULearningAgentsImitationTrainer::IterateTraining()
 		Response = Trainer->ReceiveNetwork(EncoderNetworkId, *Policy->GetEncoderNetworkAsset()->NeuralNetworkData);
 		if (Response != UE::Learning::ETrainerResponse::Success)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error receiving encoder from trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+			UE_LOGF(LogLearning, Error, "%ls: Error receiving encoder from trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 			bHasTrainingFailed = true;
 			EndTraining();
 			return;
@@ -566,7 +566,7 @@ void ULearningAgentsImitationTrainer::IterateTraining()
 		Response = Trainer->ReceiveNetwork(DecoderNetworkId, *Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
 		if (Response != UE::Learning::ETrainerResponse::Success)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error receiving decoder from trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+			UE_LOGF(LogLearning, Error, "%ls: Error receiving decoder from trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 			bHasTrainingFailed = true;
 			EndTraining();
 			return;
@@ -582,13 +582,13 @@ void ULearningAgentsImitationTrainer::RunTraining(
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (bHasTrainingFailed)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Training has failed. Check log for errors."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Training has failed. Check log for errors.", *GetName());
 
 #if !WITH_EDITOR
 		FGenericPlatformMisc::RequestExitWithStatus(false, 99);

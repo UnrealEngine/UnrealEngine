@@ -42,7 +42,7 @@ namespace UE::ModelContextProtocol::Private
 					}
 					else
 					{
-						UE_LOG(LogModelContextProtocol, Warning, TEXT("Invalid port %d. Must be 1-65535."), ParsedPort);
+						UE_LOGF(LogModelContextProtocol, Warning, "Invalid port %d. Must be 1-65535.", ParsedPort);
 					}
 				}
 				else
@@ -110,20 +110,20 @@ bool FModelContextProtocolModule::AddTool(const TSharedRef<IModelContextProtocol
 
 	if (FindTool(ToolName) != nullptr)
 	{
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("A ModelContextProtocol tool named \"%s\" is already registered. All tool names must be globally unique"), *ToolName);
+		UE_LOGF(LogModelContextProtocol, Warning, "A ModelContextProtocol tool named \"%ls\" is already registered. All tool names must be globally unique", *ToolName);
 		return false;
 	}
 
 	switch (UE::ModelContextProtocol::ValidateToolName(ToolName))
 	{
 	case UE::ModelContextProtocol::EToolNameValidation::Empty:
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("Rejecting tool with empty name; MCP spec requires 1-128 characters"));
+		UE_LOGF(LogModelContextProtocol, Warning, "Rejecting tool with empty name; MCP spec requires 1-128 characters");
 		return false;
 	case UE::ModelContextProtocol::EToolNameValidation::ExceedsMaxLength:
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("Tool name \"%s\" exceeds MCP spec limit of 128 characters (%d)"), *ToolName, ToolName.Len());
+		UE_LOGF(LogModelContextProtocol, Warning, "Tool name \"%ls\" exceeds MCP spec limit of 128 characters (%d)", *ToolName, ToolName.Len());
 		break;
 	case UE::ModelContextProtocol::EToolNameValidation::InvalidCharacters:
-		UE_LOG(LogModelContextProtocol, Log, TEXT("Tool name \"%s\" contains characters outside MCP spec (allowed: A-Z, a-z, 0-9, _, -, .)"), *ToolName);
+		UE_LOGF(LogModelContextProtocol, Log, "Tool name \"%ls\" contains characters outside MCP spec (allowed: A-Z, a-z, 0-9, _, -, .)", *ToolName);
 		break;
 	default:
 		break;

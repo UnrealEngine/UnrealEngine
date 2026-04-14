@@ -98,7 +98,7 @@ bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutp
 			{
 				if (bGlyphMeshBuildInProgress)
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Cleanup failed. Text3D Engine Subsystem is currently building glyph meshes."));
+					UE_LOGF(LogText3D, Warning, "Cleanup failed. Text3D Engine Subsystem is currently building glyph meshes.");
 				}
 				else
 				{
@@ -111,7 +111,7 @@ bool UText3DEngineSubsystem::Exec_Dev(UWorld* InWorld, const TCHAR* InCmd, FOutp
 			{
 				if (bGlyphMeshBuildInProgress)
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Clear cache failed. Text3D Engine Subsystem is currently building glyph meshes."));
+					UE_LOGF(LogText3D, Warning, "Clear cache failed. Text3D Engine Subsystem is currently building glyph meshes.");
 				}
 				else
 				{
@@ -154,7 +154,7 @@ void UText3DEngineSubsystem::ScheduleCacheCleanup()
 	const UText3DProjectSettings* const TextSettings = UText3DProjectSettings::Get();
 	const float CleanupDelay = TextSettings ? TextSettings->GetFontFaceGlyphCleanupDelay() : 5.f;
 
-	UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem cache cleanup requested."));
+	UE_LOGF(LogText3D, Verbose, "Text3D Engine Subsystem cache cleanup requested.");
 
 	// Immediate cleanup if close to zero or negative.
 	if (CleanupDelay <= UE_SMALL_NUMBER && !bGlyphMeshBuildInProgress)
@@ -178,11 +178,11 @@ bool UText3DEngineSubsystem::CleanupCache(float)
 	if (bGlyphMeshBuildInProgress)
 	{
 		// Wait until next tick to see if cache can be cleaned up, glyph mesh building in progress
-		UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem cache cleanup could not be performed while glyph mesh building in progress. Trying again next call."));
+		UE_LOGF(LogText3D, Verbose, "Text3D Engine Subsystem cache cleanup could not be performed while glyph mesh building in progress. Trying again next call.");
 		return true;
 	}
 
-	UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem performing cache cleanup..."));
+	UE_LOGF(LogText3D, Verbose, "Text3D Engine Subsystem performing cache cleanup...");
 
 	// Removing CleanupHandle Ticker while still executing this ticker delegate is by-design valid.
 	// see TickerTests.cpp:112 "a delegate removal from inside the delegate execution (used to be a deadlock)"
@@ -207,7 +207,7 @@ bool UText3DEngineSubsystem::CleanupCache(float)
 
 	if (FontFaceRemoved > 0 || GlyphMeshRemoved > 0)
 	{
-		UE_LOG(LogText3D, Verbose, TEXT("Text3D Engine Subsystem cache cleanup completed : %i unused glyph(s) removed, %i remaining glyph(s), %i unused font face(s) removed, %i remaining font face(s)"), GlyphMeshRemoved, GlyphMeshCount, FontFaceRemoved, CachedFontFaces.Num());
+		UE_LOGF(LogText3D, Verbose, "Text3D Engine Subsystem cache cleanup completed : %i unused glyph(s) removed, %i remaining glyph(s), %i unused font face(s) removed, %i remaining font face(s)", GlyphMeshRemoved, GlyphMeshCount, FontFaceRemoved, CachedFontFaces.Num());
 	}
 
 	// one time off.
@@ -216,10 +216,10 @@ bool UText3DEngineSubsystem::CleanupCache(float)
 
 void UText3DEngineSubsystem::PrintCache() const
 {
-	UE_LOG(LogText3D, Log, TEXT("Text3D Engine Subsystem is currently caching %i fonts: "), CachedFontFaces.Num());
+	UE_LOGF(LogText3D, Log, "Text3D Engine Subsystem is currently caching %i fonts: ", CachedFontFaces.Num());
 	for (const TPair<uint32, FText3DFontFaceCache>& CachedFont : CachedFontFaces)
 	{
-		UE_LOG(LogText3D, Log, TEXT("\t%s"), *CachedFont.Value.ToDebugString());
+		UE_LOGF(LogText3D, Log, "\t%ls", *CachedFont.Value.ToDebugString());
 	}
 }
 
@@ -515,20 +515,20 @@ TOptional<UE::Text3D::FGlyphOutline> FText3DFontFaceCache::LoadGlyphOutline(uint
 	const FT_Face Face = FontFace->GetFace();
 	if (!Face)
 	{
-		UE_LOG(LogText3D, Error, TEXT("Failed to load font face glyph contours '%u %i' due to invalid face"), FontFaceHash, InGlyphIndex);
+		UE_LOGF(LogText3D, Error, "Failed to load font face glyph contours '%u %i' due to invalid face", FontFaceHash, InGlyphIndex);
 		return {};
 	}
 
 	const FT_Error Result = FT_Load_Glyph(Face, InGlyphIndex, FT_LOAD_DEFAULT);
 	if (Result != 0 || !Face->glyph)
 	{
-		UE_LOG(LogText3D, Error, TEXT("Failed to load font face glyph contours '%u %i' with error code : %i"), FontFaceHash, InGlyphIndex, Result);
+		UE_LOGF(LogText3D, Error, "Failed to load font face glyph contours '%u %i' with error code : %i", FontFaceHash, InGlyphIndex, Result);
 		return {};
 	}
 
 	return UE::Text3D::FGlyphOutline::MakeOutline(Face->glyph->outline);
 #else
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it")
 	return {};
 #endif
 }

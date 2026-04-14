@@ -2891,7 +2891,7 @@ public:
 
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Error importing transforms to Hierarchy: %s"), V);
+		UE_LOGF(LogControlRig, Error, "Error importing transforms to Hierarchy: %ls", V);
 		NumErrors++;
 	}
 };

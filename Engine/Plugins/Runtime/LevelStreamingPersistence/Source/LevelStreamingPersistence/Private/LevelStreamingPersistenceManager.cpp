@@ -305,7 +305,7 @@ void ULevelStreamingPersistenceManager::UpdateVisibleLevelsPersistentPropertyVal
 	}
 	else
 	{
-		UE_LOG(LogLevelStreamingPersistenceManager, Warning, TEXT("Call to UpdateVisibleLevelsPersistentPropertyValues ignored because persistence is disabled by cvar"));
+		UE_LOGF(LogLevelStreamingPersistenceManager, Warning, "Call to UpdateVisibleLevelsPersistentPropertyValues ignored because persistence is disabled by cvar");
 	}
 }
 
@@ -685,7 +685,7 @@ bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 {
 	if (!InArchive.IsPersistent())
 	{
-		UE_LOG(LogLevelStreamingPersistenceManager, Warning, TEXT("Archive must be persistent to serialize LevelStreamingPersistenceManager"));
+		UE_LOGF(LogLevelStreamingPersistenceManager, Warning, "Archive must be persistent to serialize LevelStreamingPersistenceManager");
 		return false;
 	}
 
@@ -703,7 +703,7 @@ bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 
 	if (bLocalUseTaggedPropertySerialization != bUseTaggedPropertySerialization)
 	{
-		UE_LOG(LogLevelStreamingPersistenceManager, Error, TEXT("Tagged property serialization mismatch : Can't serialize LevelStreamingPersistenceManager"));
+		UE_LOGF(LogLevelStreamingPersistenceManager, Error, "Tagged property serialization mismatch : Can't serialize LevelStreamingPersistenceManager");
 		return false;
 	}
 
@@ -755,7 +755,7 @@ bool ULevelStreamingPersistenceManager::SerializeManager(FArchive& InArchive)
 #if !UE_BUILD_SHIPPING
 void ULevelStreamingPersistenceManager::DumpContent() const
 {
-	UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("World Persistence Content for %s"), *GetWorld()->GetName());
+	UE_LOGF(LogLevelStreamingPersistenceManager, Log, "World Persistence Content for %ls", *GetWorld()->GetName());
 
 	TMap<const UClass*, UObject*> TemporaryObjects;
 	auto GetTemporaryObjectForClass = [&TemporaryObjects](const UClass* InClass)
@@ -772,7 +772,7 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 	{
 		if (LevelPropertyValues.ObjectsPrivatePropertyValues.Num())
 		{
-			UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("[+] Level Private Properties of %s"), *LevelPathName);
+			UE_LOGF(LogLevelStreamingPersistenceManager, Log, "[+] Level Private Properties of %ls", *LevelPathName);
 			for (const auto& [ObjectPathName, ObjectPropertyValues] : LevelPropertyValues.ObjectsPrivatePropertyValues)
 			{
 				if (!ObjectPropertyValues.PayloadData.IsEmpty())
@@ -785,7 +785,7 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 							FString ObjectShortPathName;
 							const bool bUseShortName = SplitObjectPath(ObjectPathName, ObjectLevelPathName, ObjectShortPathName);
 
-							UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("  [+] Object Private Properties of %s"), bUseShortName ? *ObjectShortPathName : *ObjectPathName);
+							UE_LOGF(LogLevelStreamingPersistenceManager, Log, "  [+] Object Private Properties of %ls", bUseShortName ? *ObjectShortPathName : *ObjectPathName);
 
 							if (RestorePrivateProperties(TempObject, ObjectPropertyValues))
 							{
@@ -794,7 +794,7 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 									FString PropertyValue;
 									if (PropertyPathHelpers::GetPropertyValueAsString(TempObject, Property->GetName(), PropertyValue))
 									{
-										UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("   - Property[%s] = %s"), *Property->GetName(), *PropertyValue);
+										UE_LOGF(LogLevelStreamingPersistenceManager, Log, "   - Property[%ls] = %ls", *Property->GetName(), *PropertyValue);
 									}
 								}
 							}
@@ -806,7 +806,7 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 
 		if (LevelPropertyValues.ObjectsPublicPropertyValues.Num())
 		{
-			UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("[+] Level Public Properties of %s"), *LevelPathName);
+			UE_LOGF(LogLevelStreamingPersistenceManager, Log, "[+] Level Public Properties of %ls", *LevelPathName);
 			for (auto& [ObjectPathName, ObjectPublicPropertyValues] : LevelPropertyValues.ObjectsPublicPropertyValues)
 			{
 				if (ObjectPublicPropertyValues.PropertyBag.IsValid())
@@ -815,10 +815,10 @@ void ULevelStreamingPersistenceManager::DumpContent() const
 					FString ObjectShortPathName;
 					const bool bUseShortName = SplitObjectPath(ObjectPathName, ObjectLevelPathName, ObjectShortPathName);
 
-					UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("  [+] Object Public Properties of %s"), bUseShortName ? *ObjectShortPathName : *ObjectPathName);
+					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "  [+] Object Public Properties of %ls", bUseShortName ? *ObjectShortPathName : *ObjectPathName);
 					ObjectPublicPropertyValues.PropertyBag.DumpContent([](const FProperty* Property, const FString& PropertyValue)
 					{
-						UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("   - Property[%s] = %s"), *Property->GetName(), *PropertyValue);
+						UE_LOGF(LogLevelStreamingPersistenceManager, Log, "   - Property[%ls] = %ls", *Property->GetName(), *PropertyValue);
 					}, &ObjectPublicPropertyValues.PersistentProperties);
 				}
 			}
@@ -862,7 +862,7 @@ void FLevelStreamingPersistentObjectPrivateProperties::Serialize(FArchive& Ar)
 	Ar << PersistentPropertiesCount;
 
 	const UClass* Class = GetSourceClass();
-	UE_CLOG(!Class, LogLevelStreamingPersistenceManager, Verbose, TEXT("FLevelStreamingPersistentObjectPrivateProperties : Could not find class %s"), *SourceClassPathName);
+	UE_CLOGF(!Class, LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : Could not find class %ls", *SourceClassPathName);
 
 	if (Ar.IsLoading())
 	{
@@ -878,7 +878,7 @@ void FLevelStreamingPersistentObjectPrivateProperties::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				UE_CLOG(Class, LogLevelStreamingPersistenceManager, Verbose, TEXT("FLevelStreamingPersistentObjectPrivateProperties : Could not find private property %s"), *PropertyName);
+				UE_CLOGF(Class, LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : Could not find private property %ls", *PropertyName);
 			}
 		}
 	}
@@ -908,7 +908,7 @@ bool FLevelStreamingPersistentObjectPrivateProperties::Sanitize(const ULevelStre
 			}
 			else if (!InManager.bUseTaggedPropertySerialization)
 			{
-				UE_LOG(LogLevelStreamingPersistenceManager, Verbose, TEXT("FLevelStreamingPersistentObjectPrivateProperties : ULevelStreamingPersistenceManager doesn't use tagged property serialization and found an invalid persistent property %s. All private properties for this object will be ignored."), *PersistentProperty->GetName());
+				UE_LOGF(LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPrivateProperties : ULevelStreamingPersistenceManager doesn't use tagged property serialization and found an invalid persistent property %ls. All private properties for this object will be ignored.", *PersistentProperty->GetName());
 				PersistentProperties.Reset();
 				return false;
 			}
@@ -965,7 +965,7 @@ void FLevelStreamingPersistentObjectPublicProperties::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				UE_LOG(LogLevelStreamingPersistenceManager, Verbose, TEXT("FLevelStreamingPersistentObjectPublicProperties : Could not find public property %s in property bag."), *PropertyName);
+				UE_LOGF(LogLevelStreamingPersistenceManager, Verbose, "FLevelStreamingPersistentObjectPublicProperties : Could not find public property %ls in property bag.", *PropertyName);
 			}
 		}
 	}
@@ -1076,7 +1076,7 @@ void ULevelStreamingPersistentPropertiesInfo::Initialize()
 		}
 		else
 		{
-			UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("Could not resolve property path %s."), *InPropertyPath);
+			UE_LOGF(LogLevelStreamingPersistenceManager, Log, "Could not resolve property path %ls.", *InPropertyPath);
 		}
 	};
 
@@ -1209,7 +1209,7 @@ namespace LSPMConsoleCommandHelper
 				if (InLevelStreamingPersistenceManager->GetPropertyValue(InObjectPath, InPropertyName, Result))
 				{
 					FString ResultToString = GetValueToString(Result);
-					UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("SetPropertyValue succeded : Property[%s] = %s for object %s"), *InPropertyName.ToString(), *ResultToString, *InObjectPath);
+					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "SetPropertyValue succeded : Property[%ls] = %ls for object %ls", *InPropertyName.ToString(), *ResultToString, *InObjectPath);
 					return true;
 				}
 			}
@@ -1224,7 +1224,7 @@ namespace LSPMConsoleCommandHelper
 		if (InLevelStreamingPersistenceManager->GetPropertyValue(InObjectPath, InPropertyName, Result))
 		{
 			OutPropertyValue = GetValueToString(Result);
-			UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("GetPropertyValue succeded : Property[%s] = %s for object %s"), *InPropertyName.ToString(), *OutPropertyValue, *InObjectPath);
+			UE_LOGF(LogLevelStreamingPersistenceManager, Log, "GetPropertyValue succeded : Property[%ls] = %ls for object %ls", *InPropertyName.ToString(), *OutPropertyValue, *InObjectPath);
 			return true;
 		}
 		return false;
@@ -1334,7 +1334,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::SetPropertyValueCommand(
 				FString Result;
 				if (Manager->GetPropertyValueAsString(ObjectPath, PropertyName, Result))
 				{
-					UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("GetPropertyValueAsString succeded : Property[%s] = %s for object %s"), *PropertyName.ToString(), *Result, *ObjectPath);
+					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "GetPropertyValueAsString succeded : Property[%ls] = %ls for object %ls", *PropertyName.ToString(), *Result, *ObjectPath);
 					return false;
 				}
 			}			
@@ -1380,7 +1380,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::GetPropertyValueCommand(
 				FString Result;
 				if (Manager->GetPropertyValueAsString(ObjectPath, PropertyName, Result))
 				{
-					UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("GetPropertyValueAsString succeded : Property[%s] = %s for object %s"), *PropertyName.ToString(), *Result, *ObjectPath);
+					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "GetPropertyValueAsString succeded : Property[%ls] = %ls for object %ls", *PropertyName.ToString(), *Result, *ObjectPath);
 					return false;
 				}
 			}
@@ -1403,7 +1403,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::SaveToFileCommand(
 				TArray<uint8> Payload;
 				if (Manager->SerializeTo(Payload))
 				{
-					UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("SaveToFile %s succeeded"), *Filename);
+					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "SaveToFile %ls succeeded", *Filename);
 					*FileWriter << Payload;
 					return false;
 				}
@@ -1428,7 +1428,7 @@ FAutoConsoleCommand ULevelStreamingPersistenceManager::LoadFromFileCommand(
 				*FileReader << Payload;
 				if (Manager->InitializeFrom(Payload))
 				{
-					UE_LOG(LogLevelStreamingPersistenceManager, Log, TEXT("LoadFromFile %s succeeded"), *Filename);
+					UE_LOGF(LogLevelStreamingPersistenceManager, Log, "LoadFromFile %ls succeeded", *Filename);
 					return false;
 				}
 			}

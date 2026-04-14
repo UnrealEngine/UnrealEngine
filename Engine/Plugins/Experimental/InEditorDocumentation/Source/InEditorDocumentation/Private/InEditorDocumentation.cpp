@@ -241,7 +241,7 @@ void FInEditorDocumentationModule::ExtendLevelEditorLayout()
 				FTickerDelegate::CreateLambda([this](float)
 					{
 						FString TutorialUrl = this->GetTutorialUrl();
-						UE_LOG(LogDocumentation, Display, TEXT("Force tutorial url reload after delay: %s"), *TutorialUrl);
+						UE_LOGF(LogDocumentation, Display, "Force tutorial url reload after delay: %ls", *TutorialUrl);
 						this->TutorialWebBrowser->LoadURL(TutorialUrl);
 						return false;
 					}),
@@ -272,7 +272,7 @@ FString FInEditorDocumentationModule::GetTutorialUrl()
 
 	if (!Url.StartsWith(TEXT("https://dev.epicgames.com/")))
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("URL must belong to dev.epicgames.com"));
+		UE_LOGF(LogDocumentation, Display, "URL must belong to dev.epicgames.com");
 		return DefaultUrl;
 	}
 	return Url;
@@ -280,7 +280,7 @@ FString FInEditorDocumentationModule::GetTutorialUrl()
 
 void FInEditorDocumentationModule::HandleLoadErrorContent()
 {
-	UE_LOG(LogDocumentation, Display, TEXT("Page load error"))
+	UE_LOGF(LogDocumentation, Display, "Page load error")
 	FString NotFoundContentPath = FPaths::ProjectDir() / TEXT("Plugins/InEditorDocumentation/Resources/page-not-found.html");
 	FString Content;
 	if (FFileHelper::LoadFileToString(Content, *NotFoundContentPath))
@@ -323,7 +323,7 @@ FString FInEditorDocumentationModule::ConstructSearchUrl()
 				{
 					Url = AsModuleSettings->DocumentationPages[ActorClassName];
 					bConfigUrlFound = true;
-					UE_LOG(LogDocumentation, Display, TEXT("Found class [%s] with url [%s]"), *ActorClassName, *Url)
+					UE_LOGF(LogDocumentation, Display, "Found class [%ls] with url [%ls]", *ActorClassName, *Url)
 				}
 			}
 		}
@@ -341,13 +341,13 @@ FString FInEditorDocumentationModule::ConstructSearchUrl()
 			UrlArguments.Add(*Options);
 
 			Url = FString::Format(TEXT("{0}?query={1}{2}"), UrlArguments);
-			UE_LOG(LogDocumentation, Display, TEXT("Searching edc for actor [%s] with url [%s]"), *ActorClassName, *Url);
+			UE_LOGF(LogDocumentation, Display, "Searching edc for actor [%ls] with url [%ls]", *ActorClassName, *Url);
 		}
 	}
 
 	if (!Url.StartsWith(TEXT("https://dev.epicgames.com/")))
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("URL must belong to dev.epicgames.com"));
+		UE_LOGF(LogDocumentation, Display, "URL must belong to dev.epicgames.com");
 		return DefaultUrl;
 	}
 	return Url;
@@ -421,7 +421,7 @@ bool FInEditorDocumentationModule::HandleEdcNavigation(const FString& NavUrl, co
 	else
 	{
 		// Deny non-EDC links
-		UE_LOG(LogDocumentation, Display, TEXT("URLs external to dev.epicgames.com are disabled"));
+		UE_LOGF(LogDocumentation, Display, "URLs external to dev.epicgames.com are disabled");
 		return true;
 	}
 }
@@ -495,12 +495,12 @@ void FInEditorDocumentationModule::DisplayTutorialToastNotification()
 
 	if (TutorialToast.IsValid())
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Setting toast completion state to pending"));
+		UE_LOGF(LogDocumentation, Display, "Setting toast completion state to pending");
 		TutorialToast.Pin()->SetCompletionState(SNotificationItem::CS_Pending);
 	}
 	else
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Toast invalid"));
+		UE_LOGF(LogDocumentation, Display, "Toast invalid");
 	}
 }
 
@@ -508,7 +508,7 @@ void FInEditorDocumentationModule::HandleTutorialToastCheckboxStateChanged(EChec
 {
 	if (NewState == ECheckBoxState::Checked)
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Checkbox state changed to checked"));
+		UE_LOGF(LogDocumentation, Display, "Checkbox state changed to checked");
 
 		// If the user has checked the state, record it so the toast does not appear again
 		this->bUserDismissedTutorialNotification = true;
@@ -516,18 +516,18 @@ void FInEditorDocumentationModule::HandleTutorialToastCheckboxStateChanged(EChec
 		// If the toast is still valid, set it to complete and remove
 		if (TutorialToast.IsValid())
 		{
-			UE_LOG(LogDocumentation, Display, TEXT("Toast valid, attempting to dismiss"));
+			UE_LOGF(LogDocumentation, Display, "Toast valid, attempting to dismiss");
 			TutorialToast.Pin()->SetCompletionState(SNotificationItem::CS_Success);
 			TutorialToast.Pin()->ExpireAndFadeout();
 		}
 		else
 		{
-			UE_LOG(LogDocumentation, Display, TEXT("Toast invalid"));
+			UE_LOGF(LogDocumentation, Display, "Toast invalid");
 		}
 	}
 	else
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Unrecognized checkbox state change"))
+		UE_LOGF(LogDocumentation, Display, "Unrecognized checkbox state change")
 	}
 }
 
@@ -536,7 +536,7 @@ bool FInEditorDocumentationModule::HandleSettingsModified()
 	const UInEditorDocumentationSettings* Settings = GetDefault<UInEditorDocumentationSettings>();
 	if (Settings->bEnableEdcSearch)
 	{
-		UE_LOG(LogDocumentation, Display, TEXT("Edc search enabled"));
+		UE_LOGF(LogDocumentation, Display, "Edc search enabled");
 
 		// Make search visible
 		if (SearchEntry)
@@ -550,7 +550,7 @@ bool FInEditorDocumentationModule::HandleSettingsModified()
 		// Make invisible
 		if (SearchEntry)
 		{
-			UE_LOG(LogDocumentation, Display, TEXT("Found search entry"));
+			UE_LOGF(LogDocumentation, Display, "Found search entry");
 			bShowSearch = false;
 
 			// Manage this tab through the Level Editor Tab Manager, not the global tab manager
@@ -565,11 +565,11 @@ bool FInEditorDocumentationModule::HandleSettingsModified()
 			// Try to close the search tab
 			if (FindTabResult.IsValid() && FindTabResult->RequestCloseTab())
 			{
-				UE_LOG(LogDocumentation, Display, TEXT("Closed search tab"))
+				UE_LOGF(LogDocumentation, Display, "Closed search tab")
 			}
 			else
 			{
-				UE_LOG(LogDocumentation, Display, TEXT("Could not close search tab"))
+				UE_LOGF(LogDocumentation, Display, "Could not close search tab")
 			}
 
 			UToolMenus::Get()->RefreshMenuWidget(FName(TEXT("SearchEdc")));

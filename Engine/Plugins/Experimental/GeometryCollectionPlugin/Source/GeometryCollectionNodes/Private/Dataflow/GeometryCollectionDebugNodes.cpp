@@ -200,7 +200,7 @@ void FWriteStringToFile::Evaluate(UE::Dataflow::FContext& Context, const FDatafl
 	bool bSuccess = FFileHelper::SaveStringToFile(InContents, *InPath);
 	if (!bSuccess)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Failed to write to file %s:\n\n%s"), *InPath, *InContents);
+		UE_LOGF(LogChaos, Warning, "Failed to write to file %ls:\n\n%ls", *InPath, *InContents);
 	}
 }
 

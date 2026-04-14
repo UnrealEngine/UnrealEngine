@@ -56,7 +56,7 @@ void UEditorTRSGizmoBuilder::UpdateGizmoForSelection(UInteractiveGizmo* Gizmo, c
 
 	if (UTransformGizmo* TransformGizmo = Cast<UTransformGizmo>(Gizmo))
 	{
-		// UE_LOG(LogTemp, Warning, TEXT("UEditorTransformGizmoBuilder::UpdateGizmoForSelection"));
+		// UE_LOGF(LogTemp, Warning, "UEditorTransformGizmoBuilder::UpdateGizmoForSelection");
 
 		const UEditorTransformGizmoContextObject* GizmoContextObject = GetTransformGizmoContext(SceneState);
 		FEditorModeTools* ModeTools = GizmoContextObject ? GizmoContextObject->GetModeTools() : nullptr;

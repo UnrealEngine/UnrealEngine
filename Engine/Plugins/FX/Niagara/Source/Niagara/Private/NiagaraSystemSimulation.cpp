@@ -744,7 +744,7 @@ void FNiagaraSystemSimulation::TransferInstance(FNiagaraSystemInstance* Instance
 
 		// Should never get here!
 		case ENiagaraSystemInstanceState::Spawning:
-			UE_LOG(LogNiagara, Fatal, TEXT("Attempting to transfer an instance that is in the spawning state"));
+			UE_LOGF(LogNiagara, Fatal, "Attempting to transfer an instance that is in the spawning state");
 			break;
 
 		case ENiagaraSystemInstanceState::Running:
@@ -786,14 +786,14 @@ void FNiagaraSystemSimulation::DumpInstance(const FNiagaraSystemInstance* Inst)c
 {
 	ensure(!Inst->HasPendingFinalize());
 
-	UE_LOG(LogNiagara, Log, TEXT("==  %s (%d) ========"), *Inst->GetSystem()->GetFullName(), Inst->SystemInstanceIndex);
-	UE_LOG(LogNiagara, Log, TEXT(".................Spawn................."));
+	UE_LOGF(LogNiagara, Log, "==  %ls (%d) ========", *Inst->GetSystem()->GetFullName(), Inst->SystemInstanceIndex);
+	UE_LOGF(LogNiagara, Log, ".................Spawn.................");
 	SpawnExecContext->Parameters.DumpParameters(false);
 	SpawnInstanceParameterDataSet.Dump(Inst->SystemInstanceIndex, 1, TEXT("Spawn Instance Parameters"));
-	UE_LOG(LogNiagara, Log, TEXT(".................Update................."));
+	UE_LOGF(LogNiagara, Log, ".................Update.................");
 	UpdateExecContext->Parameters.DumpParameters(false);
 	UpdateInstanceParameterDataSet.Dump(Inst->SystemInstanceIndex, 1, TEXT("Update Instance Parameters"));
-	UE_LOG(LogNiagara, Log, TEXT("................. System Instance ................."));
+	UE_LOGF(LogNiagara, Log, "................. System Instance .................");
 	MainDataSet.Dump(Inst->SystemInstanceIndex, 1, TEXT("System Data"));
 }
 
@@ -1753,7 +1753,7 @@ void FNiagaraSystemSimulation::DumpStalledInfo()
 	Builder.Appendf(TEXT("InstancesRunning (%d)\n"), GetSystemInstances(ENiagaraSystemInstanceState::Running).Num());
 	Builder.Appendf(TEXT("InstancesPaused (%d)\n"), GetSystemInstances(ENiagaraSystemInstanceState::Paused).Num());
 
-	UE_LOG(LogNiagara, Fatal, TEXT("NiagaraSystemSimulation(%s) is stalled.\n%s"), *GetNameSafe(GetSystem()), Builder.ToString());
+	UE_LOGF(LogNiagara, Fatal, "NiagaraSystemSimulation(%ls) is stalled.\n%ls", *GetNameSafe(GetSystem()), Builder.ToString());
 }
 
 void FNiagaraSystemSimulation::WaitForConcurrentTickComplete(bool bEnsureComplete)
@@ -1828,9 +1828,9 @@ void FNiagaraSystemSimulation::Tick_Concurrent(FNiagaraSystemSimulationTickConte
 
 	if (GbDumpSystemData || Context.System->bDumpDebugSystemInfo)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("=========================================================="));
-		UE_LOG(LogNiagara, Log, TEXT("Niagara System Sim Tick_Concurrent(): %s"), *Context.System->GetName());
-		UE_LOG(LogNiagara, Log, TEXT("=========================================================="));
+		UE_LOGF(LogNiagara, Log, "==========================================================");
+		UE_LOGF(LogNiagara, Log, "Niagara System Sim Tick_Concurrent(): %ls", *Context.System->GetName());
+		UE_LOGF(LogNiagara, Log, "==========================================================");
 	}
 
 #if STATS
@@ -2067,7 +2067,7 @@ void FNiagaraSystemSimulation::SpawnSystemInstances(FNiagaraSystemSimulationTick
 
 	if (GbDumpSystemData || Context.System->bDumpDebugSystemInfo)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("=== Spwaned %d Systems ==="), NumInstances);
+		UE_LOGF(LogNiagara, Log, "=== Spwaned %d Systems ===", NumInstances);
 		Context.DataSet.GetDestinationDataChecked().Dump(0, NumInstances, TEXT("System Dataset - Post Spawn"));
 		SpawnInstanceParameterDataSet.GetCurrentDataChecked().Dump(0, NumInstances, TEXT("Spawn Instance Parameter Data"));
 	}
@@ -2139,7 +2139,7 @@ void FNiagaraSystemSimulation::UpdateSystemInstances(FNiagaraSystemSimulationTic
 
 		if (GbDumpSystemData || Context.System->bDumpDebugSystemInfo)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("=== Updated %d Systems ==="), NumInstances);
+			UE_LOGF(LogNiagara, Log, "=== Updated %d Systems ===", NumInstances);
 			DestinationData.Dump(0, NumInstances, TEXT("System Data - Post Update"));
 			UpdateInstanceParameterDataSet.GetCurrentDataChecked().Dump(0, NumInstances, TEXT("Update Instance Parameter Data"));
 		}
@@ -2167,7 +2167,7 @@ void FNiagaraSystemSimulation::UpdateSystemInstances(FNiagaraSystemSimulationTic
 
 			if (GbDumpSystemData || Context.System->bDumpDebugSystemInfo)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("=== Spawn Updated %d Systems ==="), SpawnNum);
+				UE_LOGF(LogNiagara, Log, "=== Spawn Updated %d Systems ===", SpawnNum);
 				DestinationData.Dump(OrigNum, SpawnNum, TEXT("System Data - Post Update (new systems)"));
 				UpdateInstanceParameterDataSet.GetCurrentDataChecked().Dump(OrigNum, SpawnNum, TEXT("Update Instance Parameter Data (new systems)"));
 			}
@@ -2279,7 +2279,7 @@ void FNiagaraSystemSimulation::TransferSystemSimResults(FNiagaraSystemSimulation
 						}
 						else
 						{
-							UE_LOG(LogNiagara, Log, TEXT("Skipping DataSetToEmitterEventParameters because EventIdx is out-of-bounds. %d of %d"), EventIdx, DataSetToEmitterEventParameters[EmitterIdx].Num());
+							UE_LOGF(LogNiagara, Log, "Skipping DataSetToEmitterEventParameters because EventIdx is out-of-bounds. %d of %d", EventIdx, DataSetToEmitterEventParameters[EmitterIdx].Num());
 						}
 					}
 				}

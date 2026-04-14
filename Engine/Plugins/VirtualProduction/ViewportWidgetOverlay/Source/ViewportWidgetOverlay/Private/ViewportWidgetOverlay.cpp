@@ -279,7 +279,7 @@ bool UViewportWidgetOverlay::Display(UWorld* InWorld)
 #if WITH_EDITOR
 	if (!EditorTargetViewport.IsValid() && !World->IsGameWorld())
 	{
-		UE_LOG(LogViewportWidgetOverlay, Log, TEXT("No TargetViewport set. Defaulting to FLevelEditorModule::GetFirstActiveLevelViewport."))
+		UE_LOGF(LogViewportWidgetOverlay, Log, "No TargetViewport set. Defaulting to FLevelEditorModule::GetFirstActiveLevelViewport.")
 		if (FModuleManager::Get().IsModuleLoaded(NAME_LevelEditorName))
 		{
 			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(NAME_LevelEditorName);
@@ -289,7 +289,7 @@ bool UViewportWidgetOverlay::Display(UWorld* InWorld)
 
 		if (!EditorTargetViewport.IsValid())
 		{
-			UE_LOG(LogViewportWidgetOverlay, Error, TEXT("FLevelEditorModule::GetFirstActiveLevelViewport found no level viewport. UVPFullScreenUserWidget will not display."))
+			UE_LOGF(LogViewportWidgetOverlay, Error, "FLevelEditorModule::GetFirstActiveLevelViewport found no level viewport. UVPFullScreenUserWidget will not display.")
 			return false;
 		}
 	}
@@ -304,7 +304,7 @@ bool UViewportWidgetOverlay::Display(UWorld* InWorld)
 		const bool bCreatedWidget = InitWidget();
 		if (!bCreatedWidget)
 		{
-			UE_LOG(LogViewportWidgetOverlay, Error, TEXT("Failed to create subwidget for UVPFullScreenUserWidget."));
+			UE_LOGF(LogViewportWidgetOverlay, Error, "Failed to create subwidget for UVPFullScreenUserWidget.");
 			return false;
 		}
 		
@@ -428,7 +428,7 @@ bool UViewportWidgetOverlay::InitWidget()
 
 	// Could fail e.g. if the class has been marked deprecated or abstract.
 	Widget = CreateWidget(World.Get(), WidgetClass);
-	UE_CLOG(!Widget, LogViewportWidgetOverlay, Warning, TEXT("Failed to create widget with class %s. Review the log for more info."), *WidgetClass->GetPathName())
+	UE_CLOGF(!Widget, LogViewportWidgetOverlay, Warning, "Failed to create widget with class %ls. Review the log for more info.", *WidgetClass->GetPathName())
 	if (Widget)
 	{
 		Widget->SetFlags(RF_Transient);

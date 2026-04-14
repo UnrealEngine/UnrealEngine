@@ -30,7 +30,7 @@ TFuture<bool> UWebAPIOpenAPIFactory::ImportWebAPI(UWebAPIDefinition* InDefinitio
 	TSharedPtr<FJsonObject> JsonObject;
 	if(!FJsonSerializer::Deserialize(TJsonReaderFactory<TCHAR>::Create(InFileContents), JsonObject))
 	{
-		UE_LOG(LogWebAPIOpenAPI, Error, TEXT("Couldn't deserialize file contents as Json"));
+		UE_LOGF(LogWebAPIOpenAPI, Error, "Couldn't deserialize file contents as Json");
 		return MakeFulfilledPromise<bool>(false).GetFuture();
 	}
 

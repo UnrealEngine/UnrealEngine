@@ -38,7 +38,7 @@ namespace UE::MetaHuman
 
 		if (!RigGeometry.IsValid(InDNAMeshIndex))
 		{
-			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("DNA mesh index is not valid for DNA reader"));
+			UE_LOGF(LogMetaHumanCoreTechLib, Warning, "DNA mesh index is not valid for DNA reader");
 			return {};
 		}
 

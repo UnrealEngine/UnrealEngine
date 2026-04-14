@@ -693,13 +693,13 @@ void FQuadricSkeletalMeshReduction::ConvertToFSkinnedSkeletalMesh(
 		// Report any error with invalid bone weights
 		if (!bHasValidBoneWeights && !SkipSection(SectionIndex))
 		{
-			UE_LOG(LogSkeletalMeshReduction, Warning, TEXT("Building LOD %d - Encountered non normalized vertex weights in source. %s"), LODIndex, *SkeletalMeshName);
+			UE_LOGF(LogSkeletalMeshReduction, Warning, "Building LOD %d - Encountered non normalized vertex weights in source. %ls", LODIndex, *SkeletalMeshName);
 		}
 	}
 
 	if (NumBadNTBSpace > 0)
 	{
-		UE_LOG(LogSkeletalMeshReduction, Warning, TEXT("There were NaNs in the Tangent Space of %d source model vertices. %s"), NumBadNTBSpace, *SkeletalMeshName);
+		UE_LOGF(LogSkeletalMeshReduction, Warning, "There were NaNs in the Tangent Space of %d source model vertices. %ls", NumBadNTBSpace, *SkeletalMeshName);
 	}
 
 	// -- Make the index buffer; skipping the "SkipSections"
@@ -1199,7 +1199,7 @@ float FQuadricSkeletalMeshReduction::SimplifyMesh( const FSkeletalMeshOptimizati
 
 	if (PercentNMEdges != 0.f)
 	{ 
-		UE_LOG(LogSkeletalMeshReduction, Log, TEXT("%s-percent of edges are shared by more than two triangles, these may cause problems."),  *PrettyPercentNMEdges);
+		UE_LOGF(LogSkeletalMeshReduction, Log, "%ls-percent of edges are shared by more than two triangles, these may cause problems.",  *PrettyPercentNMEdges);
 	}
 	// Add additional control parameters to the simplifier.
 
@@ -1837,7 +1837,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 
 	if (bOptimizeMesh)
 	{
-		UE_LOG(LogSkeletalMeshReduction, Log, TEXT("Reducing skeletal mesh for LOD %d "), LODIndex);
+		UE_LOGF(LogSkeletalMeshReduction, Log, "Reducing skeletal mesh for LOD %d ", LODIndex);
 	}
 	
 	// Generate a single skinned mesh form the SrcModel.  This mesh has per-vertex tangent space.
@@ -1910,7 +1910,7 @@ bool FQuadricSkeletalMeshReduction::ReduceSkeletalLODModel( const FSkeletalMeshL
 					Settings.MaxNumOfVerts = FMath::Max(Settings.MaxNumOfVerts - ExcessVerts, (uint32)6);
 				}
 
-				UE_LOG(LogSkeletalMeshReduction, Log, TEXT("Chunking to limit unique bones per section generated additional vertices - continuing simplification of LOD %d "), LODIndex);
+				UE_LOGF(LogSkeletalMeshReduction, Log, "Chunking to limit unique bones per section generated additional vertices - continuing simplification of LOD %d ", LODIndex);
 				ConvertToFSkinnedSkeletalMesh(SrcModel, BoneMatrices, LODIndex, SkinnedSkeletalMesh, SkeletalMeshName, VertexAttributeInfos);
 			}
 			else

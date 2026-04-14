@@ -148,7 +148,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 		}
 		else if (SMSettings->MeshSelectorParameters)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *SMSettings->MeshSelectorParameters->GetName());
+			UE_LOGF(LogPCG, Error, "Mesh selector not supported by GPU Static Mesh Spawner: %ls", *SMSettings->MeshSelectorParameters->GetName());
 		}
 
 		// Allocate bounds if the spawner will write more than one unique value for the mesh bounds.

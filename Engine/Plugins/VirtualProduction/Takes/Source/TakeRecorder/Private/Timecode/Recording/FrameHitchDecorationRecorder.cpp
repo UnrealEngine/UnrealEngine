@@ -83,8 +83,8 @@ void FFrameHitchDecorationRecorder::OnTickRecording(UTakeRecorder* InTakeRecorde
 	// So we ask the UTimecodeRegressionProvider what it sampled to make sure we use the timecode that this frame was supposed to have at the beginning of this frame.
 	// For the target timecode, we shoul make sure to use exatly the timecode that was sampled at the beginning of this frame... when FApp::CurrentFrameTime was set.
 	const TOptional<FQualifiedFrameTime> LastSampled = TimecodeProvider ? TimecodeProvider->GetLastSampledFrameTime() : TOptional<FQualifiedFrameTime>{};
-	UE_CLOG(!LastSampled, LogTakesCore, Warning,
-		TEXT("No timecode was sampled by the linear regression. Hitch analysis data for frame %s will use actual frame time instead of underlying target frame time. Hitch visualization will be inaccurate for this frame."),
+	UE_CLOGF(!LastSampled, LogTakesCore, Warning,
+		"No timecode was sampled by the linear regression. Hitch analysis data for frame %ls will use actual frame time instead of underlying target frame time. Hitch visualization will be inaccurate for this frame.",
 		*InCurrentFrameTime.ToTimecode().ToString()
 		);
 	

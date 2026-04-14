@@ -122,12 +122,12 @@ FNiagaraStackFunctionInputOverrideMergeAdapter::FNiagaraStackFunctionInputOverri
 		}
 		else
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Invalid Stack Graph - Unsupported input node connection. Owning Node: %s"), *OverrideNode->GetPathName());
+			UE_LOGF(LogNiagaraEditor, Error, "Invalid Stack Graph - Unsupported input node connection. Owning Node: %ls", *OverrideNode->GetPathName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("Invalid Stack Graph - Input had multiple connections. Owning Node: %s"), *OverrideNode->GetPathName());
+		UE_LOGF(LogNiagaraEditor, Error, "Invalid Stack Graph - Input had multiple connections. Owning Node: %ls", *OverrideNode->GetPathName());
 	}
 }
 
@@ -249,7 +249,7 @@ FNiagaraStackFunctionMergeAdapter::FNiagaraStackFunctionMergeAdapter(const FVers
 	UNiagaraNodeOutput* FunctionCallOutputNode = FNiagaraStackGraphUtilities::GetEmitterOutputNodeForStackNode(*FunctionCallNode);
 	if (FunctionCallOutputNode == nullptr)
 	{
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("FunctionCallOutputNode is nullptr in FNiagaraStackFunctionMergeAdapter, results may be incorrect"));
+		UE_LOGF(LogNiagaraEditor, Warning, "FunctionCallOutputNode is nullptr in FNiagaraStackFunctionMergeAdapter, results may be incorrect");
 	}
 	FCompileConstantResolver ConstantResolver = FunctionCallOutputNode ? FCompileConstantResolver(InOwningEmitter, FunctionCallOutputNode->GetUsage()) : FCompileConstantResolver();
 
@@ -1754,19 +1754,19 @@ INiagaraMergeManager::FMergeEmitterResults FNiagaraScriptMergeManager::MergeEmit
 		MergeResults.ErrorMessages.Append(StackNotesDiffs.ErrorMessages);
 
 #if 0
-		UE_LOG(LogNiagaraEditor, Log, TEXT("A"));
+		UE_LOGF(LogNiagaraEditor, Log, "A");
 		//for (FNiagaraEmitterHandle& EmitterHandle : EmitterHandles)
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("Emitter Handle: %s"), *EmitterHandle.GetUniqueInstanceName());
+			//UE_LOGF(LogNiagara, Log, "Emitter Handle: %ls", *EmitterHandle.GetUniqueInstanceName());
 			UNiagaraScript* UpdateScript = MergedInstance->GetScript(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
 			UNiagaraScript* SpawnScript = MergedInstance->GetScript(ENiagaraScriptUsage::ParticleSpawnScript, FGuid());
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Spawn Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Spawn Parameters");
 			SpawnScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Spawn RI Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Spawn RI Parameters");
 			SpawnScript->RapidIterationParameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Update Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Update Parameters");
 			UpdateScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Update RI Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Update RI Parameters");
 			UpdateScript->RapidIterationParameters.DumpParameters();
 		}
 #endif
@@ -1780,19 +1780,19 @@ INiagaraMergeManager::FMergeEmitterResults FNiagaraScriptMergeManager::MergeEmit
 		MergeResults.ErrorMessages.Append(ChangeIdResults.ErrorMessages);
 		
 #if 0
-		UE_LOG(LogNiagaraEditor, Log, TEXT("B"));
+		UE_LOGF(LogNiagaraEditor, Log, "B");
 		//for (FNiagaraEmitterHandle& EmitterHandle : EmitterHandles)
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("Emitter Handle: %s"), *EmitterHandle.GetUniqueInstanceName());
+			//UE_LOGF(LogNiagara, Log, "Emitter Handle: %ls", *EmitterHandle.GetUniqueInstanceName());
 			UNiagaraScript* UpdateScript = MergedInstance->GetScript(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
 			UNiagaraScript* SpawnScript = MergedInstance->GetScript(ENiagaraScriptUsage::ParticleSpawnScript, FGuid());
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Spawn Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Spawn Parameters");
 			SpawnScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Spawn RI Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Spawn RI Parameters");
 			SpawnScript->RapidIterationParameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Update Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Update Parameters");
 			UpdateScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Update RI Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Update RI Parameters");
 			UpdateScript->RapidIterationParameters.DumpParameters();
 		}
 #endif
@@ -1800,19 +1800,19 @@ INiagaraMergeManager::FMergeEmitterResults FNiagaraScriptMergeManager::MergeEmit
 		FNiagaraStackGraphUtilities::CleanUpStaleRapidIterationParameters(VersionedMergedInstance);
 
 #if 0
-		UE_LOG(LogNiagaraEditor, Log, TEXT("C"));
+		UE_LOGF(LogNiagaraEditor, Log, "C");
 		//for (FNiagaraEmitterHandle& EmitterHandle : EmitterHandles)
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("Emitter Handle: %s"), *EmitterHandle.GetUniqueInstanceName());
+			//UE_LOGF(LogNiagara, Log, "Emitter Handle: %ls", *EmitterHandle.GetUniqueInstanceName());
 			UNiagaraScript* UpdateScript = MergedInstance->GetScript(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
 			UNiagaraScript* SpawnScript = MergedInstance->GetScript(ENiagaraScriptUsage::ParticleSpawnScript, FGuid());
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Spawn Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Spawn Parameters");
 			SpawnScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Spawn RI Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Spawn RI Parameters");
 			SpawnScript->RapidIterationParameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Update Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Update Parameters");
 			UpdateScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Update RI Parameters"));
+			UE_LOGF(LogNiagaraEditor, Log, "Update RI Parameters");
 			UpdateScript->RapidIterationParameters.DumpParameters();
 		}
 #endif
@@ -3802,7 +3802,7 @@ FNiagaraScriptMergeManager::FApplyDiffResults FNiagaraScriptMergeManager::ApplyE
 						//if(!ensure(NewChild != nullptr))
 						if(NewChild == nullptr)
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Item %s could not be added during merge process"), *AddedInput->ToString());
+							UE_LOGF(LogNiagaraEditor, Log, "Item %ls could not be added during merge process", *AddedInput->ToString());
 						}
 						else
 						{

@@ -207,7 +207,7 @@ FString UMetaHumanFaceAnimationSolver::SetEasyToEditControlConstraints(const FSt
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to set animator friendly controls"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to set animator friendly controls");
 	}
 
 	return JsonObjectAsString(JsonObject);
@@ -255,7 +255,7 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'geometryWeight' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'geometryWeight' field");
 					}
 
 					bool bUseActorDistanceWeight;
@@ -265,17 +265,17 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'useActorDistanceWeight' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'useActorDistanceWeight' field");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'icp' field"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'icp' field");
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'pca' field"));
+				UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'pca' field");
 			}
 		}
 
@@ -294,17 +294,17 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'smoothness' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'smoothness' field");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'eye tracking' field"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'eye tracking' field");
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'eyesolve' field"));
+				UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'eyesolve' field");
 			}
 		}
 
@@ -323,17 +323,17 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'poseBasedOnly' field"));
+						UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'poseBasedOnly' field");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'teeth tracking' field"));
+					UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'teeth tracking' field");
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to find 'teethsolve' field"));
+				UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to find 'teethsolve' field");
 			}
 		}
 
@@ -341,7 +341,7 @@ FString UMetaHumanFaceAnimationSolver::GetSolverConfigData(UCaptureData* InCaptu
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to deserialize json"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to deserialize json");
 	}
 
 	return SolverConfigData;
@@ -404,7 +404,7 @@ FString UMetaHumanFaceAnimationSolver::JsonObjectAsString(TSharedPtr<FJsonObject
 
 	if (!InJsonObject || !FJsonSerializer::Serialize(InJsonObject.ToSharedRef(), JsonWriter))
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to serialize json"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to serialize json");
 	}
 
 	return JsonString;

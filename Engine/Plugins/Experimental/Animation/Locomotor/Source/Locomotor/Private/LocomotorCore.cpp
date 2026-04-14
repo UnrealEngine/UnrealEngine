@@ -260,14 +260,14 @@ void FLocomotor::UpdateWorldSpeedAndPhase()
 	}
 
 	// DEBUG OUTPUT
-	//UE_LOG(LogTemp, Warning, TEXT("Distance to Goal  : %f"), DistanceToGoal);
-	//UE_LOG(LogTemp, Warning, TEXT("Stopping Distance : %f"), CurrentStoppingDistance);
-	//UE_LOG(LogTemp, Warning, TEXT("Current speed     : %f"), CurrentSpeed);
-	//UE_LOG(LogTemp, Warning, TEXT("Phase   speed     : %f"), CurrentPhaseSpeed);
-	//UE_LOG(LogTemp, Warning, TEXT("Delta time        : %f"), Settings.DeltaTime);
-	//UE_LOG(LogTemp, Warning, TEXT("PercentOfMaxSpeed : %f"), CurrentPercentOfMaxSpeed);
-	//UE_LOG(LogTemp, Warning, TEXT("Current Stride    : %f"), CurrentStrideLength);
-	//UE_LOG(LogTemp, Warning, TEXT("Accelerating      : %s"), bAccelerating ? TEXT("Accelerating") : TEXT("Decelerating"));
+	//UE_LOGF(LogTemp, Warning, "Distance to Goal  : %f", DistanceToGoal);
+	//UE_LOGF(LogTemp, Warning, "Stopping Distance : %f", CurrentStoppingDistance);
+	//UE_LOGF(LogTemp, Warning, "Current speed     : %f", CurrentSpeed);
+	//UE_LOGF(LogTemp, Warning, "Phase   speed     : %f", CurrentPhaseSpeed);
+	//UE_LOGF(LogTemp, Warning, "Delta time        : %f", Settings.DeltaTime);
+	//UE_LOGF(LogTemp, Warning, "PercentOfMaxSpeed : %f", CurrentPercentOfMaxSpeed);
+	//UE_LOGF(LogTemp, Warning, "Current Stride    : %f", CurrentStrideLength);
+	//UE_LOGF(LogTemp, Warning, "Accelerating      : %ls", bAccelerating ? TEXT("Accelerating") : TEXT("Decelerating"));
 }
 
 void FLocomotor::UpdateFeetTargets()
@@ -345,7 +345,7 @@ void FLocomotor::UpdateFeetTargets()
 			FLocomotorFoot& Foot = *FootPtr;
 			Foot.CurrentPhase = Foot.TargetPhase = WrapPhaseInRange(CurrentGlobalPhase + Foot.Settings.StaticPhaseOffset);
 			Foot.FootPhaseWhenSwingEnds = 0.5f;
-			//UE_LOG(LogTemp, Warning, TEXT("Force updating feet phases: %f"), Foot.CurrentPhase);
+			//UE_LOGF(LogTemp, Warning, "Force updating feet phases: %f", Foot.CurrentPhase);
 		}
 	}
 
@@ -383,7 +383,7 @@ void FLocomotor::UpdateFeetTargets()
 			const float StaticOffsetOfFoot = Foot.Settings.StaticPhaseOffset;
 			Foot.TargetPhase = WrapPhaseInRange(CurrentGlobalPhase + StaticOffsetOfFoot + PhaseOffsetOfSet);
 			Foot.CurrentPhase = BlendTowardsTargetPhase(Foot.CurrentPhase, Foot.TargetPhase, PhaseBlendRate);
-			//UE_LOG(LogTemp, Warning, TEXT("Updating foot phase Current/Target: %f, %f"), Foot.CurrentPhase, Foot.TargetPhase);
+			//UE_LOGF(LogTemp, Warning, "Updating foot phase Current/Target: %f, %f", Foot.CurrentPhase, Foot.TargetPhase);
 		}
 		
 		// if unplanting this tick, we need to calculate the phase when swing ends (locked it in for the duration of the step)
@@ -719,11 +719,11 @@ void FLocomotor::AnimateFeet()
 	//const FLocomotorFoot& Foot = *AllFeet[3];
 	//float PercentSwing = FMath::GetRangePct(0.f, Foot.FootPhaseWhenSwingEnds, Foot.CurrentPhase);
 	//float PercentSwingBasedOnFoot = FMath::GetRangePct(0.0f, Foot.FootPhaseWhenSwingEnds, Foot.CurrentPhase);
-	//UE_LOG(LogTemp, Warning, TEXT("CurrentPhase:            %f"), Foot.CurrentPhase);
-	//UE_LOG(LogTemp, Warning, TEXT("PercentSwing:            %f"), PercentSwing);
-	//UE_LOG(LogTemp, Warning, TEXT("PercentSwingBasedOnFoot: %f"), PercentSwingBasedOnFoot);
-	//UE_LOG(LogTemp, Warning, TEXT("PhaseWhenSwingEnds:      %f"), Foot.FootPhaseWhenSwingEnds);
-	//UE_LOG(LogTemp, Warning, TEXT("InSwingPhase:            %s"), Foot.bInSwingPhase ? TEXT("True") : TEXT("False"));
+	//UE_LOGF(LogTemp, Warning, "CurrentPhase:            %f", Foot.CurrentPhase);
+	//UE_LOGF(LogTemp, Warning, "PercentSwing:            %f", PercentSwing);
+	//UE_LOGF(LogTemp, Warning, "PercentSwingBasedOnFoot: %f", PercentSwingBasedOnFoot);
+	//UE_LOGF(LogTemp, Warning, "PhaseWhenSwingEnds:      %f", Foot.FootPhaseWhenSwingEnds);
+	//UE_LOGF(LogTemp, Warning, "InSwingPhase:            %ls", Foot.bInSwingPhase ? TEXT("True") : TEXT("False"));
 }
 
 void FLocomotor::UpdateBody()

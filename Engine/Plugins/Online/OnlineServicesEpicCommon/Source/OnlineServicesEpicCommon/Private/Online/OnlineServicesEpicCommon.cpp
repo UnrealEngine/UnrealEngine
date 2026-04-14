@@ -32,7 +32,7 @@ bool FOnlineServicesEpicCommon::PreInit()
 	
 	if (!EOSPlatformHandle)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] InstanceName=%s InstanceConfigName=%s EOSPlatformHandle=nullptr."), __FUNCTION__, *InstanceName.ToString(), *InstanceConfigName.ToString());
+		UE_LOGF(LogOnlineServices, Warning, "[%s] InstanceName=%ls InstanceConfigName=%ls EOSPlatformHandle=nullptr.", __FUNCTION__, *InstanceName.ToString(), *InstanceConfigName.ToString());
 		return false;
 	}
 
@@ -79,12 +79,12 @@ void FOnlineServicesEpicCommon::WarnIfEncryptionKeyMissing(const FString& Interf
 			const FString& EncryptionKey = Config->EncryptionKey;
 			if (EncryptionKey.IsEmpty())
 			{
-				UE_LOG(LogOnlineServices, Verbose, TEXT("%s interface not available due to missing ClientEncryptionKey in config."), *InterfaceName);
+				UE_LOGF(LogOnlineServices, Verbose, "%ls interface not available due to missing ClientEncryptionKey in config.", *InterfaceName);
 			}
 			else
 			{
 				// If we have an encryption key and still can't get the interface, something weird is going on.
-				UE_LOG(LogOnlineServices, Warning, TEXT("%s interface not available despite encryption key being present."), *InterfaceName);
+				UE_LOGF(LogOnlineServices, Warning, "%ls interface not available despite encryption key being present.", *InterfaceName);
 			}
 		}
 	}

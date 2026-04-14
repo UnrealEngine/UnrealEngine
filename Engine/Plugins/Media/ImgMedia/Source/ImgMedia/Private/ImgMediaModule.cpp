@@ -215,11 +215,11 @@ private:
 		if (GlobalCache)
 		{
 			GlobalCache->EmptyCache();
-			UE_LOG(LogImgMedia, Log, TEXT("GlobalCache Emptied."));
+			UE_LOGF(LogImgMedia, Log, "GlobalCache Emptied.");
 		}
 		else
 		{
-			UE_LOG(LogImgMedia, Warning, TEXT("Unable to empty GlobalCache. It is either deleted or not created yet."));
+			UE_LOGF(LogImgMedia, Warning, "Unable to empty GlobalCache. It is either deleted or not created yet.");
 		}
 	}
 

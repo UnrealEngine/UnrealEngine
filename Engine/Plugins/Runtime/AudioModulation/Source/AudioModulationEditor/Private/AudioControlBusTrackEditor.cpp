@@ -146,7 +146,7 @@ void FAudioControlBusTrackEditor::AddControlBusAssetTrackToSequence(const FAsset
 
 	if (NewTrack == nullptr)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Control Bus Track: New track could not be added for sequence %s"), *MovieScene->GetName());
+		UE_LOGF(LogMovieScene, Warning, "Control Bus Track: New track could not be added for sequence %ls", *MovieScene->GetName());
 		return;
 	}
 

@@ -820,8 +820,8 @@ namespace UE::UsdInfoCache::Private
 			{EGeometryCachePrimState::ValidRoot, TEXT("ValidRoot")},
 		};
 
-		UE_LOG(LogTemp, Log, TEXT("Built info cache"));
-		UE_LOG(LogTemp, Log, TEXT("Format: \"[Prim name]: [Collapses subtree?], [Can subtree be collapsed?], [Geometry cache depth], [Geometry cache state]\""));
+		UE_LOGF(LogTemp, Log, "Built info cache");
+		UE_LOGF(LogTemp, Log, "Format: \"[Prim name]: [Collapses subtree?], [Can subtree be collapsed?], [Geometry cache depth], [Geometry cache state]\"");
 
 		TFunction<void(uint64, const FString&)> OutputPrim = nullptr;
 		OutputPrim = [&Impl, &OutputPrim](uint64 PrimIndex, const FString& Indent)
@@ -830,10 +830,10 @@ namespace UE::UsdInfoCache::Private
 
 			const FString* FoundGeometryCacheStateString = GeometryCacheStateStrings.Find(Info.GeometryCacheState);
 
-			UE_LOG(
+			UE_LOGF(
 				LogTemp,
 				Log,
-				TEXT("%s%s: %s, %s, %d, %s"),
+				"%ls%ls: %ls, %ls, %d, %ls",
 				*Indent,
 				*Info.PrimPath.GetName(),
 				Info.bCollapsesChildren ? TEXT("yes") : TEXT("no"),

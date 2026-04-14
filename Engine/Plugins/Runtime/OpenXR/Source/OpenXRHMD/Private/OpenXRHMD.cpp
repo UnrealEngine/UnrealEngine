@@ -427,7 +427,7 @@ bool FOpenXRHMD::GetCurrentInteractionProfile(const EControllerHand Hand, FStrin
 	const XrPath Path = GetUserPathForControllerHand(Hand);
 	if (Path == XR_NULL_PATH)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("GetCurrentInteractionProfile failed because that EControllerHandValue %i does not map to a user path!"), int(Hand));
+		UE_LOGF(LogHMD, Warning, "GetCurrentInteractionProfile failed because that EControllerHandValue %i does not map to a user path!", int(Hand));
 		return false;
 	}
 
@@ -452,13 +452,13 @@ bool FOpenXRHMD::GetCurrentInteractionProfile(const EControllerHand Hand, FStrin
 		else
 		{
 			FString PathStr = FOpenXRPath(Path);
-			UE_LOG(LogHMD, Warning, TEXT("GetCurrentInteractionProfile for %i (%s) failed because xrGetCurrentInteractionProfile failed with result %s."), int(Hand), *PathStr, OpenXRResultToString(Result));
+			UE_LOGF(LogHMD, Warning, "GetCurrentInteractionProfile for %i (%ls) failed because xrGetCurrentInteractionProfile failed with result %ls.", int(Hand), *PathStr, OpenXRResultToString(Result));
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogHMD, Warning, TEXT("GetCurrentInteractionProfile for %i failed because session is null!"), int(Hand));
+		UE_LOGF(LogHMD, Warning, "GetCurrentInteractionProfile for %i failed because session is null!", int(Hand));
 		return false;
 	}
 
@@ -494,7 +494,7 @@ FVector2D FOpenXRHMD::GetPlayAreaBounds(EHMDTrackingOrigin::Type Origin) const
 		}
 		else
 		{
-			UE_LOG(LogHMD, Warning, TEXT("GetPlayAreaBounds(EHMDTrackingOrigin::CustomOpenXR), but we are not using a custom reference space now. Returning zero vector."));
+			UE_LOGF(LogHMD, Warning, "GetPlayAreaBounds(EHMDTrackingOrigin::CustomOpenXR), but we are not using a custom reference space now. Returning zero vector.");
 			return FVector2D::ZeroVector;
 		}
 	default:
@@ -506,7 +506,7 @@ FVector2D FOpenXRHMD::GetPlayAreaBounds(EHMDTrackingOrigin::Type Origin) const
 	const XrResult Result = xrGetReferenceSpaceBoundsRect(Session, Space, &Bounds);
 	if (Result != XR_SUCCESS)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("GetPlayAreaBounds xrGetReferenceSpaceBoundsRect with reference space %s failed with result %s. Returning zero vector."), OpenXRReferenceSpaceTypeToString(Space), OpenXRResultToString(Result));
+		UE_LOGF(LogHMD, Warning, "GetPlayAreaBounds xrGetReferenceSpaceBoundsRect with reference space %ls failed with result %ls. Returning zero vector.", OpenXRReferenceSpaceTypeToString(Space), OpenXRResultToString(Result));
 		return FVector2D::ZeroVector;
 	}
 	
@@ -895,7 +895,7 @@ void FOpenXRHMD::Recenter(EOrientPositionSelector::Type Selector, float Yaw)
 	const XrTime TargetTime = GetDisplayTime();
 	if (TargetTime == 0)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("Could not retrieve a valid head pose for recentering."));
+		UE_LOGF(LogHMD, Warning, "Could not retrieve a valid head pose for recentering.");
 		return;
 	}
 
@@ -993,7 +993,7 @@ void FOpenXRHMD::SetTrackingOrigin(EHMDTrackingOrigin::Type NewOrigin)
 {
 	if (NewOrigin == EHMDTrackingOrigin::View)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("SetTrackingOrigin(EHMDTrackingOrigin::View) called, which is invalid (We allow getting the view transform as a tracking space, but we do not allow setting the tracking space origin to the View).  We are setting the tracking space to Local, to maintain legacy behavior, however ideally the blueprint calling this would be fixed to use Local space."));
+		UE_LOGF(LogHMD, Warning, "SetTrackingOrigin(EHMDTrackingOrigin::View) called, which is invalid (We allow getting the view transform as a tracking space, but we do not allow setting the tracking space origin to the View).  We are setting the tracking space to Local, to maintain legacy behavior, however ideally the blueprint calling this would be fixed to use Local space.");
 		TrackingSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;  // Local space is always supported
 	}
 
@@ -1001,7 +1001,7 @@ void FOpenXRHMD::SetTrackingOrigin(EHMDTrackingOrigin::Type NewOrigin)
 	{
 		if (!bUseCustomReferenceSpace)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("SetTrackingOrigin(EHMDTrackingOrigin::CustomOpenXR) called when bUseCustomReferenceSpace is false.  This call is being ignored.  Reference space will remain %s."), OpenXRReferenceSpaceTypeToString(TrackingSpaceType));
+			UE_LOGF(LogHMD, Warning, "SetTrackingOrigin(EHMDTrackingOrigin::CustomOpenXR) called when bUseCustomReferenceSpace is false.  This call is being ignored.  Reference space will remain %ls.", OpenXRReferenceSpaceTypeToString(TrackingSpaceType));
 			return;
 		}
 		// The case, where we set to custom and custom is supported doesn't need to do anything.
@@ -1011,7 +1011,7 @@ void FOpenXRHMD::SetTrackingOrigin(EHMDTrackingOrigin::Type NewOrigin)
 	
 	if (bUseCustomReferenceSpace)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("SetTrackingOrigin(%i) called when bUseCustomReferenceSpace is true.  This call is being ignored.  Reference space will remain custom %s."), NewOrigin, OpenXRReferenceSpaceTypeToString(TrackingSpaceType));
+		UE_LOGF(LogHMD, Warning, "SetTrackingOrigin(%i) called when bUseCustomReferenceSpace is true.  This call is being ignored.  Reference space will remain custom %ls.", NewOrigin, OpenXRReferenceSpaceTypeToString(TrackingSpaceType));
 		return;
 	}
 
@@ -1057,7 +1057,7 @@ EHMDTrackingOrigin::Type FOpenXRHMD::GetTrackingOrigin() const
 		}
 		else
 		{
-			UE_LOG(LogHMD, Warning, TEXT("GetTrackingOrigin() called when unexpected tracking space %s is in use.  Returning EHMDTrackingOrigin::Local because it gives the fewest guarantees, but this value is not correct!  Perhaps this function needs to support more TrackingSpaceTypes?"), OpenXRReferenceSpaceTypeToString(TrackingSpaceType));
+			UE_LOGF(LogHMD, Warning, "GetTrackingOrigin() called when unexpected tracking space %ls is in use.  Returning EHMDTrackingOrigin::Local because it gives the fewest guarantees, but this value is not correct!  Perhaps this function needs to support more TrackingSpaceTypes?", OpenXRReferenceSpaceTypeToString(TrackingSpaceType));
 			check(false);
 			return EHMDTrackingOrigin::Local;
 		}
@@ -1782,7 +1782,7 @@ bool FOpenXRHMD::ReconfigureForShaderPlatform(EShaderPlatform NewShaderPlatform)
 
 	ConfiguredShaderPlatform = NewShaderPlatform;
 
-	UE_LOG(LogHMD, Log, TEXT("HMD configured for shader platform %s, bIsMobileMultiViewEnabled=%d, bProjectionLayerAlphaEnabled=%d"),
+	UE_LOGF(LogHMD, Log, "HMD configured for shader platform %ls, bIsMobileMultiViewEnabled=%d, bProjectionLayerAlphaEnabled=%d",
 		*LexToString(ConfiguredShaderPlatform),
 		bIsMobileMultiViewEnabled,
 		bProjectionLayerAlphaEnabled
@@ -2008,7 +2008,7 @@ void FOpenXRHMD::BuildOcclusionMeshes()
 
 	if (!bAnyViewSucceeded)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Failed to create all visibility mask meshes for device/views. Abandoning visibility mask."));
+		UE_LOGF(LogHMD, Error, "Failed to create all visibility mask meshes for device/views. Abandoning visibility mask.");
 
 		HiddenAreaMeshes.Empty();
 		VisibleAreaMeshes.Empty();
@@ -2038,7 +2038,7 @@ bool FOpenXRHMD::BuildOcclusionMesh(XrVisibilityMaskTypeKHR Type, int View, FHMD
 	}
 	if (!VisibilityMask.indexCountOutput || (VisibilityMask.indexCountOutput % 3) != 0 || VisibilityMask.vertexCountOutput == 0)
 	{
-		UE_LOG(LogHMD, Error, TEXT("Visibility Mask Mesh returned from runtime is invalid."));
+		UE_LOGF(LogHMD, Error, "Visibility Mask Mesh returned from runtime is invalid.");
 		return false;
 	}
 
@@ -2198,7 +2198,7 @@ bool FOpenXRHMD::OnStereoStartup()
 
 	if (!AcquireSystemIdAndProperties())
 	{
-		UE_LOG(LogHMD, Error, TEXT("Failed to get an OpenXR system, please check that you have a VR headset connected."));
+		UE_LOGF(LogHMD, Error, "Failed to get an OpenXR system, please check that you have a VR headset connected.");
 		return false;
 	}
 
@@ -2237,7 +2237,7 @@ bool FOpenXRHMD::OnStereoStartup()
 	// If there is no supported view configuration type, use the first option as a last resort.
 	if (!ensure(SelectedViewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_MAX_ENUM))
 	{
-		UE_LOG(LogHMD, Error, TEXT("No compatible view configuration type found, falling back to runtime preferred type."));
+		UE_LOGF(LogHMD, Error, "No compatible view configuration type found, falling back to runtime preferred type.");
 		SelectedViewConfigurationType = PreferredFallbackType;
 	}
 
@@ -2272,7 +2272,7 @@ bool FOpenXRHMD::OnStereoStartup()
 		SessionInfo.next = RenderBridge->GetGraphicsBinding(System);
 		if (!SessionInfo.next)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("Failed to get an OpenXR graphics binding, editor restart required."));
+			UE_LOGF(LogHMD, Warning, "Failed to get an OpenXR graphics binding, editor restart required.");
 #if WITH_EDITOR
 			ShowRestartWarning(LOCTEXT("EditorRestartMsg_Title", "Editor Restart Required"));
 #endif
@@ -2288,11 +2288,11 @@ bool FOpenXRHMD::OnStereoStartup()
 
 	if (!XR_ENSURE(xrCreateSession(Instance, &SessionInfo, &Session)))
 	{
-		UE_LOG(LogHMD, Warning, TEXT("xrCreateSession failed."))
+		UE_LOGF(LogHMD, Warning, "xrCreateSession failed.")
 		return false;
 	}
 
-	UE_LOG(LogHMD, Verbose, TEXT("xrCreateSession created %llu"), Session);
+	UE_LOGF(LogHMD, Verbose, "xrCreateSession created %llu", Session);
 
 	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 	{
@@ -2409,17 +2409,17 @@ bool FOpenXRHMD::OnStereoStartup()
 	if (!bUseExtensionSpectatorScreenController && !bIsStandaloneStereoOnlyDevice)
 	{
 		SpectatorScreenController = MakeUnique<FDefaultSpectatorScreenController>(this);
-		UE_LOG(LogHMD, Verbose, TEXT("OpenXR using base spectator screen."));
+		UE_LOGF(LogHMD, Verbose, "OpenXR using base spectator screen.");
 	}
 	else
 	{
 		if (SpectatorScreenController == nullptr)
 		{
-			UE_LOG(LogHMD, Verbose, TEXT("OpenXR disabling spectator screen."));
+			UE_LOGF(LogHMD, Verbose, "OpenXR disabling spectator screen.");
 		}
 		else
 		{
-			UE_LOG(LogHMD, Verbose, TEXT("OpenXR using extension spectator screen."));
+			UE_LOGF(LogHMD, Verbose, "OpenXR using extension spectator screen.");
 		}
 	}
 
@@ -2433,7 +2433,7 @@ bool FOpenXRHMD::OnStereoTeardown()
 		FReadScopeLock Lock(SessionHandleMutex);
 		if (Session != XR_NULL_HANDLE)
 		{
-			UE_LOG(LogHMD, Verbose, TEXT("FOpenXRHMD::OnStereoTeardown() calling xrRequestExitSession"));
+			UE_LOGF(LogHMD, Verbose, "FOpenXRHMD::OnStereoTeardown() calling xrRequestExitSession");
 			bIsExitingSessionByxrRequestExitSession = true;
 			Result = xrRequestExitSession(Session);
 		}
@@ -2524,7 +2524,7 @@ void FOpenXRHMD::DestroySession()
 		XR_ENSURE(xrDestroySession(Session));
 		Session = XR_NULL_HANDLE;
 		CurrentSessionState = XR_SESSION_STATE_UNKNOWN;
-		UE_LOG(LogHMD, Verbose, TEXT("Session state switched to XR_SESSION_STATE_UNKNOWN by DestroySession()"));
+		UE_LOGF(LogHMD, Verbose, "Session state switched to XR_SESSION_STATE_UNKNOWN by DestroySession()");
 		bStereoEnabled = false;
 		bIsReady = false;
 		bIsRunning = false;
@@ -2645,7 +2645,7 @@ bool FOpenXRHMD::AllocateSwapchainTextures_RenderThread(const FOpenXRSwapchainPr
 		
 		if (InOutSwapchain)
 		{
-			UE_LOG(LogHMD, Verbose, TEXT("Allocated %.*s OpenXR Swapchain of Format: %u, SizeX: %u, SizeY: %u, ArraySize: %u, NumMips: %u, NumSamples: %u, Flags: %llu"),
+			UE_LOGF(LogHMD, Verbose, "Allocated %.*ls OpenXR Swapchain of Format: %u, SizeX: %u, SizeY: %u, ArraySize: %u, NumMips: %u, NumSamples: %u, Flags: %llu",
 				InSwapchainProperties.DebugName.Len(),
 				InSwapchainProperties.DebugName.GetData(),
 				InSwapchainProperties.Format,
@@ -2683,7 +2683,7 @@ void FOpenXRHMD::SetEnvironmentBlendMode(XrEnvironmentBlendMode NewBlendMode)
 {
 	if (NewBlendMode == XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM) 
 	{
-		UE_LOG(LogHMD, Error, TEXT("Environment Blend Mode can't be set to XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM."));
+		UE_LOGF(LogHMD, Error, "Environment Blend Mode can't be set to XR_ENVIRONMENT_BLEND_MODE_MAX_ENUM.");
 		return;
 	}
 
@@ -2697,11 +2697,11 @@ void FOpenXRHMD::SetEnvironmentBlendMode(XrEnvironmentBlendMode NewBlendMode)
 	if (BlendModes.Contains(NewBlendMode))
 	{
 		SelectedEnvironmentBlendMode = NewBlendMode;
-		UE_LOG(LogHMD, Log, TEXT("Environment Blend Mode set to: %d."), SelectedEnvironmentBlendMode);
+		UE_LOGF(LogHMD, Log, "Environment Blend Mode set to: %d.", SelectedEnvironmentBlendMode);
 	}
 	else
 	{
-		UE_LOG(LogHMD, Error, TEXT("Environment Blend Mode %d is not supported. Environment Blend Mode remains %d."), NewBlendMode, SelectedEnvironmentBlendMode);
+		UE_LOGF(LogHMD, Error, "Environment Blend Mode %d is not supported. Environment Blend Mode remains %d.", NewBlendMode, SelectedEnvironmentBlendMode);
 	}
 }
 
@@ -2842,7 +2842,7 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 	// Temporary workaround to swapchain formats - OpenXR doesn't support 10-bit sRGB swapchains, so prefer 8-bit sRGB instead.
 	if (Format == PF_A2B10G10R10 && !RenderBridge->Support10BitSwapchain())
 	{
-		UE_LOG(LogHMD, Warning, TEXT("Requesting 10 bit swapchain, but not supported: fall back to 8bpc"));
+		UE_LOGF(LogHMD, Warning, "Requesting 10 bit swapchain, but not supported: fall back to 8bpc");
 		// Match the default logic in GetDefaultMobileSceneColorLowPrecisionFormat() in SceneTexturesConfig.cpp
 		Format = IsStandaloneStereoOnlyDevice() ? PF_R8G8B8A8 : PF_B8G8R8A8;
 	}
@@ -3262,7 +3262,7 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 						}
 						else
 						{
-							UE_LOG(LogHMD, Warning, TEXT("Layer type not supported!"));
+							UE_LOGF(LogHMD, Warning, "Layer type not supported!");
 						}
 					} // OpenXR compliant layer support (16 layers).
 					else
@@ -3278,15 +3278,15 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 						{
 							if (Desc.HasShape<FCylinderLayer>() && !bCylinderLayersSupported)
 							{
-								UE_LOG(LogHMD, Warning, TEXT("Cylinder layers not supported!"));
+								UE_LOGF(LogHMD, Warning, "Cylinder layers not supported!");
 							}
 							else if (Desc.HasShape<FEquirectLayer>() && !bEquirectLayersSupported)
 							{
-								UE_LOG(LogHMD, Warning, TEXT("Equirect layers not supported!"));
+								UE_LOGF(LogHMD, Warning, "Equirect layers not supported!");
 							}
 							else if (Desc.HasShape<FCubemapLayer>() && !bCubemapLayersSupported)
 							{
-								UE_LOG(LogHMD, Warning, TEXT("Cubemap layers not supported!"));
+								UE_LOGF(LogHMD, Warning, "Cubemap layers not supported!");
 							}
 						}
 					}
@@ -3436,7 +3436,7 @@ void FOpenXRHMD::ConfigureLayerSwapchains(const FLayerToUpdateSwapchain& Update,
 			FTextureRHIRef Tex = Resource ? Resource->GetTextureRHI() : nullptr;
 			if (Tex && Tex->GetDesc().Dimension != Dimension)
 			{
-				UE_LOG(LogHMD, Error, TEXT("Texture dimensions do not match"));
+				UE_LOGF(LogHMD, Error, "Texture dimensions do not match");
 				return nullptr;
 			}
 			return Tex;
@@ -3839,7 +3839,7 @@ void FOpenXRHMD::OnBeginRendering_RenderThread(FRDGBuilder& GraphBuilder, FScene
 			FBFoveationImageGenerator->SetCurrentFrameSwapchainIndex(ColorSwapchain->GetSwapChainIndex_RHIThread());
 		}
 
-		UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i EnqueueLambda OnBeginRendering_RHIThread"), HMDThreadString(), PipelinedFrameStateRendering.WaitCount);
+		UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i EnqueueLambda OnBeginRendering_RHIThread", HMDThreadString(), PipelinedFrameStateRendering.WaitCount);
 		// For now, leaving swapchain acquisition outside of an RDG pass to make sure the swapchain is acquired early enough.
 		GraphBuilder.RHICmdList.EnqueueLambda([this, FrameState = PipelinedFrameStateRendering, ColorSwapchain, DepthSwapchain, MotionVectorSwapchain, MotionVectorDepthSwapchain, EmulationSwapchain](FRHICommandListImmediate& InRHICmdList)
 		{
@@ -3942,10 +3942,10 @@ void FOpenXRHMD::OnBeginRendering_GameThread(FSceneViewFamily& InViewFamily)
 	ENQUEUE_RENDER_COMMAND(TransferFrameStateToRenderingThread)(
 		[this, GameFrameState = PipelinedFrameStateGame, bBackgroundLayerVisible = IsBackgroundLayerVisible()](FRHICommandListImmediate& RHICmdList) mutable
 		{
-			UE_CLOG(PipelinedFrameStateRendering.FrameState.predictedDisplayTime >= GameFrameState.FrameState.predictedDisplayTime,
-				LogHMD, VeryVerbose, TEXT("Predicted display time went backwards from %lld to %lld"), PipelinedFrameStateRendering.FrameState.predictedDisplayTime, GameFrameState.FrameState.predictedDisplayTime);
+			UE_CLOGF(PipelinedFrameStateRendering.FrameState.predictedDisplayTime >= GameFrameState.FrameState.predictedDisplayTime,
+				LogHMD, VeryVerbose, "Predicted display time went backwards from %lld to %lld", PipelinedFrameStateRendering.FrameState.predictedDisplayTime, GameFrameState.FrameState.predictedDisplayTime);
 
-			UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i FOpenXRHMD TransferFrameStateToRenderingThread"), HMDThreadString(), GameFrameState.WaitCount);
+			UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i FOpenXRHMD TransferFrameStateToRenderingThread", HMDThreadString(), GameFrameState.WaitCount);
 			PipelinedFrameStateRendering = MoveTemp(GameFrameState);
 
 			// Snapshot new poses for late update. We either do this here, or in OnBeginRendering_RenderThread().
@@ -4002,13 +4002,13 @@ void FOpenXRHMD::OnBeginSimulation_GameThread()
 	}
 	static int WaitCount = 0;
 	++WaitCount;
-	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i xrWaitFrame Calling..."), HMDThreadString(), WaitCount);
+	UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i xrWaitFrame Calling...", HMDThreadString(), WaitCount);
 	{
 		SCOPED_NAMED_EVENT(xrWaitFrame, FColor::Red);
 		TRACE_BOOKMARK(TEXT("xrWaitFrame: %d"), WaitCount);
 		XR_ENSURE(xrWaitFrame(Session, &WaitInfo, &FrameState));
 	}
-	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i xrWaitFrame Complete"), HMDThreadString(), WaitCount);
+	UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i xrWaitFrame Complete", HMDThreadString(), WaitCount);
 
 	// The pipeline state on the game thread can only be safely modified after xrWaitFrame which will be unblocked by
 	// the runtime when xrBeginFrame is called. The rendering thread will clone the game pipeline state before calling
@@ -4109,7 +4109,7 @@ bool FOpenXRHMD::OnStartGameFrame(FWorldContext& WorldContext)
 
 			CurrentSessionState = SessionState.state;
 
-			UE_LOG(LogHMD, Verbose, TEXT("Session state switching to %s"), OpenXRSessionStateToString(CurrentSessionState));
+			UE_LOGF(LogHMD, Verbose, "Session state switching to %ls", OpenXRSessionStateToString(CurrentSessionState));
 
 			if (SessionState.state == XR_SESSION_STATE_READY)
 			{
@@ -4270,7 +4270,7 @@ TArray<FTextureRHIRef, TInlineAllocator<2>> FOpenXRHMD::GetDebugLayerTextures_Re
 
 void FOpenXRHMD::RequestExitApp()
 {
-	UE_LOG(LogHMD, Log, TEXT("FOpenXRHMD is requesting app exit.  CurrentSessionState: %s"), OpenXRSessionStateToString(CurrentSessionState));
+	UE_LOGF(LogHMD, Log, "FOpenXRHMD is requesting app exit.  CurrentSessionState: %ls", OpenXRSessionStateToString(CurrentSessionState));
 
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -4293,7 +4293,7 @@ void FOpenXRHMD::RequestExitApp()
 void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, const FPipelinedFrameState& InFrameState, FXRSwapChainPtr ColorSwapchain, FXRSwapChainPtr DepthSwapchain, FXRSwapChainPtr MotionVectorSwapchain, FXRSwapChainPtr MotionVectorDepthSwapchain, FXRSwapChainPtr EmulationSwapchain)
 {
 	// TODO: Add a hook to resolve discarded frames before we start a new frame.
-	UE_CLOG(bIsRendering, LogHMD, Verbose, TEXT("Discarded previous frame and started rendering a new frame."));
+	UE_CLOGF(bIsRendering, LogHMD, Verbose, "Discarded previous frame and started rendering a new frame.");
 
 	SCOPED_NAMED_EVENT(BeginFrame, FColor::Red);
 
@@ -4312,7 +4312,7 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 	// so we early out.  Once a new game frame happens and a new xrWaitFrame the early out will fail and xrBeginFrame will happen.
 	if ((PipelinedFrameStateRHI.WaitCount == InFrameState.WaitCount) && bUseWaitCountToAvoidExtraXrBeginFrameCalls)
 	{
-		UE_LOG(LogHMD, Verbose, TEXT("FOpenXRHMD::OnBeginRendering_RHIThread returning before xrBeginFrame because xrWaitFrame %i is already consumed.  This is expected twice during LoadMap and may also happen during other 'extra' render pumps."), InFrameState.WaitCount);
+		UE_LOGF(LogHMD, Verbose, "FOpenXRHMD::OnBeginRendering_RHIThread returning before xrBeginFrame because xrWaitFrame %i is already consumed.  This is expected twice during LoadMap and may also happen during other 'extra' render pumps.", InFrameState.WaitCount);
 		return;
 	}
 
@@ -4339,7 +4339,7 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 	PipelinedFrameStateRHI.BeginCount = ++BeginCount;
 
 	TRACE_BOOKMARK(TEXT("xrBeginFrame: %d"), BeginCount);
-	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i xrBeginFrame BeginCount: %i"), HMDThreadString(), PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.BeginCount);
+	UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i xrBeginFrame BeginCount: %i", HMDThreadString(), PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.BeginCount);
 	XrResult Result = xrBeginFrame(Session, &BeginInfo);
 	if (XR_SUCCEEDED(Result))
 	{
@@ -4398,7 +4398,7 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 
 		bIsRendering = true;
 
-		UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i Rendering frame predicted to be displayed at %lld"), 
+		UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i Rendering frame predicted to be displayed at %lld", 
 			   HMDThreadString(), PipelinedFrameStateRHI.WaitCount,
 			   PipelinedFrameStateRHI.FrameState.predictedDisplayTime);
 
@@ -4412,7 +4412,7 @@ void FOpenXRHMD::OnBeginRendering_RHIThread(IRHICommandContext& RHICmdContext, c
 		static bool bLoggedBeginFrameFailure = false;
 		if (!bLoggedBeginFrameFailure)
 		{
-			UE_LOG(LogHMD, Error, TEXT("Unexpected error on xrBeginFrame. Error code was %s."), OpenXRResultToString(Result));
+			UE_LOGF(LogHMD, Error, "Unexpected error on xrBeginFrame. Error code was %ls.", OpenXRResultToString(Result));
 			bLoggedBeginFrameFailure = true;
 		}
 	}
@@ -4436,7 +4436,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 		return;
 	}
 	
-	UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i FOpenXRHMD::OnFinishRendering releasing swapchain images now."), HMDThreadString(), PipelinedFrameStateRHI.WaitCount);
+	UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i FOpenXRHMD::OnFinishRendering releasing swapchain images now.", HMDThreadString(), PipelinedFrameStateRHI.WaitCount);
 
 	// We need to ensure we release the swap chain images even if the session is not running.
 	if (PipelinedLayerStateRHI.ColorSwapchain)
@@ -4583,7 +4583,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 			EndInfo.next = Module->OnEndFrame(Session, EndInfo.displayTime, EndInfo.next);
 		}
 
-		UE_LOG(LogHMD, VeryVerbose, TEXT("Presenting frame predicted to be displayed at %lld"), PipelinedFrameStateRHI.FrameState.predictedDisplayTime);
+		UE_LOGF(LogHMD, VeryVerbose, "Presenting frame predicted to be displayed at %lld", PipelinedFrameStateRHI.FrameState.predictedDisplayTime);
 
 #if PLATFORM_ANDROID
 		// Android OpenXR runtimes frequently need access to the JNIEnv, so we need to attach the submitting
@@ -4594,7 +4594,7 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 		PipelinedFrameStateRHI.EndCount = ++EndCount;
 
 		TRACE_BOOKMARK(TEXT("xrEndFrame: %d"), EndCount);
-		UE_LOG(LogHMD, VeryVerbose, TEXT("%s WF_%i xrEndFrame WaitCount: %i BeginCount: %i EndCount: %i"), HMDThreadString(), PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.BeginCount, PipelinedFrameStateRHI.EndCount);
+		UE_LOGF(LogHMD, VeryVerbose, "%ls WF_%i xrEndFrame WaitCount: %i BeginCount: %i EndCount: %i", HMDThreadString(), PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.WaitCount, PipelinedFrameStateRHI.BeginCount, PipelinedFrameStateRHI.EndCount);
 		XR_ENSURE(xrEndFrame(Session, &EndInfo));
 	}
 

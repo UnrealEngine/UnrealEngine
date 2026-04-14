@@ -102,7 +102,7 @@ public:
 		}
 
 		bool bSuccess = SUCCEEDED(hResult) && Success;
-		UE_CLOG(!bSuccess, PLATFORM_GLOBAL_LOG_CATEGORY, Error, TEXT("WinVirtualKeyboard %s failed. hResult=0x%X, Result=%s"), bShow ? TEXT("show") : TEXT("hide"), hResult, Success ? TEXT("true") : TEXT("false"));
+		UE_CLOGF(!bSuccess, PLATFORM_GLOBAL_LOG_CATEGORY, Error, "WinVirtualKeyboard %ls failed. hResult=0x%X, Result=%ls", bShow ? TEXT("show") : TEXT("hide"), hResult, Success ? TEXT("true") : TEXT("false"));
 	}
 
 
@@ -199,7 +199,7 @@ public:
 		hResult = View4->add_PrimaryViewShowing(Callback<Foundation::ITypedEventHandler<CoreInputView*, CoreInputViewShowingEventArgs*>>(this, &FWindowsPlatformTextField::OnVirtualKeyboardShowing).Get(), &PrimaryViewShowingToken);
 		if (FAILED(hResult))
 		{
-			UE_LOG(PLATFORM_GLOBAL_LOG_CATEGORY, Error, TEXT("WinVirtualKeyboard will be unavailable: can't register 'showing' callback. hResult=0x%X"), hResult);
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Error, "WinVirtualKeyboard will be unavailable: can't register 'showing' callback. hResult=0x%X", hResult);
 			return false;
 		}
 
@@ -207,7 +207,7 @@ public:
 		hResult = View4->add_PrimaryViewHiding(Callback<Foundation::ITypedEventHandler<CoreInputView*, CoreInputViewHidingEventArgs*>>(this, &FWindowsPlatformTextField::OnVirtualKeyboardHiding).Get(), &PrimaryViewHidingToken);
 		if (FAILED(hResult))
 		{
-			UE_LOG(PLATFORM_GLOBAL_LOG_CATEGORY, Error, TEXT("WinVirtualKeyboard will be unavailable: can't register 'hiding' callback. hResult=0x%X"), hResult);
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Error, "WinVirtualKeyboard will be unavailable: can't register 'hiding' callback. hResult=0x%X", hResult);
 			return false;
 		}
 
@@ -215,7 +215,7 @@ public:
 		hResult = View->add_OcclusionsChanged(Callback<Foundation::ITypedEventHandler<CoreInputView*, CoreInputViewOcclusionsChangedEventArgs*>>(this, &FWindowsPlatformTextField::OnOcclusionsChanged).Get(), &OcclusionsChangedToken);
 		if (FAILED(hResult))
 		{
-			UE_LOG(PLATFORM_GLOBAL_LOG_CATEGORY, Error, TEXT("WinVirtualKeyboard will be unavailable: can't register 'occlusion changed' callback. hResult=0x%X"), hResult);
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Error, "WinVirtualKeyboard will be unavailable: can't register 'occlusion changed' callback. hResult=0x%X", hResult);
 			return false;
 		}
 
@@ -312,7 +312,7 @@ public:
 		hResult = RoGetActivationFactory( HStringReference(RuntimeClass_Windows_UI_ViewManagement_Core_CoreInputView).Get(),  __uuidof(ICoreInputViewStatics), &ViewStatics);
 		if (FAILED(hResult))
 		{
-			UE_LOG(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, TEXT("WinVirtualKeyboard will be unavailable: can't get view statics 0x%X"), hResult);
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, "WinVirtualKeyboard will be unavailable: can't get view statics 0x%X", hResult);
 			return nullptr;
 		}
 
@@ -320,7 +320,7 @@ public:
 		hResult = ViewStatics->GetForCurrentView(&View);
 		if (FAILED(hResult))
 		{
-			UE_LOG(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, TEXT("WinVirtualKeyboard will be unavailable: can't get current view 0x%X"), hResult);
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, "WinVirtualKeyboard will be unavailable: can't get current view 0x%X", hResult);
 			return nullptr;
 		}
 
@@ -328,7 +328,7 @@ public:
 		hResult = View.As(&View3);
 		if (FAILED(hResult))
 		{
-			UE_LOG(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, TEXT("WinVirtualKeyboard will be unavailable: can't get view3 0x%X"), hResult);
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, "WinVirtualKeyboard will be unavailable: can't get view3 0x%X", hResult);
 			return nullptr;
 		}
 
@@ -336,7 +336,7 @@ public:
 		hResult = View.As(&View4);
 		if (FAILED(hResult))
 		{
-			UE_LOG(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, TEXT("WinVirtualKeyboard will be unavailable: can't get view4 0x%X"), hResult);
+			UE_LOGF(PLATFORM_GLOBAL_LOG_CATEGORY, Warning, "WinVirtualKeyboard will be unavailable: can't get view4 0x%X", hResult);
 			return nullptr;
 		}
 

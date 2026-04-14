@@ -41,7 +41,7 @@ bool FStageAppBeaconReceiver::GetDiscoveryAddress(FIPv4Address& OutAddress) cons
 	FIPv4Address DiscoveryAddress;
 	if (!FIPv4Address::Parse(Settings.DiscoveryEndpoint, DiscoveryAddress))
 	{
-		UE_LOG(LogRemoteControl, Error, TEXT("Failed to parse Stage App discovery endpoint address \"%s\""), *Settings.DiscoveryEndpoint);
+		UE_LOGF(LogRemoteControl, Error, "Failed to parse Stage App discovery endpoint address \"%ls\"", *Settings.DiscoveryEndpoint);
 		return false;
 	}
 

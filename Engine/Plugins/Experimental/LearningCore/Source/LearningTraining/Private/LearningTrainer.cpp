@@ -46,7 +46,7 @@ namespace UE::Learning
 	{
 		if (IsRunning())
 		{
-			UE_LOG(LogLearning, Display, TEXT("Terminating Subprocess..."));
+			UE_LOGF(LogLearning, Display, "Terminating Subprocess...");
 
 			FPlatformProcess::TerminateProc(ProcessHandle, true);
 		}
@@ -71,7 +71,7 @@ namespace UE::Learning
 		{
 			if (OutputBuffer[Idx] == '\r' || OutputBuffer[Idx] == '\n')
 			{
-				UE_LOG(LogLearning, Display, TEXT("Subprocess: %s"), *OutputBuffer.Mid(LineStartIdx, Idx - LineStartIdx));
+				UE_LOGF(LogLearning, Display, "Subprocess: %ls", *OutputBuffer.Mid(LineStartIdx, Idx - LineStartIdx));
 
 				if (OutputBuffer[Idx] == '\r' && Idx + 1 < OutputBuffer.Len() && OutputBuffer[Idx + 1] == '\n')
 				{

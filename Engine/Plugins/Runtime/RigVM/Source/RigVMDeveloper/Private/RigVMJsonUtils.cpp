@@ -85,7 +85,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAvailableNodes
 
 					if (ArgSchemaClass == nullptr)
 					{
-						UE_LOG(LogRigVMDeveloper, Error, TEXT("Cannot find RigVMSchema class for context '%s'"), *ArgContextName);
+						UE_LOGF(LogRigVMDeveloper, Error, "Cannot find RigVMSchema class for context '%ls'", *ArgContextName);
 						return;
 					}
 
@@ -142,20 +142,19 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAvailableNodes
 						ContextNamesJoined = RigVMStringUtils::JoinStrings(ContextNames, TEXT(", "));
 					}
 
-					UE_LOG(LogRigVMDeveloper, Warning, TEXT("Valid Arguments:\n"
-						"context=MyContextName - filter the nodes by context in question (%s)\n"
+					UE_LOGF(LogRigVMDeveloper, Warning, "Valid Arguments:\n"
+						"context=MyContextName - filter the nodes by context in question (%ls)\n"
 						"exclude-deprecated - only includes the current / non-deprecated nodes\n"
 						"exclude-functions - excludes RigVM struct based functions\n"
 						"exclude-dispatches - excludes RigVM dispatch factories\n"
-						"filepath=MyFilePath - the [optional] file path to export the content to"
-					), *ContextNamesJoined);
+						"filepath=MyFilePath - the [optional] file path to export the content to", *ContextNamesJoined);
 					return;
 				}
 			}
 
 			if (Settings.bCreateImages && Settings.FilePath.IsEmpty())
 			{
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("Cannot create node images - filepath argument not specified."));
+				UE_LOGF(LogRigVMDeveloper, Display, "Cannot create node images - filepath argument not specified.");
 				Settings.bCreateImages = false;
 			}
 			
@@ -188,7 +187,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAvailableNodes
 	#if WITH_EDITOR
 					if (Settings.FilePath.IsEmpty())
 					{
-						UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has been copied to the clipboard."));
+						UE_LOGF(LogRigVMDeveloper, Display, "The content has been copied to the clipboard.");
 						FPlatformApplicationMisc::ClipboardCopy(*Text);
 						return;
 					}
@@ -197,11 +196,11 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAvailableNodes
 					{
 						if (FFileHelper::SaveStringToFile(Text, *Settings.FilePath))
 						{
-							UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has been save to '%s'."), *Settings.FilePath);
+							UE_LOGF(LogRigVMDeveloper, Display, "The content has been save to '%ls'.", *Settings.FilePath);
 						}
 						else
 						{
-							UE_LOG(LogRigVMDeveloper, Error, TEXT("The content could not be saved to '%s'."), *Settings.FilePath);
+							UE_LOGF(LogRigVMDeveloper, Error, "The content could not be saved to '%ls'.", *Settings.FilePath);
 						}
 					}
 				}
@@ -235,7 +234,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintGraph
 	{
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Missing graph pathname argument for RigVM.JSON.PrintGraph"));
+			UE_LOGF(LogRigVMDeveloper, Error, "Missing graph pathname argument for RigVM.JSON.PrintGraph");
 			return;
 		}
 
@@ -243,7 +242,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintGraph
 		UObject* GraphObject = StaticLoadObject(URigVMGraph::StaticClass(), nullptr, GraphPathName);
 		if (!GraphObject)
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Cannot find graph '%s' for RigVM.JSON.PrintGraph"), *GraphPathName);
+			UE_LOGF(LogRigVMDeveloper, Error, "Cannot find graph '%ls' for RigVM.JSON.PrintGraph", *GraphPathName);
 			return;
 		}
 			
@@ -256,7 +255,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintGraph
 			if (FJsonSerializer::Serialize(JsonObject, Writer))
 			{
 #if WITH_EDITOR
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has been copied to the clipboard."));
+				UE_LOGF(LogRigVMDeveloper, Display, "The content has been copied to the clipboard.");
 				FPlatformApplicationMisc::ClipboardCopy(*Text);
 #endif
 			}
@@ -272,7 +271,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAsset
 	{
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Missing asset pathname argument for RigVM.JSON.PrintAsset"));
+			UE_LOGF(LogRigVMDeveloper, Error, "Missing asset pathname argument for RigVM.JSON.PrintAsset");
 			return;
 		}
 
@@ -280,14 +279,14 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAsset
 		UObject* AssetObject = StaticLoadObject(UObject::StaticClass(), nullptr, AssetPathName);
 		if (!AssetObject)
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Cannot find asset '%s' for RigVM.JSON.PrintAsset"), *AssetPathName);
+			UE_LOGF(LogRigVMDeveloper, Error, "Cannot find asset '%ls' for RigVM.JSON.PrintAsset", *AssetPathName);
 			return;
 		}
 
 		const IRigVMEditorAssetInterface* Asset = Cast<IRigVMEditorAssetInterface>(AssetObject);
 		if (!Asset)
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Object '%s' exists, but it's not a RigVMAsset (when running RigVM.JSON.PrintAsset)"), *AssetPathName);
+			UE_LOGF(LogRigVMDeveloper, Error, "Object '%ls' exists, but it's not a RigVMAsset (when running RigVM.JSON.PrintAsset)", *AssetPathName);
 			return;
 		}
 
@@ -300,7 +299,7 @@ FAutoConsoleCommand FCmdRigVMJsonPrintAsset
 			if (FJsonSerializer::Serialize(JsonObject, Writer))
 			{
 #if WITH_EDITOR
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("The content has been copied to the clipboard."));
+				UE_LOGF(LogRigVMDeveloper, Display, "The content has been copied to the clipboard.");
 				FPlatformApplicationMisc::ClipboardCopy(*Text);
 #endif
 			}

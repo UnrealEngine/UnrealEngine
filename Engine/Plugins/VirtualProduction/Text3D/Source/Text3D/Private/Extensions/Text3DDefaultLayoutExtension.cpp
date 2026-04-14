@@ -285,7 +285,7 @@ void UText3DDefaultLayoutExtension::PrepareBuild(EText3DRendererFlags InUpdateFl
 	TextSubsystem->QueueBuildGlyphMeshes(MoveTemp(BuildGlyphMeshDescs), GlyphMeshParameters);
 	BuildGlyphMeshDescs.Reset();
 #else
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"));
+	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it");
 #endif
 }
 
@@ -300,7 +300,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 
 	if (!GlyphText.IsValid())
 	{
-		UE_LOG(LogText3D, Warning, TEXT("Text3DDefaultLayoutExtension::PreRendererUpdate failed. Invalid GlyphText"));
+		UE_LOGF(LogText3D, Warning, "Text3DDefaultLayoutExtension::PreRendererUpdate failed. Invalid GlyphText");
 		return EText3DExtensionResult::Failed;
 	}
 
@@ -324,7 +324,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 		}
 		else
 		{
-			UE_LOG(LogText3D, Warning, TEXT("Text3D character extension is invalid, cannot proceed without it"))
+			UE_LOGF(LogText3D, Warning, "Text3D character extension is invalid, cannot proceed without it")
 			return EText3DExtensionResult::Failed;
 		}
 	}
@@ -350,7 +350,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 				}
 				else
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid character object returned for index %i before layout calculations, cannot proceed"), CharacterIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid character object returned for index %i before layout calculations, cannot proceed", CharacterIndex)
 					return EText3DExtensionResult::Failed;
 				}
 			}
@@ -391,7 +391,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 
 				if (!Character)
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid character object returned for index %i after layout calculations, cannot proceed"), CharacterIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid character object returned for index %i after layout calculations, cannot proceed", CharacterIndex)
 					return EText3DExtensionResult::Failed;
 				}
 
@@ -409,7 +409,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 					}
 					else
 					{
-						UE_LOG(LogText3D, Warning, TEXT("Failed to get cached font data for '%u %i' in Text3D geometry extension"), FText3DFontFaceCache::GetFontFaceHash(FontFace), GlyphEntry->Entry.GlyphIndex);
+						UE_LOGF(LogText3D, Warning, "Failed to get cached font data for '%u %i' in Text3D geometry extension", FText3DFontFaceCache::GetFontFaceHash(FontFace), GlyphEntry->Entry.GlyphIndex);
 						return EText3DExtensionResult::Failed;
 					}
 				}
@@ -418,7 +418,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 
 				if (!CachedMesh)
 				{
-					UE_LOG(LogText3D, Warning, TEXT("Invalid character cached mesh returned for index %i and glyph %i, cannot proceed"), CharacterIndex, GlyphEntry->Entry.GlyphIndex)
+					UE_LOGF(LogText3D, Warning, "Invalid character cached mesh returned for index %i and glyph %i, cannot proceed", CharacterIndex, GlyphEntry->Entry.GlyphIndex)
 					return EText3DExtensionResult::Failed;
 				}
 
@@ -470,7 +470,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 	}
 	return EText3DExtensionResult::Finished;
 #else
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it")
 	return EText3DExtensionResult::Failed;
 #endif // WITH_FREETYPE
 }

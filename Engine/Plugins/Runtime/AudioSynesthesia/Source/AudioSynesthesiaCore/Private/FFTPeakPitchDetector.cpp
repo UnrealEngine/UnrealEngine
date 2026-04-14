@@ -54,11 +54,11 @@ namespace Audio
 
 		if (AnalysisWindowNumSamples > FFTSize)
 		{
-			UE_LOG(LogAudioSynesthesiaCore, Log, TEXT("The analysis window size [%d] is being reduced to the FFT size [%d]"), AnalysisWindowNumSamples, FFTSize);
+			UE_LOGF(LogAudioSynesthesiaCore, Log, "The analysis window size [%d] is being reduced to the FFT size [%d]", AnalysisWindowNumSamples, FFTSize);
 			AnalysisWindowNumSamples = FFTSize;
 		}
 
-		UE_CLOG(AnalysisHopNumSamples > AnalysisWindowNumSamples, LogAudioSynesthesiaCore, Log, TEXT("Some samples will not be anlayzed because the hop size [%d] is larger than the analysis window [%d]"), AnalysisHopNumSamples, AnalysisWindowNumSamples);
+		UE_CLOGF(AnalysisHopNumSamples > AnalysisWindowNumSamples, LogAudioSynesthesiaCore, Log, "Some samples will not be anlayzed because the hop size [%d] is larger than the analysis window [%d]", AnalysisHopNumSamples, AnalysisWindowNumSamples);
 
 		SlidingBuffer = TSlidingBuffer<float>(AnalysisWindowNumSamples, AnalysisHopNumSamples);
 

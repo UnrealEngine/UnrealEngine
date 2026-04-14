@@ -128,25 +128,25 @@ public:
 				
 				TArray<FString> ExternalUserIds;
 				CompletionCallbacksByUserId.GenerateKeyArray(ExternalUserIds);
-				UE_LOG(LogParty, Log, TEXT("FSocialQuery_MapExternalIds executing for [%d] users on subsystem [%s]"), ExternalUserIds.Num(), ToString(SubsystemType));
+				UE_LOGF(LogParty, Log, "FSocialQuery_MapExternalIds executing for [%d] users on subsystem [%ls]", ExternalUserIds.Num(), ToString(SubsystemType));
 
 				FExternalIdQueryOptions QueryOptions(PlatformDescription->ExternalAccountType.ToLower(), false);
 				PrimaryUserInterface->QueryExternalIdMappings(*LocalUserPrimaryId, QueryOptions, ExternalUserIds, IOnlineUser::FOnQueryExternalIdMappingsComplete::CreateSP(this, &FSocialQuery_MapExternalIds::HandleQueryExternalIdMappingsComplete));
 			}
 			else
 			{
-				UE_LOG(LogParty, Warning, TEXT("%s - PlatformDescription: %x (%s) - PrimaryUserInterface: %x"), ANSI_TO_TCHAR(__FUNCTION__), PlatformDescription, PlatformDescription ? *PlatformDescription->Name : TEXT("N/A"), PrimaryUserInterface.Get());
+				UE_LOGF(LogParty, Warning, "%ls - PlatformDescription: %x (%ls) - PrimaryUserInterface: %x", ANSI_TO_TCHAR(__FUNCTION__), PlatformDescription, PlatformDescription ? *PlatformDescription->Name : TEXT("N/A"), PrimaryUserInterface.Get());
 			}
 		}
 		else
 		{
-			UE_LOG(LogParty, Warning, TEXT("FSocialQuery_MapExternalIds cannot execute query - unable to get a valid primary net ID for the local player."));
+			UE_LOGF(LogParty, Warning, "FSocialQuery_MapExternalIds cannot execute query - unable to get a valid primary net ID for the local player.");
 		}
 	}
 
 	void HandleQueryExternalIdMappingsComplete(bool bWasSuccessful, const FUniqueNetId&, const FExternalIdQueryOptions& QueryOptions, const TArray<FString>& ExternalIds, const FString& ErrorStr)
 	{
-		UE_LOG(LogParty, Log, TEXT("FSocialQuery_MapExternalIds completed query for [%d] users Subsystem=[%s] bWasSuccessful=[%s] Error=[%s]"), ExternalIds.Num(), ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
+		UE_LOGF(LogParty, Log, "FSocialQuery_MapExternalIds completed query for [%d] users Subsystem=[%ls] bWasSuccessful=[%ls] Error=[%ls]", ExternalIds.Num(), ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
 
 		if (bWasSuccessful)
 		{
@@ -159,7 +159,7 @@ public:
 					if (!PrimaryId.IsValid())
 					{
 #if !UE_BUILD_SHIPPING
-						UE_LOG(LogParty, Verbose, TEXT("No primary Id exists that corresponds to external Id [%s]"), *ExternalId);
+						UE_LOGF(LogParty, Verbose, "No primary Id exists that corresponds to external Id [%ls]", *ExternalId);
 #endif	
 					}
 					else if (CompletionCallbacksByUserId[ExternalId].IsBound())
@@ -254,7 +254,7 @@ TSharedRef<ISocialUserList> USocialToolkit::CreateUserList(const FSocialUserList
 
 	if (FoundUserList && (*FoundUserList).IsValid())
 	{
-		UE_LOG(LogParty, Verbose, TEXT("%s Found Userlist %s while creating Userlist %s with the same list config."), ANSI_TO_TCHAR(__FUNCTION__), *(*FoundUserList).Pin()->GetListConfig().Name, *ListConfig.Name);
+		UE_LOGF(LogParty, Verbose, "%ls Found Userlist %ls while creating Userlist %ls with the same list config.", ANSI_TO_TCHAR(__FUNCTION__), *(*FoundUserList).Pin()->GetListConfig().Name, *ListConfig.Name);
 		return (*FoundUserList).Pin().ToSharedRef();
 	}
 	
@@ -281,7 +281,7 @@ int32 USocialToolkit::GetLocalUserNum() const
 	}
 	else
 	{
-		UE_LOG(LogParty, Verbose, TEXT("%hs - OwningLocalPlayer is nullptr. Likely the player has logged out."), __FUNCTION__);
+		UE_LOGF(LogParty, Verbose, "%s - OwningLocalPlayer is nullptr. Likely the player has logged out.", __FUNCTION__);
 
 		return INVALID_CONTROLLERID;
 	}
@@ -371,7 +371,7 @@ void USocialToolkit::SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus O
 
 						FPartialUpdatePresence::Params Params = { LocalUserAccountId, Mutations };
 
-						UE_LOG(LogParty, Verbose, TEXT("Updating rich presence with OnlineServices"));
+						UE_LOGF(LogParty, Verbose, "Updating rich presence with OnlineServices");
 
 						Presence->PartialUpdatePresence(MoveTemp(Params));
 					}
@@ -433,7 +433,7 @@ void USocialToolkit::TrySendFriendInvite(const FString& DisplayNameOrEmail) cons
 	}
 	else
 	{
-		UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] failed to execute TrySendFriendInvite."), GetLocalUserNum());
+		UE_LOGF(LogParty, Log, "SocialToolkit [%d] failed to execute TrySendFriendInvite.", GetLocalUserNum());
 	}
 }
 
@@ -454,7 +454,7 @@ bool USocialToolkit::GetAuthAttribute(ESocialSubsystem SubsystemType, const FStr
 #if PARTY_PLATFORM_SESSIONS_PSN
 void USocialToolkit::NotifyPSNFriendsListRebuilt()
 {
-	UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] quietly refreshing PSN FriendInfo on existing users due to an external requery of the friends list."), GetLocalUserNum());
+	UE_LOGF(LogParty, Log, "SocialToolkit [%d] quietly refreshing PSN FriendInfo on existing users due to an external requery of the friends list.", GetLocalUserNum());
 
 	TArray<TSharedRef<FOnlineFriend>> PSNFriendsList;
 	IOnlineFriendsPtr FriendsInterfacePSN = Online::GetFriendsInterfaceChecked(GetWorld(), USocialManager::GetSocialOssName(ESocialSubsystem::Platform));
@@ -531,7 +531,7 @@ void USocialToolkit::QueueUserDependentActionInternal(const FUniqueNetIdRepl& Su
 			else
 			{
 				// Gotta map this non-primary Id to the corresponding primary one (if there is one) before we can make a user
-				UE_LOG(LogParty, VeryVerbose, TEXT("Mapping primary Id for unknown, unmapped external Id [%s] for user action"), *SubsystemId.ToDebugString());
+				UE_LOGF(LogParty, VeryVerbose, "Mapping primary Id for unknown, unmapped external Id [%ls] for user action", *SubsystemId.ToDebugString());
 
 				FUniqueNetIdRepl LocalUserPrimaryNetId = GetLocalUserNetId(ESocialSubsystem::Primary);
 				auto QueryCompleteHandler = FSocialQuery_MapExternalIds::FOnQueryComplete::CreateUObject(this, &USocialToolkit::HandleMapExternalIdComplete, SubsystemId, UserActionFunc, bExecutePostInit);
@@ -566,7 +566,7 @@ void USocialToolkit::HandleControllerIdChanged(int32 NewId, int32 OldId)
 
 		if (IdentityInterface->GetLoginStatus(NewId) == ELoginStatus::LoggedIn)
 		{
-			UE_CLOG(OldId != INVALID_CONTROLLERID, LogParty, Error, TEXT("SocialToolkit updating controller IDs for local player while logged in. That makes no sense! OldId = [%d], NewId = [%d]"), OldId, NewId);
+			UE_CLOGF(OldId != INVALID_CONTROLLERID, LogParty, Error, "SocialToolkit updating controller IDs for local player while logged in. That makes no sense! OldId = [%d], NewId = [%d]", OldId, NewId);
 
 			FUniqueNetIdPtr LocalUserId = IdentityInterface->GetUniquePlayerId(NewId);
 			if (ensure(LocalUserId))
@@ -581,7 +581,7 @@ void USocialToolkit::NotifySubsystemIdEstablished(USocialUser& SocialUser, ESoci
 {
 	if (ensure(!UsersBySubsystemIds.Contains(SubsystemId)))
 	{
-		UE_LOG(LogParty, VeryVerbose, TEXT("Toolkit [%d] establishing subsystem Id [%s] for user [%s]"), GetLocalUserNum(), *SubsystemId.ToDebugString(), *SocialUser.ToDebugString());
+		UE_LOGF(LogParty, VeryVerbose, "Toolkit [%d] establishing subsystem Id [%ls] for user [%ls]", GetLocalUserNum(), *SubsystemId.ToDebugString(), *SocialUser.ToDebugString());
 		UsersBySubsystemIds.Add(SubsystemId, &SocialUser);
 	}
 	else
@@ -594,7 +594,7 @@ void USocialToolkit::NotifySubsystemIdEstablished(USocialUser& SocialUser, ESoci
 			LogString += FString::Printf(TEXT("ID: [%s], User: [%s]\n"), *IdUserPair.Key.ToDebugString(), IdUserPair.Value.IsValid() ? *IdUserPair.Value->GetName() : TEXT("ERROR - INVALID USER!"));
 		}
 
-		UE_LOG(LogParty, Error, TEXT("%s"), *LogString);
+		UE_LOGF(LogParty, Error, "%ls", *LogString);
 	}
 }
 
@@ -676,7 +676,7 @@ bool USocialToolkit::IsFriendshipRestricted(const USocialUser& SocialUser, ESoci
 //@todo DanH: Rename this in a way that keeps the intent but relates that more than just the primary login has completed (i.e. the game has also completed whatever specific stuff it wants to for login as well)
 void USocialToolkit::OnOwnerLoggedIn()
 {
-	UE_LOG(LogParty, Log, TEXT("LocalPlayer [%d] has logged in - starting up SocialToolkit."), GetLocalUserNum());
+	UE_LOGF(LogParty, Log, "LocalPlayer [%d] has logged in - starting up SocialToolkit.", GetLocalUserNum());
 
 	// Establish the owning player's ID on each subsystem and bind to events for general social goings-on
 	const int32 LocalUserNum = GetLocalUserNum();
@@ -757,7 +757,7 @@ void USocialToolkit::OnOwnerLoggedIn()
 
 void USocialToolkit::OnOwnerLoggedOut()
 {
-	UE_LOG(LogParty, Log, TEXT("LocalPlayer [%d] has logged out - wiping user roster from SocialToolkit."), GetLocalUserNum());
+	UE_LOGF(LogParty, Log, "LocalPlayer [%d] has logged out - wiping user roster from SocialToolkit.", GetLocalUserNum());
 
 	const int32 LocalUserNum = GetLocalUserNum();
 	for (ESocialSubsystem SubsystemType : USocialManager::GetDefaultSubsystems())
@@ -902,7 +902,7 @@ void USocialToolkit::HandlePlayerLoginStatusChanged(int32 LocalUserNum, ELoginSt
 		{
 			if (AllUsers.Num() != 0)
 			{
-				UE_LOG(LogParty, Error, TEXT("HandlePlayerLoginStatusChanged: Changed login status but we were not informed their status had changed previously"));
+				UE_LOGF(LogParty, Error, "HandlePlayerLoginStatusChanged: Changed login status but we were not informed their status had changed previously");
 
 				// Nobody told us we logged out! Handle it now just so we're fresh, but not good!
 				OnOwnerLoggedOut();
@@ -925,7 +925,7 @@ void USocialToolkit::HandlePlayerLoginStatusChanged(int32 LocalUserNum, ELoginSt
 
 void USocialToolkit::HandleReadFriendsListComplete(int32 LocalUserNum, bool bWasSuccessful, const FString& ListName, const FString& ErrorStr, ESocialSubsystem SubsystemType)
 {
-	UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] finished querying friends list ListName=[%s] Subsystem=[%s] bWasSuccessful=[%s] Error=[%s]."), GetLocalUserNum(), *ListName, ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
+	UE_LOGF(LogParty, Log, "SocialToolkit [%d] finished querying friends list ListName=[%ls] Subsystem=[%ls] bWasSuccessful=[%ls] Error=[%ls].", GetLocalUserNum(), *ListName, ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
 	if (bWasSuccessful)
 	{
 		TArray<TSharedRef<FOnlineFriend>> FriendsList;
@@ -951,7 +951,7 @@ void USocialToolkit::HandleQueryBlockedPlayersComplete(const FUniqueNetId& UserI
 {
 	if (UserId == *GetLocalUserNetId(SubsystemType))
 	{
-		UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] finished querying blocked players Subsystem=[%s] bWasSuccessful=[%s] Error=[%s]."), GetLocalUserNum(), ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
+		UE_LOGF(LogParty, Log, "SocialToolkit [%d] finished querying blocked players Subsystem=[%ls] bWasSuccessful=[%ls] Error=[%ls].", GetLocalUserNum(), ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
 
 		if (bWasSuccessful)
 		{
@@ -978,7 +978,7 @@ void USocialToolkit::HandleQueryRecentPlayersComplete(const FUniqueNetId& UserId
 {
 	if (UserId == *GetLocalUserNetId(SubsystemType))
 	{
-		UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] finished querying recent player list Namespace=[%s] Subsystem=[%s] bWasSuccessful=[%s] Error=[%s]."), GetLocalUserNum(), *Namespace, ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
+		UE_LOGF(LogParty, Log, "SocialToolkit [%d] finished querying recent player list Namespace=[%ls] Subsystem=[%ls] bWasSuccessful=[%ls] Error=[%ls].", GetLocalUserNum(), *Namespace, ToString(SubsystemType), *LexToString(bWasSuccessful), *ErrorStr);
 
 		if (bWasSuccessful)
 		{
@@ -1065,7 +1065,7 @@ void USocialToolkit::HandleServicesPresenceUpdated(const UE::Online::FPresenceUp
 				}
 				else if (SubsystemType == ESocialSubsystem::Platform)
 				{
-					UE_LOG(LogParty, Error, TEXT("Platform presence received for UserId [%s], but existing SocialUser could not be found."), *UserId->ToDebugString());
+					UE_LOGF(LogParty, Error, "Platform presence received for UserId [%ls], but existing SocialUser could not be found.", *UserId->ToDebugString());
 				}
 			}
 		}
@@ -1096,7 +1096,7 @@ void USocialToolkit::HandlePresenceReceived(const FUniqueNetId& UserId, const TS
 		}
 		else if (SubsystemType == ESocialSubsystem::Platform)
 		{
-			UE_LOG(LogParty, Error, TEXT("Platform presence received for UserId [%s], but existing SocialUser could not be found."), *UserId.ToDebugString());
+			UE_LOGF(LogParty, Error, "Platform presence received for UserId [%ls], but existing SocialUser could not be found.", *UserId.ToDebugString());
 		}
 	}
 	else
@@ -1281,7 +1281,7 @@ void USocialToolkit::HandleFriendRemoved(const FUniqueNetId& LocalUserId, const 
 }
 void USocialToolkit::HandleFriendsChanged(ESocialSubsystem SubsystemType)
 {
-	UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] quietly refreshing Friend list due to an external requery of the friends list."), GetLocalUserNum());
+	UE_LOGF(LogParty, Log, "SocialToolkit [%d] quietly refreshing Friend list due to an external requery of the friends list.", GetLocalUserNum());
 
 	TArray<TSharedRef<FOnlineFriend>> FriendsList;
 	IOnlineFriendsPtr FriendsInterface = Online::GetFriendsInterfaceChecked(GetWorld(), USocialManager::GetSocialOssName(SubsystemType));
@@ -1330,12 +1330,12 @@ void USocialToolkit::HandlePartyInviteReceived(const FUniqueNetId& LocalUserId, 
 						// Check whether the invitation was removed while the async check was completing.
 						if (PartyInvitations.Find(Invite) == nullptr)
 						{
-							UE_LOG(LogParty, Log, TEXT("USocialToolkit::HandlePartyInviteReceived Invitation is no longer valid. LocalUser=[%s] Inviter=[%s]"),
+							UE_LOGF(LogParty, Log, "USocialToolkit::HandlePartyInviteReceived Invitation is no longer valid. LocalUser=[%ls] Inviter=[%ls]",
 								*GetLocalUserNetId(ESocialSubsystem::Primary).ToDebugString(), *UserId.ToDebugString());
 							return;
 						}
 
-						UE_LOG(LogParty, Log, TEXT("USocialToolkit::HandlePartyInviteReceived LocalUser=[%s] Inviter=[%s] CanReceiveInviteFrom=[%s]"),
+						UE_LOGF(LogParty, Log, "USocialToolkit::HandlePartyInviteReceived LocalUser=[%ls] Inviter=[%ls] CanReceiveInviteFrom=[%ls]",
 							*GetLocalUserNetId(ESocialSubsystem::Primary).ToDebugString(), *UserId.ToDebugString(), *LexToString(bResult));
 
 						USocialUser* User = FindUser(UserId);
@@ -1420,7 +1420,7 @@ void USocialToolkit::HandleBlockPlayerComplete(int32 LocalUserNum, bool bWasSucc
 
 					if (BlockedPlayerInfoPtr)
 					{
-						UE_LOG(LogParty, Log, TEXT("%s Block player %s complete, Establishing Oss info..."), ANSI_TO_TCHAR(__FUNCTION__), *BlockedUserId.ToDebugString());
+						UE_LOGF(LogParty, Log, "%ls Block player %ls complete, Establishing Oss info...", ANSI_TO_TCHAR(__FUNCTION__), *BlockedUserId.ToDebugString());
 						User.EstablishOssInfo(*BlockedPlayerInfoPtr, SubsystemType);
 						OnUserBlocked().Broadcast(User, SubsystemType, true);
 					}
@@ -1449,7 +1449,7 @@ void USocialToolkit::HandleBlockListChanged(int32 LocalUserNum, const FString& L
 {
 	if (LocalUserNum == GetLocalUserNum())
 	{
-		UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] Subsystem=[%s] Blocklist changed"), GetLocalUserNum(), ToString(SubsystemType));
+		UE_LOGF(LogParty, Log, "SocialToolkit [%d] Subsystem=[%ls] Blocklist changed", GetLocalUserNum(), ToString(SubsystemType));
 
 		TArray<TSharedRef<FOnlineBlockedPlayer>> BlockedPlayers;
 		IOnlineFriendsPtr FriendsInterface = Online::GetFriendsInterfaceChecked(GetWorld(), USocialManager::GetSocialOssName(SubsystemType));
@@ -1467,7 +1467,7 @@ void USocialToolkit::ProcessOSSBlockedPlayers(ESocialSubsystem SubsystemType, co
 	TSet<FUniqueNetIdRepl>& CurrentBlockedUserNetIds = BlockedUsers.FindOrAdd(SubsystemType);
 	TSet<FUniqueNetIdRepl> UnblockedNetIds = CurrentBlockedUserNetIds.Difference(InBlockedPlayerNetIds);
 
-	UE_LOG(LogParty, Log, TEXT("SocialToolkit [%d] Subsystem=[%s] BlockedPlayers=[%s] UnblockedPlayers=[%s]"),
+	UE_LOGF(LogParty, Log, "SocialToolkit [%d] Subsystem=[%ls] BlockedPlayers=[%ls] UnblockedPlayers=[%ls]",
 		GetLocalUserNum(),
 		LexToString(SubsystemType),
 		*FString::JoinBy(InBlockedPlayerNetIds, TEXT(","), &FUniqueNetIdRepl::ToDebugString),
@@ -1556,7 +1556,7 @@ void USocialToolkit::HandlePartyRequestToJoinReceived(const FUniqueNetId& LocalU
 				}
 				else
 				{
-					UE_LOG(LogParty, VeryVerbose, TEXT("%s - Join request from blocked user [%s] ignored"), ANSI_TO_TCHAR(__FUNCTION__), *User.GetUserId(ESocialSubsystem::Primary).ToDebugString());
+					UE_LOGF(LogParty, VeryVerbose, "%ls - Join request from blocked user [%ls] ignored", ANSI_TO_TCHAR(__FUNCTION__), *User.GetUserId(ESocialSubsystem::Primary).ToDebugString());
 				}
 			});
 	}

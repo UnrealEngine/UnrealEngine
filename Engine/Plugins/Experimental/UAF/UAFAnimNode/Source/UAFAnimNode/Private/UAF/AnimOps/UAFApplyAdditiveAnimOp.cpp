@@ -40,7 +40,7 @@ namespace UE::UAF
 		if (!Additive.IsAdditive())
 		{
 			Evaluator.GetEvaluationStack().Push(MoveTemp(BaseInput));
-			UE_LOG(LogAnimation, Error, TEXT("FUAFApplyAdditiveAnimOp::EvaluateValues - The provided additive animation is not an additive"));
+			UE_LOGF(LogAnimation, Error, "FUAFApplyAdditiveAnimOp::EvaluateValues - The provided additive animation is not an additive");
 			return;
 		}
 		
@@ -50,7 +50,7 @@ namespace UE::UAF
 			check(BaseInput.IsMutable());
 			BaseInput.GetMutable().InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 			
-			UE_LOG(LogAnimation, Warning, TEXT("FUAFApplyAdditiveAnimOp::EvaluateValues - The base input is empty. Will use a ref pose instead."))
+			UE_LOGF(LogAnimation, Warning, "FUAFApplyAdditiveAnimOp::EvaluateValues - The base input is empty. Will use a ref pose instead.")
 		}
 		
 		// Named sets must match as it ensures that our inputs have the same sizes/shapes

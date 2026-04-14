@@ -887,7 +887,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 
 	if (bSlowPath)
 	{
-		UE_LOG(LogRayTracingDynamicGeometryManager, Warning, TEXT("Required scratch buffer size (%u) is larger than 2GB. Consider reducing dynamic geometry complexity or number of primitives updated per frame."), BLASScratchSize);
+		UE_LOGF(LogRayTracingDynamicGeometryManager, Warning, "Required scratch buffer size (%u) is larger than 2GB. Consider reducing dynamic geometry complexity or number of primitives updated per frame.", BLASScratchSize);
 	}
 
 	if (BLASScratchSize > 0)

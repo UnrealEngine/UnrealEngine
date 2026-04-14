@@ -64,7 +64,7 @@ public:
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogMfMedia, Log, TEXT("Failed to initialize Xbox One Media Foundation, Error %i"), Result);
+			UE_LOGF(LogMfMedia, Log, "Failed to initialize Xbox One Media Foundation, Error %i", Result);
 
 			return;
 		}

@@ -93,7 +93,7 @@ bool FTextureSharePostprocess::HandleStartScene(IDisplayClusterViewportManager* 
 	{
 		// The old object can still exists, when referenced.
 		// In this case, we show this warning to know that the TS object is still referenced by someone.
-		UE_LOG(LogTextureShareDisplayClusterPostProcess, Warning, TEXT("TextureShareDisplayCluster: TS object for nDisplay are still referenced by someone"));
+		UE_LOGF(LogTextureShareDisplayClusterPostProcess, Warning, "TextureShareDisplayCluster: TS object for nDisplay are still referenced by someone");
 
 		return false;
 	}
@@ -150,7 +150,7 @@ bool FTextureSharePostprocess::HandleStartScene(IDisplayClusterViewportManager* 
 
 			Object->BeginSession(GetDisplayViewport(InViewportManager));
 
-			UE_LOG(LogTextureShareDisplayClusterPostProcess, Log, TEXT("TextureShareDisplayCluster: Initialized"));
+			UE_LOGF(LogTextureShareDisplayClusterPostProcess, Log, "TextureShareDisplayCluster: Initialized");
 
 			return true;
 		}
@@ -158,7 +158,7 @@ bool FTextureSharePostprocess::HandleStartScene(IDisplayClusterViewportManager* 
 		{
 			ReleaseDisplayClusterPostProcessTextureShare();
 
-			UE_LOG(LogTextureShareDisplayClusterPostProcess, Error, TEXT("TextureShareDisplayCluster: Failed - initization failed"));
+			UE_LOGF(LogTextureShareDisplayClusterPostProcess, Error, "TextureShareDisplayCluster: Failed - initization failed");
 		}
 	}
 

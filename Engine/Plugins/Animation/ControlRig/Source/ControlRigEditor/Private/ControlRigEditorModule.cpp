@@ -1214,7 +1214,7 @@ void LogBakeToControlRigError(const FString& InError)
 		"BakeToControlRig: invalid baking context: {0}. Aborting baking."), FText::FromString(InError));
 	
 	// output log notification
-	UE_LOG(LogControlRigEditor, Error, TEXT("%s"), *Notification.ToString());
+	UE_LOGF(LogControlRigEditor, Error, "%ls", *Notification.ToString());
 
 	// editor notification
 	FNotificationInfo Info(Notification);

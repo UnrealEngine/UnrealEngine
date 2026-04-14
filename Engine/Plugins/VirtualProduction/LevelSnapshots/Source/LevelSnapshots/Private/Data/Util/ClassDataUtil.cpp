@@ -53,7 +53,7 @@ namespace UE::LevelSnapshots::Private
 	{
 		if (!ensureMsgf(WorldData.ClassData.IsValidIndex(ClassIndex), TEXT("This data was supposed to be saved when the snapshot was taken. Data is corrupt.")))
 		{
-			UE_LOG(LogLevelSnapshots, Error, TEXT("Snapshot data is corrupt. ClassIndex %d is out of bounds for ClassData of size %d."), ClassIndex, WorldData.ClassData.Num());
+			UE_LOGF(LogLevelSnapshots, Error, "Snapshot data is corrupt. ClassIndex %d is out of bounds for ClassData of size %d.", ClassIndex, WorldData.ClassData.Num());
 			return {};
 		}
 
@@ -77,7 +77,7 @@ namespace UE::LevelSnapshots::Private
 		UClass* Class = SavedClassData.ClassPath.TryLoadClass<UObject>();
 		if (!Class)
 		{
-			UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to load class %s"), *SavedClassData.ClassPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Error, "Failed to load class %ls", *SavedClassData.ClassPath.ToString());
 			return {};
 		}
 		
@@ -90,7 +90,7 @@ namespace UE::LevelSnapshots::Private
 			return { &FallbackData.GetValue() };
 		}
 
-		UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to determine archetype for class: %s, outer: %s name: %s"), *SavedClassData.ClassPath.ToString(), *FallbackInfo.SubobjectOuter->GetPathName(), *FallbackInfo.SubobjectName.ToString())
+		UE_LOGF(LogLevelSnapshots, Error, "Failed to determine archetype for class: %ls, outer: %ls name: %ls", *SavedClassData.ClassPath.ToString(), *FallbackInfo.SubobjectOuter->GetPathName(), *FallbackInfo.SubobjectName.ToString())
 		return {};
 	}
 
@@ -102,8 +102,8 @@ namespace UE::LevelSnapshots::Private
 		}
 		else
 		{
-			UE_LOG(LogLevelSnapshots, Warning,
-				TEXT("No CDO saved for class '%s'. If you changed some class default values for this class, then the affected objects will have the latest values instead of the class defaults at the time the snapshot was taken. Should be nothing major to worry about."),
+			UE_LOGF(LogLevelSnapshots, Warning,
+				"No CDO saved for class '%ls'. If you changed some class default values for this class, then the affected objects will have the latest values instead of the class defaults at the time the snapshot was taken. Should be nothing major to worry about.",
 				*Actor->GetClass()->GetName()
 				);
 		}
@@ -117,8 +117,8 @@ namespace UE::LevelSnapshots::Private
 		}
 		else
 		{
-			UE_LOG(LogLevelSnapshots, Warning,
-				TEXT("No CDO saved for class '%s'. If you changed some class default values for this class, then the affected objects will have the latest values instead of the class defaults at the time the snapshot was taken. Should be nothing major to worry about."),
+			UE_LOGF(LogLevelSnapshots, Warning,
+				"No CDO saved for class '%ls'. If you changed some class default values for this class, then the affected objects will have the latest values instead of the class defaults at the time the snapshot was taken. Should be nothing major to worry about.",
 				*Object->GetClass()->GetName()
 				);
 		}
@@ -141,8 +141,8 @@ namespace UE::LevelSnapshots::Private
 		}
 		else
 		{
-			UE_LOG(LogLevelSnapshots, Warning,
-				TEXT("No CDO saved for class '%s'. If you changed some class default values for this class, then the affected objects will have the latest values instead of the class defaults at the time the snapshot was taken. Should be nothing major to worry about."),
+			UE_LOGF(LogLevelSnapshots, Warning,
+				"No CDO saved for class '%ls'. If you changed some class default values for this class, then the affected objects will have the latest values instead of the class defaults at the time the snapshot was taken. Should be nothing major to worry about.",
 				*Object->GetClass()->GetName()
 				);
 		}

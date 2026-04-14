@@ -26,7 +26,7 @@ FPlayFabPartyInternetAddr::FPlayFabPartyInternetAddr(const Party::PartyEndpoint&
 	const PartyError GetNetworkError = PlayFabEndpoint.GetNetwork(&Network);
 	if (PARTY_FAILED(GetNetworkError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Unable to retrieve network from endpoint. Error=[%s]"), *GetPlayFabPartyErrorMessage(GetNetworkError));
+		UE_LOGF(LogPlayFabParty, Warning, "Unable to retrieve network from endpoint. Error=[%ls]", *GetPlayFabPartyErrorMessage(GetNetworkError));
 		return;
 	}
 	check(Network);
@@ -35,7 +35,7 @@ FPlayFabPartyInternetAddr::FPlayFabPartyInternetAddr(const Party::PartyEndpoint&
 	const PartyError GetNetworkDescriptorError = Network->GetNetworkDescriptor(NewNetworkDescriptor.Get());
 	if (PARTY_FAILED(GetNetworkDescriptorError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Unable to get network descriptor from network. Error=[%s]"), *GetPlayFabPartyErrorMessage(GetNetworkDescriptorError));
+		UE_LOGF(LogPlayFabParty, Warning, "Unable to get network descriptor from network. Error=[%ls]", *GetPlayFabPartyErrorMessage(GetNetworkDescriptorError));
 		return;
 	}
 
@@ -43,7 +43,7 @@ FPlayFabPartyInternetAddr::FPlayFabPartyInternetAddr(const Party::PartyEndpoint&
 	const PartyError GetUniqueIdError = PlayFabEndpoint.GetUniqueIdentifier(&UniqueIdentifier);
 	if (PARTY_FAILED(GetUniqueIdError))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Unable to get network unique identifier from endpoint. Error=[%s]"), *GetPlayFabPartyErrorMessage(GetUniqueIdError));
+		UE_LOGF(LogPlayFabParty, Warning, "Unable to get network unique identifier from endpoint. Error=[%ls]", *GetPlayFabPartyErrorMessage(GetUniqueIdError));
 		return;
 	}
 
@@ -81,7 +81,7 @@ FPlayFabPartyInternetAddr& FPlayFabPartyInternetAddr::operator=(const FPlayFabPa
 
 void FPlayFabPartyInternetAddr::SetIp(uint32 InAddr)
 {
-	UE_LOG(LogPlayFabParty, Warning, TEXT("Calls to FPlayFabPartyInternetAddr::SetIp are not valid"));
+	UE_LOGF(LogPlayFabParty, Warning, "Calls to FPlayFabPartyInternetAddr::SetIp are not valid");
 }
 
 void FPlayFabPartyInternetAddr::SetIp(const TCHAR* InAddr, bool& bIsValid)
@@ -107,7 +107,7 @@ void FPlayFabPartyInternetAddr::SetIp(const TCHAR* InAddr, bool& bIsValid)
 		}
 		else
 		{
-			UE_LOG(LogPlayFabParty, Warning, TEXT("SetIp failed due to invalid port value. Port=[%d]"), TempPort);
+			UE_LOGF(LogPlayFabParty, Warning, "SetIp failed due to invalid port value. Port=[%d]", TempPort);
 			bIsValid = false;
 			return;
 		}
@@ -140,7 +140,7 @@ void FPlayFabPartyInternetAddr::SetIp(const TCHAR* InAddr, bool& bIsValid)
 	const PartyError ResultCode = Party::PartyManager::DeserializeNetworkDescriptor(&Buffer[0], NewNetworkDescriptor.Get());
 	if (PARTY_FAILED(ResultCode))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("SetIp failed to deserialize PlayFab network descriptor: %s"), *GetPlayFabPartyErrorMessage(ResultCode));
+		UE_LOGF(LogPlayFabParty, Warning, "SetIp failed to deserialize PlayFab network descriptor: %ls", *GetPlayFabPartyErrorMessage(ResultCode));
 		bIsValid = false;
 		return;
 	}
@@ -153,7 +153,7 @@ void FPlayFabPartyInternetAddr::SetIp(const TCHAR* InAddr, bool& bIsValid)
 
 void FPlayFabPartyInternetAddr::GetIp(uint32& OutAddr) const
 {
-	UE_LOG(LogPlayFabParty, Warning, TEXT("Calls to FPlayFabPartyInternetAddr::GetIp are not valid"));
+	UE_LOGF(LogPlayFabParty, Warning, "Calls to FPlayFabPartyInternetAddr::GetIp are not valid");
 }
 
 void FPlayFabPartyInternetAddr::SetPort(int32 InPort)
@@ -228,7 +228,7 @@ FString FPlayFabPartyInternetAddr::ToString(bool bAppendPort) const
 	const PartyError ResultCode = Party::PartyManager::SerializeNetworkDescriptor(NetworkDescriptor.Get(), &Buffer[0]);
 	if (PARTY_FAILED(ResultCode))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("FPlayFabPartyInternetAddr::ToString failed to serialize PlayFab network descriptor: %s"), *GetPlayFabPartyErrorMessage(ResultCode));
+		UE_LOGF(LogPlayFabParty, Warning, "FPlayFabPartyInternetAddr::ToString failed to serialize PlayFab network descriptor: %ls", *GetPlayFabPartyErrorMessage(ResultCode));
 		return Result;
 	}
 

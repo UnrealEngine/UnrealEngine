@@ -323,7 +323,7 @@ UClass* FDMXMVRFixtureActorLibrary::FindMostAppropriateActorClassForPatch(const 
 	if (!FixtureType)
 	{
 		// May be null. Don't ensure, just log
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot spawn Actor for Fixture Patch, Fixture Patch '%s'. Fixture Patch has no valid Fixture Type."), *Patch->Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot spawn Actor for Fixture Patch, Fixture Patch '%ls'. Fixture Patch has no valid Fixture Type.", *Patch->Name);
 		return nullptr;
 	}
 

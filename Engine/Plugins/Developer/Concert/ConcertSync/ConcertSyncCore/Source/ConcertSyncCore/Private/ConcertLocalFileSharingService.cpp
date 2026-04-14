@@ -64,7 +64,7 @@ FString FConcertLocalFileSharingService::GetPath() const
 void FConcertLocalFileSharingService::Delete(const FString& OutFileId)
 {
 	// This class does not handle the delete method.
-	UE_LOG(LogConcert, Warning, TEXT("LocalFileSharingService - Delete is not supported with this file sharing service. Leaving %s inplace."), *OutFileId);
+	UE_LOGF(LogConcert, Warning, "LocalFileSharingService - Delete is not supported with this file sharing service. Leaving %ls inplace.", *OutFileId);
 }
 
 void FConcertLocalFileSharingService::RemoveDeadProcessesAndFiles(TArray<uint32>& InOutPids)

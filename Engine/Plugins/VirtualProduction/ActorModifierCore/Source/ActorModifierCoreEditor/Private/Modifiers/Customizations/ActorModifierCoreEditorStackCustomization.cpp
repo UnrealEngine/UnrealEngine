@@ -698,7 +698,7 @@ void UActorModifierCoreEditorStackCustomization::RemoveModifierAction(FOperatorS
 
 		if (!ModifierSubsystem->RemoveModifierStacks(ModifierStacks, /** Transact */true))
 		{
-			UE_LOG(LogActorModifierCoreEditorStackCustomization, Warning, TEXT("Could not remove modifier stacks from actors"))
+			UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "Could not remove modifier stacks from actors")
 		}
 	}
 	else
@@ -761,7 +761,7 @@ void UActorModifierCoreEditorStackCustomization::CopyModifierAction(FOperatorSta
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&SerializedString);
 	if (!FJsonSerializer::Serialize(JsonModifiers, Writer))
 	{
-		UE_LOG(LogActorModifierCoreEditorStackCustomization, Warning, TEXT("Unable to serialize the selected modifier(s) into Json format"));
+		UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "Unable to serialize the selected modifier(s) into Json format");
 		return;
 	}
 
@@ -823,7 +823,7 @@ void UActorModifierCoreEditorStackCustomization::PasteModifierAction(FOperatorSt
 
 	if (TargetModifiers.Num() != ModifierPropertiesWrapper.Num())
 	{
-		UE_LOG(LogActorModifierCoreEditorStackCustomization, Warning, TEXT("Unable to set properties from %s modifier due to target modifiers (%i) and modifiers properties (%i) count mismatch"), *ModifierName.ToString(), TargetModifiers.Num(), ModifierPropertiesWrapper.Num());
+		UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "Unable to set properties from %ls modifier due to target modifiers (%i) and modifiers properties (%i) count mismatch", *ModifierName.ToString(), TargetModifiers.Num(), ModifierPropertiesWrapper.Num());
 		return;
 	}
 
@@ -850,7 +850,7 @@ void UActorModifierCoreEditorStackCustomization::PasteModifierAction(FOperatorSt
 			const FString SourceModifierName = ModifierProperties.ModifierName.ToString();
 			const FString DestinationModifierName = TargetModifier->GetModifierName().ToString();
 
-			UE_LOG(LogActorModifierCoreEditorStackCustomization, Warning, TEXT("Unable to copy properties from %s modifier to %s modifier"), *SourceModifierName, *DestinationModifierName);
+			UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "Unable to copy properties from %ls modifier to %ls modifier", *SourceModifierName, *DestinationModifierName);
 		}
 	}
 }
@@ -1000,19 +1000,19 @@ bool UActorModifierCoreEditorStackCustomization::GetModifierPropertiesWrapperFro
 
 	if (!FJsonSerializer::Deserialize(Reader, JsonModifiers))
 	{
-		UE_LOG(LogActorModifierCoreEditorStackCustomization, Warning, TEXT("Unable to deserialize the clipboard text into Json format"));
+		UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "Unable to deserialize the clipboard text into Json format");
 		return false;
 	}
 
 	if (JsonModifiers.IsEmpty())
 	{
-		UE_LOG(LogActorModifierCoreEditorStackCustomization, Warning, TEXT("No Json modifiers data available to paste"));
+		UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "No Json modifiers data available to paste");
 		return false;
 	}
 
 	if (!FJsonObjectConverter::JsonArrayToUStruct(JsonModifiers, &OutModifierProperties))
 	{
-		UE_LOG(LogActorModifierCoreEditorStackCustomization, Warning, TEXT("Invalid Json modifiers properties found"));
+		UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "Invalid Json modifiers properties found");
 		return false;
 	}
 

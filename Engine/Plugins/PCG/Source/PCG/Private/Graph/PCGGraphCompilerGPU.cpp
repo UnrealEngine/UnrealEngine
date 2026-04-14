@@ -1165,7 +1165,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 			if (TaskKernel && !TaskKernel->UploadInputPinDataToGPU(Input.DownstreamPin->Label))
 			{
-				UE_LOG(LogPCG, Verbose, TEXT("Kernel '%s' input pin '%s' does not require data on GPU, skipped creating data interface."), *TaskKernel->GetName(), *Input.DownstreamPin->Label.ToString());
+				UE_LOGF(LogPCG, Verbose, "Kernel '%ls' input pin '%ls' does not require data on GPU, skipped creating data interface.", *TaskKernel->GetName(), *Input.DownstreamPin->Label.ToString());
 				continue;
 			}
 
@@ -1660,13 +1660,13 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 
 			if (Settings->bDumpCookedHLSL)
 			{
-				UE_LOG(LogPCG, Log, TEXT("Cooked HLSL (%s - %s):\n%s\n"), *Settings->GetName(), *KernelWithBindings.Kernel->GetName(), *KernelSource->GetSource());
+				UE_LOGF(LogPCG, Log, "Cooked HLSL (%ls - %ls):\n%ls\n", *Settings->GetName(), *KernelWithBindings.Kernel->GetName(), *KernelSource->GetSource());
 			}
 
 #if PCG_KERNEL_LOGGING_ENABLED
 			if (PCGGraphCompilerGPU::CVarEnableDebugging.GetValueOnAnyThread())
 			{
-				UE_LOG(LogPCG, Display, TEXT("\n### STATIC METADATA ATTRIBUTE TABLE ###"));
+				UE_LOGF(LogPCG, Display, "\n### STATIC METADATA ATTRIBUTE TABLE ###");
 				InOutComputeGraph->StaticAttributeTable.DebugLog();
 			}
 #endif
@@ -1794,7 +1794,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				if (bFirstEdgeOfUpstreamDI && UpstreamEdge.KernelIndex != DownstreamEdge.KernelIndex && UpstreamEdge.DataInterfaceIndex == DownstreamEdge.DataInterfaceIndex && !UpstreamEdge.bKernelInput)
 				{
 #if PCG_DATA_DESCRIPTION_LOGGING
-					UE_LOG(LogPCG, Warning, TEXT("Connecting edge %d %s (KBD: %d) to edge %d %s (KBD: %d)"),
+					UE_LOGF(LogPCG, Warning, "Connecting edge %d %ls (KBD: %d) to edge %d %ls (KBD: %d)",
 						DownstreamEdge.KernelIndex,
 						*DownstreamEdge.BindingFunctionNameOverride,
 						DownstreamEdgeIndex,
@@ -1802,12 +1802,12 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 						*UpstreamEdge.BindingFunctionNameOverride,
 						UpstreamEdge.KernelBindingIndex);
 
-					UE_LOG(LogPCG, Warning, TEXT("\tUpstream is kernel %d, DI '%s', edge index %d ('%s')"),
+					UE_LOGF(LogPCG, Warning, "\tUpstream is kernel %d, DI '%ls', edge index %d ('%ls')",
 						UpstreamEdge.KernelIndex,
 						*InOutComputeGraph->DataInterfaces[UpstreamEdge.DataInterfaceIndex]->GetName(),
 						UpstreamEdgeIndex,
 						*InOutComputeGraph->GraphEdges[UpstreamEdge.KernelBindingIndex].BindingFunctionNameOverride);
-					UE_LOG(LogPCG, Warning, TEXT("\tDownstream is kernel %d, DI '%s', edge index %d ('%s')"),
+					UE_LOGF(LogPCG, Warning, "\tDownstream is kernel %d, DI '%ls', edge index %d ('%ls')",
 						DownstreamEdge.KernelIndex,
 						*InOutComputeGraph->DataInterfaces[DownstreamEdge.DataInterfaceIndex]->GetName(),
 						DownstreamEdgeIndex,

@@ -55,7 +55,7 @@ namespace UE::MeshPartition::EditorUtils
 				const int32 Num = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 1;
 				for (int Index = 0; Index < Num; ++Index)
 				{
-					UE_LOG(LogMegaMeshEditor, Log, TEXT("%s"), *FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower));
+					UE_LOGF(LogMegaMeshEditor, Log, "%ls", *FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower));
 				}
 			}
 		)
@@ -106,7 +106,7 @@ namespace UE::MeshPartition::EditorUtils
 			if (AssetRegistry.TryGetAssetPackageData(PackageName, AssetPackageData) == UE::AssetRegistry::EExists::Exists)
 			{
 				FIoHash PackageHash = AssetPackageData.GetPackageSavedHash();
-				UE_LOG(LogMegaMeshEditor, VeryVerbose, TEXT("------ Package %s -- Hash %s"), *PackageName.ToString(), *LexToString(PackageHash));
+				UE_LOGF(LogMegaMeshEditor, VeryVerbose, "------ Package %ls -- Hash %ls", *PackageName.ToString(), *LexToString(PackageHash));
 				if (OutPackageChecksums)
 				{
 					FIoHash::ByteArray& HashBytes = PackageHash.GetBytes();
@@ -120,7 +120,7 @@ namespace UE::MeshPartition::EditorUtils
 			}
 			else
 			{
-				UE_LOG(LogMegaMeshEditor, Log, TEXT("Cannot find asset registry entry for package %s - package hash is incomplete and incremental build may build more than is necessary"), *PackageName.ToString());
+				UE_LOGF(LogMegaMeshEditor, Log, "Cannot find asset registry entry for package %ls - package hash is incomplete and incremental build may build more than is necessary", *PackageName.ToString());
 				if (OutPackageChecksums)
 				{
 					OutPackageChecksums->Add(0);
@@ -129,7 +129,7 @@ namespace UE::MeshPartition::EditorUtils
 		}
 
 		FGuid PackageHash = AllPackageHash.GetGuidFromHash();
-		UE_LOG(LogMegaMeshEditor, VeryVerbose, TEXT("---- PackageHash %s"), *PackageHash.ToString());
+		UE_LOGF(LogMegaMeshEditor, VeryVerbose, "---- PackageHash %ls", *PackageHash.ToString());
 
 		return PackageHash;
 	}
@@ -225,13 +225,13 @@ namespace UE::MeshPartition::EditorUtils
 
 		if (ActorsNotUnloaded.Num() > 0)
 		{
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("MegaMesh failed to Garbage Collect %d Actors (out of %d attempted)"), ActorsNotUnloaded.Num(), InActorsToValidate.Num());
+			UE_LOGF(LogMegaMeshEditor, Warning, "MegaMesh failed to Garbage Collect %d Actors (out of %d attempted)", ActorsNotUnloaded.Num(), InActorsToValidate.Num());
 			for (AActor* Actor : ActorsNotUnloaded)
 			{
 				// figure out why it wasn't unloaded...
 				FString ClassName = Actor->GetClass()->GetName();
 				FString ObjectName = Actor->GetName();
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT("%s '%s' was not unloaded by GC.  Obj Refs:"), *ClassName, *Actor->GetActorNameOrLabel());
+				UE_LOGF(LogMegaMeshEditor, Warning, "%ls '%ls' was not unloaded by GC.  Obj Refs:", *ClassName, *Actor->GetActorNameOrLabel());
 				FString Command = FString::Printf(TEXT("OBJ REFS CLASS=%s NAME=%s"), *ClassName, *ObjectName);
 				GEngine->Exec(Actor->GetWorld(), *Command);
 			}
@@ -250,7 +250,7 @@ namespace UE::MeshPartition::EditorUtils
 
 		if (!ensure(NewStaticMesh != nullptr))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot create static mesh."));
+			UE_LOGF(LogMegaMeshEditor, Error, "Cannot create static mesh.");
 			return nullptr;
 		}
 
@@ -445,7 +445,7 @@ namespace UE::MeshPartition::EditorUtils
 				}
 			}
 
-			UE_LOG(LogCore, Warning, TEXT("Platform: %s %s %s [%d, %d, %d] [%s, %s]"), *PlatformName, *IniPlatformName, *CookingDeviceProfileName, BuildTargetType, bIsClientOnly, bIsServerOnly,
+			UE_LOGF(LogCore, Warning, "Platform: %ls %ls %ls [%d, %d, %d] [%ls, %ls]", *PlatformName, *IniPlatformName, *CookingDeviceProfileName, BuildTargetType, bIsClientOnly, bIsServerOnly,
 				PlatformMatch ? *PlatformMatch->PlatformName() : TEXT("null"),
 				IniPlatformMatch ? *IniPlatformMatch->PlatformName() : TEXT("null"));
 		}
@@ -478,7 +478,7 @@ namespace UE::MeshPartition::EditorUtils
 			}
 		}
 
-		UE_LOG(LogCore, Warning, TEXT("Search for '%s' returned Platform: %s"), *InPlatformNamePrefix, OverallMatch ? *OverallMatch->PlatformName() : TEXT("null"));
+		UE_LOGF(LogCore, Warning, "Search for '%ls' returned Platform: %ls", *InPlatformNamePrefix, OverallMatch ? *OverallMatch->PlatformName() : TEXT("null"));
 
 		return OverallMatch;
 	}

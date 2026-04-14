@@ -216,7 +216,7 @@ bool FTextureCompilingManager::PostCompilation(UTexture* Texture)
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCompilingManager::PostCompilation);
 
-	UE_LOG(LogTexture, Verbose, TEXT("Refreshing texture %s because it is ready"), *Texture->GetName());
+	UE_LOGF(LogTexture, Verbose, "Refreshing texture %ls because it is ready", *Texture->GetName());
 
 	Texture->FinishCachePlatformData();
 
@@ -347,12 +347,12 @@ void FTextureCompilingManager::AddTextures(TArrayView<UTexture* const> InTexture
 		if (bIsRoutingPostCompilationError && InTextures.Num() == 1)
 		{
 			// Just log as error, will be catched and returned by PostCompilation, and acted on accordingly.
-			UE_LOG(LogTexture, Error, TEXT("%s"), StringBuilder.ToString());
+			UE_LOGF(LogTexture, Error, "%ls", StringBuilder.ToString());
 			return;
 		}
 
 		// Treat any other case that we didn't plan on as fatal...
-		UE_LOG(LogTexture, Fatal, TEXT("%s"), StringBuilder.ToString());
+		UE_LOGF(LogTexture, Fatal, "%ls", StringBuilder.ToString());
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCompilingManager::AddTextures)
@@ -442,7 +442,7 @@ void FTextureCompilingManager::MarkCompilationAsCanceled(TArrayView<UObject* con
 					UTexture* Texture = Iterator->GetEvenIfUnreachable();
 					if (Texture && Textures.Contains(Texture))
 					{
-						UE_LOG(LogTexture, Verbose, TEXT("Canceling texture %s async compilation as requested"), *Texture->GetName());
+						UE_LOGF(LogTexture, Verbose, "Canceling texture %ls async compilation as requested", *Texture->GetName());
 
 						// On success, we can remove them from the list right away.
 						// Otherwise, they are marked as canceled and will finish ASAP if the tasks support early cancellation.
@@ -481,7 +481,7 @@ void FTextureCompilingManager::FinishCompilation(TArrayView<UTexture* const> InT
 		// PostCompilation and it's randomly running during the wait, causing crashes.
 		// Workers that need to interact with textures should do that work in response to
 		// a game tick via e.g. ExecuteOnGameThread
-		UE_LOG(LogTexture, Fatal, TEXT("Calling FinishCompilation is not allowed during PostCompilation. NumTextures = %d, Texture[0] = %s"), InTextures.Num(), *InTextures[0]->GetPathName());
+		UE_LOGF(LogTexture, Fatal, "Calling FinishCompilation is not allowed during PostCompilation. NumTextures = %d, Texture[0] = %ls", InTextures.Num(), *InTextures[0]->GetPathName());
 	}
 
 	using namespace TextureCompilingManagerImpl;
@@ -725,10 +725,10 @@ bool FTextureCompilingManager::RequestPriorityChange(UTexture* InTexture, EQueue
 				{
 					if (AsyncTask->SetPriority(InPriority))
 					{
-						UE_LOG(
+						UE_LOGF(
 							LogTexture,
 							Verbose,
-							TEXT("Changing priority of %s (%s) from %s to %s"),
+							"Changing priority of %ls (%ls) from %ls to %ls",
 							*InTexture->GetName(),
 							*GetLODGroupName(InTexture),
 							LexToString(OldPriority),
@@ -911,7 +911,7 @@ void FTextureCompilingManager::ProcessAsyncTasks(const AssetCompilation::FProces
 		// PostCompilation and it's randomly running during the wait, causing crashes.
 		// Workers that need to interact with textures should do that work in response to
 		// a game tick via e.g. ExecuteOnGameThread
-		UE_LOG(LogTexture, Fatal, TEXT("Calling ProcessAsyncTasks is not allowed during PostCompilation."));
+		UE_LOGF(LogTexture, Fatal, "Calling ProcessAsyncTasks is not allowed during PostCompilation.");
 	}
 
 	FObjectCacheContextScope ObjectCacheScope;

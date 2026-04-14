@@ -154,19 +154,19 @@ bool UApertureSampler::Initialize(const FApertureSamplerConfig& InConfig, const 
 
 	if (!Config.World.IsValid())
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::Initialize: World is null"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::Initialize: World is null");
 		return false;
 	}
 
 	if (Config.NumSamples < 1)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::Initialize: NumSamples must be >= 1"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::Initialize: NumSamples must be >= 1");
 		return false;
 	}
 
 	if (Config.Resolution.X < 64 || Config.Resolution.Y < 64)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::Initialize: Invalid resolution"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::Initialize: Invalid resolution");
 		return false;
 	}
 
@@ -174,7 +174,7 @@ bool UApertureSampler::Initialize(const FApertureSamplerConfig& InConfig, const 
 
 	if (!SampleRT || !AccumA || !AccumB || !PrefilterRT)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::Initialize: Failed to create render targets"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::Initialize: Failed to create render targets");
 		return false;
 	}
 
@@ -182,7 +182,7 @@ bool UApertureSampler::Initialize(const FApertureSamplerConfig& InConfig, const 
 
 	if (!Renderer || !Renderer->IsInitialized())
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::Initialize: Failed to initialize renderer"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::Initialize: Failed to initialize renderer");
 		return false;
 	}
 
@@ -191,7 +191,7 @@ bool UApertureSampler::Initialize(const FApertureSamplerConfig& InConfig, const 
 	// Validate that samples were generated
 	if (Progress.ActualNumSamples == 0 || ApertureOffsetsCm.IsEmpty())
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("UApertureSampler::Initialize: Failed to generate aperture samples"));
+		UE_LOGF(LogAccumulationDOF, Warning, "UApertureSampler::Initialize: Failed to generate aperture samples");
 		return false;
 	}
 
@@ -300,25 +300,25 @@ void UApertureSampler::SetupRenderTargets()
 
 	if (!CreateRT(SampleRT, TEXT("AccumulationDOF_SampleRT")))
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("Failed to create SampleRT"));
+		UE_LOGF(LogAccumulationDOF, Error, "Failed to create SampleRT");
 		return;
 	}
 
 	if (!CreateRT(AccumA, TEXT("AccumulationDOF_AccumA")))
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("Failed to create AccumA"));
+		UE_LOGF(LogAccumulationDOF, Error, "Failed to create AccumA");
 		return;
 	}
 
 	if (!CreateRT(AccumB, TEXT("AccumulationDOF_AccumB")))
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("Failed to create AccumB"));
+		UE_LOGF(LogAccumulationDOF, Error, "Failed to create AccumB");
 		return;
 	}
 
 	if (!CreateRT(PrefilterRT, TEXT("AccumulationDOF_PrefilterRT")))
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("Failed to create PrefilterRT"));
+		UE_LOGF(LogAccumulationDOF, Error, "Failed to create PrefilterRT");
 		return;
 	}
 }
@@ -367,7 +367,7 @@ void UApertureSampler::GenerateApertureOffsets()
 	UCineCameraComponent* CineCam = CameraState.CineCameraComponent.Get();
 	if (!CineCam)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::GenerateApertureOffsets: No camera component"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::GenerateApertureOffsets: No camera component");
 		ApertureOffsetsCm.Empty();
 		Progress.ActualNumSamples = 0;
 		return;
@@ -535,14 +535,14 @@ bool UApertureSampler::RenderAllSamples()
 {
 	if (!bIsInitialized)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::RenderAllSamples: Not initialized"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::RenderAllSamples: Not initialized");
 		return false;
 	}
 
 	UCineCameraComponent* CineCam = CameraState.CineCameraComponent.Get();
 	if (!CineCam)
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::RenderAllSamples: No CineCameraComponent"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::RenderAllSamples: No CineCameraComponent");
 		return false;
 	}
 
@@ -781,7 +781,7 @@ void UApertureSampler::RenderSample(int32 SampleIndex, const FVector2f& Aperture
 {
 	if (!Renderer || !Renderer->IsInitialized())
 	{
-		UE_LOG(LogAccumulationDOF, Error, TEXT("UApertureSampler::RenderSample: Renderer not initialized"));
+		UE_LOGF(LogAccumulationDOF, Error, "UApertureSampler::RenderSample: Renderer not initialized");
 		return;
 	}
 
@@ -796,7 +796,7 @@ void UApertureSampler::RenderSample(int32 SampleIndex, const FVector2f& Aperture
 
 	if (Params.SampleIndex == INDEX_NONE)
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("RenderSample: Invalid sample params for SampleIndex=%d (projection computation failed)"), SampleIndex);
+		UE_LOGF(LogAccumulationDOF, Warning, "RenderSample: Invalid sample params for SampleIndex=%d (projection computation failed)", SampleIndex);
 		return;
 	}
 
@@ -898,7 +898,7 @@ FApertureSampleParams UApertureSampler::ComputeSampleParams(int32 SampleIndex, f
 		break;
 	}
 
-	UE_LOG(LogAccumulationDOF, Verbose, TEXT("ComputeSampleParams[%d]: TemporalHistoryMode=%d, bWorldIsPaused=%d, bIsFirstSample=%d, bIsLastSample=%d"),
+	UE_LOGF(LogAccumulationDOF, Verbose, "ComputeSampleParams[%d]: TemporalHistoryMode=%d, bWorldIsPaused=%d, bIsFirstSample=%d, bIsLastSample=%d",
 		SampleIndex, (int32)Config.TemporalHistoryMode, Params.bWorldIsPaused, bIsFirstSample, bIsLastSample);
 
 	Params.AntiAliasing      = Config.bUseJitterAA ? EAntiAliasingMethod::AAM_None : EAntiAliasingMethod::AAM_TemporalAA; // TAA can help DOF splats
@@ -1263,7 +1263,7 @@ void UApertureSampler::NormalizeAccumulation(float TotalWeightSum)
 
 	if (Progress.ActualNumSamples <= 0 || TotalWeightSum <= 0.0f)
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("NormalizeAccumulation skipped: ActualNumSamples=%d TotalWeightSum=%f"),
+		UE_LOGF(LogAccumulationDOF, Warning, "NormalizeAccumulation skipped: ActualNumSamples=%d TotalWeightSum=%f",
 			Progress.ActualNumSamples, TotalWeightSum);
 		return;
 	}

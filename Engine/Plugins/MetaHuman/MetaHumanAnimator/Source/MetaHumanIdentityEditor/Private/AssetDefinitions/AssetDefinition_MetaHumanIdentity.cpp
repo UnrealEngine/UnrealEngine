@@ -95,7 +95,7 @@ EAssetCommandResult UAssetDefinition_MetaHumanIdentity::OpenAssets(const FAssetO
 			{
 				if (!bRigCompatible)
 				{
-					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Identity %s uses face skel mesh DNA that is incompatible with the Face archetype:\n%s"), *Identity->GetName(), *RigCompatibilityMsg);
+					UE_LOGF(LogMetaHumanIdentity, Warning, "Identity %ls uses face skel mesh DNA that is incompatible with the Face archetype:\n%ls", *Identity->GetName(), *RigCompatibilityMsg);
 				}
 
 				FFormatNamedArguments Arguments;

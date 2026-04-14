@@ -52,7 +52,7 @@ void FStageMonitorModule::OnEngineLoopInitComplete()
 		}
 		else
 		{
-			UE_LOG(LogStageMonitor, Log, TEXT("Can't autostart StageMonitor. Role filtering is enabled and our roles (%s) are filtered out (%s)")
+			UE_LOGF(LogStageMonitor, Log, "Can't autostart StageMonitor. Role filtering is enabled and our roles (%ls) are filtered out (%ls)"
 				, *RolesSubsystem->GetActiveRolesString()
 				, *Settings->MonitorSettings.SupportedRoles.ToStringSimple())
 		}

@@ -446,7 +446,7 @@ void FConcertClientPackageManager::AddPendingReloadForNewExternalMaps(const FCon
 			&& !PackagesPendingPurge.Contains(PackageName)
 			&& !PackagesPendingHotReload.Contains(PackageName))
 		{
-			UE_LOG(LogConcert, Display, TEXT("Scheduling reloading for world partition persistent level %s."), *PackagePathname);
+			UE_LOGF(LogConcert, Display, "Scheduling reloading for world partition persistent level %ls.", *PackagePathname);
 
 			PackagesPendingHotReload.Add(PackageName);
 		}
@@ -492,7 +492,7 @@ void FConcertClientPackageManager::HandleLocalPackageEvent(const FConcertPackage
 		{
 			if (IFileManager::Get().Copy(*DstPackagePathname, *PackagePathname) != ECopyResult::COPY_OK)
 			{
-				UE_LOG(LogConcert, Error, TEXT("Failed to copy package file '%s' to the sandbox"), *PackagePathname);
+				UE_LOGF(LogConcert, Error, "Failed to copy package file '%ls' to the sandbox", *PackagePathname);
 			}
 		}
 	}
@@ -518,7 +518,7 @@ void FConcertClientPackageManager::HandleLocalPackageEvent(const FConcertPackage
 				// Embed the package data directly in the event.
 				if (!FFileHelper::LoadFileToArray(PackageEvent.Package.PackageData.Bytes, *PackagePathname))
 				{
-					UE_LOG(LogConcert, Error, TEXT("Failed to load file data '%s' in memory"), *PackagePathname);
+					UE_LOGF(LogConcert, Error, "Failed to load file data '%ls' in memory", *PackagePathname);
 					return;
 				}
 			}
@@ -527,14 +527,14 @@ void FConcertClientPackageManager::HandleLocalPackageEvent(const FConcertPackage
 				// Publish a copy of the package data in the sharing service and set the corresponding file ID in the event.
 				if (!FileSharingService->Publish(PackagePathname, PackageEvent.Package.FileId))
 				{
-					UE_LOG(LogConcert, Error, TEXT("Failed to share a copy of package file '%s'"), *PackagePathname);
+					UE_LOGF(LogConcert, Error, "Failed to share a copy of package file '%ls'", *PackagePathname);
 					return;
 				}
 			}
 			else
 			{
 				// Notify the client about the file being too large to be emitted.
-				UE_LOG(LogConcert, Error, TEXT("Failed to handle local package file '%s'. The file is too big to be sent over the network."), *PackagePathname);
+				UE_LOGF(LogConcert, Error, "Failed to handle local package file '%ls'. The file is too big to be sent over the network.", *PackagePathname);
 				OnConcertClientPackageTooLargeError().Broadcast(PackageEvent.Package.Info, PackageFileSize, FConcertPackage::GetMaxPackageDataSizeEmbeddableAsByteArray());
 			}
 		}

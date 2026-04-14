@@ -323,7 +323,7 @@ FPCGTaskId FPCGComponentExecutionState::Cleanup(const FCleanupParams& InCleanupP
 	// Partitioned components will always cleanup their LCs, so warn if that option is toggled off
 	if (!InCleanupParams.bCleanupLocalSources && IsPartitioned())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Tried to schedule cleanup on a partitioned original execution source with bCleanupLocalSources=false, but that is not supported. Local components will be cleaned up."));
+		UE_LOGF(LogPCG, Warning, "Tried to schedule cleanup on a partitioned original execution source with bCleanupLocalSources=false, but that is not supported. Local components will be cleaned up.");
 		// doesn't need to return, can still clean up the OC.
 	}
 

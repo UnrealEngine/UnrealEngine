@@ -536,7 +536,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				bFoundUnboundVertex = true;
 				const FNodeClassMetadata& Metadata = InNode.GetMetadata();
-				UE_LOG(LogMetaSound, Warning, TEXT("Operator for node %s v%d.%d contains unbound output vertex %s"), *Metadata.ClassName.ToString(), Metadata.MajorVersion, Metadata.MinorVersion, *OutputBinding.GetVertex().VertexName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Operator for node %ls v%d.%d contains unbound output vertex %ls", *Metadata.ClassName.ToString(), Metadata.MajorVersion, Metadata.MinorVersion, *OutputBinding.GetVertex().VertexName.ToString());
 			}
 		}
 

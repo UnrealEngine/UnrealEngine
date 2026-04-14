@@ -1548,7 +1548,7 @@ void USkeletalMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Prope
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Invalid animation skeleton"));
+				UE_LOGF(LogAnimation, Warning, "Invalid animation skeleton");
 				AnimationData.AnimToPlay = nullptr;
 			}
 		}
@@ -1758,12 +1758,12 @@ void USkeletalMeshComponent::TickMontagesOnly(float DeltaTime, bool bNeedsValidR
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("SkeletalMeshComponent in '%s' tried to TickMontagesOnly but there is no valid AnimInstance"), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogAnimation, Warning, "SkeletalMeshComponent in '%ls' tried to TickMontagesOnly but there is no valid AnimInstance", *GetNameSafe(GetOwner()));
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("SkeletalMeshComponent in '%s' tried to call TickMontagesOnly when animations are enabled. This is likely an error and will be skipped."), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogAnimation, Warning, "SkeletalMeshComponent in '%ls' tried to call TickMontagesOnly when animations are enabled. This is likely an error and will be skipped.", *GetNameSafe(GetOwner()));
 	}
 }
 
@@ -1916,7 +1916,7 @@ void USkeletalMeshComponent::TickPose(float DeltaTime, bool bNeedsValidRootMotio
 		TickAnimation(DeltaTimeForTick, bNeedsValidRootMotion);
 		if (CVarSpewAnimRateOptimization.GetValueOnGameThread() > 0 && Ticked.Increment()==500)
 		{
-			UE_LOG(LogTemp, Display, TEXT("%d Ticked %d NotTicked"), Ticked.GetValue(), NotTicked.GetValue());
+			UE_LOGF(LogTemp, Display, "%d Ticked %d NotTicked", Ticked.GetValue(), NotTicked.GetValue());
 			Ticked.Reset();
 			NotTicked.Reset();
 		}
@@ -2166,7 +2166,7 @@ void USkeletalMeshComponent::ComputeRequiredBones(TArray<FBoneIndexType>& OutReq
 	{
 		//No Render Data?
 		// Jira UE-64409
-		UE_LOG(LogAnimation, Warning, TEXT("Skeletal Mesh asset '%s' has no render data"), *SkelMesh->GetName());
+		UE_LOGF(LogAnimation, Warning, "Skeletal Mesh asset '%ls' has no render data", *SkelMesh->GetName());
 		return;
 	}
 
@@ -2175,7 +2175,7 @@ void USkeletalMeshComponent::ComputeRequiredBones(TArray<FBoneIndexType>& OutReq
 	if (SkelMeshRenderData->LODRenderData.Num() == 0)
 	{
 		//No LODS?
-		UE_LOG(LogAnimation, Warning, TEXT("Skeletal Mesh asset '%s' has no LODs"), *SkelMesh->GetName());
+		UE_LOGF(LogAnimation, Warning, "Skeletal Mesh asset '%ls' has no LODs", *SkelMesh->GetName());
 		return;
 	}
 
@@ -2617,11 +2617,11 @@ UClothingSimulationInteractor* USkeletalMeshComponent::GetClothingSimulationInte
 	else if (ClothingSimulationInstances.Num())
 	{
 		// For legacy blueprint compatibility only, return the first simulation's interactor
-		UE_CLOG(
+		UE_CLOGF(
 			ClothingSimulationInstances.Num() > 1,
 			LogSkeletalMesh,
 			Warning,
-			TEXT("GetClothingSimulationInteractor must be passed a valid Clothing Data name to retrieve a Clothing Simulation Interactor for Skeletal Mesh [%s], because this asset requires multiple simulation types."),
+			"GetClothingSimulationInteractor must be passed a valid Clothing Data name to retrieve a Clothing Simulation Interactor for Skeletal Mesh [%ls], because this asset requires multiple simulation types.",
 			GetSkeletalMeshAsset() ? *GetSkeletalMeshAsset()->GetName() : TEXT(""));
 		return ClothingSimulationInstances[0].GetClothingSimulationInteractor();
 	}
@@ -3630,7 +3630,7 @@ void USkeletalMeshComponent::SetAnimInstanceClass(class UClass* NewClass)
 #endif
 		)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("USkeletalMeshComponent::SetAnimInstanceClass: Cannot set anim instance class while animation is still updating/evaluating. Apply a delay or perform the switch elsewhere."));
+		UE_LOGF(LogAnimation, Warning, "USkeletalMeshComponent::SetAnimInstanceClass: Cannot set anim instance class while animation is still updating/evaluating. Apply a delay or perform the switch elsewhere.");
 		return;
 	}
 	if (NewClass != nullptr)
@@ -3750,7 +3750,7 @@ void USkeletalMeshComponent::AllowQueuedAnimEventsNextDispatch()
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("AllowQueuedAnimEventsNextDispatch called when notify dispatch is disabled on mesh %s. Re-enable dispatch to allow this."), *GetName());
+		UE_LOGF(LogSkeletalMesh, Warning, "AllowQueuedAnimEventsNextDispatch called when notify dispatch is disabled on mesh %ls. Re-enable dispatch to allow this.", *GetName());
 	}	
 }
 
@@ -3902,7 +3902,7 @@ void USkeletalMeshComponent::HideBone( int32 BoneIndex, EPhysBodyOp PhysBodyOpti
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("HideBone[%s]: Invalid Body Index (%d) has entered. This component doesn't contain buffer for the given body."), *GetPathNameSafe(GetSkeletalMeshAsset()), BoneIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "HideBone[%ls]: Invalid Body Index (%d) has entered. This component doesn't contain buffer for the given body.", *GetPathNameSafe(GetSkeletalMeshAsset()), BoneIndex);
 	}
 }
 
@@ -3932,7 +3932,7 @@ void USkeletalMeshComponent::UnHideBone( int32 BoneIndex )
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("UnHideBone[%s]: Invalid Body Index (%d) has entered. This component doesn't contain buffer for the given body."), *GetPathNameSafe(GetSkeletalMeshAsset()), BoneIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "UnHideBone[%ls]: Invalid Body Index (%d) has entered. This component doesn't contain buffer for the given body.", *GetPathNameSafe(GetSkeletalMeshAsset()), BoneIndex);
 	}
 }
 
@@ -4052,7 +4052,7 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 
 		if (MigratedStateData->GetDataAsByteArrayRef().IsEmpty())
 		{
-			UE_LOG(LogSkeletalMesh, Verbose, TEXT("Migrated an empty physics state (this can be expected) | [%s] will use its default physics state or the one already had | Migration Context [%s]."), *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
+			UE_LOGF(LogSkeletalMesh, Verbose, "Migrated an empty physics state (this can be expected) | [%ls] will use its default physics state or the one already had | Migration Context [%ls].", *GetPathNameSafe(this), ToString(ObjMigrationRecvType));
 			return;
 		}
 
@@ -4103,7 +4103,7 @@ void USkeletalMeshComponent::MigratePhysicsState(FArchive& Ar)
 			Chaos::FSerializedDataBufferPtr RawMigratedData = PhysicsScene ? PhysicsScene->PopPendingSerializedStateForObject(this) : nullptr;
 			if (!ensure(!RawMigratedData))
 			{
-				UE_LOG(LogSkeletalMesh, Error, TEXT("[%hs] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one..."), __func__);
+				UE_LOGF(LogSkeletalMesh, Error, "[%s] Attempted to migrated an object physics state, before processing a previous pending physics state| Discarding pending physics state and sending an empty one...", __func__);
 			}
 			
 			// We need to serialize an empty buffer as array, so we can handle this case during the load phase post migration
@@ -4140,7 +4140,7 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 			return;
 		}
 
-		UE_LOG(LogSkeletalMesh, Verbose, TEXT("[%hs] Applying migrated physics state | Data context [%s]"), __func__, Chaos::LexToString( MigratedState.GetHeader().DataContext));
+		UE_LOGF(LogSkeletalMesh, Verbose, "[%s] Applying migrated physics state | Data context [%ls]", __func__, Chaos::LexToString( MigratedState.GetHeader().DataContext));
 
 		for (FBodyInstance* BodyInstanceIt : Bodies)
 		{
@@ -4166,7 +4166,7 @@ void USkeletalMeshComponent::ApplyMigratedPhysicsState(Chaos::FSerializedDataBuf
 					}
 					else
 					{
-						UE_LOG(LogSkeletalMesh, Log, TEXT("[%hs]: Constraint %s has empty data when migrated so it is skipped."),__func__, *ConstraintInstance->JointName.ToString());
+						UE_LOGF(LogSkeletalMesh, Log, "[%s]: Constraint %ls has empty data when migrated so it is skipped.",__func__, *ConstraintInstance->JointName.ToString());
 					}
 				};
 
@@ -4189,7 +4189,7 @@ void USkeletalMeshComponent::SetAnimationMode(EAnimationMode::Type InAnimationMo
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("SetAnimationMode: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "SetAnimationMode: Animation is currently disabled");
 		return;
 	}
 
@@ -4221,7 +4221,7 @@ void USkeletalMeshComponent::PlayAnimation(class UAnimationAsset* NewAnimToPlay,
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("PlayAnimation: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "PlayAnimation: Animation is currently disabled");
 		return;
 	}
 
@@ -4234,7 +4234,7 @@ void USkeletalMeshComponent::SetAnimation(UAnimationAsset* NewAnimToPlay)
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("SetAnimation: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "SetAnimation: Animation is currently disabled");
 		return;
 	}
 
@@ -4246,7 +4246,7 @@ void USkeletalMeshComponent::SetAnimation(UAnimationAsset* NewAnimToPlay)
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 }
 
@@ -4254,7 +4254,7 @@ void USkeletalMeshComponent::Play(bool bLooping)
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Play: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "Play: Animation is currently disabled");
 		return;
 	}
 
@@ -4266,7 +4266,7 @@ void USkeletalMeshComponent::Play(bool bLooping)
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 }
 
@@ -4274,7 +4274,7 @@ void USkeletalMeshComponent::Stop()
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Stop: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "Stop: Animation is currently disabled");
 		return;
 	}
 
@@ -4285,7 +4285,7 @@ void USkeletalMeshComponent::Stop()
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 }
 
@@ -4298,7 +4298,7 @@ bool USkeletalMeshComponent::IsPlaying() const
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 
 	return false;
@@ -4308,7 +4308,7 @@ void USkeletalMeshComponent::SetPosition(float InPos, bool bFireNotifies)
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("SetPosition: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "SetPosition: Animation is currently disabled");
 		return;
 	}
 
@@ -4319,7 +4319,7 @@ void USkeletalMeshComponent::SetPosition(float InPos, bool bFireNotifies)
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 }
 
@@ -4332,7 +4332,7 @@ float USkeletalMeshComponent::GetPosition() const
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 
 	return 0.f;
@@ -4342,7 +4342,7 @@ void USkeletalMeshComponent::SetPlayRate(float Rate)
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("SetPlayRate: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "SetPlayRate: Animation is currently disabled");
 		return;
 	}
 
@@ -4353,7 +4353,7 @@ void USkeletalMeshComponent::SetPlayRate(float Rate)
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 }
 
@@ -4366,7 +4366,7 @@ float USkeletalMeshComponent::GetPlayRate() const
 	}
 	else if( AnimScriptInstance != nullptr )
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset"));
+		UE_LOGF(LogAnimation, Warning, "Currently in Animation Blueprint mode. Please change AnimationMode to Use Animation Asset");
 	}
 
 	return 0.f;
@@ -4376,7 +4376,7 @@ void USkeletalMeshComponent::OverrideAnimationData(UAnimationAsset* InAnimToPlay
 {
 	if(!bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("OverrideAnimationData: Animation is currently disabled"));
+		UE_LOGF(LogAnimation, Warning, "OverrideAnimationData: Animation is currently disabled");
 		return;
 	}
 
@@ -4427,7 +4427,7 @@ FTransform USkeletalMeshComponent::ConvertLocalRootMotionToWorld(const FTransfor
 	
 	const FTransform DeltaWorldTransform(DeltaWorldRotation, DeltaWorldTranslation);
 
-	UE_LOG(LogRootMotion, Log,  TEXT("ConvertLocalRootMotionToWorld LocalT: %s, LocalR: %s, WorldT: %s, WorldR: %s."),
+	UE_LOGF(LogRootMotion, Log,  "ConvertLocalRootMotionToWorld LocalT: %ls, LocalR: %ls, WorldT: %ls, WorldR: %ls.",
 		*InTransform.GetTranslation().ToCompactString(), *InTransform.GetRotation().Rotator().ToCompactString(),
 		*DeltaWorldTransform.GetTranslation().ToCompactString(), *DeltaWorldTransform.GetRotation().Rotator().ToCompactString());
 
@@ -4657,7 +4657,7 @@ void USkeletalMeshComponent::ValidateAnimation()
 	USkeletalMesh* SkelMesh = GetSkeletalMeshAsset();
 	if (SkelMesh && SkelMesh->GetSkeleton() == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("SkeletalMesh %s has no skeleton. This needs to fixed before an animation can be set"), *SkelMesh->GetFullName());
+		UE_LOGF(LogAnimation, Warning, "SkeletalMesh %ls has no skeleton. This needs to fixed before an animation can be set", *SkelMesh->GetFullName());
 		if (AnimationMode == EAnimationMode::AnimationSingleNode)
 		{
 			AnimationData.AnimToPlay = nullptr;
@@ -4680,7 +4680,7 @@ void USkeletalMeshComponent::ValidateAnimation()
 		{
 			if (AnimationData.AnimToPlay->GetSkeleton() == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Animation %s is incompatible because it has no skeleton, removing animation from actor."), *AnimationData.AnimToPlay->GetName());
+				UE_LOGF(LogAnimation, Warning, "Animation %ls is incompatible because it has no skeleton, removing animation from actor.", *AnimationData.AnimToPlay->GetName());
 				AnimationData.AnimToPlay = nullptr;
 			}
 		}
@@ -4692,7 +4692,7 @@ void USkeletalMeshComponent::ValidateAnimation()
 		{
 			if (SkelMesh->GetSkeleton() == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("AnimBP %s is incompatible because mesh %s has no skeleton, removing AnimBP from actor."), *AnimClass->GetName(), *SkelMesh->GetName());
+				UE_LOGF(LogAnimation, Warning, "AnimBP %ls is incompatible because mesh %ls has no skeleton, removing AnimBP from actor.", *AnimClass->GetName(), *SkelMesh->GetName());
 				AnimClass = nullptr;
 			}
 		}
@@ -4952,10 +4952,10 @@ bool USkeletalMeshComponent::HandleExistingParallelEvaluationTask(bool bBlockOnT
 					{
 						AutoRTFM::OnRetry([strong_this = TObjectPtr<USkeletalMeshComponent>(this), bPerformPostAnimEvaluation]
 							{
-								UE_LOG(LogSkeletalMesh, Display, TEXT("A call to `HandleExistingParallelEvaluationTask` that is blocking is causing Verse to abort and retry."));
+								UE_LOGF(LogSkeletalMesh, Display, "A call to `HandleExistingParallelEvaluationTask` that is blocking is causing Verse to abort and retry.");
 								const bool bBlockOnTask = true; // Was true from the if block above!
 								strong_this->HandleExistingParallelEvaluationTask(bBlockOnTask, bPerformPostAnimEvaluation);
-								UE_LOG(LogSkeletalMesh, Display, TEXT("`HandleExistingParallelEvaluationTask` has completed after Verse aborted, and we are now retrying."));
+								UE_LOGF(LogSkeletalMesh, Display, "`HandleExistingParallelEvaluationTask` has completed after Verse aborted, and we are now retrying.");
 							});
 						AutoRTFM::CascadingRetryTransaction();
 					});

@@ -330,8 +330,8 @@ void UAvaPlayableGroup::FVisibilityRequest::Execute(const UAvaPlayableGroup* InP
 	if (!Playable)
 	{
 		using namespace UE::AvaPlayback::Utils;
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("%s Failed to Set Visibility to \"%s\" because the playable has become stale. Playable Group: \"%s\"."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"%ls Failed to Set Visibility to \"%ls\" because the playable has become stale. Playable Group: \"%ls\".",
 			*GetBriefFrameInfo(), bShouldBeVisible ? TEXT("true") : TEXT("false"), *InPlayableGroup->GetFullName());
 		return;
 	}

@@ -26,7 +26,7 @@ void FTextureShareModule::StartupModule()
 		AddShaderSourceDirectoryMapping(TEXTURESHARE_SHADERS_MAP, PluginShaderDir);
 	}
 
-	UE_LOG(LogTextureShare, Log, TEXT("TextureShare module has started"));
+	UE_LOGF(LogTextureShare, Log, "TextureShare module has started");
 }
 
 void FTextureShareModule::ShutdownModule()
@@ -40,7 +40,7 @@ void FTextureShareModule::ShutdownModule()
 
 	TextureShareAPI.Reset();
 
-	UE_LOG(LogTextureShare, Log, TEXT("TextureShare module shutdown"));
+	UE_LOGF(LogTextureShare, Log, "TextureShare module shutdown");
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -48,12 +48,12 @@ void FTextureShareModule::ShutdownModule()
 //////////////////////////////////////////////////////////////////////////////////////////////
 FTextureShareModule::FTextureShareModule()
 {
-	UE_LOG(LogTextureShare, Log, TEXT("TextureShare module has been instantiated"));
+	UE_LOGF(LogTextureShare, Log, "TextureShare module has been instantiated");
 }
 
 FTextureShareModule::~FTextureShareModule()
 {
-	UE_LOG(LogTextureShare, Log, TEXT("TextureShare module has been destroyed"));
+	UE_LOGF(LogTextureShare, Log, "TextureShare module has been destroyed");
 }
 
 ITextureShareAPI& FTextureShareModule::GetTextureShareAPI()

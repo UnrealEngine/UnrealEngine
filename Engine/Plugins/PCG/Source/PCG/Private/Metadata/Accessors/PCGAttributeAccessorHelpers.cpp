@@ -83,7 +83,7 @@ namespace PCGAttributeAccessorHelpers
 			{
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateChainAccessor] Extra selectors don't match existing properties."));
+					UE_LOGF(LogPCG, Error, "[PCGAttributeAccessorHelpers::CreateChainAccessor] Extra selectors don't match existing properties.");
 				}
 				
 				return {};
@@ -109,7 +109,7 @@ namespace PCGAttributeAccessorHelpers
 
 			if (!Property)
 			{
-				UE_LOG(LogPCG, Error, TEXT("Property '%s' does not exist in %s."), *PropertyName.ToString(), *CurrentStruct->GetName());
+				UE_LOGF(LogPCG, Error, "Property '%ls' does not exist in %ls.", *PropertyName.ToString(), *CurrentStruct->GetName());
 				return false;
 			}
 
@@ -135,7 +135,7 @@ namespace PCGAttributeAccessorHelpers
 				}
 				else
 				{
-					UE_LOG(LogPCG, Error, TEXT("Property '%s' does exist in % s, but is not extractable."), *PropertyName.ToString(), *CurrentStruct->GetName());
+					UE_LOGF(LogPCG, Error, "Property '%ls' does exist in % ls, but is not extractable.", *PropertyName.ToString(), *CurrentStruct->GetName());
 					return false;
 				}
 			}
@@ -401,7 +401,7 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(UP
 	{
 		if (!bQuiet)
 		{
-			UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateAccessor] Attribute can not be written into, since it is read-only."));
+			UE_LOGF(LogPCG, Error, "[PCGAttributeAccessorHelpers::CreateAccessor] Attribute can not be written into, since it is read-only.");
 		}
 				
 		return {};

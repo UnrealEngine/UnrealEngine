@@ -99,7 +99,7 @@ bool FNetSerializeScriptStructCache_ConvVersion::NetSerialize(FArchive& Ar, UScr
 			return true;
 		}
 
-		UE_LOG(LogCommonConversationRuntime, Error, TEXT("Could not find %s in ScriptStructCache"), *GetNameSafe(Struct));
+		UE_LOGF(LogCommonConversationRuntime, Error, "Could not find %ls in ScriptStructCache", *GetNameSafe(Struct));
 		return false;
 	}
 	else
@@ -123,7 +123,7 @@ bool FNetSerializeScriptStructCache_ConvVersion::NetSerialize(FArchive& Ar, UScr
 			return true;
 		}
 
-		UE_LOG(LogCommonConversationRuntime, Error, TEXT("Could not script struct at idx %d"), Index);
+		UE_LOGF(LogCommonConversationRuntime, Error, "Could not script struct at idx %d", Index);
 		return false;
 	}
 }
@@ -209,7 +209,7 @@ UConversationNode* UConversationRegistry::GetRuntimeNodeFromGUID(const FGuid& No
 	// It's possible this is just a null/empty guid, if that happens just return null.
 	if (!NodeGUID.IsValid())
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::GetRuntimeNodeFromGUID - NodeGUID not valid"));
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::GetRuntimeNodeFromGUID - NodeGUID not valid");
 		return nullptr;
 	}
 
@@ -220,7 +220,7 @@ UConversationNode* UConversationRegistry::GetRuntimeNodeFromGUID(const FGuid& No
 
 UConversationNode* UConversationRegistry::TryGetRuntimeNodeFromGUID(const FGuid& NodeGUID, const UConversationDatabase* Graph) const
 {
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Start UConversationRegistry::GetRuntimeNodeFromGUID with NodeGUID: (%s)"), *NodeGUID.ToString());
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Start UConversationRegistry::GetRuntimeNodeFromGUID with NodeGUID: (%ls)", *NodeGUID.ToString());
 
 	const_cast<UConversationRegistry*>(this)->BuildDependenciesGraph();
 
@@ -378,26 +378,26 @@ TSharedPtr<FConversationsHandle> UConversationRegistry::LoadConversationsFor(con
 	TSet<FSoftObjectPath> ConversationsToLoad;
 	for (const FGameplayTag& ConversationEntryTag : ConversationEntryTags)
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::LoadConversationsFor - ConversationEntryTag to find: %s"), *ConversationEntryTag.ToString());
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::LoadConversationsFor - ConversationEntryTag to find: %ls", *ConversationEntryTag.ToString());
 
 		if (const TArray<FSoftObjectPath>* EntryConversations = EntryTagToConversations.Find(ConversationEntryTag))
 		{
 			ConversationsToLoad.Append(*EntryConversations);
 
-			UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::LoadConversationsFor - ConversationEntryTag that has been found: %s"), *ConversationEntryTag.ToString());
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::LoadConversationsFor - ConversationEntryTag that has been found: %ls", *ConversationEntryTag.ToString());
 
 			for (const FSoftObjectPath& EntryConversation : *EntryConversations)
 			{
 				GetAllDependenciesForConversation(EntryConversation, OUT ConversationsToLoad);
 
-				UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::LoadConversationsFor - Dependency found: %s"), *EntryConversation.ToString());
+				UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::LoadConversationsFor - Dependency found: %ls", *EntryConversation.ToString());
 			}
 		}
 	}
 
 	if (ConversationsToLoad.Num() > 0)
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("LoadConversationsFor %s %s"),
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "LoadConversationsFor %ls %ls",
 			*FString::JoinBy(ConversationEntryTags, TEXT(", "), [](const FGameplayTag& Tag) { return FString::Printf(TEXT("'%s'"), *Tag.ToString()); }),
 			*FString::JoinBy(ConversationsToLoad, TEXT(", "), [](const FSoftObjectPath& SoftObjectPath) { return FString::Printf(TEXT("'%s'"), *SoftObjectPath.ToString()); })
 		);
@@ -407,7 +407,7 @@ TSharedPtr<FConversationsHandle> UConversationRegistry::LoadConversationsFor(con
 	}
 	else
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("LoadConversationsFor %s - NO CONVERSATIONS FOUND"),
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "LoadConversationsFor %ls - NO CONVERSATIONS FOUND",
 			*FString::JoinBy(ConversationEntryTags, TEXT(", "), [](const FGameplayTag& Tag) { return FString::Printf(TEXT("'%s'"), *Tag.ToString()); })
 		);
 	}
@@ -421,32 +421,32 @@ TArray<FPrimaryAssetId> UConversationRegistry::GetPrimaryAssetIdsForEntryPoint(F
 
 	TArray<FPrimaryAssetId> AssetsWithTheEntryPoint;
 
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Finding PrimaryAssetIds For EntryPoint [%s] among %d"), *EntryPoint.ToString(), EntryTagToConversations.Num());
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Finding PrimaryAssetIds For EntryPoint [%ls] among %d", *EntryPoint.ToString(), EntryTagToConversations.Num());
 
 	if (const TArray<FSoftObjectPath>* ConversationPaths = EntryTagToConversations.Find(EntryPoint))
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::GetPrimaryAssetIdsForEntryPoint - %d Conversation paths found"), ConversationPaths->Num());
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::GetPrimaryAssetIdsForEntryPoint - %d Conversation paths found", ConversationPaths->Num());
 
 		UAssetManager& AssetManager = UAssetManager::Get();
 		for (const FSoftObjectPath& ConversationPath : *ConversationPaths)
 		{
-			UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::GetPrimaryAssetIdsForEntryPoint - Found conversation path: %s"), *ConversationPath.ToString());
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::GetPrimaryAssetIdsForEntryPoint - Found conversation path: %ls", *ConversationPath.ToString());
 
 			FPrimaryAssetId ConversationAssetId = AssetManager.GetPrimaryAssetIdForPath(ConversationPath);
 			if (ensure(ConversationAssetId.IsValid()))
 			{
 				AssetsWithTheEntryPoint.AddUnique(ConversationAssetId);
 
-				UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::GetPrimaryAssetIdsForEntryPoint - Valid conversation path added to AssetsWithTheEntryPoint: %s"), *ConversationAssetId.PrimaryAssetName.ToString());
+				UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::GetPrimaryAssetIdsForEntryPoint - Valid conversation path added to AssetsWithTheEntryPoint: %ls", *ConversationAssetId.PrimaryAssetName.ToString());
 			}
 			else
 			{
-				UE_LOG(LogCommonConversationRuntime, Error, TEXT("GetPrimaryAssetIdsForEntryPoint Invalid PrimaryAssetId for %s"), *ConversationPath.ToString());
+				UE_LOGF(LogCommonConversationRuntime, Error, "GetPrimaryAssetIdsForEntryPoint Invalid PrimaryAssetId for %ls", *ConversationPath.ToString());
 			}
 		}
 	}
 
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("For EntryPoint [%s], Found [%s]"),
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "For EntryPoint [%ls], Found [%ls]",
 		*EntryPoint.ToString(),
 		*FString::JoinBy(AssetsWithTheEntryPoint, TEXT(", "), [](const FPrimaryAssetId& PrimaryAssetId) { return PrimaryAssetId.ToString(); })
 	);
@@ -467,13 +467,13 @@ void UConversationRegistry::BuildDependenciesGraph()
 {
 	if (bDependenciesBuilt)
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("UConversationRegistry::BuildDependenciesGraph - Dependencies already built"));
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "UConversationRegistry::BuildDependenciesGraph - Dependencies already built");
 
 		return;
 	}
 
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UConversationRegistry_BuildDependenciesGraph);
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Registry Building Graph"));
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Registry Building Graph");
 
 	TArray<FAssetData> AllActiveConversationAssets;
 	UAssetManager::Get().GetPrimaryAssetDataList(FPrimaryAssetType(UConversationDatabase::StaticClass()->GetFName()), AllActiveConversationAssets);
@@ -510,7 +510,7 @@ void UConversationRegistry::BuildDependenciesGraph()
 	EntryTagToEntryList.Reset();
 	NodeGuidToConversation.Reset();
 
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Building: Total Conversations %d, Old Conversations %d"), AllActiveConversationAssets.Num(), RuntimeDependencyGraph.Num());
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Building: Total Conversations %d, Old Conversations %d", AllActiveConversationAssets.Num(), RuntimeDependencyGraph.Num());
 
 	// Seed
 	for (const FAssetData& ConversationDataAsset : AllActiveConversationAssets)
@@ -549,8 +549,8 @@ void UConversationRegistry::BuildDependenciesGraph()
 		}
 	}
 
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Building: Total Entry Points %d"), EntryTagToConversations.Num());
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Building: Total Nodes %d"), NodeGuidToConversation.Num());
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Building: Total Entry Points %d", EntryTagToConversations.Num());
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Building: Total Nodes %d", NodeGuidToConversation.Num());
 
 	for (const FAssetData& ConversationDataAsset : AllActiveConversationAssets)
 	{
@@ -582,13 +582,13 @@ void UConversationRegistry::BuildDependenciesGraph()
 		}
 	}
 
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Building: Runtime Dependency Graph"));
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Building: Runtime Dependency Graph");
 	for (const auto& KVP : RuntimeDependencyGraph)
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Conversation: %s"), *KVP.Key.ToString());
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "Conversation: %ls", *KVP.Key.ToString());
 		for (const FSoftObjectPath& Dependency : KVP.Value)
 		{
-			UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("     Include: %s"), *Dependency.ToString());
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "     Include: %ls", *Dependency.ToString());
 		}
 	}
 

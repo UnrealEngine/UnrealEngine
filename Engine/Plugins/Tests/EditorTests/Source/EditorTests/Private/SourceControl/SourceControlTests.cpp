@@ -91,7 +91,7 @@ bool FSetProviderLatentCommand::Update()
 	SourceControlModule.SetProvider(ProviderName);
 	if(SourceControlModule.GetProvider().GetName() != ProviderName || !SourceControlModule.IsEnabled())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Could not set provider to '%s'"), *ProviderName.ToString());
+		UE_LOGF(LogSourceControl, Error, "Could not set provider to '%ls'", *ProviderName.ToString());
 	}
 	return true;
 }
@@ -168,7 +168,7 @@ bool FRevertLatentCommand::Update()
 		TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 		if(!SourceControlState.IsValid())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+			UE_LOGF(LogSourceControl, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 		}
 		else
 		{
@@ -176,7 +176,7 @@ bool FRevertLatentCommand::Update()
 			{
 				if(!SourceControlState->CanCheckout())
 				{
-					UE_LOG(LogSourceControl, Error, TEXT("Unexpected state following Revert operation for file '%s'"), *AsyncHelper.GetParameter());
+					UE_LOGF(LogSourceControl, Error, "Unexpected state following Revert operation for file '%ls'", *AsyncHelper.GetParameter());
 				}
 			}
 		}
@@ -210,13 +210,13 @@ bool FCheckOutLatentCommand::Update()
 		TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 		if(!SourceControlState.IsValid())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+			UE_LOGF(LogSourceControl, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 		}
 		else
 		{
 			if(!SourceControlState->IsCheckedOut())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Unexpected state following Check Out operation for file '%s'"), *AsyncHelper.GetParameter());
+				UE_LOGF(LogSourceControl, Error, "Unexpected state following Check Out operation for file '%ls'", *AsyncHelper.GetParameter());
 			}
 		}
 	}
@@ -295,12 +295,12 @@ bool FCreatePackageLatentCommand::Update()
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not load temporary package '%s'"), *PackageName);
+			UE_LOGF(LogSourceControl, Error, "Could not load temporary package '%ls'", *PackageName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Could not create temporary package to add '%s'"), *PackageName);
+		UE_LOGF(LogSourceControl, Error, "Could not create temporary package to add '%ls'", *PackageName);
 	}
 
 	return true;
@@ -320,17 +320,17 @@ bool FDeletePackageLatentCommand::Update()
 			FString PackageFileName = SourceControlHelpers::PackageFilename(Parameter);
 			if(!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*PackageFileName))
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Could not delete temporary package '%s'"), *PackageFileName);
+				UE_LOGF(LogSourceControl, Error, "Could not delete temporary package '%ls'", *PackageFileName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not unload temporary package '%s'"), *Parameter);
+			UE_LOGF(LogSourceControl, Error, "Could not unload temporary package '%ls'", *Parameter);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Could not find temporary package '%s'"), *Parameter);
+		UE_LOGF(LogSourceControl, Error, "Could not find temporary package '%ls'", *Parameter);
 	}
 
 	return true;
@@ -361,13 +361,13 @@ bool FMarkForAddLatentCommand::Update()
 		TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 		if(!SourceControlState.IsValid())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+			UE_LOGF(LogSourceControl, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 		}
 		else
 		{
 			if(!SourceControlState->IsAdded())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Unexpected state following Mark For Add operation for file '%s'"), *AsyncHelper.GetParameter());
+				UE_LOGF(LogSourceControl, Error, "Unexpected state following Mark For Add operation for file '%ls'", *AsyncHelper.GetParameter());
 			}
 		}
 	}
@@ -434,13 +434,13 @@ bool FDeleteLatentCommand::Update()
 		TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 		if(!SourceControlState.IsValid())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+			UE_LOGF(LogSourceControl, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 		}
 		else
 		{
 			if(!SourceControlState->IsDeleted())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Unexpected state following Delete operation for file '%s'"), *AsyncHelper.GetParameter());
+				UE_LOGF(LogSourceControl, Error, "Unexpected state following Delete operation for file '%ls'", *AsyncHelper.GetParameter());
 			}
 		}
 	}
@@ -507,13 +507,13 @@ bool FCheckInLatentCommand::Update()
 		TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 		if(!SourceControlState.IsValid())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+			UE_LOGF(LogSourceControl, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 		}
 		else
 		{
 			if(!SourceControlState->IsSourceControlled() || !SourceControlState->CanCheckout())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Unexpected state following Check In operation for file '%s'"), *AsyncHelper.GetParameter());
+				UE_LOGF(LogSourceControl, Error, "Unexpected state following Check In operation for file '%ls'", *AsyncHelper.GetParameter());
 			}
 		}
 	}
@@ -540,7 +540,7 @@ bool FEditTextureLatentCommand::Update()
 			*FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()),
 			SaveArgs))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not save package: '%s'"), *PackageName);
+			UE_LOGF(LogSourceControl, Error, "Could not save package: '%ls'", *PackageName);
 		}
 		TArray<UPackage*> Packages;
 		Packages.Add(Package);
@@ -548,7 +548,7 @@ bool FEditTextureLatentCommand::Update()
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Could not find package for edit: '%s'"), *PackageName);
+		UE_LOGF(LogSourceControl, Error, "Could not find package for edit: '%ls'", *PackageName);
 	}
 
 	return true;
@@ -610,13 +610,13 @@ bool FSyncLatentCommand::Update()
 		TSharedPtr<ISourceControlState, ESPMode::ThreadSafe> SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(AsyncHelper.GetParameter()), EStateCacheUsage::Use);
 		if(!SourceControlState.IsValid())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Could not retrieve state for file '%s'"), *AsyncHelper.GetParameter());
+			UE_LOGF(LogSourceControl, Error, "Could not retrieve state for file '%ls'", *AsyncHelper.GetParameter());
 		}
 		else
 		{
 			if(!SourceControlState->IsCurrent())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Unexpected state following Sync operation for file '%s'"), *AsyncHelper.GetParameter());
+				UE_LOGF(LogSourceControl, Error, "Unexpected state following Sync operation for file '%ls'", *AsyncHelper.GetParameter());
 			}
 		}
 	}
@@ -714,26 +714,26 @@ bool FGetStateLatentCommand::Update()
 	FSourceControlStatePtr SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(Filename), EStateCacheUsage::Use);
 	if(!SourceControlState.IsValid())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to get a valid state for file: %s"), *Filename);
+		UE_LOGF(LogSourceControl, Error, "Failed to get a valid state for file: %ls", *Filename);
 	}
 	else
 	{
 		if(!SourceControlState->IsCheckedOut())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("File '%s' should be checked out, but isnt."), *Filename);
+			UE_LOGF(LogSourceControl, Error, "File '%ls' should be checked out, but isnt.", *Filename);
 		}
 		else
 		{
 			if(SourceControlState->GetHistorySize() == 0)
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Failed to get a valid history for file: %s"), *Filename);
+				UE_LOGF(LogSourceControl, Error, "Failed to get a valid history for file: %ls", *Filename);
 			}
 			else
 			{
 				TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> HistoryItem = SourceControlState->GetHistoryItem(0);
 				if(!HistoryItem.IsValid())
 				{
-					UE_LOG(LogSourceControl, Error, TEXT("Failed to get a valid history item 0 for file: %s"), *Filename);
+					UE_LOGF(LogSourceControl, Error, "Failed to get a valid history item 0 for file: %ls", *Filename);
 				}
 			}
 		}
@@ -795,7 +795,7 @@ bool FGetLabelLatentCommand::Update()
 	TArray< TSharedRef<ISourceControlLabel> > Labels = ISourceControlModule::Get().GetProvider().GetLabels(LabelAndFilenames.Label);
 	if(Labels.Num() == 0)
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("No labels available that use the spec '%s'"), *LabelAndFilenames.Label);
+		UE_LOGF(LogSourceControl, Error, "No labels available that use the spec '%ls'", *LabelAndFilenames.Label);
 	}
 	else
 	{
@@ -803,7 +803,7 @@ bool FGetLabelLatentCommand::Update()
 		Labels[0]->GetFileRevisions(LabelAndFilenames.Filenames[0], Revisions);
 		if(Revisions.Num() == 0)
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("No revisions of file '%s' found at label '%s'"), *LabelAndFilenames.Filenames[0], *LabelAndFilenames.Label);
+			UE_LOGF(LogSourceControl, Error, "No revisions of file '%ls' found at label '%ls'", *LabelAndFilenames.Filenames[0], *LabelAndFilenames.Label);
 		}
 		else
 		{
@@ -811,14 +811,14 @@ bool FGetLabelLatentCommand::Update()
 			Revisions[0]->Get(TempGetFilename);
 			if(TempGetFilename.Len() == 0 || !FPaths::FileExists(TempGetFilename))
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Could not get revision of file '%s' using label '%s'"), *LabelAndFilenames.Filenames[0], *LabelAndFilenames.Label);
+				UE_LOGF(LogSourceControl, Error, "Could not get revision of file '%ls' using label '%ls'", *LabelAndFilenames.Filenames[0], *LabelAndFilenames.Label);
 			}
 
 			FString TempGetAnnotatedFilename;
 			Revisions[0]->GetAnnotated(TempGetAnnotatedFilename);
 			if(TempGetAnnotatedFilename.Len() == 0 || !FPaths::FileExists(TempGetAnnotatedFilename))
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Could not get annotated revision of file '%s' using label '%s'"), *LabelAndFilenames.Filenames[0], *LabelAndFilenames.Label);
+				UE_LOGF(LogSourceControl, Error, "Could not get annotated revision of file '%ls' using label '%ls'", *LabelAndFilenames.Filenames[0], *LabelAndFilenames.Label);
 			}
 		}
 	}
@@ -861,7 +861,7 @@ bool FSyncLabelLatentCommand::Update()
 	TArray< TSharedRef<ISourceControlLabel> > Labels = ISourceControlModule::Get().GetProvider().GetLabels(LabelAndFilenames.Label);
 	if(Labels.Num() == 0)
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("No labels available that use the spec '%s'"), *LabelAndFilenames.Label);
+		UE_LOGF(LogSourceControl, Error, "No labels available that use the spec '%ls'", *LabelAndFilenames.Label);
 	}
 	else
 	{
@@ -907,20 +907,20 @@ bool FGetRevisionLatentCommand::Update()
 	FSourceControlStatePtr SourceControlState = ISourceControlModule::Get().GetProvider().GetState(SourceControlHelpers::PackageFilename(Filename), EStateCacheUsage::Use);
 	if(!SourceControlState.IsValid())
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to get a valid state for file: %s"), *Filename);
+		UE_LOGF(LogSourceControl, Error, "Failed to get a valid state for file: %ls", *Filename);
 	}
 	else
 	{
 		if(SourceControlState->GetHistorySize() == 0)
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Failed to get a valid history for file: %s"), *Filename);
+			UE_LOGF(LogSourceControl, Error, "Failed to get a valid history for file: %ls", *Filename);
 		}
 		else
 		{
 			TSharedPtr<ISourceControlRevision, ESPMode::ThreadSafe> HistoryItem = SourceControlState->GetHistoryItem(0);
 			if(!HistoryItem.IsValid())
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Failed to get a valid history item 0 for file: %s"), *Filename);
+				UE_LOGF(LogSourceControl, Error, "Failed to get a valid history item 0 for file: %ls", *Filename);
 			}
 			else
 			{
@@ -928,7 +928,7 @@ bool FGetRevisionLatentCommand::Update()
 				HistoryItem->Get(TempGetFilename);
 				if(TempGetFilename.Len() == 0 || !FPaths::FileExists(TempGetFilename))
 				{
-					UE_LOG(LogSourceControl, Error, TEXT("Could not get revision of file '%s'"), *Filename);
+					UE_LOGF(LogSourceControl, Error, "Could not get revision of file '%ls'", *Filename);
 				}
 			}
 		}

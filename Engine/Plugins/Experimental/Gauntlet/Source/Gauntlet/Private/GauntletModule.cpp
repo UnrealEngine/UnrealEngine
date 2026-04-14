@@ -129,7 +129,7 @@ void FGauntletModuleImpl::StartupModule()
 
 	if (IsRunningGame() || IsRunningDedicatedServer())
 	{
-		UE_LOG(LogGauntlet, Display, TEXT("Gauntlet Initialized"));
+		UE_LOGF(LogGauntlet, Display, "Gauntlet Initialized");
 		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FGauntletModuleImpl::PerformInitialization);
 	}
 #if WITH_EDITOR
@@ -178,7 +178,7 @@ void FGauntletModuleImpl::ShutdownModule()
 		TickHandle.Reset();
 	}
 
-	UE_LOG(LogGauntlet, Log, TEXT("Gauntlet Shutdown"));
+	UE_LOGF(LogGauntlet, Log, "Gauntlet Shutdown");
 
 }
 
@@ -236,7 +236,7 @@ void FGauntletModuleImpl::LoadControllers()
 
 			check(NewController);
 
-			UE_LOG(LogGauntlet, Display, TEXT("Added Gauntlet controller %s"), *Name);
+			UE_LOGF(LogGauntlet, Display, "Added Gauntlet controller %ls", *Name);
 
 			// Important - add the controller first! Some controllers may trigger GC's which would
 			// then result in them being collected...
@@ -285,7 +285,7 @@ void FGauntletModuleImpl::BroadcastStateChange(FName NewState)
 	StateSet = true;
 	TimeInCurrentState = 0.0;
 
-	UE_LOG(LogGauntlet, Display, TEXT("Changed state to %s"), *NewState.ToString());
+	UE_LOGF(LogGauntlet, Display, "Changed state to %ls", *NewState.ToString());
 }
 
 void FGauntletModuleImpl::InnerPreMapChange(const FString& MapName)
@@ -399,7 +399,7 @@ void FGauntletModuleImpl::TakeScreenshot()
 void FGauntletModuleImpl::LogHeartbeat()
 {
 	FString HeartbeatMessage = bHeartbeatActive ? FString("GauntletHeartbeat: Active") : FString("GauntletHeartbeat: Idle");
-	UE_LOG(LogGauntlet, Display, TEXT("%s %s"), *HeartbeatMessage, *HeartbeatStatus);
+	UE_LOGF(LogGauntlet, Display, "%ls %ls", *HeartbeatMessage, *HeartbeatStatus);
 	bHeartbeatActive = false;
 	HeartbeatStatus.Empty();
 	LastHeartbeatTime = FPlatformTime::Seconds();

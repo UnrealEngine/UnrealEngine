@@ -70,7 +70,7 @@ bool UChaosCharacterCrouchCheck::CanUncrouch(const FSimulationTickParams& Params
 
 void UChaosCharacterCrouchCheck::Crouch(const FSimulationTickParams& TickParams)
 {
-	UE_LOG(LogChaosMover, Verbose, TEXT("Crouch Activated"));
+	UE_LOGF(LogChaosMover, Verbose, "Crouch Activated");
 
 	float OriginalCapsuleGroundClearance = 10.0f;
 	if (const IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Simulation->GetCurrentMovementMode()))
@@ -94,7 +94,7 @@ void UChaosCharacterCrouchCheck::Crouch(const FSimulationTickParams& TickParams)
 
 void UChaosCharacterCrouchCheck::Uncrouch(const FSimulationTickParams& TickParams)
 {
-	UE_LOG(LogChaosMover, Verbose, TEXT("Uncrouch Activated"));
+	UE_LOGF(LogChaosMover, Verbose, "Uncrouch Activated");
 
 	check(Simulation);
 
@@ -110,13 +110,13 @@ FTransitionEvalResult UChaosCharacterCrouchCheck::Evaluate_Implementation(const 
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend");
 		return EvalResult;
 	}
 
 	if (bTriggerCrouch || bTriggerUncrouch)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("Trying to crouch/uncrouch in the same substep"));
+		UE_LOGF(LogChaosMover, Warning, "Trying to crouch/uncrouch in the same substep");
 		return EvalResult;
 	}
 
@@ -161,7 +161,7 @@ void UChaosCharacterCrouchCheck::Trigger_Implementation(const FSimulationTickPar
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterCrouchCheck. Check you have a Chaos Backend");
 		return;
 	}
 

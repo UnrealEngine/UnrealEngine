@@ -304,7 +304,7 @@ namespace UE::DMX
 		{
 			for (const TSharedPtr<FDMXConflictMonitorConflictModel>& Model : NewModels)
 			{
-				UE_LOG(LogDMXEditor, Log, TEXT("%s"), *Model->GetConflictAsString());
+				UE_LOGF(LogDMXEditor, Log, "%ls", *Model->GetConflictAsString());
 			}
 		}
 	}

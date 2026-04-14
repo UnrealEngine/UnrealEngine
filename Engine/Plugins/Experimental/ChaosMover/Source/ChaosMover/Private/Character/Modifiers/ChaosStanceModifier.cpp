@@ -77,14 +77,14 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(ModeName));
 	if (!CharacterMode)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier only works with character modes"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosStanceModifier only works with character modes");
 		return;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!SimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier requires FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosStanceModifier requires FCharacterDefaultInputs");
 		return;
 	}
 
@@ -92,7 +92,7 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
 	if (!Solver)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier requires FPhysicsSolver"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosStanceModifier requires FPhysicsSolver");
 		return;
 	}
 
@@ -106,7 +106,7 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 		// On any other frame (non-resim, or subsequent resim frames) this is a genuine no-op; skip it.
 		if (!AsyncParams.TimeStep->bIsResimulating || !AsyncParams.TimeStep->bIsFirstResimFrame)
 		{
-			UE_LOG(LogChaosMover, Verbose, TEXT("Skipping stance change - not required"));
+			UE_LOGF(LogChaosMover, Verbose, "Skipping stance change - not required");
 			return;
 		}
 	}
@@ -121,7 +121,7 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	const Chaos::FCapsule* Capsule = GetCapsule(ParticleHandle);
 	if (!Capsule)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No capsule shape found in ChaosStanceModifier"));
+		UE_LOGF(LogChaosMover, Warning, "No capsule shape found in ChaosStanceModifier");
 		return;
 	}
 

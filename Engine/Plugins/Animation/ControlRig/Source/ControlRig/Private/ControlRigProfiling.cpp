@@ -121,11 +121,11 @@ void FControlRigStats::Dump()
 		{
 			if (Seconds > SMALL_NUMBER)
 			{
-				UE_LOG(ControlRigProfilingLog, Display, TEXT("%s%08.3f ms -  %s"), *Indent, float(Seconds * 1000.0), *Name.ToString());
+				UE_LOGF(ControlRigProfilingLog, Display, "%ls%08.3f ms -  %ls", *Indent, float(Seconds * 1000.0), *Name.ToString());
 			}
 			else
 			{
-				UE_LOG(ControlRigProfilingLog, Display, TEXT("%s%s"), *Indent, *Name.ToString());
+				UE_LOGF(ControlRigProfilingLog, Display, "%ls%ls", *Indent, *Name.ToString());
 			}
 
 			TArray<FCounterTree*> LocalChildren = Children;

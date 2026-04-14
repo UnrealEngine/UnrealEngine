@@ -163,7 +163,7 @@ void UUserDefinedStruct::Serialize(FStructuredArchive::FRecord Record)
 				if (FUserDefinedStructEditorUtils::EStructureError::Ok != Result)
 				{
 					Status = EUserDefinedStructureStatus::UDSS_Error;
-					UE_LOG(LogClass, Log, TEXT("UUserDefinedStruct.Serialize '%s' validation: %s"), *GetName(), *ErrorMessage);
+					UE_LOGF(LogClass, Log, "UUserDefinedStruct.Serialize '%ls' validation: %ls", *GetName(), *ErrorMessage);
 				}
 			}
 		}

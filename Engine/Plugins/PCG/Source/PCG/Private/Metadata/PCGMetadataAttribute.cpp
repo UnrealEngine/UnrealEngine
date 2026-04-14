@@ -1362,7 +1362,7 @@ FPCGMetadataAttributeBase* FPCGMetadataAttributeBase::Copy(FName NewName, FPCGMe
 	// Validate that the new name is valid
 	if (!IsValidName(NewName))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Try to create a new attribute with an invalid name: %s"), *NewName.ToString());
+		UE_LOGF(LogPCG, Error, "Try to create a new attribute with an invalid name: %ls", *NewName.ToString());
 		return nullptr;
 	}
 

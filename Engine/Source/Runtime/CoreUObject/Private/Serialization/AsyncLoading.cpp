@@ -262,7 +262,7 @@ void FMaxPackageSummarySize::Init()
 		GConfig->GetInt(TEXT("/Script/Engine.StreamingSettings"), TEXT("s.MaxPackageSummarySize"), Value, GEngineIni);
 		if (Value <= MinimumPackageSummarySize)
 		{
-			UE_LOG(LogStreaming, Warning, TEXT("Invalid minimum package file summary size (s.MaxPackageSummarySize=%d), %d is min."), Value, MinimumPackageSummarySize);
+			UE_LOGF(LogStreaming, Warning, "Invalid minimum package file summary size (s.MaxPackageSummarySize=%d), %d is min.", Value, MinimumPackageSummarySize);
 			Value = MinimumPackageSummarySize;
 		}
 	}
@@ -302,10 +302,10 @@ public:
 	{
 		FScopeLock AllocatedMemLock(&AllocatedMemCritical);
 
-		UE_LOG(LogStreaming, Display, TEXT("Dumping FAsyncArchie allocated memory (%d)"), AllocatedMem.Num());
+		UE_LOGF(LogStreaming, Display, "Dumping FAsyncArchie allocated memory (%d)", AllocatedMem.Num());
 		for (TPair<FString, int64>& ArchiveMem : AllocatedMem)
 		{
-			UE_LOG(LogStreaming, Display, TEXT("  %s %lldb"), *ArchiveMem.Key, ArchiveMem.Value);
+			UE_LOGF(LogStreaming, Display, "  %ls %lldb", *ArchiveMem.Key, ArchiveMem.Value);
 		}
 	}
 } GAsyncArchiveMemTracker;
@@ -377,8 +377,8 @@ FAsyncArchive::FAsyncArchive(const FPackagePath& InPackagePath, FLinkerLoad* InO
 
 FAsyncArchive::~FAsyncArchive()
 {
-	UE_CLOG(OwnerLinker && !(OwnerLinker->GetLoader_Unsafe() == this && OwnerLinker->IsDestroyingLoader()), LogStreaming, Fatal,
-		TEXT("Destroying FAsyncArchive %s that belongs to linker %s outside of the linker's DestroyLoader code!"), *GetArchiveName(), *OwnerLinker->GetArchiveName());
+	UE_CLOGF(OwnerLinker && !(OwnerLinker->GetLoader_Unsafe() == this && OwnerLinker->IsDestroyingLoader()), LogStreaming, Fatal,
+		"Destroying FAsyncArchive %ls that belongs to linker %ls outside of the linker's DestroyLoader code!", *GetArchiveName(), *OwnerLinker->GetArchiveName());
 
 	// Invalidate any precached data and free memory.
 	FlushCache();
@@ -540,7 +540,7 @@ void FAsyncArchive::FlushCache()
 #if defined(ASYNC_WATCH_FILE)
 		if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)))
 		{
-			UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint after flush."));
+			UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint after flush.");
 		}
 #endif
 	}
@@ -816,7 +816,7 @@ bool FAsyncArchive::PrecacheInternal(int64 RequestOffset, int64 RequestSize, boo
 		if (ReadRequestPtr)
 		{
 			// this one does not have what we need
-			UE_LOG(LogStreaming, Warning, TEXT("FAsyncArchive::PrecacheInternal Canceled read for %s  Offset = %lld   Size = %lld"), *PackagePath.GetDebugName(), RequestOffset, ReadRequestSize);
+			UE_LOGF(LogStreaming, Warning, "FAsyncArchive::PrecacheInternal Canceled read for %ls  Offset = %lld   Size = %lld", *PackagePath.GetDebugName(), RequestOffset, ReadRequestSize);
 			CancelRead();
 		}
 	}
@@ -850,7 +850,7 @@ bool FAsyncArchive::PrecacheInternal(int64 RequestOffset, int64 RequestSize, boo
 #if defined(ASYNC_WATCH_FILE)
 	if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)) && ReadRequestOffset == 80203)
 	{
-		UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint Read"));
+		UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint Read");
 	}
 #endif
 	check(ReadRequestOffset - HeaderSizeWhenReadingExportsFromSplitFile >= 0 && ReadRequestSize > 0);
@@ -975,7 +975,7 @@ bool FAsyncArchive::PrecacheWithTimeLimit(int64 RequestOffset, int64 RequestSize
 #if defined(ASYNC_WATCH_FILE)
 	if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)) && RequestOffset == 878129)
 	{
-		UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint Raw Precache %lld"), RequestOffset);
+		UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint Raw Precache %lld", RequestOffset);
 	}
 #endif
 	if (LoadPhase == ELoadPhase::WaitingForSize || LoadPhase == ELoadPhase::WaitingForSummary || LoadPhase == ELoadPhase::WaitingForHeader)
@@ -1191,7 +1191,7 @@ void FAsyncArchive::Serialize(void* Data, int64 Count)
 #if defined(ASYNC_WATCH_FILE)
 		if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)))
 		{
-			UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint AfterBlockSize"));
+			UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint AfterBlockSize");
 		}
 #endif
 		LogItem(TEXT("Sync After Block"), AfterBlockOffset, AfterBlockSize);

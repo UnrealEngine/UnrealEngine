@@ -1100,7 +1100,7 @@ bool RenameAssetFileItem(IAssetTools* InAssetTools, const FContentBrowserAssetFi
 		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
 		if (!PreDestructiveArgs.Result.bSuccess)
 		{
-			UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+			UE_LOGF(LogContentBrowserAssetDataSource, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 			return false;
 		}
 
@@ -1285,7 +1285,7 @@ bool MoveAssetFileItems(TArrayView<const TSharedRef<const FContentBrowserAssetFi
 	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
 	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+		UE_LOGF(LogContentBrowserAssetDataSource, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 
@@ -2027,7 +2027,7 @@ bool GetAssetDataAttributes(const FAssetData& InAssetData, const bool InIncludeM
 				}
 				else
 				{
-					UE_LOG(LogContentBrowserAssetDataSource, Warning, TEXT("Unable to convert short ParentClass name \"%s\" to path name"), *ParentClassName);
+					UE_LOGF(LogContentBrowserAssetDataSource, Warning, "Unable to convert short ParentClass name \"%ls\" to path name", *ParentClassName);
 				}
 			}
 		}

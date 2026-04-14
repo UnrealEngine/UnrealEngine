@@ -227,11 +227,11 @@ namespace PV
 
 		for (auto Mapping : OutFoliageVariationsMap)
 		{
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Variation name : %s : Start"), *Mapping.Key);
+			UE_LOGF(LogProceduralVegetation, Log, "Variation name : %ls : Start", *Mapping.Key);
 
 			for (const FPVFoliageInfo& FoliageInfo : Mapping.Value.FoliageInfos)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("FoliageInfo : Mesh : %s : Scale : %f : Light : %f : Tip : %i : UpAlignment :  %f : Health : %f"),
+				UE_LOGF(LogProceduralVegetation, Log, "FoliageInfo : Mesh : %ls : Scale : %f : Light : %f : Tip : %i : UpAlignment :  %f : Health : %f",
 					*FoliageInfo.Mesh.ToString(),
 					FoliageInfo.Attributes.Scale,
 					FoliageInfo.Attributes.Light,
@@ -242,10 +242,10 @@ namespace PV
 
 			for (const auto& ConditionEntry : Mapping.Value.Conditions)
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("FoliageCondition : %s"), *ConditionEntry.Value.ToString());	
+				UE_LOGF(LogProceduralVegetation, Log, "FoliageCondition : %ls", *ConditionEntry.Value.ToString());	
 			}
 
-			UE_LOG(LogProceduralVegetation, Log, TEXT("Variation name : %s : End"), *Mapping.Key);
+			UE_LOGF(LogProceduralVegetation, Log, "Variation name : %ls : End", *Mapping.Key);
 		}
 
 		return true;

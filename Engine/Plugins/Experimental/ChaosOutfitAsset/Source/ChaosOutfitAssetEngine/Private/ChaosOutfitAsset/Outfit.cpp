@@ -813,7 +813,7 @@ void UChaosOutfit::Merge(
 		const int32 BodySize = InOutfitFacade.FindBodySize(BodySizeNameFilter);
 		if (BodySize == INDEX_NONE)
 		{
-			UE_LOG(LogChaosOutfitAsset, Display, TEXT("The requested body size [%s] isn't available to merge."), *BodySizeNameFilter);
+			UE_LOGF(LogChaosOutfitAsset, Display, "The requested body size [%ls] isn't available to merge.", *BodySizeNameFilter);
 			return;
 		}
 
@@ -853,7 +853,7 @@ void UChaosOutfit::Merge(
 			FChaosOutfitPiece& Piece = OutPieces.Add_GetRef(Private::Clone(Pieces, PieceIndex));
 			Piece.RemapBoneIndices(BoneMap);
 			// TODO: Fix case where a piece already exists in the outfit as to not mess up the LODRenderData piece indices
-			UE_CLOG(AssetGuids.Contains(Piece.AssetGuid), LogChaosOutfitAsset, Warning, TEXT("Piece [%s] already exists in this Outfit!"), *Piece.Name.ToString());
+			UE_CLOGF(AssetGuids.Contains(Piece.AssetGuid), LogChaosOutfitAsset, Warning, "Piece [%ls] already exists in this Outfit!", *Piece.Name.ToString());
 			AssetGuids.Add(Piece.AssetGuid);
 		}
 	}

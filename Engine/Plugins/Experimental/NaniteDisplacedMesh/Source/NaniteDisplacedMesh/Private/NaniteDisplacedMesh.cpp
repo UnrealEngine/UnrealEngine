@@ -418,13 +418,13 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 
 	if (!IsValid(BaseMesh))
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Cannot find a valid base mesh to build the displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Cannot find a valid base mesh to build the displaced mesh asset.");
 		return false;
 	}
 
 	if (!BaseMesh->IsMeshDescriptionValid(0))
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Cannot find a valid mesh description to build the displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Cannot find a valid mesh description to build the displaced mesh asset.");
 		return false;
 	}
 
@@ -433,7 +433,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 	FMeshDescription MeshDescription; 
 	if (!SourceModel.CloneMeshDescription(MeshDescription))
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Cannot find a valid mesh description to build the displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Cannot find a valid mesh description to build the displaced mesh asset.");
 		return false;
 	}
 
@@ -544,7 +544,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 			InputMeshData.VertexBounds)
 		)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Failed to build perform displacement mapping for Nanite displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to build perform displacement mapping for Nanite displaced mesh asset.");
 		return false;
 	}
 
@@ -566,7 +566,7 @@ bool FNaniteBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const 
 			NaniteSettings)
 		)
 	{
-		UE_LOG(LogNaniteDisplacedMesh, Error, TEXT("Failed to build Nanite for displaced mesh asset."));
+		UE_LOGF(LogNaniteDisplacedMesh, Error, "Failed to build Nanite for displaced mesh asset.");
 		return false;
 	}
 

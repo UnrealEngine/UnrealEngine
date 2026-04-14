@@ -142,9 +142,9 @@ void UMovieGraphPathTracerRenderPassNode::SetupImpl(const FMovieGraphRenderPassS
 
 		if (bShouldPerformTemporalDenoising)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("The Path Traced Renderer node of Layer `%s` enables temporal denoising but no temporal denoiser plugin is enabled." 
+			UE_LOGF(LogMovieRenderPipeline, Warning, "The Path Traced Renderer node of Layer `%ls` enables temporal denoising but no temporal denoiser plugin is enabled." 
 														 "Fallback to the first available spatial denoiser. Please enable at least one denoiser plugin "
-														 "with temporal denoising capability to fully apply the node setting."), *WarningLayerName);
+														 "with temporal denoising capability to fully apply the node setting.", *WarningLayerName);
 		}
 	}
 
@@ -161,9 +161,9 @@ void UMovieGraphPathTracerRenderPassNode::SetupImpl(const FMovieGraphRenderPassS
 	if (!bSupportsPathTracing)
 	{
 		// TODO: Ideally this is called in a general-purpose validation step instead, but that framework does not exist yet.
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("An active Path Traced Renderer node was found, but path tracing support is not enabled. To get "
+		UE_LOGF(LogMovieRenderPipeline, Warning, "An active Path Traced Renderer node was found, but path tracing support is not enabled. To get "
 													 "renders with path tracing, enable 'Support Hardware Ray Tracing' and 'Path Tracing' in the "
-													 "project's Rendering settings."));
+													 "project's Rendering settings.");
 	}
 }
 

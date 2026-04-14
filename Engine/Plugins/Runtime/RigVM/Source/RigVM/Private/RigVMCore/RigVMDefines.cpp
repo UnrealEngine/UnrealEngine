@@ -57,7 +57,7 @@ FRigVMArchiveTraceBracket::FRigVMArchiveTraceBracket(FArchive& InArchive, const 
 
 		const FString ArchiveOffset = ArchiveOffsetToString(ArchivePos);
 		static const FString EntrySize = WhiteSpace(14);
-		UE_LOG(LogRigVM, Display, TEXT("%s %s%s %s%s"), *ArchiveName, *ArchiveOffset, *EntrySize, *ArchiveWhiteSpace, *InScope);
+		UE_LOGF(LogRigVM, Display, "%ls %ls%ls %ls%ls", *ArchiveName, *ArchiveOffset, *EntrySize, *ArchiveWhiteSpace, *InScope);
 	}
 }
 
@@ -73,7 +73,7 @@ void FRigVMArchiveTraceBracket::AddEntry(FArchive& InArchive, const FString& InS
 		ArchivePos = InArchive.GetArchiveState().Tell();
 		const FString ArchiveOffset = FRigVMArchiveTraceBracket::ArchiveOffsetToString(LastArchivePos);
 		const FString EntrySize = FRigVMArchiveTraceBracket::ArchiveOffsetToString(ArchivePos - LastArchivePos);
-		UE_LOG(LogRigVM, Display, TEXT("%s %s,%s %s %s"), *ArchiveName, *ArchiveOffset, *EntrySize, *ArchivePrefix, *InScope);
+		UE_LOGF(LogRigVM, Display, "%ls %ls,%ls %ls %ls", *ArchiveName, *ArchiveOffset, *EntrySize, *ArchivePrefix, *InScope);
 		Swap(ArchivePos, LastArchivePos);
 	}
 }

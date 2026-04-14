@@ -26,7 +26,7 @@ UObject* UChaosOutfitAssetFactory::FactoryCreateNew(UClass* Class, UObject* Pare
 	if (!NewAsset)
 	{
 		const FText ErrorMessage = FText::Format(LOCTEXT("ErrorCreatingNewAsset", "Failed to create a new asset {0}."), FText::FromName(Name));
-		UE_LOG(LogChaosOutfitAssetFactory, Error, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogChaosOutfitAssetFactory, Error, "%ls", *ErrorMessage.ToString());
 		return nullptr;
 	}
 	NewAsset->MarkPackageDirty();

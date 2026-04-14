@@ -299,7 +299,7 @@ void UPCGUserParameterGetSettings::ApplyPreconfiguredSettings(const FPCGPreConfi
 	{
 		if (!PCGGraphParameter::Helpers::GenerateUniqueName(Graph, PropertyName))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Could not create a unique graph parameter with name '%s'. Check if the graph is valid and the name has not reached its maximum."), *PropertyName.ToString());
+			UE_LOGF(LogPCG, Error, "Could not create a unique graph parameter with name '%ls'. Check if the graph is valid and the name has not reached its maximum.", *PropertyName.ToString());
 			return;
 		}
 		check(FInstancedPropertyBag::IsPropertyNameValid(PropertyName));
@@ -322,7 +322,7 @@ void UPCGUserParameterGetSettings::ApplyPreconfiguredSettings(const FPCGPreConfi
 			}
 			else
 			{
-				UE_LOG(LogPCG, Error, TEXT("Could not create a unique graph parameter with name '%s'."), *PropertyName.ToString());
+				UE_LOGF(LogPCG, Error, "Could not create a unique graph parameter with name '%ls'.", *PropertyName.ToString());
 				ensure(false);
 			}
 		}

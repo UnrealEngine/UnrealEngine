@@ -915,7 +915,7 @@ void FMeshProcessorDataflowNodeBase::RefreshConnectionsFromBlueprint()
 						}
 						if (bRenumbered)
 						{
-							UE_LOG(LogGeometryCollectionMeshNodes, Warning, TEXT("Geometry Script node has multiple inputs that map to the same sanitized name; renaming input %s to %s"), *Property->GetFName().ToString(), *SanitizedName.ToString());
+							UE_LOGF(LogGeometryCollectionMeshNodes, Warning, "Geometry Script node has multiple inputs that map to the same sanitized name; renaming input %ls to %ls", *Property->GetFName().ToString(), *SanitizedName.ToString());
 						}
 						AddedSanitizedNames.Add(SanitizedName);
 						CachedPropertyNameMap.Add(SanitizedName, Property->GetFName());
@@ -1007,7 +1007,7 @@ void FMeshProcessorDataflowNodeBase::ApplyParametersToBlueprintInstance(UE::Data
 		}
 	}
 #else
-	UE_LOG(LogGeometryCollectionMeshNodes, Error, TEXT("FMeshProcessorDataflowNodeBase - trying to execute a mesh processing node ( running a Geometry script ) in a non-editor build - connected input parameters won't be passed to the script"));
+	UE_LOGF(LogGeometryCollectionMeshNodes, Error, "FMeshProcessorDataflowNodeBase - trying to execute a mesh processing node ( running a Geometry script ) in a non-editor build - connected input parameters won't be passed to the script");
 #endif
 }
 

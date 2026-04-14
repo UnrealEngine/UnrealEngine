@@ -323,7 +323,7 @@ void UCaptureManagerEditorSettings::SetImportDirectory(const FDirectoryPath& InI
 	else
 	{
 		FText ImportDirectoryFailedMessage = LOCTEXT("FailedToFindImportDirectory", "Failed to find ImportDirectory property for reflection. Settings will save but PostEditChangeProperty notifications may not fire correctly.");
-		UE_LOG(LogCaptureManagerEditorSettings, Warning, TEXT("%s"), *ImportDirectoryFailedMessage.ToString());
+		UE_LOGF(LogCaptureManagerEditorSettings, Warning, "%ls", *ImportDirectoryFailedMessage.ToString());
 		
 		// PostEditChangeProperty normally broadcasts OnCaptureManagerEditorSettingsChanged,
 		// but we couldn't call it due to missing reflection data. Broadcast manually to

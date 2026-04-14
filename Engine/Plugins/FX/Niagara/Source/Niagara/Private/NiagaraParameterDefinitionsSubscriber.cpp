@@ -226,7 +226,7 @@ void INiagaraParameterDefinitionsSubscriber::SynchronizeWithParameterDefinitions
 			UNiagaraParameterDefinitionsBase* ParameterDefinitions = Cast<UNiagaraParameterDefinitionsBase>(ParameterDefinitionsAssetDatum.GetAsset());
 			if (ParameterDefinitions == nullptr)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Failed to load parameter definition %s from asset registry!"), *ParameterDefinitionsAssetDatum.GetSoftObjectPath().ToString());
+				UE_LOGF(LogNiagara, Warning, "Failed to load parameter definition %ls from asset registry!", *ParameterDefinitionsAssetDatum.GetSoftObjectPath().ToString());
 				continue;
 			}
 			AllDefinitions.Add(ParameterDefinitions);

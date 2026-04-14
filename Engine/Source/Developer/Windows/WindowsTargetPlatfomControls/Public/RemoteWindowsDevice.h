@@ -173,7 +173,7 @@ private:
 		FString WdRemotePath = FPaths::Combine(LocalAppData, TEXT("Microsoft\\WinGet\\Links\\wdRemote.exe") );
 		if (!FPaths::FileExists(WdRemotePath))
 		{
-			UE_LOG( LogRemoteWindowsTargetDevice, Error, TEXT("%s not found!"), *WdRemotePath);
+			UE_LOGF( LogRemoteWindowsTargetDevice, Error, "%ls not found!", *WdRemotePath);
 			return false;
 		}
 
@@ -182,7 +182,7 @@ private:
 		FString StdErr;
 		FPlatformProcess::ExecProcess(*WdRemotePath, *CommandLineArgs, &ReturnCode, &StdOut, &StdErr);
 
-		UE_CLOG( (ReturnCode != 0), LogRemoteWindowsTargetDevice, Error, TEXT("wdremote %s  - failed (0x%X)\n%s\n%s"), *CommandLineArgs, ReturnCode, *StdOut, *StdErr);
+		UE_CLOGF( (ReturnCode != 0), LogRemoteWindowsTargetDevice, Error, "wdremote %ls  - failed (0x%X)\n%ls\n%ls", *CommandLineArgs, ReturnCode, *StdOut, *StdErr);
 		return (ReturnCode == 0);
 	}
 

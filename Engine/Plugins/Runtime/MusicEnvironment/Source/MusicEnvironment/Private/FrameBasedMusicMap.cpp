@@ -439,19 +439,19 @@ FFrameTime UFrameBasedMusicMap::RemapFrameTime(FFrameTime SourceFrameTime, const
 {
 	if (IsEmpty())
 	{
-		UE_LOG(LogMusicMap, Warning, TEXT("Unable to remap times, MusicMap is empty"));
+		UE_LOGF(LogMusicMap, Warning, "Unable to remap times, MusicMap is empty");
 		return SourceFrameTime;
 	}
 
 	if (OldMap == nullptr)
 	{
-		UE_LOG(LogMusicMap, Warning, TEXT("Unable to remap times, Old MusicMap is null"));
+		UE_LOGF(LogMusicMap, Warning, "Unable to remap times, Old MusicMap is null");
 		return SourceFrameTime;
 	}
 	
 	if (OldMap->IsEmpty())
 	{
-		UE_LOG(LogMusicMap, Warning, TEXT("Unable to remap times, Old MusicMap is empty"));
+		UE_LOGF(LogMusicMap, Warning, "Unable to remap times, Old MusicMap is empty");
 		return SourceFrameTime;
 	}
 	
@@ -664,7 +664,7 @@ void UFrameBasedMusicMap::InsertTempo(int32 AtTick, float InBpm)
 	{
 		if (Idx == TempoIndex + 1 && FMath::IsNearlyEqual(TempoMap[Idx].Bpm(), InBpm))
 		{
-			UE_LOG(LogMusicMap, Log, TEXT("Removing duplicate tempo change"));
+			UE_LOGF(LogMusicMap, Log, "Removing duplicate tempo change");
 			TempoMap.RemoveAt(Idx);
 			continue;
 		}

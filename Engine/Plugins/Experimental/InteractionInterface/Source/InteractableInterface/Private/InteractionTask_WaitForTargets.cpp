@@ -155,12 +155,12 @@ void UGameplayAbility_Interact::HandleTargetsUpdatedFromTask(const TArray<TScrip
 
 void UGameplayAbility_Interact::OnAvailableInteractionsUpdated_Implementation()
 {
-	UE_LOG(LogInteractions, Log, TEXT("[%hs] %d targets are now available to be interacted with."), __func__, CurrentAvailableTargets.Num());
+	UE_LOGF(LogInteractions, Log, "[%s] %d targets are now available to be interacted with.", __func__, CurrentAvailableTargets.Num());
 }
 
 void UGameplayAbility_Interact::OnTriggerInteraction_Implementation()
 {
-	UE_LOG(LogInteractions, Log, TEXT("[%hs] trigger interactions on %d targets"), __func__, CurrentAvailableTargets.Num());
+	UE_LOGF(LogInteractions, Log, "[%s] trigger interactions on %d targets", __func__, CurrentAvailableTargets.Num());
 }
 
 void UGameplayAbility_Interact::UpdateInteractions(const TArray<TScriptInterface<IInteractionTarget>>& AvailableTargets)

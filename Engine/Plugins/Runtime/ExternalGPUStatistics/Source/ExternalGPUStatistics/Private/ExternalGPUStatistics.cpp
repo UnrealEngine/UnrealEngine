@@ -222,7 +222,7 @@ void UpdateGPUUsageCache()
 		bool Result = QueryGlobalGPUStatistics(GPUIndex, CurrentGPUMhz, CurrentGPUMemoryUsage, GlobalGPUFrequencyScaling);
 		if (!Result)
 		{
-			UE_LOG(LogRHI, Error, TEXT("QueryStatistics failed for the entire GPU%d use"), GPUIndex);
+			UE_LOGF(LogRHI, Error, "QueryStatistics failed for the entire GPU%d use", GPUIndex);
 			continue;
 		}
 
@@ -352,20 +352,20 @@ void InitGetGPUUsage()
 	// Requires an actual RHI.
 	if (GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::Null)
 	{
-		UE_LOG(LogRHI, Display, TEXT("FExternalGPUStatistics disabled due to null RHI."));
+		UE_LOGF(LogRHI, Display, "FExternalGPUStatistics disabled due to null RHI.");
 		return;
 	}
 
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogRHI, Display, TEXT("FExternalGPUStatistics doesn't matter in any commandlets."));
+		UE_LOGF(LogRHI, Display, "FExternalGPUStatistics doesn't matter in any commandlets.");
 		return;
 	}
 
 	static bool bAllowSoftwareRendering = FParse::Param(FCommandLine::Get(), TEXT("AllowSoftwareRendering"));
 	if (bAllowSoftwareRendering)
 	{
-		UE_LOG(LogRHI, Display, TEXT("FExternalGPUStatistics is not supported with software rendering."));
+		UE_LOGF(LogRHI, Display, "FExternalGPUStatistics is not supported with software rendering.");
 		return;
 	}
 
@@ -395,7 +395,7 @@ void InitGetGPUUsage()
 		// Get all of our drivers
 		if (!GetDrivers(IntelDrivers))
 		{
-			UE_LOG(LogRHI, Error, TEXT("Failed to initialize Intel Level Zero API!"));
+			UE_LOGF(LogRHI, Error, "Failed to initialize Intel Level Zero API!");
 			ShutdownIntel();
 			return;
 		}
@@ -405,7 +405,7 @@ void InitGetGPUUsage()
 		{
 			if (!GetDevicesForDriver(IntelDrivers[Index],IntelDevices))
 			{
-				UE_LOG(LogRHI, Error, TEXT("Failed to initialize devices for driver %u!"), Index);
+				UE_LOGF(LogRHI, Error, "Failed to initialize devices for driver %u!", Index);
 				ShutdownIntel();
 				return;
 			}
@@ -413,7 +413,7 @@ void InitGetGPUUsage()
 		
 		if (GNumExplicitGPUsForRendering > static_cast<uint32>(IntelDevices.Num()))
 		{
-			UE_LOG(LogRHI, Error, TEXT("Discovered %u GPUs that can render, expected at least %u"), IntelDevices.Num(), GNumExplicitGPUsForRendering);
+			UE_LOGF(LogRHI, Error, "Discovered %u GPUs that can render, expected at least %u", IntelDevices.Num(), GNumExplicitGPUsForRendering);
 			ShutdownIntel();
 			return;
 		}
@@ -431,14 +431,14 @@ void InitGetGPUUsage()
 			
 			if (!SetupMetricsForDevice(Device, IntelMetrics[GPUIndex]))
 			{
-				UE_LOG(LogRHI, Error, TEXT("Failed to setup metrics for GPU %u"), GPUIndex);
+				UE_LOGF(LogRHI, Error, "Failed to setup metrics for GPU %u", GPUIndex);
 				ShutdownIntel();
 				return;
 			}
 			
 			if(zetContextActivateMetricGroups(Device.Driver.ContextHandle, Device.DeviceHandle, IntelMetrics[GPUIndex].Num(), IntelMetrics[GPUIndex].GetData()) != ZE_RESULT_SUCCESS)
 			{
-				UE_LOG(LogRHI,Error, TEXT("Could not activate metrics for GPU %u"), GPUIndex);
+				UE_LOGF(LogRHI,Error, "Could not activate metrics for GPU %u", GPUIndex);
 				ShutdownIntel();
 				return;
 			}
@@ -448,7 +448,7 @@ void InitGetGPUUsage()
 			
 			if (!SetupMetricsStreamersForDevice(Device, IntelMetrics[GPUIndex], IntelMetricsStreamers[GPUIndex]))
 			{
-				UE_LOG(LogRHI, Error, TEXT("Failed to setup metrics streamers for GPU %u"), GPUIndex);
+				UE_LOGF(LogRHI, Error, "Failed to setup metrics streamers for GPU %u", GPUIndex);
 				ShutdownIntel();
 				return;
 			}
@@ -457,7 +457,7 @@ void InitGetGPUUsage()
 	}
 	else
 	{
-		UE_LOG(LogRHI, Error, TEXT("FExternalGPUStatistics could not be initialized on unsupported vendor!"));
+		UE_LOGF(LogRHI, Error, "FExternalGPUStatistics could not be initialized on unsupported vendor!");
 		return;
 	}
 
@@ -471,7 +471,7 @@ void InitGetGPUUsage()
 		float GPUFrequencyScaling;
 		if (!QueryGlobalGPUStatistics(GPUIndex, CurrentGPUMHz, CurrentGPUMemoryUsage, GPUFrequencyScaling))
 		{
-			UE_LOG(LogRHI, Error, TEXT("QueryStatistics failed for the entire GPU%d use"), GPUIndex);
+			UE_LOGF(LogRHI, Error, "QueryStatistics failed for the entire GPU%d use", GPUIndex);
 			return;
 		}
 
@@ -481,7 +481,7 @@ void InitGetGPUUsage()
 			uint64_t LasSeenTimeStamp = 0;
 			if (!QueryCurrentProcessGPUStatistics(GPUIndex, CurrentProcessMHz, CurrentProcessMemoryUsage, 0, LasSeenTimeStamp))
 			{
-				UE_LOG(LogRHI, Error, TEXT("QueryStatistics failed for the current process use of GPU%d"), GPUIndex);
+				UE_LOGF(LogRHI, Error, "QueryStatistics failed for the current process use of GPU%d", GPUIndex);
 				return;
 			}	
 		}
@@ -489,7 +489,7 @@ void InitGetGPUUsage()
 
 	RHIGetGPUUsage = &GetGPUUsage;
 	GRHISupportsGPUUsage = true;
-	UE_LOG(LogRHI, Display, TEXT("ExternalGPUStatistics module fully operational"));
+	UE_LOGF(LogRHI, Display, "ExternalGPUStatistics module fully operational");
 } // InitGetGPUUsage()
 
 
@@ -514,7 +514,7 @@ void ShutdownGetGPUUsage()
 	
 	GRHISupportsGPUUsage = false;
 	RHIGetGPUUsage = nullptr;
-	UE_LOG(LogRHI, Display, TEXT("ExternalGPUStatistics module is no longer operational"));
+	UE_LOGF(LogRHI, Display, "ExternalGPUStatistics module is no longer operational");
 }
 
 void OnChangeGPUStatisticsEnable(IConsoleVariable* CVar)
@@ -544,7 +544,7 @@ void InitExternalGPUStatisticsModule()
 	}
 	else
 	{
-		UE_LOG(LogRHI, Display, TEXT("FExternalGPUStatistics has been disabled with r.GPUStatistics=0"));
+		UE_LOGF(LogRHI, Display, "FExternalGPUStatistics has been disabled with r.GPUStatistics=0");
 	}
 
 	DelayedStartHandle = FCoreDelegates::OnBeginFrame.AddStatic(CheckForDelayedInit);

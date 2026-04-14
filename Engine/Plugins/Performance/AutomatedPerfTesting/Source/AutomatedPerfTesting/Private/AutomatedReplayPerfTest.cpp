@@ -171,7 +171,7 @@ void UAutomatedReplayPerfTest::OnInit()
 		bReplayExists = FPaths::FileExists(ReplayAlternatePath);
 		if (bReplayExists)
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay found in default Demos path: %s"), *ReplayAlternatePath);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Replay found in default Demos path: %ls", *ReplayAlternatePath);
 		}
 	}
 
@@ -181,7 +181,7 @@ void UAutomatedReplayPerfTest::OnInit()
 	{
 		FString ReplayTest;
 		bReplayExists = Settings->GetReplayPathFromName(*ReplayName, ReplayTest);
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Matching Replay found in settings: %s"), *ReplayName);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Matching Replay found in settings: %ls", *ReplayName);
 	}
 
 	if (ReplayName.IsEmpty() || !bReplayExists)
@@ -191,7 +191,7 @@ void UAutomatedReplayPerfTest::OnInit()
 		return;
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Replay Name: %s"), *ReplayName);
+	UE_LOGF(LogAutomatedPerfTest, Log, "Replay Name: %ls", *ReplayName);
 }
 
 void UAutomatedReplayPerfTest::UnbindAllDelegates()
@@ -227,7 +227,7 @@ void UAutomatedReplayPerfTest::OnReplayComplete(UWorld* World)
 
 void UAutomatedReplayPerfTest::OnReplayFailure(UWorld* World, const UE::Net::TNetResult<EReplayResult>& Error)
 {
-	UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay playback error: %s"), *Error.GetErrorContext());
+	UE_LOGF(LogAutomatedPerfTest, Error, "Replay playback error: %ls", *Error.GetErrorContext());
 
 	// End replay run with failure error code. 
 	EndTestFailure();

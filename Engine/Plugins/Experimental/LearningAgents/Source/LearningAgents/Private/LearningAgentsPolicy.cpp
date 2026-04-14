@@ -39,13 +39,13 @@ ULearningAgentsPolicy* ULearningAgentsPolicy::MakePolicy(
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakePolicy: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakePolicy: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakePolicy: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakePolicy: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -83,25 +83,25 @@ void ULearningAgentsPolicy::SetupPolicy(
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already run!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already run!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InInteractor is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InInteractor is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InInteractor->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InInteractor->GetName());
 		return;
 	}
 
@@ -109,18 +109,18 @@ void ULearningAgentsPolicy::SetupPolicy(
 
 	if (PolicyNeuralNetworkAsset && PolicyNeuralNetworkAsset == EncoderNeuralNetworkAsset)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: Identical Network Assets given as both Policy and Encoder: %s."), *GetName(), *PolicyNeuralNetworkAsset->GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: Identical Network Assets given as both Policy and Encoder: %ls.", *GetName(), *PolicyNeuralNetworkAsset->GetName());
 	}
 
 
 	if (PolicyNeuralNetworkAsset && PolicyNeuralNetworkAsset == DecoderNeuralNetworkAsset)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: Identical Network Assets given as both Policy and Decoder: %s."), *GetName(), *PolicyNeuralNetworkAsset->GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: Identical Network Assets given as both Policy and Decoder: %ls.", *GetName(), *PolicyNeuralNetworkAsset->GetName());
 	}
 
 	if (EncoderNeuralNetworkAsset && EncoderNeuralNetworkAsset == DecoderNeuralNetworkAsset)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: Identical Network Assets given as both Encoder and Decoder: %s."), *GetName(), *EncoderNeuralNetworkAsset->GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: Identical Network Assets given as both Encoder and Decoder: %ls.", *GetName(), *EncoderNeuralNetworkAsset->GetName());
 	}
 
 	// Begin Setup
@@ -154,7 +154,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 		{
 			if (EncoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != ObservationCompatibilityHash)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Encoder Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Encoder Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i.", *GetName(),
 					EncoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash(),
 					ObservationCompatibilityHash);
 				return;
@@ -163,7 +163,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 			if (EncoderNeuralNetworkAsset->NeuralNetworkData->GetInputSize() != ObservationVectorSize ||
 				EncoderNeuralNetworkAsset->NeuralNetworkData->GetOutputSize() != ObservationEncodedVectorSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Encoder Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Encoder Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i.", *GetName(),
 					EncoderNeuralNetworkAsset->NeuralNetworkData->GetInputSize(), ObservationVectorSize,
 					EncoderNeuralNetworkAsset->NeuralNetworkData->GetOutputSize(), ObservationEncodedVectorSize);
 				return;
@@ -212,7 +212,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 		{
 			if (PolicyNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != PolicyCompatibilityHash)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Policy Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Policy Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i.", *GetName(),
 					PolicyNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash(),
 					PolicyCompatibilityHash);
 				return;
@@ -221,7 +221,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 			if (PolicyNeuralNetworkAsset->NeuralNetworkData->GetInputSize() != ObservationEncodedVectorSize + MemoryStateSize ||
 				PolicyNeuralNetworkAsset->NeuralNetworkData->GetOutputSize() != ActionEncodedVectorSize + MemoryStateSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Policy Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Policy Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i.", *GetName(),
 					PolicyNeuralNetworkAsset->NeuralNetworkData->GetInputSize(), ObservationEncodedVectorSize + MemoryStateSize,
 					PolicyNeuralNetworkAsset->NeuralNetworkData->GetOutputSize(), ActionEncodedVectorSize + MemoryStateSize);
 				return;
@@ -352,7 +352,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 		{
 			if (DecoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != ActionCompatibilityHash)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Decoder Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Decoder Network Asset provided during Setup is incompatible with Schema. Network hash is %i vs Schema hash %i.", *GetName(),
 					DecoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash(),
 					ActionCompatibilityHash);
 				return;
@@ -361,7 +361,7 @@ void ULearningAgentsPolicy::SetupPolicy(
 			if (DecoderNeuralNetworkAsset->NeuralNetworkData->GetInputSize() != ActionEncodedVectorSize ||
 				DecoderNeuralNetworkAsset->NeuralNetworkData->GetOutputSize() != ActionDistributionVectorSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("%s: Decoder Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i."), *GetName(),
+				UE_LOGF(LogLearning, Error, "%ls: Decoder Network Asset provided during Setup is incorrect size: Got inputs of size %i, expected %i. Got outputs of size %i, expected %i.", *GetName(),
 					DecoderNeuralNetworkAsset->NeuralNetworkData->GetInputSize(), ActionEncodedVectorSize,
 					DecoderNeuralNetworkAsset->NeuralNetworkData->GetOutputSize(), ActionDistributionVectorSize);
 				return;
@@ -469,7 +469,7 @@ void ULearningAgentsPolicy::OnAgentsAdded_Implementation(const TArray<int32>& Ag
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -488,7 +488,7 @@ void ULearningAgentsPolicy::OnAgentsRemoved_Implementation(const TArray<int32>& 
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -507,7 +507,7 @@ void ULearningAgentsPolicy::OnAgentsReset_Implementation(const TArray<int32>& Ag
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -561,7 +561,7 @@ ULearningAgentsNeuralNetwork* ULearningAgentsPolicy::GetEncoderNetworkAsset()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return nullptr;
 	}
 
@@ -572,7 +572,7 @@ ULearningAgentsNeuralNetwork* ULearningAgentsPolicy::GetPolicyNetworkAsset()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return nullptr;
 	}
 
@@ -583,7 +583,7 @@ ULearningAgentsNeuralNetwork* ULearningAgentsPolicy::GetDecoderNetworkAsset()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return nullptr;
 	}
 
@@ -596,13 +596,13 @@ void ULearningAgentsPolicy::EncodeObservations()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	// Check which agents have had their observation vector set
@@ -612,7 +612,7 @@ void ULearningAgentsPolicy::EncodeObservations()
 	{
 		if (Interactor->GetObservationIteration(AgentId) == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an observation vector ready be encoded. Was GatherObservations run without error?"), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i does not have an observation vector ready be encoded. Was GatherObservations run without error?", *GetName(), AgentId);
 			continue;
 		}
 
@@ -626,14 +626,14 @@ void ULearningAgentsPolicy::EncodeObservations()
 
 	if (EncoderObject->GetNeuralNetwork()->GetInputSize() != Interactor->GetObservationVectorSize())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Encoder Network Input size doesn't match. Network input size is %i but Encoder expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Encoder Network Input size doesn't match. Network input size is %i but Encoder expects %i.", *GetName(),
 			EncoderObject->GetNeuralNetwork()->GetInputSize(), Interactor->GetObservationVectorSize());
 		return;
 	}
 
 	if (EncoderObject->GetNeuralNetwork()->GetOutputSize() != ObservationVectorsEncoded.Num<1>())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Encoder Network Output size don't match. Network output size is %i but Encoder expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Encoder Network Output size don't match. Network output size is %i but Encoder expects %i.", *GetName(),
 			EncoderObject->GetNeuralNetwork()->GetOutputSize(), ObservationVectorsEncoded.Num<1>());
 		return;
 	}
@@ -652,13 +652,13 @@ void ULearningAgentsPolicy::EvaluatePolicy()
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	// Check agents actually have encoded observations
@@ -669,7 +669,7 @@ void ULearningAgentsPolicy::EvaluatePolicy()
 	{
 		if (ObservationVectorEncodedIteration[AgentId] == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has not encoded observations so policy will not be evaluated for it. Was EncodeObservations run without error?"), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has not encoded observations so policy will not be evaluated for it. Was EncodeObservations run without error?", *GetName(), AgentId);
 			continue;
 		}
 
@@ -687,14 +687,14 @@ void ULearningAgentsPolicy::EvaluatePolicy()
 
 	if (PolicyObject->GetNeuralNetwork()->GetInputSize() != ObservationVectorsEncoded.Num<1>() + MemoryState.Num<1>())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Policy Network Input size doesn't match. Network input size is %i but Policy expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Policy Network Input size doesn't match. Network input size is %i but Policy expects %i.", *GetName(),
 			PolicyObject->GetNeuralNetwork()->GetInputSize(), ObservationVectorsEncoded.Num<1>() + MemoryState.Num<1>());
 		return;
 	}
 
 	if (PolicyObject->GetNeuralNetwork()->GetOutputSize() != ActionVectorsEncoded.Num<1>() + MemoryState.Num<1>())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Policy Network Output size don't match. Network output size is %i but Policy expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Policy Network Output size don't match. Network output size is %i but Policy expects %i.", *GetName(),
 			PolicyObject->GetNeuralNetwork()->GetOutputSize(), ActionVectorsEncoded.Num<1>() + MemoryState.Num<1>());
 		return;
 	}
@@ -721,13 +721,13 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	// Check which agents have had their encoded action vector set and action modifiers made
@@ -738,13 +738,13 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 	{
 		if (ActionVectorEncodedIteration[AgentId] == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an encoded action so actions will not be decoded for it. Was EvaluatePolicy run without error?"), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i does not have an encoded action so actions will not be decoded for it. Was EvaluatePolicy run without error?", *GetName(), AgentId);
 			continue;
 		}
 
 		if (Interactor->GetActionModifierIteration(AgentId) == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an action modifier made so actions will not be decoded for it. Was MakeActionModifiers run without error?"), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i does not have an action modifier made so actions will not be decoded for it. Was MakeActionModifiers run without error?", *GetName(), AgentId);
 			continue;
 		}
 
@@ -758,14 +758,14 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 
 	if (DecoderObject->GetNeuralNetwork()->GetInputSize() != ActionVectorsEncoded.Num<1>())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Decoder Network Input size doesn't match. Network input size is %i but Decoder expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Decoder Network Input size doesn't match. Network input size is %i but Decoder expects %i.", *GetName(),
 			DecoderObject->GetNeuralNetwork()->GetInputSize(), ActionVectorsEncoded.Num<1>());
 		return;
 	}
 
 	if (DecoderObject->GetNeuralNetwork()->GetOutputSize() != ActionDistributionVectors.Num<1>())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Decoder Network Output size don't match. Network output size is %i but Decoder expects %i."), *GetName(),
+		UE_LOGF(LogLearning, Error, "%ls: Decoder Network Output size don't match. Network output size is %i but Decoder expects %i.", *GetName(),
 			DecoderObject->GetNeuralNetwork()->GetOutputSize(), ActionDistributionVectors.Num<1>());
 		return;
 	}
@@ -798,7 +798,7 @@ void ULearningAgentsPolicy::RunInference(const float ActionNoiseScale)
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -814,14 +814,14 @@ void ULearningAgentsPolicy::GetMemoryState(TArray<float>& OutMemoryState, const 
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		OutMemoryState.Empty();
 		return;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		OutMemoryState.Empty();
 		return;
 	}
@@ -834,19 +834,19 @@ void ULearningAgentsPolicy::SetMemoryState(const int32 AgentId, const TArray<flo
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return;
 	}
 
 	if (InMemoryState.Num() != MemoryState.Num<1>())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Memory State is incorrect size. Expected %i, got %i."), *GetName(), MemoryState.Num<1>(), InMemoryState.Num());
+		UE_LOGF(LogLearning, Error, "%ls: Memory State is incorrect size. Expected %i, got %i.", *GetName(), MemoryState.Num<1>(), InMemoryState.Num());
 		return;
 	}
 
@@ -857,7 +857,7 @@ int32 ULearningAgentsPolicy::GetMemoryStateSize() const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0;
 	}
 

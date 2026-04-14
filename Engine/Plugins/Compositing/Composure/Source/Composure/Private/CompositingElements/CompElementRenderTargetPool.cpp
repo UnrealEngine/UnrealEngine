@@ -122,7 +122,7 @@ UTextureRenderTarget2D* FCompElementRenderTargetPool::AssignTarget(UObject* Owne
 
 			if (bMaxSizeExceededWarning)
 			{
-				UE_LOG(Composure, Warning, TEXT("Requested texture exceeds the maximum allowed dimensions, resized to: %dx%d"), Dimensions.X, Dimensions.Y);
+				UE_LOGF(Composure, Warning, "Requested texture exceeds the maximum allowed dimensions, resized to: %dx%d", Dimensions.X, Dimensions.Y);
 			}
 
 			// don't use the passed in Owner as the outer, since this will be repooled and shared
@@ -158,7 +158,7 @@ bool FCompElementRenderTargetPool::ReleaseTarget(UTextureRenderTarget2D* RenderT
 	}
 	else
 	{
-		UE_LOG(Composure, Warning, TEXT("Attempting to release a render target that doesn't belong to this pool - possible leak?"));
+		UE_LOGF(Composure, Warning, "Attempting to release a render target that doesn't belong to this pool - possible leak?");
 	}
 	return bSuccess;
 }

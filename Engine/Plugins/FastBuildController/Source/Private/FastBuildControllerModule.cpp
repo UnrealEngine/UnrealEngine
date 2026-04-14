@@ -105,7 +105,7 @@ bool FFastBuildControllerModule::IsSupported()
 		const FString FASTBuildAbsolutePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*FastBuildUtilities::GetFastBuildExecutablePath());
 		if (!PlatformFile.FileExists(*FASTBuildAbsolutePath))
 		{
-			UE_LOG(LogFastBuildController, Warning, TEXT("Cannot use FASTBuild Shader Compiler as FASTBuild is not found: %s"),
+			UE_LOGF(LogFastBuildController, Warning, "Cannot use FASTBuild Shader Compiler as FASTBuild is not found: %ls",
 				*FPaths::ConvertRelativePathToFull(FASTBuildAbsolutePath));
 			FASTBuildControllerVariables::Enabled = 0;
 			return false;
@@ -122,7 +122,7 @@ bool FFastBuildControllerModule::IsSupported()
 			const FString SrcDir = GetMetalCompilerFolder();
 			if (SrcDir.Len() == 0)
 			{
-				UE_LOG(LogFastBuildController, Warning, TEXT("Cannot use FASTBuild Shader Compiler as Metal shader compiler could not be found"));
+				UE_LOGF(LogFastBuildController, Warning, "Cannot use FASTBuild Shader Compiler as Metal shader compiler could not be found");
 				FASTBuildControllerVariables::Enabled = 0;
 			}
 			else
@@ -143,7 +143,7 @@ bool FFastBuildControllerModule::IsSupported()
 				const bool bCopied = [FileManager copyItemAtPath:SrcDir.GetNSString() toPath:DestDir.GetNSString() error:nil];
 				if (!bCopied)
 				{
-					UE_LOG(LogFastBuildController, Warning, TEXT("Cannot use FASTBuild Shader Compiler as Metal shader compiler could not be copied to the intermediate folder: %s -> %s"),
+					UE_LOGF(LogFastBuildController, Warning, "Cannot use FASTBuild Shader Compiler as Metal shader compiler could not be copied to the intermediate folder: %ls -> %ls",
 						*SrcDir, *DestDir);
 					FASTBuildControllerVariables::Enabled = 0;
 				}
@@ -154,7 +154,7 @@ bool FFastBuildControllerModule::IsSupported()
 
 		if (FASTBuildControllerVariables::Enabled == 1)
 		{
-			UE_LOG(LogFastBuildController, Warning, TEXT("FASTBuild Shader Compiler is temporarily disabled on Mac until problems with locating Autogen shader folder are sorted out"));
+			UE_LOGF(LogFastBuildController, Warning, "FASTBuild Shader Compiler is temporarily disabled on Mac until problems with locating Autogen shader folder are sorted out");
 			FASTBuildControllerVariables::Enabled = 0;
 		}
 #endif // PLATFORM_MAC
@@ -271,7 +271,7 @@ void FFastBuildControllerModule::CleanWorkingDirectory()
 	{
 		if (!FileManager.DeleteDirectory(*WorkingDirectory, false, true))
 		{
-			UE_LOG(LogFastBuildController, Log, TEXT("%s => Failed to delete current working Directory => %s"), ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
+			UE_LOGF(LogFastBuildController, Log, "%ls => Failed to delete current working Directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *RootWorkingDirectory);
 		}
 	}
 
@@ -279,7 +279,7 @@ void FFastBuildControllerModule::CleanWorkingDirectory()
 	{
 		if (!FileManager.DeleteDirectory(*IntermediateShadersDirectory, false, true))
 		{
-			UE_LOG(LogFastBuildController, Log, TEXT("%s => Failed to delete directory => %s"), ANSI_TO_TCHAR(__FUNCTION__), *IntermediateShadersDirectory);
+			UE_LOGF(LogFastBuildController, Log, "%ls => Failed to delete directory => %ls", ANSI_TO_TCHAR(__FUNCTION__), *IntermediateShadersDirectory);
 		}	
 	}
 }

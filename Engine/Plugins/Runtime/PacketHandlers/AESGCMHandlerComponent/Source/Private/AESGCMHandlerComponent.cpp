@@ -32,7 +32,7 @@ void FAESGCMHandlerComponent::SetEncryptionData(const FEncryptionData& Encryptio
 
 	if (EncryptionData.Key.Num() != KeySizeInBytes)
 	{
-		UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::SetEncryptionData. NewKey is not %d bytes long, ignoring."), KeySizeInBytes);
+		UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::SetEncryptionData. NewKey is not %d bytes long, ignoring.", KeySizeInBytes);
 		return;
 	}
 
@@ -42,7 +42,7 @@ void FAESGCMHandlerComponent::SetEncryptionData(const FEncryptionData& Encryptio
 		EPlatformCryptoResult RandResult = EncryptionContext->CreateRandomBytes(OutIV);
 		if (RandResult == EPlatformCryptoResult::Failure)
 		{
-			UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::SetEncryptionData: failed to generate IV."));
+			UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::SetEncryptionData: failed to generate IV.");
 			return;
 		}
 	}
@@ -123,7 +123,7 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 			// If the key hasn't been set yet, we can't decrypt, so ignore this packet. We don't set an error in this case because it may just be an out-of-order packet.
 			if (!Decryptor.IsValid())
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: received encrypted packet before key was set, ignoring."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::Incoming: received encrypted packet before key was set, ignoring.");
 				Packet.SetData(nullptr, 0);
 				return;
 			}
@@ -137,7 +137,7 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 			}
 			else
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: missing IV"));
+				UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::Incoming: missing IV");
 
 				Packet.SetError();
 				AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESMissingIV);
@@ -154,7 +154,7 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 			}
 			else
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: missing auth tag"));
+				UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::Incoming: missing auth tag");
 
 				Packet.SetError();
 				AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESMissingAuthTag);
@@ -164,7 +164,7 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 
 			if (PacketBytes == 0)
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: missing ciphertext"));
+				UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::Incoming: missing ciphertext");
 
 				Packet.SetError();
 				AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESMissingPayload);
@@ -175,14 +175,14 @@ void FAESGCMHandlerComponent::Incoming(FIncomingPacketRef PacketRef)
 			// Rest of bytes is ciphertext
 			TArrayView<uint8> CipherText { PacketData, static_cast<int32>(PacketBytes) };
 
-			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AESGCM packet handler received %d bytes before decryption."), CipherText.Num());
+			UE_LOGF(PacketHandlerLog, VeryVerbose, "AESGCM packet handler received %d bytes before decryption.", CipherText.Num());
 			uint8 PlainText[MAX_PACKET_SIZE];
 
 			// Decrypt payload and verify AuthTag
 			EPlatformCryptoResult DecryptResult = Decrypt(PlainText, CipherText, IV, AuthTag);
 			if (DecryptResult == EPlatformCryptoResult::Failure)
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Incoming: failed to decrypt packet."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::Incoming: failed to decrypt packet.");
 
 				Packet.SetError();
 				AddToChainResultPtr(Traits.ExtendedError, EAESGCMNetResult::AESDecryptionFailed);
@@ -209,7 +209,7 @@ void FAESGCMHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Tra
 	{
 		if (bEncryptionEnabled)
 		{
-			UE_LOG(PacketHandlerLog, VeryVerbose, TEXT("AESGCM packet handler sending %ld bits before encryption."), Packet.GetNumBits());
+			UE_LOGF(PacketHandlerLog, VeryVerbose, "AESGCM packet handler sending %ld bits before encryption.", Packet.GetNumBits());
 
 			TStaticArray<uint8, AuthTagSizeInBytes> AuthTag;
 			TArrayView<uint8> Payload { Packet.GetData(), static_cast<int32>(Packet.GetNumBytes()) };
@@ -232,7 +232,7 @@ void FAESGCMHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Tra
 			EPlatformCryptoResult EncryptResult = Encrypt(CipherText, PlainText, OutIV, AuthTag);
 			if (EncryptResult == EPlatformCryptoResult::Failure)
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("FAESGCMHandlerComponent::Outgoing: failed to encrypt packet."));
+				UE_LOGF(PacketHandlerLog, Log, "FAESGCMHandlerComponent::Outgoing: failed to encrypt packet.");
 				Packet.SetError();
 				return;
 			}

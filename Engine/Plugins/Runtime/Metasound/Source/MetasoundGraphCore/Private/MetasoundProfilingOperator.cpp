@@ -42,10 +42,10 @@ namespace Metasound
 				TEXT("Lists the node class names that will be profiled and visible in Insights."),
 				FConsoleCommandDelegate::CreateLambda([]()
 					{
-						UE_LOG(LogMetasoundProfiling, Display, TEXT("Metasound profiling limited to nodes with these names:"));
+						UE_LOGF(LogMetasoundProfiling, Display, "Metasound profiling limited to nodes with these names:");
 						for (const FString& NodeName : ProfilingNodeFilter)
 						{
-							UE_LOG(LogMetasoundProfiling, Display, TEXT("    %s"), *NodeName);
+							UE_LOGF(LogMetasoundProfiling, Display, "    %ls", *NodeName);
 						}
 					}),
 				ECVF_Default

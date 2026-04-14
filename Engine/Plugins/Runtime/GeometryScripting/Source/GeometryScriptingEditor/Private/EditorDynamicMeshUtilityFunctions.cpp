@@ -31,12 +31,12 @@ UDynamicMesh* UGeometryScriptLibrary_EditorDynamicMeshFunctions::BeginTrackedMes
 {
 	if ( TargetMesh == nullptr )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("BeginTrackedMeshChange: TargetMesh was null"));
+		UE_LOGF(LogGeometry, Warning, "BeginTrackedMeshChange: TargetMesh was null");
 		return TargetMesh;
 	}
 	if (ChangeContainer.bIsActive)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("BeginTrackedMeshChange: ChangeContainer was marked as active, discarding previous change"));
+		UE_LOGF(LogGeometry, Warning, "BeginTrackedMeshChange: ChangeContainer was marked as active, discarding previous change");
 	}
 
 	// todo: A FDynamicMesh3ChangeTracker would often be more efficient. However currently this seems to result
@@ -54,24 +54,24 @@ UDynamicMesh* UGeometryScriptLibrary_EditorDynamicMeshFunctions::EmitTrackedMesh
 {
 	if ( TargetMesh == nullptr )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("BeginTrackedMeshChange: TargetMesh was null"));
+		UE_LOGF(LogGeometry, Warning, "BeginTrackedMeshChange: TargetMesh was null");
 		return TargetMesh;
 	}
 
 	if (GUndo == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("EmitTrackedMeshChange: No Transaction is actively open, ignoring."));
+		UE_LOGF(LogGeometry, Warning, "EmitTrackedMeshChange: No Transaction is actively open, ignoring.");
 		return TargetMesh;
 	}
 
 	if (ChangeContainer.bIsActive == false || ChangeContainer.ChangeInternals.IsValid() == false)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("EmitTrackedMeshChange: ChangeContainer was not active, ignoring"));
+		UE_LOGF(LogGeometry, Warning, "EmitTrackedMeshChange: ChangeContainer was not active, ignoring");
 		return TargetMesh;
 	}
 	if (ChangeContainer.TargetMesh != TargetMesh)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("EmitTrackedMeshChange: ChangeContainer was created for a different UDynamicMesh, ignoring"));
+		UE_LOGF(LogGeometry, Warning, "EmitTrackedMeshChange: ChangeContainer was created for a different UDynamicMesh, ignoring");
 		return TargetMesh;
 	}
 

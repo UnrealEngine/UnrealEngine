@@ -66,7 +66,7 @@ EDisplayClusterCommResult FDisplayClusterRenderSyncClient::SynchronizeOnBarrier(
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 

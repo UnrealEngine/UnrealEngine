@@ -103,7 +103,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 		TSharedPtr<IDatasmithLevelSequenceElement> PinnedTargetSequence = SubsequenceAnimation.GetSubsequence().Pin();
 		if (!ensure(PinnedTargetSequence))
 		{
-			UE_LOG(LogInterchangeDatasmith, Warning, TEXT("Cannot find LevelSequence element for Subsequence element %s"), SubsequenceAnimation.GetLabel());
+			UE_LOGF(LogInterchangeDatasmith, Warning, "Cannot find LevelSequence element for Subsequence element %ls", SubsequenceAnimation.GetLabel());
 			return;
 		}
 
@@ -127,7 +127,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 		UInterchangeAnimationTrackNode* TrackNode = AddTrackNode<UInterchangeAnimationTrackNode>(TrackIndex);
 		if (!ensure(TrackNode))
 		{
-			UE_LOG(LogInterchangeDatasmith, Warning, TEXT("Cannot create UInterchangeAnimationTrackNode object for Visibility element %s"), VisibilityAnimation.GetLabel());
+			UE_LOGF(LogInterchangeDatasmith, Warning, "Cannot create UInterchangeAnimationTrackNode object for Visibility element %ls", VisibilityAnimation.GetLabel());
 			return {};
 		}
 
@@ -147,7 +147,7 @@ namespace UE::DatasmithInterchange::AnimUtils
 		UInterchangeTransformAnimationTrackNode* TrackNode = AddTrackNode< UInterchangeTransformAnimationTrackNode>(TrackIndex);
 		if (!ensure(TrackNode))
 		{
-			UE_LOG(LogInterchangeDatasmith, Warning, TEXT("Cannot create UInterchangeTransformAnimationTrackNode object for Visibility element %s"), TransformAnimation.GetLabel());
+			UE_LOGF(LogInterchangeDatasmith, Warning, "Cannot create UInterchangeTransformAnimationTrackNode object for Visibility element %ls", TransformAnimation.GetLabel());
 			return {};
 		}
 

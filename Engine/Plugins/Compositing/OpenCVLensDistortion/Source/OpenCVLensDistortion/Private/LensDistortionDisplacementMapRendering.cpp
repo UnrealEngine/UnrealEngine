@@ -159,13 +159,13 @@ void FOpenCVLensDistortionParameters::DrawDisplacementMapToRenderTarget(UWorld* 
 
 	if (!InOutputRenderTarget)
 	{
-		UE_LOG(LogOpenCVLensDistortion, Error, TEXT("Invalid render target to draw on."));
+		UE_LOGF(LogOpenCVLensDistortion, Error, "Invalid render target to draw on.");
 		return;
 	}
 
 	if(InPreComputedUndistortDisplacementMap == nullptr || InPreComputedUndistortDisplacementMap->GetResource() == nullptr)
 	{
-		UE_LOG(LogOpenCVLensDistortion, Error, TEXT("Precomputed displacement map is required to generate final displacement maps."));
+		UE_LOGF(LogOpenCVLensDistortion, Error, "Precomputed displacement map is required to generate final displacement maps.");
 		return;
 	}
 

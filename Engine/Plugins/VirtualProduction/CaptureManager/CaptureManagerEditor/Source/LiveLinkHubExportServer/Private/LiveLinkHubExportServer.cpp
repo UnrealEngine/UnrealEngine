@@ -52,7 +52,7 @@ bool FLiveLinkHubExportServer::Start(uint16 InPort)
 
 	if (SuccessPort.HasValue())
 	{
-		UE_LOG(LogLiveLinkHubExportServer, Display, TEXT("LiveLink Hub ingest server running on port %d"), SuccessPort.GetValue());
+		UE_LOGF(LogLiveLinkHubExportServer, Display, "LiveLink Hub ingest server running on port %d", SuccessPort.GetValue());
 	}
 
 	return SuccessPort.HasValue();
@@ -66,7 +66,7 @@ bool FLiveLinkHubExportServer::Stop()
 
 	if (StopResult.HasValue())
 	{
-		UE_LOG(LogLiveLinkHubExportServer, Display, TEXT("LiveLink Hub ingest server stopped"));
+		UE_LOGF(LogLiveLinkHubExportServer, Display, "LiveLink Hub ingest server stopped");
 	}
 
 	return StopResult.HasValue();

@@ -61,15 +61,15 @@ namespace UE::USDErrorUtils::Private
 	{
 		if (Message.GetSeverity() == EMessageSeverity::Error)
 		{
-			UE_LOG(LogUsd, Error, TEXT("%s"), *(Message.ToText().ToString()));
+			UE_LOGF(LogUsd, Error, "%ls", *(Message.ToText().ToString()));
 		}
 		else if (Message.GetSeverity() == EMessageSeverity::Warning || Message.GetSeverity() == EMessageSeverity::PerformanceWarning)
 		{
-			UE_LOG(LogUsd, Warning, TEXT("%s"), *(Message.ToText().ToString()));
+			UE_LOGF(LogUsd, Warning, "%ls", *(Message.ToText().ToString()));
 		}
 		else
 		{
-			UE_LOG(LogUsd, Log, TEXT("%s"), *(Message.ToText().ToString()));
+			UE_LOGF(LogUsd, Log, "%ls", *(Message.ToText().ToString()));
 		}
 	}
 

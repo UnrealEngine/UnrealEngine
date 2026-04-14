@@ -65,7 +65,7 @@ namespace UE::MetaHuman
 			int32 Result = deflate(&ZStream, Z_NO_FLUSH);
 			if (Result != Z_OK)
 			{
-				UE_LOG(LogMetaHumanZlib, Warning, TEXT("Deflate failed"));
+				UE_LOGF(LogMetaHumanZlib, Warning, "Deflate failed");
 				return false;
 			}
 			Flush();
@@ -132,7 +132,7 @@ namespace UE::MetaHuman
 				case Z_DATA_ERROR:
 				case Z_MEM_ERROR:
 					(void)inflateEnd(&ZStream);
-					UE_LOG(LogMetaHumanZlib, Error, TEXT("Failed to inflate stream"));
+					UE_LOGF(LogMetaHumanZlib, Error, "Failed to inflate stream");
 					return false;
 				}
 				OutInflated.Append(TempBuffer.GetData(), TempBufferSize - ZStream.avail_out);

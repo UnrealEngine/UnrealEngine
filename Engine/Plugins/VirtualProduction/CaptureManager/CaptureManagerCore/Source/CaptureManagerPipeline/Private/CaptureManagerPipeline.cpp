@@ -141,7 +141,7 @@ FCaptureManagerPipeline::FResult FCaptureManagerPipeline::Run()
 			ThreadSafeResult.Lock()->Add(UniqueId, MakeError(MoveTemp(Message), Code));
 		}
 
-		UE_LOG(LogCaptureManagerPipeline, Warning, TEXT("Pipeline canceled"));
+		UE_LOGF(LogCaptureManagerPipeline, Warning, "Pipeline canceled");
 	});
 
 	Impl->OnFlowCancel().Add(MoveTemp(CanceledDelegate));
@@ -224,7 +224,7 @@ FCaptureManagerPipeline::FResult FCaptureManagerPipeline::Run()
 
 	Impl->ExecuteFlow();
 
-	UE_LOG(LogCaptureManagerPipeline, Display, TEXT("Data conversion pipeline completed"));
+	UE_LOGF(LogCaptureManagerPipeline, Display, "Data conversion pipeline completed");
 
 	return ThreadSafeResult.Claim();
 }

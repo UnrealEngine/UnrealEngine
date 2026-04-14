@@ -119,18 +119,18 @@ AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMap
 	FPaths::ValidatePath(CompletePath, &PathError);
 	if (CompletePath.IsEmpty())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Provide path is empty!"));
+		UE_LOGF(LogTexture, Warning, "Provide path is empty!");
 		return cti::make_ready_continuable(-1);
 	}
 	else if (!PathError.IsEmpty())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid file path provided: %s"), *(PathError.ToString()));
+		UE_LOGF(LogTexture, Warning, "Invalid file path provided: %ls", *(PathError.ToString()));
 		return cti::make_ready_continuable(-1);
 	}
 		
 	if (!RawObj || RawObj->GetData() == nullptr)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Can't export with invalid RawBuffer: %s"), (RawObj != nullptr) ? *RawObj->GetName() : TEXT("nullptr"));
+		UE_LOGF(LogTexture, Warning, "Can't export with invalid RawBuffer: %ls", (RawObj != nullptr) ? *RawObj->GetName() : TEXT("nullptr"));
 		return cti::make_ready_continuable(-1);
 	}
 		
@@ -168,7 +168,7 @@ AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMap
 			if (!bIsTextureAsset)
 			{
 				bCanOverriteTexture = false;
-				UE_LOG(LogTexture, Warning, TEXT("Creating a Unique name for the output texture as another asset of different type %s exists with same name %s"), *AssetType, *PackageName);
+				UE_LOGF(LogTexture, Warning, "Creating a Unique name for the output texture as another asset of different type %ls exists with same name %ls", *AssetType, *PackageName);
 			}
 		}
 		//Using override paths when exporting from blueprints
@@ -193,7 +193,7 @@ AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMap
 
 		if (BufferSizeRequired > RawBufferSize)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Export dimensions are invalid and require buffer size larger than is available. Expected to be less than: %d [Asked: %d, %dx%d]. Clamping ..."), 
+			UE_LOGF(LogTexture, Warning, "Export dimensions are invalid and require buffer size larger than is available. Expected to be less than: %d [Asked: %d, %dx%d]. Clamping ...", 
 				RawBufferSize, BufferSizeRequired, WidthToUse, HeightToUse);
 			WidthToUse = RawObj->Width();
 			HeightToUse = RawObj->Height();
@@ -247,7 +247,7 @@ AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMap
 		}
 		else
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Cannot Export specified Pixel Format %d as UTexture2D"), PixelFormat);
+			UE_LOGF(LogTexture, Warning, "Cannot Export specified Pixel Format %d as UTexture2D", PixelFormat);
 			Promise.set_value(-1);
 			return;
 		}

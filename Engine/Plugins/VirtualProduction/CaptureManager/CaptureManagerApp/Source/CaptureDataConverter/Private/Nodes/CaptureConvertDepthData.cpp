@@ -43,7 +43,7 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::Run()
 	{
 		Depth.PathType = FTakeMetadataPathUtils::DetectPathType(Depth.Path);
 		FString PathTypeString = FTakeMetadataPathUtils::PathTypeToString(Depth.PathType.GetValue());
-		UE_LOG(LogCaptureConvertDepthData, Display, TEXT("PathType for %s is unspecified, setting to detected type %s"), *Depth.Path, *PathTypeString);
+		UE_LOGF(LogCaptureConvertDepthData, Display, "PathType for %ls is unspecified, setting to detected type %ls", *Depth.Path, *PathTypeString);
 	}
 	else
 	{
@@ -159,7 +159,7 @@ FCaptureConvertDepthData::FResult FCaptureConvertDepthData::CopyData()
 	{
 		FText ExtensionPostfix = Depth.Format.IsEmpty() ? FText() : FText::Format(LOCTEXT("CaptureConvertDepth_Extension", " with specified extension .{0}"), FText::FromString(Depth.Format));
 		FText Message = FText::Format(LOCTEXT("CaptureConvertDepth_EmptyData", "Copy depth data failed. No depth data found at {0}{1}"), FText::FromString(DepthFolderPath), ExtensionPostfix);
-		UE_LOG(LogCaptureConvertDepthData, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogCaptureConvertDepthData, Error, "%ls", *Message.ToString());
 
 		return MakeError(MoveTemp(Message));
 	}

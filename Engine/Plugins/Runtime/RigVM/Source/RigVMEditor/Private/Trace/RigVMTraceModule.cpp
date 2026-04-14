@@ -197,7 +197,7 @@ void FRewindDebuggerForRigVM::Update(float DeltaTime, IRewindDebugger* RewindDeb
 					{
 						if(NotYetLoggedAtThisTime)
 						{
-							UE_LOG(LogRigVM, Warning, TEXT("Cannot find actor for Host '%s' in visualize world."), HostInfoPathName);
+							UE_LOGF(LogRigVM, Warning, "Cannot find actor for Host '%ls' in visualize world.", HostInfoPathName);
 						}
 						return;
 					}
@@ -211,7 +211,7 @@ void FRewindDebuggerForRigVM::Update(float DeltaTime, IRewindDebugger* RewindDeb
 						{
 							if(NotYetLoggedAtThisTime)
 							{
-								UE_LOG(LogRigVM, Warning, TEXT("Cannot find expected child '%s' under actor '%s' in visualize world."), *Paths[NameIndex], *Actor->GetPathName());
+								UE_LOGF(LogRigVM, Warning, "Cannot find expected child '%ls' under actor '%ls' in visualize world.", *Paths[NameIndex], *Actor->GetPathName());
 							}
 							return;
 						}
@@ -225,7 +225,7 @@ void FRewindDebuggerForRigVM::Update(float DeltaTime, IRewindDebugger* RewindDeb
 						{
 							if(NotYetLoggedAtThisTime)
 							{
-								UE_LOG(LogRigVM, Warning, TEXT("Cannot recreate host '%s' in visualize world - class not found."), HostInfoPathName);
+								UE_LOGF(LogRigVM, Warning, "Cannot recreate host '%ls' in visualize world - class not found.", HostInfoPathName);
 							}
 							return;
 						}
@@ -252,7 +252,7 @@ void FRewindDebuggerForRigVM::Update(float DeltaTime, IRewindDebugger* RewindDeb
 						{
 							if(NotYetLoggedAtThisTime)
 							{
-								UE_LOG(LogRigVM, Warning, TEXT("Host '%s' for id '%llu' was not able to play back the rewind debugger data. Mismatch in constant data / hashes."), *Host->GetPathName(), HostId);
+								UE_LOGF(LogRigVM, Warning, "Host '%ls' for id '%llu' was not able to play back the rewind debugger data. Mismatch in constant data / hashes.", *Host->GetPathName(), HostId);
 							}
 							return;
 						}
@@ -266,7 +266,7 @@ void FRewindDebuggerForRigVM::Update(float DeltaTime, IRewindDebugger* RewindDeb
 					{
 						if(NotYetLoggedAtThisTime)
 						{
-							UE_LOG(LogRigVM, Warning, TEXT("Host for id '%llu' was not found in world."), HostId);
+							UE_LOGF(LogRigVM, Warning, "Host for id '%llu' was not found in world.", HostId);
 						}
 					}
 				}

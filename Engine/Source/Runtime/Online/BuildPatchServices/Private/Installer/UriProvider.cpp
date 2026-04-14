@@ -44,7 +44,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogUriProvider, Warning, TEXT("Delta file URI signature was expired or missed"));
+					UE_LOGF(LogUriProvider, Warning, "Delta file URI signature was expired or missed");
 				}
 			}
 
@@ -74,7 +74,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogUriProvider, Warning, TEXT("Skip Delta Uri response, UriProvider already destroyed."));
+				UE_LOGF(LogUriProvider, Warning, "Skip Delta Uri response, UriProvider already destroyed.");
 			}
 
 		});
@@ -89,7 +89,7 @@ private:
 		FDateTime SignedDeltaUriExpirationTime;
 		if (!FDateTime::ParseIso8601(*ExpirationTime, SignedDeltaUriExpirationTime))
 		{
-			UE_LOG(LogUriProvider, Warning, TEXT("Fail to parse expiration time for signed delta URL from string '%s' (using ParseIso8601)"), *ExpirationTime);
+			UE_LOGF(LogUriProvider, Warning, "Fail to parse expiration time for signed delta URL from string '%ls' (using ParseIso8601)", *ExpirationTime);
 			// Considering parse failure as delta URL expiration
 			return true;
 		}

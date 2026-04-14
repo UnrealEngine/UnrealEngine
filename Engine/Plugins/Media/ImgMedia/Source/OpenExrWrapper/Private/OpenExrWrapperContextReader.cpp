@@ -33,7 +33,7 @@ namespace
 	{
 		if (Result != EXR_ERR_SUCCESS)
 		{
-			UE_LOG(LogOpenEXRWrapperHeaderReader, Error, TEXT("OpenExr FOpenExrHeaderReader: Issue extracting data via C Interface."));
+			UE_LOGF(LogOpenEXRWrapperHeaderReader, Error, "OpenExr FOpenExrHeaderReader: Issue extracting data via C Interface.");
 		}
 		return Result == EXR_ERR_SUCCESS;
 	}

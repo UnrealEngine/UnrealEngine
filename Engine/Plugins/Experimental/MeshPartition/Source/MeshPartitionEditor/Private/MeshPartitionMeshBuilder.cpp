@@ -329,7 +329,7 @@ namespace UE::MeshPartition::BuildHelpers
 								   static const FValueId MeshDataId = FValueId::FromName("BuiltMegaMeshData");
 								   const FCompressedBuffer& CompressedBuffer = Response.Record.GetValue(MeshDataId).GetData();
 								   SharedBuffer = CompressedBuffer.Decompress();
-								   UE_LOG(LogMegaMeshEditor, Log, TEXT("MegaMeshBuild DDC Hit %s"), *LexToString(Response.Record.GetKey().Hash));
+								   UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshBuild DDC Hit %ls", *LexToString(Response.Record.GetKey().Hash));
 								   bDDCHit = true;
 							   }
 						   });
@@ -367,7 +367,7 @@ namespace UE::MeshPartition::BuildHelpers
 			// Keep the put request alive when the RequestOwner goes out of scope to ensure it continues to process the request asynchronously
 			RequestOwner.KeepAlive();
 
-			UE_LOG(LogMegaMeshEditor, Log, TEXT("MegaMeshBuild DDC Put %s"), *LexToString(CacheKey.Hash));
+			UE_LOGF(LogMegaMeshEditor, Log, "MegaMeshBuild DDC Put %ls", *LexToString(CacheKey.Hash));
 			return Ar.TotalSize();
 		}
 
@@ -384,14 +384,14 @@ namespace UE::MeshPartition::BuildHelpers
 			{
 				if (Modifier->GetPackage() && Modifier->GetPackage()->IsDirty())
 				{
-					UE_LOG(LogMegaMeshEditor, Verbose, TEXT("DDC for MegaMesh Build disabled. Reason: Disabled by modifier (%s) in dirty package: %s"), *Modifier->GetPathName(), *GetNameSafe(Modifier->GetPackage()));
+					UE_LOGF(LogMegaMeshEditor, Verbose, "DDC for MegaMesh Build disabled. Reason: Disabled by modifier (%ls) in dirty package: %ls", *Modifier->GetPathName(), *GetNameSafe(Modifier->GetPackage()));
 					bShouldAllowDDCForBuildGroup = false;
 					return false;
 				}
 					
 				if (Modifier->IsTemporarilyDisabledInEditor())
 				{
-					UE_LOG(LogMegaMeshEditor, Verbose, TEXT("DDC for MegaMesh Build disabled. Reason: Disabled by temporarily disabled modifier: %s"), *Modifier->GetPathName());
+					UE_LOGF(LogMegaMeshEditor, Verbose, "DDC for MegaMesh Build disabled. Reason: Disabled by temporarily disabled modifier: %ls", *Modifier->GetPathName());
 					bShouldAllowDDCForBuildGroup = false;
 					return false;
 				}
@@ -416,7 +416,7 @@ namespace UE::MeshPartition::BuildHelpers
 				if (ModifierOp && ModifierOp->DisableDDCWrite())
 				{
 					const MeshPartition::FModifierDesc& ModifierDesc = InGroup.GetModifierDesc(ModifierIndex);
-					UE_LOG(LogMegaMeshEditor, Log, TEXT("DDC Write for MegaMesh Build disabled. Reason: Disabled by Op. Modifier (%s), Op (%s)"), *ModifierDesc.ModifierPath.ToString(), *ModifierOp->GetOperationName().ToString());
+					UE_LOGF(LogMegaMeshEditor, Log, "DDC Write for MegaMesh Build disabled. Reason: Disabled by Op. Modifier (%ls), Op (%ls)", *ModifierDesc.ModifierPath.ToString(), *ModifierOp->GetOperationName().ToString());
 					return false;
 				}
 			}

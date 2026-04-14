@@ -29,9 +29,9 @@ FVector UMotionWarpingSwitchOffCondition::GetTargetLocation() const
 			return MotionWarpingTarget->GetLocation();
 		}
 
-		UE_LOG(LogMotionWarping, Warning, TEXT("Switch off condition is set to use warp target as target location, "
+		UE_LOGF(LogMotionWarping, Warning, "Switch off condition is set to use warp target as target location, "
 			"however warp target appears to be null. Make sure warp target is correctly passed, "
-			"otherwise switch off condition will use target actor location."))
+			"otherwise switch off condition will use target actor location.")
 	}
 
 	return TargetActor->GetActorLocation();
@@ -46,9 +46,9 @@ FRotator UMotionWarpingSwitchOffCondition::GetTargetRotation() const
 			return MotionWarpingTarget->Rotator();
 		}
 
-		UE_LOG(LogMotionWarping, Warning, TEXT("Switch off condition is set to use warp target as target rotation, "
+		UE_LOGF(LogMotionWarping, Warning, "Switch off condition is set to use warp target as target rotation, "
 			"however warp target appears to be null. Make sure warp target is correctly passed, "
-			"otherwise switch off condition will use target actor rotation."))
+			"otherwise switch off condition will use target actor rotation.")
 	}
 
 	return TargetActor->GetActorRotation();
@@ -64,7 +64,7 @@ bool UMotionWarpingSwitchOffCondition::IsConditionValid() const
 	if (!IsValid(OwnerActor))
 	{
 		
-		UE_LOG(LogMotionWarping, Display, TEXT("%s won't work due to invalid Owner Actor"), *GetClass()->GetName())
+		UE_LOGF(LogMotionWarping, Display, "%ls won't work due to invalid Owner Actor", *GetClass()->GetName())
 		return false;
 	}
 	
@@ -73,7 +73,7 @@ bool UMotionWarpingSwitchOffCondition::IsConditionValid() const
 		if (!MotionWarpingTarget)
 		{
 
-			UE_LOG(LogMotionWarping, Display, TEXT("%s is set to use Motion Warping Target as target location, but won't work due to null Motion Warping Target"), *GetClass()->GetName())
+			UE_LOGF(LogMotionWarping, Display, "%ls is set to use Motion Warping Target as target location, but won't work due to null Motion Warping Target", *GetClass()->GetName())
 			return false;
 		}
 
@@ -82,7 +82,7 @@ bool UMotionWarpingSwitchOffCondition::IsConditionValid() const
 
 	if (!IsValid(TargetActor))
 	{
-		UE_LOG(LogMotionWarping, Display, TEXT("%s on actor %s is set to use Actor as target location, but won't work due to invalid Target Actor"), *GetClass()->GetName(), *OwnerActor->GetName());
+		UE_LOGF(LogMotionWarping, Display, "%ls on actor %ls is set to use Actor as target location, but won't work due to invalid Target Actor", *GetClass()->GetName(), *OwnerActor->GetName());
 		return  false;
 	}
 	

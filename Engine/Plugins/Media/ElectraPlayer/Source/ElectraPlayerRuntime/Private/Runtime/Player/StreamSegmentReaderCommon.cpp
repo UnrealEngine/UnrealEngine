@@ -3604,7 +3604,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					// Check if the PTS and DTS differ by an unusual large amount.
 					if (Utils::AbsoluteValue(EffectiveDTS90k - EffectivePTS90k) > 90000)
 					{
-						UE_LOG(LogElectraPlayer, Verbose, TEXT("Large DTS to PTS discrepancy of %.4f seconds detected"), (EffectiveDTS90k - EffectivePTS90k)/90000.0);
+						UE_LOGF(LogElectraPlayer, Verbose, "Large DTS to PTS discrepancy of %.4f seconds detected", (EffectiveDTS90k - EffectivePTS90k)/90000.0);
 					}
 
 					// Remember the first AU DTS and PTS to detect rollover.
@@ -3616,13 +3616,13 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					// Detect rollover on DTS and PTS
 					if (EffectiveDTS90k + (int64)HalfMaxTimestamp < (int64)CurrentlyActiveTrackData->PrevDTS90k)
 					{
-						UE_LOG(LogElectraPlayer, Log, TEXT("DTS rollover detected: %lld -> %lld"), (long long int) EffectiveDTS90k-(int64)Rollover[stIdx].RawDTSOffset, (long long int) CurrentlyActiveTrackData->PrevDTS90k-(int64)Rollover[stIdx].RawDTSOffset);
+						UE_LOGF(LogElectraPlayer, Log, "DTS rollover detected: %lld -> %lld", (long long int) EffectiveDTS90k-(int64)Rollover[stIdx].RawDTSOffset, (long long int) CurrentlyActiveTrackData->PrevDTS90k-(int64)Rollover[stIdx].RawDTSOffset);
 						Rollover[stIdx].RawDTSOffset += MaxTimestamp;
 						EffectiveDTS90k += (int64) MaxTimestamp;
 					}
 					if (EffectivePTS90k + (int64)HalfMaxTimestamp < (int64)CurrentlyActiveTrackData->PrevPTS90k)
 					{
-						UE_LOG(LogElectraPlayer, Log, TEXT("PTS rollover detected: %lld -> %lld"), (long long int) EffectivePTS90k-(int64)Rollover[stIdx].RawPTSOffset, (long long int) CurrentlyActiveTrackData->PrevPTS90k-(int64)Rollover[stIdx].RawPTSOffset);
+						UE_LOGF(LogElectraPlayer, Log, "PTS rollover detected: %lld -> %lld", (long long int) EffectivePTS90k-(int64)Rollover[stIdx].RawPTSOffset, (long long int) CurrentlyActiveTrackData->PrevPTS90k-(int64)Rollover[stIdx].RawPTSOffset);
 						Rollover[stIdx].RawPTSOffset += MaxTimestamp;
 						EffectivePTS90k += (int64) MaxTimestamp;
 					}
@@ -4132,7 +4132,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 						uint64 PrevPTS = InRequest->TimestampVars.Internal.PrevRawID3StartPTS.GetValue();
 						if (FirstPTS90k < PrevPTS)
 						{
-							UE_LOG(LogElectraPlayer, Log, TEXT("PTS rollover detected: %lld -> %lld"), (long long int) PrevPTS, (long long int) FirstPTS90k);
+							UE_LOGF(LogElectraPlayer, Log, "PTS rollover detected: %lld -> %lld", (long long int) PrevPTS, (long long int) FirstPTS90k);
 							InRequest->TimestampVars.Internal.Rollover[stIdx].RawPTSOffset += MaxTimestamp;
 						}
 					}

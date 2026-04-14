@@ -284,7 +284,7 @@ bool FUdpDeserializedMessageDetails::DeserializeV11_15(FUdpDeserializedMessage& 
 
 		if (!DeserializedMessage.TypeInfo.IsValid(false, true))
 		{
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("No valid type info found for message type %s"), *MessageType.ToString());
+			UE_LOGF(LogUdpMessaging, Verbose, "No valid type info found for message type %ls", *MessageType.ToString());
 			return false;
 		}
 	}
@@ -410,7 +410,7 @@ bool FUdpDeserializedMessageDetails::DeserializeV16_18(FUdpDeserializedMessage& 
 
 		if (!DeserializedMessage.TypeInfo.IsValid(false, true))
 		{
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("No valid type info found for message type %s"), *MessageType.ToString());
+			UE_LOGF(LogUdpMessaging, Verbose, "No valid type info found for message type %ls", *MessageType.ToString());
 			return false;
 		}
 	}
@@ -554,7 +554,7 @@ FNameOrFTopLevel FUdpDeserializedMessage::PeekMessageTypeInfoName(const FUdpReas
 		break;
 	}
 	default:
-		UE_LOG(LogUdpMessaging, Error, TEXT("Unsupported Protocol Version message tasked for MessageType query."));
+		UE_LOGF(LogUdpMessaging, Error, "Unsupported Protocol Version message tasked for MessageType query.");
 		break;
 	};
 	return Path;
@@ -622,7 +622,7 @@ bool FUdpDeserializedMessageDetails::Deserialize(FUdpDeserializedMessage& Deseri
 	}
 
 	default:
-		UE_LOG(LogUdpMessaging, Error, TEXT("Unsupported Protocol Version message tasked for deserialization, discarding..."));
+		UE_LOGF(LogUdpMessaging, Error, "Unsupported Protocol Version message tasked for deserialization, discarding...");
 		break;
 	}
 	return false;

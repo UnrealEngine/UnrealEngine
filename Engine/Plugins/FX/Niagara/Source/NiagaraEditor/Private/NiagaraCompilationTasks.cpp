@@ -242,7 +242,7 @@ namespace NiagaraCompilationTasksImpl
 
 		if (!ArchiveVersion.IsCompatible(GOldestLoadablePackageFileUEVersion))
 		{
-			UE_LOG(LogNiagaraEditor, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version"));
+			UE_LOGF(LogNiagaraEditor, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version");
 			return false;
 		}
 
@@ -253,7 +253,7 @@ namespace NiagaraCompilationTasksImpl
 		FString ValidationErrors;
 		if (!ValidateExecData(Script, OutExecData, ValidationErrors))
 		{
-			UE_LOG(LogNiagaraEditor, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%s"), *ValidationErrors);
+			UE_LOGF(LogNiagaraEditor, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%ls", *ValidationErrors);
 			return false;
 		}
 
@@ -270,7 +270,7 @@ namespace NiagaraCompilationTasksImpl
 		FString ValidationErrors;
 		if (!ValidateExecData(Script, InExecData, ValidationErrors))
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%s"), *ValidationErrors);
+			UE_LOGF(LogNiagaraEditor, Error, "Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%ls", *ValidationErrors);
 			return FSharedBuffer();
 		}
 
@@ -1123,7 +1123,7 @@ void FNiagaraSystemCompilationTask::FCompileTaskInfo::RetrieveTranslateResult()
 	for (const FNiagaraCompileEvent& Message : TranslateResults.CompileEvents)
 	{
 #if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
-		UE_LOG(LogNiagaraEditor, Log, TEXT("%s"), *Message.Message);
+		UE_LOGF(LogNiagaraEditor, Log, "%ls", *Message.Message);
 #endif
 		if (Message.Severity == FNiagaraCompileEventSeverity::Error)
 		{

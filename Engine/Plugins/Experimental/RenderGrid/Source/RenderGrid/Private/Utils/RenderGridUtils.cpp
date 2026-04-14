@@ -410,7 +410,7 @@ TArray<uint8> UE::RenderGrid::Private::FRenderGridUtils::GetRemoteControlValueBy
 	TSharedPtr<FJsonValue> Value = ParseJson(NewValueJson);
 	if (!Value.IsValid())
 	{
-		UE_LOG(LogRenderGrid, Warning, TEXT("Unable to retrieve remote control value from provided json. The json is invalid: '%s'"), *NewValueJson);
+		UE_LOGF(LogRenderGrid, Warning, "Unable to retrieve remote control value from provided json. The json is invalid: '%ls'", *NewValueJson);
 		return TArray<uint8>();
 	}
 

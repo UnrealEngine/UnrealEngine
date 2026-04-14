@@ -63,7 +63,7 @@ void FAndroidDeviceProfileSelectorModule::ExportDeviceParametersToJson(FString& 
 		const TMap<FString, FAndroidDeviceInfo>& Devices = DeviceDetection->GetDeviceMap();
 		if (Devices.Num() == 0)
 		{
-			UE_LOG(LogAndroidDPSelector, Warning, TEXT("ExportDeviceParametersToJson - No device detected. Check that $ANDROID_HOME is set and USB debugging is enabled on the device."));
+			UE_LOGF(LogAndroidDPSelector, Warning, "ExportDeviceParametersToJson - No device detected. Check that $ANDROID_HOME is set and USB debugging is enabled on the device.");
 		}
 		else
 		{
@@ -134,13 +134,13 @@ bool FAndroidDeviceProfileSelectorModule::IsJsonCompatible(const FString& JsonLo
 	{
 		if (DeviceSpecs.AndroidProperties.Version > ANDROID_DEVICE_PROPERTIES_VERSION)
 		{
-			UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s was saved with a newer version than this Engine Version supports(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."),
+			UE_LOGF(LogAndroidDPSelector, Log, "Json %ls was saved with a newer version than this Engine Version supports(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json.",
 				*JsonLocation, DeviceSpecs.AndroidProperties.Version, ANDROID_DEVICE_PROPERTIES_VERSION);
 			return false;
 		}
 		else if (DeviceSpecs.DevicePlatform != EPIEPreviewDeviceType::Android)
 		{
-			UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s was saved with a different DevicePlatform than Android. "), *JsonLocation);
+			UE_LOGF(LogAndroidDPSelector, Log, "Json %ls was saved with a different DevicePlatform than Android. ", *JsonLocation);
 			return false;
 		}
 	}
@@ -165,7 +165,7 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 		if (DeviceSpecs.AndroidProperties.Version < ANDROID_DEVICE_PROPERTIES_VERSION)
 		{
 			MakeOutdatedDeviceSpecCompatible(DeviceSpecs);
-			UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s is using an Outdated Json Version(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."),
+			UE_LOGF(LogAndroidDPSelector, Log, "Json %ls is using an Outdated Json Version(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json.",
 				*JsonLocation, DeviceSpecs.AndroidProperties.Version, ANDROID_DEVICE_PROPERTIES_VERSION);
 		}
 		FPIEAndroidDeviceProperties& AndroidProperties = DeviceSpecs.AndroidProperties;
@@ -193,7 +193,7 @@ void FAndroidDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString& J
 	}
 	else
 	{
-		UE_LOG(LogAndroidDPSelector, Log, TEXT("Json %s failed to load"), *JsonLocation);
+		UE_LOGF(LogAndroidDPSelector, Log, "Json %ls failed to load", *JsonLocation);
 		return;
 	}
 
@@ -255,11 +255,11 @@ const FString FAndroidDeviceProfileSelectorModule::GetDeviceProfileName()
 	// ensure SelectorProperties does actually contain our parameters
 	check(FAndroidDeviceProfileSelector::GetSelectorProperties().Num() > 0);
 
-	UE_LOG(LogAndroidDPSelector, Log, TEXT("Checking %d rules from DeviceProfile ini file."), FAndroidDeviceProfileSelector::GetNumProfiles() );
-	UE_LOG(LogAndroidDPSelector, Log, TEXT("  Default profile: %s"), *ProfileName);
+	UE_LOGF(LogAndroidDPSelector, Log, "Checking %d rules from DeviceProfile ini file.", FAndroidDeviceProfileSelector::GetNumProfiles() );
+	UE_LOGF(LogAndroidDPSelector, Log, "  Default profile: %ls", *ProfileName);
 	for (const TTuple<FString,FString>& MapIt : FAndroidDeviceProfileSelector::GetSelectorProperties())
 	{
-		UE_LOG(LogAndroidDPSelector, Log, TEXT("  %s: %s"), *MapIt.Key, *MapIt.Value);
+		UE_LOGF(LogAndroidDPSelector, Log, "  %ls: %ls", *MapIt.Key, *MapIt.Value);
 	}
 
 	// Use override from ConfigRules if set
@@ -267,16 +267,16 @@ const FString FAndroidDeviceProfileSelectorModule::GetDeviceProfileName()
 	if (ConfigProfile != nullptr)
 	{
 		ProfileName = *ConfigProfile;
-		UE_LOG(LogAndroidDPSelector, Log, TEXT("Using ConfigRules Profile: [%s]"), *ProfileName);
+		UE_LOGF(LogAndroidDPSelector, Log, "Using ConfigRules Profile: [%ls]", *ProfileName);
 	}
 	else
 	{
 		// Find a match with the DeviceProfiles matching rules
 		ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
-		UE_LOG(LogAndroidDPSelector, Log, TEXT("Selected Device Profile: [%s]"), *ProfileName);
+		UE_LOGF(LogAndroidDPSelector, Log, "Selected Device Profile: [%ls]", *ProfileName);
 	}
 
-	UE_LOG(LogAndroidDPSelector, Log, TEXT("Selected Device Profile: [%s]"), *ProfileName);
+	UE_LOGF(LogAndroidDPSelector, Log, "Selected Device Profile: [%ls]", *ProfileName);
 
 	return ProfileName;
 }

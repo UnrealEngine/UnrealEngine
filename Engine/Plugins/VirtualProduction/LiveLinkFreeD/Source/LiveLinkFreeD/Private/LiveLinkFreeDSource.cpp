@@ -55,11 +55,11 @@ FLiveLinkFreeDSource::FLiveLinkFreeDSource(const FLiveLinkFreeDConnectionSetting
 		SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 		DeferredStartDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveLinkFreeDSource::Start);
 
-		UE_LOG(LogLiveLinkFreeD, Log, TEXT("LiveLinkFreeDSource: Opened UDP socket with IP address %s"), *DeviceEndpoint.ToString());
+		UE_LOGF(LogLiveLinkFreeD, Log, "LiveLinkFreeDSource: Opened UDP socket with IP address %ls", *DeviceEndpoint.ToString());
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkFreeD, Error, TEXT("LiveLinkFreeDSource: Failed to open UDP socket with IP address %s"), *DeviceEndpoint.ToString());
+		UE_LOGF(LogLiveLinkFreeD, Error, "LiveLinkFreeDSource: Failed to open UDP socket with IP address %ls", *DeviceEndpoint.ToString());
 	}
 }
 
@@ -137,7 +137,7 @@ void FLiveLinkFreeDSource::OnSettingsChanged(ULiveLinkSourceSettings* Settings, 
 		ULiveLinkFreeDSourceSettings* SourceSettings = Cast<ULiveLinkFreeDSourceSettings>(Settings);
 		if (SavedSourceSettings != SourceSettings)
 		{
-			UE_LOG(LogLiveLinkFreeD, Error, TEXT("LiveLinkFreeDSource: OnSettingsChanged pointers don't match - this should never happen!"));
+			UE_LOGF(LogLiveLinkFreeD, Error, "LiveLinkFreeDSource: OnSettingsChanged pointers don't match - this should never happen!");
 			return;
 		}
 
@@ -229,7 +229,7 @@ void FLiveLinkFreeDSource::UpdateEncoderData(FFreeDEncoderData* InEncoderData)
 {
 	if (InEncoderData->Min == InEncoderData->Max)
 	{
-		UE_LOG(LogLiveLinkFreeD, Error, TEXT("LiveLinkFreeDSource: EncoderData Min/Max values can't be equal (you may need to rack your encoder) - incoming data may be invalid!"));
+		UE_LOGF(LogLiveLinkFreeD, Error, "LiveLinkFreeDSource: EncoderData Min/Max values can't be equal (you may need to rack your encoder) - incoming data may be invalid!");
 	}
 
 	// Update any changed encoder data to reset min/max values for auto-ranging
@@ -283,7 +283,7 @@ uint32 FLiveLinkFreeDSource::Run()
 					{
 						if (SavedSourceSettings == nullptr)
 						{
-							UE_LOG(LogLiveLinkFreeD, Error, TEXT("LiveLinkFreeDSource: Received a packet, but we don't have a valid SavedSourceSettings!"));
+							UE_LOGF(LogLiveLinkFreeD, Error, "LiveLinkFreeDSource: Received a packet, but we don't have a valid SavedSourceSettings!");
 						}
 						else if (ReceiveBuffer[FreeDPacketDefinition::PacketType] == FreeDPacketDefinition::PacketTypeD1)
 						{
@@ -311,12 +311,12 @@ uint32 FLiveLinkFreeDSource::Run()
 							uint8 Checksum = CalculateChecksum(&ReceiveBuffer[FreeDPacketDefinition::PacketType], ReceivedDataSize - 1);
 							if (Checksum != ReceiveBuffer[FreeDPacketDefinition::Checksum])
 							{
-								UE_LOG(LogLiveLinkFreeD, Warning, TEXT("LiveLinkFreeDSource: Received packet checksum error - received 0x%02x, calculated 0x%02x"), ReceiveBuffer[FreeDPacketDefinition::Checksum], Checksum);
+								UE_LOGF(LogLiveLinkFreeD, Warning, "LiveLinkFreeDSource: Received packet checksum error - received 0x%02x, calculated 0x%02x", ReceiveBuffer[FreeDPacketDefinition::Checksum], Checksum);
 							}
 
 							if (ReceivedDataSize != FreeDPacketDefinition::PacketSizeD1)
 							{
-								UE_LOG(LogLiveLinkFreeD, Warning, TEXT("LiveLinkFreeDSource: Received packet length mismatch - received 0x%02x, calculated 0x%02x"), ReceivedDataSize, FreeDPacketDefinition::PacketSizeD1);
+								UE_LOGF(LogLiveLinkFreeD, Warning, "LiveLinkFreeDSource: Received packet length mismatch - received 0x%02x, calculated 0x%02x", ReceivedDataSize, FreeDPacketDefinition::PacketSizeD1);
 							}
 
 							FLiveLinkFrameDataStruct FrameData(FLiveLinkCameraFrameData::StaticStruct());
@@ -357,7 +357,7 @@ uint32 FLiveLinkFreeDSource::Run()
 						}
 						else
 						{
-							UE_LOG(LogLiveLinkFreeD, Warning, TEXT("LiveLinkFreeDSource: Unsupported FreeD message type 0x%02x"), ReceiveBuffer[FreeDPacketDefinition::PacketType]);
+							UE_LOGF(LogLiveLinkFreeD, Warning, "LiveLinkFreeDSource: Unsupported FreeD message type 0x%02x", ReceiveBuffer[FreeDPacketDefinition::PacketType]);
 						}
 					}
 				}

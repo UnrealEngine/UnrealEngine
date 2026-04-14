@@ -65,7 +65,7 @@ void FStageDataProviderModule::OnPostEngineInit()
 	}
 	else
 	{
-		UE_LOG(LogStageDataProvider, Log, TEXT("Can't start StageDataProvider. Role filtering is enabled and our roles (%s) are not accepted (%s)")
+		UE_LOGF(LogStageDataProvider, Log, "Can't start StageDataProvider. Role filtering is enabled and our roles (%ls) are not accepted (%ls)"
 		, *RolesSubsystem->GetActiveRolesString()
 		, *Settings->ProviderSettings.SupportedRoles.ToStringSimple());
 	}

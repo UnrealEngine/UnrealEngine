@@ -138,14 +138,14 @@ void UMeshGroupPaintTool::Setup()
 		//Octree.CheckValidity(EValidityCheckFailMode::Check, true, true);
 		//FDynamicMeshOctree3::FStatistics Stats;
 		//Octree.ComputeStatistics(Stats);
-		//UE_LOG(LogTemp, Warning, TEXT("Octree Stats: %s"), *Stats.ToString());
+		//UE_LOGF(LogTemp, Warning, "Octree Stats: %ls", *Stats.ToString());
 	});
 
 	// initialize render decomposition
 	TUniquePtr<FMeshRenderDecomposition> Decomp = MakeUnique<FMeshRenderDecomposition>();
 	FMeshRenderDecomposition::BuildChunkedDecomposition(Mesh, &MaterialSet, *Decomp);
 	Decomp->BuildAssociations(Mesh);
-	//UE_LOG(LogTemp, Warning, TEXT("Decomposition has %d groups"), Decomp->Num());
+	//UE_LOGF(LogTemp, Warning, "Decomposition has %d groups", Decomp->Num());
 	DynamicMeshComponent->SetExternalDecomposition(MoveTemp(Decomp));
 
 	// initialize brush radius range interval, brush properties

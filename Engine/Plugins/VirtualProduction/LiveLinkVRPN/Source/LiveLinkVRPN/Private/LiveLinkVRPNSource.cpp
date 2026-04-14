@@ -84,18 +84,18 @@ FLiveLinkVRPNSource::FLiveLinkVRPNSource(const FLiveLinkVRPNConnectionSettings& 
 										}
 										break;
 
-	default:						UE_LOG(LogLiveLinkVRPN, Error, TEXT("LiveLinkVRPNSource: Device type %d is invalid - this should never happen!"), int(DeviceType));
+	default:						UE_LOGF(LogLiveLinkVRPN, Error, "LiveLinkVRPNSource: Device type %d is invalid - this should never happen!", int(DeviceType));
 										break;
 	}
 
 	if (VRPNDevice.RawPointer != nullptr)
 	{
 		DeferredStartDelegateHandle = FCoreDelegates::OnEndFrame.AddRaw(this, &FLiveLinkVRPNSource::Start);
-		UE_LOG(LogLiveLinkVRPN, Log, TEXT("LiveLinkVRPNSource: Opened device %s as type %s (%d)"), *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
+		UE_LOGF(LogLiveLinkVRPN, Log, "LiveLinkVRPNSource: Opened device %ls as type %ls (%d)", *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkVRPN, Error, TEXT("LiveLinkVRPNSource: Failed to create device or register change handler for device %s as type %s (%d)"), *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
+		UE_LOGF(LogLiveLinkVRPN, Error, "LiveLinkVRPNSource: Failed to create device or register change handler for device %ls as type %ls (%d)", *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
 	}
 }
 
@@ -149,17 +149,17 @@ FLiveLinkVRPNSource::~FLiveLinkVRPNSource()
 											delete VRPNDevice.Tracker;
 											break;
 
-		  default:						UE_LOG(LogLiveLinkVRPN, Error, TEXT("LiveLinkVRPNSource: Delete device type %d is invalid - this should never happen!"), int(DeviceType));
+		  default:						UE_LOGF(LogLiveLinkVRPN, Error, "LiveLinkVRPNSource: Delete device type %d is invalid - this should never happen!", int(DeviceType));
 											break;
 		}
 
 		if (bUnregisterFailed)
 		{
-			UE_LOG(LogLiveLinkVRPN, Error, TEXT("LiveLinkVRPNSource: Failed to unregister change handler for device %s as type %s (%d)"), *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
+			UE_LOGF(LogLiveLinkVRPN, Error, "LiveLinkVRPNSource: Failed to unregister change handler for device %ls as type %ls (%d)", *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
 		}
 
 		VRPNDevice.RawPointer = nullptr;
-		UE_LOG(LogLiveLinkVRPN, Log, TEXT("LiveLinkVRPNSource: Closed device %s as type %s (%d)"), *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
+		UE_LOGF(LogLiveLinkVRPN, Log, "LiveLinkVRPNSource: Closed device %ls as type %ls (%d)", *DeviceName, *DeviceTypeToString(DeviceType), int(DeviceType));
 	}
 }
 
@@ -319,7 +319,7 @@ uint32 FLiveLinkVRPNSource::Run()
 				case EVRPNDeviceType::Tracker:	VRPNDevice.Tracker->mainloop();
 												break;
 
-				default:						UE_LOG(LogLiveLinkVRPN, Error, TEXT("LiveLinkVRPNSource: Run device type %d is invalid - this should never happen!"), int(DeviceType));
+				default:						UE_LOGF(LogLiveLinkVRPN, Error, "LiveLinkVRPNSource: Run device type %d is invalid - this should never happen!", int(DeviceType));
 												break;
 			}
 		}
@@ -365,10 +365,10 @@ void FLiveLinkVRPNSource::Send(FLiveLinkFrameDataStruct* FrameDataToSend, int32 
 												BaseData.PropertyNames.Add(PropertyName_State);
 												break;
 
-				case EVRPNDeviceType::Tracker:	UE_LOG(LogLiveLinkVRPN, Error, TEXT("LiveLinkVRPNSource: Send device type Tracker should not have any properties - this should never happen!"));
+				case EVRPNDeviceType::Tracker:	UE_LOGF(LogLiveLinkVRPN, Error, "LiveLinkVRPNSource: Send device type Tracker should not have any properties - this should never happen!");
 												break;
 
-				default:						UE_LOG(LogLiveLinkVRPN, Error, TEXT("LiveLinkVRPNSource: Send invalid device type %d - this should never happen!"), int(DeviceType));
+				default:						UE_LOGF(LogLiveLinkVRPN, Error, "LiveLinkVRPNSource: Send invalid device type %d - this should never happen!", int(DeviceType));
 												break;
 			}
 

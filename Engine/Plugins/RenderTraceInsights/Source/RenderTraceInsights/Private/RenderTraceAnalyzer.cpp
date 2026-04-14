@@ -84,7 +84,7 @@ void FRenderTraceAnalyzer::BeginCmdListExecute(uint64 CmdListAppID, uint32 Perma
 	const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListAppID);
 	if (!PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got unknown command list %llx for begin execute RDG pass for '%s' (permanent ID %x), ignoring."),
+		UE_LOGF(LogRenderTrace, Warning, "Got unknown command list %llx for begin execute RDG pass for '%ls' (permanent ID %x), ignoring.",
 			CmdListAppID, Pass.Name, PermanentPassID);
 		return;
 	}
@@ -92,7 +92,7 @@ void FRenderTraceAnalyzer::BeginCmdListExecute(uint64 CmdListAppID, uint32 Perma
 	FCommandListInstance& CmdList = Provider.EditCommandList(*PermanentCmdListID);
 	if (!CmdList.RecordingEvents.IsEmpty() && CmdList.RecordingEvents.Last().End == 0.0)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got begin execute RDG pass for '%s' (permanent ID %x) on command list %llx which has an open recording event (ID %x). Ignoring."),
+		UE_LOGF(LogRenderTrace, Warning, "Got begin execute RDG pass for '%ls' (permanent ID %x) on command list %llx which has an open recording event (ID %x). Ignoring.",
 			Pass.Name, PermanentPassID, CmdList.AppID, CmdList.RecordingEvents.Last().ItemID);
 		return;
 	}
@@ -249,7 +249,7 @@ void FRenderTraceAnalyzer::AddCommandListToTimeline(uint32 PermanentCmdListID)
 			}
 			else
 			{
-				UE_LOG(LogRenderTrace, Warning, TEXT("Command list %llx (permanent ID %x) is being added to the timeline with an open recording event that's not the last in the list (index %d, num %d)."),
+				UE_LOGF(LogRenderTrace, Warning, "Command list %llx (permanent ID %x) is being added to the timeline with an open recording event that's not the last in the list (index %d, num %d).",
 					CmdList.AppID, PermanentCmdListID, RecordEventIdx, CmdList.RecordingEvents.Num());
 			}
 		}
@@ -278,7 +278,7 @@ void FRenderTraceAnalyzer::EndCommandList(uint32 PermanentCmdListID, double Time
 		// other command list types. In both cases we close the pending recording event.
 		if (CmdList.Type != ECommandListType::Immediate)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Command list %llx (permanent ID %x) ended with open recording event for pass %x, force-closing."),
+			UE_LOGF(LogRenderTrace, Warning, "Command list %llx (permanent ID %x) ended with open recording event for pass %x, force-closing.",
 				CmdList.AppID, PermanentCmdListID, CmdList.RecordingEvents.Last().ItemID);
 		}
 		CmdList.RecordingEvents.Last().End = Timestamp;
@@ -382,7 +382,7 @@ FPlatformPayload* FRenderTraceAnalyzer::FindPlatformPayload(uint64 PayloadID, co
 	{
 		if (ThreadID != GameThreadID)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got %s event for payload ID %llx, but the payload is not in the live payloads list."), EventName, PayloadID);
+			UE_LOGF(LogRenderTrace, Warning, "Got %ls event for payload ID %llx, but the payload is not in the live payloads list.", EventName, PayloadID);
 		}
 		return nullptr;
 	}
@@ -398,7 +398,7 @@ void FRenderTraceAnalyzer::ProcessCommandListCreated(const FEventData& EventData
 	const uint32* ExistingPermanentID = LiveCommandLists.Find(CmdListID);
 	if (ExistingPermanentID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got create command list for ID %llx while it's already open, ignoring."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got create command list for ID %llx while it's already open, ignoring.", CmdListID);
 		return;
 	}
 
@@ -415,7 +415,7 @@ void FRenderTraceAnalyzer::ProcessCommandListDetach(const FEventData& EventData,
 	const uint32* PermanentSourceCmdListIDPtr = LiveCommandLists.Find(SourceCmdListID);
 	if (!PermanentSourceCmdListIDPtr)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got detach command list event for unknown command list ID %llx."), SourceCmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got detach command list event for unknown command list ID %llx.", SourceCmdListID);
 		return;
 	}
 	const uint32 PermanentSourceCmdListID = *PermanentSourceCmdListIDPtr;
@@ -438,7 +438,7 @@ void FRenderTraceAnalyzer::ProcessCommandListDetach(const FEventData& EventData,
 	FCommandListInstance& SourceCmdList = Provider.EditCommandList(PermanentSourceCmdListID);
 	if (SourceCmdList.DetachedCmdListID != INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got detach command list event for source command list %llx to new command list %llx, but the source has already been detached to permanent ID %x."),
+		UE_LOGF(LogRenderTrace, Warning, "Got detach command list event for source command list %llx to new command list %llx, but the source has already been detached to permanent ID %x.",
 			SourceCmdListID, DetachedCmdListID, SourceCmdList.DetachedCmdListID);
 	}
 	SourceCmdList.DetachedCmdListID = PermanentDetachedCmdListID;
@@ -457,7 +457,7 @@ void FRenderTraceAnalyzer::ProcessCommandListFinishRecording(const FEventData& E
 	const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListID);
 	if (!PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got finish recording event for unknown command list ID %llx."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got finish recording event for unknown command list ID %llx.", CmdListID);
 		return;
 	}
 
@@ -474,7 +474,7 @@ void FRenderTraceAnalyzer::ProcessCommandListDestroyed(const FEventData& EventDa
 	const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListID);
 	if (!PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got destroy event for unknown command list ID %llx."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got destroy event for unknown command list ID %llx.", CmdListID);
 		return;
 	}
 
@@ -509,14 +509,14 @@ void FRenderTraceAnalyzer::ProcessBeginExecuteRDGPass(const FEventData& EventDat
 		}
 		else
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got unknown name ID %u for RDG pass %llx."), NameID, PassID);
+			UE_LOGF(LogRenderTrace, Warning, "Got unknown name ID %u for RDG pass %llx.", NameID, PassID);
 		}
 	}
 
 	const uint32* ExistingPermanentID = LiveRDGPasses.Find(PassID);
 	if (ExistingPermanentID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got execute RDG pass for '%s' (app ID %llx) while it's already open (permanent ID %x), ignoring."),
+		UE_LOGF(LogRenderTrace, Warning, "Got execute RDG pass for '%ls' (app ID %llx) while it's already open (permanent ID %x), ignoring.",
 			Name, PassID, *ExistingPermanentID);
 		return;
 	}
@@ -543,7 +543,7 @@ void FRenderTraceAnalyzer::ProcessEndExecuteRDGPass(const FEventData& EventData,
 	const uint32* PermanentPassID = LiveRDGPasses.Find(PassID);
 	if (!PermanentPassID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end execute RDG pass for unknown pass ID %llx."), PassID);
+		UE_LOGF(LogRenderTrace, Warning, "Got end execute RDG pass for unknown pass ID %llx.", PassID);
 		return;
 	}
 
@@ -568,7 +568,7 @@ void FRenderTraceAnalyzer::ProcessAddDispatchPassCommandList(const FEventData& E
 	const uint32* PermanentPassID = LiveRDGPasses.Find(PassID);
 	if (!PermanentPassID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got add RDG pass command list for unknown pass ID %llx."), PassID);
+		UE_LOGF(LogRenderTrace, Warning, "Got add RDG pass command list for unknown pass ID %llx.", PassID);
 		return;
 	}
 
@@ -606,7 +606,7 @@ void FRenderTraceAnalyzer::ProcessSubmitCommandLists(const FEventData& EventData
 		const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListID);
 		if (!PermanentCmdListID)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event for unknown command list ID %llx."), CmdListID);
+			UE_LOGF(LogRenderTrace, Warning, "Got submit event for unknown command list ID %llx.", CmdListID);
 			continue;
 		}
 
@@ -629,7 +629,7 @@ void FRenderTraceAnalyzer::ProcessSplitTranslateJob(const FEventData& EventData,
 	const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListID);
 	if (!PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got split event with unknown command list ID %llx."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got split event with unknown command list ID %llx.", CmdListID);
 		return;
 	}
 
@@ -648,7 +648,7 @@ void FRenderTraceAnalyzer::ProcessDispatchCommandList(const FEventData& EventDat
 	const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListID);
 	if (!PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got dispatch event for unknown command list ID %llx."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got dispatch event for unknown command list ID %llx.", CmdListID);
 		return;
 	}
 
@@ -664,14 +664,14 @@ void FRenderTraceAnalyzer::ProcessBeginTranslateCommandList(const FEventData& Ev
 	const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListID);
 	if (!PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got begin translate event for unknown command list ID %llx."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got begin translate event for unknown command list ID %llx.", CmdListID);
 		return;
 	}
 
 	FCommandListInstance& CmdList = Provider.EditCommandList(*PermanentCmdListID);
 	if (CmdList.TranslateTaskID != INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got begin translate event for command list ID %llx which is already associated with task %x."), CmdListID, CmdList.TranslateTaskID);
+		UE_LOGF(LogRenderTrace, Warning, "Got begin translate event for command list ID %llx which is already associated with task %x.", CmdListID, CmdList.TranslateTaskID);
 		return;
 	}
 
@@ -738,7 +738,7 @@ FRHITranslateTask* FRenderTraceAnalyzer::GetTranslateJobForCmdList(uint64 CmdLis
 		// These calls will not be part of a translate job, but it's fine to ignore them. Only log a warning when this happens later.
 		if (ThreadID != GameThreadID)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got %s event for unknown command list ID %llx."), EventName, CmdListID);
+			UE_LOGF(LogRenderTrace, Warning, "Got %ls event for unknown command list ID %llx.", EventName, CmdListID);
 		}
 		return nullptr;
 	}
@@ -748,7 +748,7 @@ FRHITranslateTask* FRenderTraceAnalyzer::GetTranslateJobForCmdList(uint64 CmdLis
 	{
 		if (ThreadID != GameThreadID)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got %s event for command list ID %llx which doesn't have a translate job."), EventName, CmdListID);
+			UE_LOGF(LogRenderTrace, Warning, "Got %ls event for command list ID %llx which doesn't have a translate job.", EventName, CmdListID);
 		}
 		return nullptr;
 	}
@@ -810,7 +810,7 @@ void FRenderTraceAnalyzer::ProcessSetTranslateContext(const FEventData& EventDat
 	case 1 << 0: PipelineIdx = 0; break;
 	case 1 << 1: PipelineIdx = 1; break;
 	default:
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got set translate context event for command list ID %llx with invalid pipeline mask 0x%x."), CmdListID, Pipeline);
+		UE_LOGF(LogRenderTrace, Warning, "Got set translate context event for command list ID %llx with invalid pipeline mask 0x%x.", CmdListID, Pipeline);
 		return;
 	}
 
@@ -824,7 +824,7 @@ void FRenderTraceAnalyzer::ProcessSetTranslateContext(const FEventData& EventDat
 	FRHITranslateContext& TranslateContext = TranslateJob->Contexts[PipelineIdx];
 	if (TranslateContext.RHIContextID != 0)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got set translate context event for command list ID %llx with context ID %llx on pipe %u, but the job is already using context %llx on that pipe. Ignoring."),
+		UE_LOGF(LogRenderTrace, Warning, "Got set translate context event for command list ID %llx with context ID %llx on pipe %u, but the job is already using context %llx on that pipe. Ignoring.",
 			CmdListID, ContextID, PipelineIdx, TranslateContext.RHIContextID);
 		return;
 	}
@@ -857,14 +857,14 @@ void FRenderTraceAnalyzer::ProcessEndTranslateCommandList(const FEventData& Even
 	const uint32* PermanentCmdListID = LiveCommandLists.Find(CmdListID);
 	if (!PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end translate event for unknown command list ID %llx."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got end translate event for unknown command list ID %llx.", CmdListID);
 		return;
 	}
 
 	FCommandListInstance& CmdList = Provider.EditCommandList(*PermanentCmdListID);
 	if (CmdList.TranslateTaskID == INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end translate event for command list ID %llx which doesn't have a translate task."), CmdListID);
+		UE_LOGF(LogRenderTrace, Warning, "Got end translate event for command list ID %llx which doesn't have a translate task.", CmdListID);
 		return;
 	}
 
@@ -873,20 +873,20 @@ void FRenderTraceAnalyzer::ProcessEndTranslateCommandList(const FEventData& Even
 
 	if (TranslateJob.ThreadID != ThreadID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end translate event for command list ID %llx on task %llx, but the current thread %u doesn't match the job's thread %u."),
+		UE_LOGF(LogRenderTrace, Warning, "Got end translate event for command list ID %llx on task %llx, but the current thread %u doesn't match the job's thread %u.",
 			CmdListID, TranslateJob.AppID, ThreadID, TranslateJob.ThreadID);
 	}
 
 	if (TranslateJob.ProcessedItems.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end translate event for command list ID %llx on task %llx, but there's no open translation event."), CmdListID, TranslateJob.AppID);
+		UE_LOGF(LogRenderTrace, Warning, "Got end translate event for command list ID %llx on task %llx, but there's no open translation event.", CmdListID, TranslateJob.AppID);
 		return;
 	}
 
 	FEventInterval& CmdListEvent = TranslateJob.ProcessedItems.Last();
 	if (CmdListEvent.ItemID != *PermanentCmdListID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end translate event for command list ID %llx (permanent ID %x) on task %llx, but the currently open translation event is for command list permanent ID %x."),
+		UE_LOGF(LogRenderTrace, Warning, "Got end translate event for command list ID %llx (permanent ID %x) on task %llx, but the currently open translation event is for command list permanent ID %x.",
 			CmdListID, *PermanentCmdListID, TranslateJob.AppID, CmdListEvent.ItemID);
 		return;
 	}
@@ -903,7 +903,7 @@ void FRenderTraceAnalyzer::ProcessFinalizeTranslateJob(const FEventData& EventDa
 	const uint8 Flags = EventData.GetValue<uint8>("Flags");
 	if (!LiveTranslateJob)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got finalize event for unknown translate job ID %llx."), TranslateJobID);
+		UE_LOGF(LogRenderTrace, Warning, "Got finalize event for unknown translate job ID %llx.", TranslateJobID);
 		return;
 	}
 
@@ -973,7 +973,7 @@ void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventDat
 		}
 		else
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event with unknown render thread pass ID %x, not linking."), RTSubmissionID);
+			UE_LOGF(LogRenderTrace, Warning, "Got submit event with unknown render thread pass ID %x, not linking.", RTSubmissionID);
 		}
 	}
 	else
@@ -990,7 +990,7 @@ void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventDat
 		}
 		else
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event with unknown instigator translate job ID %llx, not linking."), SubmissionID);
+			UE_LOGF(LogRenderTrace, Warning, "Got submit event with unknown instigator translate job ID %llx, not linking.", SubmissionID);
 		}
 	}
 
@@ -1006,7 +1006,7 @@ void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventDat
 		const FLiveTranslateJob* LiveTranslateJob = LiveTranslateJobs.Find(TranslateJobID);
 		if (!LiveTranslateJob)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event for unknown translate job ID %llx."), TranslateJobID);
+			UE_LOGF(LogRenderTrace, Warning, "Got submit event for unknown translate job ID %llx.", TranslateJobID);
 			continue;
 		}
 
@@ -1025,7 +1025,7 @@ void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventDat
 			}
 			else
 			{
-				UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event translate job ID %llx which doesn't have an end time."), TranslateJobID);
+				UE_LOGF(LogRenderTrace, Warning, "Got submit event translate job ID %llx which doesn't have an end time.", TranslateJobID);
 			}
 		}
 
@@ -1055,7 +1055,7 @@ void FRenderTraceAnalyzer::ProcessAssociateContext(const FEventData& EventData, 
 	{
 		if (*ExistingPlatformContextMapping != RHIContextID)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got associate platform context event from platform context ID %llx to RHI context ID %llx, but the platform context is already associated with RHI context %llx."),
+			UE_LOGF(LogRenderTrace, Warning, "Got associate platform context event from platform context ID %llx to RHI context ID %llx, but the platform context is already associated with RHI context %llx.",
 				PlatformContextID, RHIContextID, *ExistingPlatformContextMapping);
 		}
 		// Either way, we don't need to do anything.
@@ -1073,7 +1073,7 @@ void FRenderTraceAnalyzer::ProcessPayloadCreated(const FEventData& EventData, ui
 	const uint32* ExistingPermanentID = LivePlatformPayloads.Find(PayloadID);
 	if (ExistingPermanentID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got payload created event for payload ID %llx, but the payload is already live. Ignoring."), PayloadID);
+		UE_LOGF(LogRenderTrace, Warning, "Got payload created event for payload ID %llx, but the payload is already live. Ignoring.", PayloadID);
 		return;
 	}
 
@@ -1089,7 +1089,7 @@ void FRenderTraceAnalyzer::ProcessAddPayload(const FEventData& EventData, uint32
 	const uint32* ExistingPermanentPayloadID = LivePlatformPayloads.Find(PayloadID);
 	if (!ExistingPermanentPayloadID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got add payload event for unknown payload ID %llx. Ignoring."), PayloadID);
+		UE_LOGF(LogRenderTrace, Warning, "Got add payload event for unknown payload ID %llx. Ignoring.", PayloadID);
 		return;
 	}
 
@@ -1103,7 +1103,7 @@ void FRenderTraceAnalyzer::ProcessAddPayload(const FEventData& EventData, uint32
 	const uint64* ExistingPlatformContextMapping = PlatformToRHIContext.Find(PlatformContextID);
 	if (!ExistingPlatformContextMapping)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got add payload event for unknown platform context ID %llx."), PlatformContextID);
+		UE_LOGF(LogRenderTrace, Warning, "Got add payload event for unknown platform context ID %llx.", PlatformContextID);
 		return;
 	}
 
@@ -1113,7 +1113,7 @@ void FRenderTraceAnalyzer::ProcessAddPayload(const FEventData& EventData, uint32
 		// It's only ok to have a missing mapping if this is happening during startup when the immediate command list is being set up.
 		if (ThreadID != GameThreadID)
 		{
-			UE_LOG(LogRenderTrace, Warning, TEXT("Got add payload event for platform context ID %llx which maps to RHI context ID %llx, but the RHI context isn't live."), PlatformContextID, *ExistingPlatformContextMapping);
+			UE_LOGF(LogRenderTrace, Warning, "Got add payload event for platform context ID %llx which maps to RHI context ID %llx, but the RHI context isn't live.", PlatformContextID, *ExistingPlatformContextMapping);
 		}
 		return;
 	}
@@ -1124,7 +1124,7 @@ void FRenderTraceAnalyzer::ProcessAddPayload(const FEventData& EventData, uint32
 	FRHITranslateContext& TranslateContext = TranslateJob.Contexts[Payload.PipeIdx];
 	if (TranslateContext.RHIContextID != *ExistingPlatformContextMapping)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got add payload event for platform context ID 0x%llx, payload ID 0x%llx, but the context on pipe %u is 0x%llx, not 0x%llx. Ignoring."),
+		UE_LOGF(LogRenderTrace, Warning, "Got add payload event for platform context ID 0x%llx, payload ID 0x%llx, but the context on pipe %u is 0x%llx, not 0x%llx. Ignoring.",
 			PlatformContextID, PayloadID, Payload.PipeIdx, TranslateContext.RHIContextID, *ExistingPlatformContextMapping);
 		return;
 	}
@@ -1172,7 +1172,7 @@ void FRenderTraceAnalyzer::ProcessCommandListOp(const FEventData& EventData, uin
 
 	default:
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got command list open event for payload ID %llx, command list ID %llx with unknown op code %u."),
+		UE_LOGF(LogRenderTrace, Warning, "Got command list open event for payload ID %llx, command list ID %llx with unknown op code %u.",
 			PayloadID, PlatformCmdListID, Op);
 		break;
 	}
@@ -1246,7 +1246,7 @@ void FRenderTraceAnalyzer::ProcessProcessSubmissionQueueEnter(const FEventData& 
 {
 	if (PendingSubmissionBatchID != INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got new submission batch event while the previous one is still open, merging."));
+		UE_LOGF(LogRenderTrace, Warning, "Got new submission batch event while the previous one is still open, merging.");
 		return;
 	}
 
@@ -1361,14 +1361,14 @@ void FRenderTraceAnalyzer::ProcessSubmitResolveSyncPoint(const FEventData& Event
 	const uint32* PermanentSyncPointID = LiveSyncPoints.Find(SyncPointID);
 	if (!PermanentSyncPointID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got resolve sync point event for unknown sync point ID %llx."), SyncPointID);
+		UE_LOGF(LogRenderTrace, Warning, "Got resolve sync point event for unknown sync point ID %llx.", SyncPointID);
 		return;
 	}
 
 	const uint32* PermanentPayloadID = LivePlatformPayloads.Find(PayloadID);
 	if (!PermanentPayloadID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got resolve sync point event for sync point ID %llx with unknown payload ID %llx."), SyncPointID, PayloadID);
+		UE_LOGF(LogRenderTrace, Warning, "Got resolve sync point event for sync point ID %llx with unknown payload ID %llx.", SyncPointID, PayloadID);
 		return;
 	}
 
@@ -1412,7 +1412,7 @@ void FRenderTraceAnalyzer::ProcessProcessSubmissionQueueExit(const FEventData& E
 {
 	if (PendingSubmissionBatchID == INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end submission batch event with no open batch, ignoring."));
+		UE_LOGF(LogRenderTrace, Warning, "Got end submission batch event with no open batch, ignoring.");
 		return;
 	}
 
@@ -1426,7 +1426,7 @@ void FRenderTraceAnalyzer::ProcessProcessInterruptQueueEnter(const FEventData& E
 {
 	if (PendingInterruptWakeUpID != INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got new interrupt wake up event while the previous one is still open, merging."));
+		UE_LOGF(LogRenderTrace, Warning, "Got new interrupt wake up event while the previous one is still open, merging.");
 		return;
 	}
 
@@ -1443,14 +1443,14 @@ void FRenderTraceAnalyzer::ProcessInterruptQueueFenceSignaled(const FEventData& 
 
 	if (PendingInterruptWakeUpID == INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got fence signaled event with no open interrupt wake up, ignoring."));
+		UE_LOGF(LogRenderTrace, Warning, "Got fence signaled event with no open interrupt wake up, ignoring.");
 		return;
 	}
 
 	const uint32* ExistingPermanentID = LivePlatformPayloads.Find(PendingPayloadID);
 	if (!ExistingPermanentID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got fence signaled event for unknown payload 0x%llx, ignoring."), PendingPayloadID);
+		UE_LOGF(LogRenderTrace, Warning, "Got fence signaled event for unknown payload 0x%llx, ignoring.", PendingPayloadID);
 		return;
 	}
 
@@ -1491,7 +1491,7 @@ void FRenderTraceAnalyzer::ProcessProcessInterruptQueueExit(const FEventData& Ev
 {
 	if (PendingInterruptWakeUpID == INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got end interrupt wake up event with no open event, ignoring."));
+		UE_LOGF(LogRenderTrace, Warning, "Got end interrupt wake up event with no open event, ignoring.");
 		return;
 	}
 
@@ -1651,7 +1651,7 @@ void FRenderTraceAnalyzer::OnAnalysisEnd()
 	// The trace might be truncated, so we need to close any pending objects.
 	if (!LiveRDGPasses.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended with %u pending RDG passes, force-closing them."), LiveRDGPasses.Num());
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended with %u pending RDG passes, force-closing them.", LiveRDGPasses.Num());
 		for (const auto& Pair : LiveRDGPasses)
 		{
 			EndRDGPassExecute(Pair.Value, Timestamp);
@@ -1661,7 +1661,7 @@ void FRenderTraceAnalyzer::OnAnalysisEnd()
 
 	if (!LiveCommandLists.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended with %u pending RHI command lists, force-closing them."), LiveCommandLists.Num());
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended with %u pending RHI command lists, force-closing them.", LiveCommandLists.Num());
 		for (const auto& Pair : LiveCommandLists)
 		{
 			EndCommandList(Pair.Value, Timestamp);
@@ -1671,7 +1671,7 @@ void FRenderTraceAnalyzer::OnAnalysisEnd()
 
 	if (!LiveTranslateJobs.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended with %u pending translate jobs, force-closing them."), LiveTranslateJobs.Num());
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended with %u pending translate jobs, force-closing them.", LiveTranslateJobs.Num());
 		for (const auto& Pair : LiveTranslateJobs)
 		{
 			EndTranslateTask(Pair.Value.PermanentID, Timestamp);
@@ -1681,7 +1681,7 @@ void FRenderTraceAnalyzer::OnAnalysisEnd()
 
 	if (!LiveRHIContexts.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended with %u pending RHI contexts."), LiveRHIContexts.Num());
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended with %u pending RHI contexts.", LiveRHIContexts.Num());
 		LiveRHIContexts.Empty();
 	}
 
@@ -1689,19 +1689,19 @@ void FRenderTraceAnalyzer::OnAnalysisEnd()
 
 	if (!PendingRTSubmitIDs.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended with %u pending render thread submits."), PendingRTSubmitIDs.Num());
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended with %u pending render thread submits.", PendingRTSubmitIDs.Num());
 		PendingRTSubmitIDs.Empty();
 	}
 
 	if (!LivePlatformPayloads.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended with %u pending platform payloads."), LivePlatformPayloads.Num());
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended with %u pending platform payloads.", LivePlatformPayloads.Num());
 		LivePlatformPayloads.Empty();
 	}
 
 	if (!LiveSyncPoints.IsEmpty())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended with %u pending sync points."), LiveSyncPoints.Num());
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended with %u pending sync points.", LiveSyncPoints.Num());
 		LiveSyncPoints.Empty();
 	}
 
@@ -1709,13 +1709,13 @@ void FRenderTraceAnalyzer::OnAnalysisEnd()
 
 	if (PendingSubmissionBatchID != INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended a pending submission batch, force-closing it."));
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended a pending submission batch, force-closing it.");
 		EndPendingSubmissionBatch(Timestamp, 0);
 	}
 
 	if (PendingInterruptWakeUpID != INVALID_EVENT_ID)
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Analysis ended a pending interrupt wake up, force-closing it."));
+		UE_LOGF(LogRenderTrace, Warning, "Analysis ended a pending interrupt wake up, force-closing it.");
 		EndPendingInterruptWakeUp(Timestamp, 0);
 	}
 }

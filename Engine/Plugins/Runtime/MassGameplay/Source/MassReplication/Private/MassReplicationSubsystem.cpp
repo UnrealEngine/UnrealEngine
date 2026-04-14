@@ -410,7 +410,7 @@ FMassBubbleInfoClassHandle UMassReplicationSubsystem::RegisterBubbleInfoClass(co
 
 	if (IdxFound != INDEX_NONE)
 	{
-		UE_LOG(LogMassReplication, Log, TEXT("UMassReplicationSubsystem: Trying to RegisterBubbleInfoClass() twice with the same BubbleInfoClass, Only one BubbleInfoClass will be registered for this type"));
+		UE_LOGF(LogMassReplication, Log, "UMassReplicationSubsystem: Trying to RegisterBubbleInfoClass() twice with the same BubbleInfoClass, Only one BubbleInfoClass will be registered for this type");
 		return FMassBubbleInfoClassHandle(IdxFound);
 	}
 

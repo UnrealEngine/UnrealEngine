@@ -85,7 +85,7 @@ static inline void ExitWithoutCrash(FSCWErrorCode::ECode ErrorCode, const FStrin
 {
 	GWorkerDiagnostics.ErrorCode = ErrorCode;
 	FCString::Snprintf(GErrorExceptionDescription, sizeof(GErrorExceptionDescription), TEXT("%s"), *Message);
-	UE_LOG(LogShaders, Fatal, TEXT("%s"), *Message);
+	UE_LOGF(LogShaders, Fatal, "%ls", *Message);
 }
 
 
@@ -159,7 +159,7 @@ public:
 
 	void Loop(FString& CrashOutputFile)
 	{
-		UE_LOG(LogShaders, Log, TEXT("Entering job loop"));
+		UE_LOGF(LogShaders, Log, "Entering job loop");
 		TRACE_CPUPROFILER_EVENT_SCOPE(Loop);
 
 		int32 NumberProcessed = 0;
@@ -185,7 +185,7 @@ public:
 				GWorkerDiagnostics.BatchPreparationTime = BatchProcessStartTime - (NumberProcessed > 0 ? GLastCompileTime : GWorkerDiagnostics.EntryPointTimestamp);
 				GWorkerDiagnostics.BatchIndex = NumberProcessed;
 
-				UE_LOG(LogShaders, Log, TEXT("Processing shader"));
+				UE_LOGF(LogShaders, Log, "Processing shader");
 
 				auto LoadVirtualSourceFile = [this](int32 VirtualSourceIndex) -> TArray<uint8>
 				{
@@ -310,7 +310,7 @@ public:
 				FCommandLine::Parse(Arguments, Tokens, Switches);
 				if (Tokens.Num() < 5)
 				{
-					UE_LOG(LogShaders, Error, TEXT("Did not get enough arguments for reuse: %s"), Arguments);
+					UE_LOGF(LogShaders, Error, "Did not get enough arguments for reuse: %ls", Arguments);
 					break;
 				}
 
@@ -327,14 +327,14 @@ public:
 
 			if (TimeToLive == 0)
 			{
-				UE_LOG(LogShaders, Log, TEXT("TimeToLive set to 0, exiting after single job"));
+				UE_LOGF(LogShaders, Log, "TimeToLive set to 0, exiting after single job");
 				break;
 			}
 
 			NumberProcessed++;
 			if (NumberToProcess > 0 && NumberProcessed > NumberToProcess)
 			{
-				UE_LOG(LogShaders, Log, TEXT("NumJobs limit hit"));
+				UE_LOGF(LogShaders, Log, "NumJobs limit hit");
 				break;
 			}
 
@@ -347,7 +347,7 @@ public:
 #endif
 		}
 
-		UE_LOG(LogShaders, Log, TEXT("Exiting job loop"));
+		UE_LOGF(LogShaders, Log, "Exiting job loop");
 	}
 
 private:
@@ -472,7 +472,7 @@ private:
 		const double CurrentTime = FPlatformTime::Seconds();
 		if (CurrentTime - GLastCompileTime > TimeToLive)
 		{
-			UE_LOG(LogShaders, Log, TEXT("No jobs found for %f seconds, exiting"), (float)(CurrentTime - GLastCompileTime));
+			UE_LOGF(LogShaders, Log, "No jobs found for %f seconds, exiting", (float)(CurrentTime - GLastCompileTime));
 			FPlatformMisc::RequestExit(false, TEXT("ShaderCompileWorker - No jobs found for seconds, exiting"));
 		}
 #else
@@ -511,7 +511,7 @@ private:
 			// If we have been idle for 20 seconds then exit
 			if (CurrentTime - GLastCompileTime > TimeToLive)
 			{
-				UE_LOG(LogShaders, Log, TEXT("No jobs found for %f seconds, exiting"), (float)(CurrentTime - GLastCompileTime));
+				UE_LOGF(LogShaders, Log, "No jobs found for %f seconds, exiting", (float)(CurrentTime - GLastCompileTime));
 				FPlatformMisc::RequestExit(false, TEXT("ShaderCompileWorker - No jobs found for %f seconds, exiting"));
 			}
 		}

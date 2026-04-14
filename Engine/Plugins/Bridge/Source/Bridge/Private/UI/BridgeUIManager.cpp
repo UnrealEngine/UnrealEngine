@@ -288,7 +288,7 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 		Browser = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
 		if (!Browser.IsValid())
 		{
-			UE_LOG(LogTemp, Error, TEXT("WebBrowserWindow is invalid! Can't display Quixel Bridge tab contents."));
+			UE_LOGF(LogTemp, Error, "WebBrowserWindow is invalid! Can't display Quixel Bridge tab contents.");
 			return SAssignNew(LocalBrowserDock, SDockTab)
 				.TabRole(ETabRole::NomadTab)
 				[
@@ -340,7 +340,7 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("WebBrowserModule isn't available! Can't display Quixel Bridge tab contents."));
+		UE_LOGF(LogTemp, Error, "WebBrowserModule isn't available! Can't display Quixel Bridge tab contents.");
 		return SAssignNew(LocalBrowserDock, SDockTab)
 			.TabRole(ETabRole::NomadTab)
 			[

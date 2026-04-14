@@ -10,7 +10,7 @@ bool FRtpJitterBuffer::Initialize(const uint32 InBufferDepthMs, const uint32 InC
 {
 	if (InClockRate == 0)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Attempted to initialize RTP jitter buffer with a zero clock rate"));
+		UE_LOGF(LogRtspMedia, Error, "Attempted to initialize RTP jitter buffer with a zero clock rate");
 		return false;
 	}
 
@@ -22,7 +22,7 @@ bool FRtpJitterBuffer::Initialize(const uint32 InBufferDepthMs, const uint32 InC
 
 	bInitialized = true;
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Initialized RTP jitter buffer with buffer depth: %.1fms Clock rate: %u"), PacketBufferDepthSeconds * 1000.0f, ClockRate);
+	UE_LOGF(LogRtspMedia, Verbose, "Initialized RTP jitter buffer with buffer depth: %.1fms Clock rate: %u", PacketBufferDepthSeconds * 1000.0f, ClockRate);
 	return true;
 }
 
@@ -46,10 +46,10 @@ void FRtpJitterBuffer::EnqueuePacket(FRtpPacket InPacket)
 		++QueuedFrameCount;
 	}
 
-	UE_LOG(
+	UE_LOGF(
 		LogRtspMedia,
 		VeryVerbose,
-		TEXT("RTP jitter buffer enqueuing packet with sequence number: %u RTP timestamp: %u"),
+		"RTP jitter buffer enqueuing packet with sequence number: %u RTP timestamp: %u",
 		InPacket.Header.SequenceNumber,
 		InPacket.Header.Timestamp);
 
@@ -150,10 +150,10 @@ bool FRtpJitterBuffer::DequeueIfReady(FRtpPacket& OutPacket)
 		--QueuedFrameCount;
 	}
 
-	UE_LOG(
+	UE_LOGF(
 		LogRtspMedia,
 		VeryVerbose,
-		TEXT("Dequeuing RTP packet from jitter buffer. Sequence Number: %u Timestamp: %u"),
+		"Dequeuing RTP packet from jitter buffer. Sequence Number: %u Timestamp: %u",
 		FirstPacket.Header.SequenceNumber,
 		FirstPacket.Header.Timestamp);
 
@@ -173,7 +173,7 @@ void FRtpJitterBuffer::SetTargetBufferDepth(float InDepthSeconds)
 
 	if (!FMath::IsNearlyEqual(PacketBufferDepthSeconds, PreviousDepthSeconds, 0.001f))
 	{
-		UE_LOG(LogRtspMedia, Verbose, TEXT("Jitter buffer depth updated: %.1fms -> %.1fms"),
+		UE_LOGF(LogRtspMedia, Verbose, "Jitter buffer depth updated: %.1fms -> %.1fms",
 			PreviousDepthSeconds * 1000.0f, PacketBufferDepthSeconds * 1000.0f);
 	}
 }

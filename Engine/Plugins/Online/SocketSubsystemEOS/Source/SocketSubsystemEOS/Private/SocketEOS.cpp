@@ -117,7 +117,7 @@ bool FSocketEOS::Close()
 
 	EOS_EResult Result = EOS_P2P_CloseConnections(SocketSubsystem.GetP2PHandle(), &Options);
 
-	UE_LOG(LogSocketSubsystemEOS, Log, TEXT("Closing socket (%s) with result (%s)"), *SocketName, *LexToString(Result));
+	UE_LOGF(LogSocketSubsystemEOS, Log, "Closing socket (%ls) with result (%ls)", *SocketName, *LexToString(Result));
 
 	ClosedRemotes.Empty();
 #endif
@@ -130,19 +130,19 @@ bool FSocketEOS::Bind(const FInternetAddr& Addr)
 
 	if (!Addr.IsValid())
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to bind to invalid address. Address = (%s)"), *Addr.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Attempted to bind to invalid address. Address = (%ls)", *Addr.ToString(true));
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EADDRNOTAVAIL);
 		return false;
 	}
 
 	if (!SocketSubsystem.BindSocketName(SocketName))
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Attempted to bind a socket to a port in use. NewAddress = (%s)"), *Addr.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Attempted to bind a socket to a port in use. NewAddress = (%ls)", *Addr.ToString(true));
 		// BindPort sets our LastSocketError
 		return false;
 	}
 
-	UE_LOG(LogSocketSubsystemEOS, Verbose, TEXT("Successfully bound socket (%s) to address (%s)"), *SocketName, *Addr.ToString(true));
+	UE_LOGF(LogSocketSubsystemEOS, Verbose, "Successfully bound socket (%ls) to address (%ls)", *SocketName, *Addr.ToString(true));
 	return true;
 }
 
@@ -198,14 +198,14 @@ bool FSocketEOS::Listen(int32)
 			Options.LocalUserId = SocketSubsystem.GetLocalUserId();
 			Options.RemoteUserId = Info->RemoteUserId;
 			Options.SocketId = &SocketId;
-			UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Calling EOS_P2P_AcceptConnection SocketId=[%hs]"), SocketId.SocketName);
+			UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "Calling EOS_P2P_AcceptConnection SocketId=[%s]", SocketId.SocketName);
 			EOS_EResult AcceptResult = EOS_P2P_AcceptConnection(SocketSubsystem.GetP2PHandle(), &Options);
-			UE_CLOG(AcceptResult == EOS_EResult::EOS_Success, LogSocketSubsystemEOS, Log, TEXT("EOS_P2P_AcceptConnection RemoteUser=[%s] SocketId=[%hs] Result=[%s]"), *RemoteUser, SocketId.SocketName, *LexToString(AcceptResult));
-			UE_CLOG(AcceptResult != EOS_EResult::EOS_Success, LogSocketSubsystemEOS, Error, TEXT("EOS_P2P_AcceptConnection RemoteUser=[%s] SocketId=[%hs] Result=[%s]"), *RemoteUser, SocketId.SocketName, *LexToString(AcceptResult));
+			UE_CLOGF(AcceptResult == EOS_EResult::EOS_Success, LogSocketSubsystemEOS, Log, "EOS_P2P_AcceptConnection RemoteUser=[%ls] SocketId=[%s] Result=[%ls]", *RemoteUser, SocketId.SocketName, *LexToString(AcceptResult));
+			UE_CLOGF(AcceptResult != EOS_EResult::EOS_Success, LogSocketSubsystemEOS, Error, "EOS_P2P_AcceptConnection RemoteUser=[%ls] SocketId=[%s] Result=[%ls]", *RemoteUser, SocketId.SocketName, *LexToString(AcceptResult));
 		}
 		else
 		{
-			UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Ignoring connection request from RemoteUser=[%s] SocketId=[%hs]"), *RemoteUser, Info->SocketId->SocketName);
+			UE_LOGF(LogSocketSubsystemEOS, Warning, "Ignoring connection request from RemoteUser=[%ls] SocketId=[%s]", *RemoteUser, Info->SocketId->SocketName);
 		}
 	};
 	ConnectNotifyId = EOS_P2P_AddNotifyPeerConnectionRequest(SocketSubsystem.GetP2PHandle(), &Options, ConnectNotifyCallback, ConnectNotifyCallback->GetCallbackPtr());
@@ -247,7 +247,7 @@ bool FSocketEOS::HasPendingData(uint32& PendingDataSize)
 	}
 	if (Result != EOS_EResult::EOS_Success)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("EOS_P2P_GetNextReceivedPacketSize for socket [%s] (Channel [%d]) returned result code = [%s]"), *SocketName, Channel, *LexToString(Result));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "EOS_P2P_GetNextReceivedPacketSize for socket [%ls] (Channel [%d]) returned result code = [%ls]", *SocketName, Channel, *LexToString(Result));
 
 		// @todo joeg - map EOS codes to UE4's
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
@@ -282,14 +282,14 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 
 	if (!SocketSubsystem.GetSocketSubsystemEOSUtils()->IsLoggedIn())
 	{
-		UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("FSocketEOS::SendTo - Local user is logged out"));
+		UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "FSocketEOS::SendTo - Local user is logged out");
 
 		return false;
 	}
 
 	if (!Destination.IsValid())
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data, invalid DestinationAddress=[%s]"), *Destination.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Unable to send data, invalid DestinationAddress=[%ls]", *Destination.ToString(true));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EADDRNOTAVAIL);
 		return false;
@@ -298,7 +298,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 #if WITH_EOS_P2P
 	if (Count > EOS_P2P_MAX_PACKET_SIZE)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data, data over maximum size. Amount=[%d/%d] DestinationAddress=[%s]"), Count, EOS_P2P_MAX_PACKET_SIZE, *Destination.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Unable to send data, data over maximum size. Amount=[%d/%d] DestinationAddress=[%ls]", Count, EOS_P2P_MAX_PACKET_SIZE, *Destination.ToString(true));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EMSGSIZE);
 		return false;
@@ -306,7 +306,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 
 	if (Count < 0)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data, data invalid. Amount=[%d/%d] DestinationAddress=[%s]"), Count, EOS_P2P_MAX_PACKET_SIZE, *Destination.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Unable to send data, data invalid. Amount=[%d/%d] DestinationAddress=[%ls]", Count, EOS_P2P_MAX_PACKET_SIZE, *Destination.ToString(true));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
@@ -315,7 +315,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 
 	if (Data == nullptr && Count != 0)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data, data invalid. DestinationAddress=[%s]"), *Destination.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Unable to send data, data invalid. DestinationAddress=[%ls]", *Destination.ToString(true));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
@@ -326,7 +326,7 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 	// Check for sending to an address we explicitly closed
 	if (WasClosed(DestinationAddress))
 	{
-		UE_LOG(LogSocketSubsystemEOS, Warning, TEXT("Unable to send data to closed connection. DestinationAddress=[%s]"), *Destination.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Warning, "Unable to send data to closed connection. DestinationAddress=[%ls]", *Destination.ToString(true));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_ECONNREFUSED);
 		return false;
@@ -353,17 +353,17 @@ bool FSocketEOS::SendTo(const uint8* Data, int32 Count, int32& OutBytesSent, con
 	Options.DataLengthBytes = Count;
 	Options.Data = Data;
 
-	UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Calling EOS_P2P_SendPacket DestinationAddress=[%s] SocketId=[%hs]"), *DestinationAddress.ToString(true), SocketId.SocketName);
+	UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "Calling EOS_P2P_SendPacket DestinationAddress=[%ls] SocketId=[%s]", *DestinationAddress.ToString(true), SocketId.SocketName);
 	EOS_EResult SendResult = EOS_P2P_SendPacket(SocketSubsystem.GetP2PHandle(), &Options);
 	if (SendResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("EOS_P2P_SendPacket DestinationAddress=[%s] SocketId=[%hs] Result=[%s]"), *DestinationAddress.ToString(true), SocketId.SocketName, *LexToString(SendResult));
+		UE_LOGF(LogSocketSubsystemEOS, Error, "EOS_P2P_SendPacket DestinationAddress=[%ls] SocketId=[%s] Result=[%ls]", *DestinationAddress.ToString(true), SocketId.SocketName, *LexToString(SendResult));
 
 		// @todo joeg - map EOS codes to UE4's
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
 	}
-	UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("EOS_P2P_SendPacket DestinationAddress=[%s] SocketId=[%hs] Result=[%s]"), *DestinationAddress.ToString(true), SocketId.SocketName,*LexToString(SendResult));
+	UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "EOS_P2P_SendPacket DestinationAddress=[%ls] SocketId=[%s] Result=[%ls]", *DestinationAddress.ToString(true), SocketId.SocketName,*LexToString(SendResult));
 	OutBytesSent = Count;
 	return true;
 #else
@@ -386,14 +386,14 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 
 	if (!SocketSubsystem.GetSocketSubsystemEOSUtils()->IsLoggedIn())
 	{
-		UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("FSocketEOS::RecvFrom - Local user is logged out"));
+		UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "FSocketEOS::RecvFrom - Local user is logged out");
 
 		return false;
 	}
 	
 	if (BufferSize < 0)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("Unable to receive data, receiving buffer was invalid. BufferSize=[%d]"), BufferSize);
+		UE_LOGF(LogSocketSubsystemEOS, Error, "Unable to receive data, receiving buffer was invalid. BufferSize=[%d]", BufferSize);
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
@@ -402,7 +402,7 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 	if (Flags != ESocketReceiveFlags::None)
 	{
 		// We do not support peaking / blocking until a packet comes
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("Socket receive Flags=[%d] are not supported"), int32(Flags));
+		UE_LOGF(LogSocketSubsystemEOS, Error, "Socket receive Flags=[%d] are not supported", int32(Flags));
 
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EOPNOTSUPP);
 		return false;
@@ -420,7 +420,7 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 	EOS_ProductUserId RemoteUserId = nullptr;
 	EOS_P2P_SocketId SocketId;
 	
-	UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Calling EOS_P2P_ReceivePacket RequestedChannel=[%d]"), Options.RequestedChannel);
+	UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "Calling EOS_P2P_ReceivePacket RequestedChannel=[%d]", Options.RequestedChannel);
 	EOS_EResult ReceiveResult = EOS_P2P_ReceivePacket(SocketSubsystem.GetP2PHandle(), &Options, &RemoteUserId, &SocketId, &Channel, Data, (uint32*)&BytesRead);
 	if (ReceiveResult == EOS_EResult::EOS_NotFound)
 	{
@@ -430,7 +430,7 @@ bool FSocketEOS::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FInte
 	}
 	else if (ReceiveResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("EOS_P2P_ReceivePacket RequestedChannel=[%d] Result=[%s]"), Options.RequestedChannel, *LexToString(ReceiveResult));
+		UE_LOGF(LogSocketSubsystemEOS, Error, "EOS_P2P_ReceivePacket RequestedChannel=[%d] Result=[%ls]", Options.RequestedChannel, *LexToString(ReceiveResult));
 
 		// @todo joeg - map EOS codes to UE4's
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
@@ -578,7 +578,7 @@ bool FSocketEOS::Close(const FInternetAddrEOS& RemoteAddress)
 
 	if (!RemoteAddress.IsValid())
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("Unable to close socket with RemoteAddress=[%s] as it is invalid"), *RemoteAddress.ToString(true));
+		UE_LOGF(LogSocketSubsystemEOS, Error, "Unable to close socket with RemoteAddress=[%ls] as it is invalid", *RemoteAddress.ToString(true));
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EADDRNOTAVAIL);
 		return false;
 	}
@@ -599,18 +599,18 @@ bool FSocketEOS::Close(const FInternetAddrEOS& RemoteAddress)
 	Options.RemoteUserId = RemoteAddress.GetProductUserId();
 	Options.SocketId = &SocketId;
 
-	UE_LOG(LogSocketSubsystemEOS, VeryVerbose, TEXT("Calling EOS_P2P_CloseConnection RemoteAddress=[%s] SocketId=[%hs])"), *RemoteAddress.ToString(true), SocketId.SocketName);
+	UE_LOGF(LogSocketSubsystemEOS, VeryVerbose, "Calling EOS_P2P_CloseConnection RemoteAddress=[%ls] SocketId=[%s])", *RemoteAddress.ToString(true), SocketId.SocketName);
 	EOS_EResult CloseResult = EOS_P2P_CloseConnection(SocketSubsystem.GetP2PHandle(), &Options);
 	if (CloseResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOG(LogSocketSubsystemEOS, Error, TEXT("EOS_P2P_CloseConnection RemoteAddress=[%s] SocketId=[%hs] Result=[%s]"), *RemoteAddress.ToString(true), SocketId.SocketName, *LexToString(CloseResult));
+		UE_LOGF(LogSocketSubsystemEOS, Error, "EOS_P2P_CloseConnection RemoteAddress=[%ls] SocketId=[%s] Result=[%ls]", *RemoteAddress.ToString(true), SocketId.SocketName, *LexToString(CloseResult));
 
 		// @todo joeg - map EOS codes to UE4's
 		SocketSubsystem.SetLastSocketError(ESocketErrors::SE_EINVAL);
 		return false;
 	}
 
-	UE_LOG(LogSocketSubsystemEOS, Log, TEXT("EOS_P2P_CloseConnection RemoteAddress=[%s] SocketId=[%hs] Result=[%s]"), *RemoteAddress.ToString(true), SocketId.SocketName, *LexToString(CloseResult));
+	UE_LOGF(LogSocketSubsystemEOS, Log, "EOS_P2P_CloseConnection RemoteAddress=[%ls] SocketId=[%s] Result=[%ls]", *RemoteAddress.ToString(true), SocketId.SocketName, *LexToString(CloseResult));
 	return true;
 #else
 	return false;

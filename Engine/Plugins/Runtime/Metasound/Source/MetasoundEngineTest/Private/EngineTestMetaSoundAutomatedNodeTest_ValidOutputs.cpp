@@ -31,11 +31,11 @@ void FMetasoundAutomatedNodeTest_ValidOutputs::GetTests(TArray<FString>& OutBeau
 		bool Registered = TestFramework.RegisterComplexAutomationTestTags(this, ComplexTestName, TEXT("[MustPass]"));
 		if (!Registered)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to register automation test tags for test %s"), *ComplexTestName);
+			UE_LOGF(LogMetaSound, Warning, "Failed to register automation test tags for test %ls", *ComplexTestName);
 		}
 	}
 
-	UE_LOG(LogMetaSound, Verbose, TEXT("Found %d metasound nodes to test"), OutTestCommands.Num());
+	UE_LOGF(LogMetaSound, Verbose, "Found %d metasound nodes to test", OutTestCommands.Num());
 }
 
 bool FMetasoundAutomatedNodeTest_ValidOutputs::RunTest(const FString& InRegistryKeyString)

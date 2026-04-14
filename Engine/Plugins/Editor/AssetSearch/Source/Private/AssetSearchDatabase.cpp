@@ -260,7 +260,7 @@ public:
 
 									if (!Statement_AddAssetProperty.BindAndExecute(AssetId, object_name, object_path, object_native_class, property_name, property_field, property_class, value_text, value_hidden))
 									{
-										UE_LOG(LogAssetSearch, Error, TEXT("Failed to add entry for asset '%s': %s"), *AssetObjectPath, *Database.GetLastError());
+										UE_LOGF(LogAssetSearch, Error, "Failed to add entry for asset '%ls': %ls", *AssetObjectPath, *Database.GetLastError());
 									}
 									else
 									{
@@ -277,13 +277,13 @@ public:
 
 			if (!CommitTransaction())
 			{
-				UE_LOG(LogAssetSearch, Error, TEXT("Failed commit entries for asset '%s': %s"), *AssetObjectPath, *Database.GetLastError());
+				UE_LOGF(LogAssetSearch, Error, "Failed commit entries for asset '%ls': %ls", *AssetObjectPath, *Database.GetLastError());
 				EntriesAdded = 0;
 			}
 
 			if (EntriesAdded > 0)
 			{
-				//UE_LOG(LogAssetSearch, Log, TEXT("Adding '%s': %s"), *AssetObjectPath, *Database.GetLastError());
+				//UE_LOGF(LogAssetSearch, Log, "Adding '%ls': %ls", *AssetObjectPath, *Database.GetLastError());
 			}
 
 			return true;
@@ -484,13 +484,13 @@ bool FAssetSearchDatabase::Open(const FString& InSessionPath, const ESQLiteDatab
 
 	if (!Database->Open(*(InSessionPath / DatabaseFileName), ESQLiteDatabaseOpenMode::ReadWriteCreate))
 	{
-		UE_LOG(LogAssetSearch, Error, TEXT("Failed to open database for '%s': %s"), *InSessionPath, *GetLastError());
+		UE_LOGF(LogAssetSearch, Error, "Failed to open database for '%ls': %ls", *InSessionPath, *GetLastError());
 		return false;
 	}
 
 	if (bEnableIntegrityChecks && !Database->PerformQuickIntegrityCheck())
 	{
-		UE_LOG(LogAssetSearch, Error, TEXT("Database failed integrity check, deleting."));
+		UE_LOGF(LogAssetSearch, Error, "Database failed integrity check, deleting.");
 
 		const bool bDeleteTheDatabase = true;
 		Close(bDeleteTheDatabase);
@@ -513,13 +513,13 @@ bool FAssetSearchDatabase::Open(const FString& InSessionPath, const ESQLiteDatab
 		if (LoadedDatabaseVersion > (int32)EAssetSearchDatabaseVersion::LatestVersion)
 		{
 			Close();
-			UE_LOG(LogAssetSearch, Error, TEXT("Failed to open database for '%s': Database is too new (version %d, expected = %d)"), *InSessionPath, LoadedDatabaseVersion, (int32)EAssetSearchDatabaseVersion::LatestVersion);
+			UE_LOGF(LogAssetSearch, Error, "Failed to open database for '%ls': Database is too new (version %d, expected = %d)", *InSessionPath, LoadedDatabaseVersion, (int32)EAssetSearchDatabaseVersion::LatestVersion);
 			return false;
 		}
 		else if (LoadedDatabaseVersion < (int32)EAssetSearchDatabaseVersion::LatestVersion)
 		{
 			Close(true);
-			UE_LOG(LogAssetSearch, Log, TEXT("Opened database '%s': Database is too old (version %d, expected = %d), creating new database"), *InSessionPath, LoadedDatabaseVersion, (int32)EAssetSearchDatabaseVersion::LatestVersion);
+			UE_LOGF(LogAssetSearch, Log, "Opened database '%ls': Database is too old (version %d, expected = %d), creating new database", *InSessionPath, LoadedDatabaseVersion, (int32)EAssetSearchDatabaseVersion::LatestVersion);
 			return Open(InSessionPath, InOpenMode);
 		}
 	}
@@ -671,7 +671,7 @@ bool FAssetSearchDatabase::Open(const FString& InSessionPath, const ESQLiteDatab
 
 	if (bEnableIntegrityChecks && !Database->PerformQuickIntegrityCheck())
 	{
-		UE_LOG(LogAssetSearch, Error, TEXT("Database failed integrity check, deleting."));
+		UE_LOGF(LogAssetSearch, Error, "Database failed integrity check, deleting.");
 
 		const bool bDeleteTheDatabase = true;
 		Close(bDeleteTheDatabase);
@@ -694,7 +694,7 @@ bool FAssetSearchDatabase::Close(const bool InDeleteDatabase)
 
 	if (!Database->Close())
 	{
-		UE_LOG(LogAssetSearch, Error, TEXT("Failed to close database for '%s': %s"), *SessionPath, *GetLastError());
+		UE_LOGF(LogAssetSearch, Error, "Failed to close database for '%ls': %ls", *SessionPath, *GetLastError());
 		return false;
 	}
 
@@ -720,7 +720,7 @@ FString FAssetSearchDatabase::GetLastError() const
 
 void FAssetSearchDatabase::LogLastError() const
 {
-	UE_LOG(LogAssetSearch, Error, TEXT("Database '%s' Error: %s"), *SessionPath, *GetLastError());
+	UE_LOGF(LogAssetSearch, Error, "Database '%ls' Error: %ls", *SessionPath, *GetLastError());
 }
 
 bool FAssetSearchDatabase::IsAssetUpToDate(const FAssetData& InAssetData, const FString& IndexedJsonHash)

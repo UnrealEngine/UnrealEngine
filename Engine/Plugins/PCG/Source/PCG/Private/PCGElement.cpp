@@ -1216,7 +1216,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		const UPCGSettings* Settings = InParams.Node ? InParams.Node->GetSettings() : nullptr;
 		const FString SettingsName = Settings ? Settings->GetName() : TEXT("Unknown");
-		UE_LOG(LogPCG, Warning, TEXT("This node '%s' implements a deprecated version of Initialize. Please implement version with FPCGInitializeElementParams parameter."), *SettingsName);
+		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of Initialize. Please implement version with FPCGInitializeElementParams parameter.", *SettingsName);
 	}
 
 	return Context;
@@ -1305,7 +1305,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else
 	{
 		const FString SettingsName = InParams.Settings ? InParams.Settings->GetName() : TEXT("Unknown");
-		UE_LOG(LogPCG, Warning, TEXT("This node '%s' implements a deprecated version of GetDependenciesCrc. Please implement version with FPCGGetDependenciesCrcParams parameter."), *SettingsName);
+		UE_LOGF(LogPCG, Warning, "This node '%ls' implements a deprecated version of GetDependenciesCrc. Please implement version with FPCGGetDependenciesCrcParams parameter.", *SettingsName);
 	}
 }
 

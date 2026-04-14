@@ -19,7 +19,7 @@ bool FVCamConnection::AttemptConnection(UVCamComponent* VCamComponent)
 {
 	UVCamModifier* Modifier = VCamComponent->GetModifierByName(ConnectionTargetSettings.TargetModifierName);
 	
-	UE_CLOG(!Modifier, LogVCamConnection, Warning, TEXT("Connection Failed: Failed to find Modifier with name %s in VCam Component"), *ConnectionTargetSettings.TargetModifierName.ToString());
+	UE_CLOGF(!Modifier, LogVCamConnection, Warning, "Connection Failed: Failed to find Modifier with name %ls in VCam Component", *ConnectionTargetSettings.TargetModifierName.ToString());
 	constexpr bool bLogWarnings = true;
 	if (Modifier && IsConnectionValid(*Modifier, ConnectionTargetSettings.TargetConnectionPoint, bLogWarnings))
 	{
@@ -39,14 +39,14 @@ bool FVCamConnection::IsConnectionValid(UVCamModifier& Modifier, FName Connectio
 	});
 	if (!bImplementsAllRequiredInterfaces)
 	{
-		UE_CLOG(bLogWarnings, LogVCamConnection, Warning, TEXT("Connection Failed: Modifier with name %s does not implement all required interfaces for this connection."), *ConnectionTargetSettings.TargetModifierName.ToString());
+		UE_CLOGF(bLogWarnings, LogVCamConnection, Warning, "Connection Failed: Modifier with name %ls does not implement all required interfaces for this connection.", *ConnectionTargetSettings.TargetModifierName.ToString());
 		return false;
 	}
 	
 	FVCamModifierConnectionPoint* ConnectionPoint = Modifier.ConnectionPoints.Find(ConnectionPointName);
 	if (!ConnectionPoint)
 	{
-		UE_CLOG(bLogWarnings, LogVCamConnection, Warning, TEXT("Connection Failed: Failed to find Connection Point with name %s in Modifier %s"),
+		UE_CLOGF(bLogWarnings, LogVCamConnection, Warning, "Connection Failed: Failed to find Connection Point with name %ls in Modifier %ls",
 			*ConnectionTargetSettings.TargetConnectionPoint.ToString(),
 			*ConnectionTargetSettings.TargetModifierName.ToString()
 			);
@@ -57,7 +57,7 @@ bool FVCamConnection::IsConnectionValid(UVCamModifier& Modifier, FName Connectio
 	const bool bConnectionPointHasRequiredActionType = !bRequiresInputAction || (ConnectionPoint->AssociatedAction && ConnectionPoint->AssociatedAction->ValueType == ActionType);
 	if (!bConnectionPointHasRequiredActionType)
 	{
-		UE_CLOG(bLogWarnings, LogVCamConnection, Warning, TEXT("Connection Failed: Connection Point with name %s does not provide an action of the required type. Expected %s but found %s"),
+		UE_CLOGF(bLogWarnings, LogVCamConnection, Warning, "Connection Failed: Connection Point with name %ls does not provide an action of the required type. Expected %ls but found %ls",
 			*ConnectionTargetSettings.TargetConnectionPoint.ToString(),
 			*UEnum::GetValueAsString(ActionType),
 			ConnectionPoint->AssociatedAction ? *UEnum::GetValueAsString(ConnectionPoint->AssociatedAction->ValueType) : TEXT("None")

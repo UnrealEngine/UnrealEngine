@@ -148,7 +148,7 @@ UObject* UVariantObjectBinding::GetObject() const
 			UObject* LazyObject = LazyObjectPtr.Get();
 			if (LazyObject)
 			{
-				//UE_LOG(LogVariantContent, Log, TEXT("Actor '%s' switched path. Binding updating from path '%s' to '%s'"), *LazyObject->GetName(), *ObjectPtr.ToString(), *LazyObject->GetFullName());
+				//UE_LOGF(LogVariantContent, Log, "Actor '%ls' switched path. Binding updating from path '%ls' to '%ls'", *LazyObject->GetName(), *ObjectPtr.ToString(), *LazyObject->GetFullName());
 				ObjectPtr = LazyObject;
 				return LazyObject;
 			}
@@ -405,13 +405,13 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 
 	if (World == nullptr)
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Cannot call function '%s' as Director Instance's World is null."), *FunctionName.ToString());
+		UE_LOGF(LogVariantContent, Warning, "Cannot call function '%ls' as Director Instance's World is null.", *FunctionName.ToString());
 		return;
 	}
 
 	if (World->WorldType == EWorldType::Editor && !Func->HasMetaData(NAME_CallInEditor))
 	{
-		UE_LOG(LogVariantContent, Warning, TEXT("Cannot call function '%s' as it doesn't have the CallInEditor option checked! Also note that calling this from the editor may have irreversible effects on the level."), *FunctionName.ToString());
+		UE_LOGF(LogVariantContent, Warning, "Cannot call function '%ls' as it doesn't have the CallInEditor option checked! Also note that calling this from the editor may have irreversible effects on the level.", *FunctionName.ToString());
 		return;
 	}
 #endif
@@ -431,7 +431,7 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 			}
 			else
 			{
-				UE_LOG(LogVariantContent, Error, TEXT("Failed to call function '%s' with object '%s' because it is not the correct type. Function expects a '%s' but target object is a '%s'."),
+				UE_LOGF(LogVariantContent, Error, "Failed to call function '%ls' with object '%ls' because it is not the correct type. Function expects a '%ls' but target object is a '%ls'.",
 					*Func->GetName(),
 					*BoundObject->GetName(),
 					*ObjectParameter->PropertyClass->GetName(),
@@ -445,13 +445,13 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 		UClass* ExpectedClass = nullptr;
 		if (!ValidateTwoParamSignature(Func, ExpectedClass))
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("Function '%s' has NumParms==2 but does not match expected signature (Target, Arguments map)."), *Func->GetName());
+			UE_LOGF(LogVariantContent, Error, "Function '%ls' has NumParms==2 but does not match expected signature (Target, Arguments map).", *Func->GetName());
 			return;
 		} 
 
 		if (ExpectedClass && !BoundObject->IsA(ExpectedClass))
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("Failed to call function '%s' with object '%s' because it is not the correct type. Function expects a '%s' but target object is a '%s'."), *Func->GetName(), *BoundObject->GetName(), *ExpectedClass->GetName(), *BoundObject->GetClass()->GetName());
+			UE_LOGF(LogVariantContent, Error, "Failed to call function '%ls' with object '%ls' because it is not the correct type. Function expects a '%ls' but target object is a '%ls'.", *Func->GetName(), *BoundObject->GetName(), *ExpectedClass->GetName(), *BoundObject->GetClass()->GetName());
 			return;
 		} 
 
@@ -512,7 +512,7 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 		}
 		else
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("Failed to call function '%s' with object '%s' because it is not the correct type. Function expects a '%s' but target object is a '%s'."),
+			UE_LOGF(LogVariantContent, Error, "Failed to call function '%ls' with object '%ls' because it is not the correct type. Function expects a '%ls' but target object is a '%ls'.",
 				*Func->GetName(),
 				*BoundObject->GetName(),
 				ExpectedClass ? *ExpectedClass->GetName() : TEXT("nullptr"),
@@ -525,12 +525,12 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 		UClass* ExpectedClass = nullptr;
 		if (!ValidateFiveParamSignature(Func, ExpectedClass))
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("Function '%s' has NumParms==5 but does not match expected signature (Target, LVS, VariantSet, Variant, Arguments map)."), *Func->GetName());
+			UE_LOGF(LogVariantContent, Error, "Function '%ls' has NumParms==5 but does not match expected signature (Target, LVS, VariantSet, Variant, Arguments map).", *Func->GetName());
 			return;
 		}
 		if (ExpectedClass && !BoundObject->IsA(ExpectedClass))
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("Failed to call function '%s' with object '%s' because it is not the correct type. Function expects a '%s' but target object is a '%s'."), 
+			UE_LOGF(LogVariantContent, Error, "Failed to call function '%ls' with object '%ls' because it is not the correct type. Function expects a '%ls' but target object is a '%ls'.", 
 				*Func->GetName(), 
 				*BoundObject->GetName(),
 				*ExpectedClass->GetName(),

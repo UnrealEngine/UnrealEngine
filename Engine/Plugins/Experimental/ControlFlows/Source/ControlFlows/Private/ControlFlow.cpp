@@ -28,7 +28,7 @@ FControlFlow::FControlFlow(const FString& FlowDebugName)
 
 void FControlFlow::ExecuteNextNodeInQueue()
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s (ExecuteNextInQueue)"), *GetFlowPath().Append(DebugName));
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls (ExecuteNextInQueue)", *GetFlowPath().Append(DebugName));
 
 	CurrentNode = FlowQueue[0];
 	if (Activity)
@@ -73,7 +73,7 @@ void FControlFlow::BroadcastCancellation()
 
 void FControlFlow::HandleControlFlowNodeCompleted(const TSharedRef<const FControlFlowNode>& NodeCompleted)
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s%s(x%d).%s (FlowControlNodeCompleted)"), *GetFlowPath(), *DebugName, GetRepeatedFlowCount(), *NodeCompleted->GetNodeName());
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls%ls(x%d).%ls (FlowControlNodeCompleted)", *GetFlowPath(), *DebugName, GetRepeatedFlowCount(), *NodeCompleted->GetNodeName());
 
 #if CPUPROFILERTRACE_ENABLED
 	if (bProfilerEventStarted)
@@ -106,7 +106,7 @@ void FControlFlow::HandleControlFlowNodeCompleted(const TSharedRef<const FContro
 		{
 			if (!ensure(SubFlowStack_ForDebugging.Num() < MAX_FLOW_LOOPS))
 			{
-				UE_LOG(LogControlFlows, Error, TEXT("ControlFlow - Hit maximum Flow loops. Is there an infinite recursion somewhere?"));
+				UE_LOGF(LogControlFlows, Error, "ControlFlow - Hit maximum Flow loops. Is there an infinite recursion somewhere?");
 			}
 			else
 			{
@@ -204,18 +204,18 @@ int32 FControlFlow::GetRepeatedFlowCount() const
 
 void FControlFlow::LogNodeExecution(const FControlFlowNode& NodeExecuted)
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s%s(x%d).%s"), *GetFlowPath(), *DebugName, GetRepeatedFlowCount(), *NodeExecuted.GetNodeName());
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls%ls(x%d).%ls", *GetFlowPath(), *DebugName, GetRepeatedFlowCount(), *NodeExecuted.GetNodeName());
 }
 
 void FControlFlow::ExecuteFlow()
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s (ExecuteFlow)"), *DebugName);
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls (ExecuteFlow)", *DebugName);
 
 	if (ensureAlwaysMsgf(!CurrentNode.IsValid(), TEXT("Flow is already running! Or perhaps there are multiple instances of owning class? All flows should have a unique ID.")))
 	{
 		if (!ensure(SubFlowStack_ForDebugging.Num() < MAX_FLOW_LOOPS))
 		{
-			UE_LOG(LogControlFlows, Error, TEXT("ControlFlow - Hit maximum Flow loops. Is there an infinite recursion somewhere?"));
+			UE_LOGF(LogControlFlows, Error, "ControlFlow - Hit maximum Flow loops. Is there an infinite recursion somewhere?");
 		}
 		else
 		{
@@ -238,7 +238,7 @@ void FControlFlow::ExecuteFlow()
 		}
 	}
 
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s (ExecuteFlow Completed)"), *DebugName);
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls (ExecuteFlow Completed)", *DebugName);
 }
 
 void FControlFlow::Reset()
@@ -475,7 +475,7 @@ FControlFlowPopulator& FControlFlow::QueueLoop(FControlFlowLoopComplete& LoopCom
 
 void FControlFlow::HandleTaskNodeExecuted(TSharedRef<FControlFlowNode_Task> TaskNode)
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s%s (ExecuteTask)"), *GetFlowPath(), *DebugName);
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls%ls (ExecuteTask)", *GetFlowPath(), *DebugName);
 
 	if (ensure(CurrentNode.IsValid() && CurrentNode == TaskNode && !CurrentlyRunningTask.IsValid()))
 	{
@@ -505,7 +505,7 @@ void FControlFlow::HandleTaskNodeCancelled(TSharedRef<FControlFlowNode_Task> Tas
 
 void FControlFlow::HandleOnTaskComplete()
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s%s (TaskComplete)"), *GetFlowPath(), *DebugName);
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls%ls (TaskComplete)", *GetFlowPath(), *DebugName);
 
 	if (CurrentlyRunningTask.IsValid())
 	{
@@ -515,7 +515,7 @@ void FControlFlow::HandleOnTaskComplete()
 
 void FControlFlow::HandleOnTaskCancelled()
 {
-	UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Cancelling %s%s (TaskCancelled)"), *GetFlowPath(), *DebugName);
+	UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Cancelling %ls%ls (TaskCancelled)", *GetFlowPath(), *DebugName);
 
 	if (CurrentlyRunningTask.IsValid())
 	{

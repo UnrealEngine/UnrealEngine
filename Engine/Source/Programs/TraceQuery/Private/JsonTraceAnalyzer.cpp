@@ -620,7 +620,7 @@ void FJsonTraceAnalyzer::OnStatsEventBatch(const FOnEventContext& Context, bool 
 		}
 		if (BufferPtr != BufferEnd)
 		{
-			UE_LOG(LogTraceQuery, Warning, TEXT("Stats batch buffer mismatch (summary): %lld bytes remaining"), (int64)(BufferEnd - BufferPtr));
+			UE_LOGF(LogTraceQuery, Warning, "Stats batch buffer mismatch (summary): %lld bytes remaining", (int64)(BufferEnd - BufferPtr));
 		}
 		return;
 	}
@@ -738,7 +738,7 @@ void FJsonTraceAnalyzer::OnStatsEventBatch(const FOnEventContext& Context, bool 
 
 	if (BufferPtr != BufferEnd)
 	{
-		UE_LOG(LogTraceQuery, Warning, TEXT("Stats batch buffer mismatch: %lld bytes remaining"), (int64)(BufferEnd - BufferPtr));
+		UE_LOGF(LogTraceQuery, Warning, "Stats batch buffer mismatch: %lld bytes remaining", (int64)(BufferEnd - BufferPtr));
 	}
 }
 

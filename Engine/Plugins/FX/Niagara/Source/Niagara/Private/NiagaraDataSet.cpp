@@ -107,7 +107,7 @@ void NiagaraWarnGpuBufferSize(const int32 ByteSize, const TCHAR* DebugSimName)
 	if ((GNiagaraGPUDataWarningSize > 0) && (ByteSize > GNiagaraGPUDataWarningSize) && (MaxEncountered < ByteSize))
 	{
 		MaxEncountered = ByteSize;
-		UE_LOG(LogNiagara, Warning, TEXT("GpuBuffer Allocation (%d bytes) from %s"), ByteSize, DebugSimName);
+		UE_LOGF(LogNiagara, Warning, "GpuBuffer Allocation (%d bytes) from %ls", ByteSize, DebugSimName);
 	}
 }
 
@@ -346,7 +346,7 @@ void FNiagaraDataSet::Allocate(int32 NumInstances, bool bMaintainExisting)
 		//////////////////////////////////////////////////////////////////////////
 		if (RequiredIDs > ExistingNumIDs)
 		{
-			//UE_LOG(LogNiagara, Warning, TEXT("Growing ID Table! OldSize:%d | NewSize:%d"), ExistingNumIDs, RequiredIDs);
+			//UE_LOGF(LogNiagara, Warning, "Growing ID Table! OldSize:%d | NewSize:%d", ExistingNumIDs, RequiredIDs);
 			int32 NewNumIds = RequiredIDs - ExistingNumIDs;
 
 			//Free ID Table must always be at least as large as the data buffer + it's current size in the case all particles die this frame.
@@ -360,20 +360,20 @@ void FNiagaraDataSet::Allocate(int32 NumInstances, bool bMaintainExisting)
 			{
 				FreeIDsTable[NumFreeIDs++] = NewFreeID;
 			}
-			//UE_LOG(LogNiagara, Warning, TEXT("DataSetAllocate: Adding New Free IDs: %d - "), NewNumIds);
+			//UE_LOGF(LogNiagara, Warning, "DataSetAllocate: Adding New Free IDs: %d - ", NewNumIds);
 		}
 #if 0
 		else if (RequiredIDs < ExistingNumIDs >> 1)//Configurable?
 		{
 			//If the max id we use has reduced significantly then we can shrink the tables.
 			//Have to go through the FreeIDs and remove any that are greater than the new table size.
-			//UE_LOG(LogNiagara, Warning, TEXT("DataSetAllocate: Shrinking ID Table! OldSize:%d | NewSize:%d"), ExistingNumIDs, RequiredIDs);
+			//UE_LOGF(LogNiagara, Warning, "DataSetAllocate: Shrinking ID Table! OldSize:%d | NewSize:%d", ExistingNumIDs, RequiredIDs);
 			for (int32 CheckedFreeID = 0; CheckedFreeID < NumFreeIDs;)
 			{
 				checkSlow(NumFreeIDs <= FreeIDsTable.Num());
 				if (FreeIDsTable[CheckedFreeID] >= RequiredIDs)
 				{
-					//UE_LOG(LogNiagara, Warning, TEXT("RemoveSwap FreeID: Removed:%d | Swapped:%d"), FreeIDsTable[CheckedFreeID], FreeIDsTable.Last());		
+					//UE_LOGF(LogNiagara, Warning, "RemoveSwap FreeID: Removed:%d | Swapped:%d", FreeIDsTable[CheckedFreeID], FreeIDsTable.Last());		
 					int32 FreeIDIndex = --NumFreeIDs;
 					FreeIDsTable[CheckedFreeID] = FreeIDsTable[FreeIDIndex];
 					FreeIDsTable[FreeIDIndex] = INDEX_NONE;
@@ -402,11 +402,11 @@ void FNiagaraDataSet::Allocate(int32 NumInstances, bool bMaintainExisting)
 		//reset the max ID ready for it to be filled in during simulation.
 		MaxUsedID = INDEX_NONE;
 
-// 		UE_LOG(LogNiagara, Warning, TEXT("DataSetAllocate: NumInstances:%d | ID Table Size:%d | NumFreeIDs:%d | FreeTableSize:%d"), NumInstances, DestinationData->GetIDTable().Num(), NumFreeIDs, FreeIDsTable.Num());
-// 		UE_LOG(LogNiagara, Warning, TEXT("== FreeIDs %d =="), NumFreeIDs);
+// 		UE_LOGF(LogNiagara, Warning, "DataSetAllocate: NumInstances:%d | ID Table Size:%d | NumFreeIDs:%d | FreeTableSize:%d", NumInstances, DestinationData->GetIDTable().Num(), NumFreeIDs, FreeIDsTable.Num());
+// 		UE_LOGF(LogNiagara, Warning, "== FreeIDs %d ==", NumFreeIDs);
 // 		for (int32 i=0; i< NumFreeIDs;++i)
 // 		{
-// 			UE_LOG(LogNiagara, Warning, TEXT("%d"), FreeIDsTable[i]);
+// 			UE_LOGF(LogNiagara, Warning, "%d", FreeIDsTable[i]);
 // 		}
 	}
 
@@ -1685,34 +1685,34 @@ void FNiagaraDataBuffer::Dump(int32 StartIndex, int32 InNumInstances, const FStr
 			});
 	}
 
-	UE_LOG(LogNiagara, Log, TEXT("%s"), *Sep);
-	UE_LOG(LogNiagara, Log, TEXT(" %s "), *Label);
-	UE_LOG(LogNiagara, Log, TEXT("%s"), *Sep);
-	// 	UE_LOG(LogNiagara, Log, TEXT("%s"), *HeaderStr);
-	// 	UE_LOG(LogNiagara, Log, TEXT("%s"), *Sep);
+	UE_LOGF(LogNiagara, Log, "%ls", *Sep);
+	UE_LOGF(LogNiagara, Log, " %ls ", *Label);
+	UE_LOGF(LogNiagara, Log, "%ls", *Sep);
+	// 	UE_LOGF(LogNiagara, Log, "%ls", *HeaderStr);
+	// 	UE_LOGF(LogNiagara, Log, "%ls", *Sep);
 	if (bKeyFound)
 	{
 		for (TPair<float, FString>& Str : Lines)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("[%f] %s"), Str.Key, *Str.Value);
+			UE_LOGF(LogNiagara, Log, "[%f] %ls", Str.Key, *Str.Value);
 		}
 	}
 	else
 	{
 		for (TPair<float, FString>& Str : Lines)
 	{
-			UE_LOG(LogNiagara, Log, TEXT("%s"), *Str.Value);
+			UE_LOGF(LogNiagara, Log, "%ls", *Str.Value);
 		}
 	}
 	if (IDToIndexTable.Num() > 0)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("== ID Table =="));
+		UE_LOGF(LogNiagara, Log, "== ID Table ==");
 		for (int32 i = 0; i < IDToIndexTable.Num(); ++i)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("%d = %d"), i, IDToIndexTable[i]);
+			UE_LOGF(LogNiagara, Log, "%d = %d", i, IDToIndexTable[i]);
 		}
 	}
-	UE_LOG(LogNiagara, Log, TEXT("%s"), *Sep);
+	UE_LOGF(LogNiagara, Log, "%ls", *Sep);
 
 }
 

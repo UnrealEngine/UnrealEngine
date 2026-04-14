@@ -178,7 +178,7 @@ namespace Metasound
 				else 
 				{
 					// Nothing to do if there's no input data.
-					UE_LOG(LogMetaSound, Verbose, TEXT("Missing internal variable connection. Failed to create valid \"SetVariable\" operator"));
+					UE_LOGF(LogMetaSound, Verbose, "Missing internal variable connection. Failed to create valid \"SetVariable\" operator");
 					return MakeUnique<FNoOpOperator>();
 				}
 			}
@@ -333,7 +333,7 @@ namespace Metasound
 				else 
 				{
 					// Nothing to do if there's no input data.
-					UE_LOG(LogMetaSound, Verbose, TEXT("Missing internal variable connection. Failed to create valid \"GetDelayedVariable\" operator"));
+					UE_LOGF(LogMetaSound, Verbose, "Missing internal variable connection. Failed to create valid \"GetDelayedVariable\" operator");
 					return MakeUnique<FNoOpOperator>();
 				}
 			}
@@ -431,7 +431,7 @@ namespace Metasound
 				else 
 				{
 					// Nothing to do if there's no input data.
-					UE_LOG(LogMetaSound, Verbose, TEXT("Missing internal variable connection. Failed to create valid \"GetVariable\" operator"));
+					UE_LOGF(LogMetaSound, Verbose, "Missing internal variable connection. Failed to create valid \"GetVariable\" operator");
 					return MakeUnique<FNoOpOperator>();
 				}
 			}

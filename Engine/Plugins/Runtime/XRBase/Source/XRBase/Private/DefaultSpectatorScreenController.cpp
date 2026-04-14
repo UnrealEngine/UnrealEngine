@@ -34,7 +34,7 @@ void FDefaultSpectatorScreenController::SetSpectatorScreenMode(ESpectatorScreenM
 {
 	check(IsInGameThread());
 
-	UE_LOG(LogHMD, Log, TEXT("SetSpectatorScreenMode(%i)."), static_cast<int32>(Mode));
+	UE_LOGF(LogHMD, Log, "SetSpectatorScreenMode(%i).", static_cast<int32>(Mode));
 
 	SpectatorScreenMode_GameThread = Mode;
 
@@ -71,7 +71,7 @@ void FDefaultSpectatorScreenController::SetSpectatorScreenModeTexturePlusEyeLayo
 	}
 	else
 	{
-		UE_LOG(LogHMD, Warning, TEXT("SetSpectatorScreenModeTexturePlusEyeLayout called with invalid Layout.  Ignoring it.  See warnings above."))
+		UE_LOGF(LogHMD, Warning, "SetSpectatorScreenModeTexturePlusEyeLayout called with invalid Layout.  Ignoring it.  See warnings above.")
 	}
 }
 

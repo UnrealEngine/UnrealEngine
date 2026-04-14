@@ -302,12 +302,12 @@ struct FOodleTextureVTable
 		#endif
 		#endif
 
-		UE_LOG(LogTextureFormatOodle,VerboseIfNotEditor,TEXT("Oodle Texture loading DLL: %s"), *DynamicLibName);
+		UE_LOGF(LogTextureFormatOodle,VerboseIfNotEditor,"Oodle Texture loading DLL: %ls", *DynamicLibName);
 
 		void * DynamicLib = FPlatformProcess::GetDllHandle(*DynamicLibName);
 		if ( DynamicLib == nullptr )
 		{
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture %s requested but could not be loaded"), *DynamicLibName);
+			UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture %ls requested but could not be loaded", *DynamicLibName);
 			
 			//don't change Version after Init, not thread safe (FName is not atomic)
 			//Version = FName("invalid"); // so we can't be found in later searches
@@ -334,7 +334,7 @@ struct FOodleTextureVTable
 		{
 			const char * OodleErrStr = (*fp_OodleTex_Err_GetName)(OodleErr);
 
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture %s loaded but failed in LogVersion with error %d=%s"), *DynamicLibName,
+			UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture %ls loaded but failed in LogVersion with error %d=%ls", *DynamicLibName,
 				(int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
 
 			//don't change Version after Init, not thread safe (FName is not atomic)
@@ -629,13 +629,13 @@ public:
 		FString CmdLineString;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-OodleDebugDumpFilter="), CmdLineString) )
 		{
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Enabling debug dump from command line: -OodleDebugDumpFilter=%s"), *CmdLineString);
+			UE_LOGF(LogTextureFormatOodle, Display, "Enabling debug dump from command line: -OodleDebugDumpFilter=%ls", *CmdLineString);
 			LocalDebugConfig.DebugDumpFilter = CmdLineString;
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("OodleDebugColor")))
 		{
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Enabling debug color encoding from command line (-OodleDebugColor)"));
+			UE_LOGF(LogTextureFormatOodle, Display, "Enabling debug color encoding from command line (-OodleDebugColor)");
 			bDebugColor = true;
 		}
 
@@ -645,11 +645,11 @@ public:
 			GlobalLambdaMultiplier = 1.f;
 		}
 
-		UE_LOG(LogTextureFormatOodle,VerboseIfNotEditor,
-			TEXT("Oodle Texture TFO init; latest sdk version = %s"),TEXT(OodleTextureVersion)
+		UE_LOGF(LogTextureFormatOodle,VerboseIfNotEditor,
+			"Oodle Texture TFO init; latest sdk version = %ls",TEXT(OodleTextureVersion)
 			);
 		#ifdef DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD
-		UE_LOG(LogTextureFormatOodle, Display, TEXT("Oodle Texture DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD"));
+		UE_LOGF(LogTextureFormatOodle, Display, "Oodle Texture DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD");
 		#endif
 	}
 
@@ -733,8 +733,8 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogTextureFormatOodle,Fatal,
-				TEXT("Unsupported TextureFormatName for compression: %s"),
+			UE_LOGF(LogTextureFormatOodle,Fatal,
+				"Unsupported TextureFormatName for compression: %ls",
 				*TextureFormatName.ToString()
 				);
 		}
@@ -776,7 +776,7 @@ public:
 			EffortLevel != OodleTex_EncodeEffortLevel_Normal &&
 			EffortLevel != OodleTex_EncodeEffortLevel_High)
 		{
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Invalid effort level passed to texture format oodle: %d is invalid, using default"), (uint32)EffortLevel);
+			UE_LOGF(LogTextureFormatOodle, Warning, "Invalid effort level passed to texture format oodle: %d is invalid, using default", (uint32)EffortLevel);
 			EffortLevel = OodleTex_EncodeEffortLevel_Default;
 		}
 
@@ -787,7 +787,7 @@ public:
 			UniversalTiling != OodleTex_RDO_UniversalTiling_256KB &&
 			UniversalTiling != OodleTex_RDO_UniversalTiling_64KB )
 		{
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Invalid universal tiling value passed to texture format oodle: %d is invalid, disabling"), (uint32)UniversalTiling);
+			UE_LOGF(LogTextureFormatOodle, Warning, "Invalid universal tiling value passed to texture format oodle: %d is invalid, disabling", (uint32)UniversalTiling);
 			UniversalTiling = OodleTex_RDO_UniversalTiling_Disable;
 		}
 
@@ -934,8 +934,8 @@ public:
 		// verify the latest DLL can be found :
 		if ( GetOodleTextureVTable(OodleTextureVersionLatest) == nullptr )
 		{
-			UE_LOG(LogTextureFormatOodle,Warning,
-				TEXT("Required Oodle Texture versions not available : (%s), will be disabled."),
+			UE_LOGF(LogTextureFormatOodle,Warning,
+				"Required Oodle Texture versions not available : (%ls), will be disabled.",
 				*OodleTextureVersionLatest.ToString()
 				);
 
@@ -1080,8 +1080,8 @@ public:
 			if (!bAlreadySeen)
 			{
 				// ?? Warning ??
-				UE_LOG(LogTextureFormatOodle,Display,
-					TEXT("Unsupported OodleTextureSdkVersion: %s ; instead using: %s"),
+				UE_LOGF(LogTextureFormatOodle,Display,
+					"Unsupported OodleTextureSdkVersion: %ls ; instead using: %ls",
 					*DesiredOodleTextureSdkVersion.ToString(),
 					*OodleTextureVersionLatest.ToString()
 					);
@@ -1123,7 +1123,7 @@ public:
 
 			if ( DDS->Mips[0].DataSize != PixelDataSize )
 			{
-				UE_LOG(LogTextureFormatOodle, Warning, TEXT("DebugDump mip sizes don't match %dx%d: %lld != %lld"), SizeX,SizeY, DDS->Mips[0].DataSize, PixelDataSize);
+				UE_LOGF(LogTextureFormatOodle, Warning, "DebugDump mip sizes don't match %dx%d: %lld != %lld", SizeX,SizeY, DDS->Mips[0].DataSize, PixelDataSize);
 			}
 			size_t MipCopySize = FMath::Min(PixelDataSize,(size_t)DDS->Mips[0].DataSize);
 			FMemory::Memcpy(DDS->Mips[0].Data, PixelData, MipCopySize);
@@ -1156,7 +1156,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogTextureFormatOodle, Error, TEXT("Failed to open DDS debug file: %s"), *FileName);
+				UE_LOGF(LogTextureFormatOodle, Error, "Failed to open DDS debug file: %ls", *FileName);
 			}
 
 			delete DDS;
@@ -1227,7 +1227,7 @@ public:
 			OodleTex_Err Result = VTable->fp_OodleTex_DecodeBCN_LinearSurfaces(&LinearSurface, 1, DestOoFormat, OodleBCN, SliceBytes, BlocksPerSlice, nullptr);
 			if (Result != OodleTex_Err_OK)
 			{
-				UE_LOG(LogTextureFormatOodle, Error, TEXT("Failed to decode %hs"), (VTable->fp_OodleTex_Err_GetName)(Result));
+				UE_LOGF(LogTextureFormatOodle, Error, "Failed to decode %s", (VTable->fp_OodleTex_Err_GetName)(Result));
 				return false;
 			}
 		}
@@ -1245,8 +1245,8 @@ public:
 
 		if ( InImage.SizeX > OODLETEX_MAX_SURFACE_DIMENSION || InImage.SizeY > OODLETEX_MAX_SURFACE_DIMENSION )
 		{
-			UE_LOG(LogTextureFormatOodle,Error,
-				TEXT("Image larger than OODLETEX_MAX_SURFACE_DIMENSION : %dx%d > %d"),
+			UE_LOGF(LogTextureFormatOodle,Error,
+				"Image larger than OODLETEX_MAX_SURFACE_DIMENSION : %dx%d > %d",
 				InImage.SizeX,InImage.SizeY,
 				OODLETEX_MAX_SURFACE_DIMENSION
 				);
@@ -1274,8 +1274,8 @@ public:
 		OodleTex_BC OodleBCN = OodleBCNFromPixelFormat(CompressedPixelFormat);
 		if (OodleBCN == OodleTex_BC_Invalid)
 		{
-			UE_LOG(LogTextureFormatOodle,Fatal,
-				TEXT("Unsupported CompressedPixelFormat for compression: %d"),
+			UE_LOGF(LogTextureFormatOodle,Fatal,
+				"Unsupported CompressedPixelFormat for compression: %d",
 				(int)CompressedPixelFormat
 				);
 		}
@@ -1310,8 +1310,8 @@ public:
 		const FOodleTextureVTable * VTable = GetOodleTextureVTable(CompressOodleTextureVersion);
 		if (VTable == nullptr)
 		{
-			UE_LOG(LogTextureFormatOodle,Error,
-				TEXT("Unsupported OodleTextureSdkVersion: %s"),
+			UE_LOGF(LogTextureFormatOodle,Error,
+				"Unsupported OodleTextureSdkVersion: %ls",
 				*CompressOodleTextureVersion.ToString()
 				);
 			
@@ -1328,7 +1328,7 @@ public:
 
 		if ( GlobalFormatConfig.GetLocalDebugConfig().LogVerbosity >= 2 || (GlobalFormatConfig.GetLocalDebugConfig().LogVerbosity && bIsLargeMip) )
 		{
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Oodle%s %s encode %i x %i x %i to format %s%s (%s) lambda=%i effort=%i "),
+			UE_LOGF(LogTextureFormatOodle, Display, "Oodle%ls %ls encode %i x %i x %i to format %ls%ls (%ls) lambda=%i effort=%i ",
 				*CompressOodleTextureVersion.ToString(),
 				RDOLambda ? TEXT("RDO") : TEXT("non-RDO"), InImage.SizeX, InImage.SizeY, InImage.NumSlices, 
 				*TextureFormatName.ToString(),
@@ -1349,7 +1349,7 @@ public:
 		{
 			// BC4,5,6 should always be encoded to linear gamma
 			
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Image format %s (Oodle %s) encoded with non-Linear Gamma"), \
+			UE_LOGF(LogTextureFormatOodle, Display, "Image format %ls (Oodle %ls) encoded with non-Linear Gamma", \
 				*TextureFormatName.ToString(), *FString((VTable->fp_OodleTex_BC_GetName)(OodleBCN)) );
 		}
 
@@ -1654,7 +1654,7 @@ public:
 		}
 
 		/*
-		UE_LOG(LogTextureFormatOodle, Display, TEXT("bHasAlpha=%d OodlePF=%d=%s OodleBCN=%d=%s"),
+		UE_LOGF(LogTextureFormatOodle, Display, "bHasAlpha=%d OodlePF=%d=%ls OodleBCN=%d=%ls",
 			(int)bHasAlpha,
 			(int)OodlePF,
 			*FString((VTable->fp_OodleTex_PixelFormat_GetName)(OodlePF)),
@@ -1791,12 +1791,12 @@ public:
 							if (OodleErr == OodleTex_Err_Canceled)
 							{
 								// Cancelations are not real errors and don't belong in the "Warning" category.
-								UE_LOG(LogTextureFormatOodle, Display, TEXT("Oodle Texture encode cancelled by user request."));
+								UE_LOGF(LogTextureFormatOodle, Display, "Oodle Texture encode cancelled by user request.");
 							}
 							else
 							{
 								const char * OodleErrStr = (VTable->fp_OodleTex_Err_GetName)(OodleErr);
-								UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture encode failed!? %d=%s"), (int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
+								UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture encode failed!? %d=%ls", (int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
 							}
 						}
 						return;
@@ -1942,7 +1942,7 @@ static void TFO_Plugins_Init()
 
 	if (OodleJobifyUseExampleJobify)
 	{
-		UE_LOG(LogTextureFormatOodle, Display, TEXT("Using Oodle Example Jobify"));
+		UE_LOGF(LogTextureFormatOodle, Display, "Using Oodle Example Jobify");
 
 		// Optionally we allow for users to use the internal Oodle job system instead of
 		// thunking to the Unreal task graph.
@@ -2018,7 +2018,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogTextureFormatOodle,Warning,TEXT("Oodle Texture Init failed, not installed"));
+				UE_LOGF(LogTextureFormatOodle,Warning,"Oodle Texture Init failed, not installed");
 				delete ptr;
 		}
 		};

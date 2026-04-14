@@ -94,7 +94,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 	TObjectPtr<UAxFMaterialObjectNode> AxFNode = AxFObjectNodes[0];
 	if (!AxFNode)
 	{
-		UE_LOG(LogAxFInterchangePipeline, Error, TEXT("AxF Interchange Node is not properly constructed!"));
+		UE_LOGF(LogAxFInterchangePipeline, Error, "AxF Interchange Node is not properly constructed!");
 		return;
 	}
 
@@ -111,7 +111,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 			}
 			else
 			{
-				UE_LOG(LogAxFInterchangePipeline, Error, TEXT("Couldn't find the SpecularProfileNode: %s"), *SpecularProfileUID);
+				UE_LOGF(LogAxFInterchangePipeline, Error, "Couldn't find the SpecularProfileNode: %ls", *SpecularProfileUID);
 				return;
 			}
 		}
@@ -140,7 +140,7 @@ void UAxFInterchangePipeline::ExecutePipeline(UInterchangeBaseNodeContainer* Bas
 
 	if (!ensure(ParameterTypesPerMaterial.Contains(BaseMaterialName)))
 	{
-		UE_LOG(LogAxFInterchangePipeline, Error, TEXT("Failed to create material instance %s: %s was not found"), *AxFNode->GetDisplayLabel(), *FullBaseMaterialPath);
+		UE_LOGF(LogAxFInterchangePipeline, Error, "Failed to create material instance %ls: %ls was not found", *AxFNode->GetDisplayLabel(), *FullBaseMaterialPath);
 		return;
 	}
 
@@ -270,9 +270,9 @@ void UAxFInterchangePipeline::ExecutePostImportPipeline(
 
 		if (FoundData == nullptr)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogAxFInterchangePipeline, Error,
-				TEXT("Couldn't find appropriate AxF translated node to create Material Instance."))
+				"Couldn't find appropriate AxF translated node to create Material Instance.")
 				return;
 		}
 
@@ -289,9 +289,9 @@ void UAxFInterchangePipeline::ExecutePostImportPipeline(
 
 		if (!Instance->MarkPackageDirty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogAxFInterchangePipeline, Warning,
-				TEXT("Failed to mark package as dirty. Some changes to the material instance %s might not be saved."),
+				"Failed to mark package as dirty. Some changes to the material instance %ls might not be saved.",
 				*Instance->GetName());
 		}
 
@@ -332,9 +332,9 @@ void UAxFInterchangePipeline::ExecutePostFactoryPipeline(
 		}
 		else
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogAxFInterchangePipeline, Warning,
-				TEXT("Unsupported texture source format! Can't set specific compression settings for %s"),
+				"Unsupported texture source format! Can't set specific compression settings for %ls",
 				*Texture2D->GetName());
 		}
 
@@ -349,9 +349,9 @@ void UAxFInterchangePipeline::ExecutePostFactoryPipeline(
 
 		if (!Texture2D->MarkPackageDirty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogAxFInterchangePipeline, Warning,
-				TEXT("Failed to mark package as dirty. Some changes to the Texture2D %s might not be saved."),
+				"Failed to mark package as dirty. Some changes to the Texture2D %ls might not be saved.",
 				*Texture2D->GetName());
 		}
 		Texture2D->PostEditChange();
@@ -395,8 +395,8 @@ void UAxFInterchangePipeline::AdjustSettingsForContext(FInterchangePipelineConte
 				UObject* MaterialObject = UMaterialPath.TryLoad();
 				if (MaterialObject == nullptr)
 				{
-					UE_LOG(
-						LogAxFInterchangePipeline, Error, TEXT("Failed to load base material from plugin Content: %s"),
+					UE_LOGF(
+						LogAxFInterchangePipeline, Error, "Failed to load base material from plugin Content: %ls",
 						*UMaterialPath.ToString());
 					continue;
 				}
@@ -404,8 +404,8 @@ void UAxFInterchangePipeline::AdjustSettingsForContext(FInterchangePipelineConte
 				UMaterial* Material = Cast<UMaterial>(MaterialObject);
 				if (Material == nullptr)
 				{
-					UE_LOG(
-						LogAxFInterchangePipeline, Error, TEXT("Loaded asset is not a material: %s"),
+					UE_LOGF(
+						LogAxFInterchangePipeline, Error, "Loaded asset is not a material: %ls",
 						*UMaterialPath.ToString());
 					continue;
 				}

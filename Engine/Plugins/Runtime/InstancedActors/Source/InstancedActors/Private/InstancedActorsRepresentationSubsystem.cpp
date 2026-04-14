@@ -35,8 +35,8 @@ void UInstancedActorsRepresentationSubsystem::OnSettingsChanged()
 	if (UWorld* World = GetWorld())
 	{
 		ActorSpawnerSubsystem = UE::InstancedActors::Utils::GetActorSpawnerSubsystem(*World);
-		UE_CLOG(ActorSpawnerSubsystem == nullptr, LogInstancedActors, Warning
-			, TEXT("%s %hs failed to fetch ActorSpawnerSubsystem instance, class %s.")
+		UE_CLOGF(ActorSpawnerSubsystem == nullptr, LogInstancedActors, Warning
+			, "%ls %s failed to fetch ActorSpawnerSubsystem instance, class %ls."
 			, *GetName(), __FUNCTION__, *GetNameSafe(UE::InstancedActors::Utils::DetermineActorSpawnerSubsystemClass(*World)));
 	}
 }

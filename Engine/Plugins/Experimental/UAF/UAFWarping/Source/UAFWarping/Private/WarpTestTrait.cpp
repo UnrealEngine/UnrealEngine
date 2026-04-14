@@ -104,7 +104,7 @@ void FAnimNextWarpTestTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FAnimNextWarpTestTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogAnimNextWarping, Error, "FAnimNextWarpTestTask::Execute, missing RootMotionProvider");
 	}
 	else if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 	{

@@ -62,8 +62,8 @@ namespace Metasound::Editor
 			const FMetaSoundAssetClassInfo ClassInfo(InAssetData);
 			if (!ClassInfo.bIsValid)
 			{
-				UE_LOG(LogMetaSound, VeryVerbose,
-					TEXT("ClassBrush for asset '%s' may return incorrect preset icon. Asset requires reserialization."),
+				UE_LOGF(LogMetaSound, VeryVerbose,
+					"ClassBrush for asset '%ls' may return incorrect preset icon. Asset requires reserialization.",
 					*InAssetData.GetObjectPathString());
 			}
 
@@ -162,7 +162,7 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("Error creating new asset when creating '%s' or creation of MetaSound with template was canceled by user."), *AssetName);
+					UE_LOGF(LogMetaSound, Display, "Error creating new asset when creating '%ls' or creation of MetaSound with template was canceled by user.", *AssetName);
 				}
 			}
 		}
@@ -253,13 +253,13 @@ namespace Metasound::Editor
 								}
 								else
 								{
-									UE_LOG(LogMetaSound, Warning, TEXT("Could not replace references in MetaSound '%s' after reassigning class name of MetaSound '%s'"), *ReferencingObject->GetFullName(), *SelectedObject->GetFullName());								
+									UE_LOGF(LogMetaSound, Warning, "Could not replace references in MetaSound '%ls' after reassigning class name of MetaSound '%ls'", *ReferencingObject->GetFullName(), *SelectedObject->GetFullName());								
 								}
 							}
 						}
 						else
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Could not reassign class name of MetaSound '%s'"), *SelectedObject->GetFullName());								
+							UE_LOGF(LogMetaSound, Warning, "Could not reassign class name of MetaSound '%ls'", *SelectedObject->GetFullName());								
 						}
 					}
 				}
@@ -341,7 +341,7 @@ namespace Metasound::Editor
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Display, TEXT("Error creating new asset when creating preset '%s' or asset creation was canceled by user."), *AssetName);
+						UE_LOGF(LogMetaSound, Display, "Error creating new asset when creating preset '%ls' or asset creation was canceled by user.", *AssetName);
 					}
 				}
 

@@ -134,7 +134,7 @@ namespace UE::Chaos::ClothAsset::Private
 				TotalSize,
 				(float)TotalSize / (1024.f * 1024.f));
 
-			UE_LOG(LogChaosClothAsset, Display, TEXT("\n%s"), *MemoryReport);
+			UE_LOGF(LogChaosClothAsset, Display, "\n%ls", *MemoryReport);
 		}),
 		ECVF_Cheat
 	);
@@ -641,10 +641,10 @@ void UChaosClothAssetBase::CalculateInvRefMatrices()
 			ZAxis.IsNearlyZero(UE_SMALL_NUMBER))
 		{
 			// This is not allowed, warn them
-			UE_LOG(
+			UE_LOGF(
 				LogChaosClothAsset,
 				Warning,
-				TEXT("Reference Pose for asset %s for joint (%s) includes NIL matrix. Zero scale isn't allowed on ref pose."),
+				"Reference Pose for asset %ls for joint (%ls) includes NIL matrix. Zero scale isn't allowed on ref pose.",
 				*GetPathName(),
 				*GetRefSkeleton().GetBoneName(BoneIndex).ToString());
 		}
@@ -712,7 +712,7 @@ bool UChaosClothAssetBase::ExportToSkeletalMesh(USkeletalMesh& SkeletalMesh) con
 	}
 	else
 	{
-		UE_LOG(LogChaosClothAsset, Error, TEXT("The export to SkeletalMesh has failed: Cannot find a SkeletalMesh converter. Make sure to enable the ChaosClothAssetEditor plugin."));
+		UE_LOGF(LogChaosClothAsset, Error, "The export to SkeletalMesh has failed: Cannot find a SkeletalMesh converter. Make sure to enable the ChaosClothAssetEditor plugin.");
 	}
 	return false;
 }

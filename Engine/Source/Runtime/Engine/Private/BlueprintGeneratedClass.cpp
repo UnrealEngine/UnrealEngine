@@ -238,7 +238,7 @@ namespace UE::Runtime::Engine::Private
 						// instanced at construction time as a default subobject. Only fix up the value here if the instance also has that flag.
 						if (CurrentValue->HasAllFlags(RF_DefaultSubObject))
 						{
-							UE_LOG(LogBlueprint, Warning, TEXT("%s: Detected a NULL reference value for the class member named (%s). Changes to this property may not be restored on load. Check to see if any changes need to be re-applied, then re-save the asset to fix this warning."), *InOuter->GetPathName(), *InProperty->GetName());
+							UE_LOGF(LogBlueprint, Warning, "%ls: Detected a NULL reference value for the class member named (%ls). Changes to this property may not be restored on load. Check to see if any changes need to be re-applied, then re-save the asset to fix this warning.", *InOuter->GetPathName(), *InProperty->GetName());
 
 							// If the default reference is a non-NULL DSO, then the current container's reference should also be non-NULL. However,
 							// we want a reference to a matching subobject that exists within the current container. For DSOs, this should have
@@ -259,7 +259,7 @@ namespace UE::Runtime::Engine::Private
 						// instanced for the container object at construction time, which would occur for example if we started allowing users
 						// to mark inherited components as optional at the Blueprint editor level. So we'd want to determine why that occurred.
 						// @todo - If Blueprints ever add support to mark DSOs as optional at the editor level, we'll then need to revisit this.
-						UE_LOG(LogBlueprint, Warning, TEXT("%s: Missing a default subobject instance named \'%s\'. This should have been instanced at construction time for \'%s\'."), *InOuter->GetPathName(), *ObjValue->GetName(), *InProperty->GetOwnerStruct()->GetName());
+						UE_LOGF(LogBlueprint, Warning, "%ls: Missing a default subobject instance named \'%ls\'. This should have been instanced at construction time for \'%ls\'.", *InOuter->GetPathName(), *ObjValue->GetName(), *InProperty->GetOwnerStruct()->GetName());
 					}
 				}
 			}
@@ -683,7 +683,7 @@ UClass* UBlueprintGeneratedClass::GetAuthoritativeClass()
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Fatal, TEXT("UBlueprintGeneratedClass::GetAuthoritativeClass: ClassGeneratedBy is null. class '%s'"), *GetPathName());
+			UE_LOGF(LogBlueprint, Fatal, "UBlueprintGeneratedClass::GetAuthoritativeClass: ClassGeneratedBy is null. class '%ls'", *GetPathName());
 		}
  	}
 
@@ -762,7 +762,7 @@ void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructur
 				else
 				{
 					// This situation is unexpected; templates that are filtered out by context should not be generating fast path data at cook time. Emit a warning about this.
-					UE_LOG(LogBlueprint, Warning, TEXT("BPComp fast path (%s.%s) : Invalid source template. Will use slow path for dynamic instancing."), *BPGCName, *CompVarName);
+					UE_LOGF(LogBlueprint, Warning, "BPComp fast path (%ls.%ls) : Invalid source template. Will use slow path for dynamic instancing.", *BPGCName, *CompVarName);
 
 					// Invalidate the cooked data so that we fall back to using the slow path when dynamically instancing this node.
 					CookedData.bHasValidCookedData = false;
@@ -1632,7 +1632,7 @@ void UBlueprintGeneratedClass::BindDynamicDelegates(const UClass* ThisClass, UOb
 	check(ThisClass && InInstance);
 	if (!InInstance->IsA(ThisClass))
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("BindComponentDelegates: '%s' is not an instance of '%s'."), *InInstance->GetName(), *ThisClass->GetName());
+		UE_LOGF(LogBlueprint, Warning, "BindComponentDelegates: '%ls' is not an instance of '%ls'.", *InInstance->GetName(), *ThisClass->GetName());
 		return;
 	}
 
@@ -1659,7 +1659,7 @@ void UBlueprintGeneratedClass::UnbindDynamicDelegates(const UClass* ThisClass, U
 	check(ThisClass && InInstance);
 	if (!InInstance->IsA(ThisClass))
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("UnbindDynamicDelegates: '%s' is not an instance of '%s'."), *InInstance->GetName(), *ThisClass->GetName());
+		UE_LOGF(LogBlueprint, Warning, "UnbindDynamicDelegates: '%ls' is not an instance of '%ls'.", *InInstance->GetName(), *ThisClass->GetName());
 		return;
 	}
 
@@ -1946,7 +1946,7 @@ void UBlueprintGeneratedClass::CreatePersistentUberGraphFrame(UObject* Obj, bool
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Verbose, TEXT("Function '%s' is not ready to create frame for '%s'"),
+				UE_LOGF(LogBlueprint, Verbose, "Function '%ls' is not ready to create frame for '%ls'",
 					*GetPathNameSafe(UberGraphFunction), *GetPathNameSafe(Obj));
 			}
 			PointerToUberGraphFrame->RawPointer = FrameMemory;
@@ -1984,7 +1984,7 @@ void UBlueprintGeneratedClass::DestroyPersistentUberGraphFrame(UObject* Obj, boo
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("Object '%s' had no Uber Graph Persistent Frame"), *GetPathNameSafe(Obj));
+			UE_LOGF(LogBlueprint, Log, "Object '%ls' had no Uber Graph Persistent Frame", *GetPathNameSafe(Obj));
 		}
 	}
 
@@ -2222,7 +2222,7 @@ UClass* UBlueprintGeneratedClass::RegenerateClass(UClass* ClassToRegenerate, UOb
 			{
 				if (!ParentBPGC->bCooked)
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("%s: found an uncooked class (%s) as an ancestor of a cooked class (%s) in the hierarchy."),
+					UE_LOGF(LogBlueprint, Warning, "%ls: found an uncooked class (%ls) as an ancestor of a cooked class (%ls) in the hierarchy.",
 						*this->GetPathName(),
 						*ParentBPGC->GetPathName(),
 						*CurrentBPGC->GetPathName());
@@ -2443,7 +2443,7 @@ public:
 					PersistentFrameDataText += FString::Printf(TEXT("%02x "), PersistentFrameDataAddr[PersistentFrameDataIdx]);
 				}
 
-				UE_LOG(LogUObjectGlobals, Log, TEXT("PersistentFrame: Addr=0x%016llx, Size=%d%s"),
+				UE_LOGF(LogUObjectGlobals, Log, "PersistentFrame: Addr=0x%016llx, Size=%d%ls",
 					(int64)(PTRINT)PersistentFrameDataAddr,
 					PersistentFrameDataSize,
 					*PersistentFrameDataText);

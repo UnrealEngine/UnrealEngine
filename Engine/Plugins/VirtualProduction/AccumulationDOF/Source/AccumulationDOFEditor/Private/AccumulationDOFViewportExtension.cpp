@@ -295,7 +295,7 @@ void FAccumulationDOFViewportExtension::TickAmortizedRendering()
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("TickAmortizedRendering: No world"));
+		UE_LOGF(LogAccumulationDOF, Warning, "TickAmortizedRendering: No world");
 		return;
 	}
 
@@ -316,7 +316,7 @@ void FAccumulationDOFViewportExtension::TickAmortizedRendering()
 
 	if (RenderResolution.X <= 0 || RenderResolution.Y <= 0)
 	{
-		UE_LOG(LogAccumulationDOF, Warning, TEXT("TickAmortizedRendering: Invalid resolution %dx%d"), RenderResolution.X, RenderResolution.Y);
+		UE_LOGF(LogAccumulationDOF, Warning, "TickAmortizedRendering: Invalid resolution %dx%d", RenderResolution.X, RenderResolution.Y);
 		return;
 	}
 

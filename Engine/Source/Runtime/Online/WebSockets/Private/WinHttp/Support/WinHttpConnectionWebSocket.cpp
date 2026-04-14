@@ -25,7 +25,7 @@ void CALLBACK UE_WinHttpWebSocketStatusCallback(HINTERNET hInternet, DWORD_PTR d
 	const EWinHttpCallbackStatus Status = static_cast<EWinHttpCallbackStatus>(dwInternetStatus);
 	if (!IsValidStatus(Status))
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WebSocket[%p]: Received unknown WinHttp Status %lu"), reinterpret_cast<void*>(dwContext), dwInternetStatus);
+		UE_LOGF(LogWinHttp, Warning, "WebSocket[%p]: Received unknown WinHttp Status %lu", reinterpret_cast<void*>(dwContext), dwInternetStatus);
 		return;
 	}
 
@@ -45,32 +45,32 @@ TSharedPtr<FWinHttpConnectionWebSocket, ESPMode::ThreadSafe> FWinHttpConnectionW
 {
 	if (!InSession.IsValid())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp WebSocket without an active session"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp WebSocket without an active session");
 		return nullptr;
 	}
 	if (InUrl.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp WebSocket with an empty url"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp WebSocket with an empty url");
 		return nullptr;
 	}
 
 	const bool bIsSecure = FGenericPlatformHttp::IsSecureProtocol(InUrl).Get(false);
 	if (!bIsSecure && InSession.AreOnlySecureConnectionsAllowed())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create an insecure WinHttp WebSocket which is disabled on this platform"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create an insecure WinHttp WebSocket which is disabled on this platform");
 		return nullptr;
 	}
 
 	const FString Domain = FGenericPlatformHttp::GetUrlDomain(InUrl);
 	if (Domain.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp WebSocket with an unset domain"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp WebSocket with an unset domain");
 		return nullptr;
 	}
 	const FString PathAndQuery = FGenericPlatformHttp::GetUrlPath(InUrl, true, false);
 	if (PathAndQuery.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp WebSocket with an unset path"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp WebSocket with an unset path");
 		return nullptr;
 	}
 
@@ -244,7 +244,7 @@ namespace
 
 bool FWinHttpConnectionWebSocket::SendMessage(EWebSocketMessageType MessageType, TArray<uint8>&& Message)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: SendMessage MessageType=[%s] MessageSize=[%d]"), this, LexToString(MessageType), Message.Num());
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: SendMessage MessageType=[%ls] MessageSize=[%d]", this, LexToString(MessageType), Message.Num());
 
 	FScopeLock StateLock(&SyncObject);
 
@@ -284,20 +284,20 @@ bool FWinHttpConnectionWebSocket::IsConnected() const
 
 bool FWinHttpConnectionWebSocket::CloseConnection(const uint16 Code, const FString& Reason)
 {
-	UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp WebSocket[%p]: sending Close message to server. Code=[%d] Reason=[%s]"), this, static_cast<int32>(Code), *Reason);
+	UE_LOGF(LogWinHttp, Verbose, "WinHttp WebSocket[%p]: sending Close message to server. Code=[%d] Reason=[%ls]", this, static_cast<int32>(Code), *Reason);
 
 	FScopeLock StateLock(&SyncObject);
 
 	if (!WebSocketHandle.IsValid())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp WebSocket[%p]: could not send close message to server, our WebSocket has already shutdown. Code=[%d] Reason=[%s]"), this, static_cast<int32>(Code), *Reason);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp WebSocket[%p]: could not send close message to server, our WebSocket has already shutdown. Code=[%d] Reason=[%ls]", this, static_cast<int32>(Code), *Reason);
 		return false;
 	}
 
 	// Make sure we don't shutdown twice
 	if (SentCloseInfo.IsSet())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp WebSocket[%p]: could not send close message to server, we have already sent a close message. Code=[%d] Reason=[%s]"), this, static_cast<int32>(Code), *Reason);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp WebSocket[%p]: could not send close message to server, we have already sent a close message. Code=[%d] Reason=[%ls]", this, static_cast<int32>(Code), *Reason);
 		return false;
 	}
 
@@ -482,7 +482,7 @@ void FWinHttpConnectionWebSocket::WriteData(const int32 MaxMessagesToWrite)
 
 void FWinHttpConnectionWebSocket::HandleHeadersAvailable()
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: Received Callback Status=[HEADERS_AVAILABLE]"), this);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: Received Callback Status=[HEADERS_AVAILABLE]", this);
 
 	const FScopeLock ScopeLock(&SyncObject);
 
@@ -516,7 +516,7 @@ void FWinHttpConnectionWebSocket::HandleHeadersAvailable()
 	// Ensure we received our HTTP status 101, confirming the server wants to upgrade to a protocol we offered
 	if (WebSocketUpgradeResponseCode != EHttpResponseCodes::SwitchProtocol)
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp WebSocket[%p]: Did not receive expected Switch Protocol response code, instead received %d"), this, WebSocketUpgradeResponseCode);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp WebSocket[%p]: Did not receive expected Switch Protocol response code, instead received %d", this, WebSocketUpgradeResponseCode);
 		FinishRequest(EHttpRequestStatus::Failed);
 		return;
 	}
@@ -529,7 +529,7 @@ void FWinHttpConnectionWebSocket::HandleHeadersAvailable()
 		const DWORD ErrorCode = GetLastError();
 		FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketCompleteUpgradeFailure(ErrorCode);
 
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp WebSocket[%p]: Failed to complete WebSocket upgrade"), this);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp WebSocket[%p]: Failed to complete WebSocket upgrade", this);
 		FinishRequest(EHttpRequestStatus::Failed);
 		return;
 	}
@@ -541,7 +541,7 @@ void FWinHttpConnectionWebSocket::HandleHeadersAvailable()
 		const DWORD ErrorCode = GetLastError();
 		FWinHttpErrorHelper::LogWinHttpSetStatusCallbackFailure(ErrorCode);
 
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp WebSocket[%p]: Failed to to set WebSocket callback"), this);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp WebSocket[%p]: Failed to to set WebSocket callback", this);
 		FinishRequest(EHttpRequestStatus::Failed);
 		return;
 	}
@@ -557,7 +557,7 @@ void FWinHttpConnectionWebSocket::HandleHeadersAvailable()
 
 void FWinHttpConnectionWebSocket::HandleHandleClosing()
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: Received Callback Status=[HANDLE_CLOSING]"), this);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: Received Callback Status=[HANDLE_CLOSING]", this);
 
 	// Only reset our keepalive if both of request and websocket handles are invalid
 	bool bShouldResetKeepAlive = false;
@@ -606,7 +606,7 @@ bool FWinHttpConnectionWebSocket::FinishRequest(const EHttpRequestStatus::Type N
 
 void FWinHttpConnectionWebSocket::HandleWebSocketReadComplete(const uint32 BytesRead, const EWebSocketMessageType MessageType, const bool bIsFragment)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: Received Callback Status=[READ_COMPLETE] BytesRead=[%u] MessageType=[%s] bIsFragment=[%d]"), this, BytesRead, LexToString(MessageType), bIsFragment);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: Received Callback Status=[READ_COMPLETE] BytesRead=[%u] MessageType=[%ls] bIsFragment=[%d]", this, BytesRead, LexToString(MessageType), bIsFragment);
 
 	const FScopeLock ScopeLock(&SyncObject);
 
@@ -626,7 +626,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketReadComplete(const uint32 Bytes
 	{
 		if (ReceiveFragmentMessageType.GetValue() != MessageType)
 		{
-			UE_LOG(LogWinHttp, Warning, TEXT("WinHttp WebSocket[%p]: Received message with mismatched data type. ExpectedMessageType=[%s] ActualMessageType=[%s]"), this, LexToString(ReceiveFragmentMessageType.GetValue()), LexToString(MessageType));
+			UE_LOGF(LogWinHttp, Warning, "WinHttp WebSocket[%p]: Received message with mismatched data type. ExpectedMessageType=[%ls] ActualMessageType=[%ls]", this, LexToString(ReceiveFragmentMessageType.GetValue()), LexToString(MessageType));
 
 			FinishRequest(EHttpRequestStatus::Failed);
 			return;
@@ -652,7 +652,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketReadComplete(const uint32 Bytes
 		// Set our buffer to the actual size of written data before we copy it out to the receieve queue
 		ReceiveBuffer.SetNumUninitialized(ReceiveBufferBytesWritten, EAllowShrinking::No);
 
-		UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: Received complete message MessageType=[%s]"), this, LexToString(MessageType));
+		UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: Received complete message MessageType=[%ls]", this, LexToString(MessageType));
 		ReceieveMessageQueue.Enqueue(FPendingWebSocketMessage(MessageType, ReceiveBuffer));
 
 		bHasPendingDelegate = true;
@@ -667,7 +667,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketReadComplete(const uint32 Bytes
 
 void FWinHttpConnectionWebSocket::HandleWebSocketWriteComplete(const uint32 BytesWritten, const EWebSocketMessageType MessageType)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: Received Callback Status=[WRITE_COMPLETE] BytesWritten=[%u] MessageType=[%s]"), this, BytesWritten, LexToString(MessageType));
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: Received Callback Status=[WRITE_COMPLETE] BytesWritten=[%u] MessageType=[%ls]", this, BytesWritten, LexToString(MessageType));
 
 	const FScopeLock ScopeLock(&SyncObject);
 
@@ -687,7 +687,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketWriteComplete(const uint32 Byte
 
 void FWinHttpConnectionWebSocket::HandleWebSocketCloseComplete()
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: Received Callback Status=[CLOSE_COMPLETE]"), this);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: Received Callback Status=[CLOSE_COMPLETE]", this);
 	
 	const FScopeLock ScopeLock(&SyncObject);
 
@@ -712,7 +712,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketCloseComplete()
 	FUTF8ToTCHAR Converter(CloseReasonBuffer, CloseReasonActualLength);
 	FString CloseReason = FString::ConstructFromPtrSize(Converter.Get(), Converter.Length());
 
-	UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp WebSocket[%p]: Received Close message from the server. Code=[%d] Reason=[%s]"), this, static_cast<int32>(CloseCode), *CloseReason);
+	UE_LOGF(LogWinHttp, Verbose, "WinHttp WebSocket[%p]: Received Close message from the server. Code=[%d] Reason=[%ls]", this, static_cast<int32>(CloseCode), *CloseReason);
 
 	ReceivedCloseInfo.Emplace(CloseCode, CloseReason);
 	FinalState = (CloseCode == UE_WEBSOCKET_CLOSE_NORMAL_CLOSURE) ? EHttpRequestStatus::Succeeded : EHttpRequestStatus::Failed;
@@ -724,7 +724,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketCloseComplete()
 
 void FWinHttpConnectionWebSocket::HandleWebSocketRequestError(const int32 WebSocketOperationId, const uint32 ErrorCode)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp WebSocket[%p]: Received Callback Status=[REQUEST_ERROR] OperationId=[%d] ErrorCode=[0x%0.8X]"), this, WebSocketOperationId, ErrorCode);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp WebSocket[%p]: Received Callback Status=[REQUEST_ERROR] OperationId=[%d] ErrorCode=[0x%0.8X]", this, WebSocketOperationId, ErrorCode);
 
 	const FScopeLock ScopeLock(&SyncObject);
 
@@ -750,7 +750,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketRequestError(const int32 WebSoc
 		FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketShutdownFailure(ErrorCode);
 		break;
 	default:
-		UE_LOG(LogWinHttp, Error, TEXT("Unknown WebSocket API (%d) failed with error code 0x%0.8X"), WebSocketOperationId, ErrorCode);
+		UE_LOGF(LogWinHttp, Error, "Unknown WebSocket API (%d) failed with error code 0x%0.8X", WebSocketOperationId, ErrorCode);
 		break;
 	}
 
@@ -810,7 +810,7 @@ void FWinHttpConnectionWebSocket::HandleWebSocketStatusCallback(HINTERNET Resour
 			// This shouldn't happen, but ignoring this case since we don't handle it below
 			if (SocketStatus->eBufferType == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE)
 			{
-				UE_LOG(LogWinHttp, Error, TEXT("WinHttp WebSocket sent unexpected Close message"));
+				UE_LOGF(LogWinHttp, Error, "WinHttp WebSocket sent unexpected Close message");
 				return;
 			}
 

@@ -184,8 +184,8 @@ static bool ReadbackAndVerifyColors(
 
 			if (ExpectedColor != ActualColor)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"%s\"\n\nIndex: %d;"
-					" Expected Data: (%.2f, %.2f, %.2f, %.2f); Actual Data: (%.2f, %.2f, %.2f, %.2f);"),
+				UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"%ls\"\n\nIndex: %d;"
+					" Expected Data: (%.2f, %.2f, %.2f, %.2f); Actual Data: (%.2f, %.2f, %.2f, %.2f);",
 					TestName, Index,
 					ExpectedColor.R, ExpectedColor.G, ExpectedColor.B, ExpectedColor.A,
 					ActualColor.R, ActualColor.G, ActualColor.B, ActualColor.A);
@@ -198,7 +198,7 @@ static bool ReadbackAndVerifyColors(
 
 		if (bExpectedResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"%s\""), TestName);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"%ls\"", TestName);
 		}
 	}
 
@@ -279,7 +279,7 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV(FRHICommandListImmediate& RHICmd
 	FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(RangeDesc, Resources);
 	if (!DescriptorRange)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Failed to allocate RHI Descriptor Range."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Failed to allocate RHI Descriptor Range.");
 		return false;
 	}
 
@@ -326,7 +326,7 @@ bool RHIBindlessTests::Test_DescriptorRange_UpdateWithOffset(FRHICommandListImme
 	FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(RangeDesc, Resources);
 	if (!DescriptorRange)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Failed to allocate RHI Descriptor Range."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Failed to allocate RHI Descriptor Range.");
 		return false;
 	}
 
@@ -436,7 +436,7 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 	FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(RangeDesc, Resources);
 	if (!DescriptorRange)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Failed to allocate RHI Descriptor Range for UAVs."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Failed to allocate RHI Descriptor Range for UAVs.");
 		return false;
 	}
 
@@ -475,8 +475,8 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 
 		if (ExpectedColor != ActualColor)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Descriptor Range UAV\"\n\nIndex: %d;"
-				" Expected Data: (%.2f, %.2f, %.2f, %.2f); Actual Data: (%.2f, %.2f, %.2f, %.2f);"),
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Descriptor Range UAV\"\n\nIndex: %d;"
+				" Expected Data: (%.2f, %.2f, %.2f, %.2f); Actual Data: (%.2f, %.2f, %.2f, %.2f);",
 				Index,
 				ExpectedColor.R, ExpectedColor.G, ExpectedColor.B, ExpectedColor.A,
 				ActualColor.R, ActualColor.G, ActualColor.B, ActualColor.A);
@@ -493,7 +493,7 @@ bool RHIBindlessTests::Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmd
 
 	if (bExpectedResult)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Descriptor Range UAV\""));
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Descriptor Range UAV\"");
 	}
 
 	return bExpectedResult;
@@ -521,7 +521,7 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(FRHICommandListImmediate
 
 	if (!IsDescriptorTypeMaskSupported(ERHIDescriptorTypeMask::SRV | ERHIDescriptorTypeMask::UAV))
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("SRV+UAV Descriptor Range is not supported on this platform. Skipping test."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "SRV+UAV Descriptor Range is not supported on this platform. Skipping test.");
 		return true;
 	}
 
@@ -561,7 +561,7 @@ bool RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(FRHICommandListImmediate
 	FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(RangeDesc, Resources);
 	if (!DescriptorRange)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Unable to allocate RHI Descriptor Range for SRV+UAV."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Display, "Unable to allocate RHI Descriptor Range for SRV+UAV.");
 		return false;
 	}
 
@@ -660,7 +660,7 @@ bool RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes(FRHICommandListIm
 	FDescriptorRangeRHIRef DescriptorRange = RHICmdList.CreateDescriptorRange(RangeDesc, Resources);
 	if (!DescriptorRange)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Failed to allocate RHI Descriptor Range."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Failed to allocate RHI Descriptor Range.");
 		return false;
 	}
 
@@ -754,7 +754,7 @@ bool RHIBindlessTests::Test_BindlessAccessibleUniformBuffer(FRHICommandListImmed
 
 	if (!UniformBuffer)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Bindless Accessible Uniform Buffer\": Failed to create uniform buffer."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Bindless Accessible Uniform Buffer\": Failed to create uniform buffer.");
 		return false;
 	}
 
@@ -762,7 +762,7 @@ bool RHIBindlessTests::Test_BindlessAccessibleUniformBuffer(FRHICommandListImmed
 	const FRHIDescriptorHandle BindlessHandle = UniformBuffer->GetBindlessHandle();
 	if (!BindlessHandle.IsValid())
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Bindless Accessible Uniform Buffer\": Uniform buffer does not have a valid bindless handle."));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Bindless Accessible Uniform Buffer\": Uniform buffer does not have a valid bindless handle.");
 		return false;
 	}
 

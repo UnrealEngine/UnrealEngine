@@ -480,7 +480,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 
@@ -503,7 +503,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 
@@ -526,7 +526,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 
@@ -549,7 +549,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unknown space!"));
+				UE_LOGF(LogNiagara, Warning, "Unknown space!");
 			}
 		}
 

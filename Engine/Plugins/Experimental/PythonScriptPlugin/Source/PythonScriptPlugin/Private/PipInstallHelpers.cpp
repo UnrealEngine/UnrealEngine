@@ -237,7 +237,7 @@ int FPipInstallHelper::GetNumPackagesToInstall()
 	IPipInstall& PipInstall = IPipInstall::Get();
 	if (!PipInstall.InitPipInstall())
 	{
-		UE_LOG(LogPython, Error, TEXT("Unable to initialize Pip Install"));
+		UE_LOGF(LogPython, Error, "Unable to initialize Pip Install");
 		return -1;
 	}
 
@@ -252,7 +252,7 @@ EPipInstallDialogResult FPipInstallHelper::ShowPipInstallDialog(bool bAllowBackg
 	IPipInstall& PipInstall = IPipInstall::Get();
 	if (!PipInstall.InitPipInstall())
 	{
-		UE_LOG(LogPython, Error, TEXT("Unable to initialize Pip Install"));
+		UE_LOGF(LogPython, Error, "Unable to initialize Pip Install");
 		return EPipInstallDialogResult::Error;
 	}
 
@@ -293,7 +293,7 @@ bool FPipInstallHelper::LaunchHeadlessPipInstall()
 	IPipInstall& PipInstall = IPipInstall::Get();
 	if (!PipInstall.InitPipInstall())
 	{
-		UE_LOG(LogPython, Error, TEXT("Unable to initialize Pip Install"));
+		UE_LOGF(LogPython, Error, "Unable to initialize Pip Install");
 		return false;
 	}
 

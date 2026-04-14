@@ -227,7 +227,7 @@ namespace BlackmagicDesign
 	{
 		if (Private::FDevice::GetDevice() == nullptr)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("The api is not initialized"));
+			UE_LOGF(LogBlackmagicCore, Error,"The api is not initialized");
 			return FUniqueIdentifier();
 		}
 
@@ -238,7 +238,7 @@ namespace BlackmagicDesign
 	{
 		if (Private::FDevice::GetDevice() == nullptr)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("The api is not initialized"));
+			UE_LOGF(LogBlackmagicCore, Error,"The api is not initialized");
 			return;
 		}
 
@@ -249,7 +249,7 @@ namespace BlackmagicDesign
 	{
 		if (Private::FDevice::GetDevice() == nullptr)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("The api is not initialized"));
+			UE_LOGF(LogBlackmagicCore, Error,"The api is not initialized");
 			return FUniqueIdentifier();
 		}
 
@@ -260,7 +260,7 @@ namespace BlackmagicDesign
 	{
 		if (Private::FDevice::GetDevice() == nullptr)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("The api is not initialized"));
+			UE_LOGF(LogBlackmagicCore, Error,"The api is not initialized");
 			return;
 		}
 
@@ -271,7 +271,7 @@ namespace BlackmagicDesign
 	{
 		if (Private::FDevice::GetDevice() == nullptr)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("The api is not initialized"));
+			UE_LOGF(LogBlackmagicCore, Error,"The api is not initialized");
 			return false;
 		}
 
@@ -283,13 +283,13 @@ namespace BlackmagicDesign
 #if PLATFORM_WINDOWS
 		if (Private::FDevice::GetDevice() == nullptr)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("The api is not initialized"));
+			UE_LOGF(LogBlackmagicCore, Error,"The api is not initialized");
 			return false;
 		}
 
 		return Private::FDevice::GetDevice()->SendVideoFrameData(InChannelInfo, InFrame);
 #else
-		UE_LOG(LogBlackmagicCore, Error,TEXT("GPU DMA is not available on linux."));
+		UE_LOGF(LogBlackmagicCore, Error,"GPU DMA is not available on linux.");
 		return false;
 #endif
 	}
@@ -303,7 +303,7 @@ namespace BlackmagicDesign
 	{
 		if (Private::FDevice::GetDevice() == nullptr)
 		{
-			UE_LOG(LogBlackmagicCore, Error,TEXT("The api is not initialized"));
+			UE_LOGF(LogBlackmagicCore, Error,"The api is not initialized");
 			return false;
 		}
 

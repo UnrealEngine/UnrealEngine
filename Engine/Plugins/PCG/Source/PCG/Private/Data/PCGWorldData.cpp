@@ -309,7 +309,7 @@ const UPCGBasePointData* UPCGWorldVolumetricData::CreateBasePointData(FPCGContex
 	{
 		if (!Bounds.IsValid && !InBounds.IsValid)
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCG World Volumetric Data cannot generate without sampling bounds. Consider using a Volume Sampler with the Unbounded option disabled."));
+			UE_LOGF(LogPCG, Error, "PCG World Volumetric Data cannot generate without sampling bounds. Consider using a Volume Sampler with the Unbounded option disabled.");
 		}
 
 		UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
@@ -326,7 +326,7 @@ const UPCGBasePointData* UPCGWorldVolumetricData::CreateBasePointData(FPCGContex
 	SamplerParams.Bounds = EffectiveBounds;
 
 	UPCGBasePointData* Data = PCGVolumeSampler::SampleVolume(Context, PointDataClass, SamplerParams, this);
-	UE_LOG(LogPCG, Verbose, TEXT("Volumetric world extracted %d points"), Data->GetNumPoints());
+	UE_LOGF(LogPCG, Verbose, "Volumetric world extracted %d points", Data->GetNumPoints());
 
 	return Data;
 }
@@ -497,7 +497,7 @@ const UPCGBasePointData* UPCGWorldRayHitData::CreateBasePointData(FPCGContext* C
 	{
 		if (!Bounds.IsValid && !InBounds.IsValid)
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCG World Ray Hit Data cannot generate without sampling bounds. Consider using a Surface Sampler with the Unbounded option disabled."));
+			UE_LOGF(LogPCG, Error, "PCG World Ray Hit Data cannot generate without sampling bounds. Consider using a Surface Sampler with the Unbounded option disabled.");
 		}
 
 		UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);

@@ -17,7 +17,7 @@ void FDisplayClusterAppExit::ExitApplication(const FString& Msg, EExitType ExitT
 	if (GEngine && GEngine->IsEditor())
 	{
 #if WITH_EDITOR
-		UE_LOG(LogDisplayClusterModule, Log, TEXT("PIE end requested - %s"), *Msg);
+		UE_LOGF(LogDisplayClusterModule, Log, "PIE end requested - %ls", *Msg);
 		GUnrealEd->RequestEndPlayMap();
 #endif
 	}
@@ -27,7 +27,7 @@ void FDisplayClusterAppExit::ExitApplication(const FString& Msg, EExitType ExitT
 		{
 			if (!IsEngineExitRequested())
 			{
-				UE_LOG(LogDisplayClusterModule, Log, TEXT("Exit requested - %s"), *Msg);
+				UE_LOGF(LogDisplayClusterModule, Log, "Exit requested - %ls", *Msg);
 
 				if (IsInGameThread())
 				{
@@ -47,7 +47,7 @@ void FDisplayClusterAppExit::ExitApplication(const FString& Msg, EExitType ExitT
 		}
 		else if(ExitType == EExitType::KillImmediately)
 		{
-			UE_LOG(LogDisplayClusterModule, Error, TEXT("KillImmediately requested - %s"), *Msg);
+			UE_LOGF(LogDisplayClusterModule, Error, "KillImmediately requested - %ls", *Msg);
 
 			// Linux platform layer doesn't support force kill. Use normal exit instead.
 #if PLATFORM_LINUX

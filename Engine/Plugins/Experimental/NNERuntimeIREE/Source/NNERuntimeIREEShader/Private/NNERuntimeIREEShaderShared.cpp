@@ -91,13 +91,13 @@ void FNNERuntimeIREEResource::RemoveOutstandingCompileId(const int32 InOldOutsta
 {
 	if (0 <= OutstandingCompileShaderMapIds.Remove(InOldOutstandingCompileShaderMapId))
 	{
-		UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("RemoveOutstandingCompileId %p %d"), this, InOldOutstandingCompileShaderMapId);
+		UE_LOGF(LogNNERuntimeIREEShader, Verbose, "RemoveOutstandingCompileId %p %d", this, InOldOutstandingCompileShaderMapId);
 	}
 }
 
 void FNNERuntimeIREEResource::NotifyCompilationFinished(FString const& ResultMessage)
 {
-	UE_LOG(LogNNERuntimeIREEShader, Log, TEXT("%s"), *ResultMessage);
+	UE_LOGF(LogNNERuntimeIREEShader, Log, "%ls", *ResultMessage);
 	FNNERuntimeIREEShaderCompileMessage Message;
 	Message.Type = FNNERuntimeIREEShaderCompileMessage::EMessageType::Info;
 	Message.Text = ResultMessage;
@@ -115,7 +115,7 @@ void FNNERuntimeIREEResource::FinishCompilation()
 	{
 		for (int32 i = 0; i < ShaderMapIdsToFinish.Num(); i++)
 		{
-			UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("FinishCompilation()[%d] %s id %d!"), i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
+			UE_LOGF(LogNNERuntimeIREEShader, Verbose, "FinishCompilation()[%d] %ls id %d!", i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
 		}
 	
 		// Block until the shader maps that we will save have finished being compiled
@@ -170,7 +170,7 @@ void FNNERuntimeIREEResource::GetShaderMapId(EShaderPlatform InPlatform, const I
 #else
 		if (TargetPlatform != nullptr)
 		{
-			UE_LOG(LogNNERuntimeIREEShader, Error, TEXT("FNNERuntimeIREEResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own."));
+			UE_LOGF(LogNNERuntimeIREEShader, Error, "FNNERuntimeIREEResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own.");
 		}
 		OutId.LayoutParams.InitializeForCurrent();
 #endif
@@ -313,7 +313,7 @@ bool FNNERuntimeIREEResource::BeginCompileShaderMap(const FNNERuntimeIREEShaderM
 	}
 	else
 	{
-		UE_LOG(LogNNERuntimeIREEShader, Verbose, TEXT("BeginCompileShaderMap AddUnique %p %d"), this, NewShaderMap->GetCompilingId());
+		UE_LOGF(LogNNERuntimeIREEShader, Verbose, "BeginCompileShaderMap AddUnique %p %d", this, NewShaderMap->GetCompilingId());
 		unimplemented();
 		// OutstandingCompileShaderMapIds.AddUnique(NewShaderMap->GetCompilingId());
 		

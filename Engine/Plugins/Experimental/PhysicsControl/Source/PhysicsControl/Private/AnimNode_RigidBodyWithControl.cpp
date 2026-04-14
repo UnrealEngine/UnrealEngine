@@ -465,12 +465,12 @@ void FAnimNode_RigidBodyWithControl::SetupControls(USkeletalMeshComponent* const
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("Invalid Skeletal Mesh"));
+			UE_LOGF(LogPhysicsControl, Warning, "Invalid Skeletal Mesh");
 		}
 	}
 	else
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Invalid Skeletal Mesh Component"));
+		UE_LOGF(LogPhysicsControl, Warning, "Invalid Skeletal Mesh Component");
 	}
 }
 
@@ -530,7 +530,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 			// being off-screen or LOD changes.
 			if (WorldTimeSeconds - (LastEvalTimeSeconds + DeltaSeconds) > EvaluationResetTime)
 			{
-				UE_LOG(LogPhysicsControl, Verbose, TEXT("%s Time-Based Reset"), *Output.AnimInstanceProxy->GetAnimInstanceName());
+				UE_LOGF(LogPhysicsControl, Verbose, "%ls Time-Based Reset", *Output.AnimInstanceProxy->GetAnimInstanceName());
 				ResetSimulatedTeleportType = ETeleportType::ResetPhysics;
 			}
 		}
@@ -611,7 +611,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 			{
 				case ETeleportType::TeleportPhysics:
 				{
-					UE_LOG(LogPhysicsControl, Verbose, TEXT("%s TeleportPhysics (Scale: %f %f %f)"), *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
+					UE_LOGF(LogPhysicsControl, Verbose, "%ls TeleportPhysics (Scale: %f %f %f)", *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
 
 					// Teleport bodies.
 					for (const UE::PhysicsControl::FOutputBoneData& OutputData : OutputBoneData)
@@ -638,7 +638,7 @@ void FAnimNode_RigidBodyWithControl::EvaluateSkeletalControl_AnyThread(FComponen
 
 				case ETeleportType::ResetPhysics:
 				{
-					UE_LOG(LogPhysicsControl, Verbose, TEXT("%s ResetPhysics (Scale: %f %f %f)"), *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
+					UE_LOGF(LogPhysicsControl, Verbose, "%ls ResetPhysics (Scale: %f %f %f)", *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
 
 					InitSimulationSpace(CompWorldSpaceTM, BaseBoneTM);
 
@@ -1864,7 +1864,7 @@ void FAnimNode_RigidBodyWithControl::InitializeBoneReferences(const FBoneContain
 
 	if (!RequiredBones.IsValid())
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("FAnimNode_RigidBodyWithControl::InitializeBoneReferences: Required bones is invalid for Skeleton %s / SkeletalMesh %s."),
+		UE_LOGF(LogPhysicsControl, Warning, "FAnimNode_RigidBodyWithControl::InitializeBoneReferences: Required bones is invalid for Skeleton %ls / SkeletalMesh %ls.",
 			*GetNameSafe(RequiredBones.GetSkeletonAsset()), *GetNameSafe(RequiredBones.GetSkeletalMeshAsset()));
 		return;
 	}
@@ -1891,7 +1891,7 @@ void FAnimNode_RigidBodyWithControl::InitializeBoneReferences(const FBoneContain
 	{
 		// If the user specified a simulation root that is not used by the skelmesh, issue a warning 
 		// (FAnimNode_RigidBodyWithControl::IsValidToEvaluate will return false and the simulation will not run)
-		UE_LOG(LogPhysicsControl, Log, TEXT("FAnimNode_RigidBodyWithControl: RigidBodyWithControl Simulation Base Bone \'%s\' does not exist on SkeletalMesh %s."), *BaseBoneRef.BoneName.ToString(), *GetNameSafe(RequiredBones.GetSkeletalMeshAsset()));
+		UE_LOGF(LogPhysicsControl, Log, "FAnimNode_RigidBodyWithControl: RigidBodyWithControl Simulation Base Bone \'%ls\' does not exist on SkeletalMesh %ls.", *BaseBoneRef.BoneName.ToString(), *GetNameSafe(RequiredBones.GetSkeletalMeshAsset()));
 	}
 
 	bool bHasInvalidBoneReference = false;

@@ -257,7 +257,7 @@ void FAnimNextStrafeWarpingTask::DoWarpRootMotion(TUniquePtr<UE::UAF::FKeyframeS
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FAnimNextStrafeWarpingTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogAnimNextWarping, Error, "FAnimNextStrafeWarpingTask::Execute, missing RootMotionProvider");
 		return;
 	}
 

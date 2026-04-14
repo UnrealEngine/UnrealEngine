@@ -93,11 +93,11 @@ bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::GetMaximumFrameLatency(FRHI
 
 		if (Result == S_OK)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("Swapchain frame latency: %u"), OutMaximumFrameLatency);
+			UE_LOGF(LogDisplayClusterRenderSync, Verbose, "Swapchain frame latency: %u", OutMaximumFrameLatency);
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Couldn't get maximum frame latency. Error: %x"), Result);
+			UE_LOGF(LogDisplayClusterRenderSync, Warning, "Couldn't get maximum frame latency. Error: %x", Result);
 		}
 
 		return Result == S_OK;
@@ -114,11 +114,11 @@ bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::SetMaximumFrameLatency(FRHI
 
 		if (Result == S_OK)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("Swapchain frame latency was set to: %u"), MaximumFrameLatency);
+			UE_LOGF(LogDisplayClusterRenderSync, Verbose, "Swapchain frame latency was set to: %u", MaximumFrameLatency);
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("Couldn't set maximum frame latency to %u. Error: %x"), MaximumFrameLatency, Result);
+			UE_LOGF(LogDisplayClusterRenderSync, Warning, "Couldn't set maximum frame latency to %u. Error: %x", MaximumFrameLatency, Result);
 		}
 
 		return Result == S_OK;

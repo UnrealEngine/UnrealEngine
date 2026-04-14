@@ -109,7 +109,7 @@ namespace Audio
 
 				if (!Converter.IsValid())
 				{
-					UE_LOG(LogSynthesis, Error, TEXT("ISampleRateConverter failed to create a sample rate converter"));
+					UE_LOGF(LogSynthesis, Error, "ISampleRateConverter failed to create a sample rate converter");
 					return false;
 				}
 
@@ -264,13 +264,13 @@ namespace Audio
 		// Check valid sample rates
 		if (InInitData.ImpulseSampleRate <= 0.f)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid impulse sample rate: %f."), InInitData.ImpulseSampleRate);
+			UE_LOGF(LogSynthesis, Error, "Invalid impulse sample rate: %f.", InInitData.ImpulseSampleRate);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
 		if (InInitData.TargetSampleRate <= 0.f)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid target sample rate: %f."), InInitData.TargetSampleRate);
+			UE_LOGF(LogSynthesis, Error, "Invalid target sample rate: %f.", InInitData.TargetSampleRate);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
@@ -279,19 +279,19 @@ namespace Audio
 		// Check valid channel counts
 		if (AlgoSettings.NumInputChannels < 1)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid num input channels: %d"), AlgoSettings.NumInputChannels);
+			UE_LOGF(LogSynthesis, Error, "Invalid num input channels: %d", AlgoSettings.NumInputChannels);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 		
 		if (AlgoSettings.NumOutputChannels < 1)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid num output channels: %d"), AlgoSettings.NumOutputChannels);
+			UE_LOGF(LogSynthesis, Error, "Invalid num output channels: %d", AlgoSettings.NumOutputChannels);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
 		if (AlgoSettings.NumImpulseResponses < 1)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid num impulse responses: %d"), AlgoSettings.NumImpulseResponses);
+			UE_LOGF(LogSynthesis, Error, "Invalid num impulse responses: %d", AlgoSettings.NumImpulseResponses);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
@@ -302,7 +302,7 @@ namespace Audio
 
 		if (!bValidInputFormat)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid input audio format. Channel count: %d"), InputAudioFormat.NumChannels);
+			UE_LOGF(LogSynthesis, Error, "Invalid input audio format. Channel count: %d", InputAudioFormat.NumChannels);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
@@ -311,7 +311,7 @@ namespace Audio
 
 		if (!bMatchingInputFormat)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Mismatched input format. Received %d input channels. Expected %d."), InputAudioFormat.NumChannels, AlgoSettings.NumInputChannels);
+			UE_LOGF(LogSynthesis, Error, "Mismatched input format. Received %d input channels. Expected %d.", InputAudioFormat.NumChannels, AlgoSettings.NumInputChannels);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
@@ -322,7 +322,7 @@ namespace Audio
 
 		if (!bValidOutputFormat)
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Invalid output audio format. Channel count: %d"), OutputAudioFormat.NumChannels);
+			UE_LOGF(LogSynthesis, Error, "Invalid output audio format. Channel count: %d", OutputAudioFormat.NumChannels);
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
@@ -331,7 +331,7 @@ namespace Audio
 
 		if (!ConvolutionAlgorithm.IsValid())
 		{
-			UE_LOG(LogSynthesis, Warning, TEXT("Failed to create convolution algorithm for convolution reverb."));
+			UE_LOGF(LogSynthesis, Warning, "Failed to create convolution algorithm for convolution reverb.");
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
@@ -340,7 +340,7 @@ namespace Audio
 
 		if (!bSuccess)
 		{
-			UE_LOG(LogSynthesis, Warning, TEXT("Failed to set impulse responses on convolution algorithm."));
+			UE_LOGF(LogSynthesis, Warning, "Failed to set impulse responses on convolution algorithm.");
 			return TUniquePtr<FConvolutionReverb>();
 		}
 
@@ -362,7 +362,7 @@ namespace Audio
 
 			if (!InputConverter.IsValid())
 			{
-				UE_LOG(LogSynthesis, Warning, TEXT("Failed to convert input audio format to convolution reverb input format."));
+				UE_LOGF(LogSynthesis, Warning, "Failed to convert input audio format to convolution reverb input format.");
 				return TUniquePtr<FConvolutionReverb>();
 			}
 		}
@@ -387,7 +387,7 @@ namespace Audio
 			TArray<EAudioMixerChannel::Type> ReverbChannelTypes;
 			if (!GetReverbOutputChannelTypesForNumChannels(AlgoSettings.NumOutputChannels, ReverbChannelTypes))
 			{
-				UE_LOG(LogSynthesis, Warning, TEXT("Failed to handle reverb output channel count [%d]"), AlgoSettings.NumOutputChannels);
+				UE_LOGF(LogSynthesis, Warning, "Failed to handle reverb output channel count [%d]", AlgoSettings.NumOutputChannels);
 				return TUniquePtr<FConvolutionReverb>();
 			}
 
@@ -395,7 +395,7 @@ namespace Audio
 			TArray<EAudioMixerChannel::Type> OutputAudioChannelTypes;
 			if (!GetSubmixChannelOrderForNumChannels(OutputAudioFormat.NumChannels, OutputAudioChannelTypes))
 			{
-				UE_LOG(LogSynthesis, Warning, TEXT("Failed to handle output audio channel count [%d]"), OutputAudioFormat.NumChannels);
+				UE_LOGF(LogSynthesis, Warning, "Failed to handle output audio channel count [%d]", OutputAudioFormat.NumChannels);
 				return TUniquePtr<FConvolutionReverb>();
 			}
 
@@ -499,12 +499,12 @@ namespace Audio
 		// Our convolution algorithm should have equal number of input and output channels.
 		if (InNumInputChannels != GetNumInputChannels())
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Convolution num input channel mismatch. Expected %d, got %d"), GetNumInputChannels(), InNumInputChannels);
+			UE_LOGF(LogSynthesis, Error, "Convolution num input channel mismatch. Expected %d, got %d", GetNumInputChannels(), InNumInputChannels);
 			return;
 		}
 		else if (InNumOutputChannels != GetNumOutputChannels())
 		{
-			UE_LOG(LogSynthesis, Error, TEXT("Convolution num output channel mismatch. Expected %d, got %d"), GetNumOutputChannels(), InNumOutputChannels);
+			UE_LOGF(LogSynthesis, Error, "Convolution num output channel mismatch. Expected %d, got %d", GetNumOutputChannels(), InNumOutputChannels);
 			return;
 		}
 

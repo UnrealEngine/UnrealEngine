@@ -259,7 +259,7 @@ namespace UE::Interchange::Private
 
 		if (!Actor || !TransformTrackNode.GetCustomActorDependencyUid(SceneNodeUid))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Cannot find actor for animation track %s"), *TransformTrackNode.GetDisplayLabel());
+			UE_LOGF(LogInterchangeImport, Warning, "Cannot find actor for animation track %ls", *TransformTrackNode.GetDisplayLabel());
 			return;
 		}
 
@@ -267,7 +267,7 @@ namespace UE::Interchange::Private
 		FInterchangeAnimationPayLoadKey PayloadKey;
 		if (!TransformTrackNode.GetCustomAnimationPayloadKey(PayloadKey))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("No payload key for animation track %s on actor %s"), *TransformTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
+			UE_LOGF(LogInterchangeImport, Warning, "No payload key for animation track %ls on actor %ls", *TransformTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
 			return;
 		}
 
@@ -275,7 +275,7 @@ namespace UE::Interchange::Private
 		
 		if (PayloadDataArray.Num() != 1 || PayloadDataArray[0].Curves.Num() != 9)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("No payload for animation track %s on actor %s"), *TransformTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
+			UE_LOGF(LogInterchangeImport, Warning, "No payload for animation track %ls on actor %ls", *TransformTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
 			return;
 		}
 
@@ -482,7 +482,7 @@ namespace UE::Interchange::Private
 		FString TrackSetNodeUid;
 		if (!InstanceNode.GetCustomTrackSetDependencyUid(TrackSetNodeUid))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("No unique id specified for the animation track set referenced by animation track %s."), *InstanceNode.GetDisplayLabel());
+			UE_LOGF(LogInterchangeImport, Error, "No unique id specified for the animation track set referenced by animation track %ls.", *InstanceNode.GetDisplayLabel());
 			return;
 		}
 
@@ -492,7 +492,7 @@ namespace UE::Interchange::Private
 		FString InstanceNodeDisplayLabel = InstanceNode.GetDisplayLabel();
 		auto LogMissingTrackError = [&InstanceNodeDisplayLabel]()
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Cannot find factory of animation track set referenced by animation track %s."), *InstanceNodeDisplayLabel);
+			UE_LOGF(LogInterchangeImport, Error, "Cannot find factory of animation track set referenced by animation track %ls.", *InstanceNodeDisplayLabel);
 		};
 
 		if (!InstanceFactoryNode)
@@ -582,7 +582,7 @@ namespace UE::Interchange::Private
 
 		if (!Actor || !AnimationTrackNode.GetCustomActorDependencyUid(SceneNodeUid))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Cannot find actor for animation track %s"), *AnimationTrackNode.GetDisplayLabel());
+			UE_LOGF(LogInterchangeImport, Warning, "Cannot find actor for animation track %ls", *AnimationTrackNode.GetDisplayLabel());
 			return;
 		}
 
@@ -590,7 +590,7 @@ namespace UE::Interchange::Private
 		FInterchangeAnimationPayLoadKey PayloadKey;
 		if (!AnimationTrackNode.GetCustomAnimationPayloadKey(PayloadKey))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("No payload key for animation track %s on actor %s"), *AnimationTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
+			UE_LOGF(LogInterchangeImport, Warning, "No payload key for animation track %ls on actor %ls", *AnimationTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
 			return;
 		}
 
@@ -598,7 +598,7 @@ namespace UE::Interchange::Private
 		
 		if (PayloadDataArray.Num() != 1 || (PayloadDataArray[0].StepCurves.IsEmpty() && PayloadDataArray[0].Curves.IsEmpty()))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("No payload for animation track %s on actor %s"), *AnimationTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
+			UE_LOGF(LogInterchangeImport, Warning, "No payload for animation track %ls on actor %ls", *AnimationTrackNode.GetDisplayLabel(), *Actor->GetActorLabel());
 			return;
 		}
 
@@ -811,7 +811,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeLevelSequenceFactory::Be
 	FImportAssetResult ImportAssetResult;
 #if !WITH_EDITOR || !WITH_EDITORONLY_DATA
 
-	UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import levelsequence asset in runtime, this is an editor only feature."));
+	UE_LOGF(LogInterchangeImport, Error, "Cannot import levelsequence asset in runtime, this is an editor only feature.");
 	return ImportAssetResult;
 #else
 
@@ -845,7 +845,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeLevelSequenceFactory::Be
 
 	if (!UE::Interchange::Private::HasActorToUse(Arguments.NodeContainer, FactoryNode))
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Level sequence asset, %s, not imported, because all referenced actors are missing."), *FactoryNode->GetDisplayLabel());
+		UE_LOGF(LogInterchangeImport, Warning, "Level sequence asset, %ls, not imported, because all referenced actors are missing.", *FactoryNode->GetDisplayLabel());
 		return ImportAssetResult;
 	}
 
@@ -876,7 +876,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeLevelSequenceFactory::Be
 
 	if (!LevelSequence)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create LevelSequence asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create LevelSequence asset %ls", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -895,7 +895,7 @@ UObject* UInterchangeLevelSequenceFactory::ImportObjectSourceData(const FImportA
 
 #if !WITH_EDITOR || !WITH_EDITORONLY_DATA
 	// TODO: Can we import ULevelSequence at runtime
-	UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import LevelSequence asset in runtime, this is an editor only feature."));
+	UE_LOGF(LogInterchangeImport, Error, "Cannot import LevelSequence asset in runtime, this is an editor only feature.");
 	return nullptr;
 
 #else
@@ -929,7 +929,7 @@ UObject* UInterchangeLevelSequenceFactory::ImportObjectSourceData(const FImportA
 	const IInterchangeAnimationPayloadInterface* AnimSequenceTranslatorPayloadInterface = Cast<IInterchangeAnimationPayloadInterface>(Arguments.Translator);
 	if (!AnimSequenceTranslatorPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import LevelSequence, the translator do not implement the IInterchangeAnimationPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import LevelSequence, the translator do not implement the IInterchangeAnimationPayloadInterface.");
 		return nullptr;
 	}
 
@@ -937,7 +937,7 @@ UObject* UInterchangeLevelSequenceFactory::ImportObjectSourceData(const FImportA
 
 	if (!ExistingAsset)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not import the LevelSequence asset %s, because the asset do not exist."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not import the LevelSequence asset %ls, because the asset do not exist.", *Arguments.AssetName);
 		return nullptr;
 	}
 

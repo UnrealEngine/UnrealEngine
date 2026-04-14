@@ -59,7 +59,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (InputTensorDescs[0].GetShape().Rank() != OutputTensorDescs[0].GetShape().Rank())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("GlobalPool: Operators requires the output to have the same rank as the input."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "GlobalPool: Operators requires the output to have the same rank as the input.");
 				return false;
 			}
 
@@ -67,7 +67,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (InputRank <= FirstReducedDimension)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("GlobalPool: Operators requires input tensor to be at least 3-D (but got rank %d)"), InputRank);
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "GlobalPool: Operators requires input tensor to be at least 3-D (but got rank %d)", InputRank);
 				return false;
 			}
 

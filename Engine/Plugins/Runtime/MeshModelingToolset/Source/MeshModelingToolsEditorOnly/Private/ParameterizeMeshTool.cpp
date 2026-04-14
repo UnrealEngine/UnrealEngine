@@ -115,7 +115,7 @@ void UParameterizeMeshTool::Setup()
 			// If mesh is also empty, just create some small valid Bounds
 			if (!Bounds.IsValid)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("Auto UV Tool started on mesh with empty bounding box"));
+				UE_LOGF(LogGeometry, Warning, "Auto UV Tool started on mesh with empty bounding box");
 				constexpr double SmallSize = FMathd::ZeroTolerance;
 				Bounds = FBox(FVector(-1, -1, -1) * SmallSize, FVector(1, 1, 1) * SmallSize);
 			}

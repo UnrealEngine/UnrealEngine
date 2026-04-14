@@ -35,7 +35,7 @@ void UAvaText3DComponent::Serialize(FArchive& InArchive)
 
 	if (Version < FText3DComponentVersion::LatestVersion)
 	{
-		UE_LOG(LogAva, Log, TEXT("AvaText3D : Migrating from %i to %i version"), Version, FText3DComponentVersion::LatestVersion)
+		UE_LOGF(LogAva, Log, "AvaText3D : Migrating from %i to %i version", Version, FText3DComponentVersion::LatestVersion)
 
 		if (Version < FText3DComponentVersion::Extensions)
 		{

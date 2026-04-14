@@ -178,7 +178,7 @@ void AScreenshotFunctionalTestBase::PrepareForScreenshot()
 
 					if (ScreenshotViewportSize != QuantizedScreenshotViewportSize)
 					{
-						UE_LOG(LogScreenshotFunctionalTest, Warning, TEXT("Screenshot size %s does not match quantized screenshot size %s, emulated splitscreen rendering may behave incorrectly."),
+						UE_LOGF(LogScreenshotFunctionalTest, Warning, "Screenshot size %ls does not match quantized screenshot size %ls, emulated splitscreen rendering may behave incorrectly.",
 							*ScreenshotViewportSize.ToString(), *QuantizedScreenshotViewportSize.ToString());
 					}
 				}

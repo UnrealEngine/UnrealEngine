@@ -31,10 +31,10 @@ void UMoviePipelineVideoOutputBase::OnShotFinishedImpl(const UMoviePipelineExecu
 		FString FullPath = OutputSettings->OutputDirectory.Path / OutputSettings->FileNameFormat;
 		if (!(FullPath.Contains(TEXT("{shot_name}")) || FullPath.Contains(TEXT("{camera_name}"))))
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Warning, TEXT("Asked MoviePipeline to flush file writes to disk after each shot, but filename format doesn't seem to separate video files per shot. This will cause the file to overwrite itself, is this intended?"));
+			UE_LOGF(LogMovieRenderPipelineIO, Warning, "Asked MoviePipeline to flush file writes to disk after each shot, but filename format doesn't seem to separate video files per shot. This will cause the file to overwrite itself, is this intended?");
 		}
 
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("MoviePipelineVideoOutputBase flushing %d tasks to disk..."), AllWriters.Num());
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "MoviePipelineVideoOutputBase flushing %d tasks to disk...", AllWriters.Num());
 		const double FlushBeginTime = FPlatformTime::Seconds();
 
 		// Despite what the comments indicate, there's no actual queue of tasks here, so we can just call BeginFinalize/Finalize.
@@ -43,7 +43,7 @@ void UMoviePipelineVideoOutputBase::OnShotFinishedImpl(const UMoviePipelineExecu
 		FinalizeImpl();
 
 		const float ElapsedS = float((FPlatformTime::Seconds() - FlushBeginTime));
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("Finished flushing tasks to disk after %2.2fs!"), ElapsedS);
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "Finished flushing tasks to disk after %2.2fs!", ElapsedS);
 	}
 }
 
@@ -219,7 +219,7 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 				if (bHasError)
 				{
 					OutputWriter->Get<1>().SetValue(false);
-					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to initialize encoder for FileName: %s"), *FinalFilePath);
+					UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to initialize encoder for FileName: %ls", *FinalFilePath);
 					continue;
 				}
 			}
@@ -227,7 +227,7 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 
 		if (!OutputWriter)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to generate writer for FileName: %s"), *FinalFilePath);
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to generate writer for FileName: %ls", *FinalFilePath);
 			continue;
 		}
 

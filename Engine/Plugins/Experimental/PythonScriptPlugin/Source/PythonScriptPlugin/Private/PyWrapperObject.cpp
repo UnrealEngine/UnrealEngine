@@ -2238,7 +2238,7 @@ DEFINE_FUNCTION(UPythonGeneratedClass::CallPythonFunction)
 
 		if (!FuncDef.IsValid())
 		{
-			UE_LOG(LogPython, Error, TEXT("Failed to find Python function for '%s' on '%s'"), *Func->GetName(), *This->GetName());
+			UE_LOGF(LogPython, Error, "Failed to find Python function for '%ls' on '%ls'", *Func->GetName(), *This->GetName());
 		}
 	}
 
@@ -2251,7 +2251,7 @@ DEFINE_FUNCTION(UPythonGeneratedClass::CallPythonFunction)
 		PySelf = FPyObjectPtr::StealReference((PyObject*)FPyWrapperObjectFactory::Get().CreateInstance(P_THIS_OBJECT));
 		if (!PySelf)
 		{
-			UE_LOG(LogPython, Error, TEXT("Failed to create a Python wrapper for '%s'"), *P_THIS_OBJECT->GetName());
+			UE_LOGF(LogPython, Error, "Failed to create a Python wrapper for '%ls'", *P_THIS_OBJECT->GetName());
 			bSelfError = true;
 		}
 	}

@@ -62,7 +62,7 @@ void FImgMediaLoaderWork::DoThreadedWork()
 {
 	TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> Frame;
 	float WorkTime = 0.0f;
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Starting to read %i"), this, FrameNumber);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Starting to read %i", this, FrameNumber);
 
 	if (FrameNumber == INDEX_NONE)
 	{

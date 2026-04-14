@@ -105,7 +105,7 @@ namespace UE::DynamicMaterialEditor::Private
 			? FString::Printf(TEXT("%s (Source: %s)"), *InMessage, *InSource->GetPathName())
 			: InMessage;
 
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogDynamicMaterialEditor, Error, "%ls", *Message);
 
 		if (bAllowUIFeedback && bInToast)
 		{

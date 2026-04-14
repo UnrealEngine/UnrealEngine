@@ -1511,7 +1511,7 @@ void FControlRigParameterTrackEditor::BakeInvertedPose(UControlRig* InControlRig
 
 	if (ExportOptions == nullptr || MovieScene == nullptr || SkelMeshComp == nullptr)
 	{
-		UE_LOG(LogMovieScene, Error, TEXT("FControlRigParameterTrackEditor::BakeInvertedPose All parameters must be valid."));
+		UE_LOGF(LogMovieScene, Error, "FControlRigParameterTrackEditor::BakeInvertedPose All parameters must be valid.");
 		return;
 	}
 
@@ -2268,7 +2268,7 @@ static UMovieSceneControlRigParameterTrack* AddControlRig(TSharedPtr<ISequencer>
 
 	if (bIsAdditiveControlRig && InSource.GetRigClass() != UFKControlRig::StaticClass() && !InSource.GetSupportedEvents().Contains(FRigUnit_InverseExecution::EventName))
 	{
-		UE_LOG(LogControlRigEditor, Error, TEXT("Cannot add an additive control rig which does not contain a backwards solve event."));
+		UE_LOGF(LogControlRigEditor, Error, "Cannot add an additive control rig which does not contain a backwards solve event.");
 		return nullptr;
 	}
 
@@ -6634,7 +6634,7 @@ bool FControlRigParameterTrackEditor::CollapseAllLayers(TSharedPtr<ISequencer>&S
 			//make sure right type
 			if (Sections.Num() < 1)
 			{
-				UE_LOG(LogControlRigEditor, Log, TEXT("CollapseAllSections::No sections on track"));
+				UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections::No sections on track");
 				return false;
 			}
 			if (UMovieSceneControlRigParameterSection* ParameterSection = Cast<UMovieSceneControlRigParameterSection>(Sections[0]))
@@ -6768,17 +6768,17 @@ bool FControlRigParameterTrackEditor::CollapseAllLayers(TSharedPtr<ISequencer>&S
 				}
 				else
 				{
-					UE_LOG(LogControlRigEditor, Log, TEXT("CollapseAllSections:: First section is not additive"));
+					UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: First section is not additive");
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogControlRigEditor, Log, TEXT("CollapseAllSections:: No Control Rig section"));
+				UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: No Control Rig section");
 				return false;
 			}
 		}
-		UE_LOG(LogControlRigEditor, Log, TEXT("CollapseAllSections:: Sequencer or track is invalid"));
+		UE_LOGF(LogControlRigEditor, Log, "CollapseAllSections:: Sequencer or track is invalid");
 	}
 	return false;
 }

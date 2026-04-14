@@ -60,7 +60,7 @@ template <typename ObjectType>
 TChaosVDObjectPool<ObjectType>::~TChaosVDObjectPool()
 {
 	float HitMissRatio = PoolRequests > 0 ? ((static_cast<float>(PoolHits) / static_cast<float>(PoolRequests)) * 100.0f) : 0;
-	UE_LOG(LogChaosVDEditor, Log, TEXT("Object pooling Statics for pool [%s] | Hits [%d] | Total Acquire requests [%d] | [%f] percent hit/miss ratio"), *PoolName, PoolHits,  PoolRequests, HitMissRatio);
+	UE_LOGF(LogChaosVDEditor, Log, "Object pooling Statics for pool [%ls] | Hits [%d] | Total Acquire requests [%d] | [%f] percent hit/miss ratio", *PoolName, PoolHits,  PoolRequests, HitMissRatio);
 
 	if (FChaosVDObjectPoolCVars::bUseObjectPool)
 	{

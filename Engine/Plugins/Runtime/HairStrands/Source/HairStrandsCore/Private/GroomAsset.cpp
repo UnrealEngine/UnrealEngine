@@ -235,10 +235,10 @@ void DumpLoadedGroomAssets(IConsoleVariable* InCVarPakTesterEnabled)
 
 	FGroomAssetMemoryStats Total;
 
-	UE_LOG(LogHairStrands, Log, TEXT("[Groom] ##### UGroomAssets #####"));
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
-	UE_LOG(LogHairStrands, Log, TEXT("--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards|     Meshes) -    GPU Total (     Guides|    Strands|      Cards|     Meshes) - Asset Name "));
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
+	UE_LOGF(LogHairStrands, Log, "[Groom] ##### UGroomAssets #####");
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
+	UE_LOGF(LogHairStrands, Log, "--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards|     Meshes) -    GPU Total (     Guides|    Strands|      Cards|     Meshes) - Asset Name ");
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
 	FString OutputData;
 	for (TObjectIterator<UGroomAsset> AssetIt; AssetIt; ++AssetIt)
 	{
@@ -252,9 +252,9 @@ void DumpLoadedGroomAssets(IConsoleVariable* InCVarPakTesterEnabled)
 				const uint32 LODCount = AssetIt->GetHairGroupsLOD()[GroupIt].LODs.Num();
 				if (bDetails)
 				{
-//					UE_LOG(LogHairStrands, Log, TEXT("--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards|     Meshes) -    GPU Total (     Guides|    Strands|      Cards|     Meshes) - Asset Name "));
-//					UE_LOG(LogHairStrands, Log, TEXT("-- 00/00 -  00 -  0000.0Mb (0000.0Mb |0000.0Mb|0000.0Mb |0000.0Mb) -  0000.0Mb (0000.0Mb|0000.0Mb|0000.0Mb|0000.0Mb) - AssetName"));
-					UE_LOG(LogHairStrands, Log, TEXT("-- %2d/%2d -  %2d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) - %s"), 
+//					UE_LOGF(LogHairStrands, Log, "--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards|     Meshes) -    GPU Total (     Guides|    Strands|      Cards|     Meshes) - Asset Name ");
+//					UE_LOGF(LogHairStrands, Log, "-- 00/00 -  00 -  0000.0Mb (0000.0Mb |0000.0Mb|0000.0Mb |0000.0Mb) -  0000.0Mb (0000.0Mb|0000.0Mb|0000.0Mb|0000.0Mb) - AssetName");
+					UE_LOGF(LogHairStrands, Log, "-- %2d/%2d -  %2d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) - %ls", 
 						GroupIt,
 						GroupCount,
 						LODCount, 
@@ -277,8 +277,8 @@ void DumpLoadedGroomAssets(IConsoleVariable* InCVarPakTesterEnabled)
 		}
 	}
 
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
-	UE_LOG(LogHairStrands, Log, TEXT("-- A:%3d|G:%3d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb)"),
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
+	UE_LOGF(LogHairStrands, Log, "-- A:%3d|G:%3d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb)",
 		Total_Asset,
 		Total_Group,
 		Total.GetTotalCPUSize() * ToMb,
@@ -359,10 +359,10 @@ void DumpLoadedGroomBindingAssets(IConsoleVariable* InCVarPakTesterEnabled)
 
 	FGroomBindingAssetMemoryStats Total;
 	
-	UE_LOG(LogHairStrands, Log, TEXT("[Groom] ##### UGroomBindingAssets #####"));
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
-	UE_LOG(LogHairStrands, Log, TEXT("--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards) -    GPU Total (     Guides|    Strands|      Cards) - Asset Name "));
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
+	UE_LOGF(LogHairStrands, Log, "[Groom] ##### UGroomBindingAssets #####");
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
+	UE_LOGF(LogHairStrands, Log, "--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards) -    GPU Total (     Guides|    Strands|      Cards) - Asset Name ");
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
 	FString OutputData;
 	for (TObjectIterator<UGroomBindingAsset> AssetIt; AssetIt; ++AssetIt)
 	{
@@ -377,9 +377,9 @@ void DumpLoadedGroomBindingAssets(IConsoleVariable* InCVarPakTesterEnabled)
 				const uint32 SkelLODCount = AssetIt->GetHairGroupsPlatformData()[GroupIt].RenRootBulkDatas.Num();
 				if (bDetails)
 				{
-//					UE_LOG(LogHairStrands, Log, TEXT("--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards) -    GPU Total (     Guides|    Strands|      Cards) - Asset Name "));
-//					UE_LOG(LogHairStrands, Log, TEXT("-- 00/00 -  00 -  0000.0Mb (0000.0Mb |0000.0Mb|0000.0Mb) -  0000.0Mb (0000.0Mb|0000.0Mb|0000.0Mb) - AssetName"));
-					UE_LOG(LogHairStrands, Log, TEXT("-- %2d/%2d -  %2d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb) - %s"), 
+//					UE_LOGF(LogHairStrands, Log, "--  No.  - LOD -    CPU Total (     Guides|    Strands|      Cards) -    GPU Total (     Guides|    Strands|      Cards) - Asset Name ");
+//					UE_LOGF(LogHairStrands, Log, "-- 00/00 -  00 -  0000.0Mb (0000.0Mb |0000.0Mb|0000.0Mb) -  0000.0Mb (0000.0Mb|0000.0Mb|0000.0Mb) - AssetName");
+					UE_LOGF(LogHairStrands, Log, "-- %2d/%2d -  %2d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb) - %ls", 
 						GroupIt,
 						GroupCount,
 						SkelLODCount,
@@ -399,8 +399,8 @@ void DumpLoadedGroomBindingAssets(IConsoleVariable* InCVarPakTesterEnabled)
 			Total_Group += GroupCount;
 		}
 	}
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
-	UE_LOG(LogHairStrands, Log, TEXT("-- A:%3d|G:%3d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb)"),
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
+	UE_LOGF(LogHairStrands, Log, "-- A:%3d|G:%3d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb) -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb)",
 		Total_Asset,
 		Total_Group,
 		Total.GetTotalCPUSize() * ToMb,
@@ -900,7 +900,7 @@ void UGroomAsset::Serialize(FArchive& Ar)
 	else
 	{
 		// Old format serialized the computed groom data directly, but are no longer supported
-		UE_LOG(LogHairStrands, Error, TEXT("[Groom] The groom asset %s is too old. Please reimported the groom from its original source file."), *GetName());
+		UE_LOGF(LogHairStrands, Error, "[Groom] The groom asset %ls is too old. Please reimported the groom from its original source file.", *GetName());
 	}
 }
 
@@ -1369,7 +1369,7 @@ void UGroomAsset::PostLoad()
 		else
 		{
 			// Old format serialized the computed groom data directly, but are no longer supported
-			UE_LOG(LogHairStrands, Error, TEXT("[Groom] The groom asset %s is too old. Please reimported the groom from its original source file."), *GetName());
+			UE_LOGF(LogHairStrands, Error, "[Groom] The groom asset %ls is too old. Please reimported the groom from its original source file.", *GetName());
 			SetNumGroup(0, false);
 		}
 	}
@@ -1469,7 +1469,7 @@ void UGroomAsset::PostLoad()
 			Async(EAsyncExecution::LargeThreadPool,
 				[this]()
 				{
-					UE_LOG(LogHairStrands, Log, TEXT("[Groom] %s is fully cached. Loading it asynchronously."), *GetName());
+					UE_LOGF(LogHairStrands, Log, "[Groom] %ls is fully cached. Loading it asynchronously.", *GetName());
 
 					if (CacheDerivedDatas() && !bRetryLoadFromGameThread)
 					{
@@ -1491,7 +1491,7 @@ void UGroomAsset::PostLoad()
 					}
 					else
 					{
-						UE_LOG(LogHairStrands, Log, TEXT("[Groom] %s failed to load asynchronously. Trying synchronous load."), *GetName());
+						UE_LOGF(LogHairStrands, Log, "[Groom] %ls failed to load asynchronously. Trying synchronous load.", *GetName());
 
 						// Load might have failed because if failed to fetch the data from the DDC
 						// Retry a sync load from the game thread
@@ -2664,7 +2664,7 @@ bool UGroomAsset::CacheStrandsData(uint32 GroupIndex, FString& OutDerivedDataKey
 
 		if (bHasStrands)
 		{
-			UE_LOG(LogHairStrands, Error, TEXT("[Groom] The groom asset %s is too old. Please reimported the groom from its original source file."), *GetName());
+			UE_LOGF(LogHairStrands, Error, "[Groom] The groom asset %ls is too old. Please reimported the groom from its original source file.", *GetName());
 		}
 		return false;
 	}
@@ -2698,7 +2698,7 @@ bool UGroomAsset::CacheStrandsData(uint32 GroupIndex, FString& OutDerivedDataKey
 	bool bSuccess = false;
 	if (Data)
 	{
-		UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[Groom/DDC] Strands - Found (Groom:%s Group6:%d)."), *GetName(), GroupIndex);
+		UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[Groom/DDC] Strands - Found (Groom:%ls Group6:%d).", *GetName(), GroupIndex);
 
 		// Reset hair group data to ensure previously loaded bulk data are cleared/cleaned prior to load new data.
 		PlatformData = FHairGroupPlatformData();
@@ -2718,13 +2718,13 @@ bool UGroomAsset::CacheStrandsData(uint32 GroupIndex, FString& OutDerivedDataKey
 			return false;
 		}
 
-		UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[Groom/DDC] Strands - Not found (Groom:%s Group:%d)."), *GetName(), GroupIndex);
+		UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[Groom/DDC] Strands - Not found (Groom:%ls Group:%d).", *GetName(), GroupIndex);
 
 		const FHairDescriptionGroups& LocalHairDescriptionGroups = GetHairDescriptionGroups();
 
 		if (!LocalHairDescriptionGroups.IsValid())
 		{
-			UE_LOG(LogHairStrands, Warning, TEXT("[Groom] The groom asset %s does not have valid hair groups."), *GetName());
+			UE_LOGF(LogHairStrands, Warning, "[Groom] The groom asset %ls does not have valid hair groups.", *GetName());
 			return false;
 		}
 
@@ -2875,14 +2875,14 @@ bool UGroomAsset::CacheCardsData(uint32 GroupIndex, const FString& StrandsKey)
 	FHairGroupPlatformData& HairGroupData = GetHairGroupsPlatformData()[GroupIndex];
 	if (Data)
 	{
-		UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[Groom/DDC] Cards - Found (Groom:%s Group:%d)."), *GetName(), GroupIndex);
+		UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[Groom/DDC] Cards - Found (Groom:%ls Group:%d).", *GetName(), GroupIndex);
 		
 		FMemoryReaderView Ar(Data, /*bIsPersistent*/ true);
 		InternalSerializeCards(Ar, this, HairGroupData.Cards.LODs);
 	}
 	else
 	{
-		UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[Groom/DDC] Cards - Not found (Groom:%s Group:%d)."), *GetName(), GroupIndex);
+		UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[Groom/DDC] Cards - Not found (Groom:%ls Group:%d).", *GetName(), GroupIndex);
 
 		const bool bSucceed = BuildHairGroup_Cards(GroupIndex);
 		if (!bSucceed)
@@ -2956,14 +2956,14 @@ bool UGroomAsset::CacheMeshesData(uint32 GroupIndex)
 	FHairGroupPlatformData& HairGroupData = GetHairGroupsPlatformData()[GroupIndex];
 	if (Data)
 	{
-		UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[Groom/DDC] Meshes - Found (Groom:%s Group:%d)."), *GetName(), GroupIndex);
+		UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[Groom/DDC] Meshes - Found (Groom:%ls Group:%d).", *GetName(), GroupIndex);
 
 		FMemoryReaderView Ar(Data, /*bIsPersistent*/ true);
 		InternalSerializeMeshes(Ar, this, HairGroupData.Meshes.LODs);
 	}
 	else
 	{
-		UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[Groom/DDC] Meshes - Not found (Groom:%s Group:%d)."), *GetName(), GroupIndex);
+		UE_CLOGF(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, "[Groom/DDC] Meshes - Not found (Groom:%ls Group:%d).", *GetName(), GroupIndex);
 
 		const bool bSucceed = BuildHairGroup_Meshes(GroupIndex);
 		if (!bSucceed)
@@ -3133,7 +3133,7 @@ bool UGroomAsset::BuildHairGroup_Cards(uint32 GroupIndex)
 				bSuccess = InternalImportCardGeometry(Desc, LocalHairDescriptionGroups, LocalInterpolationGroups, LOD.BulkData, LODGuidesData, LOD.InterpolationBulkData);
 				if (!bSuccess)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("Failed to import cards from %s for Group %d LOD %d."), *CardsMesh->GetName(), GroupIndex, LODIt);
+					UE_LOGF(LogHairStrands, Warning, "Failed to import cards from %ls for Group %d LOD %d.", *CardsMesh->GetName(), GroupIndex, LODIt);
 					LOD.BulkData.Reset();
 				}
 			}

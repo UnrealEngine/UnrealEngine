@@ -383,7 +383,7 @@ void FRemoteSessionsManager::StopSessionDiscovery(const FGuid& InDebuggerGuid)
 {
 	const int32 NumRemoved = ActiveDebuggersUsingSessionDiscovery.RemoveSingle(InDebuggerGuid);
 
-	UE_CLOG(NumRemoved == 0, LogTraceBasedDebuggers, Warning, TEXT("[%hs] Session discovery was not started by debugger %s (or stopped more often than it was started"), __func__, *InDebuggerGuid.ToString());
+	UE_CLOGF(NumRemoved == 0, LogTraceBasedDebuggers, Warning, "[%s] Session discovery was not started by debugger %ls (or stopped more often than it was started", __func__, *InDebuggerGuid.ToString());
 
 	if (ActiveDebuggersUsingSessionDiscovery.IsEmpty())
 	{
@@ -404,7 +404,7 @@ void FRemoteSessionsManager::SendFullSessionStateRequestCommand(const FMessageAd
 {
 	if (!MessageEndpoint)
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to send command | Invalid endpoint."), __FUNCTION__);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to send command | Invalid endpoint.", __FUNCTION__);
 		return;
 	}
 

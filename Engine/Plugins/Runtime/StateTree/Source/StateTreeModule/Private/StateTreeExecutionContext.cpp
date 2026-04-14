@@ -797,7 +797,7 @@ int32 FStateTreeReadOnlyExecutionContext::GetStateChangeCount() const
 void FStateTreeReadOnlyExecutionContext::DebugPrintInternalLayout()
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogStateTree, ELogVerbosity::Log);
-	UE_LOG(LogStateTree, Log, TEXT("%s"), *RootStateTree.DebugInternalLayoutAsString());
+	UE_LOGF(LogStateTree, Log, "%ls", *RootStateTree.DebugInternalLayoutAsString());
 }
 #endif // WITH_STATETREE_DEBUG
 
@@ -7934,7 +7934,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TrySelectChildrenWithHighes
 	while (!NextLevelChildStates.IsEmpty())
 	{
 		//Find one with highest score in the remaining candidates
-		float HighestScore = -std::numeric_limits<float>::infinity();
+		float HighestScore = std::numeric_limits<float>::lowest();
 		int32 ArrayIndexWithHighestScore = INDEX_NONE;
 		for (int32 Index = 0; Index < NextLevelChildStates.Num(); ++Index)
 		{
@@ -8035,6 +8035,7 @@ bool FStateTreeExecutionContext::SelectStateInternal_TrySelectChildrenAtRandomWe
 				// Disqualify the state we failed to enter
 				constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
 				NextLevelChildStates.RemoveAtSwap(Index, AllowShrinking);
+				TotalScore -= StateScore;
 				break;
 			}
 		}

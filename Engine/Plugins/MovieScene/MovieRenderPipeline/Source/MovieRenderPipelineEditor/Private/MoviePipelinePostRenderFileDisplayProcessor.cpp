@@ -381,7 +381,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot_Graph(
 				const UClass* NodeClass = NodeToFiles.Key.ResolveClass();
 				if (!NodeClass)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found an invalid node type while determining the media to display post-render. This node's media will be skipped."));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Found an invalid node type while determining the media to display post-render. This node's media will be skipped.");
 					continue;
 				}
 
@@ -482,7 +482,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::GroupFilesByShot_Preset(
 				const UClass* SettingClass = FilesFromSetting.Key.ResolveClass();
 				if (!SettingClass)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found an invalid setting type while determining the media to display post-render. This setting's media will be skipped."));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Found an invalid setting type while determining the media to display post-render. This setting's media will be skipped.");
 					continue;
 				}
 				
@@ -662,7 +662,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::LaunchFilesWithSettings(const
 		});
 		
 		const FString FinalCommandString = FString::Format(TEXT("{0} {1}"), {ExecutablePathNoQuotes, CommandLineArguments});
-		UE_LOG(LogMovieRenderPipeline, Display, TEXT("Quick Render: Opening external viewer with command: %s"), *FinalCommandString);
+		UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render: Opening external viewer with command: %ls", *FinalCommandString);
 		
 		// Open the images in the selected application
 		constexpr bool bLaunchDetached = true;
@@ -671,7 +671,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::LaunchFilesWithSettings(const
 		const FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ExecutablePathNoQuotes, *CommandLineArguments, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, nullptr, nullptr);
 		if (!ProcHandle.IsValid())
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to open the post-render media viewer. Ensure the executable and its command line arguments have been specified correctly in Editor Preferences. The command that was run: [%s]"), *FinalCommandString);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to open the post-render media viewer. Ensure the executable and its command line arguments have been specified correctly in Editor Preferences. The command that was run: [%ls]", *FinalCommandString);
 		}
 	}
 }
@@ -766,7 +766,7 @@ void FMoviePipelinePostRenderFileDisplayProcessor::PersistOutputData(const TArra
 	{
 		// SavePackageHelper() will emit warnings if the save was unsuccessful, but log a separate warning for movie pipeline in case warnings are
 		// being specifically filtered for LogMovieRenderPipeline.
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to save post-render play data. Could not save to destination file [%s]."), *PackageFileName);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to save post-render play data. Could not save to destination file [%ls].", *PackageFileName);
 	}
 }
 

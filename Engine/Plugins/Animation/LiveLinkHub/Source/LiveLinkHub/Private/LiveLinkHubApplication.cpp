@@ -270,7 +270,7 @@ void FLiveLinkHubApplication::LoadLayout()
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not load layout %s since it already exists."), *LayoutName);
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not load layout %ls since it already exists.", *LayoutName);
 		}
 	}
 }
@@ -324,12 +324,12 @@ TOptional<FLiveLinkHubUserLayout> FLiveLinkHubApplication::ParseUserLayout(const
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Live Link Hub Layout missing ParentNode field."));
+			UE_LOGF(LogLiveLinkHub, Error, "Live Link Hub Layout missing ParentNode field.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkHub, Error, TEXT("Failed to parse livelinkhub layout."));
+		UE_LOGF(LogLiveLinkHub, Error, "Failed to parse livelinkhub layout.");
 	}
 
 	return UserLayout;
@@ -387,7 +387,7 @@ void FLiveLinkHubApplication::SaveLayoutToFile(const FString& SavePath, TSharedP
 		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create( &LayoutAsString );
 		if (!FJsonSerializer::Serialize(LayoutJson, Writer))
 		{
-			UE_LOG(LogLiveLinkHub, Error, TEXT("Failed save layout as Json string"));
+			UE_LOGF(LogLiveLinkHub, Error, "Failed save layout as Json string");
 			return;
 		}
 

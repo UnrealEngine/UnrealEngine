@@ -142,7 +142,7 @@ void FNiagaraEmitterScriptProperties::InitDataSetAccess()
 
 	if (Script && Script->IsReadyToRun(ENiagaraSimTarget::CPUSim))
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("InitDataSetAccess: %s %d %d"), *Script->GetPathName(), Script->ReadDataSets.Num(), Script->WriteDataSets.Num());
+		//UE_LOGF(LogNiagara, Log, "InitDataSetAccess: %ls %d %d", *Script->GetPathName(), Script->ReadDataSets.Num(), Script->WriteDataSets.Num());
 		// TODO: add event receiver and generator lists to the script properties here
 		//
 		for (FNiagaraDataSetID &ReadID : Script->GetVMExecutableData().ReadDataSets)
@@ -372,10 +372,10 @@ TArray<INiagaraMergeManager::FMergeEmitterResults> UNiagaraEmitter::MergeChanges
 		}
 		if (GbEnableEmitterChangeIdMergeLogging)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Emitter %s is merging changes from parent %s because its Change ID was updated."), *GetPathName(),
+			UE_LOGF(LogNiagara, Log, "Emitter %ls is merging changes from parent %ls because its Change ID was updated.", *GetPathName(),
 				Data.VersionedParent.Emitter != nullptr ? *Data.VersionedParent.Emitter->GetPathName() : TEXT("(null)"));
 
-			UE_LOG(LogNiagara, Log, TEXT("\nEmitter %s Id=%s \nParentAtLastMerge %s id=%s \nParent %s Id=%s."), 
+			UE_LOGF(LogNiagara, Log, "\nEmitter %ls Id=%ls \nParentAtLastMerge %ls id=%ls \nParent %ls Id=%ls.", 
 				*GetPathName(), *ChangeId.ToString(),
 				VersionedParentAtLastMerge.Emitter != nullptr ? *VersionedParentAtLastMerge.Emitter->GetPathName() : TEXT("(null)"), VersionedParentAtLastMerge.Emitter != nullptr ? *VersionedParentAtLastMerge.Emitter->GetChangeId().ToString() : TEXT("(null)"),
 				VersionedParent.Emitter != nullptr ? *VersionedParent.Emitter->GetPathName() : TEXT("(null)"), VersionedParent.Emitter != nullptr ? *VersionedParent.Emitter->GetChangeId().ToString() : TEXT("(null)"));
@@ -411,7 +411,7 @@ TArray<INiagaraMergeManager::FMergeEmitterResults> UNiagaraEmitter::MergeChanges
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to merge changes for parent emitter.  Emitter: %s  Parent Emitter: %s  Error Message: %s"),
+			UE_LOGF(LogNiagara, Warning, "Failed to merge changes for parent emitter.  Emitter: %ls  Parent Emitter: %ls  Error Message: %ls",
 				*GetPathName(), VersionedParent.Emitter != nullptr ? *VersionedParent.Emitter->GetPathName() : TEXT("(null)"), *MergeResults.GetErrorMessagesString());
 		}
 
@@ -503,18 +503,18 @@ void UNiagaraEmitter::Serialize(FArchive& Ar)
 				{
 					if (!bHasTransientFlag && Stage->Script->HasAnyFlags(RF_Transient))
 					{
-						UE_LOG(LogNiagara, Error, TEXT("Emitter \"%s\" has a simulation stage with a Transient script and the emitter itself isn't transient!"), *GetPathName());
+						UE_LOGF(LogNiagara, Error, "Emitter \"%ls\" has a simulation stage with a Transient script and the emitter itself isn't transient!", *GetPathName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Error, TEXT("Emitter \"%s\" has a simulation stage with a null Script entry!"), *GetPathName());
+					UE_LOGF(LogNiagara, Error, "Emitter \"%ls\" has a simulation stage with a null Script entry!", *GetPathName());
 				}
 
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Emitter \"%s\" has a simulation stage with a null entry!"), *GetPathName());
+				UE_LOGF(LogNiagara, Error, "Emitter \"%ls\" has a simulation stage with a null entry!", *GetPathName());
 			}
 		}
 	}
@@ -874,7 +874,7 @@ void FVersionedNiagaraEmitterData::PostLoad(UNiagaraEmitter& Emitter, int32 Niag
 #endif
 				SpawnScriptProps.Script->SetUsage(ENiagaraScriptUsage::ParticleSpawnScript);
 			}
-			UE_LOG(LogNiagara, Warning, TEXT("Disabling interpolated spawn because emitter flag and script type don't match. Did you adjust this value in the UI? Emitter may need recompile.. %s"), *Emitter.GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Disabling interpolated spawn because emitter flag and script type don't match. Did you adjust this value in the UI? Emitter may need recompile.. %ls", *Emitter.GetFullName());
 		}
 	}
 
@@ -1090,7 +1090,7 @@ bool UNiagaraEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPl
 
 	if (OwnerSystem && !OwnerSystem->GetScalabilityPlatformSet().IsEnabledForPlatform(TargetPlatform->IniPlatformName()))
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s from system scalability"), *GetFullName(), *TargetPlatform->DisplayName().ToString())
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls from system scalability", *GetFullName(), *TargetPlatform->DisplayName().ToString())
 		return false;
 	}
 
@@ -1098,7 +1098,7 @@ bool UNiagaraEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPl
 	bool bIsEnabled = IsEnabledOnPlatform(TargetPlatform->IniPlatformName());
 	if(!bIsEnabled)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s"), *GetFullName(), *TargetPlatform->DisplayName().ToString())
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls", *GetFullName(), *TargetPlatform->DisplayName().ToString())
 	}
 	return bIsEnabled;
 }
@@ -1235,7 +1235,7 @@ void UNiagaraEmitter::PostEditChangeVersionedProperty(FPropertyChangedEvent& Pro
 		{
 			//Recompile spawn script if we've altered the interpolated spawn property.
 			EmitterData->SpawnScriptProps.Script->SetUsage(EmitterData->UsesInterpolatedSpawning() ? ENiagaraScriptUsage::ParticleSpawnScriptInterpolated : ENiagaraScriptUsage::ParticleSpawnScript);
-			UE_LOG(LogNiagara, Log, TEXT("Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d"), (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->UsesInterpolatedSpawning());
+			UE_LOGF(LogNiagara, Log, "Updating script usage: Script->IsInterpolatdSpawn %d Emitter->bInterpolatedSpawning %d", (int32)EmitterData->SpawnScriptProps.Script->IsInterpolatedParticleSpawnScript(), EmitterData->UsesInterpolatedSpawning());
 			if (EmitterData->GraphSource != nullptr)
 			{
 				EmitterData->GraphSource->MarkNotSynchronized(TEXT("Emitter interpolated spawn changed"));
@@ -2117,7 +2117,7 @@ void UNiagaraEmitter::UpdateEmitterAfterLoad()
 				GenerateNewChangeIdReason = TEXT("PostLoad - Force compile on load");
 				if (GEnableVerboseNiagaraChangeIdLogging)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("InvalidateCachedCompileIds for %s because GbForceNiagaraCompileOnLoad = %d"), *GetPathName(), GbForceNiagaraCompileOnLoad);
+					UE_LOGF(LogNiagara, Log, "InvalidateCachedCompileIds for %ls because GbForceNiagaraCompileOnLoad = %d", *GetPathName(), GbForceNiagaraCompileOnLoad);
 				}
 			}
 		}
@@ -2129,7 +2129,7 @@ void UNiagaraEmitter::UpdateEmitterAfterLoad()
 			GenerateNewChangeIdReason = TEXT("PostLoad - Change id was invalid.");
 			if (GEnableVerboseNiagaraChangeIdLogging)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Change ID updated for emitter %s because the ID was invalid."), *GetPathName());
+				UE_LOGF(LogNiagara, Log, "Change ID updated for emitter %ls because the ID was invalid.", *GetPathName());
 			}
 		}
 
@@ -3332,7 +3332,7 @@ void UNiagaraEmitter::UpdateChangeId(const FString& Reason)
 	ChangeId = FGuid::NewGuid();
 	if (GbEnableEmitterChangeIdMergeLogging)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Emitter %s change id updated. Reason: %s OldId: %s NewId: %s"),
+		UE_LOGF(LogNiagara, Log, "Emitter %ls change id updated. Reason: %ls OldId: %ls NewId: %ls",
 			*GetPathName(), *Reason, *OldId.ToString(), *ChangeId.ToString());
 	}
 
@@ -3613,7 +3613,7 @@ FGraphEventArray FVersionedNiagaraEmitterData::PrecacheComputePSOs(const UNiagar
 						EmitterData->PSOPrecacheResult = EPSOPrecacheResult::NotSupported;
 
 						UNiagaraSystem* NiagaraSystem = VersionedEmitter.Emitter ? VersionedEmitter.Emitter->GetTypedOuter<UNiagaraSystem>() : nullptr;
-						UE_LOG(LogNiagara, Warning, TEXT("Niagara ComputePSOPrecache Failed for Emitter(%s) System(%s), emitter will not run."), *GetNameSafe(VersionedEmitter.Emitter), *GetNameSafe(NiagaraSystem));
+						UE_LOGF(LogNiagara, Warning, "Niagara ComputePSOPrecache Failed for Emitter(%ls) System(%ls), emitter will not run.", *GetNameSafe(VersionedEmitter.Emitter), *GetNameSafe(NiagaraSystem));
 						return;
 					}
 				}

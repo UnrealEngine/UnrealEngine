@@ -143,7 +143,7 @@ void FAvaPlaybackClient::Init()
 		PingTickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(PingTickDelegate, UAvaMediaSettings::Get().PingInterval);
 		FCoreDelegates::OnEndFrame.AddRaw(this, &FAvaPlaybackClient::Tick);
 		
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("Motion Design Playback Client \"%s\" Started."), *ComputerName);
+		UE_LOGF(LogAvaPlaybackClient, Log, "Motion Design Playback Client \"%ls\" Started.", *ComputerName);
 	}
 
 	BroadcastChangedHandle = UAvaBroadcast::Get().AddChangeListener(
@@ -262,7 +262,7 @@ void FAvaPlaybackClient::RequestPlaybackAssetStatus(const FSoftObjectPath& InAss
 {
 	if (!InAssetPath.IsValid())
 	{
-		UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Invalid asset path for Playback Asset Status Request."));
+		UE_LOGF(LogAvaPlaybackClient, Warning, "Invalid asset path for Playback Asset Status Request.");
 		return;
 	}
 	
@@ -282,8 +282,8 @@ void FAvaPlaybackClient::RequestPlayback(const FGuid& InInstanceId, const FSoftO
 
 	if (InAssetPath.IsNull() && !IsPlaybackActionAllowedForNullAsset(InAction))
 	{
-		UE_LOG(LogAvaPlaybackClient, Error,
-		   TEXT("Playback request [%s] on channel \"%s\" with no asset specified is not allowed."),
+		UE_LOGF(LogAvaPlaybackClient, Error,
+		   "Playback request [%ls] on channel \"%ls\" with no asset specified is not allowed.",
 		   *GetCommandActionString(InAction, InArguments), *InChannelName);
 		return;
 	}
@@ -355,8 +355,8 @@ void FAvaPlaybackClient::RequestPlayback(const FGuid& InInstanceId, const FSoftO
 	else
 	{
 		// We will wait for feedback from server, if it managed to play the asset correctly.
-		UE_LOG(LogAvaPlaybackClient, Warning,
-			   TEXT("Playback request \"%s\" on channel \"%s\" with no asset specified. Unable to update playback status."),
+		UE_LOGF(LogAvaPlaybackClient, Warning,
+			   "Playback request \"%ls\" on channel \"%ls\" with no asset specified. Unable to update playback status.",
 			   *StaticEnumToString(InAction), *InChannelName);
 	}
 }
@@ -372,7 +372,7 @@ void FAvaPlaybackClient::RequestAnimPlayback(const FGuid& InInstanceId, const FS
 
 	if (!InAssetPath.IsValid())
 	{
-		UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Animation \"%s\" request with invalid asset path on channel \"%s\"."),
+		UE_LOGF(LogAvaPlaybackClient, Warning, "Animation \"%ls\" request with invalid asset path on channel \"%ls\".",
 			*InAnimSettings.AnimationName.ToString(), *InChannelName);
 	}
 		
@@ -391,7 +391,7 @@ void FAvaPlaybackClient::RequestAnimAction(const FGuid& InInstanceId, const FSof
 
 	if (!InAssetPath.IsValid())
 	{
-		UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Animation \"%s\" %s request with invalid asset path on channel \"%s\"."),
+		UE_LOGF(LogAvaPlaybackClient, Warning, "Animation \"%ls\" %ls request with invalid asset path on channel \"%ls\".",
 			*InAnimationName, *StaticEnumToString(InAction), *InChannelName);
 	}
 	
@@ -412,7 +412,7 @@ void FAvaPlaybackClient::RequestRemoteControlUpdate(const FGuid& InInstanceId, c
 
 	if (!InAssetPath.IsValid())
 	{
-		UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Remote Control Values Update request with invalid asset path on channel \"%s\"."), *InChannelName);
+		UE_LOGF(LogAvaPlaybackClient, Warning, "Remote Control Values Update request with invalid asset path on channel \"%ls\".", *InChannelName);
 	}
 	
 	SendRequest(Request, GetServerAddressesForChannel(InChannelName));
@@ -458,7 +458,7 @@ void FAvaPlaybackClient::RequestBroadcast(const FString& InProfile, const FName&
 		
 		if (InAction == EAvaBroadcastAction::UpdateConfig)
 		{
-			UE_LOG(LogAvaPlaybackClient, Error, TEXT("Invalid Broadcast Request: UpdateConfig requires a channel to be specified."));
+			UE_LOGF(LogAvaPlaybackClient, Error, "Invalid Broadcast Request: UpdateConfig requires a channel to be specified.");
 			return;
 		}
 	}
@@ -479,7 +479,7 @@ void FAvaPlaybackClient::RequestBroadcast(const FString& InProfile, const FName&
 				
 				if (!MediaOutputData.OutputInfo.IsValid())
 				{
-					UE_LOG(LogAvaPlaybackClient, Warning, TEXT("MediaOutput information is not valid for channel \"%s\"."),
+					UE_LOGF(LogAvaPlaybackClient, Warning, "MediaOutput information is not valid for channel \"%ls\".",
 						   *InChannel.ToString());
 				}
 				TotalOutputDataSize += MediaOutputData.SerializedData.Num();
@@ -493,8 +493,8 @@ void FAvaPlaybackClient::RequestBroadcast(const FString& InProfile, const FName&
 		const uint32 SafeMessageSizeLimit = UE::AvaMediaMessageUtils::GetSafeMessageSizeLimit();	
 		if (TotalOutputDataSize > SafeMessageSizeLimit)
 		{
-			UE_LOG(LogAvaPlaybackClient, Warning,
-				TEXT("The broadcast request (DataSize: %d) is larger that the safe message size limit (%d)."),
+			UE_LOGF(LogAvaPlaybackClient, Warning,
+				"The broadcast request (DataSize: %d) is larger that the safe message size limit (%d).",
 				TotalOutputDataSize, SafeMessageSizeLimit);
 		}
 	}
@@ -649,7 +649,7 @@ bool FAvaPlaybackClient::HasAnyServerOnlineForChannel(const FName& InChannelName
 		}
 		else
 		{
-			UE_LOG(LogAvaPlaybackClient, Warning, TEXT("MediaOutputInfo invalid for channel \"%s\"."), *InChannelName.ToString());
+			UE_LOGF(LogAvaPlaybackClient, Warning, "MediaOutputInfo invalid for channel \"%ls\".", *InChannelName.ToString());
 			
 			// Try to find the server name from the device name.
 			const FString ServerName = GetServerNameForMediaOutputFallback(RemoteOutput);
@@ -756,7 +756,7 @@ void FAvaPlaybackClient::RequestPlaybackAssetStatusForServer(const FSoftObjectPa
 	FServerInfo* ServerInfo = GetServerInfo(InServerName);
 	if (!ServerInfo)
 	{
-		UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Specified server \"%s\" not found for Playback Asset Status Request."), *InServerName);
+		UE_LOGF(LogAvaPlaybackClient, Warning, "Specified server \"%ls\" not found for Playback Asset Status Request.", *InServerName);
 		return;
 	}
 	
@@ -824,7 +824,7 @@ void FAvaPlaybackClient::HandlePlaybackPongMessage(const FAvaPlaybackPong& InMes
 	
 	if (!bIsNewServer && ServerInfo.ProcessId != InMessage.ProcessId)
 	{
-		UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Received server \"%s\" process Id has changed from %d to %d."),
+		UE_LOGF(LogAvaPlaybackClient, Warning, "Received server \"%ls\" process Id has changed from %d to %d.",
 			*InMessage.ServerName, ServerInfo.ProcessId, InMessage.ProcessId);
 	}
 	
@@ -866,10 +866,10 @@ void FAvaPlaybackClient::HandleUpdateServerUserData(const FAvaPlaybackUpdateServ
 	ServerInfo.UserDataEntries = InMessage.UserDataEntries;
 
 	// Logging when user data is updated (for debugging).
-	UE_LOG(LogAvaPlaybackClient, Verbose, TEXT("Received new user data for server \"%s\"."), *InMessage.ServerName);
+	UE_LOGF(LogAvaPlaybackClient, Verbose, "Received new user data for server \"%ls\".", *InMessage.ServerName);
 	for (const TPair<FString, FString>& UserData : ServerInfo.UserDataEntries)
 	{
-		UE_LOG(LogAvaPlaybackClient, Verbose, TEXT("User data \"%s\":\"%s\"."), *UserData.Key, *UserData.Value);
+		UE_LOGF(LogAvaPlaybackClient, Verbose, "User data \"%ls\":\"%ls\".", *UserData.Key, *UserData.Value);
 	}
 }
 
@@ -879,8 +879,8 @@ void FAvaPlaybackClient::HandleStatStatus(const FAvaPlaybackStatStatus& InMessag
 	// to replicate the stats state on the client instead.
 	if (InMessage.bClientStateReliable == false && InMessage.bCommandSucceeded)
 	{
-		UE_LOG(LogAvaPlaybackClient, Verbose,
-			TEXT("Received reliable enabled runtime stats from server \"%s\"."), *InMessage.ServerName);
+		UE_LOGF(LogAvaPlaybackClient, Verbose,
+			"Received reliable enabled runtime stats from server \"%ls\".", *InMessage.ServerName);
 		IAvaModule::Get().OverwriteEnabledRuntimeStats(InMessage.EnabledRuntimeStats);
 	}
 }
@@ -888,7 +888,7 @@ void FAvaPlaybackClient::HandleStatStatus(const FAvaPlaybackStatStatus& InMessag
 void FAvaPlaybackClient::HandleDeviceProviderDataListMessage(const FAvaBroadcastDeviceProviderDataList& InMessage,
 																  const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
 {
-	UE_LOG(LogAvaPlaybackClient, Verbose, TEXT("Received Device Provider Data for server \"%s\"."),
+	UE_LOGF(LogAvaPlaybackClient, Verbose, "Received Device Provider Data for server \"%ls\".",
 		   *InMessage.ServerName);
 	IAvaBroadcastDeviceProviderProxyManager& Manager = ParentModule->GetDeviceProviderProxyManager();
 	Manager.Install(InMessage.ServerName, InMessage);
@@ -905,8 +905,8 @@ void FAvaPlaybackClient::HandleDeviceProviderDataListMessage(const FAvaBroadcast
 		{
 			if (InServerInfo.bDeviceProviderInstalled == false)
 			{
-				UE_LOG(LogAvaPlaybackClient, Verbose,
-					   TEXT("Device Provider Data for server \"%s\" hasn't been received yet."), *InServerInfo.ServerName);
+				UE_LOGF(LogAvaPlaybackClient, Verbose,
+					   "Device Provider Data for server \"%ls\" hasn't been received yet.", *InServerInfo.ServerName);
 				bAllDeviceProvidersInstalled = false;
 			}
 		});
@@ -914,8 +914,8 @@ void FAvaPlaybackClient::HandleDeviceProviderDataListMessage(const FAvaBroadcast
 
 	if (bAllDeviceProvidersInstalled)
 	{
-		UE_LOG(LogAvaPlaybackClient, Verbose,
-			   TEXT("All Device Providers Proxies are installed. Requesting broadcast status update..."));
+		UE_LOGF(LogAvaPlaybackClient, Verbose,
+			   "All Device Providers Proxies are installed. Requesting broadcast status update...");
 		// Remark: We are waiting for all the device providers from all online servers to be
 		// installed before requesting a broadcast status.
 		// This is because handling the broadcast status update will load the broadcast
@@ -924,7 +924,7 @@ void FAvaPlaybackClient::HandleDeviceProviderDataListMessage(const FAvaBroadcast
 		// be installed to resolve the device names and corresponding servers.
 		ForAllServers([this](const FServerInfo& InServerInfo)
 		{
-			UE_LOG(LogAvaPlaybackClient, Verbose, TEXT("Requesting full broadcast status update for server \"%s\"."),
+			UE_LOGF(LogAvaPlaybackClient, Verbose, "Requesting full broadcast status update for server \"%ls\".",
 				   *InServerInfo.ServerName);
 			// Also request broadcast channels status to update state of local channels if required.
 			FAvaBroadcastStatusRequest* StatusRequest = FMessageEndpoint::MakeMessage<
@@ -941,23 +941,23 @@ void FAvaPlaybackClient::HandleBroadcastStatusMessage(const FAvaBroadcastStatus&
 														   const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
 {
 	using namespace UE::AvaPlayback::Utils;
-	UE_LOG(LogAvaPlaybackClient, Verbose,
-		   TEXT("Received broadcast update from server \"%s\" for channel \"%s\": Status: \"%s\"."),
+	UE_LOGF(LogAvaPlaybackClient, Verbose,
+		   "Received broadcast update from server \"%ls\" for channel \"%ls\": Status: \"%ls\".",
 		   *InMessage.ServerName, *InMessage.ChannelName,
 		   *StaticEnumToString(InMessage.ChannelState));
 
 	// Log details for the output status.
 	for (const TPair<FGuid, FAvaBroadcastOutputStatus>& OutputStatus : InMessage.MediaOutputStatuses)
 	{
-		UE_LOG(LogAvaPlaybackClient, Verbose,
-			   TEXT("Playback Server: \"%s\" Channel: \"%s\" OutputId \"%s\" Status: \"%s\" Severity: \"%s\"."),
+		UE_LOGF(LogAvaPlaybackClient, Verbose,
+			   "Playback Server: \"%ls\" Channel: \"%ls\" OutputId \"%ls\" Status: \"%ls\" Severity: \"%ls\".",
 			   *InMessage.ServerName, *InMessage.ChannelName, *OutputStatus.Key.ToString(),
 			   *StaticEnumToString(OutputStatus.Value.MediaOutputState),
 			   *StaticEnumToString(OutputStatus.Value.MediaIssueSeverity));
 		
 		for (const FString& Message : OutputStatus.Value.MediaIssueMessages)
 		{
-			UE_LOG(LogAvaPlaybackClient, Verbose, TEXT("Output Issue Message: \"%s\"."), *Message);
+			UE_LOGF(LogAvaPlaybackClient, Verbose, "Output Issue Message: \"%ls\".", *Message);
 		}
 	}
 
@@ -1011,8 +1011,8 @@ void FAvaPlaybackClient::HandleBroadcastStatusMessage(const FAvaBroadcastStatus&
 			if ((InMessage.bIncludeMediaOutputData && NumOutputsForThisServer > 0 && InMessage.MediaOutputs.Num() == 0)
 				|| bServerIsMissingOutputs)
 			{
-				UE_LOG(LogAvaPlaybackClient, Log,
-					   TEXT("Playback Server: \"%s\" Channel: \"%s\" is missing outputs. Requesting configuration update."),
+				UE_LOGF(LogAvaPlaybackClient, Log,
+					   "Playback Server: \"%ls\" Channel: \"%ls\" is missing outputs. Requesting configuration update.",
 					   *InMessage.ServerName, *InMessage.ChannelName);
 
 				RequestBroadcast(CurrentProfileName, ChannelName, RemoteOutputs, EAvaBroadcastAction::UpdateConfig, InMessage.ServerName);
@@ -1028,8 +1028,8 @@ void FAvaPlaybackClient::HandleBroadcastStatusMessage(const FAvaBroadcastStatus&
 		}
 		else
 		{
-			UE_LOG(LogAvaPlaybackClient, Error,
-				   TEXT("Received broadcast update from server \"%s\" for locally invalid channel \"%s\"."),
+			UE_LOGF(LogAvaPlaybackClient, Error,
+				   "Received broadcast update from server \"%ls\" for locally invalid channel \"%ls\".",
 				   *InMessage.ServerName, *InMessage.ChannelName);
 
 			// Request this channel be deleted.
@@ -1076,8 +1076,8 @@ void FAvaPlaybackClient::HandlePlaybackAssetStatusMessage(
 
 	if (!InMessage.AssetPath.IsValid())
 	{
-		UE_LOG(LogAvaPlaybackClient, Error,
-		   TEXT("%s Received Remote Playback Asset \"%s\" from \"%s\" Status: %s. Invalid asset path, can't update status."),
+		UE_LOGF(LogAvaPlaybackClient, Error,
+		   "%ls Received Remote Playback Asset \"%ls\" from \"%ls\" Status: %ls. Invalid asset path, can't update status.",
 		   *GetBriefFrameInfo(), *InMessage.AssetPath.GetAssetName(), *InMessage.ServerName, *StaticEnumToString(InMessage.Status));
 		return;
 	}
@@ -1089,8 +1089,8 @@ void FAvaPlaybackClient::HandlePlaybackAssetStatusMessage(
 	// Clear the pending request (if any).
 	ServerInfo.PendingPlaybackAssetStatusRequests.Remove(InMessage.AssetPath);
 
-	UE_LOG(LogAvaPlaybackClient, Verbose,
-	   TEXT("%s Received Remote Playback Asset \"%s\" from \"%s\" Status Changed: %s."),
+	UE_LOGF(LogAvaPlaybackClient, Verbose,
+	   "%ls Received Remote Playback Asset \"%ls\" from \"%ls\" Status Changed: %ls.",
 	   *GetBriefFrameInfo(), *InMessage.AssetPath.GetAssetName(), *InMessage.ServerName, *StaticEnumToString(InMessage.Status));
 	
 	GetOnPlaybackAssetStatusChanged().Broadcast(*this,{InMessage.AssetPath, InMessage.ServerName, InMessage.Status});
@@ -1114,8 +1114,8 @@ void FAvaPlaybackClient::HandlePlaybackAssetStatusMessage(
 				
 				AssetInfo->SetInstanceStatus(InInstanceId, InNewStatus);
 
-				UE_LOG(LogAvaPlaybackClient, Verbose,
-				   TEXT("%s Triggered Remote Playback \"%s\" (id:%s) for \"%s\" (%s) Status Changed: %s -> %s because of asset status change."),
+				UE_LOGF(LogAvaPlaybackClient, Verbose,
+				   "%ls Triggered Remote Playback \"%ls\" (id:%ls) for \"%ls\" (%ls) Status Changed: %ls -> %ls because of asset status change.",
 				   *GetBriefFrameInfo(), 
 				   *InMessage.AssetPath.GetAssetName(), *InInstanceId.ToString(), *InMessage.ServerName, *ChannelInfo.Key,
 				   *StaticEnumToString(PreviousStatus), *StaticEnumToString(InNewStatus));
@@ -1157,8 +1157,8 @@ void FAvaPlaybackClient::HandlePlaybackStatus(FServerInfo& InServerInfo,
 	
 	if (!InAssetPath.IsValid())
 	{
-		UE_LOG(LogAvaPlaybackClient, Error,
-		   TEXT("%s Received Remote Playback \"%s\" (id:%s) from \"%s\" (%s) Status: %s. Invalid asset path, can't update status."),
+		UE_LOGF(LogAvaPlaybackClient, Error,
+		   "%ls Received Remote Playback \"%ls\" (id:%ls) from \"%ls\" (%ls) Status: %ls. Invalid asset path, can't update status.",
 		   *GetBriefFrameInfo(), *InAssetPath.GetAssetName(), *InInstanceId.ToString(), *InServerInfo.ServerName, *InChannelName, *StaticEnumToString(InStatus));
 		return;
 	}
@@ -1183,8 +1183,8 @@ void FAvaPlaybackClient::HandlePlaybackStatus(FServerInfo& InServerInfo,
 		{
 			InServerInfo.SetInstanceUserData(InChannelName, InInstanceId, InAssetPath, InUserData);
 
-			UE_LOG(LogAvaPlaybackClient, Verbose,
-			   TEXT("%s Received Remote Playback \"%s\" (id:%s) from \"%s\" (%s) User Data: %s."),
+			UE_LOGF(LogAvaPlaybackClient, Verbose,
+			   "%ls Received Remote Playback \"%ls\" (id:%ls) from \"%ls\" (%ls) User Data: %ls.",
 			   *GetBriefFrameInfo(), *InAssetPath.GetAssetName(), *InInstanceId.ToString(), *InServerInfo.ServerName, *InChannelName, *InUserData);
 		}
 	}
@@ -1192,8 +1192,8 @@ void FAvaPlaybackClient::HandlePlaybackStatus(FServerInfo& InServerInfo,
 	// Clear the pending request (if any).
 	PendingPlaybackStatusRequests.Remove(GetPlaybackStatusRequestKey(InInstanceId, InAssetPath, InChannelName));
 
-	UE_LOG(LogAvaPlaybackClient, Verbose,
-		   TEXT("%s Received Remote Playback \"%s\" (id:%s) from \"%s\" (%s) Status Change: %s -> %s."),
+	UE_LOGF(LogAvaPlaybackClient, Verbose,
+		   "%ls Received Remote Playback \"%ls\" (id:%ls) from \"%ls\" (%ls) Status Change: %ls -> %ls.",
 		   *GetBriefFrameInfo(), 
 		   *InAssetPath.GetAssetName(), *InInstanceId.ToString(), *InServerInfo.ServerName, *InChannelName,
 		   *StaticEnumToString(PrevPlaybackStatus.GetValue()), *StaticEnumToString(InStatus));
@@ -1353,14 +1353,14 @@ void FAvaPlaybackClient::RequestPlaybackAssetStatusCommand(const TArray<FString>
 	using namespace UE::AvaPlaybackClient::Private;
 	if (Servers.Num() == 0)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("No servers available. Do AvaMediaClient.PingServers."));
+		UE_LOGF(LogAvaPlaybackClient, Log, "No servers available. Do AvaMediaClient.PingServers.");
 		return;
 	}
 
 	if (InArgs.Num() == 0)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log,
-			   TEXT("Arguments: [AssetPath] [ChannelOrServer]. Ex: \"/Game/AvaPlayback.AvaPlayback Channel0\""));
+		UE_LOGF(LogAvaPlaybackClient, Log,
+			   "Arguments: [AssetPath] [ChannelOrServer]. Ex: \"/Game/AvaPlayback.AvaPlayback Channel0\"");
 	}
 
 	FString ChannelOrServerName;
@@ -1378,7 +1378,7 @@ void FAvaPlaybackClient::RequestPlaybackAssetStatusCommand(const TArray<FString>
 	else
 	{
 		ChannelOrServerName = UAvaBroadcast::Get().GetChannelName(0).ToString();
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("No Channel specified, using \"%s\"."), *ChannelOrServerName);
+		UE_LOGF(LogAvaPlaybackClient, Log, "No Channel specified, using \"%ls\".", *ChannelOrServerName);
 	}
 
 	if (AssetPath.IsValid())
@@ -1406,22 +1406,22 @@ void FAvaPlaybackClient::RequestPlaybackCommand(const TArray<FString>& InArgs)
 	using namespace UE::AvaPlaybackClient::Private;
 	if (Servers.Num() == 0)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("No servers available. Do AvaMediaClient.PingServers."));
+		UE_LOGF(LogAvaPlaybackClient, Log, "No servers available. Do AvaMediaClient.PingServers.");
 		return;
 	}
 
 	if (InArgs.Num() == 0)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log,
-			   TEXT("Arguments: Action [Package] [AssetName]. Ex: \"Start /Game/AvaPlayback AvaPlayback\""));
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("Action: %s"), *GetCommaSeparatedList(StaticEnum<EAvaPlaybackAction>()));
+		UE_LOGF(LogAvaPlaybackClient, Log,
+			   "Arguments: Action [Package] [AssetName]. Ex: \"Start /Game/AvaPlayback AvaPlayback\"");
+		UE_LOGF(LogAvaPlaybackClient, Log, "Action: %ls", *GetCommaSeparatedList(StaticEnum<EAvaPlaybackAction>()));
 		return;
 	}
 
 	const int64 PlaybackActionValue = StaticEnum<EAvaPlaybackAction>()->GetValueByNameString(InArgs[0]);
 	if (PlaybackActionValue == INDEX_NONE)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("Action: \"%s\" is not valid. Possible actions: %s"),
+		UE_LOGF(LogAvaPlaybackClient, Log, "Action: \"%ls\" is not valid. Possible actions: %ls",
 			   *InArgs[0], *GetCommaSeparatedList(StaticEnum<EAvaPlaybackAction>()));
 		return;
 	}
@@ -1458,13 +1458,13 @@ void FAvaPlaybackClient::RequestBroadcastCommand(const TArray<FString>& InArgs)
 
 	if (Servers.Num() == 0)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("No servers available."));
+		UE_LOGF(LogAvaPlaybackClient, Log, "No servers available.");
 		return;
 	}
 
 	if (InArgs.Num() == 0 || InArgs.Num() > 1)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("Arguments: Action.  Possible actions: %s"),
+		UE_LOGF(LogAvaPlaybackClient, Log, "Arguments: Action.  Possible actions: %ls",
 			   *GetCommaSeparatedList(StaticEnum<EAvaBroadcastAction>()));
 		return;
 	}
@@ -1472,7 +1472,7 @@ void FAvaPlaybackClient::RequestBroadcastCommand(const TArray<FString>& InArgs)
 	const int64 BroadcastActionValue = StaticEnum<EAvaBroadcastAction>()->GetValueByNameString(InArgs[0]);
 	if (BroadcastActionValue == INDEX_NONE)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("Action: \"%s\" is not valid. Possible actions: %s"),
+		UE_LOGF(LogAvaPlaybackClient, Log, "Action: \"%ls\" is not valid. Possible actions: %ls",
 			   *InArgs[0], *GetCommaSeparatedList(StaticEnum<EAvaBroadcastAction>()));
 		return;
 	}
@@ -1484,7 +1484,7 @@ void FAvaPlaybackClient::SetUserDataCommand(const TArray<FString>& InArgs)
 {
 	if (InArgs.Num() >= 2)
 	{
-		UE_LOG(LogAvaPlaybackClient, Log, TEXT("Setting User Data Key \"%s\" to Value: \"%s\"."), *InArgs[0], *InArgs[1]);
+		UE_LOGF(LogAvaPlaybackClient, Log, "Setting User Data Key \"%ls\" to Value: \"%ls\".", *InArgs[0], *InArgs[1]);
 		SetUserData(InArgs[0], InArgs[1]);
 	}
 	else if (InArgs.Num() == 1)
@@ -1492,12 +1492,12 @@ void FAvaPlaybackClient::SetUserDataCommand(const TArray<FString>& InArgs)
 		// One argument means to remove that user data entry.
 		if (HasUserData(InArgs[0]))
 		{
-			UE_LOG(LogAvaPlaybackClient, Log, TEXT("Removing User Data Key \"%s\"."), *InArgs[0]);
+			UE_LOGF(LogAvaPlaybackClient, Log, "Removing User Data Key \"%ls\".", *InArgs[0]);
 			RemoveUserData(InArgs[0]);
 		}
 		else
 		{
-			UE_LOG(LogAvaPlaybackClient, Error, TEXT("User Data Key \"%s\" not found."), *InArgs[0]);
+			UE_LOGF(LogAvaPlaybackClient, Error, "User Data Key \"%ls\" not found.", *InArgs[0]);
 		}
 	}
 }
@@ -1505,50 +1505,50 @@ void FAvaPlaybackClient::SetUserDataCommand(const TArray<FString>& InArgs)
 void FAvaPlaybackClient::ShowStatusCommand(const TArray<FString>& InArgs)
 {
 	using namespace UE::AvaPlayback::Utils;
-	UE_LOG(LogAvaPlaybackClient, Display, TEXT("Playback Client: \"%s\""), *ComputerName);
-	UE_LOG(LogAvaPlaybackClient, Display, TEXT("- Endpoint Bus Address: \"%s\""), MessageEndpoint.IsValid() ? *MessageEndpoint->GetAddress().ToString() : TEXT("Invalid"));
-	UE_LOG(LogAvaPlaybackClient, Display, TEXT("- ProcessId: %d"), ProcessId);
-	UE_LOG(LogAvaPlaybackClient, Display, TEXT("- Content Path: \"%s\""), *ProjectContentPath);
+	UE_LOGF(LogAvaPlaybackClient, Display, "Playback Client: \"%ls\"", *ComputerName);
+	UE_LOGF(LogAvaPlaybackClient, Display, "- Endpoint Bus Address: \"%ls\"", MessageEndpoint.IsValid() ? *MessageEndpoint->GetAddress().ToString() : TEXT("Invalid"));
+	UE_LOGF(LogAvaPlaybackClient, Display, "- ProcessId: %d", ProcessId);
+	UE_LOGF(LogAvaPlaybackClient, Display, "- Content Path: \"%ls\"", *ProjectContentPath);
 
 	for (const TPair<FString, FString>& UserData : UserDataEntries)
 	{
-		UE_LOG(LogAvaPlaybackClient, Display, TEXT("- User data \"%s\":\"%s\"."), *UserData.Key, *UserData.Value);
+		UE_LOGF(LogAvaPlaybackClient, Display, "- User data \"%ls\":\"%ls\".", *UserData.Key, *UserData.Value);
 	}
 	
 	for (const TPair<FString, TSharedPtr<FServerInfo>>& Server : Servers)
 	{
 		check(Server.Value.IsValid());
 		const FServerInfo& ServerInfo = *Server.Value;
-		UE_LOG(LogAvaPlaybackClient, Display, TEXT("Connected Server: \"%s\""), *ServerInfo.ServerName);
+		UE_LOGF(LogAvaPlaybackClient, Display, "Connected Server: \"%ls\"", *ServerInfo.ServerName);
 		
-		UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Endpoint Bus Address: \"%s\""), *ServerInfo.Address.ToString());
-		UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - ProcessId: %d"), ServerInfo.ProcessId);
-		UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Content Path: \"%s\""), *ServerInfo.ProjectContentPath);
+		UE_LOGF(LogAvaPlaybackClient, Display, "   - Endpoint Bus Address: \"%ls\"", *ServerInfo.Address.ToString());
+		UE_LOGF(LogAvaPlaybackClient, Display, "   - ProcessId: %d", ServerInfo.ProcessId);
+		UE_LOGF(LogAvaPlaybackClient, Display, "   - Content Path: \"%ls\"", *ServerInfo.ProjectContentPath);
 		
 		for (const TPair<FString, FString>& UserData : ServerInfo.UserDataEntries)
 		{
-			UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - User data \"%s\":\"%s\"."), *UserData.Key, *UserData.Value);
+			UE_LOGF(LogAvaPlaybackClient, Display, "   - User data \"%ls\":\"%ls\".", *UserData.Key, *UserData.Value);
 		}
 		for (const TPair<FString, TUniquePtr<FBroadcastChannelInfo>>& ChannelInfo : ServerInfo.BroadcastChannelInfosByName)
 		{
 			check(ChannelInfo.Value.IsValid());
-			UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Channel(\"%s\") Channel State: \"%s\"."),
+			UE_LOGF(LogAvaPlaybackClient, Display, "   - Channel(\"%ls\") Channel State: \"%ls\".",
 				*ChannelInfo.Key,
 				*StaticEnumToString(ChannelInfo.Value->ChannelState));
-			UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Channel(\"%s\") Channel Issue Severity: \"%s\"."),
+			UE_LOGF(LogAvaPlaybackClient, Display, "   - Channel(\"%ls\") Channel Issue Severity: \"%ls\".",
 				*ChannelInfo.Key,
 				*StaticEnumToString(ChannelInfo.Value->ChannelIssueSeverity));
 			for (const TPair<FGuid, FAvaBroadcastOutputStatus>& MediaOutputStatus : ChannelInfo.Value->MediaOutputStatuses)
 			{
-				UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Channel(\"%s\") Media Output \"%s\" State: \"%s\"."),
+				UE_LOGF(LogAvaPlaybackClient, Display, "   - Channel(\"%ls\") Media Output \"%ls\" State: \"%ls\".",
 					*ChannelInfo.Key, *MediaOutputStatus.Key.ToString(),
 					*StaticEnumToString(MediaOutputStatus.Value.MediaOutputState));
-				UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Channel(\"%s\") Media Output \"%s\" Issue Severity: \"%s\"."),
+				UE_LOGF(LogAvaPlaybackClient, Display, "   - Channel(\"%ls\") Media Output \"%ls\" Issue Severity: \"%ls\".",
 					*ChannelInfo.Key, *MediaOutputStatus.Key.ToString(),
 					*StaticEnumToString(MediaOutputStatus.Value.MediaIssueSeverity));
 				for (const FString& MediaIssueMessage : MediaOutputStatus.Value.MediaIssueMessages)
 				{
-					UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Channel(\"%s\") Media Output \"%s\" Message: \"%s\"."),
+					UE_LOGF(LogAvaPlaybackClient, Display, "   - Channel(\"%ls\") Media Output \"%ls\" Message: \"%ls\".",
 						*ChannelInfo.Key, *MediaOutputStatus.Key.ToString(), *MediaIssueMessage);
 				}
 			}
@@ -1566,7 +1566,7 @@ void FAvaPlaybackClient::ShowStatusCommand(const TArray<FString>& InArgs)
 					FString PrettyPrintUserData = InstanceInfo.Value.UserData.IsSet() ?
 						FString::Printf(TEXT(" - UserData: %s"), *InstanceInfo.Value.UserData.GetValue()) : FString();
 					
-					UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Channel(\"%s\") Playback \"%s\"(instance \"%s\") Status:\"%s\"%s."),
+					UE_LOGF(LogAvaPlaybackClient, Display, "   - Channel(\"%ls\") Playback \"%ls\"(instance \"%ls\") Status:\"%ls\"%ls.",
 						*ChannelInfoEntry.Key,
 						*AssetInfo.Key.ToString(),
 						*InstanceInfo.Key.ToString(),
@@ -1577,7 +1577,7 @@ void FAvaPlaybackClient::ShowStatusCommand(const TArray<FString>& InArgs)
 		}
 		for (const TPair<FSoftObjectPath, EAvaPlaybackAssetStatus>& AssetStatus : ServerInfo.PlaybackAssetStatuses)
 		{
-			UE_LOG(LogAvaPlaybackClient, Display, TEXT("   - Asset (\"%s\") Status \"%s\"."),
+			UE_LOGF(LogAvaPlaybackClient, Display, "   - Asset (\"%ls\") Status \"%ls\".",
 				*AssetStatus.Key.ToString(),
 				*StaticEnumToString(AssetStatus.Value));
 		}
@@ -1665,7 +1665,7 @@ void FAvaPlaybackClient::OnPackageSaved(const FString& InPackageFileName, UPacka
 		
 		if (AssetsInPackage.IsEmpty())
 		{
-			UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Asset Registry returns no asset data for package \"%s\"."), *InPackage->GetName());
+			UE_LOGF(LogAvaPlaybackClient, Warning, "Asset Registry returns no asset data for package \"%ls\".", *InPackage->GetName());
 		}
 	}
 	
@@ -1813,7 +1813,7 @@ void FAvaPlaybackClient::RemoveDeadServers(const FDateTime& InCurrentTime)
 		check(ServerIter.Value().IsValid());
 		if (ServerIter.Value()->HasTimedOut(InCurrentTime))
 		{
-			UE_LOG(LogAvaPlaybackClient, Log, TEXT("Server \"%s\" is not longer responding to pings. Removing."),
+			UE_LOGF(LogAvaPlaybackClient, Log, "Server \"%ls\" is not longer responding to pings. Removing.",
 				   *ServerIter.Key());
 			const TSharedPtr<FServerInfo> RemovedServer = ServerIter.Value();
 			ServerIter.RemoveCurrent();
@@ -1883,7 +1883,7 @@ TArray<FString> FAvaPlaybackClient::GetServerNamesForChannel(const FName& InChan
 		}
 		else
 		{
-			UE_LOG(LogAvaPlaybackClient, Warning, TEXT("MediaOutputInfo invalid for channel \"%s\"."),
+			UE_LOGF(LogAvaPlaybackClient, Warning, "MediaOutputInfo invalid for channel \"%ls\".",
 				   *InChannelName.ToString());
 
 			// Try to find the server name from the device name. The server has to be online for this to work.
@@ -1894,8 +1894,8 @@ TArray<FString> FAvaPlaybackClient::GetServerNamesForChannel(const FName& InChan
 			}
 			else
 			{
-				UE_LOG(LogAvaPlaybackClient, Error,
-					   TEXT("Unable to find server name for remote MediaOutput for channel \"%s\"."),
+				UE_LOGF(LogAvaPlaybackClient, Error,
+					   "Unable to find server name for remote MediaOutput for channel \"%ls\".",
 					   *InChannelName.ToString());
 			}
 		}
@@ -1931,7 +1931,7 @@ FAvaPlaybackClient::FServerInfo& FAvaPlaybackClient::GetOrCreateServerInfo(
 		{
 			// This is suspicious though. It may also indicate a collision with multiple servers
 			// with the same name on the same computer host.
-			UE_LOG(LogAvaPlaybackClient, Warning, TEXT("Server \"%s\" Address changed."), *InServerName);
+			UE_LOGF(LogAvaPlaybackClient, Warning, "Server \"%ls\" Address changed.", *InServerName);
 			ServerInfo->Address = InSenderAddress;
 		}
 		return *ServerInfo;
@@ -1972,7 +1972,7 @@ void FAvaPlaybackClient::ForAllServers(TFunctionRef<void(const FServerInfo& /*In
 
 void FAvaPlaybackClient::OnServerAdded(const FServerInfo& InServerInfo)
 {
-	UE_LOG(LogAvaPlaybackClient, Log, TEXT("Registering new playback server \"%s\"."), *InServerInfo.ServerName);
+	UE_LOGF(LogAvaPlaybackClient, Log, "Registering new playback server \"%ls\".", *InServerInfo.ServerName);
 		
 	FAvaPlaybackDeviceProviderDataRequest* DataRequest = FMessageEndpoint::MakeMessage<FAvaPlaybackDeviceProviderDataRequest>();
 	SendRequest(DataRequest, InServerInfo.Address);

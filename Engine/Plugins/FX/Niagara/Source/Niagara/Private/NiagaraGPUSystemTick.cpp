@@ -172,7 +172,7 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 			// Validate that we generated interpolation parameters if we need them for the context
 			if (GPUContext->HasInterpolationParameters && !bIncludeInterpolationParameters)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Mismatch between required interpolation parameters in GPUContext(%d) vs calculated(%d) Sim(%s)"), GPUContext->HasInterpolationParameters, bIncludeInterpolationParameters, GPUContext->GetDebugSimName());
+				UE_LOGF(LogNiagara, Warning, "Mismatch between required interpolation parameters in GPUContext(%d) vs calculated(%d) Sim(%ls)", GPUContext->HasInterpolationParameters, bIncludeInterpolationParameters, GPUContext->GetDebugSimName());
 			}
 
 			InstanceData->SpawnInfo = GPUContext->GpuSpawnInfo_GT;
@@ -231,7 +231,7 @@ void FNiagaraGPUSystemTick::Init(FNiagaraSystemInstance* InSystemInstance)
 
 					if(NiagaraLoggingCVars::bEmitGPUTickGenErrors)
 					{
-						UE_LOG(LogNiagara, Error, TEXT("Error Generating GPU Tick. Null DI Proxy!\nUse cmd \"fx.Niagara.Logging.EmitGPUGenTickErrors false\" to suppress these errors.\nNiagara System: %s\nData Interface:%s"), *InSystemInstance->GetSystem()->GetPathName(), DI ? *DI->GetPathName() : TEXT("null DI!"));
+						UE_LOGF(LogNiagara, Error, "Error Generating GPU Tick. Null DI Proxy!\nUse cmd \"fx.Niagara.Logging.EmitGPUGenTickErrors false\" to suppress these errors.\nNiagara System: %ls\nData Interface:%ls", *InSystemInstance->GetSystem()->GetPathName(), DI ? *DI->GetPathName() : TEXT("null DI!"));
 					}
 				}
 			}

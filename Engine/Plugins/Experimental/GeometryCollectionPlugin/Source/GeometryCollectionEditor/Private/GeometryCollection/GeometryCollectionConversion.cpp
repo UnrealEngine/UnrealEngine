@@ -108,7 +108,7 @@ void FGeometryCollectionConversion::CreateGeometryCollectionCommand(UWorld * Wor
 
 void FGeometryCollectionConversion::CreateFromSelectedActorsCommand(UWorld * World)
 {
-	//UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionConversion::CreateCommand()"));
+	//UE_LOGF(UGeometryCollectionConversionLogging, Log, "FGeometryCollectionConversion::CreateCommand()");
 	USelection* SelectedActors = GEditor->GetSelectedActors();
 	if (!SelectedActors)
 	{
@@ -173,7 +173,7 @@ void FGeometryCollectionConversion::CreateFromSelectedActorsCommand(UWorld * Wor
 
 void FGeometryCollectionConversion::CreateFromSelectedAssetsCommand(UWorld * World)
 {
-	//UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionConversion::CreateCommand()"));
+	//UE_LOGF(UGeometryCollectionConversionLogging, Log, "FGeometryCollectionConversion::CreateCommand()");
 	FGeometryCollectionAsset GeometryCollectionAsset;
 	
 	TArray<FAssetData> SelectedAssets;
@@ -182,7 +182,7 @@ void FGeometryCollectionConversion::CreateFromSelectedAssetsCommand(UWorld * Wor
 	{
 		if (AssetData.GetAsset()->IsA<UStaticMesh>())
 		{
-			UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("Static Mesh Content Browser : %s"), *AssetData.GetClass()->GetName());
+			UE_LOGF(UGeometryCollectionConversionLogging, Log, "Static Mesh Content Browser : %ls", *AssetData.GetClass()->GetName());
 			if (!GeometryCollectionAsset.IsCreated())
 			{
 				GeometryCollectionAsset.Create();
@@ -195,7 +195,7 @@ void FGeometryCollectionConversion::CreateFromSelectedAssetsCommand(UWorld * Wor
 		}
 		else if (AssetData.GetAsset()->IsA<USkeletalMesh>())
 		{
-			UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("Skeletal Mesh Content Browser : %s"), *AssetData.GetClass()->GetName());
+			UE_LOGF(UGeometryCollectionConversionLogging, Log, "Skeletal Mesh Content Browser : %ls", *AssetData.GetClass()->GetName());
 			if (!GeometryCollectionAsset.IsCreated())
 			{
 				GeometryCollectionAsset.Create();

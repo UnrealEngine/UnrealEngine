@@ -190,13 +190,13 @@ namespace UE::MLDeformer
 	{
 		if (Model->GetSkeletalMesh() == Object || Model->GetInputInfo()->GetSkeletalMesh() == Object)
 		{
-			UE_LOG(LogMLDeformer, Display, TEXT("Detected a modification in skeletal mesh %s, reinitializing inputs."), *Object->GetName());
+			UE_LOGF(LogMLDeformer, Display, "Detected a modification in skeletal mesh %ls, reinitializing inputs.", *Object->GetName());
 			bNeedsAssetReinit = true;
 		}
 
 		if (Model->GetVizSettings()->GetTestAnimSequence() == Object)
 		{
-			UE_LOG(LogMLDeformer, Display, TEXT("Detected a modification in test anim sequence %s, reinitializing inputs."), *Object->GetName());
+			UE_LOGF(LogMLDeformer, Display, "Detected a modification in test anim sequence %ls, reinitializing inputs.", *Object->GetName());
 			bNeedsAssetReinit = true;
 		}
 	}
@@ -568,7 +568,7 @@ namespace UE::MLDeformer
 		} // For all LOD levels
 
 		const double TotalTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogMLDeformer, Display, TEXT("Finished Updating ML Deformer LOD mappings in %.2f seconds"), TotalTime);
+		UE_LOGF(LogMLDeformer, Display, "Finished Updating ML Deformer LOD mappings in %.2f seconds", TotalTime);
 	}
 
 	void FMLDeformerEditorModel::UpdateMeshOffsetFactors()
@@ -1655,14 +1655,14 @@ namespace UE::MLDeformer
 	{
 		if (AnimSequence == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Cannot initialize bone list as no Anim Sequence has been picked."));
+			UE_LOGF(LogMLDeformer, Warning, "Cannot initialize bone list as no Anim Sequence has been picked.");
 			return;
 		}
 
 		const IAnimationDataModel* DataModel = AnimSequence->GetDataModel();
 		if (!DataModel)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Anim sequence has no data model."));
+			UE_LOGF(LogMLDeformer, Warning, "Anim sequence has no data model.");
 			return;
 		}
 
@@ -1704,7 +1704,7 @@ namespace UE::MLDeformer
 
 				if (!bIsAnimated)
 				{
-					UE_LOG(LogMLDeformer, Display, TEXT("Bone '%s' has keyframes but isn't animated."), *BoneName.ToString());
+					UE_LOGF(LogMLDeformer, Display, "Bone '%ls' has keyframes but isn't animated.", *BoneName.ToString());
 				}
 			}
 
@@ -1726,7 +1726,7 @@ namespace UE::MLDeformer
 	{
 		if (!Model->GetSkeletalMesh())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has not been set."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has not been set.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1734,7 +1734,7 @@ namespace UE::MLDeformer
 		USkeleton* Skeleton = Model->GetSkeletalMesh()->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has no skeleton."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has no skeleton.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1757,14 +1757,14 @@ namespace UE::MLDeformer
 	{
 		if (AnimSequence == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Cannot initialize curve list as no Anim Sequence has been picked."));
+			UE_LOGF(LogMLDeformer, Warning, "Cannot initialize curve list as no Anim Sequence has been picked.");
 			return;
 		}
 
 		const IAnimationDataModel* DataModel = AnimSequence->GetDataModel();
 		if (!DataModel)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Anim sequence has no data model."));
+			UE_LOGF(LogMLDeformer, Warning, "Anim sequence has no data model.");
 			return;
 		}
 
@@ -1815,7 +1815,7 @@ namespace UE::MLDeformer
 	{
 		if (!Model->GetSkeletalMesh())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has not been set."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has not been set.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1823,7 +1823,7 @@ namespace UE::MLDeformer
 		USkeleton* Skeleton = Model->GetSkeletalMesh()->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Skeletal Mesh has no skeleton."));
+			UE_LOGF(LogMLDeformer, Warning, "Skeletal Mesh has no skeleton.");
 			UpdateEditorInputInfo();
 			return;
 		}
@@ -1872,7 +1872,7 @@ namespace UE::MLDeformer
 					const FName BoneName = BoneReference.BoneName;
 					if (RefSkeleton.FindBoneIndex(BoneName) == INDEX_NONE)
 					{
-						UE_LOG(LogMLDeformer, Warning, TEXT("Bone '%s' in the bones include list doesn't exist, ignoring it."), *BoneName.ToString());
+						UE_LOGF(LogMLDeformer, Warning, "Bone '%ls' in the bones include list doesn't exist, ignoring it.", *BoneName.ToString());
 						continue;
 					}
 
@@ -2227,11 +2227,11 @@ namespace UE::MLDeformer
 			UMeshDeformer* DeformerGraph = Cast<UMeshDeformer>(Object);
 			if (DeformerGraph == nullptr)
 			{
-				UE_LOG(LogMLDeformer, Warning, TEXT("Failed to load default Mesh Deformer from: %s"), *GraphAssetPath);
+				UE_LOGF(LogMLDeformer, Warning, "Failed to load default Mesh Deformer from: %ls", *GraphAssetPath);
 			}
 			else
 			{
-				UE_LOG(LogMLDeformer, Verbose, TEXT("Loaded default Mesh Deformer from: %s"), *GraphAssetPath);
+				UE_LOGF(LogMLDeformer, Verbose, "Loaded default Mesh Deformer from: %ls", *GraphAssetPath);
 			}
 			return DeformerGraph;
 		}
@@ -2564,7 +2564,7 @@ namespace UE::MLDeformer
 		const FColorVertexBuffer& ColorBuffer = RenderData->LODRenderData[LOD].StaticVertexBuffers.ColorVertexBuffer;
 
 		// Initialize an engine morph target for each model morph target.
-		UE_LOG(LogMLDeformer, Display, TEXT("Initializing %d engine morph targets of %d vertices each"), NumMorphTargets, Deltas.Num() / NumMorphTargets);
+		UE_LOGF(LogMLDeformer, Display, "Initializing %d engine morph targets of %d vertices each", NumMorphTargets, Deltas.Num() / NumMorphTargets);
 		TArray<FVector3f> DeltaNormals;
 		for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
 		{
@@ -3038,7 +3038,7 @@ namespace UE::MLDeformer
 
 	ETrainingResult FMLDeformerEditorModel::Train()
 	{ 
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::Train() method inside your derived editor model class."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::Train() method inside your derived editor model class.");
 		return ETrainingResult::Success;
 	}
 
@@ -3050,7 +3050,7 @@ namespace UE::MLDeformer
 	void FMLDeformerEditorModel::UpdateNumTrainingFrames()
 	{
 		NumTrainingFrames = 0;
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::UpdateNumTrainingFrames() inside your model."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::UpdateNumTrainingFrames() inside your model.");
 	}
 
 	UMLDeformerComponent* FMLDeformerEditorModel::FindMLDeformerComponent(int32 ActorID) const
@@ -3239,13 +3239,13 @@ namespace UE::MLDeformer
 
 	int32 FMLDeformerEditorModel::GetNumTrainingInputAnims() const
 	{
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::GetNumTrainingInputAnims() method inside your derived editor model class."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::GetNumTrainingInputAnims() method inside your derived editor model class.");
 		return 0;
 	}
 
 	FMLDeformerTrainingInputAnim* FMLDeformerEditorModel::GetTrainingInputAnim(int32 Index) const
 	{
-		UE_LOG(LogMLDeformer, Warning, TEXT("Please override the FMLDeformerEditorModel::GetTrainingInputAnim(int32) method inside your derived editor model class."));
+		UE_LOGF(LogMLDeformer, Warning, "Please override the FMLDeformerEditorModel::GetTrainingInputAnim(int32) method inside your derived editor model class.");
 		return nullptr;
 	}
 
@@ -3412,7 +3412,7 @@ namespace UE::MLDeformer
 		FProperty* Property = Model->GetClass()->FindPropertyByName(PropertyName);
 		if (Property == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to find property '%s' in class '%s'"), *PropertyName.ToString(), *Model->GetName());
+			UE_LOGF(LogMLDeformer, Error, "Failed to find property '%ls' in class '%ls'", *PropertyName.ToString(), *Model->GetName());
 			return;
 		}
 

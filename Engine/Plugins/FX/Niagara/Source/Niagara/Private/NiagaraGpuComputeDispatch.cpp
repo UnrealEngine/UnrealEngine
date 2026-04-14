@@ -431,14 +431,14 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 		default:
 		case 0:
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("FNiagaraGpuComputeDispatch: Queued ticks (%d) are building up, this may cause a stall when released."), Ticks_RT.Num());
+			//UE_LOGF(LogNiagara, Log, "FNiagaraGpuComputeDispatch: Queued ticks (%d) are building up, this may cause a stall when released.", Ticks_RT.Num());
 			break;
 		}
 
 		// Process all the pending ticks that have built up
 		case 1:
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("FNiagaraGpuComputeDispatch: Queued ticks are being Processed due to not rendering.  This may result in undesirable simulation artifacts."));
+			//UE_LOGF(LogNiagara, Log, "FNiagaraGpuComputeDispatch: Queued ticks are being Processed due to not rendering.  This may result in undesirable simulation artifacts.");
 
 			// Early out if we have no pending ticks to process
 			if (MaxPendingTicks == 0)
@@ -529,7 +529,7 @@ void FNiagaraGpuComputeDispatch::ProcessPendingTicksFlush(FRHICommandListImmedia
 		// Kill all the pending ticks that have built up
 		case 2:
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("FNiagaraGpuComputeDispatch: Queued ticks are being Destroyed due to not rendering.  This may result in undesirable simulation artifacts."));
+			//UE_LOGF(LogNiagara, Log, "FNiagaraGpuComputeDispatch: Queued ticks are being Destroyed due to not rendering.  This may result in undesirable simulation artifacts.");
 
 			FinishDispatches();
 			AsyncGpuTraceHelper->Reset();
@@ -582,7 +582,7 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 	}
 
 	// Dump Frame
-	UE_LOG(LogNiagara, Warning, TEXT("====== BatcherFrame(%d)"), GFrameNumberRenderThread);
+	UE_LOGF(LogNiagara, Warning, "====== BatcherFrame(%d)", GFrameNumberRenderThread);
 
 	for (int iTickStage = 0; iTickStage < ENiagaraGpuComputeTickStage::Max; ++iTickStage)
 	{
@@ -592,7 +592,7 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 		}
 
 		FNiagaraGpuDispatchList& DispatchList = DispatchListPerStage[iTickStage];
-		UE_LOG(LogNiagara, Warning, TEXT("==== TickStage(%d) TotalGroups(%d)"), iTickStage, DispatchList.DispatchGroups.Num());
+		UE_LOGF(LogNiagara, Warning, "==== TickStage(%d) TotalGroups(%d)", iTickStage, DispatchList.DispatchGroups.Num());
 
 		for ( int iDispatchGroup=0; iDispatchGroup < DispatchList.DispatchGroups.Num(); ++iDispatchGroup )
 		{
@@ -600,18 +600,18 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 
 			if (DispatchGroup.TicksWithPerInstanceData.Num() > 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("====== TicksWithPerInstanceData(%d)"), DispatchGroup.TicksWithPerInstanceData.Num());
+				UE_LOGF(LogNiagara, Warning, "====== TicksWithPerInstanceData(%d)", DispatchGroup.TicksWithPerInstanceData.Num());
 				for (FNiagaraGPUSystemTick* Tick : DispatchGroup.TicksWithPerInstanceData)
 				{
 					for (const auto& Pair : Tick->DIInstanceData->InterfaceProxiesToOffsets)
 					{
 						FNiagaraDataInterfaceProxy* Proxy = Pair.Key;
-						UE_LOG(LogNiagara, Warning, TEXT("Proxy(%s)"), *Proxy->GetSourceDIName().ToString());
+						UE_LOGF(LogNiagara, Warning, "Proxy(%ls)", *Proxy->GetSourceDIName().ToString());
 					}
 				}
 			}
 
-			UE_LOG(LogNiagara, Warning, TEXT("====== DispatchGroup(%d)"), iDispatchGroup);
+			UE_LOGF(LogNiagara, Warning, "====== DispatchGroup(%d)", iDispatchGroup);
 			for ( const FNiagaraGpuDispatchInstance& DispatchInstance : DispatchGroup.DispatchInstances )
 			{
 				const FNiagaraSimStageData& SimStageData = DispatchInstance.SimStageData;
@@ -660,21 +660,21 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 				Builder.Appendf(TEXT("Destination(%p 0x%08x %d) "), SimStageData.Destination, SimStageData.DestinationCountOffset, SimStageData.DestinationNumInstances);
 				Builder.Appendf(TEXT("Iteration(%d | %s) "), SimStageData.IterationIndex, SimStageData.AlternateIterationSource ? *SimStageData.AlternateIterationSource->GetSourceDIName().ToString() : TEXT("Particles"));
 				Builder.Appendf(TEXT("DispatchElementCount(%d, %d, %d) "), SimStageData.DispatchArgs.ElementCount.X, SimStageData.DispatchArgs.ElementCount.Y, SimStageData.DispatchArgs.ElementCount.Z);
-				UE_LOG(LogNiagara, Warning, TEXT("%s"), Builder.ToString());
+				UE_LOGF(LogNiagara, Warning, "%ls", Builder.ToString());
 			}
 
 			if (DispatchGroup.FreeIDUpdates.Num() > 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("====== FreeIDUpdates"));
+				UE_LOGF(LogNiagara, Warning, "====== FreeIDUpdates");
 				for (const FNiagaraGpuFreeIDUpdate& FreeIDUpdate : DispatchGroup.FreeIDUpdates)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("ComputeContext(%p) Emitter(%s)"), FreeIDUpdate.ComputeContext, FreeIDUpdate.ComputeContext->GetDebugSimName());
+					UE_LOGF(LogNiagara, Warning, "ComputeContext(%p) Emitter(%ls)", FreeIDUpdate.ComputeContext, FreeIDUpdate.ComputeContext->GetDebugSimName());
 				}
 			}
 		}
 		if (DispatchList.CountsToRelease.Num() > 0)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("====== CountsToRelease"));
+			UE_LOGF(LogNiagara, Warning, "====== CountsToRelease");
 
 			const int NumPerLine = 16;
 
@@ -692,7 +692,7 @@ void FNiagaraGpuComputeDispatch::DumpDebugFrame()
 
 				if ( bLast )
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("%s"), StringBuilder.ToString());
+					UE_LOGF(LogNiagara, Warning, "%ls", StringBuilder.ToString());
 					StringBuilder.Reset();
 				}
 			}
@@ -739,7 +739,7 @@ void FNiagaraGpuComputeDispatch::UpdateInstanceCountManager(FRHICommandListImmed
 		{
 			if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("====== BatcherFrame(%d) Readback Complete"), GFrameNumberRenderThread);
+				UE_LOGF(LogNiagara, Warning, "====== BatcherFrame(%d) Readback Complete", GFrameNumberRenderThread);
 			}
 
 			for (int iTickStage=0; iTickStage < ENiagaraGpuComputeTickStage::Max; ++iTickStage)
@@ -761,7 +761,7 @@ void FNiagaraGpuComputeDispatch::UpdateInstanceCountManager(FRHICommandListImmed
 						}
 						if (FNiagaraGpuComputeDispatchLocal::GDebugLogging)
 						{
-							UE_LOG(LogNiagara, Warning, TEXT("ComputeContext(%p) Emitter(%s) DeadInstances(%d) CountReleased(0x%08x)"), ComputeContext, ComputeContext->GetDebugSimName(), DeadInstanceCount, ComputeContext->EmitterInstanceReadback.GPUCountOffset);
+							UE_LOGF(LogNiagara, Warning, "ComputeContext(%p) Emitter(%ls) DeadInstances(%d) CountReleased(0x%08x)", ComputeContext, ComputeContext->GetDebugSimName(), DeadInstanceCount, ComputeContext->EmitterInstanceReadback.GPUCountOffset);
 						}
 
 						// Readback complete
@@ -1571,7 +1571,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 					DispatchCount = SimStageData.DispatchArgs.ElementCount;
 					break;
 				default:
-					UE_LOG(LogNiagara, Fatal, TEXT("FNiagaraGpuComputeDispatch: Unknown DispatchType(%d)"), int(DispatchType));
+					UE_LOGF(LogNiagara, Fatal, "FNiagaraGpuComputeDispatch: Unknown DispatchType(%d)", int(DispatchType));
 					break;
 			}
 
@@ -1584,7 +1584,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 		}
 
 		default:
-			UE_LOG(LogNiagara, Fatal, TEXT("FNiagaraGpuComputeDispatch: Unknown IterationSouce(%d)"), int(SimStageData.StageMetaData->IterationSourceType));
+			UE_LOGF(LogNiagara, Fatal, "FNiagaraGpuComputeDispatch: Unknown IterationSouce(%d)", int(SimStageData.StageMetaData->IterationSourceType));
 			return;
 	}
 
@@ -1809,7 +1809,7 @@ void FNiagaraGpuComputeDispatch::DispatchStage(FRDGBuilder& GraphBuilder, const 
 			(ThreadGroupCount.Y < 0) || (ThreadGroupCount.Y > GRHIMaxDispatchThreadGroupsPerDimension.Y) ||
 			(ThreadGroupCount.Z < 0) || (ThreadGroupCount.Z > GRHIMaxDispatchThreadGroupsPerDimension.Z) )
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("FNiagaraGpuComputeDispatch: Invalid ThreadGroupdCount(%d, %d, %d) for ElementCount(%d, %d, %d) Stage (%s)"),
+			UE_LOGF(LogNiagara, Warning, "FNiagaraGpuComputeDispatch: Invalid ThreadGroupdCount(%d, %d, %d) for ElementCount(%d, %d, %d) Stage (%ls)",
 				ThreadGroupCount.X, ThreadGroupCount.Y, ThreadGroupCount.Z,
 				DispatchCount.X, DispatchCount.Y, DispatchCount.Z,
 				*SimStageData.StageMetaData->SimulationStageName.ToString()
@@ -1995,7 +1995,7 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 	{
 		--FNiagaraGpuComputeDispatchLocal::GDumpSortedSimulations;
 
-		UE_LOG(LogNiagara, Log, TEXT("Niagara SimulationsToSort:"));
+		UE_LOGF(LogNiagara, Log, "Niagara SimulationsToSort:");
 		for (const FNiagaraGPUSortInfo& SortInfo : SimulationsToSort)
 		{
 			TStringBuilder<256> EnabledFeatures;
@@ -2019,7 +2019,7 @@ void FNiagaraGpuComputeDispatch::PreInitViews(FRDGBuilder& GraphBuilder, bool bA
 					EnabledFeatures.Append(TEXT("MeshIndexEnabled "));
 				}
 			}
-			UE_LOG(LogNiagara, Log, TEXT(" - Owner(%s) ParticleCount(%d) %s"), *SortInfo.OwnerName.ToString(), SortInfo.ParticleCount, EnabledFeatures.ToString());
+			UE_LOGF(LogNiagara, Log, " - Owner(%ls) ParticleCount(%d) %ls", *SortInfo.OwnerName.ToString(), SortInfo.ParticleCount, EnabledFeatures.ToString());
 		}
 	}
 #endif

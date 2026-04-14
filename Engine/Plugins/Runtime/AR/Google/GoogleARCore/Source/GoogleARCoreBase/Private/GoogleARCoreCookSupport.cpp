@@ -52,9 +52,9 @@ bool FGoogleARCoreSessionConfigCookSupport::SaveTextureToPNG(UTexture2D *Tex, co
 	{
 		if (Tex->Source.GetFormat() != TSF_BGRA8 )
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogGoogleARCore, Error,
-				TEXT("Texture %s is not RGBA8 or BGRA8 and cannot be used as a tracking target."),
+				"Texture %ls is not RGBA8 or BGRA8 and cannot be used as a tracking target.",
 				*Tex->GetName());
 
 			return false;
@@ -74,9 +74,9 @@ bool FGoogleARCoreSessionConfigCookSupport::SaveTextureToPNG(UTexture2D *Tex, co
 
 			if (setjmp(png_jmpbuf(PngPtr)))
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogGoogleARCore, Error,
-					TEXT("Error writing PNG for texture %s."),
+					"Error writing PNG for texture %ls.",
 					*Tex->GetName());
 				Ret = false;
 			}
@@ -133,9 +133,9 @@ bool FGoogleARCoreSessionConfigCookSupport::SaveTextureToPNG(UTexture2D *Tex, co
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogGoogleARCore, Error,
-			TEXT("Error reading mip data in texture %s."),
+			"Error reading mip data in texture %ls.",
 			*Tex->GetName());
 
 		return false;
@@ -191,7 +191,7 @@ void FGoogleARCoreSessionConfigCookSupport::OnSerializeSessionConfig(UARSessionC
 	const TArray<UARCandidateImage*>& CandidateImageList = SessionConfig->GetCandidateImageList();
 
 	if (CandidateImageList.Num()) {
-		UE_LOG(LogGoogleARCore, Display, TEXT("Cooking ARSessionConfig for platform: %s"), *Ar.CookingTarget()->PlatformName());
+		UE_LOGF(LogGoogleARCore, Display, "Cooking ARSessionConfig for platform: %ls", *Ar.CookingTarget()->PlatformName());
 		FString PathToDbTool =
 				FPaths::Combine(
 					*FPaths::EnginePluginsDir(),
@@ -310,19 +310,19 @@ void FGoogleARCoreSessionConfigCookSupport::OnSerializeSessionConfig(UARSessionC
 		if (OutReturnCode)
 		{
 			Ar.SetCriticalError();
-			UE_LOG(LogGoogleARCore, Error, TEXT("Failed to build augmented image database: %s"), *OutStderr);
+			UE_LOGF(LogGoogleARCore, Error, "Failed to build augmented image database: %ls", *OutStderr);
 		}
 		else
 		{
 			FFileHelper::LoadFileToArray(SerializedARCandidateImageDatabase, *PathToImageDb, 0);
-			UE_LOG(LogGoogleARCore, Display,
-				TEXT("Augmented image database created. Size: %d bytes. Tool output: %s"),
+			UE_LOGF(LogGoogleARCore, Display,
+				"Augmented image database created. Size: %d bytes. Tool output: %ls",
 				SerializedARCandidateImageDatabase.Num(), *OutStdout);
 		}
 
 		for (int32 i = 0; i < CleanupList.Num(); i++)
 		{
-			UE_LOG(LogGoogleARCore, Log, TEXT("Cleaning up: %s"), *CleanupList[i]);
+			UE_LOGF(LogGoogleARCore, Log, "Cleaning up: %ls", *CleanupList[i]);
 			PlatformFile.DeleteFile(*CleanupList[i]);
 		}
 

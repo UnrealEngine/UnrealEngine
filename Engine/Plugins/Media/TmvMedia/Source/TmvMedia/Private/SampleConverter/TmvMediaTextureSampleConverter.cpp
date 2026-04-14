@@ -474,7 +474,7 @@ namespace UE::TmvMedia::Converter
 		}
 		else if (MipToUpscale != INDEX_NONE)
 		{
-			UE_LOG(LogTmvMedia, Warning, TEXT("Requested mip could not be found %d"), MipToUpscale);
+			UE_LOGF(LogTmvMedia, Warning, "Requested mip could not be found %d", MipToUpscale);
 		}
 
 		for (const TPair<int32, TArray<FIntRect>>& MipLevelViewports : ConverterParams.Viewports)

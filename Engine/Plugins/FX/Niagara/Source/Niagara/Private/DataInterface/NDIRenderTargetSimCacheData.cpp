@@ -181,7 +181,7 @@ TSharedPtr<FJsonObject> UNDIRenderTargetSimCacheData::FrameToJson(int FrameIndex
 	const ERawImageFormat::Type ImageFormat = FImageCoreUtils::GetRawImageFormatForPixelFormat(CacheFrame.Format);
 	if (ImageFormat != ERawImageFormat::RGBA16F)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Unable to save render target to file with current pixel format"));
+		UE_LOGF(LogNiagara, Error, "Unable to save render target to file with current pixel format");
 		return JsonCacheObject;
 	}
 

@@ -248,7 +248,7 @@ bool FPCGHiGenGridSizeElement::ExecuteInternal(FPCGContext* Context) const
 
 	if (!Context->ExecutionSource.IsValid())
 	{
-		UE_LOG(LogPCG, Error, TEXT("FPCGHiGenGridSizeElement: Invalid execution source, aborting."));
+		UE_LOGF(LogPCG, Error, "FPCGHiGenGridSizeElement: Invalid execution source, aborting.");
 		return true;
 	}
 

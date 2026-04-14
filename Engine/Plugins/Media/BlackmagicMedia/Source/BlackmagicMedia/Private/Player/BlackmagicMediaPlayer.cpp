@@ -119,7 +119,7 @@ namespace BlackmagicMediaPlayerHelpers
 				PreviousAudioFrameDropCount = CurrentAudioDropCount;
 				if (DeltaAudioDropCount > 0)
 				{
-					UE_LOG(LogBlackmagicMedia, Warning, TEXT("Lost %d audio frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaAudioDropCount, *InUrl);
+					UE_LOGF(LogBlackmagicMedia, Warning, "Lost %d audio frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaAudioDropCount, *InUrl);
 				}
 
 				// JITR pipeline always keeps the sample pool full. So every new sample increments internal drop count.
@@ -135,7 +135,7 @@ namespace BlackmagicMediaPlayerHelpers
 					PreviousVideoFrameDropCount = CurrentVideoDropCount;
 					if (DeltaVideoDropCount > 0)
 					{
-						UE_LOG(LogBlackmagicMedia, Warning, TEXT("Lost %d video frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaVideoDropCount, *InUrl);
+						UE_LOGF(LogBlackmagicMedia, Warning, "Lost %d video frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaVideoDropCount, *InUrl);
 					}
 				}
 			}
@@ -191,7 +191,7 @@ namespace BlackmagicMediaPlayerHelpers
 				{
 					if (!MediaPlayer->bAutoDetect)
 					{
-						UE_LOG(LogBlackmagicMedia, Error, TEXT("There is no video input for '%s'."), *MediaPlayer->GetUrl());
+						UE_LOGF(LogBlackmagicMedia, Error, "There is no video input for '%ls'.", *MediaPlayer->GetUrl());
 						MediaState = EMediaState::Error;
 					}
 					else
@@ -222,7 +222,7 @@ namespace BlackmagicMediaPlayerHelpers
 					const int32 FrameLimit = InFrameInfo.FieldDominance != BlackmagicDesign::EFieldDominance::Interlaced ? FMath::RoundToInt(MediaPlayer->VideoFrameRate.AsDecimal()) : FMath::RoundToInt(MediaPlayer->VideoFrameRate.AsDecimal()) - 1;
 					if ((int32)InFrameInfo.Timecode.Frames >= FrameLimit)
 					{
-						UE_LOG(LogBlackmagicMedia, Warning, TEXT("Input '%s' received an invalid Timecode frame number (%d) for the current frame rate (%s)."), *MediaPlayer->GetUrl(), InFrameInfo.Timecode.Frames, *MediaPlayer->VideoFrameRate.ToPrettyText().ToString());
+						UE_LOGF(LogBlackmagicMedia, Warning, "Input '%ls' received an invalid Timecode frame number (%d) for the current frame rate (%ls).", *MediaPlayer->GetUrl(), InFrameInfo.Timecode.Frames, *MediaPlayer->VideoFrameRate.ToPrettyText().ToString());
 					}
 
 					DecodedTimecode = FTimecode(InFrameInfo.Timecode.Hours, InFrameInfo.Timecode.Minutes, InFrameInfo.Timecode.Seconds, InFrameInfo.Timecode.Frames, InFrameInfo.Timecode.bIsDropFrame);
@@ -243,14 +243,14 @@ namespace BlackmagicMediaPlayerHelpers
 
 					if (MediaPlayer->IsTimecodeLogEnabled())
 					{
-						UE_LOG(LogBlackmagicMedia, Log, TEXT("Input '%s' has timecode : %02d:%02d:%02d:%02d"), *MediaPlayer->GetUrl()
+						UE_LOGF(LogBlackmagicMedia, Log, "Input '%ls' has timecode : %02d:%02d:%02d:%02d", *MediaPlayer->GetUrl()
 							, InFrameInfo.Timecode.Hours, InFrameInfo.Timecode.Minutes, InFrameInfo.Timecode.Seconds, InFrameInfo.Timecode.Frames);
 					}
 				}
 				else if (!bHasWarnedMissingTimecode && bIsTimecodeExpected)
 				{
 					bHasWarnedMissingTimecode = true;
-					UE_LOG(LogBlackmagicMedia, Warning, TEXT("Input '%s' is expecting timecode but didn't receive any in the last frame. Is your source configured correctly?"), *MediaPlayer->GetUrl());
+					UE_LOGF(LogBlackmagicMedia, Warning, "Input '%ls' is expecting timecode but didn't receive any in the last frame. Is your source configured correctly?", *MediaPlayer->GetUrl());
 				}
 
 				if (InFrameInfo.AudioBuffer)
@@ -360,7 +360,7 @@ namespace BlackmagicMediaPlayerHelpers
 							bGPUDirectTexturesAvailable = MediaPlayer->HasTextureAvailableForGPUTransfer();
 							if (!bGPUDirectTexturesAvailable)
 							{
-								UE_LOG(LogBlackmagicMedia, Error, TEXT("No texture available while doing a gpu texture transfer."));
+								UE_LOGF(LogBlackmagicMedia, Error, "No texture available while doing a gpu texture transfer.");
 							}
 						}
 
@@ -447,7 +447,7 @@ namespace BlackmagicMediaPlayerHelpers
 			}
 			else
 			{
-				UE_LOG(LogBlackmagicMedia, Error, TEXT("The video format changed for '%s'."), MediaPlayer ? *MediaPlayer->GetUrl() : TEXT("<Invalid>"));
+				UE_LOGF(LogBlackmagicMedia, Error, "The video format changed for '%ls'.", MediaPlayer ? *MediaPlayer->GetUrl() : TEXT("<Invalid>"));
 				MediaState = EMediaState::Error;
 			}
 		}
@@ -546,7 +546,7 @@ bool FBlackmagicMediaPlayer::Open(const FString& Url, const IMediaOptions* Optio
 {
 	if (!IBlackmagicMediaModule::Get().IsInitialized())
 	{
-		UE_LOG(LogBlackmagicMedia, Error, TEXT("The BlackmagicMediaPlayer can't open URL '%s'. Blackmagic is not initialized on your machine."), *Url);
+		UE_LOGF(LogBlackmagicMedia, Error, "The BlackmagicMediaPlayer can't open URL '%ls'. Blackmagic is not initialized on your machine.", *Url);
 		return false;
 	}
 

@@ -52,12 +52,12 @@ void FWaterBodyMeshBuilder::BuildWaterInfoMeshes(UWaterBodyComponent* WaterBodyC
 	{
 		if (!WaterInfoMesh.CheckValidity(FDynamicMesh3::FValidityOptions(), EValidityCheckFailMode::ReturnOnly))
 		{
-			UE_LOG(LogWater, Warning, TEXT("Mesh for %s failed validation"), *GetNameSafe(WaterBodyComponent));
+			UE_LOGF(LogWater, Warning, "Mesh for %ls failed validation", *GetNameSafe(WaterBodyComponent));
 		}
 
 		if (!WaterInfoDilatedMesh.CheckValidity(FDynamicMesh3::FValidityOptions(), EValidityCheckFailMode::ReturnOnly))
 		{
-			UE_LOG(LogWater, Warning, TEXT("Dilated Mesh for %s failed validation"), *GetNameSafe(WaterBodyComponent));
+			UE_LOGF(LogWater, Warning, "Dilated Mesh for %ls failed validation", *GetNameSafe(WaterBodyComponent));
 		}
 	}
 

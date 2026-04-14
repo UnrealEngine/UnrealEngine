@@ -195,7 +195,7 @@ int32 UDataprepActionAsset::AddStep(TSubclassOf<UDataprepParameterizableObject> 
 			}
 			else
 			{
-				UE_LOG(LogDataprepCore, Error, TEXT("The fetcher type (%s) is not used by a filter."), *StepType->GetPathName() )
+				UE_LOGF(LogDataprepCore, Error, "The fetcher type (%ls) is not used by a filter.", *StepType->GetPathName() )
 			}
 		}
 		else if ( ValidRootClass == UDataprepFilterNoFetcher::StaticClass() )
@@ -215,7 +215,7 @@ int32 UDataprepActionAsset::AddStep(TSubclassOf<UDataprepParameterizableObject> 
 		check( false );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("%s"), *(ErrorMessage.ToString()) );
+	UE_LOGF( LogDataprepCore, Error, "%ls", *(ErrorMessage.ToString()) );
 
 	return INDEX_NONE;
 }
@@ -253,7 +253,7 @@ int32 UDataprepActionAsset::AddStep(const UDataprepActionStep* InActionStep)
 		return Steps.Num() - 1;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::AddStep: The action step is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::AddStep: The action step is invalid" );
 	ensure(false);
 	// Invalid
 	return INDEX_NONE;
@@ -281,7 +281,7 @@ int32 UDataprepActionAsset::AddSteps(const TArray<const UDataprepActionStep*>& I
 		return Steps.Num() - 1;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::AddSteps: The array is empty or the action steps are invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::AddSteps: The array is empty or the action steps are invalid" );
 	ensure(false);
 	// Invalid
 	return INDEX_NONE;
@@ -291,7 +291,7 @@ int32 UDataprepActionAsset::AddStep(const UDataprepParameterizableObject* StepOb
 {
 	if (!StepObject)
 	{
-		UE_LOG(LogDataprepCore, Error, TEXT("UDataprepActionAsset::AddStep: The Step Object is null"));
+		UE_LOGF(LogDataprepCore, Error, "UDataprepActionAsset::AddStep: The Step Object is null");
 	}
 	else if (FDataprepCoreUtils::GetTypeOfActionStep(StepObject))
 	{
@@ -306,7 +306,7 @@ int32 UDataprepActionAsset::AddStep(const UDataprepParameterizableObject* StepOb
 	}
 	else
 	{
-		UE_LOG(LogDataprepCore, Error, TEXT("UDataprepActionAsset::AddStep: The Step Object is invalid"));
+		UE_LOGF(LogDataprepCore, Error, "UDataprepActionAsset::AddStep: The Step Object is invalid");
 	}
 
 	// Invalid
@@ -317,7 +317,7 @@ bool UDataprepActionAsset::InsertStep(const UDataprepActionStep* InActionStep, i
 {
 	if ( !Steps.IsValidIndex( Index ) )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::InsertStep: The Index is out of range") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::InsertStep: The Index is out of range" );
 		ensure( false );
 		return false;
 	}
@@ -332,7 +332,7 @@ bool UDataprepActionAsset::InsertStep(const UDataprepActionStep* InActionStep, i
 		return true;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::InsertStep: The action step is invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::InsertStep: The action step is invalid" );
 	ensure(false);
 	// Invalid
 	return false;
@@ -342,7 +342,7 @@ bool UDataprepActionAsset::InsertSteps(const TArray<const UDataprepActionStep*>&
 {
 	if ( !Steps.IsValidIndex( Index ) )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::InsertSteps: The Index is out of range") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::InsertSteps: The Index is out of range" );
 		ensure( false );
 		return false;
 	}
@@ -367,7 +367,7 @@ bool UDataprepActionAsset::InsertSteps(const TArray<const UDataprepActionStep*>&
 		return true;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::InsertSteps: The array is empty or the action steps are invalid") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::InsertSteps: The array is empty or the action steps are invalid" );
 	ensure(false);
 	// Invalid
 	return false;
@@ -386,7 +386,7 @@ const TWeakObjectPtr<UDataprepActionStep> UDataprepActionAsset::GetStep(int32 In
 		return Steps[ Index ];
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::GetStep: The Index is out of range") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::GetStep: The Index is out of range" );
 	return nullptr;
 }
 
@@ -403,7 +403,7 @@ bool UDataprepActionAsset::IsStepEnabled(int32 Index) const
 	}
 
 	ensure( false );
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::IsStepEnabled: The Index is out of range") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::IsStepEnabled: The Index is out of range" );
 	return false;
 }
 
@@ -417,7 +417,7 @@ void UDataprepActionAsset::EnableStep(int32 Index, bool bEnable)
 	else
 	{
 		ensure( false );
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::EnableStep: The Index is out of range") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::EnableStep: The Index is out of range" );
 	}
 }
 
@@ -436,15 +436,15 @@ bool UDataprepActionAsset::MoveStep(int32 StepIndex, int32 DestinationIndex)
 
 	if ( !Steps.IsValidIndex( StepIndex ) )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::MoveStep: The Step Index is out of range") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::MoveStep: The Step Index is out of range" );
 	}
 	if ( !Steps.IsValidIndex( DestinationIndex ) )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::MoveStep: The Destination Index is out of range") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::MoveStep: The Destination Index is out of range" );
 	}
 	if ( StepIndex == DestinationIndex )
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::MoveStep: a Step shouldn't be move at the location it currently is") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::MoveStep: a Step shouldn't be move at the location it currently is" );
 	}
 
 	return false;
@@ -465,15 +465,15 @@ bool UDataprepActionAsset::SwapSteps(int32 FirstIndex, int32 SecondIndex)
 
 	if ( !Steps.IsValidIndex( FirstIndex ) )
 	{
-		UE_LOG(LogDataprepCore, Error, TEXT("UDataprepActionAsset::SwapStep: The First Index is out of range"));
+		UE_LOGF(LogDataprepCore, Error, "UDataprepActionAsset::SwapStep: The First Index is out of range");
 	}
 	if ( !Steps.IsValidIndex( SecondIndex ) )
 	{
-		UE_LOG(LogDataprepCore, Error, TEXT("UDataprepActionAsset::SwapStep: The Second Index is out of range"));
+		UE_LOGF(LogDataprepCore, Error, "UDataprepActionAsset::SwapStep: The Second Index is out of range");
 	}
 	if ( FirstIndex == SecondIndex )
 	{
-		UE_LOG(LogDataprepCore, Error, TEXT("UDataprepActionAsset::SwapStep: a Step shouldn't be swapped with itself"));
+		UE_LOGF(LogDataprepCore, Error, "UDataprepActionAsset::SwapStep: a Step shouldn't be swapped with itself");
 	}
 
 	return false;
@@ -486,7 +486,7 @@ bool UDataprepActionAsset::RemoveStep(int32 Index, bool bDiscardParametrization)
 		return RemoveSteps({ Index }, bDiscardParametrization);
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::RemoveStep: The Index is out of range") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::RemoveStep: The Index is out of range" );
 	return false;
 }
 
@@ -494,7 +494,7 @@ bool UDataprepActionAsset::RemoveSteps(const TArray<int32>& Indices, bool bDisca
 {
 	if(Indices.Num() == 0)
 	{
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::RemoveSteps: Empty array") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::RemoveSteps: Empty array" );
 		return false;
 	}
 
@@ -546,7 +546,7 @@ bool UDataprepActionAsset::RemoveSteps(const TArray<int32>& Indices, bool bDisca
 		return true;
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepActionAsset::RemoveSteps: Invalid array of step indices") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepActionAsset::RemoveSteps: Invalid array of step indices" );
 	return false;
 }
 

@@ -43,7 +43,7 @@ public:
 
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Error Importing To Hierarchy: %s"), V);
+		UE_LOGF(LogControlRig, Error, "Error Importing To Hierarchy: %ls", V);
 		NumErrors++;
 	}
 };
@@ -83,7 +83,7 @@ void URigHierarchyController::SetHierarchy(URigHierarchy* InHierarchy)
 	}
 	else
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid API Usage, Called URigHierarchyController::SetHierarchy(...) with a Hierarchy that is not the outer of the controller"));
+		UE_LOGF(LogControlRig, Error, "Invalid API Usage, Called URigHierarchyController::SetHierarchy(...) with a Hierarchy that is not the outer of the controller");
 	}
 }
 

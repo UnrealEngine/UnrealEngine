@@ -469,9 +469,9 @@ public:
 	void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 	{
 #if WITH_EDITOR
-		UE_LOG(LogRigVM, Display, TEXT("Skipping Importing To MemoryContainer: %s"), V);
+		UE_LOGF(LogRigVM, Display, "Skipping Importing To MemoryContainer: %ls", V);
 #else
-		UE_LOG(LogRigVM, Error, TEXT("Error Importing To MemoryContainer: %s"), V);
+		UE_LOGF(LogRigVM, Error, "Error Importing To MemoryContainer: %ls", V);
 #endif
 		NumErrors++;
 	}
@@ -586,7 +586,7 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 		if(RegisterOffset.GetType() == ERigVMRegisterType::Invalid)
 		{
 			FString PackagePath = Ar.GetArchiveName();
-			UE_LOG(LogRigVM, Error, TEXT("RegisterOffset '%s' cannot be found. Asset '%s' no longer functional."), *RegisterOffset.GetCachedSegmentPath(), *PackagePath);
+			UE_LOGF(LogRigVM, Error, "RegisterOffset '%ls' cannot be found. Asset '%ls' no longer functional.", *RegisterOffset.GetCachedSegmentPath(), *PackagePath);
 			bEncounteredErrorDuringLoad = true;
 		}
 	}
@@ -615,7 +615,7 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 		if (ScriptStruct == nullptr)
 		{
 			FString PackagePath = Ar.GetArchiveName();
-			UE_LOG(LogRigVM, Error, TEXT("Struct '%s' cannot be found. Asset '%s' no longer functional."), *ScriptStructPath, *PackagePath);
+			UE_LOGF(LogRigVM, Error, "Struct '%ls' cannot be found. Asset '%ls' no longer functional.", *ScriptStructPath, *PackagePath);
 			bEncounteredErrorDuringLoad = true;
 		}
 

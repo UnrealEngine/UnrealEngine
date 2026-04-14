@@ -64,7 +64,7 @@ namespace UE::Chaos::RigidAsset
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("JoinLast called with less than two available bodies in the builder - cannot join these bodies"));
+			UE_LOGF(LogTemp, Error, "JoinLast called with less than two available bodies in the builder - cannot join these bodies");
 		}
 
 		return *this;

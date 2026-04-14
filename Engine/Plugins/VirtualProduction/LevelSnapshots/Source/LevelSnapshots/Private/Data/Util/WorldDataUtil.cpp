@@ -159,7 +159,7 @@ namespace UE::LevelSnapshots::Private::Internal
 	{
 		if (OriginalComponent->CreationMethod == EComponentCreationMethod::UserConstructionScript)
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Components created dynamically in the construction script are not supported (%s). Skipping..."), *OriginalComponent->GetPathName());
+			UE_LOGF(LogLevelSnapshots, Warning, "Components created dynamically in the construction script are not supported (%ls). Skipping...", *OriginalComponent->GetPathName());
 			return {};
 		}
 		FComponentSnapshotData Result;
@@ -310,7 +310,7 @@ namespace UE::LevelSnapshots::Private::Internal
 			{
 				const FSoftClassPath ClassPath = GetClass(*ActorSnapshot, WorldData);
 				UClass* ActorClass = ClassPath.TryLoadClass<AActor>();
-				UE_CLOG(ActorClass == nullptr, LogLevelSnapshots, Warning, TEXT("Failed to resolve class '%s'. Was it removed?"), *ClassPath.ToString());
+				UE_CLOGF(ActorClass == nullptr, LogLevelSnapshots, Warning, "Failed to resolve class '%ls'. Was it removed?", *ClassPath.ToString());
 			}
 		}
 
@@ -414,13 +414,13 @@ namespace UE::LevelSnapshots::Private::Internal
 				UClass* ActorClass = ClassPath.TryLoadClass<AActor>();
 				if (!ActorClass)
 				{
-					UE_LOG(LogLevelSnapshots, Warning, TEXT("Skipping recreation of %s due to missing class"), *OriginalRemovedActorPath.ToString());
+					UE_LOGF(LogLevelSnapshots, Warning, "Skipping recreation of %ls due to missing class", *OriginalRemovedActorPath.ToString());
 					continue;
 				}
 
 				if (!HandleNameClash(OriginalRemovedActorPath))
 				{
-					UE_LOG(LogLevelSnapshots, Warning, TEXT("Skipping recreation of %s due to name clash"), *OriginalRemovedActorPath.ToString());
+					UE_LOGF(LogLevelSnapshots, Warning, "Skipping recreation of %ls due to name clash", *OriginalRemovedActorPath.ToString());
 					continue;
 				}
 				
@@ -431,7 +431,7 @@ namespace UE::LevelSnapshots::Private::Internal
 				{
 					// Do not TryLoad. If the respective level is loaded, the world must already exist.
 					// User has most likely removed the level from the world. We don't want to load that level and modify it by accident. 
-					UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to resolve world '%s'"), *PathToOwningWorldAsset.ToString());
+					UE_LOGF(LogLevelSnapshots, Error, "Failed to resolve world '%ls'", *PathToOwningWorldAsset.ToString());
 					continue;
 				}
 
@@ -509,7 +509,7 @@ namespace UE::LevelSnapshots::Private::Internal
 					}
 					else
 					{
-						UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to recreate actor %s"), *OriginalRemovedActorPath.ToString());
+						UE_LOGF(LogLevelSnapshots, Error, "Failed to recreate actor %ls", *OriginalRemovedActorPath.ToString());
 					}
 				}
 			}
@@ -536,7 +536,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		const bool bCanDestroy = IsValid(AsActor);
 		if (bCanDestroy)
 		{
-			UE_LOG(LogLevelSnapshots, Verbose, TEXT("Handeling name clash for %s"), *OriginalRemovedActorPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Verbose, "Handeling name clash for %ls", *OriginalRemovedActorPath.ToString());
 			
 #if WITH_EDITOR
 			GEditor->SelectActor(AsActor, /*bSelect =*/true, /*bNotifyForActor =*/false, /*bSelectEvenIfHidden =*/true);
@@ -599,7 +599,7 @@ namespace UE::LevelSnapshots::Private::Internal
 
 				if (!OriginalWorldActor)
 				{
-					UE_LOG(LogLevelSnapshots, Warning, TEXT("Selection map requested restoration for %s but the object could not be resolved"), *SelectedObject.ToString());	
+					UE_LOGF(LogLevelSnapshots, Warning, "Selection map requested restoration for %ls but the object could not be resolved", *SelectedObject.ToString());	
 				}
 				else if (Restorability::IsActorRestorable(OriginalWorldActor) && !EvaluatedActors.Contains(OriginalWorldActor))
 				{

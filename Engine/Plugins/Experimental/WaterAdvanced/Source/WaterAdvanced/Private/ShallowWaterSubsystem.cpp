@@ -134,7 +134,7 @@ void UShallowWaterSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	}
 	else if (LocalPlayers.Num() > 1)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("Shallow Water Simulation is disabled during splitscreen"));
+		UE_LOGF(LogShallowWater, Warning, "Shallow Water Simulation is disabled during splitscreen");
 	}
 }
 
@@ -261,14 +261,14 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 {
 	if (!ensure(WeakPlayerController.IsValid()))
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("PlayerController is invalid during initialization"));
+		UE_LOGF(LogShallowWater, Warning, "PlayerController is invalid during initialization");
 		return;
 	}
 
 	// another check to make sure we don't simulate when we have split screen active
 	if (WeakPlayerController->GetSplitscreenPlayerCount() > 1)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("Shallow Water Simulation is disabled during splitscreen"));
+		UE_LOGF(LogShallowWater, Warning, "Shallow Water Simulation is disabled during splitscreen");
 		return;
 	}
 
@@ -304,7 +304,7 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	MPC = Settings->WaterMPC.Get();
 	if (MPC == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterSubsystem::InitializeShallowWater() - MPC cannot be loaded. Make sure it's set in ShallowWater Settings."));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterSubsystem::InitializeShallowWater() - MPC cannot be loaded. Make sure it's set in ShallowWater Settings.");
 		return;
 	}
 
@@ -315,7 +315,7 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	const APawn* CursorPawn = GetTheMostRelevantPlayerPawn();
 	if (CursorPawn == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("Could not find CursorPawn during initialization"));
+		UE_LOGF(LogShallowWater, Warning, "Could not find CursorPawn during initialization");
 		return;
 	}
 
@@ -323,7 +323,7 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	UNiagaraSystem* ShallowWaterTemplate = Settings->DefaultShallowWaterNiagaraSimulation.Get();
 	if (ShallowWaterTemplate == nullptr)
 	{		
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterSubsystem::InitializeShallowWater() - Couldn't find ShallowWater template in settings"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterSubsystem::InitializeShallowWater() - Couldn't find ShallowWater template in settings");
 		return;
 	}
 
@@ -331,7 +331,7 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	UNiagaraDataChannelAsset* ShallowWaterCollisionNDC = Settings->DefaultShallowWaterCollisionNDC.Get();
 	if (ShallowWaterCollisionNDC == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterSubsystem::InitializeShallowWater() - Couldn't find ShallowWater collision NDC in settings"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterSubsystem::InitializeShallowWater() - Couldn't find ShallowWater collision NDC in settings");
 		return;
 	}
 
@@ -343,7 +343,7 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 
 	if (ShallowWaterNiagaraSimulation == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterSubsystem::InitializeShallowWater() - ShallowWaterNiagaraSystem spawn failed"));
+		UE_LOGF(LogShallowWater, Warning, "UShallowWaterSubsystem::InitializeShallowWater() - ShallowWaterNiagaraSystem spawn failed");
 		return;
 	}
 	/*
@@ -379,10 +379,10 @@ void UShallowWaterSubsystem::InitializeShallowWater()
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Log, TEXT("UShallowWaterSubsystem::InitializeShallowWater() - UShallowWaterSettings::PhyicsAssetProxiesDataAsset is not valid"));	
+		UE_LOGF(LogShallowWater, Log, "UShallowWaterSubsystem::InitializeShallowWater() - UShallowWaterSettings::PhyicsAssetProxiesDataAsset is not valid");	
 	}
 
-	UE_LOG(LogShallowWater, Log, TEXT("UShallowWaterSubsystem::InitializeShallowWater() finished successfully"));
+	UE_LOGF(LogShallowWater, Log, "UShallowWaterSubsystem::InitializeShallowWater() finished successfully");
 }
 
 bool UShallowWaterSubsystem::IsShallowWaterAllowedToInitialize() const
@@ -468,7 +468,7 @@ void UShallowWaterSubsystem::CreateRTs()
 {
 	if (Settings == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: Null settings."))
+		UE_LOGF(LogShallowWater, Warning, "ShallowWaterComponent: Null settings.")
 		return;
 	}
 
@@ -476,7 +476,7 @@ void UShallowWaterSubsystem::CreateRTs()
 
 	if (Resolution <= 0)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: Invalid Resolution Max Axis.  Defauling to 1x1 simulation."))
+		UE_LOGF(LogShallowWater, Warning, "ShallowWaterComponent: Invalid Resolution Max Axis.  Defauling to 1x1 simulation.")
 		Resolution = 1;
 	}
 
@@ -510,7 +510,7 @@ void UShallowWaterSubsystem::InitializeParameters()
 {
 	if (Settings == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: Null settings."))
+		UE_LOGF(LogShallowWater, Warning, "ShallowWaterComponent: Null settings.")
 		return;
 	}
 
@@ -526,7 +526,7 @@ void UShallowWaterSubsystem::InitializeParameters()
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Error, TEXT("ShallowWaterComponent: No simulation found on component."))
+		UE_LOGF(LogShallowWater, Error, "ShallowWaterComponent: No simulation found on component.")
 	}
 	
 	if (MPC)
@@ -540,7 +540,7 @@ void UShallowWaterSubsystem::InitializeParameters()
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: No valid MPC found in Project Settings - Water Advanced. The simulation will work but would show preview from the Niagara renderer only."))
+		UE_LOGF(LogShallowWater, Warning, "ShallowWaterComponent: No valid MPC found in Project Settings - Water Advanced. The simulation will work but would show preview from the Niagara renderer only.")
 	}
 }
 
@@ -747,7 +747,7 @@ void UShallowWaterSubsystem::TryUpdateWaterBodyMIDParameters(UWaterBodyComponent
 {
 	if (WaterBodyComponent == nullptr || WaterBodyComponentsWithProperMIDParameters.Contains(WaterBodyComponent))
 	{
-		// UE_LOG(LogShallowWater, Warning, TEXT("TryUpdateWaterBodyMIDParameters failed"));
+		// UE_LOGF(LogShallowWater, Warning, "TryUpdateWaterBodyMIDParameters failed");
 		return;
 	}
 	WaterBodyComponentsWithProperMIDParameters.Add(WaterBodyComponent);
@@ -776,12 +776,12 @@ void UShallowWaterSubsystem::RegisterPhysicsAssetProxiesDataAsset(const UShallow
 {
 	if (Proxies == nullptr)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: UShallowWaterPhysicsAssetOverridesDataAsset is NULL.  No vehicle interaction will be possible."))
+		UE_LOGF(LogShallowWater, Warning, "ShallowWaterComponent: UShallowWaterPhysicsAssetOverridesDataAsset is NULL.  No vehicle interaction will be possible.")
 		return;
 	}
 	else if (Proxies->Overrides.Num() <= 0)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: Input UShallowWaterPhysicsAssetOverridesDataAsset: %s has 0 entries.  No additional vehicles will be supported."), *Proxies->GetName())
+		UE_LOGF(LogShallowWater, Warning, "ShallowWaterComponent: Input UShallowWaterPhysicsAssetOverridesDataAsset: %ls has 0 entries.  No additional vehicles will be supported.", *Proxies->GetName())
 		return;
 	}
 
@@ -789,7 +789,7 @@ void UShallowWaterSubsystem::RegisterPhysicsAssetProxiesDataAsset(const UShallow
 	{
 		if (RegisteredPhysicsAssetProxies.Contains(Override.Key))
 		{
-			UE_LOG(LogShallowWater, Log, TEXT("Physics Asset Override in %s is overwriting an existing Override. GameplayTag = %s. This could be intended."),
+			UE_LOGF(LogShallowWater, Log, "Physics Asset Override in %ls is overwriting an existing Override. GameplayTag = %ls. This could be intended.",
 				*Proxies->GetName(), *Override.Key.ToString())
 		}
 	}
@@ -797,7 +797,7 @@ void UShallowWaterSubsystem::RegisterPhysicsAssetProxiesDataAsset(const UShallow
 
 	if (RegisteredPhysicsAssetProxies.Num() <= 0)
 	{
-		UE_LOG(LogShallowWater, Warning, TEXT("ShallowWaterComponent: RegisteredPhysicsAssetProxies has 0 entries.  No vehicle interaction will be possible."))
+		UE_LOGF(LogShallowWater, Warning, "ShallowWaterComponent: RegisteredPhysicsAssetProxies has 0 entries.  No vehicle interaction will be possible.")
 		return;
 	}
 }
@@ -1082,7 +1082,7 @@ void UShallowWaterSubsystem::EnableCollisionForContext(const FShallowWaterCollis
 	USkeletalMeshComponent* Component = Context.WeakComponent.Get();
 	if (Component == nullptr)
 	{		
-		UE_LOG(LogShallowWater, Warning, TEXT("EnableCollisionForContext() - Context Component is nullptr"));
+		UE_LOGF(LogShallowWater, Warning, "EnableCollisionForContext() - Context Component is nullptr");
 		return;
 	}
 	switch (Context.Type)
@@ -1157,7 +1157,7 @@ void UShallowWaterSubsystem::EnableCollisionForContext(const FShallowWaterCollis
 			}
 			else
 			{
-			 	UE_LOG(LogShallowWater, Warning, TEXT("EnableCollisionForContext() - Vehicle will not have collisions because no physics asset override was found"));
+			 	UE_LOGF(LogShallowWater, Warning, "EnableCollisionForContext() - Vehicle will not have collisions because no physics asset override was found");
 			}
 		}
 		break;
@@ -1409,11 +1409,11 @@ void UShallowWaterSubsystem::OnLocalPlayerControllerBecomesValid(APlayerControll
 {
 	if (InPlayerController == nullptr)
 	{
-		UE_LOG(LogShallowWater, Log, TEXT("OnLocalPlayerControllerBecomesValid() returned nullptr"))
+		UE_LOGF(LogShallowWater, Log, "OnLocalPlayerControllerBecomesValid() returned nullptr")
 		return;
 	}
 	
-	UE_LOG(LogShallowWater, Log, TEXT("OnLocalPlayerControllerBecomesValid() returned PC: %s"), *InPlayerController->GetFullName())
+	UE_LOGF(LogShallowWater, Log, "OnLocalPlayerControllerBecomesValid() returned PC: %ls", *InPlayerController->GetFullName())
 	WeakPlayerController = InPlayerController;
 	if (APawn* const Pawn = InPlayerController->GetPawn())
 	{
@@ -1427,11 +1427,11 @@ void UShallowWaterSubsystem::OnLocalPlayerPawnBecomesValid(APawn* OldPawn, APawn
 {
 	if (NewPawn == nullptr)
 	{
-		UE_LOG(LogShallowWater, Log, TEXT("OnLocalPlayerPawnBecomesValid() returned nullptr"))
+		UE_LOGF(LogShallowWater, Log, "OnLocalPlayerPawnBecomesValid() returned nullptr")
 		return;
 	}
 	
-	UE_LOG(LogShallowWater, Log, TEXT("OnLocalPlayerPawnBecomesValid() returned Pawn: %s"), *NewPawn->GetFullName())
+	UE_LOGF(LogShallowWater, Log, "OnLocalPlayerPawnBecomesValid() returned Pawn: %ls", *NewPawn->GetFullName())
 	// #todo Should re-initialize if pawn changed, or uninitialize if pawn lost 
 	if (!IsShallowWaterInitialized())
 	{
@@ -1439,7 +1439,7 @@ void UShallowWaterSubsystem::OnLocalPlayerPawnBecomesValid(APawn* OldPawn, APawn
 	}
 	else
 	{
-		UE_LOG(LogShallowWater, Log, TEXT("OnLocalPlayerPawnBecomesValid called but subsystem is already initialized."));
+		UE_LOGF(LogShallowWater, Log, "OnLocalPlayerPawnBecomesValid called but subsystem is already initialized.");
 	}
 }
 

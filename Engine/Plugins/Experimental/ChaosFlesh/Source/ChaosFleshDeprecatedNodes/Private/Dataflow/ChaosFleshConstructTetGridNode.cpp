@@ -29,7 +29,7 @@ void FConstructTetGridNode::Evaluate(UE::Dataflow::FContext& Context, const FDat
 		TArray<FVector> X;
 		Chaos::Utilities::TetMeshFromGrid<double>(Grid, Tets, X);
 
-		UE_LOG(LogChaosFlesh, Display, TEXT("TetGrid generated %d points and %d tetrahedra."), X.Num(), Tets.Num());
+		UE_LOGF(LogChaosFlesh, Display, "TetGrid generated %d points and %d tetrahedra.", X.Num(), Tets.Num());
 
 		TArray<FIntVector3> Tris = UE::Dataflow::GetSurfaceTriangles(Tets, !bDiscardInteriorTriangles);
 		TUniquePtr<FTetrahedralCollection> TetCollection(

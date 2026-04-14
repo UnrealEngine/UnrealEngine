@@ -266,7 +266,7 @@ void UIpConnection::Tick(float DeltaSeconds)
 		{
 			const int32 SendCount = InitialConnectSocketSendCount - InitialConnectLastLogSocketSendCount;
 
-			UE_LOG(LogNet, Log, TEXT("Initial Connect Diagnostics: Sent '%i' packets in last '%f' seconds, no packets received yet."),
+			UE_LOGF(LogNet, Log, "Initial Connect Diagnostics: Sent '%i' packets in last '%f' seconds, no packets received yet.",
 					SendCount, ElapsedLogTime);
 
 			InitialConnectLastLogSocketSendCount = InitialConnectSocketSendCount;
@@ -291,8 +291,8 @@ void UIpConnection::Tick(float DeltaSeconds)
 			{
 				UE::Net::ERecreateSocketResult Result = IpDriver->RecreateSocket();
 
-				UE_LOG(LogNet, Warning,
-						TEXT("Passed socket recreate threshold. LastReceiveTimeDiff: %f, LastRecvAckTimeDiff: %f, Threshold: %f, Result: %s"),
+				UE_LOGF(LogNet, Warning,
+						"Passed socket recreate threshold. LastReceiveTimeDiff: %f, LastRecvAckTimeDiff: %f, Threshold: %f, Result: %ls",
 						(ElapsedTime - LastReceiveTime), (ElapsedTime - GetLastRecvAckTime()), GNetRecreateSocketTimeoutThreshold,
 						ToCStr(UE::Net::LexToString(Result)));
 			}
@@ -414,7 +414,7 @@ void UIpConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketTraits& 
 
 	if (Resolver->ShouldBlockSend())
 	{
-		UE_LOG(LogNet, Verbose, TEXT("Skipping send task as we are waiting on the next resolution step"));
+		UE_LOGF(LogNet, Verbose, "Skipping send task as we are waiting on the next resolution step");
 		return;
 	}
 
@@ -485,7 +485,7 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 				bool bExpected = false;
 				if(!Handler->CanRunHandlerComponentsOnParallelOutgoingConnections() && bHasLoggedHandlerParallelSupportWarning.compare_exchange_strong(bExpected, true, std::memory_order_relaxed))
 				{
-					UE_LOG(LogNet, Warning, TEXT("UIpConnection is trying to run non-parallel-compatible HandlerComponents in parallel. These HandlerComponents will be updated in a sequential order instead of simultaneously:"));
+					UE_LOGF(LogNet, Warning, "UIpConnection is trying to run non-parallel-compatible HandlerComponents in parallel. These HandlerComponents will be updated in a sequential order instead of simultaneously:");
 					Handler->LogHandlerComponentList();
 				}
 			}
@@ -520,7 +520,7 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 
 		if (CountBytes > MaxPacket)
 		{
-			UE_LOG(LogNet, Warning, TEXT("UIpConnection::LowLevelSend: CountBytes > MaxPacketSize! Count: %i, MaxPacket: %i %s"), CountBytes, MaxPacket, *Describe());
+			UE_LOGF(LogNet, Warning, "UIpConnection::LowLevelSend: CountBytes > MaxPacketSize! Count: %i, MaxPacket: %i %ls", CountBytes, MaxPacket, *Describe());
 		}
 
 		FPacketAudit::NotifyLowLevelSend(DataToSend, CountBytes, CountBits);
@@ -622,8 +622,8 @@ void UIpConnection::SendToRemote(uint8* DataToSend, int32 CountBits, FOutPacketT
 
 void UIpConnection::ReceivedRawPacket(void* Data, int32 Count)
 {
-	UE_CLOG(SocketError_RecvDelayStartTime > 0.0, LogNet, Log,
-			TEXT("UIpConnection::ReceivedRawPacket: Recovered from socket errors. %s Connection"), ToCStr(Describe()));
+	UE_CLOGF(SocketError_RecvDelayStartTime > 0.0, LogNet, Log,
+			"UIpConnection::ReceivedRawPacket: Recovered from socket errors. %ls Connection", ToCStr(Describe()));
 	
 	// We received data successfully, reset our error counters.
 	SocketError_RecvDelayStartTime = 0.0;
@@ -670,7 +670,7 @@ void UIpConnection::HandleSocketSendResult(const FSocketSendResult& Result, ISoc
 
 	if (Result.Error == SE_NO_ERROR)
 	{
-		UE_CLOG(SocketError_SendDelayStartTime > 0.f, LogNet, Log, TEXT("UIpConnection::HandleSocketSendResult: Recovered from socket errors. %s Connection"), *Describe());
+		UE_CLOGF(SocketError_SendDelayStartTime > 0.f, LogNet, Log, "UIpConnection::HandleSocketSendResult: Recovered from socket errors. %ls Connection", *Describe());
 
 		// We sent data successfully, reset our error counters.
 		SocketError_SendDelayStartTime = 0.0;
@@ -684,7 +684,7 @@ void UIpConnection::HandleSocketSendResult(const FSocketSendResult& Result, ISoc
 			const double Time = Driver->GetElapsedTime();
 			if (SocketError_SendDelayStartTime == 0.0)
 			{
-				UE_LOG(LogNet, Log, TEXT("UIpConnection::HandleSocketSendResult: Socket->SendTo failed with error %i (%s). %s Connection beginning close timeout (Timeout = %f)."),
+				UE_LOGF(LogNet, Log, "UIpConnection::HandleSocketSendResult: Socket->SendTo failed with error %i (%ls). %ls Connection beginning close timeout (Timeout = %f).",
 					static_cast<int32>(Result.Error),
 					SocketSubsystem->GetSocketError(Result.Error),
 					*Describe(),
@@ -737,7 +737,7 @@ void UIpConnection::HandleSocketRecvError(class UNetDriver* NetDriver, const FSt
 		const double Time = NetDriver->GetElapsedTime();
 		if (SocketError_RecvDelayStartTime == 0.0)
 		{
-			UE_LOG(LogNet, Log, TEXT("%s. %s Connection beginning close timeout (Timeout = %f)."),
+			UE_LOGF(LogNet, Log, "%ls. %ls Connection beginning close timeout (Timeout = %f).",
 				*ErrorString,
 				*Describe(),
 				SocketErrorDisconnectDelay);

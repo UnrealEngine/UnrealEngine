@@ -497,7 +497,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -594,7 +594,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_FloatAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_FloatAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -675,7 +675,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_IntegerAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_IntegerAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -756,7 +756,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_TransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_TransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -853,7 +853,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_VectorAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_VectorAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -934,7 +934,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_QuaternionAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FMakeAdditiveSpace_QuaternionAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(true);
 				return;
 			}
@@ -1021,7 +1021,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_BoneTransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(false);
 				return;
 			}
@@ -1179,7 +1179,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_FloatAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_FloatAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(false);
 				return;
 			}
@@ -1275,7 +1275,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_IntegerAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_IntegerAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(false);
 				return;
 			}
@@ -1371,7 +1371,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_TransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_TransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(false);
 				return;
 			}
@@ -1529,7 +1529,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_VectorAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_VectorAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(false);
 				return;
 			}
@@ -1625,7 +1625,7 @@ namespace UE::UAF::Transformers
 
 			if (Base == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_VectorAttribute::QuaternionBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				UE_LOGF(LogAnimation, Warning, "FApplyAdditiveSpace_VectorAttribute::QuaternionBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead.");
 				Output->FillWithIdentity(false);
 				return;
 			}

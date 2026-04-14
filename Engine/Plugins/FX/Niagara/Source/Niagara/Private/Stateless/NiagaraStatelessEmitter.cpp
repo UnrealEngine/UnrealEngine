@@ -178,14 +178,14 @@ bool UNiagaraStatelessEmitter::NeedsLoadForTargetPlatform(const ITargetPlatform*
 
 	if (OwnerSystem && !OwnerSystem->GetScalabilityPlatformSet().IsEnabledForPlatform(TargetPlatform->IniPlatformName()))
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s from system scalability"), *GetFullName(), *TargetPlatform->DisplayName().ToString());
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls from system scalability", *GetFullName(), *TargetPlatform->DisplayName().ToString());
 		return false;
 	}
 
 	const bool bIsEnabled = Platforms.IsEnabledForPlatform(TargetPlatform->IniPlatformName());
 	if (!bIsEnabled)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Pruned emitter %s for platform %s"), *GetFullName(), *TargetPlatform->DisplayName().ToString())
+		UE_LOGF(LogNiagara, Verbose, "Pruned emitter %ls for platform %ls", *GetFullName(), *TargetPlatform->DisplayName().ToString())
 	}
 	return bIsEnabled;
 }
@@ -444,7 +444,7 @@ void UNiagaraStatelessEmitter::CacheFromCompiledData()
 	if (StatelessEmitterData->FeatureMask == ENiagaraStatelessFeatureMask::None)
 	{
 		StatelessEmitterData->bCanEverExecute = false;
-		UE_LOG(LogNiagara, Log, TEXT("Stateless Emitter (%s) can not execute on any available path and will be disabled."), *GetFullName());
+		UE_LOGF(LogNiagara, Log, "Stateless Emitter (%ls) can not execute on any available path and will be disabled.", *GetFullName());
 	}
 
 	// Compute the simulation target
@@ -627,7 +627,7 @@ void UNiagaraStatelessEmitter::BuildCompiledDataSet()
 			{
 				if (!ShaderOutputVariables.Contains(*it))
 				{
-					UE_LOG(LogNiagara, Log, TEXT("Removed variable '%s' for emitter '%s' as it's not part of the output components"), *it->GetName().ToString(), *GetFullName());
+					UE_LOGF(LogNiagara, Log, "Removed variable '%ls' for emitter '%ls' as it's not part of the output components", *it->GetName().ToString(), *GetFullName());
 					it.RemoveCurrent();
 				}
 			}

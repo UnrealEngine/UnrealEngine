@@ -26,12 +26,12 @@ void UMaterialValidationCommandlet::InitializePackageNames(const TArray<FString>
 		if (FParse::Value(*Switch, TEXT("UpdateMaterials="), Value))
 		{
 			bUpdateMaterials = Value != 0;
-			UE_LOG(LogMaterialValidation, Log, TEXT("UpdateMaterials: %d."), Value);
+			UE_LOGF(LogMaterialValidation, Log, "UpdateMaterials: %d.", Value);
 		}
 		else if (FParse::Value(*Switch, TEXT("UpdatePermutations="), Value))
 		{
 			bUpdateMaterialPermutations = Value != 0;
-			UE_LOG(LogMaterialValidation, Log, TEXT("UpdatePermutations: %d."), Value);
+			UE_LOGF(LogMaterialValidation, Log, "UpdatePermutations: %d.", Value);
 		}
 	}
 
@@ -47,7 +47,7 @@ void UMaterialValidationCommandlet::InitializePackageNames(const TArray<FString>
 			{
 				MapPathNames.Add(Package->GetLoadedPath().GetLocalFullPath());
 			
-				UE_LOG(LogMaterialValidation, Log, TEXT("Commandlet Adding Default Package: %s."), *MapPathNames.Last());
+				UE_LOGF(LogMaterialValidation, Log, "Commandlet Adding Default Package: %ls.", *MapPathNames.Last());
 			}
 		}
 
@@ -96,24 +96,24 @@ void UMaterialValidationCommandlet::PerformAdditionalOperations(UObject* Object,
 		return;
 	}
 
-	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet Begin '%s'"), *Group->GetName());
+	UE_LOGF(LogMaterialValidation, Display, "Commandlet Begin '%ls'", *Group->GetName());
 
 	if (bUpdateMaterials)
 	{
-		UE_LOG(LogMaterialValidation, Display, TEXT("Removing Invalid Materials."));
+		UE_LOGF(LogMaterialValidation, Display, "Removing Invalid Materials.");
 		UMaterialValidationLibrary::RemoveInvalidMaterialsFromGroup(Group);
 
-		UE_LOG(LogMaterialValidation, Display, TEXT("Adding Missing Materials."));
+		UE_LOGF(LogMaterialValidation, Display, "Adding Missing Materials.");
 		UMaterialValidationLibrary::AddMissingMaterialsToGroup(Group);
 	}
 
 	if (bUpdateMaterialPermutations)
 	{
-		UE_LOG(LogMaterialValidation, Display, TEXT("Updating Material Permutations."));
+		UE_LOGF(LogMaterialValidation, Display, "Updating Material Permutations.");
 		UMaterialValidationLibrary::UpdateMaterialPermutationsInGroup(Group);
 	}
 
 	bSavePackage = bSavePackage || bUpdateMaterials || bUpdateMaterialPermutations;
 
-	UE_LOG(LogMaterialValidation, Display, TEXT("Commandlet End '%s'"), *Group->GetName());
+	UE_LOGF(LogMaterialValidation, Display, "Commandlet End '%ls'", *Group->GetName());
 }

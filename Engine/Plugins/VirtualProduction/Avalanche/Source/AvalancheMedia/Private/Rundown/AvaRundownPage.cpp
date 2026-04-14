@@ -564,7 +564,7 @@ bool FAvaRundownPage::UpdateAsset(const FSoftObjectPath& InAssetPath, bool bInRe
 {
 	if (IsComboTemplate())
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Can't update asset on a combo page directly."));
+		UE_LOGF(LogAvaRundown, Error, "Can't update asset on a combo page directly.");
 		return false;
 	}
 	
@@ -640,7 +640,7 @@ void FAvaRundownPage::SetChannelName(FName InChannelName)
 	OutputChannel = UAvaBroadcast::Get().GetChannelIndex(InChannelName);
 	if (OutputChannel == INDEX_NONE)
 	{
-		UE_LOG(LogAvaBroadcast, Error, TEXT("Channel %s was not found in broadcast channels, using %s instead."),
+		UE_LOGF(LogAvaBroadcast, Error, "Channel %ls was not found in broadcast channels, using %ls instead.",
 			*InChannelName.ToString(), *UAvaBroadcast::Get().GetChannelName(0).ToString());
 		OutputChannel = 0;
 	}
@@ -889,13 +889,13 @@ const FAvaRundownPage& FAvaRundownPage::GetTemplate(const UAvaRundown* InRundown
 				return OtherTemplate;
 			}
 			
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("Internal error while accessing page %d's template (%d index %d): reference to template Id %d is not valid."),
+			UE_LOGF(LogAvaRundown, Error,
+				"Internal error while accessing page %d's template (%d index %d): reference to template Id %d is not valid.",
 				GetPageId(), Template.GetPageId(), InIndex, Template.CombinedTemplateIds[InIndex]);
 		}
 		
-		UE_LOG(LogAvaRundown, Error,
-			TEXT("Internal error while accessing page %d's template (%d): specified index %d is not valid."),
+		UE_LOGF(LogAvaRundown, Error,
+			"Internal error while accessing page %d's template (%d): specified index %d is not valid.",
 			GetPageId(), Template.GetPageId(), InIndex);
 	}
 	
@@ -913,8 +913,8 @@ const FAvaRundownPage& FAvaRundownPage::ResolveTemplate(const UAvaRundown* InRun
 	{
 		if (InRundown->GetTemplatePages().PageIndices.Contains(GetPageId()))
 		{
-			UE_LOG(LogAvaRundown, Warning,
-				TEXT("PageId %d is in the template list but has \"IsTemplate\" flag to false."), GetPageId());
+			UE_LOGF(LogAvaRundown, Warning,
+				"PageId %d is in the template list but has \"IsTemplate\" flag to false.", GetPageId());
 
 			// We're obviously a template, but there's been a mix-up...
 			return *this;
@@ -927,8 +927,8 @@ const FAvaRundownPage& FAvaRundownPage::ResolveTemplate(const UAvaRundown* InRun
 				return InRundown->GetTemplatePages().Pages[*TemplateIdxPtr];
 			}
 			
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("PageId [%d] is an instanced page, has template id [%d], but that template doesn't exist."),
+			UE_LOGF(LogAvaRundown, Error,
+				"PageId [%d] is an instanced page, has template id [%d], but that template doesn't exist.",
 				GetPageId(), GetTemplateId());
 		}
 	}

@@ -899,7 +899,7 @@ void FNiagaraStackGraphUtilities::GetStackNodeGroups(UNiagaraNode& StackNode, TA
 					}
 					else
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid PreviousOutputPinLinkedPin in %s"), *ModuleNode->GetPathName());
+						UE_LOGF(LogNiagaraEditor, Log, "Invalid PreviousOutputPinLinkedPin in %ls", *ModuleNode->GetPathName());
 					}
 				}
 				// previous tests could make this malformed.
@@ -928,7 +928,7 @@ void FNiagaraStackGraphUtilities::GetStackNodeGroups(UNiagaraNode& StackNode, TA
 				}
 				else
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid PreviousOutputPinLinkedPin in %s"), *StackNode.GetPathName());
+					UE_LOGF(LogNiagaraEditor, Log, "Invalid PreviousOutputPinLinkedPin in %ls", *StackNode.GetPathName());
 				}
 			}
 			// previous tests could make this malformed.
@@ -1836,7 +1836,7 @@ void FNiagaraStackGraphUtilities::GetStackFunctionOutputVariables(UNiagaraNodeFu
 	}
 	else
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid Stack Graph - Function call node has invalid history count!"));
+		UE_LOGF(LogNiagaraEditor, Log, "Invalid Stack Graph - Function call node has invalid history count!");
 	}
 }
 
@@ -3086,7 +3086,7 @@ bool FNiagaraStackGraphUtilities::GetStackIssuesRecursively(const UNiagaraStackE
 
 void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiagaraNodeFunctionCall& ModuleToMove, UNiagaraSystem& TargetSystem, FGuid TargetEmitterHandleId, ENiagaraScriptUsage TargetUsage, FGuid TargetUsageId, int32 TargetModuleIndex, bool bForceCopy, UNiagaraNodeFunctionCall*& OutMovedModule)
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Move module %s"), *ModuleToMove.GetPathName());
+	UE_LOGF(LogNiagaraEditor, Log, "Move module %ls", *ModuleToMove.GetPathName());
 
 	UNiagaraScript* TargetScript = FNiagaraEditorUtilities::GetScriptFromSystem(TargetSystem, TargetEmitterHandleId, TargetUsage, TargetUsageId);
 	checkf(TargetScript != nullptr, TEXT("Target script not found"));
@@ -3314,7 +3314,7 @@ void FNiagaraStackGraphUtilities::MoveModule(UNiagaraScript& SourceScript, UNiag
 	OutMovedModule = Cast<UNiagaraNodeFunctionCall>(TargetGroup.EndNode);
 
 
-	UE_LOG(LogNiagaraEditor, Log, TEXT("Finished moving!"));
+	UE_LOGF(LogNiagaraEditor, Log, "Finished moving!");
 }
 
 bool FNiagaraStackGraphUtilities::ParameterAllowedInExecutionCategory(const FName InParameterName, const FName ExecutionCategory)

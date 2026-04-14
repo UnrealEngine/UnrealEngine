@@ -33,12 +33,12 @@ namespace UE::ToolsetRegistry
 			{
 				FString JsonString =
 					UE::ToolsetRegistry::Internal::JsonToString(JsonObject.ToSharedRef());
-				UE_LOG(LogToolsetRegistry, Display,
-					TEXT("Json \"%s\" is valid -\n%s"), Name, *JsonString);
+				UE_LOGF(LogToolsetRegistry, Display,
+					"Json \"%ls\" is valid -\n%ls", Name, *JsonString);
 			}
 			else
 			{
-				UE_LOG(LogToolsetRegistry, Error, TEXT("Json \"%s\" is invalid."), Name);
+				UE_LOGF(LogToolsetRegistry, Error, "Json \"%ls\" is invalid.", Name);
 			}
 		}
 

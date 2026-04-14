@@ -1073,7 +1073,7 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 
 					if (bIsStartOfSequence && NumInitialSkippedFrames)
 					{
-						UE_LOG(LogElectraPlayer, Verbose, TEXT("Frame accurate seek skipped %d leading frames of which %d had to be decoded"), NumInitialSkippedFrames, NumInitialSkippedFrames-NumInitialSkippedDecodingFrames);
+						UE_LOGF(LogElectraPlayer, Verbose, "Frame accurate seek skipped %d leading frames of which %d had to be decoded", NumInitialSkippedFrames, NumInitialSkippedFrames-NumInitialSkippedDecodingFrames);
 						bIsStartOfSequence = false;
 					}
 				}
@@ -1132,7 +1132,7 @@ FVideoDecoderImpl::ENextDecodingState FVideoDecoderImpl::HandleDecoding()
 				if (!bWarnedMissingSyncSample)
 				{
 					bWarnedMissingSyncSample = true;
-					UE_LOG(LogElectraPlayer, Warning, TEXT("Expected a video sync sample at PTS %lld, but did not get one. The stream may be packaged incorrectly. Dropping frames until one arrives, which may take a while. Please wait!"), (long long int)CurrentAccessUnit->DecAU.PTS.GetTicks());
+					UE_LOGF(LogElectraPlayer, Warning, "Expected a video sync sample at PTS %lld, but did not get one. The stream may be packaged incorrectly. Dropping frames until one arrives, which may take a while. Please wait!", (long long int)CurrentAccessUnit->DecAU.PTS.GetTicks());
 				}
 				bDrainAfterDecode = CurrentAccessUnit->AccessUnit->bIsLastInPeriod;
 				CurrentAccessUnit.Reset();
@@ -1410,7 +1410,7 @@ bool FVideoDecoderImpl::CheckBackgrounding()
 	// If in background, wait until we get activated again.
 	if (!ApplicationRunningSignal.IsSignaled())
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("FVideoDecoderImpl(%p): OnSuspending"), this);
+		UE_LOGF(LogElectraPlayer, Log, "FVideoDecoderImpl(%p): OnSuspending", this);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->Suspend();
@@ -1419,7 +1419,7 @@ bool FVideoDecoderImpl::CheckBackgrounding()
 		while(!ApplicationRunningSignal.WaitTimeout(100 * 1000) && !TerminateThreadSignal.IsSignaled())
 		{
 		}
-		UE_LOG(LogElectraPlayer, Log, TEXT("FVideoDecoderImpl(%p): OnResuming"), this);
+		UE_LOGF(LogElectraPlayer, Log, "FVideoDecoderImpl(%p): OnResuming", this);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->Resume();

@@ -180,7 +180,7 @@ const UScriptStruct* FSoftDataRegistryOrTable::GetStruct() const
 		const UDataRegistry* EventRegistry = GetDataRegistry();
 		if (!EventRegistry)
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry found  Registry:%s"), __FUNCTION__, *RegistryType.GetName().ToString());
+			UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry found  Registry:%ls", __FUNCTION__, *RegistryType.GetName().ToString());
 			return nullptr;
 		}
 
@@ -221,7 +221,7 @@ const UScriptStruct* FDataRegistryOrTableRow::GetStruct() const
 		const UDataRegistry* EventRegistry = GetDataRegistry();
 		if (!EventRegistry)
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry found  Registry:%s"), __FUNCTION__, *DataRegistryId.RegistryType.GetName().ToString());
+			UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry found  Registry:%ls", __FUNCTION__, *DataRegistryId.RegistryType.GetName().ToString());
 			return nullptr;
 		}
 

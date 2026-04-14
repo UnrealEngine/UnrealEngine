@@ -16,7 +16,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOpenCvCalibrationReader, Log, All);
 	if (!(Result))                                                                       \
 	{                                                                                    \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);     \
-		UE_LOG(LogOpenCvCalibrationReader, Error, TEXT("%s"), *ErrorMessage.ToString()); \
+		UE_LOGF(LogOpenCvCalibrationReader, Error, "%ls", *ErrorMessage.ToString()); \
 		return ErrorMessage;                                                             \
 	}
 
@@ -24,7 +24,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOpenCvCalibrationReader, Log, All);
 	if (!(Result))                                                                       \
 	{                                                                                    \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);     \
-		UE_LOG(LogOpenCvCalibrationReader, Error, TEXT("%s"), *ErrorMessage.ToString()); \
+		UE_LOGF(LogOpenCvCalibrationReader, Error, "%ls", *ErrorMessage.ToString()); \
 		return MakeError(MoveTemp(ErrorMessage));                                        \
 	}
 

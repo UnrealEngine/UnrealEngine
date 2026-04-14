@@ -113,30 +113,30 @@ void FFindBestDevice::LoadSettings()
 		GpuPreference = DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE;
 	}
 
-	UE_LOG(LogStandaloneRenderer, Log, TEXT("D3D11 adapters settings:"));
+	UE_LOGF(LogStandaloneRenderer, Log, "D3D11 adapters settings:");
 	if (ExplicitAdapterValue >= 0)
 	{
-		UE_LOG(LogStandaloneRenderer, Log, TEXT("ExplicitAdapterValue=%d"), ExplicitAdapterValue);
+		UE_LOGF(LogStandaloneRenderer, Log, "ExplicitAdapterValue=%d", ExplicitAdapterValue);
 	}
 	if (PreferedAdapterVendor >= 0)
 	{
-		UE_LOG(LogStandaloneRenderer, Log, TEXT("PreferedAdapterVendor=%d"), PreferedAdapterVendor);
+		UE_LOGF(LogStandaloneRenderer, Log, "PreferedAdapterVendor=%d", PreferedAdapterVendor);
 	}
 	if (bAllowSoftwareRendering)
 	{
-		UE_LOG(LogStandaloneRenderer, Log, TEXT("bAllowSoftwareRendering=%s"), (bAllowSoftwareRendering ? TEXT("true") : TEXT("false")));
+		UE_LOGF(LogStandaloneRenderer, Log, "bAllowSoftwareRendering=%ls", (bAllowSoftwareRendering ? TEXT("true") : TEXT("false")));
 	}
 	if (bPreferedMinimalPower)
 	{
-		UE_LOG(LogStandaloneRenderer, Log, TEXT("bPreferedMinimalPower=%s"), (bPreferedMinimalPower ? TEXT("true") : TEXT("false")));
+		UE_LOGF(LogStandaloneRenderer, Log, "bPreferedMinimalPower=%ls", (bPreferedMinimalPower ? TEXT("true") : TEXT("false")));
 	}
 	else if (bPreferedHighPerformance)
 	{
-		UE_LOG(LogStandaloneRenderer, Log, TEXT("bPreferedHighPerformance=%s"), (bPreferedHighPerformance ? TEXT("true") : TEXT("false")));
+		UE_LOGF(LogStandaloneRenderer, Log, "bPreferedHighPerformance=%ls", (bPreferedHighPerformance ? TEXT("true") : TEXT("false")));
 	}
 	if (bDebug)
 	{
-		UE_LOG(LogStandaloneRenderer, Log, TEXT("bPreferedHighPerformance=%s"), (bPreferedHighPerformance ? TEXT("true") : TEXT("false")));
+		UE_LOGF(LogStandaloneRenderer, Log, "bPreferedHighPerformance=%ls", (bPreferedHighPerformance ? TEXT("true") : TEXT("false")));
 	}
 }
 
@@ -179,7 +179,7 @@ bool FFindBestDevice::CreateTesingDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVE
 		}
 		else
 		{
-			UE_LOG(LogStandaloneRenderer, Log, TEXT("Failed to create device [0x%08X]"), CreateDeviceResult);
+			UE_LOGF(LogStandaloneRenderer, Log, "Failed to create device [0x%08X]", CreateDeviceResult);
 		}
 	}
 	__except (Private::IsDelayLoadException(GetExceptionInformation()))
@@ -198,7 +198,7 @@ void FFindBestDevice::SelectAdapter()
 	D3D_FEATURE_LEVEL FirstFeatureLevelWithoutIntegratedAdapter = D3D_FEATURE_LEVEL_1_0_CORE;
 	D3D_FEATURE_LEVEL FirstFeatureLeveAdapter = D3D_FEATURE_LEVEL_1_0_CORE;
 
-	UE_LOG(LogStandaloneRenderer, Log, TEXT("D3D11 adapters:"));
+	UE_LOGF(LogStandaloneRenderer, Log, "D3D11 adapters:");
 
 	// Enumerate the DXGIFactory's adapters.
 	TRefCountPtr<IDXGIAdapter> TestingAdapter;
@@ -207,22 +207,22 @@ void FFindBestDevice::SelectAdapter()
 		DXGI_ADAPTER_DESC AdapterDesc;
 		if (HRESULT DescResult = TestingAdapter->GetDesc(&AdapterDesc); FAILED(DescResult))
 		{
-			UE_LOG(LogStandaloneRenderer, Warning, TEXT("Failed to get description for adapter %u."), AdapterIndex);
+			UE_LOGF(LogStandaloneRenderer, Warning, "Failed to get description for adapter %u.", AdapterIndex);
 		}
 		else
 		{
-			UE_LOG(LogStandaloneRenderer, Log, TEXT("Testing D3D11 adapter: %u. Description: '%s'. VendorId: %04x. DeviceId: %04x.")
+			UE_LOGF(LogStandaloneRenderer, Log, "Testing D3D11 adapter: %u. Description: '%ls'. VendorId: %04x. DeviceId: %04x."
 				, AdapterIndex, AdapterDesc.Description, AdapterDesc.VendorId, AdapterDesc.DeviceId);
 		}
 
 		D3D_FEATURE_LEVEL FeatureLevel;
 		if (!CreateTesingDevice(TestingAdapter, FeatureLevel))
 		{
-			UE_LOG(LogStandaloneRenderer, Log, TEXT("  Failed to create test device."));
+			UE_LOGF(LogStandaloneRenderer, Log, "  Failed to create test device.");
 			continue;
 		}
 
-		UE_LOG(LogStandaloneRenderer, Log, TEXT("  %u. '%s'. Feature level: %s"), AdapterIndex, AdapterDesc.Description, GetFeatureLevelString(FeatureLevel));
+		UE_LOGF(LogStandaloneRenderer, Log, "  %u. '%ls'. Feature level: %ls", AdapterIndex, AdapterDesc.Description, GetFeatureLevelString(FeatureLevel));
 
 		const bool bIsMicrosoft = AdapterDesc.VendorId == 0x1414;
 		const bool bIsSoftware = bIsMicrosoft;
@@ -232,7 +232,7 @@ void FFindBestDevice::SelectAdapter()
 
 		if (bSkipAdapter)
 		{
-			UE_LOG(LogStandaloneRenderer, Log, TEXT("  Skip adapter."));
+			UE_LOGF(LogStandaloneRenderer, Log, "  Skip adapter.");
 			continue;
 		}
 
@@ -297,11 +297,11 @@ void FFindBestDevice::SelectAdapter()
 		HRESULT DescResult = ChosenAdapter->GetDesc(&AdapterDesc);
 		if (FAILED(DescResult))
 		{
-			UE_LOG(LogStandaloneRenderer, Warning, TEXT("Failed to get description for selected adapter."));
+			UE_LOGF(LogStandaloneRenderer, Warning, "Failed to get description for selected adapter.");
 		}
 		else
 		{
-			UE_LOG(LogStandaloneRenderer, Log, TEXT("Selected D3D11 Description: '%s'. VendorId: %04x. DeviceId: %04x.")
+			UE_LOGF(LogStandaloneRenderer, Log, "Selected D3D11 Description: '%ls'. VendorId: %04x. DeviceId: %04x."
 				, AdapterDesc.Description, AdapterDesc.VendorId, AdapterDesc.DeviceId);
 		}
 	}

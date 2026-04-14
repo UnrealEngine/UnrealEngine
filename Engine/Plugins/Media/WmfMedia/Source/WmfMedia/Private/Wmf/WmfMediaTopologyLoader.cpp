@@ -83,7 +83,7 @@ bool WmfMediaTopologyLoader::ResolveActivationNode(const TComPtr<IMFTopology>& I
 					}
 					else
 					{
-						UE_LOG(LogWmfMedia, Error, TEXT("Output Node not configured correctly"));
+						UE_LOGF(LogWmfMedia, Error, "Output Node not configured correctly");
 						return false;
 					}
 				}
@@ -91,7 +91,7 @@ bool WmfMediaTopologyLoader::ResolveActivationNode(const TComPtr<IMFTopology>& I
 		}
 		else
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Output node not IMFStreamSink nor IMFActivate"));
+			UE_LOGF(LogWmfMedia, Error, "Output node not IMFStreamSink nor IMFActivate");
 			return false;
 		}
 	}

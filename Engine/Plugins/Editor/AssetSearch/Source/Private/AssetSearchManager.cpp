@@ -459,7 +459,7 @@ void FAssetSearchManager::StartScanningAssetsOnAssetScanFinished()
 	PendingDatabaseUpdates++;
 	UpdateOperations.Enqueue([this, AssetsAvailable = MoveTemp(AllAssets)]() mutable {
 		FScopeLock ScopedLock(&SearchDatabaseCS);
-		//UE_LOG(LogAssetSearch, Log, TEXT(""));
+		//UE_LOGF(LogAssetSearch, Log, "");
 		SearchDatabase.RemoveAssetsNotInThisSet(AssetsAvailable);
 		PendingDatabaseUpdates--;
 	});
@@ -800,7 +800,7 @@ bool FAssetSearchManager::AsyncGetDerivedDataKey(const FAssetData& InAssetData, 
 		}
 		else
 		{
-			UE_LOG(LogAssetSearch, Warning, TEXT("%s unable to hash file."), *InAssetData.PackageName.ToString());
+			UE_LOGF(LogAssetSearch, Warning, "%ls unable to hash file.", *InAssetData.PackageName.ToString());
 			DDCKeyCallback(false, TEXT(""));
 		}
 	});

@@ -23,7 +23,7 @@ namespace UE::Dataflow
 		const FName NewVisualizationName = Visualization->GetName();
 		if (VisualizationMap.Contains(NewVisualizationName))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Dataflow construction viewport visualization registration conflicts with existing visualization: %s"), *NewVisualizationName.ToString());
+			UE_LOGF(LogChaos, Warning, "Dataflow construction viewport visualization registration conflicts with existing visualization: %ls", *NewVisualizationName.ToString());
 		}
 		else
 		{
@@ -35,7 +35,7 @@ namespace UE::Dataflow
 	{
 		if (!VisualizationMap.Contains(VisualizationName))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Dataflow visualization deregistration -- visualization not registered : %s"), *VisualizationName.ToString());
+			UE_LOGF(LogChaos, Warning, "Dataflow visualization deregistration -- visualization not registered : %ls", *VisualizationName.ToString());
 		}
 		else
 		{

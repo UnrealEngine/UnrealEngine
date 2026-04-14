@@ -18,7 +18,7 @@ void UDataprepAssetInstance::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	{
 		if(Parent != nullptr)
 		{
-			UE_LOG( LogDataprepCore, Error, TEXT("UDataprepAssetInstance::PostEditChangeProperty: Reparenting to non null parent is not supported yet.") );
+			UE_LOGF( LogDataprepCore, Error, "UDataprepAssetInstance::PostEditChangeProperty: Reparenting to non null parent is not supported yet." );
 			Parent = nullptr;
 		}
 

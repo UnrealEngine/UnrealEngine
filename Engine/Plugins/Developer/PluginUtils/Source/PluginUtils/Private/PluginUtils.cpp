@@ -758,22 +758,22 @@ namespace PluginUtils
 		Progress.MakeDialog(/*bShowCancelButton=*/ false);
 		Progress.EnterProgressFrame(1.f);
 		
-		UE_LOG(LogPluginUtils, Display, TEXT("Running python post-create script..."));
+		UE_LOGF(LogPluginUtils, Display, "Running python post-create script...");
 		const bool bSuccess = PythonScriptPlugin->ExecPythonCommandEx(PythonCommand);
-		UE_LOG(LogPluginUtils, Display, TEXT("Python post-create script process completed."));
+		UE_LOGF(LogPluginUtils, Display, "Python post-create script process completed.");
 		
 		for (const FPythonLogOutputEntry& LogOutputEntry : PythonCommand.LogOutput)
 		{
 			switch (LogOutputEntry.Type)
 			{
 			case EPythonLogOutputType::Error:
-				UE_LOG(LogPluginUtils, Error, TEXT("[PythonPostCreate] %s"), *LogOutputEntry.Output);
+				UE_LOGF(LogPluginUtils, Error, "[PythonPostCreate] %ls", *LogOutputEntry.Output);
 				break;
 			case EPythonLogOutputType::Warning:
-				UE_LOG(LogPluginUtils, Warning, TEXT("[PythonPostCreate] %s"), *LogOutputEntry.Output);
+				UE_LOGF(LogPluginUtils, Warning, "[PythonPostCreate] %ls", *LogOutputEntry.Output);
 				break;
 			case EPythonLogOutputType::Info:
-				UE_LOG(LogPluginUtils, Display, TEXT("[PythonPostCreate] %s"), *LogOutputEntry.Output);
+				UE_LOGF(LogPluginUtils, Display, "[PythonPostCreate] %ls", *LogOutputEntry.Output);
 				break;
 			}
 		}
@@ -1347,7 +1347,7 @@ bool FPluginUtils::UnloadPlugins(const TConstArrayView<TSharedRef<IPlugin>> Plug
 		if (!UnloadPluginsAssets(Plugins, &ErrorMsg))
 		{
 			// If some assets fail to unload, log an error, but unmount the plugins anyway
-			UE_LOG(LogPluginUtils, Error, TEXT("Failed to unload some assets prior to unmounting plugins\n%s"), *ErrorMsg.ToString());
+			UE_LOGF(LogPluginUtils, Error, "Failed to unload some assets prior to unmounting plugins\n%ls", *ErrorMsg.ToString());
 		}
 	}
 
@@ -1367,7 +1367,7 @@ bool FPluginUtils::UnloadPlugins(const TConstArrayView<TSharedRef<IPlugin>> Plug
 				FText FailReason;
 				if (!IPluginManager::Get().UnmountExplicitlyLoadedPlugin(Plugin->GetName(), &FailReason))
 				{
-					UE_LOG(LogPluginUtils, Error, TEXT("Plugin %s cannot be unloaded: %s"), *Plugin->GetName(), *FailReason.ToString());
+					UE_LOGF(LogPluginUtils, Error, "Plugin %ls cannot be unloaded: %ls", *Plugin->GetName(), *FailReason.ToString());
 					ErrorBuilder.AppendLine(FailReason);
 					bSuccess = false;
 				}
@@ -1464,7 +1464,7 @@ bool FPluginUtils::UnloadPluginsAssets(const TSet<FString>& PluginNames, FText* 
 			}
 		}
 
-		UE_LOG(LogPluginUtils, Log, TEXT("Unloading assets from %d plugins took %0.2f sec"), PluginNames.Num(), FPlatformTime::Seconds() - StartTime);
+		UE_LOGF(LogPluginUtils, Log, "Unloading assets from %d plugins took %0.2f sec", PluginNames.Num(), FPlatformTime::Seconds() - StartTime);
 	}
 	return bSuccess;
 }

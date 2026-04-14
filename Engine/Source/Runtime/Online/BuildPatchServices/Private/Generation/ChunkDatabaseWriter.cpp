@@ -46,7 +46,7 @@ namespace BuildPatchServices
 		{
 			if (Filename.IsEmpty() || MessageId >= 0)
 			{
-				UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Created action message with no filename or position as ID, WILL RESULT IN ERROR."));
+				UE_LOGF(LogChunkDatabaseWriter, Error, "Created action message with no filename or position as ID, WILL RESULT IN ERROR.");
 			}
 		}
 
@@ -56,7 +56,7 @@ namespace BuildPatchServices
 		{
 			if (InPos < 0)
 			{
-				UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Created data message with message ID, WILL RESULT IN ERROR."));
+				UE_LOGF(LogChunkDatabaseWriter, Error, "Created data message with message ID, WILL RESULT IN ERROR.");
 			}
 			Memory.Reset(DataMessageBufferSize);
 		}
@@ -163,7 +163,7 @@ namespace BuildPatchServices
 		for (int32 ChunkDatabaseIdx = 0; ChunkDatabaseIdx < Configuration.ChunkDatabaseList.Num() && bSuccess && !bShouldCancel && !InstallerError.HasError(); ++ChunkDatabaseIdx)
 		{
 			const FChunkDatabaseFile& ChunkDatabaseFile = Configuration.ChunkDatabaseList[ChunkDatabaseIdx];
-			UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Start processing chunk database %s"), *ChunkDatabaseFile.DatabaseFilename);
+			UE_LOGF(LogChunkDatabaseWriter, Log, "Start processing chunk database %ls", *ChunkDatabaseFile.DatabaseFilename);
 
 			// Send file create message.
 			const FString CreateFilename = ChunkDatabaseFile.DatabaseFilename + (Configuration.bUseTempFile ? TEXT("tmp") : TEXT(""));
@@ -269,7 +269,7 @@ namespace BuildPatchServices
 				}
 				if (!bSuccess)
 				{
-					UE_LOG(LogChunkDatabaseWriter, Error, TEXT("    Failed chunk %s"), *ChunkDataId.ToString());
+					UE_LOGF(LogChunkDatabaseWriter, Error, "    Failed chunk %ls", *ChunkDataId.ToString());
 					// We set a catch all error here, which only applies if our own loop above, or the chunk source, did not already set its specific error condition.
 					InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::UnknownFail);
 				}
@@ -297,7 +297,7 @@ namespace BuildPatchServices
 		// Mark completed.
 		bProcessingComplete = true;
 		ThreadTrigger->Trigger();
-		UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Processer complete! bSuccess:%d"), bSuccess);
+		UE_LOGF(LogChunkDatabaseWriter, Log, "Processer complete! bSuccess:%d", bSuccess);
 	}
 
 	void FChunkDatabaseWriter::OutputWorkerThread()
@@ -321,7 +321,7 @@ namespace BuildPatchServices
 					{
 						FileConstructorStat.OnFileCompleted(CurrentFile->GetArchiveName(), !CurrentFile->IsError());
 					}
-					UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Writing chunk database %s"), *DataMessage->Filename);
+					UE_LOGF(LogChunkDatabaseWriter, Log, "Writing chunk database %ls", *DataMessage->Filename);
 					ISpeedRecorder::FRecord ActivityRecord;
 					FileConstructorStat.OnFileStarted(DataMessage->Filename, 0);
 					FileConstructorStat.OnBeforeAdminister();
@@ -334,7 +334,7 @@ namespace BuildPatchServices
 					if (CurrentFile.IsValid() == false)
 					{
 						bSuccess = false;
-						UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Failed to create file with name %s"), *DataMessage->Filename);
+						UE_LOGF(LogChunkDatabaseWriter, Error, "Failed to create file with name %ls", *DataMessage->Filename);
 						InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::FileCreateFail);
 					}
 				}
@@ -378,11 +378,11 @@ namespace BuildPatchServices
 						ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
 						ActivityRecord.Size = 0;
 						FileConstructorStat.OnAfterAdminister(ActivityRecord);
-						UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Chunk database complete, renamed %s"), *DataMessage->Filename);
+						UE_LOGF(LogChunkDatabaseWriter, Log, "Chunk database complete, renamed %ls", *DataMessage->Filename);
 					}
 					else
 					{
-						UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Serialisation error reported on file close %s"), *OldFilename);
+						UE_LOGF(LogChunkDatabaseWriter, Error, "Serialisation error reported on file close %ls", *OldFilename);
 						InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::SerializationError);
 					}
 				}
@@ -390,7 +390,7 @@ namespace BuildPatchServices
 				else
 				{
 					bSuccess = false;
-					UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Output fail, message without a file"));
+					UE_LOGF(LogChunkDatabaseWriter, Error, "Output fail, message without a file");
 					InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::MissingFileInfo);
 				}
 			}
@@ -416,16 +416,16 @@ namespace BuildPatchServices
 
 		// Check whether the process was canceled or an error occurred.
 		bSuccess = bSuccess && !bShouldCancel && !InstallerError.HasError();
-		UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Writer complete! bSuccess:%d"), bSuccess);
+		UE_LOGF(LogChunkDatabaseWriter, Log, "Writer complete! bSuccess:%d", bSuccess);
 
 		// Delete any created files if we failed.
 		if (!bSuccess && Configuration.bDeleteFilesOnFailure)
 		{
-			UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Chunkdb generation failed. All created files will be deleted."));
+			UE_LOGF(LogChunkDatabaseWriter, Error, "Chunkdb generation failed. All created files will be deleted.");
 			for (const FString& FileToDelete : FilesCreated)
 			{
 				FileSystem.DeleteFile(*FileToDelete);
-				UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Deleted %s"), *FileToDelete);
+				UE_LOGF(LogChunkDatabaseWriter, Log, "Deleted %ls", *FileToDelete);
 			}
 		}
 

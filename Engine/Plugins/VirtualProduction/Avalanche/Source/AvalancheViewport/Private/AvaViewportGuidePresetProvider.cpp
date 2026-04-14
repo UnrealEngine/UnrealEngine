@@ -69,7 +69,7 @@ namespace UE::AvaViewport::Private
 
 		if (!FFileHelper::LoadFileToString(FileJsonString, *InPath))
 		{
-			UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: LoadPreset() - Unable to load Json file: %s"), *InPath);
+			UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: LoadPreset() - Unable to load Json file: %ls", *InPath);
 			return false;
 		}
 
@@ -78,13 +78,13 @@ namespace UE::AvaViewport::Private
 
 		if (!FJsonSerializer::Deserialize(JsonReader.ToSharedRef(), RootObject))
 		{
-			UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: LoadPreset() - Unable to parse file [%s]. Json=[%s]"), *InPath, *FileJsonString);
+			UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: LoadPreset() - Unable to parse file [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 			return false;
 		}
 
 		if (!RootObject->HasTypedField<EJson::Array>(GuideListFieldName))
 		{
-			UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: LoadPreset() - Malformed data in json [%s]. Json=[%s]"), *InPath, *FileJsonString);
+			UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: LoadPreset() - Malformed data in json [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 			return false;
 		}
 
@@ -103,13 +103,13 @@ namespace UE::AvaViewport::Private
 				}
 				else
 				{
-					UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: LoadPreset() - Malformed data in guide json [%s]. Json=[%s]"), *InPath, *FileJsonString);
+					UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: LoadPreset() - Malformed data in guide json [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: LoadPreset() - Malformed data in json [%s]. Json=[%s]"), *InPath, *FileJsonString);
+				UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: LoadPreset() - Malformed data in json [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 				return false;
 			}
 		}
@@ -133,7 +133,7 @@ namespace UE::AvaViewport::Private
 			}
 			else
 			{
-				UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: SavePreset() - Unable to create guide json [%s]"), *InPath);
+				UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: SavePreset() - Unable to create guide json [%ls]", *InPath);
 			}
 		}
 
@@ -145,13 +145,13 @@ namespace UE::AvaViewport::Private
 
 		if (!FJsonSerializer::Serialize(RootObject, Writer))
 		{
-			UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: SavePreset() - Unable to serialize [%s]. Json=[%s]"), *InPath, *FileJsonString);
+			UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: SavePreset() - Unable to serialize [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 			return false;
 		}
 
 		if (!FFileHelper::SaveStringToFile(FileJsonString, *InPath))
 		{
-			UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: SavePreset() - Unable to save Json file: %s"), *InPath);
+			UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: SavePreset() - Unable to save Json file: %ls", *InPath);
 			return false;
 		}
 
@@ -175,12 +175,12 @@ bool FAvaViewportGuidePresetProvider::SaveGuidePreset(const FString& InPresetNam
 
 	if (!SavePreset(PresetFile, InGuides, InViewportSize))
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: SaveGuidePreset() - Failed [%s]"), *InPresetName);
+		UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: SaveGuidePreset() - Failed [%ls]", *InPresetName);
 		return false;
 	}
 
 	LastAccessedGuidePresetName = InPresetName;
-	UE_LOG(AvaViewportLog, Log, TEXT("Motion Design Viewport Guide: SaveGuidePreset() - Success [%s]"), *InPresetName);
+	UE_LOGF(AvaViewportLog, Log, "Motion Design Viewport Guide: SaveGuidePreset() - Success [%ls]", *InPresetName);
 	return true;
 }
 
@@ -202,13 +202,13 @@ bool FAvaViewportGuidePresetProvider::LoadGuidePreset(const FString& InPresetNam
 
 	if (!LoadPreset(PresetFile, LoadedGuides, InViewportSize))
 	{
-		UE_LOG(AvaViewportLog, Warning, TEXT("Motion Design Viewport Guide: LoadGuidePreset() - Failed [%s]"), *InPresetName);
+		UE_LOGF(AvaViewportLog, Warning, "Motion Design Viewport Guide: LoadGuidePreset() - Failed [%ls]", *InPresetName);
 		return false;
 	}
 
 	OutGuides = MoveTemp(LoadedGuides);
 	LastAccessedGuidePresetName = InPresetName;
-	UE_LOG(AvaViewportLog, Log, TEXT("Motion Design Viewport Guide: LoadGuidePreset() - Success [%s]"), *InPresetName);
+	UE_LOGF(AvaViewportLog, Log, "Motion Design Viewport Guide: LoadGuidePreset() - Success [%ls]", *InPresetName);
 	return true;
 }
 

@@ -72,7 +72,7 @@ bool UAvaBroadcastRenderTargetMediaCapture::PostInitializeCaptureViewport(TShare
 	}
 	else
 	{
-		UE_LOG(LogAvaBroadcastRenderTargetMedia, Error, TEXT("Can't start capture of a scene viewport with no back buffer."));
+		UE_LOGF(LogAvaBroadcastRenderTargetMedia, Error, "Can't start capture of a scene viewport with no back buffer.");
 	}
 	return bSuccess;
 }
@@ -111,12 +111,12 @@ bool UAvaBroadcastRenderTargetMediaCapture::StartNewCapture(const FIntPoint& InS
 			}
 			else
 			{
-				UE_LOG(LogAvaBroadcastRenderTargetMedia, Error, TEXT("Missing render target object: \"%s\"."), *AvaRenderTargetMediaOutput->RenderTarget.ToString());
+				UE_LOGF(LogAvaBroadcastRenderTargetMedia, Error, "Missing render target object: \"%ls\".", *AvaRenderTargetMediaOutput->RenderTarget.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAvaBroadcastRenderTargetMedia, Error, TEXT("Internal Error: Media Capture's associated Media Output is not of type \"UAvaBroadcastRenderTargetMediaOutput\"."));
+			UE_LOGF(LogAvaBroadcastRenderTargetMedia, Error, "Internal Error: Media Capture's associated Media Output is not of type \"UAvaBroadcastRenderTargetMediaOutput\".");
 		}
 	}
 	SetState(EMediaCaptureState::Error);

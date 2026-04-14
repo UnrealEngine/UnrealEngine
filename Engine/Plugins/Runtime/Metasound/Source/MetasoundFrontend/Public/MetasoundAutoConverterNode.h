@@ -161,7 +161,7 @@ namespace Metasound
 					{
 						if (!bHasLoggedInvalidEnum)
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Cannot convert int32 value '%d' to enum type '%s'. No valid corresponding enum value exists, so returning enum default value instead."), FromInt, *GetMetasoundDataTypeDisplayText<ToDataType>().ToString());
+							UE_LOGF(LogMetaSound, Warning, "Cannot convert int32 value '%d' to enum type '%ls'. No valid corresponding enum value exists, so returning enum default value instead.", FromInt, *GetMetasoundDataTypeDisplayText<ToDataType>().ToString());
 							bHasLoggedInvalidEnum = true;
 						}
 						*ToData = static_cast<ToDataType>(TEnumTraits<ToDataType>::DefaultValue);

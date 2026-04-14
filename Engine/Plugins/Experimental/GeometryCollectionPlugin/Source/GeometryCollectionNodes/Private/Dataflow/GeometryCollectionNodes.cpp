@@ -206,7 +206,7 @@ void FPrintStringDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const F
 	}
 	if (bPrintToLog)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Text, %s"), *Value);
+		UE_LOGF(LogTemp, Warning, "Text, %ls", *Value);
 	}
 }
 
@@ -215,7 +215,7 @@ void FLogStringDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDa
 	if (bPrintToLog)
 	{
 		FString Value = GetValue<FString>(Context, &String);
-		UE_LOG(LogTemp, Warning, TEXT("[Dataflow Log] %s"), *Value);
+		UE_LOGF(LogTemp, Warning, "[Dataflow Log] %ls", *Value);
 	}
 }
 

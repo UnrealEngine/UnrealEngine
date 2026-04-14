@@ -18,7 +18,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogIngestCaptureData, Log, All);
 	if (!(Condition))																     \
 	{                                                                                    \
 		FText ErrorMessage = FText::Format(FText::FromString(TEXT("{0}")), Message);     \
-		UE_LOG(LogIngestCaptureData, Error, TEXT("%s"), *ErrorMessage.ToString());       \
+		UE_LOGF(LogIngestCaptureData, Error, "%ls", *ErrorMessage.ToString());       \
 		return MakeError(MoveTemp(ErrorMessage));                                        \
 	}
 

@@ -88,14 +88,14 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsMulticast::CreateAnalyticsProvider(cons
 		ConfigValues.ProviderModuleNames = GetConfigValue.Execute(Config::GetKeyNameForProviderModuleNames(), true);
 		if (ConfigValues.ProviderModuleNames.IsEmpty())
 		{
-			UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider delegate did not contain required parameter %s"), *Config::GetKeyNameForProviderModuleNames());
+			UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider delegate did not contain required parameter %ls", *Config::GetKeyNameForProviderModuleNames());
 			return NULL;
 		}
 		return CreateAnalyticsProvider(ConfigValues, GetConfigValue);
 	}
 	else
 	{
-		UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider called with an unbound delegate"));
+		UE_LOGF(LogAnalytics, Warning, "CreateAnalyticsProvider called with an unbound delegate");
 	}
 	return NULL;
 }
@@ -110,7 +110,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsMulticast::CreateAnalyticsProvider(cons
  */
 FAnalyticsProviderMulticast::FAnalyticsProviderMulticast(const FAnalyticsMulticast::Config& ConfigValues, const FAnalyticsProviderConfigurationDelegate& GetConfigValue)
 {
-	UE_LOG(LogAnalytics, Verbose, TEXT("Initializing Multicast Analytics provider"));
+	UE_LOGF(LogAnalytics, Verbose, "Initializing Multicast Analytics provider");
 
 	if (GetConfigValue.IsBound())
 	{
@@ -130,7 +130,7 @@ FAnalyticsProviderMulticast::FAnalyticsProviderMulticast(const FAnalyticsMultica
 
 FAnalyticsProviderMulticast::~FAnalyticsProviderMulticast()
 {
-	UE_LOG(LogAnalytics, Verbose, TEXT("Destroying Multicast Analytics provider"));
+	UE_LOGF(LogAnalytics, Verbose, "Destroying Multicast Analytics provider");
 }
 
 bool FAnalyticsProviderMulticast::StartSession(const TArray<FAnalyticsEventAttribute>& Attributes)

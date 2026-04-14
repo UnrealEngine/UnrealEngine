@@ -250,7 +250,7 @@ private:
 
 		if (PakFilename.IsEmpty())
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("FDerivedDataBackendGraph: %s pak cache Filename not found in *engine.ini, will not use a pak cache."), NodeName);
+			UE_LOGF(LogDerivedDataCache, Log, "FDerivedDataBackendGraph: %ls pak cache Filename not found in *engine.ini, will not use a pak cache.", NodeName);
 			return false;
 		}
 
@@ -258,7 +258,7 @@ private:
 		{
 			if (WritePakCache)
 			{
-				UE_LOG(LogDerivedDataCache, Warning, TEXT("Unable to create %s pak cache because only one pak cache write node is supported."), NodeName);
+				UE_LOGF(LogDerivedDataCache, Warning, "Unable to create %ls pak cache because only one pak cache write node is supported.", NodeName);
 				return false;
 			}
 
@@ -275,7 +275,7 @@ private:
 			bool bReadPak = FPlatformFileManager::Get().GetPlatformFile().FileExists(*PakFilename);
 			if (!bReadPak)
 			{
-				UE_LOG(LogDerivedDataCache, Log, TEXT("FDerivedDataBackendGraph: %s pak cache file %s not found, will not use a pak cache."), NodeName, *PakFilename);
+				UE_LOGF(LogDerivedDataCache, Log, "FDerivedDataBackendGraph: %ls pak cache file %ls not found, will not use a pak cache.", NodeName, *PakFilename);
 				return false;
 			}
 
@@ -366,7 +366,7 @@ private:
 		InParsedNodes.Add(NodeName, Cache);
 		if (Filename.Len())
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("Memory nodes that load from a file are deprecated. Please remove the filename from the cache configuration."));
+			UE_LOGF(LogDerivedDataCache, Display, "Memory nodes that load from a file are deprecated. Please remove the filename from the cache configuration.");
 		}
 		return true;
 	}
@@ -441,7 +441,7 @@ private:
 				WritePakCache->Close();
 				if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*WritePakFilename))
 				{
-					UE_LOG(LogDerivedDataCache, Error, TEXT("Pak file %s was not produced?"), *WritePakFilename);
+					UE_LOGF(LogDerivedDataCache, Error, "Pak file %ls was not produced?", *WritePakFilename);
 				}
 				else
 				{
@@ -450,20 +450,20 @@ private:
 						FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*ReadPakFilename, false);
 						if (!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*ReadPakFilename))
 						{
-							UE_LOG(LogDerivedDataCache, Error, TEXT("Could not delete the pak file %s to overwrite it with a new one."), *ReadPakFilename);
+							UE_LOGF(LogDerivedDataCache, Error, "Could not delete the pak file %ls to overwrite it with a new one.", *ReadPakFilename);
 						}
 					}
 					if (!IPakFileCacheStore::SortAndCopy(WritePakFilename, ReadPakFilename))
 					{
-						UE_LOG(LogDerivedDataCache, Error, TEXT("Couldn't sort pak file (%s)"), *WritePakFilename);
+						UE_LOGF(LogDerivedDataCache, Error, "Couldn't sort pak file (%ls)", *WritePakFilename);
 					}
 					else if (!IFileManager::Get().Delete(*WritePakFilename))
 					{
-						UE_LOG(LogDerivedDataCache, Error, TEXT("Couldn't delete pak file (%s)"), *WritePakFilename);
+						UE_LOGF(LogDerivedDataCache, Error, "Couldn't delete pak file (%ls)", *WritePakFilename);
 					}
 					else
 					{
-						UE_LOG(LogDerivedDataCache, Display, TEXT("Sucessfully wrote %s."), *ReadPakFilename);
+						UE_LOGF(LogDerivedDataCache, Display, "Sucessfully wrote %ls.", *ReadPakFilename);
 					}
 				}
 			}
@@ -514,7 +514,7 @@ protected:
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("Failed to add %s read-only pak DDC backend. Make sure it exists and there's at least one hierarchical backend in the cache tree."), PakFilename);
+			UE_LOGF(LogDerivedDataCache, Warning, "Failed to add %ls read-only pak DDC backend. Make sure it exists and there's at least one hierarchical backend in the cache tree.", PakFilename);
 		}
 
 		return ReadPak;
@@ -693,7 +693,7 @@ private:
 	{
 		if (!ActiveParsedNodeMap)
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("Requesting creation of node %s during an unsupported time for node creation."), Name);
+			UE_LOGF(LogDerivedDataCache, Warning, "Requesting creation of node %ls during an unsupported time for node creation.", Name);
 			return nullptr;
 		}
 
@@ -983,7 +983,7 @@ private:
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("Usage: DDC.MountPak PakFilename"));
+			UE_LOGF(LogDerivedDataCache, Log, "Usage: DDC.MountPak PakFilename");
 			return;
 		}
 		MountPakFile(*Args[0]);
@@ -993,7 +993,7 @@ private:
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("Usage: DDC.UnmountPak PakFilename"));
+			UE_LOGF(LogDerivedDataCache, Log, "Usage: DDC.UnmountPak PakFilename");
 			return;
 		}
 		UnmountPakFile(*Args[0]);
@@ -1003,14 +1003,14 @@ private:
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("Usage: DDC.LoadReplay ReplayPath"
+			UE_LOGF(LogDerivedDataCache, Log, "Usage: DDC.LoadReplay ReplayPath"
 				" [Methods=Get+GetValue+GetChunks]"
 				" [Rate=<0-100>]"
 				" [Types=Type1[@Rate1][+Type2[@Rate2]]..."
 				" [Salt=PositiveInt32]"
 				" [Priority=<Lowest-Blocking>]"
 				" [AddPolicy=Query,SkipData]"
-				" [RemovePolicy=SkipMeta]"));
+				" [RemovePolicy=SkipMeta]");
 			return;
 		}
 

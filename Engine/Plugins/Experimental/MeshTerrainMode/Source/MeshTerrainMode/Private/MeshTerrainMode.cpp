@@ -1065,7 +1065,7 @@ void UMeshTerrainMode::Enter()
 		ExtensionQueryInfo.AssetAPI = nullptr;
 		ExtensionQueryInfo.StylusAPI = StylusAPI;
 
-		UE_LOG(LogTemp, Log, TEXT("MeshTerrainMode: Found %d Tool Extension Modules"), Extensions.Num());
+		UE_LOGF(LogTemp, Log, "MeshTerrainMode: Found %d Tool Extension Modules", Extensions.Num());
 		for (int32 k = 0; k < Extensions.Num(); ++k)
 		{
 			// TODO: extension name
@@ -1076,7 +1076,7 @@ void UMeshTerrainMode::Enter()
 			Extensions[k]->GetExtensionTools(ExtensionQueryInfo, ToolSet);
 			for (const FExtensionToolDescription& ToolInfo : ToolSet)
 			{
-				UE_LOG(LogTemp, Log, TEXT("%s - Registering Tool [%s]"), *ExtensionPrefix, *ToolInfo.ToolName.ToString());
+				UE_LOGF(LogTemp, Log, "%ls - Registering Tool [%ls]", *ExtensionPrefix, *ToolInfo.ToolName.ToString());
 
 				RegisterTool(ToolInfo.ToolCommand, ToolInfo.ToolName.ToString(), ToolInfo.ToolBuilder);
 			}
@@ -1085,7 +1085,7 @@ void UMeshTerrainMode::Enter()
 			Extensions[k]->GetExtensionCustomTools(ExtensionQueryInfo, CustomToolSet);
 			for (const FExtensionCustomToolDescription& ToolInfo : CustomToolSet)
 			{
-				UE_LOG(LogTemp, Log, TEXT("%s - Registering custom Tool [%s]"), *ExtensionPrefix, *ToolInfo.ToolName.ToString());
+				UE_LOGF(LogTemp, Log, "%ls - Registering custom Tool [%ls]", *ExtensionPrefix, *ToolInfo.ToolName.ToString());
 
 				RegisterCustomTool(
 					ToolInfo.ToolCommand,

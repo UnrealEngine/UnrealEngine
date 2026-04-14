@@ -870,7 +870,7 @@ bool UNiagaraDataInterfaceRasterizationGrid3D::InitPerInstanceData(void* PerInst
 
 	if ((RT_NumCells.X * RT_NumCells.Y * RT_NumCells.Z) > GMaxNiagaraRasterizationGridCells)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Dimensions are too big! Please adjust! %d x %d x %d > %d for ==> %s"), RT_NumCells.X, RT_NumCells.Y, RT_NumCells.Z, GMaxNiagaraRasterizationGridCells , *GetFullNameSafe(this))
+		UE_LOGF(LogNiagara, Warning, "Dimensions are too big! Please adjust! %d x %d x %d > %d for ==> %ls", RT_NumCells.X, RT_NumCells.Y, RT_NumCells.Z, GMaxNiagaraRasterizationGridCells , *GetFullNameSafe(this))
 			return false;
 	}
 
@@ -893,7 +893,7 @@ bool UNiagaraDataInterfaceRasterizationGrid3D::InitPerInstanceData(void* PerInst
 
 	if (NumAttribChannelsFound == 0 && !Proxy->GetSourceDIName().IsNone())
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Zero attributes defined on %s"), *Proxy->GetSourceDIName().ToString());
+		UE_LOGF(LogNiagara, Log, "Zero attributes defined on %ls", *Proxy->GetSourceDIName().ToString());
 	}
 
 //	check(InstanceData->NumTiles.X > 0);
@@ -1021,7 +1021,7 @@ bool UNiagaraDataInterfaceRasterizationGrid3D::PerInstanceTickPostSimulate(void*
 
 		if (InstanceData->TotalNumAttributes <= 0)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Invalid number of attributes defined on %s... max is %d, num defined is %d"), *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
+			UE_LOGF(LogNiagara, Warning, "Invalid number of attributes defined on %ls... max is %d, num defined is %d", *Proxy->GetSourceDIName().ToString(), MaxAttributes, InstanceData->TotalNumAttributes);
 			return false;
 		}
 

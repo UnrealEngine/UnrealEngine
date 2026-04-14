@@ -76,8 +76,8 @@ public:
 			{
 				const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
 
-				UE_LOG(LogFab, Log,
-					TEXT("Plugin initialized. VersionName: %s (Version: %d) - Engine Version %s"),
+				UE_LOGF(LogFab, Log,
+					"Plugin initialized. VersionName: %ls (Version: %d) - Engine Version %ls",
 					*Descriptor.VersionName,
 					Descriptor.Version,
 					*FEngineVersion::Current().ToString()

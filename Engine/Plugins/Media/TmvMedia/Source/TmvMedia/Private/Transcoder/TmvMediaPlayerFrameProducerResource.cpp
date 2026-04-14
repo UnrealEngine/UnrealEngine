@@ -185,13 +185,13 @@ namespace UE::TmvMedia
 
 			if (!LockedData)
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("Readback failed and returned null locked data"));
+				UE_LOGF(LogTmvMedia, Error, "Readback failed and returned null locked data");
 				return nullptr;
 			}
 
 			if (RowPitchInPixels == 0 || BufferHeight == 0)
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("Readback failed and returned data with zero pitch/buffer height"));
+				UE_LOGF(LogTmvMedia, Error, "Readback failed and returned data with zero pitch/buffer height");
 				return nullptr;
 			}
 
@@ -232,7 +232,7 @@ namespace UE::TmvMedia
 			}
 			else
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("Failed to allocate mip buffer %d (%dx%d)"), MipIndex, MipWidth, MipHeight);
+				UE_LOGF(LogTmvMedia, Error, "Failed to allocate mip buffer %d (%dx%d)", MipIndex, MipWidth, MipHeight);
 			}
 
 			Readback->Unlock();
@@ -276,7 +276,7 @@ void FTmvMediaPlayerFrameProducerResource::ReleaseReadbackRequest(TSharedPtr<UE:
 	}
 	else
 	{
-		UE_LOG(LogTmvMedia, Warning, TEXT("More than 32 requests where created, discarding excess. (Request throttling has failed)"));
+		UE_LOGF(LogTmvMedia, Warning, "More than 32 requests where created, discarding excess. (Request throttling has failed)");
 	}
 }
 
@@ -337,7 +337,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 	FRHITexture* MediaTextureRhi = InMediaTextureResource->GetTexture2DRHI();
 	if (!MediaTextureRhi)
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Transcode Frame Producer: Media Texture Resource has invalid texture rhi."));
+		UE_LOGF(LogTmvMedia, Error, "Transcode Frame Producer: Media Texture Resource has invalid texture rhi.");
 		return;
 	}
 
@@ -345,8 +345,8 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 	// Because of this, we only support going forward. Could use a Set instead. 
 	if (InMediaTextureSample->GetTime().Time < LastRenderedSampleTime)
 	{
-		UE_LOG(LogTmvMedia, Error,
-			TEXT("Transcode Frame Producer: Sample Time %s earlier than last rendered time %s."),
+		UE_LOGF(LogTmvMedia, Error,
+			"Transcode Frame Producer: Sample Time %ls earlier than last rendered time %ls.",
 			*InMediaTextureSample->GetTime().Time.ToString(),
 			*LastRenderedSampleTime.Load().ToString());
 		return;
@@ -392,7 +392,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 
 		FRHITextureDesc RenderTargetDesc = MediaTextureRhi->GetDesc();
 		
-		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: Media Texture Format: %d x %d, %d mips, %s."),
+		UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Media Texture Format: %d x %d, %d mips, %ls.",
 			RenderTargetDesc.Extent.X, RenderTargetDesc.Extent.Y, RenderTargetDesc.NumMips, GPixelFormats[RenderTargetDesc.Format].Name);
 		
 		if (TargetMipInfo.IsValidIndex(0))
@@ -405,7 +405,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 			RenderTargetDesc.Flags &= ~ETextureCreateFlags::SRGB;	// Remove the SRGB because we will be encoding manually to the desired TF.
 			RenderTargetDesc.Flags |= ETextureCreateFlags::RenderTargetable;	// Make sure the texture has a render target view.
 
-			UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: Conversion Format: %d x %d, %d mips, %s."),
+			UE_LOGF(LogTmvMedia, Verbose, "Transcode Frame Producer: Conversion Format: %d x %d, %d mips, %ls.",
 				RenderTargetDesc.Extent.X, RenderTargetDesc.Extent.Y, RenderTargetDesc.NumMips, GPixelFormats[RenderTargetDesc.Format].Name);
 		}
 
@@ -460,14 +460,14 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		}
 		else
 		{
-			UE_LOG(LogTmvMedia, Error,
-				TEXT("Transcode Frame Producer: Failed to make a readback requests for Sample Time %s."), *InMediaTextureSample->GetTime().Time.ToString());
+			UE_LOGF(LogTmvMedia, Error,
+				"Transcode Frame Producer: Failed to make a readback requests for Sample Time %ls.", *InMediaTextureSample->GetTime().Time.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogTmvMedia, Error,
-			TEXT("Transcode Frame Producer: Submit pipeline is overflowing. Skipping sample Time %s."), *InMediaTextureSample->GetTime().Time.ToString());
+		UE_LOGF(LogTmvMedia, Error,
+			"Transcode Frame Producer: Submit pipeline is overflowing. Skipping sample Time %ls.", *InMediaTextureSample->GetTime().Time.ToString());
 	}
 
 	GraphBuilder.Execute();

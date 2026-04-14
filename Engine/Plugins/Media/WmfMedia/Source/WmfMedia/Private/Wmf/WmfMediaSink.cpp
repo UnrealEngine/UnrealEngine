@@ -320,7 +320,7 @@ STDMETHODIMP FWmfMediaSink::SetPresentationClock(__RPC__in_opt IMFPresentationCl
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Failed to remove media sink from presentation clock: %s"), *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Error, "Failed to remove media sink from presentation clock: %ls", *WmfMedia::ResultToString(Result));
 			return Result;
 		}
 	}
@@ -333,7 +333,7 @@ STDMETHODIMP FWmfMediaSink::SetPresentationClock(__RPC__in_opt IMFPresentationCl
 		HRESULT Result = pPresentationClock->QueryInterface(IID_PPV_ARGS(&RateControl));
  		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Failed to retrieve rate interface from presentation clock: %s"), *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Error, "Failed to retrieve rate interface from presentation clock: %ls", *WmfMedia::ResultToString(Result));
 			return Result;
 		}
 
@@ -341,7 +341,7 @@ STDMETHODIMP FWmfMediaSink::SetPresentationClock(__RPC__in_opt IMFPresentationCl
 		Result = RateControl->GetRate(NULL, &Rate);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Failed to retrieve rate from presentation clock: %s"), *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Error, "Failed to retrieve rate from presentation clock: %ls", *WmfMedia::ResultToString(Result));
 			return Result;
 		}
 
@@ -351,7 +351,7 @@ STDMETHODIMP FWmfMediaSink::SetPresentationClock(__RPC__in_opt IMFPresentationCl
 		Result = pPresentationClock->AddClockStateSink(this);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Failed to add media sink to presentation clock: %s"), *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Error, "Failed to add media sink to presentation clock: %ls", *WmfMedia::ResultToString(Result));
 			return Result;
 		}
 	}
@@ -499,7 +499,7 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 	{
 		if (GDynamicRHI == nullptr)
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Invalid Dynamic RHI"));
+			UE_LOGF(LogWmfMedia, Error, "Invalid Dynamic RHI");
 			return false;
 		}
 
@@ -512,7 +512,7 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 			Result = MFCreateDXGIDeviceManager(&resetToken, &DXGIManager);
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("Unable to Create DXGI Device Manager: %s"), *WmfMedia::ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Error, "Unable to Create DXGI Device Manager: %ls", *WmfMedia::ResultToString(Result));
 				return false;
 			}
 
@@ -527,7 +527,7 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 		{
 			DXGIManager.Reset();
 			D3D11Device.Reset();
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Dynamic RHI is not D3D11, skipping DX11 device creation for AV decoding"));
+			UE_LOGF(LogWmfMedia, Verbose, "Dynamic RHI is not D3D11, skipping DX11 device creation for AV decoding");
 			return true;
 		}
 
@@ -556,20 +556,20 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Unable to Create D3D11 Device: %s"), *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Error, "Unable to Create D3D11 Device: %ls", *WmfMedia::ResultToString(Result));
 			return false;
 		}
 
 		if (FeatureLevel < D3D_FEATURE_LEVEL_9_3)
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Unable to Create D3D11 Device with feature level 9.3 or above"));
+			UE_LOGF(LogWmfMedia, Error, "Unable to Create D3D11 Device with feature level 9.3 or above");
 			return false;
 		}
 
 		Result = DXGIManager->ResetDevice(D3D11Device, resetToken);
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Unable to Reset D3D11 Device: %s"), *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Error, "Unable to Reset D3D11 Device: %ls", *WmfMedia::ResultToString(Result));
 			return false;
 		}
 
@@ -583,11 +583,11 @@ bool FWmfMediaSink::CreateDXGIManagerAndDevice()
 		}
 		else
 		{
-			UE_LOG(LogWmfMedia, Error, TEXT("Unable to activate multi-threading on device: %p"), D3D11Device.Get());
+			UE_LOGF(LogWmfMedia, Error, "Unable to activate multi-threading on device: %p", D3D11Device.Get());
 			return false;
 		}
 
-		UE_LOG(LogWmfMedia, Verbose, TEXT("D3D11 Device Created: %p"), D3D11Device.Get());
+		UE_LOGF(LogWmfMedia, Verbose, "D3D11 Device Created: %p", D3D11Device.Get());
 		return true;
 	}
 	else

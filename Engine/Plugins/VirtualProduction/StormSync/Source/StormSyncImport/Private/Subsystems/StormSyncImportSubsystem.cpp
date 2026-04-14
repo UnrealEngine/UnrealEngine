@@ -44,7 +44,7 @@
 
 void UStormSyncImportSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::Initialize (World: %s)"), *GetNameSafe(GetWorld()));
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::Initialize (World: %ls)", *GetNameSafe(GetWorld()));
 
 #if WITH_EDITOR
 	// Create a message log for the asset tools to use
@@ -57,7 +57,7 @@ void UStormSyncImportSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UStormSyncImportSubsystem::Deinitialize()
 {
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::Deinitialize (World: %s)"), *GetNameSafe(GetWorld()));
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::Deinitialize (World: %ls)", *GetNameSafe(GetWorld()));
 	
 #if WITH_EDITOR
 	if (FModuleManager::Get().IsModuleLoaded("MessageLog"))
@@ -82,7 +82,7 @@ bool UStormSyncImportSubsystem::EnqueueImportTask(const TSharedPtr<IStormSyncImp
 {
 	if (!InWorld)
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::EnqueueImportTask failed because of invalid world (World: %s)"), *GetNameSafe(InWorld));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::EnqueueImportTask failed because of invalid world (World: %ls)", *GetNameSafe(InWorld));
 		return false;
 	}
 
@@ -97,7 +97,7 @@ bool UStormSyncImportSubsystem::EnqueueImportTask(const TSharedPtr<IStormSyncImp
 
 	if (!PendingTasks.IsEmpty())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::EnqueueImportTask failed because of existing pending tasks (World: %s)"), *GetNameSafe(InWorld));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::EnqueueImportTask failed because of existing pending tasks (World: %ls)", *GetNameSafe(InWorld));
 		return false;
 	}
 
@@ -113,12 +113,12 @@ bool UStormSyncImportSubsystem::EnqueueImportTask(const TSharedPtr<IStormSyncImp
 
 bool UStormSyncImportSubsystem::PerformFileImport(const FString& InFilename)
 {
-	UE_LOG(LogStormSyncImport, Display, TEXT("FStormSyncEditorUtils::PerformImport for %s"), *InFilename);
+	UE_LOGF(LogStormSyncImport, Display, "FStormSyncEditorUtils::PerformImport for %ls", *InFilename);
 
 	const FStormSyncArchivePtr Reader = FStormSyncArchivePtr(IFileManager::Get().CreateFileReader(*InFilename));
 	if (!Reader)
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("Failed to open file '%s'"), *InFilename);
+		UE_LOGF(LogStormSyncImport, Error, "Failed to open file '%ls'", *InFilename);
 		return false;
 	}
 
@@ -134,7 +134,7 @@ bool UStormSyncImportSubsystem::PerformBufferImport(const FStormSyncPackageDescr
 {
 	if (!InArchive.IsValid())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::PerformBufferImport failed to import from invalid archive"));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::PerformBufferImport failed to import from invalid archive");
 		return false;
 	}
 
@@ -150,13 +150,13 @@ bool UStormSyncImportSubsystem::ParsePak(const FStormSyncArchivePtr& InArchive, 
 {
 	if (!InArchive.IsValid())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::ParsePak failed to import from invalid archive"));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::ParsePak failed to import from invalid archive");
 		return false;
 	}
 
 	if (!InArchive->IsLoading())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::ParsePak archive \"%s\" is not loading"), *InArchive->GetArchiveName());
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::ParsePak archive \"%ls\" is not loading", *InArchive->GetArchiveName());
 		return false;
 	}
 
@@ -171,10 +171,10 @@ bool UStormSyncImportSubsystem::ParsePak(const FStormSyncArchivePtr& InArchive, 
 	TArray<FText> Errors;
 	if (!FStormSyncCoreUtils::ExtractPakBuffer(*InArchive.Get(), ParseArgs, Errors))
 	{
-		UE_LOG(LogStormSyncImport, Warning, TEXT("FStormSyncEditorUtils::PerformImport - Error extracting package ..."));
+		UE_LOGF(LogStormSyncImport, Warning, "FStormSyncEditorUtils::PerformImport - Error extracting package ...");
 		for (const FText& Error : Errors)
 		{
-			UE_LOG(LogStormSyncImport, Warning, TEXT("\t %s"), *Error.ToString());
+			UE_LOGF(LogStormSyncImport, Warning, "\t %ls", *Error.ToString());
 		}
 		return false;
 	}
@@ -186,13 +186,13 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 {
 	if (!InArchive.IsValid())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::PerformImport failed to import from invalid archive"));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::PerformImport failed to import from invalid archive");
 		return false;
 	}
 
 	if (!InArchive->IsLoading())
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::PerformBufferImport archive \"%s\" is not loading"), *InArchive->GetArchiveName());
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::PerformBufferImport archive \"%ls\" is not loading", *InArchive->GetArchiveName());
 		return false;
 	}
 
@@ -207,7 +207,7 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 
 	if (StartPosition < 0)
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::PerformBufferImport archive \"%s\" is not seekable"), *InArchive->GetArchiveName());
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::PerformBufferImport archive \"%ls\" is not seekable", *InArchive->GetArchiveName());
 		return false;
 	}
 
@@ -219,13 +219,13 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 	
 	if (bDryRun)
 	{
-		UE_LOG(LogStormSyncImport, Display, TEXT("\tOnPakExtract - File Count: %d"), AllFileInfos.Num());		
+		UE_LOGF(LogStormSyncImport, Display, "\tOnPakExtract - File Count: %d", AllFileInfos.Num());		
 		for (const FStormSyncImportFileInfo& FileInfo : AllFileInfos)
 		{
-			UE_LOG(LogStormSyncImport, Display, TEXT("\tOnFileExtract"));
-			UE_LOG(LogStormSyncImport, Display, TEXT("\t\tPackageName: %s"), *FileInfo.FileDependency.PackageName.ToString());
-			UE_LOG(LogStormSyncImport, Display, TEXT("\t\tDestFilepath: %s"), *FileInfo.DestFilepath);
-			UE_LOG(LogStormSyncImport, Display, TEXT("\t\tFileSize: %lld"), FileInfo.FileDependency.FileSize);
+			UE_LOGF(LogStormSyncImport, Display, "\tOnFileExtract");
+			UE_LOGF(LogStormSyncImport, Display, "\t\tPackageName: %ls", *FileInfo.FileDependency.PackageName.ToString());
+			UE_LOGF(LogStormSyncImport, Display, "\t\tDestFilepath: %ls", *FileInfo.DestFilepath);
+			UE_LOGF(LogStormSyncImport, Display, "\t\tFileSize: %lld", FileInfo.FileDependency.FileSize);
 		}
 		return true;
 	}
@@ -304,7 +304,7 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 		
 		ExtractArgs.OnPakPreExtract.BindLambda([&PackageDescriptor](const int32 FileCount)
 		{
-			UE_LOG(LogStormSyncImport, Display, TEXT("\tOnPakPreExtract - File Count: %d"), FileCount);
+			UE_LOGF(LogStormSyncImport, Display, "\tOnPakPreExtract - File Count: %d", FileCount);
 			UStormSyncImportSubsystem::Get().HandlePakPreExtract(PackageDescriptor, FileCount);
 		});
 		
@@ -325,7 +325,7 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 					FStormSyncArchivePtr FileWriter(IFileManager::Get().CreateFileWriter(*InDestFilepath));
 					if (FileWriter)
 					{
-						UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::WriteFile - Creating file `%s`"), *InDestFilepath);
+						UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::WriteFile - Creating file `%ls`", *InDestFilepath);
 					}
 					else
 					{
@@ -337,7 +337,7 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 			}
 			else
 			{
-				UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::PerformImport - FileInfo `%s` not found in import map."), *InDestFilepath);
+				UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::PerformImport - FileInfo `%ls` not found in import map.", *InDestFilepath);
 			}
 			
 			// If the files is not different, we don't need to import it nor load it. It will be skipped in the serializer. (not an error)
@@ -354,7 +354,7 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 			}
 			else
 			{
-				UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::PerformImport - FileInfo `%s` not found in import map."), *InDestFilepath);
+				UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::PerformImport - FileInfo `%ls` not found in import map.", *InDestFilepath);
 			}
 		});
 		
@@ -368,10 +368,10 @@ bool UStormSyncImportSubsystem::PerformImport(const FStormSyncPackageDescriptor&
 	
 	if (!bExtractSuccess)
 	{
-		UE_LOG(LogStormSyncImport, Warning, TEXT("FStormSyncEditorUtils::PerformImport - Error extracting package ..."));
+		UE_LOGF(LogStormSyncImport, Warning, "FStormSyncEditorUtils::PerformImport - Error extracting package ...");
 		for (const FText& Error : ExtractErrors)
 		{
-			UE_LOG(LogStormSyncImport, Warning, TEXT("\t %s"), *Error.ToString());
+			UE_LOGF(LogStormSyncImport, Warning, "\t %ls", *Error.ToString());
 		}
 	}
 
@@ -403,7 +403,7 @@ bool UStormSyncImportSubsystem::ShouldFileBeImported(FStormSyncImportFileInfo& I
 	// File not existing in local project, add it to files to import and early out
 	if (DestFileSize == INDEX_NONE)
 	{
-		UE_LOG(LogStormSyncImport, Verbose, TEXT("\t\tFile %s does not exist"), *InFileInfo.DestFilepath);
+		UE_LOGF(LogStormSyncImport, Verbose, "\t\tFile %ls does not exist", *InFileInfo.DestFilepath);
 		FString ShortPath = InFileInfo.DestFilepath;
 		ShortPath.RemoveFromStart(FPaths::ProjectContentDir());
 		InFileInfo.ImportReason = FText::Format(LOCTEXT("FileInfo_MissingFile", "Missing file in local project ({0})"), FText::FromString(ShortPath));
@@ -411,10 +411,10 @@ bool UStormSyncImportSubsystem::ShouldFileBeImported(FStormSyncImportFileInfo& I
 		return true;
 	}
 
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("\t\tFile %s exist"), *InFileInfo.DestFilepath);
+	UE_LOGF(LogStormSyncImport, Verbose, "\t\tFile %ls exist", *InFileInfo.DestFilepath);
 
 	const bool bSameSize = FileDependency.FileSize == DestFileSize;
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("\t\t\tSame Size: %s (%lld vs %lld)"), bSameSize ? TEXT("true") : TEXT("false"), FileDependency.FileSize, DestFileSize);
+	UE_LOGF(LogStormSyncImport, Verbose, "\t\t\tSame Size: %ls (%lld vs %lld)", bSameSize ? TEXT("true") : TEXT("false"), FileDependency.FileSize, DestFileSize);
 
 	// Check file hash from buffer against local file
 	const FMD5Hash ExistingFileMD5 = FMD5Hash::HashFile(*InFileInfo.DestFilepath);
@@ -454,7 +454,7 @@ bool UStormSyncImportSubsystem::ShouldFileBeImported(FStormSyncImportFileInfo& I
 
 void UStormSyncImportSubsystem::HandlePakPreExtract(const FStormSyncPackageDescriptor& InPackageDescriptor, const int32 FileCount)
 {
-	UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HandlePakPreExtract - About to extract %d files for %s"), FileCount, *InPackageDescriptor.ToString());
+	UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HandlePakPreExtract - About to extract %d files for %ls", FileCount, *InPackageDescriptor.ToString());
 
 	// Reset closed assets to reopen
 	ClosedPackageNames.Empty();
@@ -474,8 +474,8 @@ void UStormSyncImportSubsystem::HandlePakPreExtract(const FStormSyncPackageDescr
 
 void UStormSyncImportSubsystem::HandlePakPostExtract(const FStormSyncPackageDescriptor& InPackageDescriptor, const int32 FileCount) const
 {
-	UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HandlePakPostExtract - Extracted %d files for %s"), FileCount, *InPackageDescriptor.ToString());
-	UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HandlePakPostExtract - Should handle reopening of %d assets"), ClosedPackageNames.Num());
+	UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HandlePakPostExtract - Extracted %d files for %ls", FileCount, *InPackageDescriptor.ToString());
+	UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HandlePakPostExtract - Should handle reopening of %d assets", ClosedPackageNames.Num());
 	
 	if (GetDefault<UStormSyncCoreSettings>()->bEnableHotReloadPackages)
 	{
@@ -519,7 +519,7 @@ void UStormSyncImportSubsystem::HandlePakPostExtract(const FStormSyncPackageDesc
 void UStormSyncImportSubsystem::HandleExistingAssetsPreExtract(TConstArrayView<const FStormSyncImportFileInfo*> InExistingFiles, bool bInShowPrompt)
 {
 #if WITH_EDITOR
-	UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HandleExistingAssets - Package Count: %d"), InExistingFiles.Num());
+	UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HandleExistingAssets - Package Count: %d", InExistingFiles.Num());
 
 	TArray<UPackage*> ExistingPackages;
 
@@ -532,12 +532,12 @@ void UStormSyncImportSubsystem::HandleExistingAssetsPreExtract(TConstArrayView<c
 
 		if (UPackage* const Package = LoadPackage(nullptr, *PackageName, LOAD_None))
 		{
-			UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::HandleExistingAssets - Existing Package found for: %s"), *PackageName);
+			UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::HandleExistingAssets - Existing Package found for: %ls", *PackageName);
 			ExistingPackages.Add(Package);
 		}
 		else
 		{
-			UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::HandleExistingAssets - Package not found for: %s. Not an Existing Asset"), *PackageName);
+			UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::HandleExistingAssets - Package not found for: %ls. Not an Existing Asset", *PackageName);
 		}
 	}
 
@@ -568,7 +568,7 @@ void UStormSyncImportSubsystem::HandleExistingAssetsPreExtract(TConstArrayView<c
 
 		if (SourceControlProvider.IsEnabled())
 		{
-			UE_LOG(LogStormSyncImport, Log, TEXT("UStormSyncImportSubsystem::HandleExistingAssets - Checking out %d packages with %s")
+			UE_LOGF(LogStormSyncImport, Log, "UStormSyncImportSubsystem::HandleExistingAssets - Checking out %d packages with %ls"
 				, ExistingPackages.Num()
 				, *SourceControlProvider.GetName().ToString());
 
@@ -579,7 +579,7 @@ void UStormSyncImportSubsystem::HandleExistingAssetsPreExtract(TConstArrayView<c
 		}
 		else
 		{
-			UE_LOG(LogStormSyncImport, Log, TEXT("UStormSyncImportSubsystem::HandleExistingAssets - No Source Control found. Making %d packages writeable")
+			UE_LOGF(LogStormSyncImport, Log, "UStormSyncImportSubsystem::HandleExistingAssets - No Source Control found. Making %d packages writeable"
 				, ExistingPackages.Num());
 
 			bSucceeded = UStormSyncImportSubsystem::MakePackagesWriteable(ExistingPackages) > 0;
@@ -589,7 +589,7 @@ void UStormSyncImportSubsystem::HandleExistingAssetsPreExtract(TConstArrayView<c
 	if (!bSucceeded)
 	{
 		// TODO: at this point in time, the whole import could be cancelled and failed
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::HandleExistingAssets - CheckoutPackages failed"));
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::HandleExistingAssets - CheckoutPackages failed");
 	}
 #endif
 }
@@ -604,19 +604,19 @@ bool UStormSyncImportSubsystem::HandleNewAssetsPostExtract(TConstArrayView<const
 
 	if (!ISourceControlModule::Get().IsEnabled())
 	{
-		UE_LOG(LogStormSyncImport, Log, TEXT("UStormSyncImportSubsystem::HandleNewAssets - No Source Control found"));
+		UE_LOGF(LogStormSyncImport, Log, "UStormSyncImportSubsystem::HandleNewAssets - No Source Control found");
 		return false;
 	}
 
 	if (!GetDefault<UEditorLoadingSavingSettings>()->bSCCAutoAddNewFiles)
 	{
-		UE_LOG(LogStormSyncImport, Log, TEXT("UStormSyncImportSubsystem::HandleNewAssets - Source Control Auto Add New Files is disabled."));
+		UE_LOGF(LogStormSyncImport, Log, "UStormSyncImportSubsystem::HandleNewAssets - Source Control Auto Add New Files is disabled.");
 		return false;
 	}
 
 	if (!ISourceControlModule::Get().GetProvider().IsAvailable())
 	{
-		UE_LOG(LogStormSyncImport, Log, TEXT("UStormSyncImportSubsystem::HandleNewAssets - Source Control Provider is not available."));
+		UE_LOGF(LogStormSyncImport, Log, "UStormSyncImportSubsystem::HandleNewAssets - Source Control Provider is not available.");
 		return false;
 	}
 
@@ -629,7 +629,7 @@ bool UStormSyncImportSubsystem::HandleNewAssetsPostExtract(TConstArrayView<const
 			return InFileInfo->DestFilepath;
 		});
 
-	UE_LOG(LogStormSyncImport, Log, TEXT("UStormSyncImportSubsystem::HandleNewAssets - Found %d files to auto-add"), FilesToAutoAdd.Num());
+	UE_LOGF(LogStormSyncImport, Log, "UStormSyncImportSubsystem::HandleNewAssets - Found %d files to auto-add", FilesToAutoAdd.Num());
 
 	const bool bSilent = !bInShowPrompt;
 	return USourceControlHelpers::CheckOutOrAddFiles(FilesToAutoAdd, bSilent);
@@ -643,8 +643,8 @@ bool UStormSyncImportSubsystem::HandlePakAssetPreExtract(const FStormSyncImportF
 	const FStormSyncFileDependency& FileDependency = InFileInfo.FileDependency;
 	const FString& DestFilepath = InFileInfo.DestFilepath;
 	
-	UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HandlePakAssetPreExtract - Handle extracted package: %s"), *FileDependency.ToString());
-	UE_LOG(LogStormSyncImport, Display, TEXT("\tshould extract to %s"), *DestFilepath);
+	UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HandlePakAssetPreExtract - Handle extracted package: %ls", *FileDependency.ToString());
+	UE_LOGF(LogStormSyncImport, Display, "\tshould extract to %ls", *DestFilepath);
 
 	FStormSyncEditorFileReport FileReport;
 	FileReport.PackageName = FileDependency.PackageName;
@@ -685,7 +685,7 @@ bool UStormSyncImportSubsystem::HandlePakAssetPreExtract(const FStormSyncImportF
 	{
 		if (!DeleteAssets(AssetsToDelete))
 		{
-			UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::HandlePakAssetPreExtract - Unable to unload asset for package: %s"), *FileDependency.PackageName.ToString());
+			UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::HandlePakAssetPreExtract - Unable to unload asset for package: %ls", *FileDependency.PackageName.ToString());
 			FileReport.bSuccess = false;
 			ExtractedFileReports.Add(FileReport);
 			return false;
@@ -712,11 +712,11 @@ void UStormSyncImportSubsystem::HandlePakAssetPostExtract(const FStormSyncImport
 
 	if (FileReport.bSuccess)
 	{
-		UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HandlePakAssetPostExtract - Package: \"%s\" was extracted to \"%s\""), *FileDependency.ToString(), *DestFilepath);
+		UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HandlePakAssetPostExtract - Package: \"%ls\" was extracted to \"%ls\"", *FileDependency.ToString(), *DestFilepath);
 	}
 	else
 	{
-		UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::HandlePakAssetPostExtract - Package: \"%s\" failed to extract to \"%s\""), *FileDependency.ToString(), *DestFilepath);
+		UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::HandlePakAssetPostExtract - Package: \"%ls\" failed to extract to \"%ls\"", *FileDependency.ToString(), *DestFilepath);
 	}
 
 #if WITH_EDITOR
@@ -740,7 +740,7 @@ void UStormSyncImportSubsystem::CloseEditors(const TArray<FAssetData>& InAssets,
 	for (const FAssetData& AssetData : InAssets)
 	{
 		const UObject* Asset = AssetData.FastGetAsset();
-		UE_LOG(LogStormSyncImport, Verbose, TEXT("\tClosing asset: %s (UObject: %s)"), *AssetData.GetFullName(), *GetNameSafe(Asset));
+		UE_LOGF(LogStormSyncImport, Verbose, "\tClosing asset: %ls (UObject: %ls)", *AssetData.GetFullName(), *GetNameSafe(Asset));
 
 		if (!Asset)
 		{
@@ -761,14 +761,14 @@ void UStormSyncImportSubsystem::CloseEditors(const TArray<FAssetData>& InAssets,
 
 void UStormSyncImportSubsystem::OpenClosedEditors(const TArray<FString>& ClosedPackageNames)
 {
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::OpenClosedEditors - ClosedPackageNames: %d"), ClosedPackageNames.Num());
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::OpenClosedEditors - ClosedPackageNames: %d", ClosedPackageNames.Num());
 #if WITH_EDITOR
 	if (!GEditor)
 	{
 		return;
 	}
 	
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::OpenClosedEditors - ClosedPackageNames: %d (WITH_EDITOR)"), ClosedPackageNames.Num());
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::OpenClosedEditors - ClosedPackageNames: %d (WITH_EDITOR)", ClosedPackageNames.Num());
 	TArray<UObject*> ObjectsToReopen;
 	for (FString ClosedPackageName : ClosedPackageNames)
 	{
@@ -851,7 +851,7 @@ bool UStormSyncImportSubsystem::DeleteAssets(const TArray<FAssetData>& AssetsToD
 	const int32 TotalDeletedObjects = NumPackagesToDelete + NumObjectsToDelete;
 	if (TotalDeletedObjects != AssetsToDelete.Num())
 	{
-		UE_LOG(LogStormSyncImport, Warning, TEXT("Failed to delete assets (Deleted %d assets while we were expecting to delete %d assets)"), TotalDeletedObjects, AssetsToDelete.Num());
+		UE_LOGF(LogStormSyncImport, Warning, "Failed to delete assets (Deleted %d assets while we were expecting to delete %d assets)", TotalDeletedObjects, AssetsToDelete.Num());
 		return false;
 	}
 #endif
@@ -920,7 +920,7 @@ bool UStormSyncImportSubsystem::WriteFile(const FString& DestFilepath, const uin
 		return false;
 	}
 
-	UE_LOG(LogStormSyncImport, Verbose, TEXT("UStormSyncImportSubsystem::WriteFile - Creating file `%s`"), *DestFilepath);
+	UE_LOGF(LogStormSyncImport, Verbose, "UStormSyncImportSubsystem::WriteFile - Creating file `%ls`", *DestFilepath);
 
 	// Write to asset
 	AssetHandle->Serialize(FileBuffer, FileSize);
@@ -973,7 +973,7 @@ void UStormSyncImportSubsystem::HotReloadPackages(const TArray<FStormSyncEditorF
 		return;
 	}
 
-	UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HotReloadPackages - Reloading %d packages."), PackageNames.Num());
+	UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HotReloadPackages - Reloading %d packages.", PackageNames.Num());
 	
 	// Flush loading and clean-up any temporary placeholder packages (due to a package previously being missing on disk)
 	FlushAsyncLoading();
@@ -985,7 +985,7 @@ void UStormSyncImportSubsystem::HotReloadPackages(const TArray<FStormSyncEditorF
 		}
 		if (bRunGC)
 		{
-			UE_LOG(LogStormSyncImport, Display, TEXT("UStormSyncImportSubsystem::HotReloadPackages - Garbage Collecting..."));
+			UE_LOGF(LogStormSyncImport, Display, "UStormSyncImportSubsystem::HotReloadPackages - Garbage Collecting...");
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		}
 	}
@@ -1021,7 +1021,7 @@ void UStormSyncImportSubsystem::HotReloadPackages(const TArray<FStormSyncEditorF
 
 		if (!ErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogStormSyncImport, Error, TEXT("UStormSyncImportSubsystem::HotReloadPackages: %s"), *ErrorMessage.ToString());
+			UE_LOGF(LogStormSyncImport, Error, "UStormSyncImportSubsystem::HotReloadPackages: %ls", *ErrorMessage.ToString());
 		}
 	}
 }

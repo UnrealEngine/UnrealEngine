@@ -62,10 +62,9 @@ namespace FJsonSchemaMetadataPropertyDefaults
 
 		if (Parts.Num() != NumberValueNames.Num())
 		{
-			UE_LOG(LogJson, Error, TEXT(
-				"Function \"%s\", param property \"%s\". " 
-				"%s.\n"
-				"Reason: Default string contains %d values, but %d values were expected."),
+			UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
+				"%ls.\n"
+				"Reason: Default string contains %d values, but %d values were expected.",
 				*FunctionDebugName, *FunctionParamPropertyDebugName,
 				*ParameterDefaultStringErrorPhraseString,
 				Parts.Num(), NumberValueNames.Num());
@@ -85,11 +84,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 			}				
 			else
 			{
-				UE_LOG(LogJson, Error, TEXT(
-					"Function \"%s\", param property \"%s\". " 
-					"%s.\n"
-					"Reason: Parameter default string contains non-double numeric string \"%s\".\n"
-					"Default string: \"%s\""),
+				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
+					"%ls.\n"
+					"Reason: Parameter default string contains non-double numeric string \"%ls\".\n"
+					"Default string: \"%ls\"",
 					*FunctionDebugName, *FunctionParamPropertyDebugName,
 					*ParameterDefaultStringErrorPhraseString,
 					*NumericString, 
@@ -168,11 +166,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					}
 					else
 					{
-						UE_LOG(LogJson, Error, TEXT(
-							"Function \"%s\", param property \"%s\". "
-							"%s.\n"
+						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+							"%ls.\n"
 							"Reason: Property is non-empty soft object or class path struct property, "
-							"but asset path \"%s\" is missing package name \"%s\" or asset name \"%s\".\n"),
+							"but asset path \"%ls\" is missing package name \"%ls\" or asset name \"%ls\".\n",
 							*FunctionDebugName, 
 							*StructProperty->GetName(), 
 							*ParameterDefaultStringErrorPhraseString,
@@ -197,11 +194,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					}
 					else
 					{
-						UE_LOG(LogJson, Error, TEXT(
-							"Function \"%s\", param property \"%s\". "
-							"%s.\n"
+						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+							"%ls.\n"
 							"Reason: Property is a struct property, "
-							"but property's ScriptStruct type \"%s\" could not be converted to a JSON object.\n"),
+							"but property's ScriptStruct type \"%ls\" could not be converted to a JSON object.\n",
 							*FunctionDebugName, 
 							*StructProperty->GetName(), 
 							*ParameterDefaultStringErrorPhraseString,
@@ -248,11 +244,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				}
 				else
 				{
-					UE_LOG(LogJson, Error, TEXT(
-						"Function \"%s\", param property \"%s\". "
-						"%s.\n"
+					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+						"%ls.\n"
 						"Reason: Property is a struct property, "
-						"but property's ScriptStruct type \"%s\" is currently unsupported."),
+						"but property's ScriptStruct type \"%ls\" is currently unsupported.",
 						*FunctionDebugName, 
 						*StructProperty->GetName(), 
 						*ParameterDefaultStringErrorPhraseString, 
@@ -268,11 +263,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 		}
 		else
 		{
-			UE_LOG(LogJson, Error, TEXT(
-				"Function \"%s\", param property \"%s\". "
-				"%s.\n"
+			UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+				"%ls.\n"
 				"Reason: Property is struct property, but has no underlying ScriptStruct. "
-				"It may be part of an unloaded module, or reflection data may be incomplete."),
+				"It may be part of an unloaded module, or reflection data may be incomplete.",
 				*FunctionDebugName, 
 				*StructProperty->GetName(), 
 				*ParameterDefaultStringErrorPhraseString);
@@ -322,11 +316,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				}
 				else
 				{
-					UE_LOG(LogJson, Error, TEXT(
-						"Function \"%s\", param property \"%s\". "
-						"%s.\n"
+					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+						"%ls.\n"
 						"Reason: Property is enum property, but has no underlying enum field. "
-						"It may be part of an unloaded module, or reflection data may be incomplete."),
+						"It may be part of an unloaded module, or reflection data may be incomplete.",
 						*FunctionDebugName, 
 						*Property->GetName(), 
 						*ParameterDefaultStringErrorPhraseString);
@@ -344,13 +337,12 @@ namespace FJsonSchemaMetadataPropertyDefaults
 					}
 					else
 					{
-						UE_LOG(LogJson, Error, TEXT(
-							"Function \"%s\", param property \"%s\". "
-							"%s.\n"
+						UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". "
+							"%ls.\n"
 							"Reason: Property is numeric enum property, "
 							"but the default string for the Property is not integer type "
 							"and cannot be resolved into an Enum entry.\n"
-							"Default string: \"%s\""),
+							"Default string: \"%ls\"",
 							*FunctionDebugName, 
 							*Property->GetName(), 
 							*ParameterDefaultStringErrorPhraseString,
@@ -379,10 +371,9 @@ namespace FJsonSchemaMetadataPropertyDefaults
 				// requires some special handling.
 				if (!SetFunctionStructPropertyDefaultInPropertyMetadata(FunctionDebugName, StructProperty, ParameterDefaultString, OutPropertyMetadata))
 				{
-					UE_LOG(LogJson, Error, TEXT(
-						"Function \"%s\", param property \"%s\". " 
-						"%s.\n"
-						"Default string: \"%s\""),
+					UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
+						"%ls.\n"
+						"Default string: \"%ls\"",
 						*FunctionDebugName, 
 						*Property->GetName(), 
 						*ParameterDefaultStringErrorPhraseString,
@@ -413,11 +404,10 @@ namespace FJsonSchemaMetadataPropertyDefaults
 			}
 			else
 			{
-				UE_LOG(LogJson, Error, TEXT(
-					"Function \"%s\", param property \"%s\". " 
-					"%s.\n"
-					"Reason: Property type \"%s\" is not recognized.\n"
-					"Default string: \"%s\""),
+				UE_LOGF(LogJson, Error, "Function \"%ls\", param property \"%ls\". " 
+					"%ls.\n"
+					"Reason: Property type \"%ls\" is not recognized.\n"
+					"Default string: \"%ls\"",
 					*FunctionDebugName, 
 					*Property->GetName(), 
 					*ParameterDefaultStringErrorPhraseString,

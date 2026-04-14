@@ -47,7 +47,7 @@ FDisplayClusterFillDerivedDataCacheWorker::FDisplayClusterFillDerivedDataCacheWo
 		FPaths::Combine(FPaths::ProjectDir(), FApp::GetProjectName()),".uproject");
 	Arguments = FString::Printf(TEXT("\"%s\" %s"), *ProjectPath, *GetDdcCommandletParams());
 	
-	UE_LOG(LogDisplayClusterFillDerivedDataCache, Display, TEXT("Running commandlet: %s %s"), *CurrentExecutableName, *Arguments);
+	UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "Running commandlet: %ls %ls", *CurrentExecutableName, *Arguments);
 
 	uint32 ProcessID;
 	const bool bLaunchDetached = true;
@@ -81,7 +81,7 @@ void FDisplayClusterFillDerivedDataCacheWorker::CompleteCommandletAndShowNotific
 {
 	if (bWasCancelled)
 	{
-		UE_LOG(LogDisplayClusterFillDerivedDataCache, Display, TEXT("#### Commandlet Process Cancelled ####"));
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "#### Commandlet Process Cancelled ####");
 		ProgressNotification->SetComplete(
 			LOCTEXT("ToastCommandletCancelled", "Commandlet Process Cancelled"), FText(), false);
 
@@ -100,9 +100,9 @@ void FDisplayClusterFillDerivedDataCacheWorker::CompleteCommandletAndShowNotific
 
 	if (bFinishedWithFailures)
 	{
-		UE_LOG(LogDisplayClusterFillDerivedDataCache, Error, TEXT("#### Commandlet Finished With Errors ####"));
-		UE_LOG(LogDisplayClusterFillDerivedDataCache, Error, TEXT("%s %s"), *CurrentExecutableName, *Arguments);
-		UE_LOG(LogDisplayClusterFillDerivedDataCache, Error, TEXT("Return Code: %i"), ResultCode);
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Error, "#### Commandlet Finished With Errors ####");
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Error, "%ls %ls", *CurrentExecutableName, *Arguments);
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Error, "Return Code: %i", ResultCode);
 
 		NotificationStateData.TitleText = LOCTEXT("ToastCommandletFailure", "Commandlet Finished With Error(s)");
 		NotificationStateData.ProgressText = FText::Format(LOCTEXT("ReturnCodeFormat", "Return Code: {0}"), FText::AsNumber(ResultCode));
@@ -112,7 +112,7 @@ void FDisplayClusterFillDerivedDataCacheWorker::CompleteCommandletAndShowNotific
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterFillDerivedDataCache, Display, TEXT("#### Commandlet Finished Without Error ####"));
+		UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "#### Commandlet Finished Without Error ####");
 	}
 
 	ProgressNotification->SetNotificationState(NotificationStateData);
@@ -248,7 +248,7 @@ void FDisplayClusterFillDerivedDataCacheWorker::ReadCommandletOutputAndUpdateEdi
 	{
 		if (ProgressNotification->GetPromptAction() == EAsyncTaskNotificationPromptAction::Cancel)
 		{
-			UE_LOG(LogDisplayClusterFillDerivedDataCache, Display, TEXT("----------CANCEL BUTTON PRESSED----------"));
+			UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "----------CANCEL BUTTON PRESSED----------");
 			CancelTask();
 			break;
 		}
@@ -275,7 +275,7 @@ void FDisplayClusterFillDerivedDataCacheWorker::ReadCommandletOutputAndUpdateEdi
 				continue;
 			}
 			
-			UE_LOG(LogDisplayClusterFillDerivedDataCache, Display, TEXT("Commandlet Output: %s"), *Line)
+			UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "Commandlet Output: %ls", *Line)
 
 			if (LoadingTotal == INDEX_NONE)
 			{			
@@ -301,7 +301,7 @@ void FDisplayClusterFillDerivedDataCacheWorker::ReadCommandletOutputAndUpdateEdi
 		FPlatformProcess::Sleep(0.5f);
 	}
 	
-	UE_LOG(LogDisplayClusterFillDerivedDataCache, Display, TEXT("----------PROC NOT RUNNING----------"));
+	UE_LOGF(LogDisplayClusterFillDerivedDataCache, Display, "----------PROC NOT RUNNING----------");
 	CompleteCommandletAndShowNotification();
 }
 

@@ -103,7 +103,7 @@ namespace ImgMedia
 				break;
 
 			default:
-				UE_LOG(LogImgMedia, Error, TEXT("Unsupported compression format, only BC1/DXT1, BC3/DXT5, BC4 & FloatRGBA are currently supported."));
+				UE_LOGF(LogImgMedia, Error, "Unsupported compression format, only BC1/DXT1, BC3/DXT5, BC4 & FloatRGBA are currently supported.");
 				OutFormat = EMediaTextureSampleFormat::Undefined;
 				bOutIsBlockCompressed = false;
 				return false;
@@ -269,7 +269,7 @@ public:
 			check(Error != UE::DDS::EDDSError::OK);
 			if (Error != UE::DDS::EDDSError::NotADds && Error != UE::DDS::EDDSError::IoError)
 			{
-				UE_LOG(LogImgMedia, Warning, TEXT("Failed to load DDS (Error=%d) [%s]"), (int)Error, *Filename);
+				UE_LOGF(LogImgMedia, Warning, "Failed to load DDS (Error=%d) [%ls]", (int)Error, *Filename);
 			}
 			
 			return nullptr;
@@ -414,7 +414,7 @@ bool FDdsImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 	TUniquePtr<UE::DDS::FDDSFile> DDS = Reader.ReadHeaderAndPrepare();
 	if (!DDS.IsValid())
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("FDdsImgMediaReader: Failed to load image %s"), *ImagePath);
+		UE_LOGF(LogImgMedia, Warning, "FDdsImgMediaReader: Failed to load image %ls", *ImagePath);
 		return false;
 	}
 

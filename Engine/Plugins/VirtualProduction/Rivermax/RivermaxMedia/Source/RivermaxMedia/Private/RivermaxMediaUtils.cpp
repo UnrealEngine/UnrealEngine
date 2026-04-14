@@ -444,7 +444,7 @@ namespace UE::RivermaxMediaUtils::Private
 			const bool bIsNonStandardFractionalFrameRate = (DesiredRate.Denominator != 1001 && !FMath::IsNearlyZero(FMath::Frac(DecimalDesiredRate)));
 			if (bIsNonStandardFractionalFrameRate)
 			{
-				UE_LOG(LogRivermaxMedia, Warning, TEXT("Fractional frame rates must be described using a denominator of 1001. Converting it for stream creation."));
+				UE_LOGF(LogRivermaxMedia, Warning, "Fractional frame rates must be described using a denominator of 1001. Converting it for stream creation.");
 			}
 
 			FString FrameRateDescription;

@@ -64,7 +64,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 		}
 		if ( FNiagaraUtilities::LogVerboseWarnings() )
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("EmitterBinding failed to find self emitter"));
+			UE_LOGF(LogNiagara, Warning, "EmitterBinding failed to find self emitter");
 		}
 	}
 	else
@@ -73,7 +73,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 		{
 			if ( FNiagaraUtilities::LogVerboseWarnings() )
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("EmitterName has not been set but we are in Other mode"));
+				UE_LOGF(LogNiagara, Warning, "EmitterName has not been set but we are in Other mode");
 			}
 			return nullptr;
 		}
@@ -96,7 +96,7 @@ FNiagaraEmitterInstance* FNiagaraDataInterfaceEmitterBinding::Resolve(const FNia
 
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("EmitterBinding failed to find emitter '%s' it might not exist or has been cooked out"), *EmitterNameString);
+			UE_LOGF(LogNiagara, Warning, "EmitterBinding failed to find emitter '%ls' it might not exist or has been cooked out", *EmitterNameString);
 		}
 	}
 	return nullptr;

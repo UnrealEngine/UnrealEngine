@@ -191,7 +191,7 @@ void FNiagaraSystemInstance::SetEmitterEnable(FName EmitterName, bool bNewEnable
 
 	if (FNiagaraUtilities::LogVerboseWarnings())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("SetEmitterEnable: Failed to find Emitter(%s) System(%s) Component(%s)"), *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
+		UE_LOGF(LogNiagara, Warning, "SetEmitterEnable: Failed to find Emitter(%ls) System(%ls) Component(%ls)", *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
 	}
 }
 
@@ -225,7 +225,7 @@ void FNiagaraSystemInstance::SetRequestedExecutionState(ENiagaraExecutionState I
 	if (RequestedExecutionState != InState && RequestedExecutionState != ENiagaraExecutionState::Disabled)
 	{
 		/*const UEnum* EnumPtr = FNiagaraTypeDefinition::GetExecutionStateEnum();
-		UE_LOG(LogNiagara, Log, TEXT("Component \"%s\" System \"%s\" requested change state: %s to %s, actual %s"), *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)RequestedExecutionState),
+		UE_LOGF(LogNiagara, Log, "Component \"%ls\" System \"%ls\" requested change state: %ls to %ls, actual %ls", *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)RequestedExecutionState),
 			*EnumPtr->GetNameStringByValue((int64)InState), *EnumPtr->GetNameStringByValue((int64)ActualExecutionState));
 		*/
 		if (InState == ENiagaraExecutionState::Disabled)
@@ -245,7 +245,7 @@ void FNiagaraSystemInstance::SetActualExecutionState(ENiagaraExecutionState InSt
 	if (ActualExecutionState != InState && ActualExecutionState != ENiagaraExecutionState::Disabled)
 	{
 		/*const UEnum* EnumPtr = FNiagaraTypeDefinition::GetExecutionStateEnum();
-		UE_LOG(LogNiagara, Log, TEXT("Component \"%s\" System \"%s\" actual change state: %s to %s"), *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)ActualExecutionState),
+		UE_LOGF(LogNiagara, Log, "Component \"%ls\" System \"%ls\" actual change state: %ls to %ls", *GetComponent()->GetName(), *GetSystem()->GetName(), *EnumPtr->GetNameStringByValue((int64)ActualExecutionState),
 			*EnumPtr->GetNameStringByValue((int64)InState));
 		*/
 		ActualExecutionState = InState;
@@ -335,7 +335,7 @@ bool FNiagaraSystemInstance::RequestCapture(const FGuid& RequestId)
 		return false;
 	}
 
-	UE_LOG(LogNiagara, Warning, TEXT("Capture requested!"));
+	UE_LOGF(LogNiagara, Warning, "Capture requested!");
 
 	bWasSoloPriorToCaptureRequest = bSolo;
 	SetSolo(true);
@@ -678,7 +678,7 @@ void FNiagaraSystemInstance::Complete(bool bExternalCompletion)
 	// Only notify others if have yet to complete
 	bool bNeedToNotifyOthers = bNotifyOnCompletion;
 
-	//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::Complete { %p"), this);
+	//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::Complete { %p", this);
 
 	if (SystemInstanceIndex != INDEX_NONE)
 	{
@@ -837,18 +837,18 @@ void FNiagaraSystemInstance::Reset(EResetMode Mode)
 	bool bBindParams = IsComplete();
 	if (Mode == EResetMode::ResetSystem)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::Reset false"));
+		//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::Reset false");
 		ResetInternal(false);
 	}
 	else if (Mode == EResetMode::ResetAll)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::Reset true"));
+		//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::Reset true");
 		ResetInternal(true);
 		bBindParams = !IsDisabled();
 	}
 	else if (Mode == EResetMode::ReInit)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("FNiagaraSystemInstance::ReInit"));
+		//UE_LOGF(LogNiagara, Log, "FNiagaraSystemInstance::ReInit");
 		ReInitInternal();
 		bBindParams = !IsDisabled();
 	}
@@ -964,7 +964,7 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 	if (!System->IsValid())
 	{
 		SetRequestedExecutionState(ENiagaraExecutionState::Disabled);
-		UE_LOG(LogNiagara, Warning, TEXT("Failed to activate Niagara System due to invalid asset! System(%s) Component(%s)"), *System->GetName(), *GetFullNameSafe(GetAttachComponent()));
+		UE_LOGF(LogNiagara, Warning, "Failed to activate Niagara System due to invalid asset! System(%ls) Component(%ls)", *System->GetName(), *GetFullNameSafe(GetAttachComponent()));
 		return;
 	}
 
@@ -974,7 +974,7 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 	}
 
 #if WITH_EDITOR
-	//UE_LOG(LogNiagara, Log, TEXT("OnResetInternal %p"), this);
+	//UE_LOGF(LogNiagara, Log, "OnResetInternal %p", this);
 	OnResetDelegate.Broadcast();
 #endif
 }
@@ -1082,7 +1082,7 @@ void FNiagaraSystemInstance::ReInitInternal()
 		SetRequestedExecutionState(ENiagaraExecutionState::Disabled);
 		if ( Emitters.Num() != 0 )
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to activate Niagara System due to invalid asset! System(%s) Component(%s)"), *System->GetName(), *GetFullNameSafe(GetAttachComponent()));
+			UE_LOGF(LogNiagara, Warning, "Failed to activate Niagara System due to invalid asset! System(%ls) Component(%ls)", *System->GetName(), *GetFullNameSafe(GetAttachComponent()));
 		}
 		return;
 	}
@@ -1116,7 +1116,7 @@ void FNiagaraSystemInstance::ReInitInternal()
 	TickInstanceParameters_Concurrent();
 
 #if WITH_EDITOR
-	//UE_LOG(LogNiagara, Log, TEXT("OnResetInternal %p"), this);
+	//UE_LOGF(LogNiagara, Log, "OnResetInternal %p", this);
 	OnResetDelegate.Broadcast();
 #endif
 
@@ -1146,7 +1146,7 @@ void FNiagaraSystemInstance::ResetParameters()
 
 FNiagaraSystemInstance::~FNiagaraSystemInstance()
 {
-	//UE_LOG(LogNiagara, Log, TEXT("~FNiagaraSystemInstance %p"), this);
+	//UE_LOGF(LogNiagara, Log, "~FNiagaraSystemInstance %p", this);
 
 	//FlushRenderingCommands();
 
@@ -1199,7 +1199,7 @@ void FNiagaraSystemInstance::BindParameters()
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("OverrideParameters is null.  Component(%s) System(%s)"), *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(GetSystem()));
+		UE_LOGF(LogNiagara, Warning, "OverrideParameters is null.  Component(%ls) System(%ls)", *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(GetSystem()));
 	}
 
 	for (const FNiagaraEmitterInstanceRef& Emitter : Emitters)
@@ -1353,7 +1353,7 @@ void FNiagaraSystemInstance::UpdateLWCTile(const FVector3f& InLWCTile, FNiagaraD
 	{
 		if (TickCount > 1)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraComponent(%s - %s) required LWC tile recache and was reset."), *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(System));
+			UE_LOGF(LogNiagara, Warning, "NiagaraComponent(%ls - %ls) required LWC tile recache and was reset.", *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(System));
 		}
 		Reset(FNiagaraSystemInstance::EResetMode::ResetAll);
 		return;
@@ -1627,7 +1627,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 						auto* ExistingInstanceDataOffset = DataInterfaceInstanceDataOffsets.FindByPredicate([&](auto& Pair) { return Pair.Key.Get() == Interface; });
 						if (!ExistingInstanceDataOffset)//Don't add instance data for interfaces we've seen before.
 						{
-							//UE_LOG(LogNiagara, Log, TEXT("Adding DI %p %s %s"), Interface, *Interface->GetClass()->GetName(), *Interface->GetPathName());
+							//UE_LOGF(LogNiagara, Log, "Adding DI %p %ls %ls", Interface, *Interface->GetClass()->GetName(), *Interface->GetPathName());
 							auto& NewPair = DataInterfaceInstanceDataOffsets.AddDefaulted_GetRef();
 							NewPair.Key = Interface;
 							NewPair.Value = InstanceDataSize;
@@ -1743,12 +1743,12 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 			bDataInterfacesInitialized &= bResult;
 			if (!bResult)
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Error initializing data interface \"%s\" for system. %s"), *Interface->GetPathName(), *GetNameSafe(System));
+				UE_LOGF(LogNiagara, Error, "Error initializing data interface \"%ls\" for system. %ls", *Interface->GetPathName(), *GetNameSafe(System));
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("A data interface currently in use by '%s' has been destroyed."), *GetNameSafe(System));
+			UE_LOGF(LogNiagara, Error, "A data interface currently in use by '%ls' has been destroyed.", *GetNameSafe(System));
 			bDataInterfacesInitialized = false;
 		}
 	}
@@ -1756,7 +1756,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 	if (!bDataInterfacesInitialized && (!IsComplete() && !IsPendingSpawn()))
 	{
 		//Some error initializing the data interfaces so disable until we're explicitly reinitialized.
-		UE_LOG(LogNiagara, Error, TEXT("Error initializing data interfaces. Completing system. %s"), *GetNameSafe(System));
+		UE_LOGF(LogNiagara, Error, "Error initializing data interfaces. Completing system. %ls", *GetNameSafe(System));
 		Complete(true);
 		return;
 	}
@@ -1772,7 +1772,7 @@ void FNiagaraSystemInstance::InitDataInterfaces()
 		if (!bSuccess)
 		{
 			//Some error initializing the per instance function tables.
-			UE_LOG(LogNiagara, Error, TEXT("Error initializing data interfaces. Completing system. %s"), *GetNameSafe(System));
+			UE_LOGF(LogNiagara, Error, "Error initializing data interfaces. Completing system. %ls", *GetNameSafe(System));
 			Complete(true);
 			return;
 		}
@@ -1937,7 +1937,7 @@ void FNiagaraSystemInstance::TickDataInterfaces(float DeltaSeconds, bool bPostSi
 			if (!bSuccess)
 			{
 				// Some error initializing the per instance function tables.
-				UE_LOG(LogNiagara, Error, TEXT("Error rebinding VM functions after re-initializing data interface(s). Completing system. %s"), *GetNameSafe(System));
+				UE_LOGF(LogNiagara, Error, "Error rebinding VM functions after re-initializing data interface(s). Completing system. %ls", *GetNameSafe(System));
 				Complete(true);
 			}
 		}
@@ -2030,7 +2030,7 @@ ETickingGroup FNiagaraSystemInstance::CalculateTickGroup() const
 			if(NewMinTickGroup > NewMaxTickGroup)
 			{
 				static UEnum* TGEnum = StaticEnum<ETickingGroup>();
-				UE_LOG(LogNiagara, Warning, TEXT("Niagara Component has DIs with conflicting Tick Group Dependencies. This may lead to some incorrect behavior.\nSystem:%s\nMinTickGroup:%s\nMaxTickGroup:%s")
+				UE_LOGF(LogNiagara, Warning, "Niagara Component has DIs with conflicting Tick Group Dependencies. This may lead to some incorrect behavior.\nSystem:%ls\nMinTickGroup:%ls\nMaxTickGroup:%ls"
 				, *System->GetName()
 				, *TGEnum->GetDisplayNameTextByValue((int32)NewMinTickGroup).ToString()
 				, *TGEnum->GetDisplayNameTextByValue((int32)NewMaxTickGroup).ToString());
@@ -2061,7 +2061,7 @@ ETickingGroup FNiagaraSystemInstance::CalculateTickGroup() const
 	}
 
 
-	//UE_LOG(LogNiagara, Log, TEXT("TickGroup: %s %d %d"), *Component->GetPathName(), (int32)TickBehavior, (int32)NewTickGroup);
+	//UE_LOGF(LogNiagara, Log, "TickGroup: %ls %d %d", *Component->GetPathName(), (int32)TickBehavior, (int32)NewTickGroup);
 
 	return NewMinTickGroup;
 }
@@ -2493,7 +2493,7 @@ void FNiagaraSystemInstance::DumpStalledInfo()
 	Builder.Appendf(TEXT("SystemInstanceIndex (%d)\n"), SystemInstanceIndex);
 	Builder.Appendf(TEXT("SystemInstanceState (%d)\n"), uint32{EnumToUnderlyingType(SystemInstanceState)});
 
-	UE_LOG(LogNiagara, Fatal, TEXT("FNiagaraSystemInstance is stalled.\n%s"), Builder.ToString());
+	UE_LOGF(LogNiagara, Fatal, "FNiagaraSystemInstance is stalled.\n%ls", Builder.ToString());
 }
 
 void FNiagaraSystemInstance::WaitForConcurrentTickDoNotFinalize(bool bEnsureComplete)
@@ -2544,7 +2544,7 @@ void FNiagaraSystemInstance::WaitForConcurrentTickDoNotFinalize(bool bEnsureComp
 		if ((GWaitForAsyncStallWarnThresholdMS > 0.0f) && (StallTimeMS > GWaitForAsyncStallWarnThresholdMS))
 		{
 			//-TODO: This should be put back to a warning once EngineTests no longer cause it show up.  The reason it's triggered is because we pause in latent actions right after a TG running Niagara sims.
-			UE_LOG(LogNiagara, Log, TEXT("Niagara Effect stalled GT for %g ms. Component(%s) System(%s)"), StallTimeMS, *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(GetSystem()));
+			UE_LOGF(LogNiagara, Log, "Niagara Effect stalled GT for %g ms. Component(%ls) System(%ls)", StallTimeMS, *GetFullNameSafe(GetAttachComponent()), *GetFullNameSafe(GetSystem()));
 		}
 	}
 
@@ -2573,7 +2573,7 @@ bool FNiagaraSystemInstance::HandleCompletion()
 	bool bCompletedAlready = IsComplete();
 	if (bCompletedAlready || bEmittersCompleteOrDisabled || World->bIsTearingDown)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("Completion Achieved"));
+		//UE_LOGF(LogNiagara, Log, "Completion Achieved");
 		Complete(false);
 		return true;
 	}
@@ -2925,11 +2925,11 @@ void FNiagaraSystemInstance::InitGPUTick(FNiagaraGPUSystemTick& OutTick)
 	//{
 	//	uint8* BasePointer = (uint8*)GPUTick.DIInstanceData->PerInstanceDataForRT;
 
-	//	//UE_LOG(LogNiagara, Log, TEXT("GT Testing (dipacket) %p (baseptr) %p"), GPUTick.DIInstanceData, BasePointer);
+	//	//UE_LOGF(LogNiagara, Log, "GT Testing (dipacket) %p (baseptr) %p", GPUTick.DIInstanceData, BasePointer);
 	//	for (auto& Pair : GPUTick.DIInstanceData->InterfaceProxiesToOffsets)
 	//	{
 	//		FNiagaraDataInterfaceProxy* Proxy = Pair.Key;
-	//		UE_LOG(LogNiagara, Log, TEXT("\tGT (proxy) %p (size) %u"), Proxy, Proxy->PerInstanceDataPassedToRenderThreadSize());
+	//		UE_LOGF(LogNiagara, Log, "\tGT (proxy) %p (size) %u", Proxy, Proxy->PerInstanceDataPassedToRenderThreadSize());
 	//	}
 	//}
 }
@@ -3035,7 +3035,7 @@ void FNiagaraSystemInstance::SetEmitterFixedBounds(FName EmitterName, const FBox
 	}
 
 	// Failed to find emitter
-	UE_LOG(LogNiagara, Warning, TEXT("SetEmitterFixedBounds: Failed to find Emitter(%s) System(%s) Component(%s)"), *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
+	UE_LOGF(LogNiagara, Warning, "SetEmitterFixedBounds: Failed to find Emitter(%ls) System(%ls) Component(%ls)", *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
 }
 
 FBox FNiagaraSystemInstance::GetEmitterFixedBounds(FName EmitterName) const
@@ -3049,7 +3049,7 @@ FBox FNiagaraSystemInstance::GetEmitterFixedBounds(FName EmitterName) const
 	}
 
 	// Failed to find emitter
-	UE_LOG(LogNiagara, Warning, TEXT("GetEmitterFixedBounds: Failed to find Emitter(%s) System(%s) Component(%s)"), *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
+	UE_LOGF(LogNiagara, Warning, "GetEmitterFixedBounds: Failed to find Emitter(%ls) System(%ls) Component(%ls)", *EmitterName.ToString(), *GetNameSafe(System), *GetFullNameSafe(GetAttachComponent()));
 	return FBox(ForceInit);
 }
 

@@ -98,7 +98,7 @@ void FStageMonitor::UpdateProviderState()
 		{
 			if (FApp::GetCurrentTime() - Provider.LastReceivedMessageTime > GetDefault<UStageMonitoringSettings>()->TimeoutInterval)
 			{
-				UE_LOG(LogStageMonitor, VeryVerbose, TEXT("Provider lost, %s"), *Provider.Descriptor.FriendlyName.ToString());
+				UE_LOGF(LogStageMonitor, VeryVerbose, "Provider lost, %ls", *Provider.Descriptor.FriendlyName.ToString());
 				Session->SetProviderState(Provider.Identifier, EStageDataProviderState::Inactive);
 			}
 		}
@@ -106,13 +106,13 @@ void FStageMonitor::UpdateProviderState()
 		{
 			if (FApp::GetCurrentTime() - Provider.LastReceivedMessageTime <= GetDefault<UStageMonitoringSettings>()->TimeoutInterval)
 			{
-				UE_LOG(LogStageMonitor, VeryVerbose, TEXT("Provider back alive, %s"), *Provider.Descriptor.FriendlyName.ToString());
+				UE_LOGF(LogStageMonitor, VeryVerbose, "Provider back alive, %ls", *Provider.Descriptor.FriendlyName.ToString());
 				Session->SetProviderState(Provider.Identifier, EStageDataProviderState::Active);
 			}
 		}
 		else if (Provider.State == EStageDataProviderState::Closed)
 		{
-				UE_LOG(LogStageMonitor, Log, TEXT("Provider is closed, %s"), *Provider.Descriptor.FriendlyName.ToString());
+				UE_LOGF(LogStageMonitor, Log, "Provider is closed, %ls", *Provider.Descriptor.FriendlyName.ToString());
 		}
 	}
 }
@@ -178,7 +178,7 @@ void FStageMonitor::HandleProviderDiscoveryResponse(const FStageProviderDiscover
 		{
 			InvalidDataProviders.Add(Message.Identifier);
 			
-			UE_LOG(LogStageMonitor, Warning, TEXT("Received discovery response from Provider (%s:%d) with unsupported version '%d'. Supported version is '%d'")
+			UE_LOGF(LogStageMonitor, Warning, "Received discovery response from Provider (%ls:%d) with unsupported version '%d'. Supported version is '%d'"
 				, *Message.Descriptor.MachineName
 				, Message.Descriptor.ProcessId
 				, Message.StageMessageVersion
@@ -200,7 +200,7 @@ void FStageMonitor::HandleProviderDiscoveryResponse(const FStageProviderDiscover
 		//Keep track of invalid providers to avoid log spamming
 		InvalidDataProviders.Add(Message.Identifier);
 
-		UE_LOG(LogStageMonitor, Warning, TEXT("Received discovery response from Provider (%s:%d) with SessionId '%d' but expected '%d'")
+		UE_LOGF(LogStageMonitor, Warning, "Received discovery response from Provider (%ls:%d) with SessionId '%d' but expected '%d'"
 		, *Message.Descriptor.MachineName
 		, Message.Descriptor.ProcessId
 		, Message.Descriptor.SessionId

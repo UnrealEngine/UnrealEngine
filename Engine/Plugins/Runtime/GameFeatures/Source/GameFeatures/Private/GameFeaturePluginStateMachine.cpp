@@ -1127,14 +1127,14 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 					const EGameFeaturePluginState DependencyState = GameFeaturesSubsystem.GetCurrentState(Dependency);
 					const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
 					const FStringView DepShortUrl = GameFeaturesSubsystem.GetPluginIdentifier(Dependency).GetIdentifyingString();
-					UE_LOG(LogGameFeatures, Error, TEXT("Plugin (%.*s) dependency (%.*s) failed and is in state %s"),
+					UE_LOGF(LogGameFeatures, Error, "Plugin (%.*ls) dependency (%.*ls) failed and is in state %ls",
 						ShortUrl.Len(), ShortUrl.GetData(),
 						DepShortUrl.Len(), DepShortUrl.GetData(),
 						*UE::GameFeatures::ToString(DependencyState));
 					StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(), GetErrorResult(TEXT("Failed_Dependency_Transition")));
 					if (UGameFeaturePluginStateMachine* CurrentMachine = GameFeaturesSubsystem.FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
 					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Setting plugin (%.*s) to be in unrecoverable error because dependency (%.*s) is in unrecoverable error"), 
+						UE_LOGF(LogGameFeatures, Error, "Setting plugin (%.*ls) to be in unrecoverable error because dependency (%.*ls) is in unrecoverable error", 
 							ShortUrl.Len(), ShortUrl.GetData(),
 							DepShortUrl.Len(), DepShortUrl.GetData());
 						GameFeaturesSubsystem.SetUnrecoverableError(CurrentMachine);
@@ -1163,7 +1163,7 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 			{
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
 				const FStringView DepShortUrl = GameFeaturesSubsystem.GetPluginIdentifier(RemainingDependency).GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Plugin (%.*s) dependency (%.*s) failed to transition with error %s"),
+				UE_LOGF(LogGameFeatures, Error, "Plugin (%.*ls) dependency (%.*ls) failed to transition with error %ls",
 					ShortUrl.Len(), ShortUrl.GetData(),
 					DepShortUrl.Len(), DepShortUrl.GetData(),
 					*Pair.Value.GetError());
@@ -1172,7 +1172,7 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 				{
 					if (UGameFeaturePluginStateMachine* CurrentMachine = GameFeaturesSubsystem.FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
 					{
-						UE_LOG(LogGameFeatures, Error, TEXT("Setting plugin (%.*s) to be in unrecoverable error because dependency (%.*s) is in unrecoverable error"),
+						UE_LOGF(LogGameFeatures, Error, "Setting plugin (%.*ls) to be in unrecoverable error because dependency (%.*ls) is in unrecoverable error",
 							ShortUrl.Len(), ShortUrl.GetData(),
 							DepShortUrl.Len(), DepShortUrl.GetData());
 						GameFeaturesSubsystem.SetUnrecoverableError(CurrentMachine);
@@ -2062,7 +2062,7 @@ struct FGameFeaturePluginState_Downloading : public FGameFeaturePluginState
 			UpdateProgress(Progress);
 
 			const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-			UE_LOG(LogGameFeatures, VeryVerbose, TEXT("Download Progress: %f for PluginURL(%.*s)"), Progress, ShortUrl.Len(), ShortUrl.GetData());
+			UE_LOGF(LogGameFeatures, VeryVerbose, "Download Progress: %f for PluginURL(%.*ls)", Progress, ShortUrl.Len(), ShortUrl.GetData());
 		}
 
 		return true;
@@ -2571,12 +2571,12 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		if (FPakFile* Pak = (FPakFile*)(&PakFile))
 		{
 			const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-			UE_LOG(LogGameFeatures, Display, TEXT("Mounted Pak File for (%.*s) with following files:"), ShortUrl.Len(), ShortUrl.GetData());
+			UE_LOGF(LogGameFeatures, Display, "Mounted Pak File for (%.*ls) with following files:", ShortUrl.Len(), ShortUrl.GetData());
 			TArray<FString> OutFileList;
 			Pak->GetPrunedFilenames(OutFileList);
 			for (const FString& FileName : OutFileList)
 			{
-				UE_LOG(LogGameFeatures, Display, TEXT("(%s)"), *FileName);
+				UE_LOGF(LogGameFeatures, Display, "(%ls)", *FileName);
 			}
 		}
 	}
@@ -2587,7 +2587,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		ensure(NumExpectedPostMountPausers != INDEX_NONE);
 		++NumObservedPostMountPausers;
 
-		UE_LOG(LogGameFeatures, Display, TEXT("Post-mount of %s resumed by %.*s"), *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
+		UE_LOGF(LogGameFeatures, Display, "Post-mount of %ls resumed by %.*ls", *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
 
 		if (NumObservedPostMountPausers == NumExpectedPostMountPausers)
 		{
@@ -3488,7 +3488,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 		const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
 		if (UGameFeaturesSubsystem::Get().GetPolicy().ShouldAllowMissingGameFeatureData(StateProperties.PluginName))
 		{
-			UE_LOG(LogGameFeatures, Log, TEXT("Game Feature Data package not found for URL %.*s. Creating a transient GameFeatureData as a placeholder."), ShortUrl.Len(), ShortUrl.GetData());
+			UE_LOGF(LogGameFeatures, Log, "Game Feature Data package not found for URL %.*ls. Creating a transient GameFeatureData as a placeholder.", ShortUrl.Len(), ShortUrl.GetData());
 			StateProperties.GameFeatureData = CreateTransientGameFeatureData();
 
 			LoadGFDState = ELoadGFDState::Success;
@@ -3500,16 +3500,16 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 				if (GameFeatureDataHandle->HasError())
 				{
 					const TOptional<UE::UnifiedError::FError>& Error = GameFeatureDataHandle->GetError();
-					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed with error [%s] for URL %.*s"), *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
+					UE_LOGF(LogGameFeatures, Error, "Game Feature Data loading failed with error [%ls] for URL %.*ls", *LexToString(*Error), ShortUrl.Len(), ShortUrl.GetData());
 				}
 				else
 				{
-					UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data loading failed without an error for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
+					UE_LOGF(LogGameFeatures, Error, "Game Feature Data loading failed without an error for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
 				}
 			}
 			else
 			{
-				UE_LOG(LogGameFeatures, Error, TEXT("Game Feature Data package not found for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
+				UE_LOGF(LogGameFeatures, Error, "Game Feature Data package not found for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
 			}
 
 			LoadGFDState = ELoadGFDState::Failed;
@@ -3693,7 +3693,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 			if (UGameFeaturePluginStateMachine* CurrentMachine = UGameFeaturesSubsystem::Get().FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
 			{
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Setting %.*s to be in unrecoverable error as GameFeatureData is missing"), ShortUrl.Len(), ShortUrl.GetData());
+				UE_LOGF(LogGameFeatures, Error, "Setting %.*ls to be in unrecoverable error as GameFeatureData is missing", ShortUrl.Len(), ShortUrl.GetData());
 				GameFeaturesSubsystem.SetUnrecoverableError(CurrentMachine);
 			}
 		}
@@ -3852,7 +3852,7 @@ struct FGameFeaturePluginState_Loading : public FGameFeaturePluginState
 				}
 
 				const FStringView ShortUrl = StateProperties.PluginIdentifier.GetIdentifyingString();
-				UE_LOG(LogGameFeatures, Error, TEXT("Game Feature preloading was cancelled for URL %.*s"), ShortUrl.Len(), ShortUrl.GetData());
+				UE_LOGF(LogGameFeatures, Error, "Game Feature preloading was cancelled for URL %.*ls", ShortUrl.Len(), ShortUrl.GetData());
 				UpdateStateMachineDeferred();
 			});
 
@@ -3974,7 +3974,7 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 		ensure(NumExpectedPausers != INDEX_NONE);
 		++NumObservedPausers;
 
-		UE_LOG(LogGameFeatures, Display, TEXT("Deactivation of %s resumed by %.*s"), *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
+		UE_LOGF(LogGameFeatures, Display, "Deactivation of %ls resumed by %.*ls", *StateProperties.PluginName, InPauserTag.Len(), InPauserTag.GetData());
 
 		if (NumObservedPausers == NumExpectedPausers)
 		{
@@ -4036,7 +4036,7 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 		}
 		else
 		{
-			UE_LOG(LogGameFeatures, Log, TEXT("Game feature %s deactivation paused until %d observer tasks complete their deactivation"), *GetPathNameSafe(StateProperties.GameFeatureData), NumExpectedPausers - NumObservedPausers);
+			UE_LOGF(LogGameFeatures, Log, "Game feature %ls deactivation paused until %d observer tasks complete their deactivation", *GetPathNameSafe(StateProperties.GameFeatureData), NumExpectedPausers - NumObservedPausers);
 		}
 	}
 };
@@ -5021,7 +5021,7 @@ void UGameFeaturesSubsystem::UpdateStateMachine(UGameFeaturePluginStateMachine* 
 	EGameFeaturePluginState CurrentState = InitialState;
 	if (This->bInUpdateStateMachine)
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature state machine skipping update for %s in ::UpdateStateMachine. Current State: %s"), *GetGameFeatureName(This), *UE::GameFeatures::ToString(CurrentState));
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature state machine skipping update for %ls in ::UpdateStateMachine. Current State: %ls", *GetGameFeatureName(This), *UE::GameFeatures::ToString(CurrentState));
 		return;
 	}
 
@@ -5078,12 +5078,12 @@ void UGameFeaturesSubsystem::UpdateStateMachine(UGameFeaturePluginStateMachine* 
 
 		if (StateStatus.TransitionToState == CurrentState)
 		{
-			UE_LOG(LogGameFeatures, Fatal, TEXT("Game feature state %s transitioning to itself. GameFeature: %s"), *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName(This));
+			UE_LOGF(LogGameFeatures, Fatal, "Game feature state %ls transitioning to itself. GameFeature: %ls", *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName(This));
 		}
 
 		if (StateStatus.TransitionToState != EGameFeaturePluginState::Uninitialized)
 		{
-			UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' transitioning state (%s -> %s)"), *GetGameFeatureName(This), *UE::GameFeatures::ToString(CurrentState), *UE::GameFeatures::ToString(StateStatus.TransitionToState));
+			UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' transitioning state (%ls -> %ls)", *GetGameFeatureName(This), *UE::GameFeatures::ToString(CurrentState), *UE::GameFeatures::ToString(StateStatus.TransitionToState));
 			{
 				UE_TRACE_LOG_SCOPED_T(Cpu, GFP_UpdateStateMachine_EndState, CpuChannel)
 					<< GFP_UpdateStateMachine_EndState.State(*UE::GameFeatures::ToString(CurrentState));
@@ -5207,7 +5207,7 @@ void UGameFeaturesSubsystem::UpdateStateMachine(UGameFeaturePluginStateMachine* 
 			}
 			else if (This->StateProperties.Destination.Contains(CurrentState))
 			{
-				UE_LOG(LogGameFeatures, Display, TEXT("Game feature '%s' transitioned successfully. Ending state: %s [%s, %s]"),
+				UE_LOGF(LogGameFeatures, Display, "Game feature '%ls' transitioned successfully. Ending state: %ls [%ls, %ls]",
 					*GetGameFeatureName(This),
 					*UE::GameFeatures::ToString(CurrentState),
 					*UE::GameFeatures::ToString(This->StateProperties.Destination.MinState),
@@ -5217,7 +5217,7 @@ void UGameFeaturesSubsystem::UpdateStateMachine(UGameFeaturePluginStateMachine* 
 
 		if (++NumTransitions >= MaxTransitions)
 		{
-			UE_CLOG(!InMaxTransitions.IsSet(), LogGameFeatures, Fatal, TEXT("Infinite loop in game feature state machine transitions. Current state %s. GameFeature: %s"), *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName(This));
+			UE_CLOGF(!InMaxTransitions.IsSet(), LogGameFeatures, Fatal, "Infinite loop in game feature state machine transitions. Current state %ls. GameFeature: %ls", *UE::GameFeatures::ToString(CurrentState), *GetGameFeatureName(This));
 			// If we aren't attempting to do all transitions at once, make sure we queue up another UpdateStateMachine if there was still work to do
 			// (e.g. we just transitioned to a new state which wants UpdateState to be called for the first time)
 			if (bKeepProcessing)
@@ -5262,7 +5262,7 @@ void UGameFeaturesSubsystem::CheckAddBatchingRequestForCurrentState(UGameFeature
 	
 	if (bCanBatchProcess)
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' awaiting batch processing of state (%s)"), *GetGameFeatureName(This), *UE::GameFeatures::ToString(This->StateProperties.CurrentState));
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' awaiting batch processing of state (%ls)", *GetGameFeatureName(This), *UE::GameFeatures::ToString(This->StateProperties.CurrentState));
 		This->StateProperties.BatchProcessingHandle = AddBatchingRequest(
 			This->StateProperties.CurrentState,
 			This->StateProperties.OnRequestUpdateStateMachine);
@@ -5277,7 +5277,7 @@ void UGameFeaturesSubsystem::CheckAndCancelBatchingRequestForCurrentState(UGameF
 	// If we are currently awaiting batch processing, cancel and update the state machine.
 	if (This->StateProperties.IsWaitingForBatchProcessing())
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' cancelled batch processing of state (%s)"), *GetGameFeatureName(This), *UE::GameFeatures::ToString(This->StateProperties.CurrentState));
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' cancelled batch processing of state (%ls)", *GetGameFeatureName(This), *UE::GameFeatures::ToString(This->StateProperties.CurrentState));
 		CancelBatchingRequest(
 			This->StateProperties.CurrentState,
 			This->StateProperties.BatchProcessingHandle);
@@ -5302,7 +5302,7 @@ void UGameFeaturesSubsystem::ExcludeFromBatchProcessing(UGameFeaturePluginStateM
 	// Ensure protocol options are updated to reflect the exclusion of this state machine from batch processing.
 	if (This->StateProperties.ProtocolOptions.bBatchProcess)
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Game feature '%s' excluded from batch processing"), *GetGameFeatureName(This));
+		UE_LOGF(LogGameFeatures, Verbose, "Game feature '%ls' excluded from batch processing", *GetGameFeatureName(This));
 
 		FGameFeatureProtocolOptions NewOptions = This->StateProperties.ProtocolOptions;
 		NewOptions.bBatchProcess = false;
@@ -5406,7 +5406,7 @@ TValueOrError<FInstallBundlePluginProtocolMetaData, FString> FInstallBundlePlugi
 	if (!bParseSuccess || InstallBundles.Num() == 0)
 	{
 		bParseSuccess = false;
-		UE_LOG(LogGameFeatures, Error, TEXT("Error parsing InstallBundle protocol options URL %.*s"), URLOptionsString.Len(), URLOptionsString.GetData());
+		UE_LOGF(LogGameFeatures, Error, "Error parsing InstallBundle protocol options URL %.*ls", URLOptionsString.Len(), URLOptionsString.GetData());
 		return MakeError(TEXTVIEW("Bad_PluginURL"));
 	}
 

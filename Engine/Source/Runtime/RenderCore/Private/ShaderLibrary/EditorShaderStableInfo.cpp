@@ -214,7 +214,7 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 				const uint32 CopyResult = IFileManager::Get().Copy(*CopyLocation, *IntermediateFormatPath, true, true);
 				if (CopyResult == COPY_Fail)
 				{
-					UE_LOG(LogShaderLibrary, Warning, TEXT("Copy from Src: %s to Dest: %s failed."), *IntermediateFormatPath, *CopyLocation);
+					UE_LOGF(LogShaderLibrary, Warning, "Copy from Src: %ls to Dest: %ls failed.", *IntermediateFormatPath, *CopyLocation);
 				}
 			}
 		}

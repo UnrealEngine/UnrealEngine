@@ -221,7 +221,7 @@ namespace DASHUrlHelpers
 		RootDocument = InMPDUrl;
 		if (!RootDocument.Parsed.Parse(RootDocument.URL))
 		{
-			UE_LOG(LogElectraPlayer, Error, TEXT("Could not parse the MPD URL when building element URL"));
+			UE_LOGF(LogElectraPlayer, Error, "Could not parse the MPD URL when building element URL");
 			return false;
 		}
 		TArray<FParsedDASHMediaURL> Base, Work;
@@ -237,7 +237,7 @@ namespace DASHUrlHelpers
 					FURL_RFC3986 nextUrl;
 					if (!nextUrl.Parse(bu->GetURL()))
 					{
-						UE_LOG(LogElectraPlayer, Error, TEXT("Could not parse a <BaseURL> element while resolving URL"));
+						UE_LOGF(LogElectraPlayer, Error, "Could not parse a <BaseURL> element while resolving URL");
 						return false;
 					}
 					FParsedDASHMediaURL& nxt(Work.Emplace_GetRef());
@@ -254,13 +254,13 @@ namespace DASHUrlHelpers
 						}
 						if (bu->GetDVBPriority().IsSet() && bu->GetDVBPriority().Value() < 0)
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Invalid @priority found on <BaseURL> element while resolving URL"));
+							UE_LOGF(LogElectraPlayer, Error, "Invalid @priority found on <BaseURL> element while resolving URL");
 							return false;
 						}
 						nxt.DVBpriority = bu->GetDVBPriority().GetWithDefault(1);
 						if (bu->GetDVBWeight().IsSet() && bu->GetDVBWeight().Value() < 0)
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Invalid @weight found on <BaseURL> element while resolving URL"));
+							UE_LOGF(LogElectraPlayer, Error, "Invalid @weight found on <BaseURL> element while resolving URL");
 							return false;
 						}
 						nxt.DVBweight = bu->GetDVBWeight().GetWithDefault(1);
@@ -279,7 +279,7 @@ namespace DASHUrlHelpers
 					}
 					else if (!Base[nI].ATOComplete.IsSet() && bu->GetAvailabilityTimeComplete().IsSet() && Base[nI].ATOComplete.Value() != bu->GetAvailabilityTimeComplete().Value())
 					{
-						UE_LOG(LogElectraPlayer, Warning, TEXT("Inconsistent @availabilityTimeComplete found on hierarchical <BaseURL> elements while resolving URL"));
+						UE_LOGF(LogElectraPlayer, Warning, "Inconsistent @availabilityTimeComplete found on hierarchical <BaseURL> elements while resolving URL");
 						// Use the child element's attribute here.
 						nxt.ATOComplete = bu->GetAvailabilityTimeComplete();
 					}

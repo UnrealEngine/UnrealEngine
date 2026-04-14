@@ -94,7 +94,7 @@ void FShaderSymbolExport::Initialize()
 
 		if (!bExportShaderSymbols)
 		{
-			UE_LOG(LogShaderSymbolExport, Error, TEXT("Failed to create shader symbols output directory. Shader symbol export will be disabled."));
+			UE_LOGF(LogShaderSymbolExport, Error, "Failed to create shader symbols output directory. Shader symbol export will be disabled.");
 		}
 		else
 		{
@@ -114,7 +114,7 @@ void FShaderSymbolExport::Initialize()
 				IFileHandle* OutputZipFile = PlatformFile.OpenWrite(*SingleFilePath);
 				if (!OutputZipFile)
 				{
-					UE_LOG(LogShaderSymbolExport, Error, TEXT("Failed to create shader symbols output file \"%s\". Shader symbol export will be disabled."), *SingleFilePath);
+					UE_LOGF(LogShaderSymbolExport, Error, "Failed to create shader symbols output file \"%ls\". Shader symbol export will be disabled.", *SingleFilePath);
 					bExportShaderSymbols = false;
 				}
 				else
@@ -137,10 +137,10 @@ void FShaderSymbolExport::Initialize()
 
 	if (bExportShaderSymbols)
 	{
-		UE_LOG(LogShaderSymbolExport, Display, TEXT("Shader symbol export enabled. Output directory: \"%s\""), *ExportPath);
+		UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol export enabled. Output directory: \"%ls\"", *ExportPath);
 		if (ZipWriter)
 		{
-			UE_LOG(LogShaderSymbolExport, Display, TEXT("Shader symbol zip mode enabled. Shader symbols will be archived in a single (uncompressed) zip file."));
+			UE_LOGF(LogShaderSymbolExport, Display, "Shader symbol zip mode enabled. Shader symbols will be archived in a single (uncompressed) zip file.");
 		}
 	}
 }
@@ -238,7 +238,7 @@ void FShaderSymbolExport::WriteSymbolData(const FString& Filename, const FString
 
 		if ((TotalSymbolDataBytes - LastReport) >= (64 * 1024 * 1024))
 		{
-			UE_LOG(LogShaderSymbolExport, Display, TEXT("Shader symbols export size: %.2f MB, count: %llu"),
+			UE_LOGF(LogShaderSymbolExport, Display, "Shader symbols export size: %.2f MB, count: %llu",
 				double(TotalSymbolDataBytes) / (1024.0 * 1024.0), TotalSymbolData);
 			LastReport = TotalSymbolDataBytes;
 		}
@@ -278,7 +278,7 @@ void FShaderSymbolExport::WriteFile(const FString& Filename, const TConstArrayVi
 	// Filename could contain extra folders, so we need to make sure they exist first.
 	if (!PlatformFile.CreateDirectoryTree(*Directory))
 	{
-		UE_LOG(LogShaderSymbolExport, Error, TEXT("Failed to create shader symbol directory \"%s\"."), *Directory);
+		UE_LOGF(LogShaderSymbolExport, Error, "Failed to create shader symbol directory \"%ls\".", *Directory);
 	}
 	else
 	{
@@ -297,15 +297,15 @@ void FShaderSymbolExport::WriteFile(const FString& Filename, const TConstArrayVi
 		{
 			FFileSystemError& Error = FileResult.GetError();
 			FString ErrorMessage = Error.GetMessage();
-			UE_LOG(LogShaderSymbolExport, Error, TEXT("Failed to open shader symbols file \"%s\":"), *OutputPath);
-			UE_LOG(LogShaderSymbolExport, Error, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogShaderSymbolExport, Error, "Failed to open shader symbols file \"%ls\":", *OutputPath);
+			UE_LOGF(LogShaderSymbolExport, Error, "%ls", *ErrorMessage);
 			return;
 		}
 
 		TUniquePtr<IFileHandle> File = FileResult.StealValue();
 		if (!File->Write(Contents.GetData(), Contents.Num()))
 		{
-			UE_LOG(LogShaderSymbolExport, Error, TEXT("Failed to write shader symbols \"%s\"."), *OutputPath);
+			UE_LOGF(LogShaderSymbolExport, Error, "Failed to write shader symbols \"%ls\".", *OutputPath);
 		}
 	}
 }
@@ -401,15 +401,15 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 			{
 				Writer->Serialize(Output.GetData(), Output.Num());
 				Writer->Close();
-				UE_LOG(LogShaderSymbolExport, Display, TEXT("Wrote %d records into shader symbols info output file \"%s\"."), ShaderInfos.Num(), *InfoFilePath);
+				UE_LOGF(LogShaderSymbolExport, Display, "Wrote %d records into shader symbols info output file \"%ls\".", ShaderInfos.Num(), *InfoFilePath);
 				const uint32 NumDuplicates = DuplicateSymbols.load(std::memory_order_relaxed);
 				const uint32 TotalShaders = ShaderInfos.Num() + NumDuplicates;
-				UE_LOG(LogShaderSymbolExport, Display, TEXT("%d total shaders, %d shaders after platform deduplication. %d duplicates (%4.1f%%)."),
+				UE_LOGF(LogShaderSymbolExport, Display, "%d total shaders, %d shaders after platform deduplication. %d duplicates (%4.1f%%).",
 					TotalShaders, TotalShaders - NumDuplicates, NumDuplicates, (float)NumDuplicates / TotalShaders * 100.0f);
 			}
 			else
 			{
-				UE_LOG(LogShaderSymbolExport, Error, TEXT("Failed to create shader symbols output file \"%s\"."), *InfoFilePath);
+				UE_LOGF(LogShaderSymbolExport, Error, "Failed to create shader symbols output file \"%ls\".", *InfoFilePath);
 			}
 		}
 	}
@@ -446,16 +446,16 @@ void FShaderSymbolExport::NotifyShaderCompilersShutdown()
 				}
 				if (!bAllValid)
 				{
-					UE_LOG(LogShaderSymbolExport, Error,
-						TEXT("Failed to read from CookWorker shader symbols output file \"%s\". Some shader symbols will be missing."),
+					UE_LOGF(LogShaderSymbolExport, Error,
+						"Failed to read from CookWorker shader symbols output file \"%ls\". Some shader symbols will be missing.",
 						*ZipFile);
 				}
 			}
 			PlatformFile.DeleteFile(*ZipFile);
 		}
 #else
-		UE_CLOG(!ZipsToMergeIn.IsEmpty(), LogShaderSymbolExport, Error,
-			TEXT("Cannot merge zips from multiprocess instances in %s; merging is only available in editor."), *ExportPath);
+		UE_CLOGF(!ZipsToMergeIn.IsEmpty(), LogShaderSymbolExport, Error,
+			"Cannot merge zips from multiprocess instances in %ls; merging is only available in editor.", *ExportPath);
 #endif
 	}
 	ZipWriter.Reset();

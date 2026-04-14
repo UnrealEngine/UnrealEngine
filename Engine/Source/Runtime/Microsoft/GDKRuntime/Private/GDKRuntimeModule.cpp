@@ -322,7 +322,7 @@ void FGDKRuntimeModule::Init()
 			}
 			else
 			{
-				UE_LOG( LogGDK, Error, TEXT("XGameError: 0x%X - %s."), hResult, Msg ? UTF8_TO_TCHAR(Msg) : TEXT("(no message)"));
+				UE_LOGF( LogGDK, Error, "XGameError: 0x%X - %ls.", hResult, Msg ? UTF8_TO_TCHAR(Msg) : TEXT("(no message)"));
 			}
 			return true;
 		}, this);
@@ -348,7 +348,7 @@ void FGDKRuntimeModule::Init()
 		}
 		else
 		{
-			UE_LOG(LogGDK, Error, TEXT("Failed to determine new network initialization status due to error. Error=[%0.8X]"), GetConnectivityHintResult);
+			UE_LOGF(LogGDK, Error, "Failed to determine new network initialization status due to error. Error=[%0.8X]", GetConnectivityHintResult);
 			FPlatformMisc::SetNetworkConnectionStatus(ENetworkConnectionStatus::Disabled);
 		}
 
@@ -378,7 +378,7 @@ void FGDKRuntimeModule::Init()
 				}
 				else
 				{
-					UE_LOG(LogGDK, Error, TEXT("Failed to determine new network initialization status due to error. Error=[%0.8X]"), GetConnectivityHintLambdaResult);
+					UE_LOGF(LogGDK, Error, "Failed to determine new network initialization status due to error. Error=[%0.8X]", GetConnectivityHintLambdaResult);
 				}
 			}
 			else
@@ -519,18 +519,18 @@ void FGDKRuntimeModule::SetNetworkConnectionType( const XNetworkingConnectivityH
 	{
 		if (ConnectivityHint->ianaInterfaceType == IF_TYPE_ETHERNET_CSMACD)
 		{
-			UE_CLOG( (OldConnectionType != CachedNetworkConnectionType), LogGDK, Log, TEXT("Network connectivity level: Ethernet") );
+			UE_CLOGF( (OldConnectionType != CachedNetworkConnectionType), LogGDK, Log, "Network connectivity level: Ethernet" );
 			CachedNetworkConnectionType = ENetworkConnectionType::Ethernet;
 		}
 		else if (ConnectivityHint->ianaInterfaceType == IF_TYPE_IEEE80211)
 		{
-			UE_CLOG( (OldConnectionType != CachedNetworkConnectionType), LogGDK, Log, TEXT("Network connectivity level: Wifi") );
+			UE_CLOGF( (OldConnectionType != CachedNetworkConnectionType), LogGDK, Log, "Network connectivity level: Wifi" );
 			CachedNetworkConnectionType = ENetworkConnectionType::WiFi;
 		}
 	}
 	else if (CachedNetworkConnectionType != ENetworkConnectionType::Unknown)
 	{
-		UE_CLOG( (OldConnectionType != CachedNetworkConnectionType), LogGDK, Log, TEXT("Network connectivity level: Unknown") );
+		UE_CLOGF( (OldConnectionType != CachedNetworkConnectionType), LogGDK, Log, "Network connectivity level: Unknown" );
 		CachedNetworkConnectionType = ENetworkConnectionType::Unknown;
 	}
 
@@ -557,12 +557,12 @@ void FGDKRuntimeModule::CacheConfiguration()
 	// title id
 	HRESULT hResult;
 	hResult = XGameGetXboxTitleId(&GDKEnvironment.TitleId);
-	UE_CLOG(FAILED(hResult), LogGDK, Display, TEXT("failed to get TitleId: %x"), hResult);
+	UE_CLOGF(FAILED(hResult), LogGDK, Display, "failed to get TitleId: %x", hResult);
 
 	// xbl sandbox id
 	char SandboxIdBuf[XSystemXboxLiveSandboxIdMaxBytes] = { 0 };
 	hResult = XSystemGetXboxLiveSandboxId(XSystemXboxLiveSandboxIdMaxBytes, SandboxIdBuf, nullptr);
-	UE_CLOG(FAILED(hResult), LogGDK, Display, TEXT("failed to get SandboxId: %x"), hResult);
+	UE_CLOGF(FAILED(hResult), LogGDK, Display, "failed to get SandboxId: %x", hResult);
 	if (SUCCEEDED(hResult))
 	{
 		GDKEnvironment.XboxLiveSandboxId = UTF8_TO_TCHAR(SandboxIdBuf);
@@ -588,10 +588,10 @@ void FGDKRuntimeModule::CacheConfiguration()
 	}
 
 	// show results
-	UE_LOG(LogGDK, Display, TEXT("TitleId: %x"), GDKEnvironment.TitleId);
-	UE_LOG(LogGDK, Display, TEXT("SandboxId: %s"), *GDKEnvironment.XboxLiveSandboxId );
-	UE_LOG(LogGDK, Display, TEXT("Primary Service Configuration Id: %s"), *GDKEnvironment.PrimaryServiceConfigId );
-	UE_LOG(LogGDK, Display, TEXT("GDK Edition: %d"), _GRDK_EDITION);
+	UE_LOGF(LogGDK, Display, "TitleId: %x", GDKEnvironment.TitleId);
+	UE_LOGF(LogGDK, Display, "SandboxId: %ls", *GDKEnvironment.XboxLiveSandboxId );
+	UE_LOGF(LogGDK, Display, "Primary Service Configuration Id: %ls", *GDKEnvironment.PrimaryServiceConfigId );
+	UE_LOGF(LogGDK, Display, "GDK Edition: %d", _GRDK_EDITION);
 
 
 	// cache activation protocols
@@ -672,7 +672,7 @@ void LexFromString(XUserGamertagComponent& Value, const TCHAR* ComponentName)
 	}
 	else
 	{
-		UE_LOG(LogGDK, Warning, TEXT("[LexFromString] ComponentName FString [%s] did not match any XUserGamertagComponent. Returning XUserGamertagComponent::Classic as default."), ComponentName);
+		UE_LOGF(LogGDK, Warning, "[LexFromString] ComponentName FString [%ls] did not match any XUserGamertagComponent. Returning XUserGamertagComponent::Classic as default.", ComponentName);
 
 		Value = XUserGamertagComponent::Classic;
 	}
@@ -726,7 +726,7 @@ FString FGDKRuntimeModule::GetGamertag(const FGDKUserHandle& UserHandle, XUserGa
 	}
 	else
 	{
-		UE_LOG(LogGDK, Warning, TEXT("[FGDKRuntimeModule::GetGamertag] Failed to get user gamertag. Result = (0x%0.8X)"), Result);
+		UE_LOGF(LogGDK, Warning, "[FGDKRuntimeModule::GetGamertag] Failed to get user gamertag. Result = (0x%0.8X)", Result);
 	}
 
 	return Gamertag;
@@ -779,7 +779,7 @@ void FGDKRuntimeModule::DisableScreenTimeout()
 	}
 
 	HRESULT hResult = XDisplayAcquireTimeoutDeferral(&TimeoutDeferralHandle);
-	UE_CLOG(FAILED(hResult), LogGDK, Display, TEXT("failed to acquire timeout deferral handle: %x"), hResult);
+	UE_CLOGF(FAILED(hResult), LogGDK, Display, "failed to acquire timeout deferral handle: %x", hResult);
 }
 
 void FGDKRuntimeModule::EnableScreenTimeout()
@@ -938,7 +938,7 @@ EAppReturnType::Type FGDKRuntimeModule::MessageBoxExt(EAppMsgType::Type MsgType,
 			break;
 
 		default:
-			UE_LOG(LogGDK, Warning, TEXT("MsgBox: type not supported\n") );
+			UE_LOGF(LogGDK, Warning, "MsgBox: type not supported\n" );
 			return FGenericPlatformMisc::MessageBoxExt(MsgType, Text, Caption);
 	}
 
@@ -956,7 +956,7 @@ void FGDKRuntimeModule::SetProtocolActivationUri(const FString& NewUriString)
 	// start or stop the ticker as appropriate
 	if (!ProtocolActivationUri.IsEmpty())
 	{
-		UE_LOG(LogGDK, Log, TEXT("Got protocol activation Uri : %s"), *NewUriString );
+		UE_LOGF(LogGDK, Log, "Got protocol activation Uri : %ls", *NewUriString );
 
 		if (!ProtocolActivationTickerHandle.IsValid())
 		{

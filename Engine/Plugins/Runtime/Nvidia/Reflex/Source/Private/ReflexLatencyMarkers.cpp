@@ -88,16 +88,16 @@ void FReflexLatencyMarkers::Tick(float DeltaTime)
 				OSRenderQueueOffsetMs = (LatencyResults.frameReport[63].osRenderQueueStartTime - LatencyResults.frameReport[63].simStartTime) / 1000.0f;
 				GPURenderOffsetMs = (LatencyResults.frameReport[63].gpuRenderStartTime - LatencyResults.frameReport[63].simStartTime) / 1000.0f;
 
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageTotalLatencyMs: %f"), AverageTotalLatencyMs);
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageGameLatencyMs: %f"), AverageGameLatencyMs);
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageRenderLatencyMs: %f"), AverageRenderLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageTotalLatencyMs: %f", AverageTotalLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageGameLatencyMs: %f", AverageGameLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageRenderLatencyMs: %f", AverageRenderLatencyMs);
 
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageSimulationLatencyMs: %f"), AverageSimulationLatencyMs);
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageRenderSubmitLatencyMs: %f"), AverageRenderSubmitLatencyMs);
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AveragePresentLatencyMs: %f"), AveragePresentLatencyMs);
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageDriverLatencyMs: %f"), AverageDriverLatencyMs);
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageOSRenderQueueLatencyMs: %f"), AverageOSRenderQueueLatencyMs);
-				UE_LOG(LogLatencyMarkers, VeryVerbose, TEXT("AverageGPURenderLatencyMs: %f"), AverageGPURenderLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageSimulationLatencyMs: %f", AverageSimulationLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageRenderSubmitLatencyMs: %f", AverageRenderSubmitLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AveragePresentLatencyMs: %f", AveragePresentLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageDriverLatencyMs: %f", AverageDriverLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageOSRenderQueueLatencyMs: %f", AverageOSRenderQueueLatencyMs);
+				UE_LOGF(LogLatencyMarkers, VeryVerbose, "AverageGPURenderLatencyMs: %f", AverageGPURenderLatencyMs);
 			}
 		}
 	}
@@ -313,7 +313,7 @@ bool FReflexLatencyMarkers::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOut
 				LocalPlayer->ViewportClient->ViewportConsole->OutputText("Reflex Latency Markers: Off");
 			}
 
-			UE_LOG(LogLatencyMarkers, Log, TEXT("Reflex Latency Markers: Off"));
+			UE_LOGF(LogLatencyMarkers, Log, "Reflex Latency Markers: Off");
 		}
 		else if (ReflexLatencyMarkers == "1")
 		{
@@ -324,7 +324,7 @@ bool FReflexLatencyMarkers::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOut
 				LocalPlayer->ViewportClient->ViewportConsole->OutputText("Reflex Latency Markers: On");
 			}
 
-			UE_LOG(LogLatencyMarkers, Log, TEXT("Reflex Latency Markers: On"));
+			UE_LOGF(LogLatencyMarkers, Log, "Reflex Latency Markers: On");
 		}
 
 		bHandled = true;

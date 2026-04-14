@@ -55,14 +55,14 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 
 	if (!FPaths::FileExists(*PayloadSourceFileKey))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("[Audio] File does not exist: [%s]"), *PayloadSourceFileKey);
+		UE_LOGF(LogInterchangeImport, Error, "[Audio] File does not exist: [%ls]", *PayloadSourceFileKey);
 		return TOptional<FInterchangeAudioPayloadData>();
 	}
 
 	TArray<uint8> ReadBuffer;
 	if (!FFileHelper::LoadFileToArray(ReadBuffer, *PayloadSourceFileKey))
 	{	
-		UE_LOG(LogInterchangeImport, Error, TEXT("[Audio] Failed to load file: [%s]"), *PayloadSourceFileKey);
+		UE_LOGF(LogInterchangeImport, Error, "[Audio] Failed to load file: [%ls]", *PayloadSourceFileKey);
 		return TOptional<FInterchangeAudioPayloadData>();
 	}
 
@@ -74,7 +74,7 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 	const uint64 Size = BufferEnd - Buffer;
 	if (!IntFitsIn<int32>(Size))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("[Audio] Audio file is too large: [%s]"), *PayloadSourceFileKey);
+		UE_LOGF(LogInterchangeImport, Error, "[Audio] Audio file is too large: [%ls]", *PayloadSourceFileKey);
 		return TOptional<FInterchangeAudioPayloadData>();
 	}
 
@@ -87,7 +87,7 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 	{
 		if (!bFileNeedsConversion)
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("[Audio] Failed to retrieve WaveFileInfo for '%s' : %s"), *PayloadSourceFileKey, *ErrorMessage);
+			UE_LOGF(LogInterchangeImport, Error, "[Audio] Failed to retrieve WaveFileInfo for '%ls' : %ls", *PayloadSourceFileKey, *ErrorMessage);
 			return TOptional<FInterchangeAudioPayloadData>();
 		}
 	}
@@ -99,7 +99,7 @@ TOptional<UE::Interchange::FInterchangeAudioPayloadData> FInterchangeAudioPayloa
 		const bool bEnsureEqualNumSamples = !bFileNeedsConversion;
 		if (!Private::ConvertAudioFile(ReadBuffer, WaveInfo, ConvertedRawWaveData, ErrorMessage, bEnsureEqualNumSamples))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("[Audio] Failed to convert '%s' audio file: %s"), *PayloadSourceFileKey, *ErrorMessage);
+			UE_LOGF(LogInterchangeImport, Error, "[Audio] Failed to convert '%ls' audio file: %ls", *PayloadSourceFileKey, *ErrorMessage);
 			return TOptional<FInterchangeAudioPayloadData>();
 		}
 		AudioPayloadData.Buffer = MoveTemp(ConvertedRawWaveData);

@@ -29,7 +29,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::RecompileVM"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::RecompileVM")
 		}
 	}
 
@@ -42,7 +42,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetModel"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetModel")
 		}
 		
 		return nullptr;
@@ -57,7 +57,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetDefaultModel"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetDefaultModel")
 		}
 		
 		return nullptr;
@@ -72,7 +72,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetAllModels"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetAllModels")
 		}
 
 		return TArray<URigVMGraph*>();
@@ -87,7 +87,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetLocalFunctionLibrary"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetLocalFunctionLibrary")
 		}
 
 		return nullptr;
@@ -102,7 +102,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetOrCreateLocalFunctionLibrary"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetOrCreateLocalFunctionLibrary")
 		}
 
 		return nullptr;
@@ -117,7 +117,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::AddModel"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::AddModel")
 		}
 
 		return nullptr;
@@ -132,7 +132,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::RemoveModel"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::RemoveModel")
 		}
 
 		return false;
@@ -147,7 +147,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetController"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetController")
 		}
 
 		return nullptr;
@@ -162,7 +162,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetControllerByName"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetControllerByName")
 		}
 
 		return nullptr;
@@ -177,7 +177,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::GetOrCreateController"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::GetOrCreateController")
 		}
 
 		return nullptr;
@@ -190,19 +190,19 @@ public:
 		
 		if (InModule == nullptr)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid Asset in UUAFTestBlueprintLibrary::ExecuteVM"))
+			UE_LOGF(LogAnimation, Warning, "Invalid Asset in UUAFTestBlueprintLibrary::ExecuteVM")
 			return;
 		}
 	
 		if (!InModule->SupportsEvent(InEventName))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("%s does not support event named %s"), *InModule->GetName(), *InEventName.ToString());
+			UE_LOGF(LogAnimation, Warning, "%ls does not support event named %ls", *InModule->GetName(), *InEventName.ToString());
 			return;
 		}
 	
 		if (InModule->GetVM() == nullptr)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("%s does not contain a valid VM"), *InModule->GetName());
+			UE_LOGF(LogAnimation, Warning, "%ls does not contain a valid VM", *InModule->GetName());
 			return;
 		}
 	
@@ -210,13 +210,13 @@ public:
 		{
 			if (EditorData->bVMRecompilationRequired)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("%s requires compilation - so invoking now"), *InModule->GetName());
+				UE_LOGF(LogAnimation, Warning, "%ls requires compilation - so invoking now", *InModule->GetName());
 				EditorData->RecompileVM();
 			}
 		
 			if (InModule->CompilationState == EAnimNextRigVMAssetState::CompiledWithErrors)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("%s compilation finished with errors"), *InModule->GetName());
+				UE_LOGF(LogAnimation, Warning, "%ls compilation finished with errors", *InModule->GetName());
 				return;
 			}
 		}
@@ -240,20 +240,20 @@ public:
 	{
 		if(InAssetFactoryClass.Get() == nullptr)
         {
-			UE_LOG(LogAnimation, Warning, TEXT("Invalid InAssetFactoryClass in UUAFTestBlueprintLibrary::CreateAsset"));
+			UE_LOGF(LogAnimation, Warning, "Invalid InAssetFactoryClass in UUAFTestBlueprintLibrary::CreateAsset");
 			return nullptr;
 		}
 
 		UFactory* Factory = NewObject<UFactory>(GetTransientPackage(), InAssetFactoryClass.Get());
 		if(Factory == nullptr)
         {
-			UE_LOG(LogAnimation, Warning, TEXT("Failed to create Factory of class %s"), *InAssetFactoryClass.Get()->GetName());
+			UE_LOGF(LogAnimation, Warning, "Failed to create Factory of class %ls", *InAssetFactoryClass.Get()->GetName());
 			return nullptr;
         }
 		
 		if (!Factory->GetSupportedClass()->IsChildOf(UUAFRigVMAsset::StaticClass()))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Factory %s provided to UUAFTestBlueprintLibrary::CreateAsset does not support a UUAFRigVMAsset-based asset"), *InAssetFactoryClass.Get()->GetName());
+			UE_LOGF(LogAnimation, Warning, "Factory %ls provided to UUAFTestBlueprintLibrary::CreateAsset does not support a UUAFRigVMAsset-based asset", *InAssetFactoryClass.Get()->GetName());
 			return nullptr;
 		}
 		

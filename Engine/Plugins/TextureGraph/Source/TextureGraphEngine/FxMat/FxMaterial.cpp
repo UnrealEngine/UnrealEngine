@@ -93,7 +93,7 @@ void FxMaterial::SetArrayTextureParameterValue(FName Name, const ArrayTexture& V
 	char* Arg = MemInfo.RawPtr;
 	check(Arg);
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Bind Array Texture: %s"), *Name.ToString());
+	UE_LOGF(LogDevice, VeryVerbose, "Bind Array Texture: %ls", *Name.ToString());
 	//memcpy(Arg, (const char*)&tex, sizeof(FRHITexture**));
 
 	/// We actually bind all of these when we're actually rendering
@@ -108,7 +108,7 @@ void FxMaterial::SetTextureParameterValue(FName Name, const UTexture* Value)
 	char* Arg = MemInfo.RawPtr;
 	check(Arg);
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Bind Texture: %s"), *Name.ToString());
+	UE_LOGF(LogDevice, VeryVerbose, "Bind Texture: %ls", *Name.ToString());
 	//memcpy(Arg, (const char*)&tex, sizeof(FRHITexture**));
 
 	/// We actually bind all of these when we're actually rendering

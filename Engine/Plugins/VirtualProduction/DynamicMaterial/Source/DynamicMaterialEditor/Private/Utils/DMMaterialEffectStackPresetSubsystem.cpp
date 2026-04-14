@@ -59,7 +59,7 @@ namespace UE::DynamicMaterialEditor::Private
 
 		if (!FFileHelper::LoadFileToString(FileJsonString, *InPath))
 		{
-			UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Material Effect Preset Subsystem: LoadPreset() - Unable to load Json file: %s"), *InPath);
+			UE_LOGF(LogDynamicMaterialEditor, Error, "Material Effect Preset Subsystem: LoadPreset() - Unable to load Json file: %ls", *InPath);
 			return false;
 		}
 
@@ -68,13 +68,13 @@ namespace UE::DynamicMaterialEditor::Private
 
 		if (!FJsonSerializer::Deserialize(JsonReader.ToSharedRef(), RootObject))
 		{
-			UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Material Effect Preset Subsystem: LoadPreset() - Unable to parse file [%s]. Json=[%s]"), *InPath, *FileJsonString);
+			UE_LOGF(LogDynamicMaterialEditor, Error, "Material Effect Preset Subsystem: LoadPreset() - Unable to parse file [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 			return false;
 		}
 
 		if (!RootObject->HasTypedField<EJson::Array>(EffectListFieldName))
 		{
-			UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Material Effect Preset Subsystem: LoadPreset() - Malformed data in json [%s]. Json=[%s]"), *InPath, *FileJsonString);
+			UE_LOGF(LogDynamicMaterialEditor, Error, "Material Effect Preset Subsystem: LoadPreset() - Malformed data in json [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 			return false;
 		}
 
@@ -91,7 +91,7 @@ namespace UE::DynamicMaterialEditor::Private
 			{
 				if (!(*JsonMaterialEffectObject)->HasTypedField<EJson::Object>(EffectDataFieldName))
 				{
-					UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Material Effect Preset Subsystem: LoadPreset() - Malformed data in json [%s]. Json=[%s]"), *InPath, *FileJsonString);
+					UE_LOGF(LogDynamicMaterialEditor, Error, "Material Effect Preset Subsystem: LoadPreset() - Malformed data in json [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 					return false;
 				}
 
@@ -99,7 +99,7 @@ namespace UE::DynamicMaterialEditor::Private
 
 				if (!FDMJsonUtils::Deserialize<UDMMaterialEffect>((*JsonMaterialEffectObject)->Values[EffectClassFieldName], MaterialEffectJson.Class))
 				{
-					UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Material Effect Preset Subsystem: LoadPreset() - Invalid class in json [%s]. Json=[%s]"), *InPath, *FileJsonString);
+					UE_LOGF(LogDynamicMaterialEditor, Error, "Material Effect Preset Subsystem: LoadPreset() - Invalid class in json [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 					return false;
 				}
 
@@ -109,7 +109,7 @@ namespace UE::DynamicMaterialEditor::Private
 			}
 			else
 			{
-				UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Material Effect Preset Subsystem: LoadPreset() - Malformed data in json [%s]. Json=[%s]"), *InPath, *FileJsonString);
+				UE_LOGF(LogDynamicMaterialEditor, Warning, "Material Effect Preset Subsystem: LoadPreset() - Malformed data in json [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 				return false;
 			}
 		}
@@ -141,13 +141,13 @@ namespace UE::DynamicMaterialEditor::Private
 
 		if (!FJsonSerializer::Serialize(RootObject, Writer))
 		{
-			UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Material Effect Preset Subsystem: SavePreset() - Unable to serialize [%s]. Json=[%s]"), *InPath, *FileJsonString);
+			UE_LOGF(LogDynamicMaterialEditor, Warning, "Material Effect Preset Subsystem: SavePreset() - Unable to serialize [%ls]. Json=[%ls]", *InPath, *FileJsonString);
 			return false;
 		}
 
 		if (!FFileHelper::SaveStringToFile(FileJsonString, *InPath))
 		{
-			UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Material Effect Preset Subsystem: SavePreset() - Unable to save Json file: %s"), *InPath);
+			UE_LOGF(LogDynamicMaterialEditor, Warning, "Material Effect Preset Subsystem: SavePreset() - Unable to save Json file: %ls", *InPath);
 			return false;
 		}
 
@@ -185,11 +185,11 @@ bool UDMMaterialEffectStackPresetSubsystem::SavePreset(const FString& InPresetNa
 
 	if (!UE::DynamicMaterialEditor::Private::SavePreset(PresetFile, InPreset))
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Material Effect Preset Subsystem: SavePreset() - Failed [%s]"), *InPresetName);
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Material Effect Preset Subsystem: SavePreset() - Failed [%ls]", *InPresetName);
 		return false;
 	}
 
-	UE_LOG(LogDynamicMaterialEditor, Log, TEXT("Material Effect Preset Subsystem: SavePreset() - Success [%s]"), *InPresetName);
+	UE_LOGF(LogDynamicMaterialEditor, Log, "Material Effect Preset Subsystem: SavePreset() - Success [%ls]", *InPresetName);
 	return true;
 }
 
@@ -208,11 +208,11 @@ bool UDMMaterialEffectStackPresetSubsystem::LoadPreset(const FString& InPresetNa
 
 	if (!UE::DynamicMaterialEditor::Private::LoadPreset(PresetFile, OutPreset))
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Material Effect Preset Subsystem: LoadPreset() - Failed [%s]"), *InPresetName);
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Material Effect Preset Subsystem: LoadPreset() - Failed [%ls]", *InPresetName);
 		return false;
 	}
 
-	UE_LOG(LogDynamicMaterialEditor, Log, TEXT("Material Effect Preset Subsystem: LoadPreset() - Success [%s]"), *InPresetName);
+	UE_LOGF(LogDynamicMaterialEditor, Log, "Material Effect Preset Subsystem: LoadPreset() - Success [%ls]", *InPresetName);
 	return true;
 }
 

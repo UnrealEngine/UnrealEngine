@@ -125,7 +125,7 @@ FSocket* FSocketSubsystemAndroid::CreateSocket(const FName& SocketType, const FS
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Failed to create socket %s [%s]"), *SocketType.ToString(), *SocketDescription);
+		UE_LOGF(LogSockets, Warning, "Failed to create socket %ls [%ls]", *SocketType.ToString(), *SocketDescription);
 	}
 	return NewSocket;
 }

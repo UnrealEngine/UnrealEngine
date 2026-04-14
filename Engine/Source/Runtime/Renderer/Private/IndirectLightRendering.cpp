@@ -602,7 +602,7 @@ void FDeferredShadingSceneRenderer::CommitIndirectLightingState()
 				if (!bHasWarnedSSGIDeprecated)
 				{
 					bHasWarnedSSGIDeprecated = true;
-					UE_LOG(LogRenderer, Warning, TEXT("Screen Space Global Illumination (SSGI) is deprecated (from 5.8) and will be removed in a future release. Please migrate to Lumen Global Illumination."));
+					UE_LOGF(LogRenderer, Warning, "Screen Space Global Illumination (SSGI) is deprecated (from 5.8) and will be removed in a future release. Please migrate to Lumen Global Illumination.");
 				}
 			}
 			else if (ShouldRenderPluginGlobalIllumination(View))

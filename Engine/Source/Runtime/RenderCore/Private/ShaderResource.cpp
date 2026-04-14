@@ -341,7 +341,7 @@ void FShaderMapResourceCode::ValidateShaderStatisticsEditorOnlyData(int32 Index,
 			WarningMessage << TEXT("\nNew entry contains:\n");
 			WarningMessage.Join(ShaderStatistics, TEXT(", "));
 			WarningMessage << TEXT("\nShader statistics are assumed to be a property of the bytecode and so must match when bytecode matches.");
-			UE_LOG(LogShaders, Warning, TEXT("%s"), WarningMessage.ToString());
+			UE_LOGF(LogShaders, Warning, "%ls", WarningMessage.ToString());
 		};
 
 	if (Entry.ShaderStatistics.Num() != ShaderStatistics.Num())
@@ -668,7 +668,7 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 	// we can't have this called on the wrong platform's shaders
 	if (!ArePlatformsCompatible(GMaxRHIShaderPlatform, GetPlatform()))
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("FShaderMapResource_InlineCode::InitRHI got platform %s but it is not compatible with %s"),
+		UE_LOGF(LogShaders, Fatal, "FShaderMapResource_InlineCode::InitRHI got platform %ls but it is not compatible with %ls",
 			*LegacyShaderPlatformToShaderFormat(GetPlatform()).ToString(), *LegacyShaderPlatformToShaderFormat(GMaxRHIShaderPlatform).ToString());
 		// unreachable
 		return nullptr;
@@ -720,7 +720,7 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 	{
 		if (bRequired)
 		{
-			UE_LOG(LogShaders, Fatal, TEXT("FShaderMapResource_InlineCode::InitRHI is unable to create a shader: frequency=%d, hash=%s."), static_cast<int32>(Frequency), *ShaderHash.ToString());
+			UE_LOGF(LogShaders, Fatal, "FShaderMapResource_InlineCode::InitRHI is unable to create a shader: frequency=%d, hash=%ls.", static_cast<int32>(Frequency), *ShaderHash.ToString());
 		}
 		return nullptr;
 	}

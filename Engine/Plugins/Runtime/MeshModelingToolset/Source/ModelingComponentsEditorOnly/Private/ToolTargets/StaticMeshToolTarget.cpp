@@ -31,7 +31,7 @@ namespace StaticMeshToolTargetLocals
 		Info.ExpireDuration = 5.0f;
 		FSlateNotificationManager::Get().AddNotification(Info);
 
-		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogTemp, Warning, "%ls", *Message);
 	}
 }
 
@@ -219,7 +219,7 @@ bool UStaticMeshReadOnlyToolTarget::CommitMaterialSetUpdate(UStaticMesh* StaticM
 
 	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("CANNOT MODIFY BUILT-IN ENGINE ASSET %s"), *StaticMeshIn->GetPathName());
+		UE_LOGF(LogTemp, Warning, "CANNOT MODIFY BUILT-IN ENGINE ASSET %ls", *StaticMeshIn->GetPathName());
 		return false;
 	}
 
@@ -408,7 +408,7 @@ void UStaticMeshToolTarget::CommitMeshDescription(UStaticMesh* StaticMeshIn, con
 
 	if ( ! ensure(EditingLODIn != EMeshLODIdentifier::Default && EditingLODIn != EMeshLODIdentifier::MaxQuality) )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UStaticMeshToolTarget::CommitMeshDescription: invalid Target LOD, must specify explicit LOD"));
+		UE_LOGF(LogGeometry, Warning, "UStaticMeshToolTarget::CommitMeshDescription: invalid Target LOD, must specify explicit LOD");
 		return;
 	}
 	if (StaticMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))

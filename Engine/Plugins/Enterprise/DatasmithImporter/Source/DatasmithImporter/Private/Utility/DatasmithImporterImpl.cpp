@@ -185,7 +185,7 @@ UObject* FDatasmithImporterImpl::PublicizeAsset( UObject* SourceAsset, const TCH
 			else
 			{
 				const UObject* ExistingObject = StaticFindObject(nullptr, DestinationPackage, AssetName, EFindObjectFlags::ExactClass);
-				UE_LOG(LogDatasmithImport, Warning, TEXT("Renaming %s to %s failed because the latter already exists."), *DestinationAsset->GetFullName(), *ExistingObject->GetFullName());
+				UE_LOGF(LogDatasmithImport, Warning, "Renaming %ls to %ls failed because the latter already exists.", *DestinationAsset->GetFullName(), *ExistingObject->GetFullName());
 				
 				FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
 
@@ -196,7 +196,7 @@ UObject* FDatasmithImporterImpl::PublicizeAsset( UObject* SourceAsset, const TCH
 				DestinationPackage = CreatePackage(*DestinationPackagePath);
 				DestinationAsset->Rename(*NewAssetName, DestinationPackage, REN_DontCreateRedirectors | REN_NonTransactional);
 
-				UE_LOG(LogDatasmithImport, Log, TEXT("Asset has been renamed to %s."), *(DestinationPackagePath + TEXT(".") + NewAssetName));
+				UE_LOGF(LogDatasmithImport, Log, "Asset has been renamed to %ls.", *(DestinationPackagePath + TEXT(".") + NewAssetName));
 			}
 		}
 

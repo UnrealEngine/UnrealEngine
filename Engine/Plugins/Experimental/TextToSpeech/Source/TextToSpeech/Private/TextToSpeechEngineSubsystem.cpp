@@ -185,7 +185,7 @@ void UTextToSpeechEngineSubsystem::AddDefaultChannel(UPARAM(DisplayName = "New C
 	}
 	else
 	{
-		UE_LOG(LogTextToSpeech, Warning, TEXT("The requested channel Id: %s already exists."), *InNewChannelId.ToString());
+		UE_LOGF(LogTextToSpeech, Warning, "The requested channel Id: %ls already exists.", *InNewChannelId.ToString());
 	}
 }
 
@@ -200,12 +200,12 @@ void UTextToSpeechEngineSubsystem::AddCustomChannel(UPARAM(DisplayName = "New Ch
 		}
 		else
 		{
-			UE_LOG(LogTextToSpeech, Warning, TEXT("Requested using custom text to speech, but no custom text to speech factory was set."));
+			UE_LOGF(LogTextToSpeech, Warning, "Requested using custom text to speech, but no custom text to speech factory was set.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogTextToSpeech, Warning, TEXT("The requested channel Id: %s already exists."), *InNewChannelId.ToString());
+		UE_LOGF(LogTextToSpeech, Warning, "The requested channel Id: %ls already exists.", *InNewChannelId.ToString());
 	}
 }
 
@@ -219,7 +219,7 @@ void UTextToSpeechEngineSubsystem::RemoveChannel(UPARAM(DisplayName = "Channel I
 	}
 	else
 	{
-		UE_LOG(LogTextToSpeech, Warning, TEXT("Channel Id: %s does not exist. Cannot be removed."), *InChannelId.ToString());
+		UE_LOGF(LogTextToSpeech, Warning, "Channel Id: %ls does not exist. Cannot be removed.", *InChannelId.ToString());
 	}
 }
 

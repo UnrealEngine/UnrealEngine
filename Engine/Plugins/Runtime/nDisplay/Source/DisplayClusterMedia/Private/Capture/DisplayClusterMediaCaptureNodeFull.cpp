@@ -31,12 +31,12 @@ FIntPoint FDisplayClusterMediaCaptureNodeFull::GetCaptureSize() const
 	{
 		const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
 
-		UE_LOG(LogDisplayClusterMedia, Log, TEXT("'%s' capture size is [%d, %d]"), *GetMediaId(), Size.X, Size.Y);
+		UE_LOGF(LogDisplayClusterMedia, Log, "'%ls' capture size is [%d, %d]", *GetMediaId(), Size.X, Size.Y);
 
 		return Size;
 	}
 
-	UE_LOG(LogDisplayClusterMedia, Warning, TEXT("'%s' couldn't get viewport size"), *GetMediaId());
+	UE_LOGF(LogDisplayClusterMedia, Warning, "'%ls' couldn't get viewport size", *GetMediaId());
 
 	return FIntPoint();
 }
@@ -45,7 +45,7 @@ void FDisplayClusterMediaCaptureNodeFull::ProcessPostBackbufferUpdated_RenderThr
 {
 	if (!Viewport)
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("'%s' capture failed, got invalid viewport"), *GetMediaId());
+		UE_LOGF(LogDisplayClusterMedia, Warning, "'%ls' capture failed, got invalid viewport", *GetMediaId());
 		return;
 	}
 
@@ -58,7 +58,7 @@ void FDisplayClusterMediaCaptureNodeFull::ProcessPostBackbufferUpdated_RenderThr
 		const FIntRect TextureRegion = { FIntPoint::ZeroValue, BackbufferTextureRef->Desc.Extent };
 		const FMediaOutputTextureInfo TextureInfo{ BackbufferTextureRef, TextureRegion };
 
-		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("'%s' capturing backbuffer of size %dx%d"),
+		UE_LOGF(LogDisplayClusterMedia, VeryVerbose, "'%ls' capturing backbuffer of size %dx%d",
 			*GetMediaId(), BackbufferTextureRef->Desc.Extent.X, BackbufferTextureRef->Desc.Extent.Y);
 
 		// Capture backbuffer

@@ -78,7 +78,7 @@ namespace UE::PixelStreaming2
 							bool bGotNewFrame = FrameEvent->Wait(WaitTimeRemainingMs);
 							if (!bGotNewFrame)
 							{
-								UE_LOG(LogPixelStreaming2, VeryVerbose, TEXT("Old frame submitted"));
+								UE_LOGF(LogPixelStreaming2, VeryVerbose, "Old frame submitted");
 							}
 						}
 					}

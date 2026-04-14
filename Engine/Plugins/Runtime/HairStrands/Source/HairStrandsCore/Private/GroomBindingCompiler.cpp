@@ -123,7 +123,7 @@ void FGroomBindingCompilingManager::OnPostReachabilityAnalysis()
 		UGroomBindingAsset* GroomBinding = *Iterator;
 		if (GroomBinding->IsUnreachable())
 		{
-			UE_LOG(LogHairStrands, Verbose, TEXT("Cancelling groom binding %s async compilation because it's being garbage collected"), *GroomBinding->GetName());
+			UE_LOGF(LogHairStrands, Verbose, "Cancelling groom binding %ls async compilation because it's being garbage collected", *GroomBinding->GetName());
 
 			if (GroomBinding->TryCancelAsyncTasks())
 			{
@@ -298,7 +298,7 @@ void FGroomBindingCompilingManager::PostCompilation(UGroomBindingAsset* GroomBin
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(FGroomBindingCompilingManager::PostCompilation);
 
-		UE_LOG(LogHairStrands, Verbose, TEXT("Refreshing groom binding asset %s because it is ready"), *GroomBindingAsset->GetName());
+		UE_LOGF(LogHairStrands, Verbose, "Refreshing groom binding asset %ls because it is ready", *GroomBindingAsset->GetName());
 
 		FObjectCacheContextScope ObjectCacheScope;
 

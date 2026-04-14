@@ -11,7 +11,7 @@ void UConsoleVariable::Execute()
 	
 	for (const FString& Command : ConsoleCommands)
 	{
-		UE_LOG(LogUserToolBoxBasicCommand, Log, TEXT("Executing Console Command \"%s\" ."), *Command);
+		UE_LOGF(LogUserToolBoxBasicCommand, Log, "Executing Console Command \"%ls\" .", *Command);
 		UKismetSystemLibrary::ExecuteConsoleCommand(GetWorld(), Command, nullptr);
 	}
 	

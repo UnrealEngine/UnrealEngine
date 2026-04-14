@@ -130,7 +130,7 @@ struct FCsvLogFile
 			FString FilePath = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory() / FString::Printf(TEXT("MaterialTranslationLog-%d.csv"), MultiprocessId);
 			if (!FFileHelper::SaveStringToFile(LogContent, *FilePath))
 			{
-				UE_LOG(LogMaterial, Display, TEXT("Cannot open MaterialTranslation log file '%s'"), *FilePath);
+				UE_LOGF(LogMaterial, Display, "Cannot open MaterialTranslation log file '%ls'", *FilePath);
 			}
 		}
 	}
@@ -424,8 +424,8 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 				
 				if (!Collection && Object)
 				{
-					UE_LOG(LogMaterial, Error,
-						TEXT("FEnvironmentDefines.ParameterCollections had object %s which is not a UMaterialParameterCollection; setting it to null."),
+					UE_LOGF(LogMaterial, Error,
+						"FEnvironmentDefines.ParameterCollections had object %ls which is not a UMaterialParameterCollection; setting it to null.",
 						*Object->GetFullName());
 				}
 
@@ -1000,7 +1000,7 @@ uint64 FHLSLMaterialTranslator::CompileMaterialAttributesCustomOutputs(uint64 Cu
 
 		if ((CustomOutputNodeBitmask & FMaterialAttributeDefinitionMap::GetBitmask(CustomAttribute.AttributeID)) != 0)
 		{
-			UE_LOG(LogMaterial, Display, TEXT("The material sets custom output '%s' using both MaterialAttributes and a custom output node! The value set via MaterialAttributes will be ignored."), *CustomAttribute.AttributeName);
+			UE_LOGF(LogMaterial, Display, "The material sets custom output '%ls' using both MaterialAttributes and a custom output node! The value set via MaterialAttributes will be ignored.", *CustomAttribute.AttributeName);
 			continue;
 		}
 
@@ -1188,7 +1188,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	static const bool bVerbose = FParse::Param(FCommandLine::Get(), TEXT("verbosematerialtranslation"));
 	if (bVerbose)
 	{
-		UE_LOG(LogMaterial, Display, TEXT("Translating material '%s'"), *Material->GetMaterialInterface()->GetFullName());
+		UE_LOGF(LogMaterial, Display, "Translating material '%ls'", *Material->GetMaterialInterface()->GetFullName());
 	}
 
 	// We call FindObject to serialize the array of Parameter Collections used by this material in EnvironmentDefines,
@@ -1237,7 +1237,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	{
 		if (bVerbose)
 		{
-			UE_LOG(LogMaterial, Display, TEXT("Material '%s' translation results retrieved from DDC."), *Material->GetMaterialInterface()->GetFullName());
+			UE_LOGF(LogMaterial, Display, "Material '%ls' translation results retrieved from DDC.", *Material->GetMaterialInterface()->GetFullName());
 		}
 
 		STAT(double SerializeTime = FPlatformTime::Seconds());
@@ -1270,7 +1270,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 	{
 		if (bVerbose)
 		{
-			UE_LOG(LogMaterial, Display, TEXT("Material '%s' completed full translation."), *Material->GetMaterialInterface()->GetFullName());
+			UE_LOGF(LogMaterial, Display, "Material '%ls' completed full translation.", *Material->GetMaterialInterface()->GetFullName());
 		}
 
 		// Material not in cache. If translation was succesful, finalize the results and push them to the DDC
@@ -1282,7 +1282,7 @@ EHLSLMaterialTranslatorResult FHLSLMaterialTranslator::Translate(bool bForceDisa
 		{
 			if (bVerbose)
 			{
-				UE_LOG(LogMaterial, Display, TEXT("Pushing material '%s' translation results to DDC."), *Material->GetMaterialInterface()->GetFullName());
+				UE_LOGF(LogMaterial, Display, "Pushing material '%ls' translation results to DDC.", *Material->GetMaterialInterface()->GetFullName());
 			}
 
 			PushResultsToDDC();
@@ -2411,7 +2411,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		UMaterialParameterCollection* ParameterCollection = EnvironmentDefines->ParameterCollections[CollectionIndex];
 		if (!ParameterCollection)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("Null parameter collection found in environment defines while translating material."));
+			UE_LOGF(LogMaterial, Warning, "Null parameter collection found in environment defines while translating material.");
 			continue;
 		}
 
@@ -2421,7 +2421,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		// Check that the parameter collection uniform buffer structure is valid
 		if (!ParameterCollection->HasValidUniformBufferStruct())
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("Invalid parameter collection uniform buffer struct found in environment defines while translating material."));
+			UE_LOGF(LogMaterial, Warning, "Invalid parameter collection uniform buffer struct found in environment defines while translating material.");
 			continue;
 		}
 
@@ -4081,7 +4081,7 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 			TextureInputIndex = UniformTextureExpressions[(uint32)EMaterialTextureParameterType::Virtual].AddUnique(TextureUniformExpression);
 			GenerateCode = false;
 			break;
-		default: UE_LOG(LogMaterial, Fatal,TEXT("Unrecognized texture material value type: %u"),(int32)CodeChunk.Type);
+		default: UE_LOGF(LogMaterial, Fatal,"Unrecognized texture material value type: %u",(int32)CodeChunk.Type);
 		};
 		if(GenerateCode)
 		{
@@ -4112,7 +4112,7 @@ int32 FHLSLMaterialTranslator::AccessUniformExpression(int32 Index)
 	}
 	else
 	{
-		UE_LOG(LogMaterial, Fatal,TEXT("User input of unknown type: %s"),DescribeType(CodeChunk.Type));
+		UE_LOGF(LogMaterial, Fatal,"User input of unknown type: %ls",DescribeType(CodeChunk.Type));
 	}
 
 
@@ -7505,7 +7505,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 
 	if (IsDebugTextureSampleEnabled() && !IsDerivativeValid(UvDerivativeStatus))
 	{
-		UE_LOG(LogMaterial, Warning, TEXT("Unknown derivatives: '%s'[%s]: %s"), *Material->GetDebugName(), *Material->GetAssetPath().ToString(), *AtParameterCodeChunk(CoordinateIndex).DefinitionAnalytic);
+		UE_LOGF(LogMaterial, Warning, "Unknown derivatives: '%ls'[%ls]: %ls", *Material->GetDebugName(), *Material->GetAssetPath().ToString(), *AtParameterCodeChunk(CoordinateIndex).DefinitionAnalytic);
 	}
 
 	if (bStoreTexCoordScales)
@@ -8545,10 +8545,10 @@ int32 FHLSLMaterialTranslator::Texture(UTexture* InTexture, int32& TextureRefere
 	if (TextureReferenceIndex == INDEX_NONE)
 	{
 		const TArray<TObjectPtr<UObject>>& ReferencedTextures = Material->GetMatDefaultTextures();
-		UE_LOG(LogMaterial, Error, TEXT("Compiler->Texture() failed to find texture '%s' in referenced list of size '%i':"), *InTexture->GetName(), ReferencedTextures.Num());
+		UE_LOGF(LogMaterial, Error, "Compiler->Texture() failed to find texture '%ls' in referenced list of size '%i':", *InTexture->GetName(), ReferencedTextures.Num());
 		for (int32 i = 0; i < ReferencedTextures.Num(); ++i)
 		{
-			UE_LOG(LogMaterial, Error, TEXT("%i: '%s'"), i, ReferencedTextures[i] ? *ReferencedTextures[i]->GetName() : TEXT("nullptr"));
+			UE_LOGF(LogMaterial, Error, "%i: '%ls'", i, ReferencedTextures[i] ? *ReferencedTextures[i]->GetName() : TEXT("nullptr"));
 		}
 	}
 #endif
@@ -12403,7 +12403,7 @@ int32 FHLSLMaterialTranslator::SkyLightEnvMapSample(int32 DirectionCodeChunk, in
 	}
 	if (Material->IsSky())
 	{
-		UE_LOG(LogMaterial, Warning, TEXT("Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game."));
+		UE_LOGF(LogMaterial, Warning, "Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game.");
 	}
 
 	return AddCodeChunk(MCT_Float3, TEXT("MaterialExpressionSkyLightEnvMapSample(%s, %s)"), *GetParameterCode(DirectionCodeChunk), *GetParameterCode(RoughnessCodeChunk));
@@ -14005,7 +14005,7 @@ int32 FHLSLMaterialTranslator::SubstrateThicknessStackGetThicknessCode(int32 Ind
 	int32 OutCode = INDEX_NONE;
 	if (ThicknessExpression == nullptr)
 	{
-		UE_LOG(LogMaterial, Error, TEXT(" SubstrateThichkness: %i could not be found)"), Index);
+		UE_LOGF(LogMaterial, Error, " SubstrateThichkness: %i could not be found)", Index);
 	}
 	else if (ThicknessExpression->ExpressionInput)
 	{
@@ -14947,7 +14947,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		if (NumSetMaterials == 0)
 		{
 			// Should not really end up here
-			UE_LOG(LogMaterial, Warning, TEXT("Unknown material shading model(s). Setting to MSM_DefaultLit"));
+			UE_LOGF(LogMaterial, Warning, "Unknown material shading model(s). Setting to MSM_DefaultLit");
 			EnvironmentDefines->MaterialShadingModelEnabled |= 1 << MSM_DefaultLit;
 		}
 	}
@@ -14966,7 +14966,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		{
 			if (VolumetricAdvancedExpressions.Num() > 1)
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("Only a single UMaterialExpressionVolumetricAdvancedMaterialOutput node is supported."));
+				UE_LOGF(LogMaterial, Fatal, "Only a single UMaterialExpressionVolumetricAdvancedMaterialOutput node is supported.");
 			}
 
 			EnvironmentDefines->bMaterialVolumetricAdvanced = true;
@@ -14989,7 +14989,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 		{
 			if (VolumetricAdvancedExpressions.Num() > 1)
 			{
-				UE_LOG(LogMaterial, Fatal, TEXT("Only a single UMaterialExpressionEmptySpaceSkippingOutput node is supported."));
+				UE_LOGF(LogMaterial, Fatal, "Only a single UMaterialExpressionEmptySpaceSkippingOutput node is supported.");
 			}
 			EnvironmentDefines->bMaterialVolumetricCloudEmptySpaceSkippingOutput = true;
 		}

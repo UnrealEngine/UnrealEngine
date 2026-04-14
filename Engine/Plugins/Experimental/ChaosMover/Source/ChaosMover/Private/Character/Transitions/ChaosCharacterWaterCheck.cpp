@@ -27,7 +27,7 @@ FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const F
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterWaterCheck. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterWaterCheck. Check you have a Chaos Backend");
 		return EvalResult;
 	}
 
@@ -77,7 +77,7 @@ FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const F
 						}
 						else
 						{
-							UE_LOG(LogChaosMover, Warning, TEXT("Invalid water mode name %s in ChaosCharacterWaterCheck. Cannot make transition"), *WaterModeName.ToString());
+							UE_LOGF(LogChaosMover, Warning, "Invalid water mode name %ls in ChaosCharacterWaterCheck. Cannot make transition", *WaterModeName.ToString());
 						}
 						return EvalResult;
 					}
@@ -96,7 +96,7 @@ FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const F
 							}
 							else
 							{
-								UE_LOG(LogChaosMover, Warning, TEXT("Invalid ground mode name %s in ChaosCharacterWaterCheck. Cannot make transition"), *GroundModeName.ToString());
+								UE_LOGF(LogChaosMover, Warning, "Invalid ground mode name %ls in ChaosCharacterWaterCheck. Cannot make transition", *GroundModeName.ToString());
 							}
 							return EvalResult;
 						}
@@ -111,7 +111,7 @@ FTransitionEvalResult UChaosCharacterWaterCheck::Evaluate_Implementation(const F
 							}
 							else
 							{
-								UE_LOG(LogChaosMover, Warning, TEXT("Invalid air mode name %s in ChaosCharacterWaterCheck. Cannot make transition"), *AirModeName.ToString());
+								UE_LOGF(LogChaosMover, Warning, "Invalid air mode name %ls in ChaosCharacterWaterCheck. Cannot make transition", *AirModeName.ToString());
 							}
 							return EvalResult;
 						}

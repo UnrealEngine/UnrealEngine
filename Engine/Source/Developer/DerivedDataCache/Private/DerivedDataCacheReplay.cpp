@@ -56,7 +56,7 @@ private:
 		{
 			TStringBuilder<1024> Json;
 			CompactBinaryToCompactJson(Batch.Save().AsObject(), Json);
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("Replay: %s"), *Json);
+			UE_LOGF(LogDerivedDataCache, Verbose, "Replay: %ls", *Json);
 		}
 
 		Writer->SerializeBatch(Batch);
@@ -369,15 +369,15 @@ void FCacheStoreReplay::MergeWorkerReplays()
 		WorkerReplayPath.Appendf(TEXT(".worker%d.tmp"), WorkerId);
 		if (Worker.Value)
 		{
-			UE_LOG(LogDerivedDataCache, Warning,
-				TEXT("Replay: Skipped replay file '%s' because its worker has not detached."), *WorkerReplayPath);
+			UE_LOGF(LogDerivedDataCache, Warning,
+				"Replay: Skipped replay file '%ls' because its worker has not detached.", *WorkerReplayPath);
 			continue;
 		}
 		if (ReadReplayFromFile(ForwardReplay, *WorkerReplayPath))
 		{
 			IFileManager::Get().Delete(*WorkerReplayPath);
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("Replay: Merged replay file '%s' from a worker process."), *WorkerReplayPath);
+			UE_LOGF(LogDerivedDataCache, Display,
+				"Replay: Merged replay file '%ls' from a worker process.", *WorkerReplayPath);
 		}
 	}
 }
@@ -866,7 +866,7 @@ public:
 	{
 		if (--State.DispatchScope == 0)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("Replay: Dispatched %d requests in %.3lf seconds."),
+			UE_LOGF(LogDerivedDataCache, Display, "Replay: Dispatched %d requests in %.3lf seconds.",
 				State.DispatchCount - StartDispatchCount, FPlatformTime::Seconds() - StartTime);
 		}
 	}
@@ -914,7 +914,7 @@ bool FCacheReplayReader::FState::SerializeBatch(FCbObjectView Batch)
 		{
 			TStringBuilder<1024> Text;
 			CompactBinaryToCompactJson(Batch, Text);
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("Replay: %s"), *Text);
+			UE_LOGF(LogDerivedDataCache, Verbose, "Replay: %ls", *Text);
 		}
 	}
 
@@ -1194,7 +1194,7 @@ ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICac
 			FString ReplayLoadPath;
 			if (FParse::Value(*Token, TEXT("-DDC-ReplayLoad="), ReplayLoadPath))
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("Replay: Loading cache replay from '%s'"), *ReplayLoadPath);
+				UE_LOGF(LogDerivedDataCache, Display, "Replay: Loading cache replay from '%ls'", *ReplayLoadPath);
 				Reader.ReadFromFileAsync(*ReplayLoadPath, Owner);
 			}
 		}

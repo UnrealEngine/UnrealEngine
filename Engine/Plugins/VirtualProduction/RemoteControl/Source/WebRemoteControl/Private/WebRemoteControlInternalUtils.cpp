@@ -204,7 +204,7 @@ bool DeserializeCall(const FHttpServerRequest& InRequest, FRCCall& OutCall, cons
 	if (!bSuccess)
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Call deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		TUniquePtr<FHttpServerResponse> Response = WebRemoteControlInternalUtils::CreateHttpResponse();
@@ -269,7 +269,7 @@ bool DeserializeObjectRef(const FHttpServerRequest& InRequest, FRCObjectReferenc
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Object Access error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		TUniquePtr<FHttpServerResponse> Response = WebRemoteControlInternalUtils::CreateHttpResponse();
@@ -354,7 +354,7 @@ bool WebRemoteControlInternalUtils::GetStructParametersDelimiters(TConstArrayVie
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Control deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		if (OutErrorText)
@@ -426,7 +426,7 @@ bool WebRemoteControlInternalUtils::GetBatchRequestStructDelimiters(TConstArrayV
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Control deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 
 		if (OutErrorText)
@@ -509,7 +509,7 @@ bool WebRemoteControlInternalUtils::GetBatchWebSocketRequestStructDelimiters(TCo
 	if (!ErrorText.IsEmpty())
 	{
 		const FString FormattedMsg = FString::Printf(TEXT("Web Remote Control deserialization error: %s"), *ErrorText);
-		UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+		UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 		IRemoteControlModule::BroadcastError(FormattedMsg);
 		
 		if (OutErrorText)

@@ -33,7 +33,7 @@ ERtspMessageParseResult FRtspMessage::Parse(TArrayView<const uint8> InBuffer, FR
 	
 	if (InBuffer.Num() < 4)
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("RTSP message parsing attempted with a buffer containing less than 4 bytes"));
+		UE_LOGF(LogRtspMedia, VeryVerbose, "RTSP message parsing attempted with a buffer containing less than 4 bytes");
 		return ERtspMessageParseResult::Incomplete;
 	}
 	
@@ -53,7 +53,7 @@ ERtspMessageParseResult FRtspMessage::Parse(TArrayView<const uint8> InBuffer, FR
 
 	if (HeadersEndIndex == INDEX_NONE)
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("RTSP message parsing didn't find the header end pattern."));
+		UE_LOGF(LogRtspMedia, VeryVerbose, "RTSP message parsing didn't find the header end pattern.");
 		return ERtspMessageParseResult::Incomplete;
 	}
 
@@ -65,13 +65,13 @@ ERtspMessageParseResult FRtspMessage::Parse(TArrayView<const uint8> InBuffer, FR
 
 	if (HeaderLines.IsEmpty())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("RTSP message header contains zero lines"));
+		UE_LOGF(LogRtspMedia, Error, "RTSP message header contains zero lines");
 		return ERtspMessageParseResult::Error;
 	}
 
 	if (!ParseStartLine(HeaderLines[0], OutMessage))
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("RTSP message start line parsing failed"));
+		UE_LOGF(LogRtspMedia, Error, "RTSP message start line parsing failed");
 		return ERtspMessageParseResult::Error;
 	}
 	
@@ -157,7 +157,7 @@ int32 FRtspMessage::GetContentLength() const
 		const FString ContentLengthString = ContentLengthHeader.GetValue();
 		if (!ContentLengthString.IsNumeric())
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("RTSP message content length header value must be numeric. Was: %s"), *ContentLengthString);
+			UE_LOGF(LogRtspMedia, Warning, "RTSP message content length header value must be numeric. Was: %ls", *ContentLengthString);
 			return -1;
 		}
 		const int32 ContentLength = FCString::Atoi(*ContentLengthString);
@@ -165,7 +165,7 @@ int32 FRtspMessage::GetContentLength() const
 		{
 			return ContentLength;
 		}
-		UE_LOG(LogRtspMedia, Warning, TEXT("Invalid Content-Length value found within RTSP message header: %d"), ContentLength);
+		UE_LOGF(LogRtspMedia, Warning, "Invalid Content-Length value found within RTSP message header: %d", ContentLength);
 		return -1;
 	}
 	
@@ -393,14 +393,14 @@ bool FRtspMessage::ParseStartLine(const FString& InLine, FRtspMessage& OutMessag
         const int32 FirstSpaceIndex = InLine.Find(TEXT(" "));
         if (FirstSpaceIndex == INDEX_NONE)
         {
-            UE_LOG(LogRtspMedia, Warning, TEXT("Malformed RTSP response start line, no space characters found: \"%s\""), *InLine);
+            UE_LOGF(LogRtspMedia, Warning, "Malformed RTSP response start line, no space characters found: \"%ls\"", *InLine);
             return false;
         }
 
         const int32 SecondSpaceIndex = InLine.Find(TEXT(" "), ESearchCase::IgnoreCase, ESearchDir::FromStart, FirstSpaceIndex + 1);
         if (SecondSpaceIndex == INDEX_NONE)
         {
-            UE_LOG(LogRtspMedia, Warning, TEXT("Malformed RTSP response start line, second space character not found: \"%s\""), *InLine);
+            UE_LOGF(LogRtspMedia, Warning, "Malformed RTSP response start line, second space character not found: \"%ls\"", *InLine);
             return false;
         }
 
@@ -422,7 +422,7 @@ bool FRtspMessage::ParseStartLine(const FString& InLine, FRtspMessage& OutMessag
 
         if (RequestStatusLineComponents.Num() != 3)
         {
-            UE_LOG(LogRtspMedia, Warning, TEXT("Expected 3 components in RTSP request status line \"%s\" but found %d."), *InLine, RequestStatusLineComponents.Num());
+            UE_LOGF(LogRtspMedia, Warning, "Expected 3 components in RTSP request status line \"%ls\" but found %d.", *InLine, RequestStatusLineComponents.Num());
             return false;
         }
 

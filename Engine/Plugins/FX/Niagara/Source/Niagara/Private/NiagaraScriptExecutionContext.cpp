@@ -297,13 +297,13 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 			const TArray<UNiagaraDataInterface*>& DataInterfaces = GetDataInterfaces();
 
 			SCOPE_CYCLE_COUNTER(STAT_NiagaraRebindDataInterfaceFunctionTable);
-			// UE_LOG(LogNiagara, Log, TEXT("Updating data interfaces for script %s"), *Script->GetFullName());
+			// UE_LOGF(LogNiagara, Log, "Updating data interfaces for script %ls", *Script->GetFullName());
 
 			// We must make sure that the data interfaces match up between the original script values and our overrides...
 			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
 			if (ScriptDataInterfaceInfos.Num() != DataInterfaces.Num())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Mismatch between Niagara Exectuion Context data interfaces and those in it's script!"));
+				UE_LOGF(LogNiagara, Warning, "Mismatch between Niagara Exectuion Context data interfaces and those in it's script!");
 				return false;
 			}
 
@@ -324,7 +324,7 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 						}
 						else
 						{
-							UE_LOG(LogNiagara, Warning, TEXT("Failed to resolve User Pointer for UserPtrTable[%d] looking for DI: %s for system: %s"),
+							UE_LOGF(LogNiagara, Warning, "Failed to resolve User Pointer for UserPtrTable[%d] looking for DI: %ls for system: %ls",
 								UserPtrIdx,
 								*Interface->GetName(),
 								*ParentSystemInstance->GetSystem()->GetName());
@@ -396,7 +396,7 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 
 						if (!LocalFunction.IsBound())
 						{
-							UE_LOG(LogNiagara, Error, TEXT("Could not Get VMExternalFunction '%s'.. emitter will not run!"), *BindingInfo.Name.ToString());
+							UE_LOGF(LogNiagara, Error, "Could not Get VMExternalFunction '%ls'.. emitter will not run!", *BindingInfo.Name.ToString());
 							bSuccessfullyMapped = false;
 						}
 						break;
@@ -414,7 +414,7 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 			{
 				if (FunctionTable[i] == nullptr)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Invalid Function Table Entry! %s"), *ScriptExecutableData.CalledVMExternalFunctions[i].Name.ToString());
+					UE_LOGF(LogNiagara, Warning, "Invalid Function Table Entry! %ls", *ScriptExecutableData.CalledVMExternalFunctions[i].Name.ToString());
 				}
 			}
 
@@ -428,7 +428,7 @@ bool FNiagaraScriptExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemIn
 
 			if (!bSuccessfullyMapped)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Error building data interface function table!"));
+				UE_LOGF(LogNiagara, Warning, "Error building data interface function table!");
 				FunctionTable.Empty();
 				return false;
 			}
@@ -517,7 +517,7 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 			const auto& ScriptDataInterfaces = ScriptParameterStore->GetDataInterfaces();
 			if (ScriptDataInterfaceInfos.Num() != ScriptDataInterfaces.Num())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Error building data interface function table for system script! %s"), *Instance->GetSystem()->GetPathName());
+				UE_LOGF(LogNiagara, Warning, "Error building data interface function table for system script! %ls", *Instance->GetSystem()->GetPathName());
 				FunctionTable.Empty();
 				return false;
 			}
@@ -586,7 +586,7 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 
 				if (FuncInfo.Function.IsBound() == false)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Error building data interface function table for system script!"));
+					UE_LOGF(LogNiagara, Warning, "Error building data interface function table for system script!");
 					FunctionTable.Empty();
 					return false;
 				}
@@ -594,7 +594,7 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 
 			if (FunctionTable.Num() != ExtFunctionInfo.Num())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Error building data interface function table for system script!"));
+				UE_LOGF(LogNiagara, Warning, "Error building data interface function table for system script!");
 				FunctionTable.Empty();
 				return false;
 			}
@@ -608,7 +608,7 @@ bool FNiagaraSystemScriptExecutionContext::Tick(class FNiagaraSystemInstance* In
 			{
 				if (FunctionTable[i] == nullptr)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Invalid Function Table Entry! %s"), *ScriptExecutableData.CalledVMExternalFunctions[i].Name.ToString());
+					UE_LOGF(LogNiagara, Warning, "Invalid Function Table Entry! %ls", *ScriptExecutableData.CalledVMExternalFunctions[i].Name.ToString());
 				}
 			}
 		}

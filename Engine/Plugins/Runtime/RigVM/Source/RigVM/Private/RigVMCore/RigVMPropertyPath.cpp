@@ -57,7 +57,7 @@ FRigVMPropertyPath::FRigVMPropertyPath(const FProperty* InProperty, const FStrin
 			{
 				Segments.Empty();
 #if UE_BUILD_DEBUG
-				UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'."), *InSegmentPath, *InProperty->GetPathName())
+				UE_LOGF(LogRigVM, Warning, "Unable to resolve property path '%ls' for property '%ls'.", *InSegmentPath, *InProperty->GetPathName())
 #endif
 				return;
 			}
@@ -84,7 +84,7 @@ FRigVMPropertyPath::FRigVMPropertyPath(const FProperty* InProperty, const FStrin
 		{
 			Segments.Empty();
 #if UE_BUILD_DEBUG
-			UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'. FSetProperty is not supported."), *InSegmentPath, *InProperty->GetPathName())
+			UE_LOGF(LogRigVM, Warning, "Unable to resolve property path '%ls' for property '%ls'. FSetProperty is not supported.", *InSegmentPath, *InProperty->GetPathName())
 #endif
 			return;
 		}

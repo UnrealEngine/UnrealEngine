@@ -26,7 +26,7 @@ UInputMappingContext* UXRCreativeBlueprintableTool::GetToolInputMappingContext()
 		else if (Settings->Handedness == EXRCreativeHandedness::Left && !LeftHandedInputMappingContext)
 		{
 			InputMappingContext = RightHandedInputMappingContext;
-			UE_LOG(LogXRCreativeToolset, Warning, TEXT("Handedness is Left but no Left Handed Input Mapping Context found in Toolset - Using RightHand."));
+			UE_LOGF(LogXRCreativeToolset, Warning, "Handedness is Left but no Left Handed Input Mapping Context found in Toolset - Using RightHand.");
 		}
 	
 	#endif

@@ -101,21 +101,21 @@ void FAvaTransitionTreeActions::ImportTransitionTree(UAvaTransitionTree* InTempl
 {
 	if (!InTemplateTree)
 	{
-		UE_LOG(LogAvaEditorTransition, Error, TEXT("Failed to Import Transition Tree. Template Tree is null"));
+		UE_LOGF(LogAvaEditorTransition, Error, "Failed to Import Transition Tree. Template Tree is null");
 		return;
 	}
 
 	UAvaTransitionTree* TransitionTree = Owner.GetTransitionTree();
 	if (!TransitionTree)
 	{
-		UE_LOG(LogAvaEditorTransition, Error, TEXT("Failed to Import Transition Tree. Target Tree is null"));
+		UE_LOGF(LogAvaEditorTransition, Error, "Failed to Import Transition Tree. Target Tree is null");
 		return;
 	}
 
 	UAvaTransitionTreeEditorData* TemplateEditorData = Cast<UAvaTransitionTreeEditorData>(InTemplateTree->EditorData);
 	if (!TemplateEditorData)
 	{
-		UE_LOG(LogAvaEditorTransition, Error, TEXT("Failed to Import Transition Tree. Editor Data is null in Template '%s'."), *InTemplateTree->GetFullName());
+		UE_LOGF(LogAvaEditorTransition, Error, "Failed to Import Transition Tree. Editor Data is null in Template '%ls'.", *InTemplateTree->GetFullName());
 		return;
 	}
 

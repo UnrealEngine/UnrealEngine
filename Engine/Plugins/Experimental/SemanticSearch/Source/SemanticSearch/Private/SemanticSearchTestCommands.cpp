@@ -23,7 +23,7 @@ static TArray<FAssetData> GetAssetsInIndexedFolders(IAssetRegistry& AssetRegistr
 	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 	if (!Settings || Settings->IndexedPaths.IsEmpty())
 	{
-		UE_LOG(LogSemanticSearch, Warning, TEXT("GetAssetsInIndexedFolders: no indexed paths configured in Semantic Search settings"));
+		UE_LOGF(LogSemanticSearch, Warning, "GetAssetsInIndexedFolders: no indexed paths configured in Semantic Search settings");
 		return {};
 	}
 
@@ -43,7 +43,7 @@ static TArray<FAssetData> GetAssetsInIndexedFolders(IAssetRegistry& AssetRegistr
 				++Added;
 			}
 		}
-		UE_LOG(LogSemanticSearch, Log, TEXT("GetAssetsInIndexedFolders: '%s' -> %d assets (%d new)"), *Dir.Path, FolderAssets.Num(), Added);
+		UE_LOGF(LogSemanticSearch, Log, "GetAssetsInIndexedFolders: '%ls' -> %d assets (%d new)", *Dir.Path, FolderAssets.Num(), Added);
 	}
 	return Result;
 }
@@ -68,7 +68,7 @@ static FAutoConsoleCommand IndexStatsCommand(
 		TSharedPtr<IVectorIndex> VectorIndex = Searcher.GetVectorIndex();
 		if (!VectorIndex)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("No vector index is registered."));
+			UE_LOGF(LogSemanticSearch, Warning, "No vector index is registered.");
 			return;
 		}
 
@@ -84,7 +84,7 @@ static FAutoConsoleCommand IndexStatsCommand(
 			}
 		}
 		const int32 Total = Assets.Num();
-		UE_LOG(LogSemanticSearch, Log, TEXT("Index: %lld entries | Folder assets: %d total, %d indexed, %d not indexed (%d dims)"),
+		UE_LOGF(LogSemanticSearch, Log, "Index: %lld entries | Folder assets: %d total, %d indexed, %d not indexed (%d dims)",
 			VectorIndex->GetCount(), Total, Indexed, Total - Indexed, VectorIndex->GetDimension());
 	})
 );
@@ -100,13 +100,13 @@ static FAutoConsoleCommand IndexAllCommand(
 		TSharedPtr<IVectorIndex> VectorIndex = Searcher.GetVectorIndex();
 		if (!VectorIndex)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("No vector index is registered."));
+			UE_LOGF(LogSemanticSearch, Warning, "No vector index is registered.");
 			return;
 		}
 
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 		TArray<FAssetData> Assets = GetAssetsInIndexedFolders(AssetRegistry);
-		UE_LOG(LogSemanticSearch, Log, TEXT("IndexAll: found %d assets in indexed folders"), Assets.Num());
+		UE_LOGF(LogSemanticSearch, Log, "IndexAll: found %d assets in indexed folders", Assets.Num());
 
 		int32 Queued = 0;
 		int32 AlreadyIndexed = 0;
@@ -122,7 +122,7 @@ static FAutoConsoleCommand IndexAllCommand(
 				++Queued;
 			}
 		}
-		UE_LOG(LogSemanticSearch, Log, TEXT("IndexAll: queued %d assets for indexing, %d already indexed"),
+		UE_LOGF(LogSemanticSearch, Log, "IndexAll: queued %d assets for indexing, %d already indexed",
 			Queued, AlreadyIndexed);
 	})
 );
@@ -135,7 +135,7 @@ static FAutoConsoleCommand TestSearchCommand(
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("Usage: SemanticSearch.TestSearch <query text> [K=10]"));
+			UE_LOGF(LogSemanticSearch, Warning, "Usage: SemanticSearch.TestSearch <query text> [K=10]");
 			return;
 		}
 
@@ -156,7 +156,7 @@ static FAutoConsoleCommand TestSearchCommand(
 		Searcher.EnsureInitialized(1536);
 
 		const FString QueryText = FString::Join(TConstArrayView<FString>(Args).Left(QueryArgCount), TEXT(" "));
-		UE_LOG(LogSemanticSearch, Log, TEXT("Searching for: \"%s\" (K=%d)"), *QueryText, K);
+		UE_LOGF(LogSemanticSearch, Log, "Searching for: \"%ls\" (K=%d)", *QueryText, K);
 
 		// Build ID -> asset path map from all configured indexed folders
 		TMap<int64, FString> IDToPath;
@@ -173,17 +173,17 @@ static FAutoConsoleCommand TestSearchCommand(
 			{
 				if (!Response.ErrorMessage.IsEmpty())
 				{
-					UE_LOG(LogSemanticSearch, Error, TEXT("Embedding failed: %s"), *Response.ErrorMessage);
+					UE_LOGF(LogSemanticSearch, Error, "Embedding failed: %ls", *Response.ErrorMessage);
 					return;
 				}
 
 				TArray<FHybridSearchResult> Results = Searcher.Search(QueryText, Response.Embedding, K);
 
-				UE_LOG(LogSemanticSearch, Log, TEXT("Top %d results:"), Results.Num());
+				UE_LOGF(LogSemanticSearch, Log, "Top %d results:", Results.Num());
 				for (int32 i = 0; i < Results.Num(); ++i)
 				{
 					const FString* Path = IDToPath.Find(Results[i].ID);
-					UE_LOG(LogSemanticSearch, Log, TEXT("  [%d] rrf=%.4f  vec_dist=%.4f  bm25=%.4f  %s"),
+					UE_LOGF(LogSemanticSearch, Log, "  [%d] rrf=%.4f  vec_dist=%.4f  bm25=%.4f  %ls",
 						i + 1,
 						Results[i].RRFScore,
 						Results[i].VectorDistance,
@@ -202,21 +202,21 @@ static FAutoConsoleCommand TestCaptionCommand(
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("Usage: SemanticSearch.TestCaption <image_file_path>"));
+			UE_LOGF(LogSemanticSearch, Warning, "Usage: SemanticSearch.TestCaption <image_file_path>");
 			return;
 		}
 
 		const FString FilePath = Args[0];
 		if (!FPaths::FileExists(FilePath))
 		{
-			UE_LOG(LogSemanticSearch, Error, TEXT("File not found: %s"), *FilePath);
+			UE_LOGF(LogSemanticSearch, Error, "File not found: %ls", *FilePath);
 			return;
 		}
 
 		TArray<uint8> FileData;
 		if (!FFileHelper::LoadFileToArray(FileData, *FilePath))
 		{
-			UE_LOG(LogSemanticSearch, Error, TEXT("Failed to load file: %s"), *FilePath);
+			UE_LOGF(LogSemanticSearch, Error, "Failed to load file: %ls", *FilePath);
 			return;
 		}
 
@@ -232,7 +232,7 @@ static FAutoConsoleCommand TestCaptionCommand(
 		Media.Data = MoveTemp(FileData);
 		Request.AssetMedia.Add(MoveTemp(Media));
 
-		UE_LOG(LogSemanticSearch, Log, TEXT("Sending caption request (%s, %d bytes)..."), *MimeType, Request.AssetMedia[0].Data.Num());
+		UE_LOGF(LogSemanticSearch, Log, "Sending caption request (%ls, %d bytes)...", *MimeType, Request.AssetMedia[0].Data.Num());
 
 		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
 		Provider->GenerateCaptionAsync(MoveTemp(Request),
@@ -240,14 +240,14 @@ static FAutoConsoleCommand TestCaptionCommand(
 			{
 				if (!Response.ErrorMessage.IsEmpty())
 				{
-					UE_LOG(LogSemanticSearch, Error, TEXT("Caption failed: %s"), *Response.ErrorMessage);
+					UE_LOGF(LogSemanticSearch, Error, "Caption failed: %ls", *Response.ErrorMessage);
 					return;
 				}
 
-				UE_LOG(LogSemanticSearch, Log, TEXT("Caption: %s"), *Response.Caption);
+				UE_LOGF(LogSemanticSearch, Log, "Caption: %ls", *Response.Caption);
 				if (Response.Keywords.Num() > 0)
 				{
-					UE_LOG(LogSemanticSearch, Log, TEXT("Keywords: %s"), *FString::Join(Response.Keywords, TEXT(", ")));
+					UE_LOGF(LogSemanticSearch, Log, "Keywords: %ls", *FString::Join(Response.Keywords, TEXT(", ")));
 				}
 			}, nullptr);
 	})
@@ -269,7 +269,7 @@ static FAutoConsoleCommand TestEmbeddingCommand(
 			Text = TEXT("A red wooden chair with four legs");
 		}
 
-		UE_LOG(LogSemanticSearch, Log, TEXT("Generating embedding for: \"%s\""), *Text);
+		UE_LOGF(LogSemanticSearch, Log, "Generating embedding for: \"%ls\"", *Text);
 
 		TSharedPtr<FRemoteEmbeddingProvider> Provider = GetOrCreateProvider();
 		Provider->GenerateEmbeddingAsync(Text,
@@ -277,14 +277,14 @@ static FAutoConsoleCommand TestEmbeddingCommand(
 			{
 				if (!Response.ErrorMessage.IsEmpty())
 				{
-					UE_LOG(LogSemanticSearch, Error, TEXT("Embedding failed: %s"), *Response.ErrorMessage);
+					UE_LOGF(LogSemanticSearch, Error, "Embedding failed: %ls", *Response.ErrorMessage);
 					return;
 				}
 
-				UE_LOG(LogSemanticSearch, Log, TEXT("Embedding: %d dimensions"), Response.Embedding.Num());
+				UE_LOGF(LogSemanticSearch, Log, "Embedding: %d dimensions", Response.Embedding.Num());
 				if (!Response.ModelVersion.IsEmpty())
 				{
-					UE_LOG(LogSemanticSearch, Log, TEXT("Model: %s"), *Response.ModelVersion);
+					UE_LOGF(LogSemanticSearch, Log, "Model: %ls", *Response.ModelVersion);
 				}
 
 				if (Response.Embedding.Num() > 0)
@@ -296,7 +296,7 @@ static FAutoConsoleCommand TestEmbeddingCommand(
 						if (i > 0) Vals += TEXT(", ");
 						Vals += FString::Printf(TEXT("%.6f"), Response.Embedding[i]);
 					}
-					UE_LOG(LogSemanticSearch, Log, TEXT("First %d values: [%s, ...]"), Preview, *Vals);
+					UE_LOGF(LogSemanticSearch, Log, "First %d values: [%ls, ...]", Preview, *Vals);
 				}
 			}, nullptr);
 	})

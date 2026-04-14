@@ -17,6 +17,6 @@ void ADatasmithImportedSequencesActor::PlayLevelSequence(ULevelSequence* Sequenc
 {
     if(SequenceToPlay)
     {
-        UE_LOG(LogTemp, Log, TEXT("Play %s"), *SequenceToPlay->GetName());
+        UE_LOGF(LogTemp, Log, "Play %ls", *SequenceToPlay->GetName());
     }
 }

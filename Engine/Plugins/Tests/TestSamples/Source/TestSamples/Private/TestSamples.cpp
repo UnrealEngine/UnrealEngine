@@ -40,36 +40,36 @@ void FTestSamplesModule::OnTestStart(FAutomationTestBase* Test)
 {
 	if (Test != nullptr)
 	{
-		UE_LOG(LogTestSamples, Verbose, TEXT("Starting test: %s"), *Test->GetTestFullName())
+		UE_LOGF(LogTestSamples, Verbose, "Starting test: %ls", *Test->GetTestFullName())
 	}
 }
 void FTestSamplesModule::OnTestEnd(FAutomationTestBase* Test)
 {
 	if (Test != nullptr)
 	{
-		UE_LOG(LogTestSamples, Verbose, TEXT("Ending test: %s"), *Test->GetTestFullName())
+		UE_LOGF(LogTestSamples, Verbose, "Ending test: %ls", *Test->GetTestFullName())
 	}
 
 }
 
 void FTestSamplesModule::OnBeforeAllTests()
 {
-	UE_LOG(LogTestSamples, Verbose, TEXT("Start running tests"));
+	UE_LOGF(LogTestSamples, Verbose, "Start running tests");
 }
 
 void FTestSamplesModule::OnAfterAllTests()
 {
-	UE_LOG(LogTestSamples, Verbose, TEXT("Running tests completed"));
+	UE_LOGF(LogTestSamples, Verbose, "Running tests completed");
 }
 
 void FTestSamplesModule::OnEnteringTestSection(const FString& Section)
 {
-	UE_LOG(LogTestSamples, Verbose, TEXT("Entering section %s"), *Section);
+	UE_LOGF(LogTestSamples, Verbose, "Entering section %ls", *Section);
 }
 
 void FTestSamplesModule::OnLeavingTestSection(const FString& Section)
 {
-	UE_LOG(LogTestSamples, Verbose, TEXT("Leaving section %s"), *Section);
+	UE_LOGF(LogTestSamples, Verbose, "Leaving section %ls", *Section);
 }
 
 #undef LOCTEXT_NAMESPACE

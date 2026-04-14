@@ -13,7 +13,7 @@
 void IPCGGraphExecutionState::AddToManagedResources(UPCGManagedResource* InResource)
 {
 	ensure(false);
-	UE_LOG(LogPCG, Error, TEXT("Use FPCGManagedResourceContainerHelper with GetManagedResourceContainer instead."));
+	UE_LOGF(LogPCG, Error, "Use FPCGManagedResourceContainerHelper with GetManagedResourceContainer instead.");
 }
 
 IPCGBaseSubsystem* IPCGGraphExecutionState::GetSubsystem() const

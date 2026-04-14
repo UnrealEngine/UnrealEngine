@@ -467,7 +467,7 @@ namespace UE::DMX::GDTF
 
 			if (OverlappingFunction)
 			{
-				UE_LOG(LogDMXEditor, Warning, TEXT("Mode '%s' contains many matrices, but this version of Unreal Engine only supports one matrix. Skipping import of mode."), *InOutMode.ModeName);
+				UE_LOGF(LogDMXEditor, Warning, "Mode '%ls' contains many matrices, but this version of Unreal Engine only supports one matrix. Skipping import of mode.", *InOutMode.ModeName);
 				InOutMode.Functions.Reset();
 				InOutMode.bFixtureMatrixEnabled = false;
 				InOutMode.FixtureMatrixConfig.CellAttributes.Reset();

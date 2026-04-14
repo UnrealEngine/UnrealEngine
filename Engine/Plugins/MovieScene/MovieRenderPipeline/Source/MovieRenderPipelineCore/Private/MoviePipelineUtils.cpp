@@ -620,7 +620,7 @@ namespace MoviePipeline
 				Node->CameraCutSection->SetIsActive(bInActive);
 				Node->CameraCutSection->MarkAsChanged();
 
-				UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("Disabled CameraCutSection: %s while soloing shot."), *GetNameSafe(Node->CameraCutSection.Get()));
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "Disabled CameraCutSection: %ls while soloing shot.", *GetNameSafe(Node->CameraCutSection.Get()));
 			}
 
 			if (Node->Section.IsValid())
@@ -628,7 +628,7 @@ namespace MoviePipeline
 				Node->Section->SetIsActive(bInActive);
 				Node->Section->MarkAsChanged();
 
-				UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("Disabled SubSequenceSection: %s while soloing shot."), *GetNameSafe(Node->Section.Get()));
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "Disabled SubSequenceSection: %ls while soloing shot.", *GetNameSafe(Node->Section.Get()));
 			}
 
 			Node = Node->GetParent();
@@ -695,7 +695,7 @@ namespace MoviePipeline
 						FFrameNumber LowerCheckBoundFrame = FFrameRate::TransformTime(LowerCheckBound, InShot->ShotInfo.CachedTickResolution, InRootDisplayRate).FloorToFrame();
 						FFrameNumber UpperCheckBoundFrame = FFrameRate::TransformTime(UpperCheckBound, InShot->ShotInfo.CachedTickResolution, InRootDisplayRate).FloorToFrame();
 
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%s %s] Due to Temporal sub-sampling or handle frames, evaluation will occur outside of shot boundaries (from frame %d to %d). Section %s (Binding: %s) starts during this time period and cannot be auto-expanded. Please extend this section to start on frame %d. (All times listed are relative to the root sequence)"),
+						UE_LOGF(LogMovieRenderPipeline, Warning, "[%ls %ls] Due to Temporal sub-sampling or handle frames, evaluation will occur outside of shot boundaries (from frame %d to %d). Section %ls (Binding: %ls) starts during this time period and cannot be auto-expanded. Please extend this section to start on frame %d. (All times listed are relative to the root sequence)",
 							*InShot->OuterName, *InShot->InnerName, LowerCheckBoundFrame.Value, UpperCheckBoundFrame.Value,
 							*SectionName, *BindingName, LowerCheckBoundFrame.Value);
 					}
@@ -890,7 +890,7 @@ namespace UE
 
 			if (!InOutFilenameFormatString.Contains(InToken, ESearchCase::IgnoreCase))
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Missing expected %s format token on node '%s' in branch '%s'. Automatically adding!"), InToken.GetData(), *InNodeName.ToString(), *InBranchName.ToString());
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Missing expected %ls format token on node '%ls' in branch '%ls'. Automatically adding!", InToken.GetData(), *InNodeName.ToString(), *InBranchName.ToString());
 
 				// Search for a frame number in the output string
 				int32 FrameNumberIndex = INDEX_NONE;
@@ -926,7 +926,7 @@ namespace UE
 			{
 				if (!InOutFilenameFormatString.Contains(TEXT("{render_pass}"), ESearchCase::IgnoreCase))
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Multiple render passes exported but no {render_pass} format found. Automatically adding!"));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Multiple render passes exported but no {render_pass} format found. Automatically adding!");
 
 					// Search for a frame number in the output string
 					int32 FrameNumberIndex = INDEX_NONE;
@@ -958,7 +958,7 @@ namespace UE
 			{
 				if (!InOutFilenameFormatString.Contains(TEXT("{camera_name}"), ESearchCase::IgnoreCase))
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Multiple cameras exported but no {camera_name} format found. Automatically adding!"));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Multiple cameras exported but no {camera_name} format found. Automatically adding!");
 
 					// Search for a frame number in the output string
 					int32 FrameNumberIndex = INDEX_NONE;
@@ -1005,7 +1005,7 @@ namespace UE
 				{
 					// Previously, the frame number identifier would be inserted so that files would not be overwritten. However, users prefer to have exact control over the filename.
 					//InOutFilenameFormatString.Append(TEXT("{file_dup}.{frame_number}"));
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Frame number identifier not found. Files may be overwritten."));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Frame number identifier not found. Files may be overwritten.");
 				}
 				else
 				{

@@ -245,7 +245,7 @@ bool URCSetAssetByPathBehaviour::SetInternalAsset(UObject* SetterObject)
 			UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(ExposedProperty->GetBoundObject());
 			StaticMeshComponent->SetStaticMesh(Cast<UStaticMesh>(SetterObject));
 			
-			UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behaviour sets Static Mesh Asset %s"), *SetterObject->GetName());
+			UE_LOGF(LogRemoteControl, Verbose, "Path Behaviour sets Static Mesh Asset %ls", *SetterObject->GetName());
 			return true;
 		}
 		
@@ -256,7 +256,7 @@ bool URCSetAssetByPathBehaviour::SetInternalAsset(UObject* SetterObject)
 				MaterialOwnerComponent->SetMaterial(0, Cast<UMaterial>(SetterObject));
 			}
 			
-			UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behaviour sets Material Asset %s"), *SetterObject->GetName());
+			UE_LOGF(LogRemoteControl, Verbose, "Path Behaviour sets Material Asset %ls", *SetterObject->GetName());
 			return true;
 		}
 
@@ -296,17 +296,17 @@ bool URCSetAssetByPathBehaviour::SetInternalAsset(UObject* SetterObject)
 			{
 				World->DestroyActor(OldActor);
 				
-				UE_LOG(LogRemoteControl, Verbose, TEXT("Path Behaviour sets Blueprint Asset %s"), *SetterObject->GetName());
+				UE_LOGF(LogRemoteControl, Verbose, "Path Behaviour sets Blueprint Asset %ls", *SetterObject->GetName());
 				return true;
 			}
 
-			UE_LOG(LogRemoteControl, Error, TEXT("Path Behaviour unable to delete old Actor %s"), *OldActor->GetName());
+			UE_LOGF(LogRemoteControl, Error, "Path Behaviour unable to delete old Actor %ls", *OldActor->GetName());
 			OldActor->UObject::Rename(*OldActorName.ToString(), OldActor->GetOuter(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 			OldActor->RegisterAllComponents();
 		}
 	}
 	
-	UE_LOG(LogRemoteControl, Error, TEXT("Path Behaviour fails to set Asset %s"), *SetterObject->GetName());
+	UE_LOGF(LogRemoteControl, Error, "Path Behaviour fails to set Asset %ls", *SetterObject->GetName());
 	return false;
 }
 
@@ -556,7 +556,7 @@ void URCSetAssetByPathBehaviour::ReadFileHttpHandler(FHttpRequestPtr HttpRequest
 
 	if (bSucceeded && HttpResponse.IsValid())
 	{
-		UE_LOG(LogTemp, Verbose, TEXT("ReadFile request complete, Url=%s Code=%d"), *HttpRequest->GetURL(), HttpResponse->GetResponseCode());
+		UE_LOGF(LogTemp, Verbose, "ReadFile request complete, Url=%ls Code=%d", *HttpRequest->GetURL(), HttpResponse->GetResponseCode());
 
 		const TArray<uint8> ResponseBuffer = HttpResponse->GetContent();
 		if (UTexture2D* HttpTexture = UKismetRenderingLibrary::ImportBufferAsTexture2D(this, ResponseBuffer))

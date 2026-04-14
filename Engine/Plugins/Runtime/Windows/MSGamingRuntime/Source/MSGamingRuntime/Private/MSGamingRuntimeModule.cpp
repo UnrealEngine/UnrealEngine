@@ -42,7 +42,7 @@ public:
 		}
 #else
 		// otherwise there's no GRDK support compiled in this build
-		UE_LOG(LogInit, Warning, TEXT("This title was not built with GDK support"));
+		UE_LOGF(LogInit, Warning, "This title was not built with GDK support");
 		bIsInitialized = true;
 #endif // WITH_GRDK
 
@@ -80,11 +80,11 @@ private:
 		{
 			if (bIsAvailable)
 			{
-				UE_LOG(LogGDK, Log, TEXT("Shutting down previous GDK environment for PIE"));
+				UE_LOGF(LogGDK, Log, "Shutting down previous GDK environment for PIE");
 				IGDKRuntimeModule::Get().Internal_TeardownForPIE();
 			}
 
-			UE_LOG(LogGDK, Log, TEXT("Initializing GDK environment for PIE"));
+			UE_LOGF(LogGDK, Log, "Initializing GDK environment for PIE");
 			IGDKRuntimeModule::Get().Internal_InitForPIE();
 			bIsAvailable = IGDKRuntimeModule::Get().IsAvailable();
 			bIsInitialized = true;
@@ -98,7 +98,7 @@ private:
 		{
 			ExecuteOnGameThread(UE_SOURCE_LOCATION, [this]()
 			{
-				UE_LOG(LogGDK, Log, TEXT("Shutting down GDK environment for PIE"));
+				UE_LOGF(LogGDK, Log, "Shutting down GDK environment for PIE");
 				IGDKRuntimeModule::Get().Internal_TeardownForPIE();
 				bIsAvailable = false;
 			});

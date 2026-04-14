@@ -435,7 +435,7 @@ UMediaTexture* UMediaPlateComponent::GetMediaTexture(int32 Index)
 	else
 	{
 		UE_CALL_ONCE([Index](){
-			UE_LOG(LogMediaPlate, Warning, TEXT("Material does not support texture index %d. Either remove the number of cross fades or change the material."), Index);
+			UE_LOGF(LogMediaPlate, Warning, "Material does not support texture index %d. Either remove the number of cross fades or change the material.", Index);
 		});
 	}
 	return MediaTexture;
@@ -474,17 +474,17 @@ void UMediaPlateComponent::Open()
 			{
 				if (!PlayMediaSource(MediaSource, bPlayOnOpen))
 				{
-					UE_LOG(LogMediaPlate, Warning, TEXT("Open Failed: failed to open media source \"%s\"."), *MediaSource->GetUrl());	
+					UE_LOGF(LogMediaPlate, Warning, "Open Failed: failed to open media source \"%ls\".", *MediaSource->GetUrl());	
 				}
 			}
 			else
 			{
-				UE_LOG(LogMediaPlate, Warning, TEXT("Open Failed: no media source specified."));
+				UE_LOGF(LogMediaPlate, Warning, "Open Failed: no media source specified.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogMediaPlate, Warning, TEXT("Open Failed: missing media player."));
+			UE_LOGF(LogMediaPlate, Warning, "Open Failed: missing media player.");
 		}
 	}
 	else
@@ -1719,7 +1719,7 @@ UMediaSoundComponent* UMediaPlateComponent::CreateMediaSoundComponent()
 	// Media player must be valid.
 	if (!MediaPlayer)
 	{
-		UE_LOG(LogMediaPlate, Error, TEXT("Failed to create MediaSoundComponent: Missing Media Player."));
+		UE_LOGF(LogMediaPlate, Error, "Failed to create MediaSoundComponent: Missing Media Player.");
 		return nullptr;
 	}
 	
@@ -1730,7 +1730,7 @@ UMediaSoundComponent* UMediaPlateComponent::CreateMediaSoundComponent()
 		return NewSoundComponent;
 	}
 			
-	UE_LOG(LogMediaPlate, Error, TEXT("Failed to create MediaSoundComponent."));
+	UE_LOGF(LogMediaPlate, Error, "Failed to create MediaSoundComponent.");
 	return nullptr;
 }
 

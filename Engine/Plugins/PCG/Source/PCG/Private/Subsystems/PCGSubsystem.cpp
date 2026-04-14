@@ -565,7 +565,7 @@ void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 	TArray<UPCGComponent*> NotGeneratedComponents;
 	TArray<UPCGComponent*> DirtyGeneratedComponents;
 
-	UE_LOG(LogPCG, Log, TEXT("--- Logging Abnormal PCG Component States ---"));
+	UE_LOGF(LogPCG, Log, "--- Logging Abnormal PCG Component States ---");
 
 	UPCGActorHelpers::ForEachActorInWorld(GetWorld(), AActor::StaticClass(), [bGroupByState, &DeactivatedComponents, &NotGeneratedComponents, &DirtyGeneratedComponents](AActor* InActor)
 	{
@@ -587,7 +587,7 @@ void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 				}
 				else
 				{
-					UE_LOG(LogPCG, Log, TEXT("%s - %s - Deactivated Component"), *InActor->GetName(), *PCGComponent->GetName());
+					UE_LOGF(LogPCG, Log, "%ls - %ls - Deactivated Component", *InActor->GetName(), *PCGComponent->GetName());
 				}
 			}
 			else if (!PCGComponent->bGenerated && PCGComponent->GenerationTrigger != EPCGComponentGenerationTrigger::GenerateAtRuntime)
@@ -598,7 +598,7 @@ void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 				}
 				else
 				{
-					UE_LOG(LogPCG, Log, TEXT("%s - %s - Not Generated Component"), *InActor->GetName(), *PCGComponent->GetName());
+					UE_LOGF(LogPCG, Log, "%ls - %ls - Not Generated Component", *InActor->GetName(), *PCGComponent->GetName());
 				}
 			}
 			else if (PCGComponent->bDirtyGenerated)
@@ -609,7 +609,7 @@ void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 				}
 				else
 				{
-					UE_LOG(LogPCG, Log, TEXT("%s - %s - Dirty Generated Component "), *InActor->GetName(), *PCGComponent->GetName());
+					UE_LOGF(LogPCG, Log, "%ls - %ls - Dirty Generated Component ", *InActor->GetName(), *PCGComponent->GetName());
 				}
 			}
 		}
@@ -619,25 +619,25 @@ void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 
 	if (bGroupByState)
 	{
-		UE_LOG(LogPCG, Log, TEXT("--- Deactivated PCG Components ---"));
+		UE_LOGF(LogPCG, Log, "--- Deactivated PCG Components ---");
 		for (UPCGComponent* Component : DeactivatedComponents)
 		{
 			check(Component && Component->GetOwner());
-			UE_LOG(LogPCG, Log, TEXT("%s - %s"), *Component->GetOwner()->GetName(), *Component->GetName());
+			UE_LOGF(LogPCG, Log, "%ls - %ls", *Component->GetOwner()->GetName(), *Component->GetName());
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("--- Not Generated Components ---"));
+		UE_LOGF(LogPCG, Log, "--- Not Generated Components ---");
 		for (UPCGComponent* Component : NotGeneratedComponents)
 		{
 			check(Component && Component->GetOwner());
-			UE_LOG(LogPCG, Log, TEXT("%s - %s"), *Component->GetOwner()->GetName(), *Component->GetName());
+			UE_LOGF(LogPCG, Log, "%ls - %ls", *Component->GetOwner()->GetName(), *Component->GetName());
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("--- Dirty Components ---"));
+		UE_LOGF(LogPCG, Log, "--- Dirty Components ---");
 		for (UPCGComponent* Component : DirtyGeneratedComponents)
 		{
 			check(Component && Component->GetOwner());
-			UE_LOG(LogPCG, Log, TEXT("%s - %s"), *Component->GetOwner()->GetName(), *Component->GetName());
+			UE_LOGF(LogPCG, Log, "%ls - %ls", *Component->GetOwner()->GetName(), *Component->GetName());
 		}
 	}
 }
@@ -866,7 +866,7 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, uint32 
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("[ScheduleComponent] Didn't schedule any task."));
+		UE_LOGF(LogPCG, Error, "[ScheduleComponent] Didn't schedule any task.");
 		if (PCGComponent)
 		{
 			PCGComponent->OnProcessGraphAborted();
@@ -1167,7 +1167,7 @@ FPCGTaskId UPCGSubsystem::ForAllOverlappingCells(UPCGComponent* InComponent, con
 {
 	if (!GraphExecutor || !PCGWorldActor)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[ForAllOverlappingCells] GraphExecutor or PCGWorldActor is null."));
+		UE_LOGF(LogPCG, Error, "[ForAllOverlappingCells] GraphExecutor or PCGWorldActor is null.");
 		return InvalidPCGTaskId;
 	}
 
@@ -1314,13 +1314,13 @@ APCGPartitionActor* UPCGSubsystem::FindOrCreatePCGPartitionActor(const FPCGGridD
 
 	if (!World)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[FindOrCreatePCGPartitionActor] World is null."));
+		UE_LOGF(LogPCG, Error, "[FindOrCreatePCGPartitionActor] World is null.");
 		return nullptr;
 	}
 
 	if (!PCGWorldActor)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[FindOrCreatePCGPartitionActor] PCGWorldActor is null."));
+		UE_LOGF(LogPCG, Error, "[FindOrCreatePCGPartitionActor] PCGWorldActor is null.");
 		return nullptr;
 	}
 
@@ -1854,7 +1854,7 @@ void UPCGSubsystem::BuildLandscapeCache(bool bQuiet, bool bForceBuild)
 	}
 	else if(!bQuiet)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Unable to build landscape cache because either the world is null or there is no PCG world actor"));
+		UE_LOGF(LogPCG, Error, "Unable to build landscape cache because either the world is null or there is no PCG world actor");
 	}
 }
 

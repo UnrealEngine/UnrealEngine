@@ -52,9 +52,9 @@ static TAutoConsoleVariable<int32> CVarAlwaysSuspendBroadcastUndoRedo(TEXT("Conc
 
 void ReportCurrentTransactionState()
 {
-	UE_LOG(LogConcert, Display, TEXT("Undo/Redo GIsTransacting is %s."), GIsTransacting ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogConcert, Display, TEXT("GEditor->CanTransact() is %s."), GEditor && GEditor->CanTransact() ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogConcert, Display, TEXT("GEditor->IsTransactionActive() is %s."), GEditor && GEditor->IsTransactionActive() ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogConcert, Display, "Undo/Redo GIsTransacting is %ls.", GIsTransacting ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogConcert, Display, "GEditor->CanTransact() is %ls.", GEditor && GEditor->CanTransact() ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogConcert, Display, "GEditor->IsTransactionActive() is %ls.", GEditor && GEditor->IsTransactionActive() ? TEXT("true") : TEXT("false"));
 }
 
 void ResetTransaction()
@@ -585,7 +585,7 @@ void ProcessTransactionEvent(const FConcertTransactionEventBase& InEvent, const 
 		{
 			FConcertSyncObjectReader AnnotationReader(InLocalIdentifierTablePtr, WorldRemapper, InVersionInfo, TransactionObject, ObjectUpdate.SerializedAnnotationData);
 			TransactionAnnotation = TransactionObject->CreateAndRestoreTransactionAnnotation(AnnotationReader);
-			UE_CLOG(!TransactionAnnotation.IsValid(), LogConcert, Warning, TEXT("Object '%s' had transaction annotation data that failed to restore!"), *TransactionObject->GetPathName());
+			UE_CLOGF(!TransactionAnnotation.IsValid(), LogConcert, Warning, "Object '%ls' had transaction annotation data that failed to restore!", *TransactionObject->GetPathName());
 		}
 
 		// Notify before changing anything
@@ -885,7 +885,7 @@ void FConcertClientTransactionBridge::HandleTransactionStateChanged(const FTrans
 			break;
 		}
 
-		UE_LOG(LogConcert, VeryVerbose, TEXT("Transaction %s (%s): %s"), *InTransactionContext.TransactionId.ToString(), *InTransactionContext.OperationId.ToString(), TransactionStateString);
+		UE_LOGF(LogConcert, VeryVerbose, "Transaction %ls (%ls): %ls", *InTransactionContext.TransactionId.ToString(), *InTransactionContext.OperationId.ToString(), TransactionStateString);
 	}
 
 	// Create, finalize, or remove an ongoing transaction
@@ -945,8 +945,8 @@ void LogTransactionEventDetails(UObject* InObject, const FTransactionObjectEvent
 			break;
 	}
 
-	UE_LOG(LogConcert, VeryVerbose,
-		   TEXT("%s Transaction %s (%s, %s):%s %s:%s (%s property changes, %s object changes)"),
+	UE_LOGF(LogConcert, VeryVerbose,
+		   "%ls Transaction %ls (%ls, %ls):%ls %ls:%ls (%ls property changes, %ls object changes)",
 		   (bIsTracked ? TEXT("Tracked") : TEXT("Untracked")),
 		   *InTransactionEvent.GetTransactionId().ToString(),
 		   *InTransactionEvent.GetOperationId().ToString(),

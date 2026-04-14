@@ -779,7 +779,7 @@ bool FEdModeGeometry::FindFromCache( TArray<HGeomMidPoints>& raGeomData, FGeomOb
 			// If we didn't locate them all inform the user
 			if ( rGeomData.VertexPool.Num() != 0 )
 			{
-				UE_LOG(LogGeometryMode, Warning, TEXT( "Unable to find %d Vertex(s) in new BSP" ), rGeomData.VertexPool.Num() );
+				UE_LOGF(LogGeometryMode, Warning, "Unable to find %d Vertex(s) in new BSP", rGeomData.VertexPool.Num() );
 				bSucess = false;
 			}
 
@@ -803,7 +803,7 @@ bool FEdModeGeometry::FindFromCache( TArray<HGeomMidPoints>& raGeomData, FGeomOb
 			// If we didn't locate them all inform the user
 			if ( rGeomData.EdgePool.Num() != 0 )
 			{
-				UE_LOG(LogGeometryMode, Warning, TEXT( "Unable to find %d Edge(s) in new BSP" ), rGeomData.EdgePool.Num() );
+				UE_LOGF(LogGeometryMode, Warning, "Unable to find %d Edge(s) in new BSP", rGeomData.EdgePool.Num() );
 				bSucess = false;
 			}
 
@@ -827,14 +827,14 @@ bool FEdModeGeometry::FindFromCache( TArray<HGeomMidPoints>& raGeomData, FGeomOb
 			// If we didn't locate them all inform the user
 			if ( rGeomData.PolyPool.Num() != 0 )
 			{
-				UE_LOG(LogGeometryMode, Warning, TEXT( "Unable to find %d Poly(s) in new BSP" ), rGeomData.PolyPool.Num() );
+				UE_LOGF(LogGeometryMode, Warning, "Unable to find %d Poly(s) in new BSP", rGeomData.PolyPool.Num() );
 				bSucess = false;
 			}
 
 			// If we didn't locate them all inform the user, then remove from the data pool
 			if ( !bSucess )
 			{
-				UE_LOG(LogGeometryMode, Warning, TEXT( "Unable to resolve %s Brush in new BSP, see above" ), *rGeomData.ActualBrush->GetName() );
+				UE_LOGF(LogGeometryMode, Warning, "Unable to resolve %ls Brush in new BSP, see above", *rGeomData.ActualBrush->GetName() );
 			}
 			bRet = bSucess;
 			raGeomData.RemoveAt(i--);
@@ -844,7 +844,7 @@ bool FEdModeGeometry::FindFromCache( TArray<HGeomMidPoints>& raGeomData, FGeomOb
 	// If we didn't locate the brush inform the user
 	if ( !bFound )
 	{
-		UE_LOG(LogGeometryMode, Warning, TEXT( "Unable to find %s Brush(s) in new BSP" ), *rGeomObject.ActualBrush->GetName() );
+		UE_LOGF(LogGeometryMode, Warning, "Unable to find %ls Brush(s) in new BSP", *rGeomObject.ActualBrush->GetName() );
 	}
 	return bRet;
 }
@@ -944,7 +944,7 @@ void FEdModeGeometry::GetFromSource()
 				{
 #ifdef BSP_RESELECT__ALL_OR_NOTHING
 					// If it didn't succeed, don't attempt to reselect anything as the user will only end up moving part of their previous selection
-					UE_LOG(LogGeometryMode, Warning, TEXT( "Unable to find all previously selected geometry data, resetting selection" ) );
+					UE_LOGF(LogGeometryMode, Warning, "Unable to find all previously selected geometry data, resetting selection" );
 					SelectedGeom.Empty();
 					GeomData.Empty();
 					bFound = false;

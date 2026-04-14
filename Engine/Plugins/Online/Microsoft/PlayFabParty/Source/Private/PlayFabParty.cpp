@@ -16,7 +16,7 @@ FString GetPlayFabPartyErrorMessage(const PartyError ErrorCode)
 	const PartyError GetErrorResultCode = Party::PartyManager::GetErrorMessage(ErrorCode, &ErrorString);
 	if (PARTY_FAILED(GetErrorResultCode))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to get error message for error code %u due to %u"), ErrorCode, GetErrorResultCode);
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to get error message for error code %u due to %u", ErrorCode, GetErrorResultCode);
 
 		return FString(TEXT("Unknown Error"));
 	}

@@ -49,7 +49,7 @@ bool FDisplayClusterProjectionVIOSOPolicy::HandleStartScene(IDisplayClusterViewp
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Couldn't read VIOSO configuration from the config file for viewport -'%s'"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Couldn't read VIOSO configuration from the config file for viewport -'%ls'", *InViewport->GetId());
 		}
 
 		return false;
@@ -68,7 +68,7 @@ bool FDisplayClusterProjectionVIOSOPolicy::HandleStartScene(IDisplayClusterViewp
 		ViewIt = MakeShared<FDisplayClusterProjectionVIOSOPolicyViewData>(VIOSOLibrary, ViosoConfigData, InViewport, ViewIndex++);
 	}
 
-	UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("VIOSO policy has been initialized: %s"), *ViosoConfigData.ToString());
+	UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "VIOSO policy has been initialized: %ls", *ViosoConfigData.ToString());
 
 	return true;
 }
@@ -107,7 +107,7 @@ bool FDisplayClusterProjectionVIOSOPolicy::CalculateView(IDisplayClusterViewport
 		if (!FDisplayClusterProjectionPolicyBase::IsEditorOperationMode(InViewport))
 		{
 			// Vioso api used, but failed inside math. The config base matrix or vioso geometry is invalid
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Couldn't Calculate View for VIOSO viewport '%s'"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Couldn't Calculate View for VIOSO viewport '%ls'", *InViewport->GetId());
 		}
 
 		return false;

@@ -36,7 +36,7 @@ TSharedRef<IPropertyTypeCustomization> FGLTFMaterialBakeSizeCustomization::MakeI
 
 void FGLTFMaterialBakeSizeCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)
 {
-	UE_LOG(LogTemp, Warning, TEXT("FGLTFMaterialBakeSettingsDetails: %s"), *FGLTFMaterialBakeSize::StaticStruct()->GetName());
+	UE_LOGF(LogTemp, Warning, "FGLTFMaterialBakeSettingsDetails: %ls", *FGLTFMaterialBakeSize::StaticStruct()->GetName());
 	StructPropertyHandle = PropertyHandle;
 
 	UStruct* Struct = FGLTFMaterialBakeSize::StaticStruct();

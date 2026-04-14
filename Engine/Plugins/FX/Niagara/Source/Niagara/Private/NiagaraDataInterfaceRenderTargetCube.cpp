@@ -425,7 +425,7 @@ bool UNiagaraDataInterfaceRenderTargetCube::InitPerInstanceData(void* PerInstanc
 	{
 		if (bValidGpuDataInterface)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NDIRTCube failed to find a render target format that supports UAV store"));
+			UE_LOGF(LogNiagara, Warning, "NDIRTCube failed to find a render target format that supports UAV store");
 			return false;
 		}
 		return true;
@@ -555,7 +555,7 @@ void UNiagaraDataInterfaceRenderTargetCube::VMSetFormat(FVectorVMExternalFunctio
 
 			if (bInheritUserParameterSettings && InstData->RTUserParamBinding.GetValue<UTextureRenderTargetCube>())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Overriding inherited volume render target format"));
+				UE_LOGF(LogNiagara, Warning, "Overriding inherited volume render target format");
 			}
 		}
 	}
@@ -595,7 +595,7 @@ bool UNiagaraDataInterfaceRenderTargetCube::PerInstanceTick(void* PerInstanceDat
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("RenderTarget UserParam is required but invalid."));
+			UE_LOGF(LogNiagara, Error, "RenderTarget UserParam is required but invalid.");
 		}
 	}
 		

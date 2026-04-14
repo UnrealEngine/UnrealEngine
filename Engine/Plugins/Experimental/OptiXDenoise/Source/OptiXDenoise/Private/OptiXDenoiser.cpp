@@ -23,7 +23,7 @@ namespace UE::OptiXDenoiser
 	{
 		if (Level < LOG_CALLBACK_LEVEL)
 		{
-			UE_LOG(LogOptiXDenoise, Log, TEXT("[%d][%s]: %s"), Level, *FString(ANSI_TO_TCHAR(Tag)), *FString(ANSI_TO_TCHAR(Message)));
+			UE_LOGF(LogOptiXDenoise, Log, "[%d][%ls]: %ls", Level, *FString(ANSI_TO_TCHAR(Tag)), *FString(ANSI_TO_TCHAR(Message)));
 
 		}
 	}
@@ -117,7 +117,7 @@ namespace UE::OptiXDenoiser
 			}
 			else
 			{
-				UE_LOG(LogOptiXDenoise, Warning, TEXT("SetTexture | Cuda surface object is null"));
+				UE_LOGF(LogOptiXDenoise, Warning, "SetTexture | Cuda surface object is null");
 			}
 		}
 	}
@@ -224,7 +224,7 @@ namespace UE::OptiXDenoiser
 #if PLATFORM_WINDOWS
 		else if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			UE_LOG(LogOptiXDenoise, Error, TEXT("OptiX Denoiser does not support D3D11. Please use other RHI."));
+			UE_LOGF(LogOptiXDenoise, Error, "OptiX Denoiser does not support D3D11. Please use other RHI.");
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
@@ -234,19 +234,19 @@ namespace UE::OptiXDenoiser
 			}
 			else
 			{
-				UE_LOG(LogOptiXDenoise, Error, TEXT("OptiX Denoiser is only supported on NVIDIA device. Current RHI - %s"), GDynamicRHI->GetName());
+				UE_LOGF(LogOptiXDenoise, Error, "OptiX Denoiser is only supported on NVIDIA device. Current RHI - %ls", GDynamicRHI->GetName());
 			}
 		}
 #endif
 		else
 		{
-			UE_LOG(LogOptiXDenoise, Error, TEXT("OptiX Denoiser is only supported on NVIDIA device. Current RHI - %s"), GDynamicRHI->GetName());
+			UE_LOGF(LogOptiXDenoise, Error, "OptiX Denoiser is only supported on NVIDIA device. Current RHI - %ls", GDynamicRHI->GetName());
 		}
 	}
 
 	void FOptiXImageFactory::SetTextureCUDAVulkan(TSharedPtr<FOptiXImage2D> FOptiXImageData, const FTextureRHIRef& Texture)
 	{
-		UE_LOG(LogOptiXDenoise, Error, TEXT("OptiX Denoiser is not supported on Vulkan Yet."));
+		UE_LOGF(LogOptiXDenoise, Error, "OptiX Denoiser is not supported on Vulkan Yet.");
 	}
 
 #if PLATFORM_WINDOWS
@@ -263,7 +263,7 @@ namespace UE::OptiXDenoiser
 		HRESULT QueryResult;
 		if ((QueryResult = NativeD3D12Resource->GetDevice(IID_PPV_ARGS(OwnerDevice.GetInitReference()))) != S_OK)
 		{
-			UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to get DX texture handle for importing memory to CUDA: %d (Get Device)"), QueryResult);
+			UE_LOGF(LogOptiXDenoise, Error, "Failed to get DX texture handle for importing memory to CUDA: %d (Get Device)", QueryResult);
 		}
 
 		//
@@ -272,7 +272,7 @@ namespace UE::OptiXDenoiser
 		HANDLE D3D12TextureHandle;
 		if ((QueryResult = OwnerDevice->CreateSharedHandle(NativeD3D12Resource, NULL, GENERIC_ALL, NULL, &D3D12TextureHandle)) != S_OK)
 		{
-			UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to get DX texture handle for importing memory to CUDA: %d"), QueryResult);
+			UE_LOGF(LogOptiXDenoise, Error, "Failed to get DX texture handle for importing memory to CUDA: %d", QueryResult);
 		}
 
 		FCUDAModule::CUDA().cuCtxPushCurrent(FModuleManager::GetModuleChecked<FCUDAModule>("CUDA").GetCudaContext());
@@ -293,7 +293,7 @@ namespace UE::OptiXDenoiser
 			CUresult Result = FCUDAModule::CUDA().cuImportExternalMemory(&MappedExternalMemory, &CudaExtMemHandleDesc);
 			if (Result != CUDA_SUCCESS)
 			{
-				UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to import external memory error: %d"), Result);
+				UE_LOGF(LogOptiXDenoise, Error, "Failed to import external memory error: %d", Result);
 			}
 		}
 
@@ -320,7 +320,7 @@ namespace UE::OptiXDenoiser
 			CUresult Result = FCUDAModule::CUDA().cuExternalMemoryGetMappedMipmappedArray(&MappedMipArray, MappedExternalMemory, &MipmapDesc);
 			if (Result != CUDA_SUCCESS)
 			{
-				UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to bind mipmappedArray error: %d"), Result);
+				UE_LOGF(LogOptiXDenoise, Error, "Failed to bind mipmappedArray error: %d", Result);
 			}
 		}
 
@@ -328,7 +328,7 @@ namespace UE::OptiXDenoiser
 		CUresult MipMapArrGetLevelErr = FCUDAModule::CUDA().cuMipmappedArrayGetLevel(&MappedArray, MappedMipArray, 0);
 		if (MipMapArrGetLevelErr != CUDA_SUCCESS)
 		{
-			UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to bind to mip 0."));
+			UE_LOGF(LogOptiXDenoise, Error, "Failed to bind to mip 0.");
 		}
 
 		// Bind to surface object
@@ -341,7 +341,7 @@ namespace UE::OptiXDenoiser
 			CUresult Result = FCUDAModule::CUDA().cuSurfObjectCreate(&CuSurfaceObject, &CudaResourceDesc);
 			if (Result != CUDA_SUCCESS)
 			{
-				UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to create surface object error: %d"), Result);
+				UE_LOGF(LogOptiXDenoise, Error, "Failed to create surface object error: %d", Result);
 			}
 		}
 
@@ -359,7 +359,7 @@ namespace UE::OptiXDenoiser
 
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to destroy Surface Object: %d"), Result);
+					UE_LOGF(LogOptiXDenoise, Error, "Failed to destroy Surface Object: %d", Result);
 				}
 			}
 
@@ -368,7 +368,7 @@ namespace UE::OptiXDenoiser
 				CUresult Result = FCUDAModule::CUDA().cuArrayDestroy(MappedArray);
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to destroy MappedArray: %d"), Result);
+					UE_LOGF(LogOptiXDenoise, Error, "Failed to destroy MappedArray: %d", Result);
 				}
 			}
 
@@ -377,7 +377,7 @@ namespace UE::OptiXDenoiser
 				CUresult Result = FCUDAModule::CUDA().cuMipmappedArrayDestroy(MappedMipArray);
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to destroy MappedMipArray: %d"), Result);
+					UE_LOGF(LogOptiXDenoise, Error, "Failed to destroy MappedMipArray: %d", Result);
 				}
 			}
 
@@ -386,7 +386,7 @@ namespace UE::OptiXDenoiser
 				CUresult Result = FCUDAModule::CUDA().cuDestroyExternalMemory(MappedExternalMemory);
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogOptiXDenoise, Error, TEXT("Failed to destroy MappedExternalMemoryArray: %d"), Result);
+					UE_LOGF(LogOptiXDenoise, Error, "Failed to destroy MappedExternalMemoryArray: %d", Result);
 				}
 			}
 

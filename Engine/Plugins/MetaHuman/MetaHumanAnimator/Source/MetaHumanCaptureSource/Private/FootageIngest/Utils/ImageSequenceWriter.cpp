@@ -55,7 +55,7 @@ bool FImageSequenceWriter::Open(const FString& InDirPath)
 	//	Create the directory if it doesn't exist.
 	if (!FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*InDirPath))
 	{
-		UE_LOG(LogMetaHumanImageSequenceWriter, Error, TEXT("Failed to create the image sequence directory: %s"), *InDirPath);
+		UE_LOGF(LogMetaHumanImageSequenceWriter, Error, "Failed to create the image sequence directory: %ls", *InDirPath);
 		return false;
 	}
 
@@ -77,7 +77,7 @@ bool FImageSequenceWriter::Append(IMediaTextureSample* InTexture)
 
 	if (!Handle)
 	{
-		UE_LOG(LogMetaHumanImageSequenceWriter, Error, TEXT("Cannot open the file: %s"), *JPEGFileName);
+		UE_LOGF(LogMetaHumanImageSequenceWriter, Error, "Cannot open the file: %ls", *JPEGFileName);
 		return false;
 	}
 
@@ -85,7 +85,7 @@ bool FImageSequenceWriter::Append(IMediaTextureSample* InTexture)
 	{
 		if (!Handle->Write(static_cast<const uint8*>(Buffer), InTexture->GetStride()) || !Handle->Flush())
 		{
-			UE_LOG(LogMetaHumanImageSequenceWriter, Error, TEXT("Cannot write the content of the file: %s"), *JPEGFileName);
+			UE_LOGF(LogMetaHumanImageSequenceWriter, Error, "Cannot write the content of the file: %ls", *JPEGFileName);
 			return false;
 		}
 	}
@@ -131,12 +131,12 @@ bool FImageSequenceWriter::Append(IMediaTextureSample* InTexture)
 
 			FString ErrorString(Error);
 
-			UE_LOG(LogMetaHumanImageSequenceWriter, Error, TEXT("Failed to apply transform to image: %d. Error: %s"), SequenceIndex, *ErrorString);
+			UE_LOGF(LogMetaHumanImageSequenceWriter, Error, "Failed to apply transform to image: %d. Error: %ls", SequenceIndex, *ErrorString);
 			return false;
 		}
 		if (!Handle->Write(OutBuffer, OutBufferSize) || !Handle->Flush())
 		{
-			UE_LOG(LogMetaHumanImageSequenceWriter, Error, TEXT("Cannot write the content of the file: %s"), *JPEGFileName);
+			UE_LOGF(LogMetaHumanImageSequenceWriter, Error, "Cannot write the content of the file: %ls", *JPEGFileName);
 			return false;
 		}
 	}

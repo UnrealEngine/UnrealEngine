@@ -89,7 +89,7 @@ bool FPlayTimeLimitImpl::Tick(float DeltaTime)
 					User->SetLastKnownRewardRate(RewardRate);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 					// Do we want this to log in shipping builds?
-					UE_LOG(LogPlayTimeLimit, Log, TEXT("FPlayTimeLimitImpl: User [%s] RewardRate changed from %0.2f to %0.2f"), *User->GetUserId()->ToDebugString(), LastKnownRewardRate, RewardRate);
+					UE_LOGF(LogPlayTimeLimit, Log, "FPlayTimeLimitImpl: User [%ls] RewardRate changed from %0.2f to %0.2f", *User->GetUserId()->ToDebugString(), LastKnownRewardRate, RewardRate);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				}
 
@@ -125,17 +125,17 @@ void FPlayTimeLimitImpl::RegisterUser(const FUniqueNetId& UserId)
 			}
 			else
 			{
-				UE_LOG(LogPlayTimeLimit, Warning, TEXT("FPlayTimeLimitImpl: OnRequestCreateUser Delegate returned a null User."));
+				UE_LOGF(LogPlayTimeLimit, Warning, "FPlayTimeLimitImpl: OnRequestCreateUser Delegate returned a null User.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogPlayTimeLimit, Warning, TEXT("FPlayTimeLimitImpl: No OnRequestCreateUser delegate bound."));
+			UE_LOGF(LogPlayTimeLimit, Warning, "FPlayTimeLimitImpl: No OnRequestCreateUser delegate bound.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogPlayTimeLimit, Log, TEXT("FPlayTimeLimitImpl: User [%s] already registered"), *UserId.ToDebugString());
+		UE_LOGF(LogPlayTimeLimit, Log, "FPlayTimeLimitImpl: User [%ls] already registered", *UserId.ToDebugString());
 	}
 }
 
@@ -148,7 +148,7 @@ void FPlayTimeLimitImpl::UnregisterUser(const FUniqueNetId& UserId)
 	}
 	else
 	{
-		UE_LOG(LogPlayTimeLimit, Log, TEXT("FPlayTimeLimitImpl: User [%s] not registered"), *UserId.ToDebugString());
+		UE_LOGF(LogPlayTimeLimit, Log, "FPlayTimeLimitImpl: User [%ls] not registered", *UserId.ToDebugString());
 	}
 }
 
@@ -188,7 +188,7 @@ void FPlayTimeLimitImpl::MockUser(const FUniqueNetId& UserId, const bool bHasTim
 		{
 			User->SetNextNotificationTime(TOptional<double>());
 		}
-		UE_LOG(LogPlayTimeLimit, Log, TEXT("MockUser: UserId=%s, bHasTimeLimit=%s, CurrentPlayTimeMinutes=%d, SecondsToNextNotification=%d"), *UserId.ToDebugString(), bHasTimeLimit ? TEXT("true") : TEXT("false"), static_cast<int32>(CurrentPlayTimeMinutes), SecondsToNextNotification);
+		UE_LOGF(LogPlayTimeLimit, Log, "MockUser: UserId=%ls, bHasTimeLimit=%ls, CurrentPlayTimeMinutes=%d, SecondsToNextNotification=%d", *UserId.ToDebugString(), bHasTimeLimit ? TEXT("true") : TEXT("false"), static_cast<int32>(CurrentPlayTimeMinutes), SecondsToNextNotification);
 	}
 #endif
 }
@@ -206,7 +206,7 @@ void FPlayTimeLimitImpl::NotifyNow()
 
 void FPlayTimeLimitImpl::DumpState()
 {
-	UE_LOG(LogPlayTimeLimit, Display, TEXT("FPlayTimeLimitImpl::DumpState: Begin"));
+	UE_LOGF(LogPlayTimeLimit, Display, "FPlayTimeLimitImpl::DumpState: Begin");
 	if (Users.Num() != 0)
 	{
 		const double Now = FPlatformTime::Seconds();
@@ -223,19 +223,19 @@ void FPlayTimeLimitImpl::DumpState()
 			{
 				NextNotificationTimeString = TEXT("n/a");
 			}
-			UE_LOG(LogPlayTimeLimit, Display, TEXT("  User [%s]"), *User->GetUserId()->ToDebugString());
-			UE_LOG(LogPlayTimeLimit, Display, TEXT("    HasTimeLimit: [%s]"), User->HasTimeLimit() ? TEXT("true") : TEXT("false"));
-			UE_LOG(LogPlayTimeLimit, Display, TEXT("    NextNotificationTime: [%s]"), *NextNotificationTimeString);
-			UE_LOG(LogPlayTimeLimit, Display, TEXT("    LastKnownRewardRate: %0.2f"), User->GetLastKnownRewardRate());
-			UE_LOG(LogPlayTimeLimit, Display, TEXT("    RewardRate: %0.2f"), User->GetRewardRate());
-			UE_LOG(LogPlayTimeLimit, Display, TEXT("    PlayTimeMinutes: %d"), User->GetPlayTimeMinutes());
+			UE_LOGF(LogPlayTimeLimit, Display, "  User [%ls]", *User->GetUserId()->ToDebugString());
+			UE_LOGF(LogPlayTimeLimit, Display, "    HasTimeLimit: [%ls]", User->HasTimeLimit() ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogPlayTimeLimit, Display, "    NextNotificationTime: [%ls]", *NextNotificationTimeString);
+			UE_LOGF(LogPlayTimeLimit, Display, "    LastKnownRewardRate: %0.2f", User->GetLastKnownRewardRate());
+			UE_LOGF(LogPlayTimeLimit, Display, "    RewardRate: %0.2f", User->GetRewardRate());
+			UE_LOGF(LogPlayTimeLimit, Display, "    PlayTimeMinutes: %d", User->GetPlayTimeMinutes());
 		}
 	}
 	else
 	{
-		UE_LOG(LogPlayTimeLimit, Display, TEXT("No users"));
+		UE_LOGF(LogPlayTimeLimit, Display, "No users");
 	}
-	UE_LOG(LogPlayTimeLimit, Display, TEXT("FPlayTimeLimitImpl::DumpState: End"));
+	UE_LOGF(LogPlayTimeLimit, Display, "FPlayTimeLimitImpl::DumpState: End");
 }
 
 bool FPlayTimeLimitImpl::HasTimeLimit(const FUniqueNetId& UserId)
@@ -248,7 +248,7 @@ bool FPlayTimeLimitImpl::HasTimeLimit(const FUniqueNetId& UserId)
 	}
 	else
 	{
-		UE_LOG(LogPlayTimeLimit, Warning, TEXT("HasTimeLimit: UserId [%s] is not registered"), *UserId.ToDebugString());
+		UE_LOGF(LogPlayTimeLimit, Warning, "HasTimeLimit: UserId [%ls] is not registered", *UserId.ToDebugString());
 	}
 	return bHasTimeLimit;
 }
@@ -263,7 +263,7 @@ int32 FPlayTimeLimitImpl::GetPlayTimeMinutes(const FUniqueNetId& UserId)
 	}
 	else
 	{
-		UE_LOG(LogPlayTimeLimit, Warning, TEXT("GetPlayTimeMinutes: UserId [%s] is not registered"), *UserId.ToDebugString());
+		UE_LOGF(LogPlayTimeLimit, Warning, "GetPlayTimeMinutes: UserId [%ls] is not registered", *UserId.ToDebugString());
 	}
 	return PlayTimeMinutes;
 }
@@ -278,7 +278,7 @@ float FPlayTimeLimitImpl::GetRewardRate(const FUniqueNetId& UserId)
 	}
 	else
 	{
-		UE_LOG(LogPlayTimeLimit, Warning, TEXT("GetRewardRate: UserId [%s] is not registered"), *UserId.ToDebugString());
+		UE_LOGF(LogPlayTimeLimit, Warning, "GetRewardRate: UserId [%ls] is not registered", *UserId.ToDebugString());
 	}
 	if (RewardRate > 1.0f || RewardRate < 0.0f)
 	{
@@ -287,7 +287,7 @@ float FPlayTimeLimitImpl::GetRewardRate(const FUniqueNetId& UserId)
 		if (!bWarned)
 		{
 			const int32 PlayTimeMinutes = GetPlayTimeMinutes(UserId);
-			UE_LOG(LogPlayTimeLimit, Warning, TEXT("GetRewardRate: Received RewardRate=%0.2f (Expected range: [0.0, 1.0]). PlayTimeMinutes=%d. Clamping to the expected range."), RewardRate, PlayTimeMinutes);
+			UE_LOGF(LogPlayTimeLimit, Warning, "GetRewardRate: Received RewardRate=%0.2f (Expected range: [0.0, 1.0]). PlayTimeMinutes=%d. Clamping to the expected range.", RewardRate, PlayTimeMinutes);
 			bWarned = true;
 		}
 		RewardRate = FMath::Clamp(RewardRate, 0.0f, 1.0f);

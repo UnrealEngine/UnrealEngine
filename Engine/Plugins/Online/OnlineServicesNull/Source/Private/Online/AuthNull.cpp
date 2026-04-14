@@ -109,7 +109,7 @@ void FAccountInfoRegistryNULL::Unregister(FAccountId AccountId)
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FAccountInfoRegistryNULL::Unregister] Failed to find account [%s]."), *ToLogString(AccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[FAccountInfoRegistryNULL::Unregister] Failed to find account [%ls].", *ToLogString(AccountId));
 	}
 }
 
@@ -226,7 +226,7 @@ TArray<uint8> FOnlineAccountIdRegistryNull::ToReplicationData(const FAccountId& 
 		const FString& AccountIdString = Registry.FindIdValue(AccountId);
 		ReplicationData.SetNumUninitialized(AccountIdString.Len());
 		StringToBytes(AccountIdString, ReplicationData.GetData(), ReplicationData.Num());
-		UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[FOnlineAccountIdRegistryNull::ToReplicationData] StringToBytes on [%s] returned %d len"), *AccountIdString, ReplicationData.Num())
+		UE_LOGF(LogOnlineServices, VeryVerbose, "[FOnlineAccountIdRegistryNull::ToReplicationData] StringToBytes on [%ls] returned %d len", *AccountIdString, ReplicationData.Num())
 	}
 	return ReplicationData;
 }

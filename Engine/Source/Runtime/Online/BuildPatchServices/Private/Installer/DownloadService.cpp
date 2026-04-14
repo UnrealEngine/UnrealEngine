@@ -380,7 +380,7 @@ namespace BuildPatchServices
 	{
 #if USING_ADDRESS_SANITISER
 		// Force use the Request parameter to work around some MSVC-specific compiler issue in ASan.
-		UE_LOG(LogDownloadService, Verbose, TEXT("[FDownloadServiceImpl::RequestFile] %s %s received %d bytes"), *Request->GetVerb(), *Request->GetURL(), BytesReceived);
+		UE_LOGF(LogDownloadService, Verbose, "[FDownloadServiceImpl::RequestFile] %ls %ls received %d bytes", *Request->GetVerb(), *Request->GetURL(), BytesReceived);
 #endif
 		{
 			FScopeLock ScopeLock(&RequestDelegatesCS);

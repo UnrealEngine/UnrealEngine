@@ -214,7 +214,7 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraPlaybackMode(
 			{
 				if (Args.Num() != 1)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.PlaybackMode %d"), (int32)WorldManager->GetDebugPlaybackMode());
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.PlaybackMode %d", (int32)WorldManager->GetDebugPlaybackMode());
 				}
 				else
 				{
@@ -236,7 +236,7 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraPlaybackRate(
 			{
 				if (Args.Num() != 1)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.PlaybackRate %5.2f"), WorldManager->GetDebugPlaybackRate());
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.PlaybackRate %5.2f", WorldManager->GetDebugPlaybackRate());
 				}
 				else
 				{
@@ -261,11 +261,11 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraScalabilityCullingMode(
 			{
 				if (Args.Num() != 1 || Args[0].IsNumeric() == false)
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.ScalabililityCullingMode %d"), (int32)WorldManager->GetScalabilityCullingMode());
-					UE_LOG(LogNiagara, Log, TEXT("Set scalability culling mode"));
-					UE_LOG(LogNiagara, Log, TEXT("0 - Enabled. Culling is enabled as normal."));
-					UE_LOG(LogNiagara, Log, TEXT("1 - Paused. No culling will occur but FX will still be tracked internally so culling can be resumed correctly later."));
-					UE_LOG(LogNiagara, Log, TEXT("2 - Disabled. No culling will occur and no FX will be tracked. Culling may not work correctly for some FX if enabled again after this."));
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.ScalabililityCullingMode %d", (int32)WorldManager->GetScalabilityCullingMode());
+					UE_LOGF(LogNiagara, Log, "Set scalability culling mode");
+					UE_LOGF(LogNiagara, Log, "0 - Enabled. Culling is enabled as normal.");
+					UE_LOGF(LogNiagara, Log, "1 - Paused. No culling will occur but FX will still be tracked internally so culling can be resumed correctly later.");
+					UE_LOGF(LogNiagara, Log, "2 - Disabled. No culling will occur and no FX will be tracked. Culling may not work correctly for some FX if enabled again after this.");
 				}
 				else
 				{
@@ -275,7 +275,7 @@ FAutoConsoleCommandWithWorldAndArgs GCmdNiagaraScalabilityCullingMode(
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Cannot set Niagara Scalability Culling Mode on a null world."));
+				UE_LOGF(LogNiagara, Warning, "Cannot set Niagara Scalability Culling Mode on a null world.");
 			}
 		}
 	)
@@ -496,9 +496,9 @@ FNiagaraWorldManager* FNiagaraWorldManager::Get(const UWorld* World)
 	FNiagaraWorldManager** OutWorld = WorldManagers.Find(World);
 	if (OutWorld == nullptr)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Calling FNiagaraWorldManager::Get \"%s\", but Niagara has never encountered this world before. "
+		UE_LOGF(LogNiagara, Warning, "Calling FNiagaraWorldManager::Get \"%ls\", but Niagara has never encountered this world before. "
 			" This means that WorldInit never happened. This may happen in some edge cases in the editor, like saving invisible child levels, "
-			"in which case the calling context needs to be safe against this returning nullptr."), World ? *World->GetName() : TEXT("nullptr"));
+			"in which case the calling context needs to be safe against this returning nullptr.", World ? *World->GetName() : TEXT("nullptr"));
 		return nullptr;
 	}
 	return *OutWorld;
@@ -2687,9 +2687,9 @@ void FNiagaraWorldManager::SetTickGroupPriority(const int32 NiagaraTickGroupInde
 
 void FNiagaraWorldManager::DumpScalabilityState()
 {
-	UE_LOG(LogNiagara, Display, TEXT("========================================================================"));
-	UE_LOG(LogNiagara, Display, TEXT("Niagara World Manager Scalability State. %0xP - %s"), World, *World->GetPathName());
-	UE_LOG(LogNiagara, Display, TEXT("========================================================================"));
+	UE_LOGF(LogNiagara, Display, "========================================================================");
+	UE_LOGF(LogNiagara, Display, "Niagara World Manager Scalability State. %0xP - %ls", World, *World->GetPathName());
+	UE_LOGF(LogNiagara, Display, "========================================================================");
 
 	for (auto& Pair : ScalabilityManagers)
 	{
@@ -2697,7 +2697,7 @@ void FNiagaraWorldManager::DumpScalabilityState()
 		ScalabilityMan.Dump();
 	}
 
-	UE_LOG(LogNiagara, Display, TEXT("========================================================================"));
+	UE_LOGF(LogNiagara, Display, "========================================================================");
 }
 
 

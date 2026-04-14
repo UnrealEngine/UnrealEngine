@@ -982,7 +982,7 @@ ProcessPrimitivesAndTopology(
 		}
         else
         {
-			//UE_LOG(LogChaosFlesh, Display, TEXT("Unsupported topology attribute '%s' = '%s'."), 
+			//UE_LOGF(LogChaosFlesh, Display, "Unsupported topology attribute '%ls' = '%ls'.", 
 			//	*key, 
 			//	(value.size() > 128 ? value.substr(0, 64) + "<...>" + value.substr(value.size() - 64) : value).c_str());
 			std::cerr << "Unsupported topology attribute '" << std::string(TCHAR_TO_UTF8(*key))

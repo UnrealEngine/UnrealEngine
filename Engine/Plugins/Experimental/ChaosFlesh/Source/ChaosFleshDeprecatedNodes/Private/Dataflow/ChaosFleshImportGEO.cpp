@@ -84,7 +84,7 @@ FImportGEO::ReadGEOFile(const bool PrintStats) const
 #if WITH_EDITOR
 	if (!FPaths::FileExists(Filename.FilePath))
 	{
-		UE_LOG(LogImportGEO, Error, TEXT("'%s' cannot find GEO file: '%s'"),
+		UE_LOGF(LogImportGEO, Error, "'%ls' cannot find GEO file: '%ls'",
 			*GetName().ToString(), *Filename.FilePath);
 		return false;
 	}
@@ -111,7 +111,7 @@ FImportGEO::ReadGEOFile(const bool PrintStats) const
 	if (!ChaosFlesh::ReadGEO(filestr, IntVars, IntVectorVars, FloatVectorVars, IndexedStringVars, &out))
 	{
 		FString Tmp(ANSI_TO_TCHAR(errlog.c_str()));
-		UE_LOG(LogImportGEO, Error, TEXT("'%s' - Failed to read GEO file '%s'; log:\n%s"),
+		UE_LOGF(LogImportGEO, Error, "'%ls' - Failed to read GEO file '%ls'; log:\n%ls",
 			*GetName().ToString(), *Filename.FilePath, *Tmp);
 		return false;
 	}
@@ -167,11 +167,11 @@ FImportGEO::ReadGEOFile(const bool PrintStats) const
 			}
 		}
 */
-		UE_LOG(LogImportGEO, Log, TEXT("%s"), *OutStr);
+		UE_LOGF(LogImportGEO, Log, "%ls", *OutStr);
 	}
 	return true;
 #else // WITH_EDITOR
-	UE_LOG(LogImportGEO, Error, TEXT("ImportGEO node '%s' is not available on this platform."), *GetName().ToString());
+	UE_LOGF(LogImportGEO, Error, "ImportGEO node '%ls' is not available on this platform.", *GetName().ToString());
 	return false;
 #endif // WITH_EDITOR
 }
@@ -214,7 +214,7 @@ FImportGEO::Evaluate(
 					Vertices.Add(pt);
 				}
 			}
-			UE_LOG(LogImportGEO, Display, TEXT("Got %d points."), Vertices.Num());
+			UE_LOGF(LogImportGEO, Display, "Got %d points.", Vertices.Num());
 
 			auto IvIt = IntVectorVars.Find("pointref.indices");
 			if (IvIt != nullptr)
@@ -225,7 +225,7 @@ FImportGEO::Evaluate(
 				iIt = IntVars.Find("Tetrahedron_run:nprimitives");
 				int32 NumTets = iIt == nullptr ? -1 : *iIt;
 
-				UE_LOG(LogImportGEO, Display, TEXT("Tet start index: %d num tets: %d"), StartIndex, NumTets);
+				UE_LOGF(LogImportGEO, Display, "Tet start index: %d num tets: %d", StartIndex, NumTets);
 
 				const TArray<int32>& Indices = *IvIt;
 				Elements.Reserve(Indices.Num() / 4);
@@ -237,7 +237,7 @@ FImportGEO::Evaluate(
 						tet[j] = Indices[i + j];
 					Elements.Add(tet);
 				}
-				UE_LOG(LogImportGEO, Display, TEXT("Got %d tets."), Elements.Num());
+				UE_LOGF(LogImportGEO, Display, "Got %d tets.", Elements.Num());
 			}
 
 			if (Vertices.Num() && Elements.Num())
@@ -249,8 +249,8 @@ FImportGEO::Evaluate(
 
 				SetValue<const FManagedArrayCollection&>(Context, *InCollection, &Collection);
 
-				UE_LOG(LogImportGEO, Log,
-					TEXT("'%s' - Authored tetrahedral mesh of %d vertices and %d tetrahedra"),
+				UE_LOGF(LogImportGEO, Log,
+					"'%ls' - Authored tetrahedral mesh of %d vertices and %d tetrahedra",
 					*GetName().ToString(), Vertices.Num(), Elements.Num());
 			}
 		}

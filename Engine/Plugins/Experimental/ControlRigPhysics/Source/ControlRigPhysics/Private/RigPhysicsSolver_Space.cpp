@@ -210,25 +210,25 @@ FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpace
 	{
 		if (bLinearAccelerationTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected linear Acceleration (%f > %f) teleport"),
+			UE_LOGF(LogRigPhysics, Log, "Detected linear Acceleration (%f > %f) teleport",
 				SimulationSpaceData.LinearAcceleration.Length(), 
 				SimulationSpaceSettings.LinearAccelerationThresholdForTeleport);
 		}
 		if (bAngularAccelerationTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected angular Acceleration (%f > %f) teleport"),
+			UE_LOGF(LogRigPhysics, Log, "Detected angular Acceleration (%f > %f) teleport",
 				FMath::RadiansToDegrees(SimulationSpaceData.AngularAcceleration.Length()),
 				SimulationSpaceSettings.AngularAccelerationThresholdForTeleport);
 		}
 		if (bPositionTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected position (%f > %f) teleport"),
+			UE_LOGF(LogRigPhysics, Log, "Detected position (%f > %f) teleport",
 				SimulationSpaceData.LinearVelocity.Length() * SimulationSpaceState.Dt,
 				SimulationSpaceSettings.PositionChangeThresholdForTeleport);
 		}
 		if (bOrientationTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected orientation (%f > %f) teleport"),
+			UE_LOGF(LogRigPhysics, Log, "Detected orientation (%f > %f) teleport",
 				FMath::RadiansToDegrees(SimulationSpaceData.AngularVelocity.Length() * SimulationSpaceState.Dt),
 				SimulationSpaceSettings.OrientationChangeThresholdForTeleport);
 		}

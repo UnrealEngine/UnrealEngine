@@ -90,7 +90,7 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 	
 		if (FSceneOutlinerTreeItemPtr CategoryItem = Mode->CreateItemFor<FFunctionsOutlinerCategoryItem>(FOutlinerCategoryItem::FItemData{UncookedOnly::FUtils::GetAsset<UUAFRigVMAsset>(EditorData), CategoryIndex, SubCategoryName, ParentCategoryName, CategoryPath}, bCreate))
 		{			
-			UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("+ FFunctionsOutlinerCategoryItem: %s  %i"), *CategoryPath, 0);
+			UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, "+ FFunctionsOutlinerCategoryItem: %ls  %i", *CategoryPath, 0);
 			
 			return CategoryItem;
 		}
@@ -103,7 +103,7 @@ FSceneOutlinerTreeItemPtr FFunctionsOutlinerHierarchy::FindOrCreateParentItem(co
 			RetrieveSharedAssetPaths(SoftAsset, SharedVariableSourcePaths);
 			if (FSceneOutlinerTreeItemPtr AssetItem = Mode->CreateItemFor<FOutlinerAssetItem>(FOutlinerAssetItem::FItemData{SoftAsset, 0, SharedVariableSourcePaths}, bCreate))
 			{
-				UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("+ FOutlinerAssetItem: %s  %i"), *SoftAsset.GetAssetName(), 0);				
+				UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, "+ FOutlinerAssetItem: %ls  %i", *SoftAsset.GetAssetName(), 0);				
 				return AssetItem;
 			}
 		}
@@ -158,7 +158,7 @@ void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 					OutItems.Insert(Item, InsertionIndex);
 					ParsedCategories.Add(CategoryPath);
 				
-					UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("+ FFunctionsOutlinerCategoryItem: %s  %i"), *CategoryPath, 0);
+					UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, "+ FFunctionsOutlinerCategoryItem: %ls  %i", *CategoryPath, 0);
 				}
 			}			
 			
@@ -180,7 +180,7 @@ void FFunctionsOutlinerHierarchy::CreateItemsForAsset(const UUAFRigVMAssetEditor
 				{
 					EntryItem->SortValue = Index++;	
 
-					UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("\t- FFunctionsOutlinerEntryItem: %s %i %s"), *EntryItem->WeakLibraryNode.Get()->GetName(), Index, *LibraryNode->GetNodeCategory());
+					UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, "\t- FFunctionsOutlinerEntryItem: %ls %i %ls", *EntryItem->WeakLibraryNode.Get()->GetName(), Index, *LibraryNode->GetNodeCategory());
 				}
 
 				const FString CategoryPath = LibraryNode->GetNodeCategory();

@@ -326,12 +326,12 @@ void FStatsCommon::ReadStatsFromCache(const FUserStats* ExistingUserStats, const
 			const FStatValue& StatValue = OutStats.FindOrAdd(StatName, StatDefinition->DefaultValue);
 			if (StatValue.GetType() == ESchemaAttributeType::None)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("Stat Value in config definitions %s has no valid type"), *StatName);
+				UE_LOGF(LogOnlineServices, Warning, "Stat Value in config definitions %ls has no valid type", *StatName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("Make sure to add the Config.StatDefinitions array"));
+			UE_LOGF(LogOnlineServices, Warning, "Make sure to add the Config.StatDefinitions array");
 		}
 	}
 }

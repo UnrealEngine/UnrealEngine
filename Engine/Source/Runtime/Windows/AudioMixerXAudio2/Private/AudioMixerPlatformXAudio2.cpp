@@ -41,7 +41,7 @@ THIRD_PARTY_INCLUDES_END
 #define XAUDIO2_LOG_AND_HANDLE_ON_FAIL(FunctionName, Result, OnError)\
 	if (FAILED(Result))\
 	{\
-		UE_LOG(LogAudioMixer, Error, TEXT("XAudio2 Error: %s -> 0x%X: '%s', called in '%hs' (%s:%d)"),\
+		UE_LOGF(LogAudioMixer, Error, "XAudio2 Error: %ls -> 0x%X: '%ls', called in '%s' (%ls:%d)",\
 			TEXT(FunctionName), (uint32)Result, *Audio::ToErrorFString(Result), __func__, __FILEW__, __LINE__);\
 		OnError;\
 	}
@@ -175,13 +175,13 @@ namespace Audio
 			OutputAudioStreamMasteringVoice = nullptr;
 			OutputAudioStreamSourceVoice = nullptr;
 
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::PreDeviceSwap - Starting swap to [%s]"), DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
+			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::PreDeviceSwap - Starting swap to [%ls]", DeviceSwapContext->RequestedDeviceId.IsEmpty() ? TEXT("[System Default]") : *DeviceSwapContext->RequestedDeviceId);
 
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2::PreDeviceSwap - null device swap context"));
+			UE_LOGF(LogAudioMixer, Warning, "FMixerPlatformXAudio2::PreDeviceSwap - null device swap context");
 			return false;
 		}
 
@@ -190,7 +190,7 @@ namespace Audio
 	
 	void FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap()
 	{
-		UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap - enqueuing async device swap"));
+		UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::EnqueueAsyncDeviceSwap - enqueuing async device swap");
 		FScopeLock Lock(&DeviceSwapCriticalSection);
 		
 		TFunction<TUniquePtr<FDeviceSwapResult>()> AsyncDeviceSwap = [this]() mutable -> TUniquePtr<FDeviceSwapResult>
@@ -238,7 +238,7 @@ namespace Audio
 					AudioStreamInfo.DeviceInfo = DeviceSwapResult->DeviceInfo;
 
 					// Display our new XAudio2 Mastering voice details.
-					UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::PostDeviceSwap - successful Swap new Device is (NumChannels=%u, SampleRate=%u, DeviceID=%s, Name=%s), Reason=%s, InstanceID=%d, DurationMS=%.2f"),
+					UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::PostDeviceSwap - successful Swap new Device is (NumChannels=%u, SampleRate=%u, DeviceID=%ls, Name=%ls), Reason=%ls, InstanceID=%d, DurationMS=%.2f",
 						(uint32)AudioStreamInfo.DeviceInfo.NumChannels, (uint32)AudioStreamInfo.DeviceInfo.SampleRate, *AudioStreamInfo.DeviceInfo.DeviceId, *AudioStreamInfo.DeviceInfo.Name,
 						*DeviceSwapResult->SwapReason, InstanceID, DeviceSwapResult->SuccessfulDurationMs);
 
@@ -273,7 +273,7 @@ namespace Audio
 		{
 			// If another device swap was requested, don't bother resuming playback
 			AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::ResumePlaybackOnNewDevice - device swap requested during previous device swap...not resuming audio"));
+			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::ResumePlaybackOnNewDevice - device swap requested during previous device swap...not resuming audio");
 		}
 		else
 		{
@@ -308,11 +308,11 @@ namespace Audio
 		// Critical section not required here as this function is now sole owner of context
 		if (!InDeviceContext.IsValid())
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FMixerPlatformXAudio2::PerformDeviceSwap - failed due to invalid DeviceSwapContext"));
+			UE_LOGF(LogAudioMixer, Error, "FMixerPlatformXAudio2::PerformDeviceSwap - failed due to invalid DeviceSwapContext");
 			return {};
 		}
 
-		UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::PerformDeviceSwap - AsyncTask Start. Because=%s"), *InDeviceContext->DeviceSwapReason);
+		UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::PerformDeviceSwap - AsyncTask Start. Because=%ls", *InDeviceContext->DeviceSwapReason);
 
 		// Stop old engine running.
 		if (InDeviceContext->PreviousSystem)
@@ -476,7 +476,7 @@ namespace Audio
 
 		if (FAILED(XAudio2System->RegisterForCallbacks(this)))
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Failed to register for callbacks."));
+			UE_LOGF(LogAudioMixer, Error, "Failed to register for callbacks.");
 		}
 		
 		if(IAudioMixer::ShouldRecycleThreads())
@@ -651,7 +651,7 @@ namespace Audio
 			// We didn't match channel masks for all channels, revert to a default ordering
 			if (ChanCount < (uint32)OutInfo.NumChannels)
 			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("Did not find the channel type flags for audio device '%s'. Reverting to a default channel ordering."), *OutInfo.Name);
+				UE_LOGF(LogAudioMixer, Warning, "Did not find the channel type flags for audio device '%ls'. Reverting to a default channel ordering.", *OutInfo.Name);
 
 				OutInfo.OutputChannelArray.Reset();
 
@@ -768,7 +768,7 @@ namespace Audio
 
 		if (DeviceCount == 0)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("No available audio device"));
+			UE_LOGF(LogAudioMixer, Warning, "No available audio device");
 			goto Cleanup;
 		}
 
@@ -784,7 +784,7 @@ namespace Audio
 		// Make sure we're not asking for a bad device index
 		else if (InDeviceIndex >= DeviceCount)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Requested device index (%d) is larger than the number of devices available (%d)"), InDeviceIndex, DeviceCount);
+			UE_LOGF(LogAudioMixer, Error, "Requested device index (%d) is larger than the number of devices available (%d)", InDeviceIndex, DeviceCount);
 			goto Cleanup;
 		}
 		else
@@ -995,7 +995,7 @@ namespace Audio
 
 	bool FMixerPlatformXAudio2::StartAudioStream()
 	{
-		UE_LOG(LogAudioMixer, Log, TEXT("FMixerPlatformXAudio2::StartAudioStream() called. InstanceID=%d"), InstanceID);
+		UE_LOGF(LogAudioMixer, Log, "FMixerPlatformXAudio2::StartAudioStream() called. InstanceID=%d", InstanceID);
 
 		// If we already have a source voice, we can just restart it
 		if (OutputAudioStreamSourceVoice)
@@ -1034,7 +1034,7 @@ namespace Audio
 		// Lock prior to changing state to avoid race condition if there happens to be an in-flight device swap
 		FScopeLock Lock(&DeviceSwapCriticalSection);
 
-		UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::StopAudioStream() called. InstanceID=%d, StreamState=%d"),
+		UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::StopAudioStream() called. InstanceID=%d, StreamState=%d",
 			InstanceID, static_cast<int32>(AudioStreamInfo.StreamState));
 
 		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped && AudioStreamInfo.StreamState != EAudioOutputStreamState::Closed)
@@ -1093,7 +1093,7 @@ namespace Audio
 
 			if(!FirstBufferSubmitted)
 			{
-				UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::SubmitBuffer() called for the first time. InstanceID=%d"), InstanceID);
+				UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::SubmitBuffer() called for the first time. InstanceID=%d", InstanceID);
 				FirstBufferSubmitted = true;
 			}
 		}
@@ -1117,7 +1117,7 @@ namespace Audio
 				}
 				else
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("Ignoring attempt to switch to device with unsupported params: Channels=%u, SampleRate=%u, Id=%s, Name=%s"),
+					UE_LOGF(LogAudioMixer, Warning, "Ignoring attempt to switch to device with unsupported params: Channels=%u, SampleRate=%u, Id=%ls, Name=%ls",
 						(uint32)TempDeviceInfo->NumChannels, (uint32)TempDeviceInfo->SampleRate, *TempDeviceInfo->DeviceId, *TempDeviceInfo->Name);
 					return false;
 				}
@@ -1134,7 +1134,7 @@ namespace Audio
 
 		if (DeviceSwapContext.IsValid())
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::InitDeviceSwapContextInternal DeviceSwapContext in-flight, ignoring"));
+			UE_LOGF(LogAudioMixer, Display, "FMixerPlatformXAudio2::InitDeviceSwapContextInternal DeviceSwapContext in-flight, ignoring");
 			return false;
 		}
 		
@@ -1142,7 +1142,7 @@ namespace Audio
 		DeviceSwapContext = MakeUnique<FXAudio2DeviceSwapContext>(InRequestedDeviceID, InReason);
 		if (!DeviceSwapContext.IsValid())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2::InitDeviceSwapContextInternal failed to create DeviceSwapContext"));
+			UE_LOGF(LogAudioMixer, Warning, "FMixerPlatformXAudio2::InitDeviceSwapContextInternal failed to create DeviceSwapContext");
 			return false;
 		}
 
@@ -1234,7 +1234,7 @@ namespace Audio
 			}
 
 			const TCHAR* DeviceIdDebug = DeviceId ? DeviceId : TEXT("(default)");
-			UE_LOG(LogAudioMixer, Error, TEXT("CreateMasteringVoice failed with result 0x%X: %s (line: %d) with Args (NumChannels=%u, SampleRate=%u, DeviceID=%s, Name=%s)"),
+			UE_LOGF(LogAudioMixer, Error, "CreateMasteringVoice failed with result 0x%X: %ls (line: %d) with Args (NumChannels=%u, SampleRate=%u, DeviceID=%ls, Name=%ls)",
 				Result, *Audio::ToErrorFString(Result), __LINE__, NewDevice.NumChannels, NewDevice.SampleRate, DeviceIdDebug, *NewDevice.Name);
 		}
 
@@ -1252,7 +1252,7 @@ namespace Audio
 	void FMixerPlatformXAudio2::OnCriticalError(HRESULT Error)
 	{
 		// Windows should handle this via session events, log if we receive one.
-		UE_LOG(LogAudioMixer, Warning, TEXT("FMixerPlatformXAudio2::OnCriticalError: 0x%X: %s"), Error, *Audio::ToErrorFString(Error));
+		UE_LOGF(LogAudioMixer, Warning, "FMixerPlatformXAudio2::OnCriticalError: 0x%X: %ls", Error, *Audio::ToErrorFString(Error));
 	}
 	
 }

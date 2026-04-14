@@ -118,7 +118,7 @@ void FNiagaraShaderQueueTickable::ProcessQueue()
 		{
 			FNiagaraShaderMap::RemovePendingMap(NewShaderMap);
 			NewShaderMap->SetCompiledSuccessfully(false);
-			UE_LOG(LogNiagaraEditor, Log, TEXT("GPU shader compile skipped. Id %d"), NewShaderMap->GetCompilingId());
+			UE_LOGF(LogNiagaraEditor, Log, "GPU shader compile skipped. Id %d", NewShaderMap->GetCompilingId());
 			continue;
 		}
 		UNiagaraScript* CompilableScript = CastChecked<UNiagaraScript>(ShaderScript->GetBaseVMScript());
@@ -131,7 +131,7 @@ void FNiagaraShaderQueueTickable::ProcessQueue()
 			NewShaderMap->SetCompiledSuccessfully(false);
 			FNiagaraShaderMap::RemovePendingMap(NewShaderMap);
 			ShaderScript->RemoveOutstandingCompileId(NewShaderMap->GetCompilingId());
-			UE_LOG(LogNiagaraEditor, Log, TEXT("GPU shader compile skipped. Id %d"), NewShaderMap->GetCompilingId());
+			UE_LOGF(LogNiagaraEditor, Log, "GPU shader compile skipped. Id %d", NewShaderMap->GetCompilingId());
 			continue;
 		}
 
@@ -5528,7 +5528,7 @@ int32 TNiagaraHlslTranslator<GraphBridge>::GetRapidIterationParameter(const FNia
 		{
 			FString DebugConstantStr;
 			int32 OutputChunkId = GetConstant(TranslationOptions.OverrideModuleConstants[FoundIdx], &DebugConstantStr);
-			//UE_LOG(LogNiagaraEditor, Display, TEXT("Converted parameter %s to constant %s for script %s"), *RapidIterationConstantVar.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
+			//UE_LOGF(LogNiagaraEditor, Display, "Converted parameter %ls to constant %ls for script %ls", *RapidIterationConstantVar.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
 			return OutputChunkId;
 		}
 	}
@@ -7055,7 +7055,7 @@ void FNiagaraHlslTranslator::SetConstantByStaticVariable(int32& OutValue, const 
 				OutValue = VarWithValue.GetValue<int32>();
 			}
 
-			//UE_LOG(LogNiagaraEditor, Log, TEXT("SetConstantByStaticVariable Added %s (%d)"), *Var.GetName().ToString(), OutValue);
+			//UE_LOGF(LogNiagaraEditor, Log, "SetConstantByStaticVariable Added %ls (%d)", *Var.GetName().ToString(), OutValue);
 		}
 		else
 		{
@@ -7621,7 +7621,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 				{
 					FString DebugConstantStr;
 					OutputChunkId = GetConstant(TranslationOptions.OverrideModuleConstants[FoundIdx], &DebugConstantStr);
-					UE_LOG(LogNiagaraEditor, VeryVerbose, TEXT("Converted parameter %s to constant %s for script %s"), *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
+					UE_LOGF(LogNiagaraEditor, VeryVerbose, "Converted parameter %ls to constant %ls for script %ls", *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
 					return;
 				}
 				else if (InputPin != nullptr && !InputPin->bDefaultValueIsIgnored) // Use the default from the input pin because this variable was previously never encountered.
@@ -7629,7 +7629,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 					FNiagaraVariable PinVar = GraphBridge::GetPinVariable(InputPin, true, ENiagaraStructConversion::Simulation);
 					FString DebugConstantStr;
 					OutputChunkId = GetConstant(PinVar, &DebugConstantStr);
-					UE_LOG(LogNiagaraEditor, VeryVerbose, TEXT("Converted default value of parameter %s to constant %s for script %s. Likely added since this system was last compiled."), *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
+					UE_LOGF(LogNiagaraEditor, VeryVerbose, "Converted default value of parameter %ls to constant %ls for script %ls. Likely added since this system was last compiled.", *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
 					return;
 				}
 				
@@ -7772,7 +7772,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 					{
 						FString DebugConstantStr;
 						OutputChunkId = GetConstant(TranslationOptions.OverrideModuleConstants[FoundIdx], &DebugConstantStr);
-						UE_LOG(LogNiagaraEditor, Display, TEXT("Converted parameter %s to constant %s for script %s"), *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
+						UE_LOGF(LogNiagaraEditor, Display, "Converted parameter %ls to constant %ls for script %ls", *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
 						return;
 					}
 					else if (!InputPin->bDefaultValueIsIgnored) // Use the default from the input pin because this variable was previously never encountered.
@@ -7780,7 +7780,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleParameterRead(int32 ParamMapHist
 						FNiagaraVariable PinVar = GraphBridge::GetPinVariable(InputPin, true, ENiagaraStructConversion::Simulation);
 						FString DebugConstantStr;
 						OutputChunkId = GetConstant(PinVar, &DebugConstantStr);
-						UE_LOG(LogNiagaraEditor, Display, TEXT("Converted default value of parameter %s to constant %s for script %s. Likely added since this system was last compiled."), *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
+						UE_LOGF(LogNiagaraEditor, Display, "Converted default value of parameter %ls to constant %ls for script %ls. Likely added since this system was last compiled.", *Var.GetName().ToString(), *DebugConstantStr, *CompileOptions.FullName);
 						return;
 					}
 
@@ -8128,7 +8128,7 @@ template<typename GraphBridge>
 int32 TNiagaraHlslTranslator<GraphBridge>::RegisterDataInterface(const FNiagaraVariable& Var, const UNiagaraDataInterface* DataInterface, bool bPlaceholder, bool bAddParameterMapRead)
 {
 	//FString PathName = DataInterface ? *DataInterface->GetPathName() : TEXT("XX");
-	//UE_LOG(LogNiagaraEditor, Log, TEXT("RegisterDataInterface %s %s %s '%s' %s"), *Var.GetName().ToString(), *Var.GetType().GetName(), *PathName,
+	//UE_LOGF(LogNiagaraEditor, Log, "RegisterDataInterface %ls %ls %ls '%ls' %ls", *Var.GetName().ToString(), *Var.GetType().GetName(), *PathName,
 	//	bPlaceholder ? TEXT("bPlaceholder=true") : TEXT("bPlaceholder=false"));
 
 	int32 FuncParam;
@@ -8443,7 +8443,7 @@ void TNiagaraHlslTranslator<GraphBridge>::FunctionCall(const FFunctionCallNode* 
 		return;
 	}
 
-	//UE_LOG(LogNiagaraEditor, Log, TEXT("Function Call: %s %d"), *FunctionNode->GetFunctionName(), ActiveStageIdx);
+	//UE_LOGF(LogNiagaraEditor, Log, "Function Call: %ls %d", *FunctionNode->GetFunctionName(), ActiveStageIdx);
 	// We need the generated string to generate the proper signature for now.
 	FScopedBuilderFunctionCall<GraphBridge> ScopedBuilderFunctionCall(this, ActiveHistoryForFunctionCalls, FunctionNode);
 
@@ -9307,7 +9307,7 @@ void TNiagaraHlslTranslator<GraphBridge>::HandleDataInterfaceCall(FNiagaraScript
 		}
 	}
 	
-	//UE_LOG(LogNiagaraEditor, Log, TEXT("HandleDataInterfaceCall %d %s %s %s"), ActiveStageIdx, *InMatchingSignature.Name.ToString(), InMatchingSignature.bWriteFunction ? TEXT("true") : TEXT("False"), *Info.Name.ToString());
+	//UE_LOGF(LogNiagaraEditor, Log, "HandleDataInterfaceCall %d %ls %ls %ls", ActiveStageIdx, *InMatchingSignature.Name.ToString(), InMatchingSignature.bWriteFunction ? TEXT("true") : TEXT("False"), *Info.Name.ToString());
 
 	if (InMatchingSignature.bWriteFunction && CompilationOutput.ScriptData.SimulationStageMetaData.Num() > 1 && TranslationStages[ActiveStageIdx].SimulationStageIndex != -1)
 	{
@@ -10451,7 +10451,7 @@ void TNiagaraHlslTranslator<GraphBridge>::FindConstantValue(int32 InputCompileRe
 					}
 					else  if (CodeChunks[InputCompileResult].Mode == ENiagaraCodeChunkMode::Uniform)
 					{
-						//UE_LOG(LogNiagaraEditor, Log, TEXT("CompilerTag %s looking for uniform with symbol %s"), *Variable.GetName().ToString(), *CodeChunks[InputCompileResult].SymbolName);
+						//UE_LOGF(LogNiagaraEditor, Log, "CompilerTag %ls looking for uniform with symbol %ls", *Variable.GetName().ToString(), *CodeChunks[InputCompileResult].SymbolName);
 						FString VarSymbol;
 						for (const FNiagaraVariable& UniformVar : CompilationOutput.ScriptData.Parameters.Parameters)
 						{
@@ -10459,13 +10459,13 @@ void TNiagaraHlslTranslator<GraphBridge>::FindConstantValue(int32 InputCompileRe
 							VarSymbol = BuildSanitizedSymbolName(UniformVar.GetName(), true);
 							if (VarSymbol == CodeChunks[InputCompileResult].SymbolName)
 							{
-								//UE_LOG(LogNiagaraEditor, Log, TEXT("Match Found: %s == %s"), *VarSymbol, *UniformVar.GetName().ToString());
+								//UE_LOGF(LogNiagaraEditor, Log, "Match Found: %ls == %ls", *VarSymbol, *UniformVar.GetName().ToString());
 								Value = UniformVar.GetName().ToString();
 								break;
 							}
 							else
 							{
-								//UE_LOG(LogNiagaraEditor, Log, TEXT("No Match: %s != %s"), *VarSymbol, *UniformVar.GetName().ToString());
+								//UE_LOGF(LogNiagaraEditor, Log, "No Match: %ls != %ls", *VarSymbol, *UniformVar.GetName().ToString());
 							}
 						}
 						check(Value.IsEmpty() == false);//Somethings wrong if we're in a uniform chunk and we can't find it's matching variable again.

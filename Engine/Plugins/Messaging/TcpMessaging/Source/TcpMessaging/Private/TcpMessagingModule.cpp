@@ -97,7 +97,7 @@ public:
 		// load dependencies
 		if (FModuleManager::Get().LoadModule(TEXT("Networking")) == nullptr)
 		{
-			UE_LOG(LogTcpMessaging, Error, TEXT("The required module 'Networking' failed to load. Plug-in 'Tcp Messaging' cannot be used."));
+			UE_LOGF(LogTcpMessaging, Error, "The required module 'Networking' failed to load. Plug-in 'Tcp Messaging' cannot be used.");
 
 			return;
 		}
@@ -202,7 +202,7 @@ protected:
 		{
 			if (!ListenEndpointString.IsEmpty())
 			{
-				UE_LOG(LogTcpMessaging, Warning, TEXT("Invalid setting for ListenEndpoint '%s', listening disabled"), *ListenEndpointString);
+				UE_LOGF(LogTcpMessaging, Warning, "Invalid setting for ListenEndpoint '%ls', listening disabled", *ListenEndpointString);
 			}
 
 			ListenEndpoint = FIPv4Endpoint::Any;
@@ -220,7 +220,7 @@ protected:
 			}
 			else
 			{
-				UE_LOG(LogTcpMessaging, Warning, TEXT("Invalid entry for ConnectToEndpoint '%s', ignoring"), *ConnectToEndpointString);
+				UE_LOGF(LogTcpMessaging, Warning, "Invalid entry for ConnectToEndpoint '%ls', ignoring", *ConnectToEndpointString);
 			}
 		}
 
@@ -235,7 +235,7 @@ protected:
 			Status += ListenEndpoint.ToText().ToString();
 		}
 
-		UE_LOG(LogTcpMessaging, Log, TEXT("%s"), *Status);
+		UE_LOGF(LogTcpMessaging, Log, "%ls", *Status);
 
 		TSharedRef<FTcpMessageTransport, ESPMode::ThreadSafe> Transport = MakeShareable(new FTcpMessageTransport(ListenEndpoint, ConnectToEndpoints, Settings->GetConnectionRetryDelay(), Settings->GetConnectionRetryPeriod()));
 		

@@ -29,35 +29,35 @@ static FAutoConsoleCommandWithWorldAndArgs CmdSpatialReadinessPrint(
 #if !UE_BUILD_SHIPPING
 		if (World == nullptr)
 		{
-			UE_LOG(LogSpatialReadiness, Log, TEXT("Can't print spatial readiness: no world"));
+			UE_LOGF(LogSpatialReadiness, Log, "Can't print spatial readiness: no world");
 			return;
 		}
 
 		FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(World->GetPhysicsScene());
 		if (Scene == nullptr)
 		{
-			UE_LOG(LogSpatialReadiness, Log, TEXT("Can't print spatial readiness: no physics scene"));
+			UE_LOGF(LogSpatialReadiness, Log, "Can't print spatial readiness: no physics scene");
 			return;
 		}
 
 		Chaos::FPhysicsSolver* Solver = Scene->GetSolver();
 		if (Solver == nullptr)
 		{
-			UE_LOG(LogSpatialReadiness, Log, TEXT("Can't print spatial readiness: no solver"));
+			UE_LOGF(LogSpatialReadiness, Log, "Can't print spatial readiness: no solver");
 			return;
 		}
 
 		USpatialReadiness* SpatialReadiness = World->GetSubsystem<USpatialReadiness>();
 		if (SpatialReadiness == nullptr)
 		{
-			UE_LOG(LogSpatialReadiness, Log, TEXT("Can't print spatial readiness: no spatial readiness subsystem"));
+			UE_LOGF(LogSpatialReadiness, Log, "Can't print spatial readiness: no spatial readiness subsystem");
 			return;
 		}
 
 		FSpatialReadinessSimCallback* SimCallback = SpatialReadiness->GetSimCallback();
 		if (SimCallback == nullptr)
 		{
-			UE_LOG(LogSpatialReadiness, Log, TEXT("Can't print spatial readiness: no spatial readiness sim callback"));
+			UE_LOGF(LogSpatialReadiness, Log, "Can't print spatial readiness: no spatial readiness sim callback");
 			return;
 		}
 
@@ -95,7 +95,7 @@ static FAutoConsoleCommandWithWorldAndArgs CmdSpatialReadinessPrint(
 			});
 
 			// Print the string
-			UE_LOG(LogSpatialReadiness, Log, TEXT("%s"), *Builder);
+			UE_LOGF(LogSpatialReadiness, Log, "%ls", *Builder);
 		}
 
 		{
@@ -162,7 +162,7 @@ static FAutoConsoleCommandWithWorldAndArgs CmdSpatialReadinessPrint(
 				}
 
 				// Print the string
-				UE_LOG(LogSpatialReadiness, Log, TEXT("%s"), *Builder);
+				UE_LOGF(LogSpatialReadiness, Log, "%ls", *Builder);
 			});
 		}
 #endif

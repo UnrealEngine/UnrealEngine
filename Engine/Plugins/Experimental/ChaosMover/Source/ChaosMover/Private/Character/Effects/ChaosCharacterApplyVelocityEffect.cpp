@@ -20,14 +20,14 @@ bool FChaosCharacterApplyVelocityEffect::ApplyMovementEffect_Async(FApplyMovemen
 	const UChaosMoverSimulation* Simulation = Cast<UChaosMoverSimulation>(ApplyEffectParams.Simulation);
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosCharacterApplyVelocityEffect"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on ChaosCharacterApplyVelocityEffect");
 		return false;
 	}
 
 	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!SimInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosCharacterApplyVelocityEffect requires FChaosMoverSimulationDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosCharacterApplyVelocityEffect requires FChaosMoverSimulationDefaultInputs");
 		return false;
 	}
 

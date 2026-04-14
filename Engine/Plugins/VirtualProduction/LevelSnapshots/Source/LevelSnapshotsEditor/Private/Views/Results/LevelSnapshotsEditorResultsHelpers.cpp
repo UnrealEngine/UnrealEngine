@@ -97,7 +97,7 @@ void FLevelSnapshotsEditorResultsHelpers::LoopOverHandleHierarchiesAndCreateRowH
 
 	const TFieldPath<FProperty> PropertyField(Property);
 
-	UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("PropertyField is %s"), *PropertyField.ToString());
+	UE_LOGF(LogLevelSnapshots, VeryVerbose, "PropertyField is %ls", *PropertyField.ToString());
 
 	const FLevelSnapshotsEditorResultsRow::ELevelSnapshotsEditorResultsRowType ParentRowType = InDirectParentRow.Pin()->GetRowType();
 	const bool bIsParentRowContainer =
@@ -753,7 +753,7 @@ TWeakPtr<FLevelSnapshotsEditorResultsRow> FLevelSnapshotsEditorResultsHelpers::B
 	
 	NewObjectGroup->InitObjectRow(InSnapshotObject, InWorldObject,SnapshotRowGeneratorInfo, WorldRowGeneratorInfo);
 
-	UE_LOG(LogLevelSnapshots, Log, TEXT("About to loop over properties for object named %s"), *InWorldObject->GetName());
+	UE_LOGF(LogLevelSnapshots, Log, "About to loop over properties for object named %ls", *InWorldObject->GetName());
 	
 	TArray<TFieldPath<FProperty>> PropertyRowsGenerated =
 		LoopOverProperties(SnapshotRowGeneratorInfo, WorldRowGeneratorInfo,

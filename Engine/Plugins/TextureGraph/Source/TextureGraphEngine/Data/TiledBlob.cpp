@@ -111,7 +111,7 @@ TiledBlob::TiledBlob(const BufferDescriptor& InDesc, size_t NumRows, size_t NumC
 
 TiledBlob::~TiledBlob()
 {
-	UE_LOG(LogData, VeryVerbose, TEXT("Deleting TiledBlob: %s [%dx%d]"), *Desc.Name, Desc.Width, Desc.Height);
+	UE_LOGF(LogData, VeryVerbose, "Deleting TiledBlob: %ls [%dx%d]", *Desc.Name, Desc.Width, Desc.Height);
 	Tiles.Clear();
 }
 
@@ -386,7 +386,7 @@ AsyncBufferResultPtr TiledBlob::CombineTiles(bool bTouch, bool bIsArray, uint64 
 		CalcHashNow();
 
 	/// We've already calculated the hash from all the child blobs
-	UE_LOG(LogData, VeryVerbose, TEXT("*** Combine TiledBlob: %s [Hash: %llu] [T0: %s] ***"), *Desc.Name, HashValue->Value(), *Tile0->Name());
+	UE_LOGF(LogData, VeryVerbose, "*** Combine TiledBlob: %ls [Hash: %llu] [T0: %ls] ***", *Desc.Name, HashValue->Value(), *Tile0->Name());
 
 	const CombineSplitArgs CombineArgs 
 	{ 
@@ -431,7 +431,7 @@ AscynCHashPtr TiledBlob::CalcHash()
 	if (HashValue && HashValue->IsFinal())
 		return cti::make_ready_continuable(HashValue);
 
-	UE_LOG(LogBlob, VeryVerbose, TEXT("Finalising TiledBlob hash: %s"), *Desc.Name);
+	UE_LOGF(LogBlob, VeryVerbose, "Finalising TiledBlob hash: %ls", *Desc.Name);
 
 	std::vector<std::decay_t<AscynCHashPtr>, std::allocator<std::decay_t<AscynCHashPtr>>> Promises;
 	std::unordered_map<HashType, bool> handled;
@@ -570,7 +570,7 @@ AsyncDeviceBufferRef TiledBlob::TransferTo(Device* Target)
 
 			if (!Tile->GetBufferRef()->IsCompatible(Target))
 			{
-				UE_LOG(LogData, Log, TEXT("TransferTo %s TiledBlob: %s Tile [%d, %d]"), *TargetName, *Desc.Name, RowId, ColId);
+				UE_LOGF(LogData, Log, "TransferTo %ls TiledBlob: %ls Tile [%d, %d]", *TargetName, *Desc.Name, RowId, ColId);
 				Promises.emplace_back(Tile->TransferTo(Target));
 			}
 		}
@@ -581,7 +581,7 @@ AsyncDeviceBufferRef TiledBlob::TransferTo(Device* Target)
 		return cti::when_all(Promises.begin(), Promises.end()).then([this, TargetName](auto) mutable
 			{
 				/// Return this tiledBlob Buffer which is empty but this is just to fit the signature
-				UE_LOG(LogData, Log, TEXT("TransferTo %s TiledBlob: %s DONE"), *TargetName, *Desc.Name);
+				UE_LOGF(LogData, Log, "TransferTo %ls TiledBlob: %ls DONE", *TargetName, *Desc.Name);
 				return Buffer;
 			});
 	}
@@ -649,7 +649,7 @@ AsyncBufferResultPtr TiledBlob::Bind(const BlobTransform* Transform, const Resou
 			//	CalcHashNow();
 			//
 			///// We've already calculated the hash from all the child blobs
-			//UE_LOG(LogData, Log, TEXT("*** Combine TiledBlob: %s [Hash: %llu] [T0: %s] ***"), *_desc.name, _hash->Value(), *Tiles[0][0]->Name());
+			//UE_LOGF(LogData, Log, "*** Combine TiledBlob: %ls [Hash: %llu] [T0: %ls] ***", *_desc.name, _hash->Value(), *Tiles[0][0]->Name());
 			//return BindInfo.Dev->CombineFromTiles(_buffer, Tiles).then([this, Transform, BindInfo](DeviceBufferRef Buffer)
 			//{
 			//	_buffer = Buffer;
@@ -681,10 +681,10 @@ AsyncBufferResultPtr TiledBlob::Bind(const BlobTransform* Transform, const Resou
 
 				/// We've already calculated the hash from all the child blobs
 
-				UE_LOG(LogData, VeryVerbose, TEXT("*** BEGIN Combine TiledBlob: %s [Hash: %llu] [T0: %s] ***"), *_desc.name, _hash, *Tiles[0][0]->Name());
+				UE_LOGF(LogData, VeryVerbose, "*** BEGIN Combine TiledBlob: %ls [Hash: %llu] [T0: %ls] ***", *_desc.name, _hash, *Tiles[0][0]->Name());
 				double startTime = Util::Time();
 				RawBufferPtr Raw = TextureHelper::CombineRaw_Tiles(Tiles, _hash, true);
-				UE_LOG(LogData, VeryVerbose, TEXT("*** END Combine TiledBlob: %s [Hash: %llu] [T0: %s] ***"), *_desc.name, _hash, *Tiles[0][0]->Name());
+				UE_LOGF(LogData, VeryVerbose, "*** END Combine TiledBlob: %ls [Hash: %llu] [T0: %ls] ***", *_desc.name, _hash, *Tiles[0][0]->Name());
 
 				Raw->Name() = BindInfo.Target;
 				return _buffer->UpdateRaw(Raw, Raw->Hash(), 0).then([this, &BindInfo]()
@@ -1009,7 +1009,7 @@ void TiledBlob::FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash)
 {
 	check(IsInGameThread());
 
-	UE_LOG(LogJob, Verbose, TEXT("Finalised tiled BlobObj: %s"), *Desc.Name);
+	UE_LOGF(LogJob, Verbose, "Finalised tiled BlobObj: %ls", *Desc.Name);
 
 	/// Debug: check that all Tiles are valid
 	for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
@@ -1094,7 +1094,7 @@ void TiledBlob_Promise::FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash)
 {
 	check(IsInGameThread());
 
-	UE_LOG(LogJob, Verbose, TEXT("Finalised promised BlobObj: %s"), *Desc.Name);
+	UE_LOGF(LogJob, Verbose, "Finalised promised BlobObj: %ls", *Desc.Name);
 	TiledBlob::FinaliseNow(bNoCalcHash, FixedHash);
 
 	/// Trigger the callbacks - Should always be the last step of finalize

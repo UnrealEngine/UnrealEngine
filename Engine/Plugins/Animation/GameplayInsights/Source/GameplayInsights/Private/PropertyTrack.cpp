@@ -49,7 +49,7 @@ namespace RewindDebugger
 				
 				if (!PropertyWatchManager->UnwatchProperty(ObjectId, ObjectProperty->Property.NameId))
 				{
-					UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to unwatch property with id {%d}"), ObjectProperty->Property.NameId);
+					UE_LOGF(LogRewindDebugger, Warning, "Failed to unwatch property with id {%d}", ObjectProperty->Property.NameId);
 				}
 			})));
 #endif

@@ -390,7 +390,7 @@ CGImageRef FAppleImageUtilsPlugin::UTexture2DToCGImage(UTexture2D* Source)
 	const EPixelFormat SourceFormat = Source->GetPixelFormat();
 	if (!(SourceFormat == PF_A8R8G8B8 || SourceFormat == PF_R8G8B8A8 || SourceFormat == PF_B8G8R8A8))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("TextureToCGImage() can only convert textures of types PF_A8R8G8B8, PF_R8G8B8A8, and PF_B8G8R8A8"));
+		UE_LOGF(LogTemp, Warning, "TextureToCGImage() can only convert textures of types PF_A8R8G8B8, PF_R8G8B8A8, and PF_B8G8R8A8");
 		return nullptr;
 	}
 

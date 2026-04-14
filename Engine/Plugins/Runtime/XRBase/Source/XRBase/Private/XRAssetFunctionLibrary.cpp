@@ -31,7 +31,7 @@ static UPrimitiveComponent* XRAssetFunctionLibrary_Impl::AddDeviceVisualizationC
 
 	if (!IsValid(Target))
 	{
-		UE_LOG(LogHMD, Warning, TEXT("The target actor is invalid. Therefore you're unable to add a device render component to it."));
+		UE_LOGF(LogHMD, Warning, "The target actor is invalid. Therefore you're unable to add a device render component to it.");
 		return nullptr;
 	}
 
@@ -46,14 +46,14 @@ static UPrimitiveComponent* XRAssetFunctionLibrary_Impl::AddDeviceVisualizationC
 		NewComponent = SpawnDeviceComponent(Target, AssetSys, XRDeviceId.DeviceId, bManualAttachment, RelativeTransform, bForceSynchronous, OnLoadComplete);
 		if (NewComponent == nullptr)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("The specified XR device does not have an associated render model."));
+			UE_LOGF(LogHMD, Warning, "The specified XR device does not have an associated render model.");
 		}
 		break;
 	}
 
 	if (NewComponent == nullptr)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("Failed to find an active XR system with a model for the requested device."));
+		UE_LOGF(LogHMD, Warning, "Failed to find an active XR system with a model for the requested device.");
 	}
 
 	return NewComponent;
@@ -93,7 +93,7 @@ static UPrimitiveComponent* XRAssetFunctionLibrary_Impl::AddNamedDeviceVisualiza
 
 	if (NewComponent == nullptr)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("Failed to find an active XR system with a model for the requested device: %s."), *DeviceName.ToString());
+		UE_LOGF(LogHMD, Warning, "Failed to find an active XR system with a model for the requested device: %ls.", *DeviceName.ToString());
 	}
 	return NewComponent;
 }
@@ -109,7 +109,7 @@ static UPrimitiveComponent* XRAssetFunctionLibrary_Impl::SpawnDeviceComponent(
 {
 	if (!IsValid(Target))
 	{
-		UE_LOG(LogHMD, Warning, TEXT("The target actor is invalid. Therefore you're unable to add a device render component to it."));
+		UE_LOGF(LogHMD, Warning, "The target actor is invalid. Therefore you're unable to add a device render component to it.");
 		return nullptr;
 	}
 

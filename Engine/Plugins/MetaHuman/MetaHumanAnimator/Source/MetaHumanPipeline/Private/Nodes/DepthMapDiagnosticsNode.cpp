@@ -120,7 +120,7 @@ bool FDepthMapDiagnosticsNode::Process(const TSharedPtr<FPipelineData>& InPipeli
 		// we don't want the pipeline to fail completely due to a failure in calculating diagnostics, so in this case just create
 		// a default diagnostics result which indicates a failure for that frame and log this as a warning
 		int32 FrameNumber = InPipelineData->GetFrameNumber();
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to calculate depthmap diagnostics for frame %d"), FrameNumber);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to calculate depthmap diagnostics for frame %d", FrameNumber);
 		OutputDiagnostics.Add(DepthCalibration.CameraId, {});
 	}
 

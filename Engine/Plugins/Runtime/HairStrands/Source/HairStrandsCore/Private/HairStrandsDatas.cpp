@@ -543,8 +543,8 @@ void FHairStreamingRequest::Request(uint32 InRequestedCurveCount, uint32 InReque
 			{
 				FHairStreamingRequest::FChunk& Chunk = *(FHairStreamingRequest::FChunk*)Response.UserData;
 				Chunk.Status = FHairStreamingRequest::FChunk::Failed;
-				UE_CLOG(bLogErrors, LogHairStrands, Error,
-					TEXT("[Groom] DDC request failed for '%s' (Key:%s) "), *InOwnerName.ToString(), *In.DerivedDataKey);
+				UE_CLOGF(bLogErrors, LogHairStrands, Error,
+					"[Groom] DDC request failed for '%ls' (Key:%ls) ", *InOwnerName.ToString(), *In.DerivedDataKey);
 			}
 		});
 

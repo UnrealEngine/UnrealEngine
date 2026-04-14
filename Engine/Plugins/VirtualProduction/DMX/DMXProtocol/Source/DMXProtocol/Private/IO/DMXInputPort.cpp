@@ -39,24 +39,24 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 	{
 		if (InputPort.IsValid())
 		{
-			UE_LOG(LogDMXProtocol, Log, TEXT("================================================"));
-			UE_LOG(LogDMXProtocol, Log, TEXT("Configuration of Input Port '%s':"), *InputPort->GetPortName());
-			UE_LOG(LogDMXProtocol, Log, TEXT(" "));
+			UE_LOGF(LogDMXProtocol, Log, "================================================");
+			UE_LOGF(LogDMXProtocol, Log, "Configuration of Input Port '%ls':", *InputPort->GetPortName());
+			UE_LOGF(LogDMXProtocol, Log, " ");
 
-			UE_LOG(LogDMXProtocol, Log, TEXT("Port Name: %s"), *InputPort->GetPortName());
+			UE_LOGF(LogDMXProtocol, Log, "Port Name: %ls", *InputPort->GetPortName());
 
 			FDMXInputPortConfig PortConfig = InputPort->MakeInputPortConfig();
-			UE_LOG(LogDMXProtocol, Log, TEXT("Protocol: %s"), *PortConfig.GetProtocolName().ToString());
-			UE_LOG(LogDMXProtocol, Log, TEXT("Communication Type: %i"), static_cast<int32>(PortConfig.GetCommunicationType()));
-			UE_LOG(LogDMXProtocol, Log, TEXT("Device Address: %s"), *PortConfig.GetDeviceAddress());
+			UE_LOGF(LogDMXProtocol, Log, "Protocol: %ls", *PortConfig.GetProtocolName().ToString());
+			UE_LOGF(LogDMXProtocol, Log, "Communication Type: %i", static_cast<int32>(PortConfig.GetCommunicationType()));
+			UE_LOGF(LogDMXProtocol, Log, "Device Address: %ls", *PortConfig.GetDeviceAddress());
 
-			UE_LOG(LogDMXProtocol, Log, TEXT("Local Universe Start: %i"), PortConfig.GetLocalUniverseStart());
-			UE_LOG(LogDMXProtocol, Log, TEXT("Num Universes: %i"), PortConfig.GetNumUniverses());
-			UE_LOG(LogDMXProtocol, Log, TEXT("Extern Universe Start: %i"), PortConfig.GetExternUniverseStart());
-			UE_LOG(LogDMXProtocol, Log, TEXT("Priority Strategy: %i"), static_cast<int32>(PortConfig.GetPortPriorityStrategy()));
-			UE_LOG(LogDMXProtocol, Log, TEXT("Priority:	%i"), PortConfig.GetPriority());
+			UE_LOGF(LogDMXProtocol, Log, "Local Universe Start: %i", PortConfig.GetLocalUniverseStart());
+			UE_LOGF(LogDMXProtocol, Log, "Num Universes: %i", PortConfig.GetNumUniverses());
+			UE_LOGF(LogDMXProtocol, Log, "Extern Universe Start: %i", PortConfig.GetExternUniverseStart());
+			UE_LOGF(LogDMXProtocol, Log, "Priority Strategy: %i", static_cast<int32>(PortConfig.GetPortPriorityStrategy()));
+			UE_LOGF(LogDMXProtocol, Log, "Priority:	%i", PortConfig.GetPriority());
 
-			UE_LOG(LogDMXProtocol, Log, TEXT("================================================"));
+			UE_LOGF(LogDMXProtocol, Log, "================================================");
 		}
 	}
 
@@ -76,11 +76,11 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 		{
 			if (PortName.IsEmpty())
 			{
-				UE_LOG(LogDMXProtocol, Warning, TEXT("No Input Port specified for console command. First argument needs to be a valid Port Name."));
+				UE_LOGF(LogDMXProtocol, Warning, "No Input Port specified for console command. First argument needs to be a valid Port Name.");
 			}
 			else
 			{
-				UE_LOG(LogDMXProtocol, Warning, TEXT("Could not find Input Port '%s'. Available Input Ports and their names can be found in in Project settings -> Plugins -> DMX."), *PortName);
+				UE_LOGF(LogDMXProtocol, Warning, "Could not find Input Port '%ls'. Available Input Ports and their names can be found in in Project settings -> Plugins -> DMX.", *PortName);
 			}
 		}
 
@@ -105,15 +105,15 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 		else if (!InputPort.IsValid())
 		{
 			// Log additional help if there were not enough arguments or arguments were invalid
-			UE_LOG(LogDMXProtocol, Warning, TEXT("Console Command %s failed. Input Port with Name '%s' does not exist."), *ConsoleCommand, *PortName);
-			UE_LOG(LogDMXProtocol, Warning, TEXT("Ports and their Names can be found in Project Settings -> Plugins -> DMX."));
+			UE_LOGF(LogDMXProtocol, Warning, "Console Command %ls failed. Input Port with Name '%ls' does not exist.", *ConsoleCommand, *PortName);
+			UE_LOGF(LogDMXProtocol, Warning, "Ports and their Names can be found in Project Settings -> Plugins -> DMX.");
 			
 			return false;
 		}
 		else if (MinNumExpectedArgs > Args.Num())
 		{
-			UE_LOG(LogDMXProtocol, Warning, TEXT("Console Command %s failed. Invalid arguments specified."), *ConsoleCommand);
-			UE_LOG(LogDMXProtocol, Warning, TEXT("Use '%s ?' for help. Use '%s PortName ?' to print the current configuration to logs."), *ConsoleCommand, *ConsoleCommand);
+			UE_LOGF(LogDMXProtocol, Warning, "Console Command %ls failed. Invalid arguments specified.", *ConsoleCommand);
+			UE_LOGF(LogDMXProtocol, Warning, "Use '%ls ?' for help. Use '%ls PortName ?' to print the current configuration to logs.", *ConsoleCommand, *ConsoleCommand);
 			
 			return false;
 		}
@@ -156,10 +156,10 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 				}
 				else
 				{
-					UE_LOG(LogDMXProtocol, Warning, TEXT("Console command DMX.SetInputPortProtocol failed. Protocol '%s' does not exist or is not loaded. Available protocols are: "), *ProtocolNameValue.ToString());
+					UE_LOGF(LogDMXProtocol, Warning, "Console command DMX.SetInputPortProtocol failed. Protocol '%ls' does not exist or is not loaded. Available protocols are: ", *ProtocolNameValue.ToString());
 					for (const FName& ProtocolName : IDMXProtocol::GetProtocolNames())
 					{
-						UE_LOG(LogDMXProtocol, Warning, TEXT("%s"), *ProtocolName.ToString());
+						UE_LOGF(LogDMXProtocol, Warning, "%ls", *ProtocolName.ToString());
 					}
 				}
 			})
@@ -175,14 +175,14 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 				if (!VerifyConsoleCommandArguments(TEXT("DMX.SetInputPortDeviceAddress"), MinNumExpectedArgs, Args))
 				{							
 					// For this command, additionally log the available Local Network Interface Card IP addresses
-					UE_LOG(LogDMXProtocol, Log, TEXT("================================================"));
-					UE_LOG(LogDMXProtocol, Log, TEXT("Logging available Local Network Interface Card IP Addresses:"));
+					UE_LOGF(LogDMXProtocol, Log, "================================================");
+					UE_LOGF(LogDMXProtocol, Log, "Logging available Local Network Interface Card IP Addresses:");
 					const TArray<TSharedPtr<FString>> AvailableIPAddresses = FDMXProtocolUtils::GetLocalNetworkInterfaceCardIPs();
 					for (int32 IPAddressIndex = 0; IPAddressIndex < AvailableIPAddresses.Num(); IPAddressIndex++)
 					{
-						UE_LOG(LogDMXProtocol, Log, TEXT("%i: %s"), IPAddressIndex, *(*AvailableIPAddresses[IPAddressIndex]));
+						UE_LOGF(LogDMXProtocol, Log, "%i: %ls", IPAddressIndex, *(*AvailableIPAddresses[IPAddressIndex]));
 					}
-					UE_LOG(LogDMXProtocol, Log, TEXT("================================================"));
+					UE_LOGF(LogDMXProtocol, Log, "================================================");
 
 					return;
 				}
@@ -229,7 +229,7 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 							}
 							else
 							{
-								UE_LOG(LogDMXProtocol, Warning, TEXT("Console command DMX.SetInputPortLocalUniverseStart failed. Local Universe Start '%s' along with Num Universes '%i' results in a Universe range that is not supported by the Protocol of the Port."), *LocalUniverseStartValueString, NumUniverses);
+								UE_LOGF(LogDMXProtocol, Warning, "Console command DMX.SetInputPortLocalUniverseStart failed. Local Universe Start '%ls' along with Num Universes '%i' results in a Universe range that is not supported by the Protocol of the Port.", *LocalUniverseStartValueString, NumUniverses);
 							}
 						}
 					}
@@ -273,7 +273,7 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 							}
 							else
 							{
-								UE_LOG(LogDMXProtocol, Warning, TEXT("Console command DMX.SetInputPortNumUniverses failed. Local Universe Start '%i' along with Num Universes '%s' results in a Universe range that is not supported by the Protocol of the Port."), LocalUniverseStart, *NumUniversesValueString);
+								UE_LOGF(LogDMXProtocol, Warning, "Console command DMX.SetInputPortNumUniverses failed. Local Universe Start '%i' along with Num Universes '%ls' results in a Universe range that is not supported by the Protocol of the Port.", LocalUniverseStart, *NumUniversesValueString);
 							}
 						}
 					}
@@ -314,7 +314,7 @@ namespace UE::DMX::DMXInputPort::Private::ConsoleCommands
 							}
 							else
 							{
-								UE_LOG(LogDMXProtocol, Warning, TEXT("Console command DMX.SetInputPortExternUniverseStart failed. Extern Universe Start '%s' along with Num Universes '%i' results in a Universe range that is not supported by the Protocol of the Port."), *ExternUniverseStartValueString, NumUniverses);
+								UE_LOGF(LogDMXProtocol, Warning, "Console command DMX.SetInputPortExternUniverseStart failed. Extern Universe Start '%ls' along with Num Universes '%i' results in a Universe range that is not supported by the Protocol of the Port.", *ExternUniverseStartValueString, NumUniverses);
 							}
 						}
 					}
@@ -432,7 +432,7 @@ FDMXInputPortSharedRef FDMXInputPort::CreateFromConfig(FDMXInputPortConfig& Inpu
 
 	NewInputPort->UpdateFromConfig(InputPortConfig);
 
-	UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Created input port %s"), *NewInputPort->PortName);
+	UE_LOGF(LogDMXProtocol, VeryVerbose, "Created input port %ls", *NewInputPort->PortName);
 
 	return NewInputPort;
 }
@@ -442,7 +442,7 @@ FDMXInputPort::~FDMXInputPort()
 	// Port needs be unregistered before destruction
 	check(!bRegistered);
 
-	UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Destroyed input port %s"), *PortName);
+	UE_LOGF(LogDMXProtocol, VeryVerbose, "Destroyed input port %ls", *PortName);
 }
 
 FDMXInputPortConfig FDMXInputPort::MakeInputPortConfig() const

@@ -90,7 +90,7 @@ void FStateTreeReference::ConditionallySyncParameters() const
 	{
 		FStateTreeReference* NonConstThis = const_cast<FStateTreeReference*>(this);
 		NonConstThis->SyncParameters();
-		UE_LOG(LogStateTree, Log, TEXT("Parameters for '%s' stored in StateTreeReference were auto-fixed to be usable at runtime."), *GetNameSafe(StateTree));	
+		UE_LOGF(LogStateTree, Log, "Parameters for '%ls' stored in StateTreeReference were auto-fixed to be usable at runtime.", *GetNameSafe(StateTree));	
 	}
 }
 

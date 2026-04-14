@@ -35,7 +35,7 @@ namespace DatasmithRuntime
 		// Something is wrong. Do not go any further
 		if (MeshData.HasState(EAssetState::PendingDelete))
 		{
-			UE_LOG(LogDatasmithRuntime, Error, TEXT("A mesh marked for deletion is actually used by the scene"));
+			UE_LOGF(LogDatasmithRuntime, Error, "A mesh marked for deletion is actually used by the scene");
 			return false;
 		}
 
@@ -142,7 +142,7 @@ namespace DatasmithRuntime
 					UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(FSoftObjectPath(MaterialPathName).TryLoad());
 					if (MaterialInterface == nullptr)
 					{
-						UE_LOG(LogDatasmithRuntime, Warning, TEXT("ProcessMeshData: Cannot find material %s"), *MaterialPathName);
+						UE_LOGF(LogDatasmithRuntime, Warning, "ProcessMeshData: Cannot find material %ls", *MaterialPathName);
 					}
 				}
 			}
@@ -335,7 +335,7 @@ namespace DatasmithRuntime
 							AssetData.Object.Reset();
 						});
 
-					UE_LOG(LogDatasmithRuntime, Warning, TEXT("CreateStaticMesh: Loading file %s failed. Mesh element %s has not been imported"), MeshElement->GetFile(), MeshElement->GetLabel());
+					UE_LOGF(LogDatasmithRuntime, Warning, "CreateStaticMesh: Loading file %ls failed. Mesh element %ls has not been imported", MeshElement->GetFile(), MeshElement->GetLabel());
 
 					return true;
 				}
@@ -354,7 +354,7 @@ namespace DatasmithRuntime
 					AssetData.Object.Reset();
 				});
 
-			UE_LOG(LogDatasmithRuntime, Warning, TEXT("CreateStaticMesh: %s does not have a mesh description"), MeshElement->GetLabel());
+			UE_LOGF(LogDatasmithRuntime, Warning, "CreateStaticMesh: %ls does not have a mesh description", MeshElement->GetLabel());
 
 			return true;
 		}
@@ -840,7 +840,7 @@ namespace DatasmithRuntime
 					}
 					else
 					{
-						UE_LOG(LogDatasmithRuntime, Warning, TEXT("CreateStaticMesh: Cannot assign material %s to any slot"), MaterialIDElement->GetName());
+						UE_LOGF(LogDatasmithRuntime, Warning, "CreateStaticMesh: Cannot assign material %ls to any slot", MaterialIDElement->GetName());
 						continue;
 					}
 

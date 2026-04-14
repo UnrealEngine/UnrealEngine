@@ -221,13 +221,13 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkAttributes->GetInt(ENUM(BMDDeckLinkAttributeID)::BMDDeckLinkVideoIOSupport, &VideoCapabilities);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Couldn't get the attribute flags for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Couldn't get the attribute flags for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 			if ((VideoCapabilities & bmdDeviceSupportsPlayback) == 0)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Device '%d' doesn't support playback mode."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Device '%d' doesn't support playback mode.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -257,14 +257,14 @@ namespace BlackmagicDesign
 			//Once the output interface has been fetched, try to allocate required buffers
 			if (!InitializeFrameBuffer())
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not create output buffers for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not create output buffers for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 			DisplayMode = static_cast<BMDDisplayMode>(ChannelOptions.FormatInfo.DisplayMode);
 			if (!Helpers::EPixelFormatToBMDPixelFormat(ChannelOptions.PixelFormat, PixelFormat))
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not find the pixel format '%d'."), (int32_t)ChannelOptions.PixelFormat);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not find the pixel format '%d'.", (int32_t)ChannelOptions.PixelFormat);
 				return false;
 			}
 
@@ -282,7 +282,7 @@ namespace BlackmagicDesign
 			NotificationCallback = new FOutputChannelNotificationCallback(this, DeckLinkOutput);
 			if (NotificationCallback == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not create notification callback object for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not create notification callback object for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -292,7 +292,7 @@ namespace BlackmagicDesign
 			Result = DeckLinkOutput->SetScheduledFrameCompletionCallback(NotificationCallback);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not set callback for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not set callback for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -327,7 +327,7 @@ namespace BlackmagicDesign
 			DeckLink = Helpers::GetDeviceForIndex(ChannelInfo.DeviceIndex);
 			if (DeckLink == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not find the device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not find the device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -342,7 +342,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLink->QueryInterface(IID_IDeckLinkProfileAttributes, (void**)&DeckLinkAttributes);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkAttributes interface for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkAttributes interface for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -350,7 +350,7 @@ namespace BlackmagicDesign
 			Result = DeckLink->QueryInterface(IID_IDeckLinkOutput, (void**)&DeckLinkOutput);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkOutput interface for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkOutput interface for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -358,7 +358,7 @@ namespace BlackmagicDesign
 			Result = DeckLink->QueryInterface(IID_IDeckLinkConfiguration, (void**)&DeckLinkConfiguration);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkConfiguration interface for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkConfiguration interface for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -392,7 +392,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkConfiguration->SetInt(bmdDeckLinkConfigSDIOutputLinkConfiguration, (int64_t)Configuration);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not change device '%d' link mode."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not change device '%d' link mode.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -404,12 +404,12 @@ namespace BlackmagicDesign
 				// Could be not supported
 				if (Result == E_NOTIMPL && ChannelOptions.LinkConfiguration == ELinkConfiguration::QuadLinkSqr)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Could not change device '%d' Quad-link output. It is not supported by the device."), ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Error,"Could not change device '%d' Quad-link output. It is not supported by the device.", ChannelInfo.DeviceIndex);
 					return false;
 				}
 				else if (Result == E_FAIL && Result == E_INVALIDARG)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Could not change device %d Quad-link output to Square Division Quad Split mode."), ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Error,"Could not change device %d Quad-link output to Square Division Quad Split mode.", ChannelInfo.DeviceIndex);
 					return false;
 				}
 			}
@@ -520,12 +520,12 @@ namespace BlackmagicDesign
 					}
 				}
 
-				UE_LOG(LogBlackmagicCore, Verbose, TEXT("\tOnScheduledFrame %d, %d:%d"), FoundFrame->FrameIdentifier, FoundFrame->Timecode.Seconds, FoundFrame->Timecode.Frames);
+				UE_LOGF(LogBlackmagicCore, Verbose, "\tOnScheduledFrame %d, %d:%d", FoundFrame->FrameIdentifier, FoundFrame->Timecode.Seconds, FoundFrame->Timecode.Frames);
 
 				check(FoundFrame);
 				if (FoundFrame->InFlightCount == 0)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("No frame is currently in flight, verify that the engine framerate is high enough to support the output framerate."));
+					UE_LOGF(LogBlackmagicCore, Error,"No frame is currently in flight, verify that the engine framerate is high enough to support the output framerate.");
 				}
 				else
 				{
@@ -570,7 +570,7 @@ namespace BlackmagicDesign
 						WaitForVideoScheduleCondition.notify_one();
 					}
 
-					UE_LOG(LogBlackmagicCore, Verbose, TEXT("\tResending last frame: %d"), LastScheduledFrame.load()->FrameIdentifier);
+					UE_LOGF(LogBlackmagicCore, Verbose, "\tResending last frame: %d", LastScheduledFrame.load()->FrameIdentifier);
 					ScheduleOutputFrame(LastScheduledFrame);
 				}
 				else
@@ -593,7 +593,7 @@ namespace BlackmagicDesign
 
 #if AUDIO_DEBUGGING
 				auto millisec_since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-				UE_LOG(LogBlackmagicCore, Warning,TEXT("RenderAudio, %d, NumSamples: %d"), millisec_since_epoch, BufferedSamples);
+				UE_LOGF(LogBlackmagicCore, Warning,"RenderAudio, %d, NumSamples: %d", millisec_since_epoch, BufferedSamples);
 #endif
 
 				std::unique_lock<std::mutex> lock(WaitForAudioRenderMutex);
@@ -656,11 +656,11 @@ namespace BlackmagicDesign
 
 				if (InFrame->Timecode.Frames % 2 == 0)
 				{
-					UE_LOG(LogBlackmagicCore, VeryVerbose, TEXT("Scheduled frame starting with even timecode. (%d)"), InFrame->Timecode.Frames);
+					UE_LOGF(LogBlackmagicCore, VeryVerbose, "Scheduled frame starting with even timecode. (%d)", InFrame->Timecode.Frames);
 				}
 				else
 				{
-					UE_LOG(LogBlackmagicCore, VeryVerbose, TEXT("Scheduled frame starting with odd timecode. (%d)"), InFrame->Timecode.Frames);
+					UE_LOGF(LogBlackmagicCore, VeryVerbose, "Scheduled frame starting with odd timecode. (%d)", InFrame->Timecode.Frames);
 				}
 			}
 
@@ -689,7 +689,7 @@ namespace BlackmagicDesign
 				return true;
 			}
 
-			UE_LOG(LogBlackmagicCore, Error,TEXT("Could not schedule frame for Output device %d"), ChannelInfo.DeviceIndex);
+			UE_LOGF(LogBlackmagicCore, Error,"Could not schedule frame for Output device %d", ChannelInfo.DeviceIndex);
 			return false;
 		}
 
@@ -780,7 +780,7 @@ namespace BlackmagicDesign
 					}
 					else
 					{
-						UE_LOG(LogBlackmagicCore, Error,TEXT("Could not preroll audio for Output device %d"), ChannelInfo.DeviceIndex);
+						UE_LOGF(LogBlackmagicCore, Error,"Could not preroll audio for Output device %d", ChannelInfo.DeviceIndex);
 					}
 				}
 
@@ -801,14 +801,14 @@ namespace BlackmagicDesign
 						NumBufferedAudioSamples.store(BufferedSamples);
 #if AUDIO_DEBUGGING
 						auto millisec_since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-						UE_LOG(LogBlackmagicCore, Warning,TEXT("(%d) Samples Buffered: %d, Expected: %d, Written: %d, PacketsToScheduleSize: %d"), millisec_since_epoch, NumBufferedAudioSamples.load(), PacketToSchedule->NumAudioSamples, SamplesWritten, AudioPacketsToSchedule.Size());
+						UE_LOGF(LogBlackmagicCore, Warning,"(%d) Samples Buffered: %d, Expected: %d, Written: %d, PacketsToScheduleSize: %d", millisec_since_epoch, NumBufferedAudioSamples.load(), PacketToSchedule->NumAudioSamples, SamplesWritten, AudioPacketsToSchedule.Size());
 #endif
 					}
 				}
 
 				if (ScheduleAudioResult != S_OK)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Could not schedule audio for Output device %d"), ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Error,"Could not schedule audio for Output device %d", ChannelInfo.DeviceIndex);
 				}
 			}
 		}
@@ -820,7 +820,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkOutput->DoesSupportVideoMode(bmdVideoConnectionUnspecified, DisplayMode, PixelFormat, bmdNoVideoOutputConversion, bmdSupportedVideoModeDefault, &ActualDisplayMode, &bSupported);
 			if (Result != S_OK || ActualDisplayMode == bmdModeUnknown || !bSupported)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not check if the video mode is supported on device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not check if the video mode is supported on device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -828,7 +828,7 @@ namespace BlackmagicDesign
 			Result = DeckLinkOutput->GetDisplayMode(ActualDisplayMode, &DeckLinkDisplayMode);
 			if (Result != S_OK || DeckLinkDisplayMode == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not get the display mode on device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not get the display mode on device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -837,7 +837,7 @@ namespace BlackmagicDesign
 			Result = DeckLinkDisplayMode->GetFrameRate(&Denominator, &Numerator);
 			if (Result != S_OK || Denominator == 0)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not get a valid frame rate for output on device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not get a valid frame rate for output on device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -848,7 +848,7 @@ namespace BlackmagicDesign
 
 			if (!bSupported)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("The video format '%d' is not support on device '%d'."), DisplayMode, ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"The video format '%d' is not support on device '%d'.", DisplayMode, ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -861,7 +861,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLink->QueryInterface(IID_IDeckLinkStatus, (void**)&DeckLinkStatus);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Couldn't get the DeckLinkStatus for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Couldn't get the DeckLinkStatus for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -869,14 +869,14 @@ namespace BlackmagicDesign
 			Result = DeckLinkStatus->GetInt(bmdDeckLinkStatusBusy, &BusyStatus);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Couldn't get the Busy status for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Couldn't get the Busy status for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 			//Verify if we're already opened as output
 			if ((BusyStatus & bmdDevicePlaybackBusy) != 0)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Device %d can't be used because it's already being used as an output."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Device %d can't be used because it's already being used as an output.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -884,14 +884,14 @@ namespace BlackmagicDesign
 			Result = DeckLinkAttributes->GetInt(BMDDeckLinkDuplex, &DuplexStatus);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Couldn't get the DuplexMode status for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Couldn't get the DuplexMode status for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 
 			if (DuplexStatus == ENUM(BMDDuplexMode)::bmdDuplexInactive)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Device %d is inactive."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Device %d is inactive.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -900,7 +900,7 @@ namespace BlackmagicDesign
 			{
 				if ((BusyStatus & bmdDeviceCaptureBusy) != 0)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Device %d can't be used because it's already being used as an input and it can't do output at the same time."), ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Error,"Device %d can't be used because it's already being used as an input and it can't do output at the same time.", ChannelInfo.DeviceIndex);
 					return false;
 				}
 			}
@@ -916,13 +916,13 @@ namespace BlackmagicDesign
 			{
 				if (!Helpers::Is8Bits(ChannelOptions.PixelFormat))
 				{
-					UE_LOG(LogBlackmagicCore, Warning,TEXT("Can only key if the pixel format contains alpha."));
+					UE_LOGF(LogBlackmagicCore, Warning,"Can only key if the pixel format contains alpha.");
 				}
 
 				HRESULT Result = DeckLink->QueryInterface(IID_IDeckLinkKeyer, (void**)&Keyer);
 				if (Result != S_OK)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkKeyer interface for device '%d'."), ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkKeyer interface for device '%d'.", ChannelInfo.DeviceIndex);
 					return false;
 				}
 
@@ -930,14 +930,14 @@ namespace BlackmagicDesign
 				Result = Keyer->Enable(bExternalKeyer);
 				if (Result != S_OK)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Could not enable external Keyer for device '%d'. Does the device need special configuration in Blackmagic Desktop Video Setup utility?"), ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Error,"Could not enable external Keyer for device '%d'. Does the device need special configuration in Blackmagic Desktop Video Setup utility?", ChannelInfo.DeviceIndex);
 					return false;
 				}
 
 				Result = Keyer->SetLevel(255);
 				if (Result != S_OK)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Could not set Keyer level for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+					UE_LOGF(LogBlackmagicCore, Error,"Could not set Keyer level for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 					return false;
 				}
 			}
@@ -963,7 +963,7 @@ namespace BlackmagicDesign
 			else
 			{
 				check(false);
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Unsupported audio bit depth."));
+				UE_LOGF(LogBlackmagicCore, Error,"Unsupported audio bit depth.");
 				return false;
 			}
 
@@ -975,13 +975,13 @@ namespace BlackmagicDesign
 			if (FAILED(DeckLinkOutput->EnableAudioOutput(bmdAudioSampleRate48kHz, SampleType, static_cast<uint32_t>(ChannelOptions.NumAudioChannels), bmdAudioOutputStreamContinuous))
 				|| FAILED(DeckLinkOutput->SetAudioCallback(RenderAudioCallback)))
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not enable audio output for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not enable audio output for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 			if (FAILED(DeckLinkOutput->BeginAudioPreroll()))
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not begin audio preroll for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not begin audio preroll for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -997,7 +997,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkOutput->EnableVideoOutput(DisplayMode, VideoOutputFlags);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not enable video output for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not enable video output for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -1014,7 +1014,7 @@ namespace BlackmagicDesign
 			//Fill in x frames to kickstart the frame complete callback. One frame in flight is necessary to have the desired frame rate.
 			if (!SendPreRollFrames())
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not send preroll frames for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not send preroll frames for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -1025,7 +1025,7 @@ namespace BlackmagicDesign
 			Result = DeckLinkOutput->StartScheduledPlayback(StartTime, Scale, PlaybackSpeed);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not start playback for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not start playback for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -1085,7 +1085,7 @@ namespace BlackmagicDesign
 			check(!FrameReadyToWrite.empty());
 			if (FrameReadyToWrite.size() < 3)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Can't initiate PreRoll. Need at least 3 frames and only '%d' are available."), FrameReadyToWrite.size());
+				UE_LOGF(LogBlackmagicCore, Error,"Can't initiate PreRoll. Need at least 3 frames and only '%d' are available.", FrameReadyToWrite.size());
 				return false;
 			}
 
@@ -1118,7 +1118,7 @@ namespace BlackmagicDesign
 			HRESULT Result = InFrame->BlackmagicFrame->SetTimecodeFromComponents(DeviceTimecodeFormat, AdjustedTimecode.Hours, AdjustedTimecode.Minutes, AdjustedTimecode.Seconds, AdjustedTimecode.Frames, Flags);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not set Timecode on frame for Output device %d"), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Warning,"Could not set Timecode on frame for Output device %d", ChannelInfo.DeviceIndex);
 			}
 		}
 
@@ -1216,7 +1216,7 @@ namespace BlackmagicDesign
 
 					if ((BusyStatus & bmdDevicePlaybackBusy) != 0)
 					{
-						UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not stop capture activity on device '%d' while closing it."), ChannelInfo.DeviceIndex);
+						UE_LOGF(LogBlackmagicCore, Warning,"Could not stop capture activity on device '%d' while closing it.", ChannelInfo.DeviceIndex);
 					}
 				}
 			}
@@ -1301,7 +1301,7 @@ namespace BlackmagicDesign
 
 			if (InFrame.VideoBuffer == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("SetVideoFrameData: Can't set the video. The buffer is invalid or the buffer size is not the same as the Blackmagic Video Format for output channel %d.\n"), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"SetVideoFrameData: Can't set the video. The buffer is invalid or the buffer size is not the same as the Blackmagic Video Format for output channel %d.\n", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -1374,19 +1374,19 @@ namespace BlackmagicDesign
 
 			if (!bIsProgressive)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("SetVideoFrameData: Can't set the video, GPUTextureTransfer is not supported with interlaced video.\n"));
+				UE_LOGF(LogBlackmagicCore, Error,"SetVideoFrameData: Can't set the video, GPUTextureTransfer is not supported with interlaced video.\n");
 				return false;
 			}
 
 			if (InFrame.RHITexture == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("SetVideoFrameData: Can't set the video. The texture is invalid.\n"));
+				UE_LOGF(LogBlackmagicCore, Error,"SetVideoFrameData: Can't set the video. The texture is invalid.\n");
 				return false;
 			}
 
 			if (!ChannelOptions.bUseGPUDMA || !TextureTransfer)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("SetVideoFrameData: Can't set the video. GPU DMA was not setup correctly.\n"));
+				UE_LOGF(LogBlackmagicCore, Error,"SetVideoFrameData: Can't set the video. GPU DMA was not setup correctly.\n");
 				return false;
 			}
 
@@ -1464,13 +1464,13 @@ namespace BlackmagicDesign
 
 				if (!FrameReadyToWrite.size())
 				{
-					UE_LOG(LogBlackmagicCore, Verbose, TEXT("Skipping output because no writable frame is available."));
+					UE_LOGF(LogBlackmagicCore, Verbose, "Skipping output because no writable frame is available.");
 				}
 				else
 				{
 					for (FOutputFrame* Frame : FrameReadyToWrite)
 					{
-						UE_LOG(LogBlackmagicCore, VeryVerbose, TEXT("\t F1: %d, F2: %d"), Frame->FrameIdentifier, Frame->FrameIdentifierF2);
+						UE_LOGF(LogBlackmagicCore, VeryVerbose, "\t F1: %d, F2: %d", Frame->FrameIdentifier, Frame->FrameIdentifierF2);
 					}
 				}
 
@@ -1493,7 +1493,7 @@ namespace BlackmagicDesign
 
 			if (InSamples.AudioBuffer == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("SetAudioFrameData: Can't set the audio. The buffer is invalid or the buffer size is not the same as the Blackmagic Audio Format for output channel %d.\n"), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"SetAudioFrameData: Can't set the audio. The buffer is invalid or the buffer size is not the same as the Blackmagic Audio Format for output channel %d.\n", ChannelInfo.DeviceIndex);
 				return false;
 			}
 			
@@ -1508,7 +1508,7 @@ namespace BlackmagicDesign
 				std::ofstream myFile("data.pcm", std::ios::out | std::ios::binary | std::ios::app);
 				myFile.write((char*)Packet->AudioBuffer, Packet->AudioBufferSize);
 
-				UE_LOG(LogBlackmagicCore, Error,TEXT("SetAudio (%d), (%d:%d) %d samples"), millisec_since_epoch, InSamples.Timecode.Seconds, InSamples.Timecode.Frames, Packet->NumAudioSamples);;
+				UE_LOGF(LogBlackmagicCore, Error,"SetAudio (%d), (%d:%d) %d samples", millisec_since_epoch, InSamples.Timecode.Seconds, InSamples.Timecode.Frames, Packet->NumAudioSamples);;
 #endif
 				AudioPacketsToSchedule.Push(Packet);
 
@@ -1647,7 +1647,7 @@ namespace BlackmagicDesign
 						++LostFrameCounter;
 						if (ChannelOptions.bLogDropFrames)
 						{
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not find frame. id %d, total flight %d, available %d"), InFrame.FrameIdentifier, InFlightFrames.load(), FrameReadyToWrite.size());
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not find frame. id %d, total flight %d, available %d", InFrame.FrameIdentifier, InFlightFrames.load(), FrameReadyToWrite.size());
 						}
 
 						return nullptr;
@@ -1683,7 +1683,7 @@ namespace BlackmagicDesign
 			std::lock_guard<std::mutex> Lock(FrameLock);
 			if (IsFrameReadyToBeRead(InFrame))
 			{
-				UE_LOG(LogBlackmagicCore, Verbose, TEXT("Pushing frame %d, FrameReadyToWriteSize = %d"), InFrame->FrameIdentifier, FrameReadyToWrite.size());
+				UE_LOGF(LogBlackmagicCore, Verbose, "Pushing frame %d, FrameReadyToWriteSize = %d", InFrame->FrameIdentifier, FrameReadyToWrite.size());
 				auto FoundItt = std::find(std::begin(FrameReadyToWrite), std::end(FrameReadyToWrite), InFrame);
 				if (FoundItt != std::end(FrameReadyToWrite))
 				{
@@ -1878,7 +1878,7 @@ namespace BlackmagicDesign
 				default:
 					if (IsHDRLoggingOK())
 					{
-						UE_LOG(LogBlackmagicCore, Warning, TEXT("Invalid color space detected."));
+						UE_LOGF(LogBlackmagicCore, Warning, "Invalid color space detected.");
 					}
 						
 					*Value = bmdColorspaceRec709;

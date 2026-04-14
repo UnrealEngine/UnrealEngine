@@ -607,7 +607,7 @@ namespace UE::MLDeformer
 		const TArray<float> GlobalMaskWeights = CalcGlobalMaskWeights(VertexMap, ColorBuffer, MaskChannel, bInvertMaskChannel);
 
 		// Initialize an engine morph target for each model morph target.
-		UE_LOG(LogMLDeformer, Display, TEXT("Initializing %d engine morph targets of %d vertices each"), NumMorphTargets, Deltas.Num() / NumMorphTargets);
+		UE_LOGF(LogMLDeformer, Display, "Initializing %d engine morph targets of %d vertices each", NumMorphTargets, Deltas.Num() / NumMorphTargets);
 
 		for (int32 MorphTargetIndex = 0; MorphTargetIndex < NumMorphTargets; ++MorphTargetIndex)
 		{
@@ -953,7 +953,7 @@ namespace UE::MLDeformer
 		} // For each LOD to generate.
 
 		const double TotalTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogMLDeformer, Display, TEXT("Finished Morph Target LOD generation in %.2f seconds"), TotalTime);
+		UE_LOGF(LogMLDeformer, Display, "Finished Morph Target LOD generation in %.2f seconds", TotalTime);
 	}
 
 	void FMLDeformerMorphModelEditorModel::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
@@ -995,7 +995,7 @@ namespace UE::MLDeformer
 				}
 				else
 				{
-					UE_LOG(LogMLDeformer, Warning, TEXT("Mask contains a bone named '%s', which cannot be found in the ref skeleton of skeletal mesh '%s'."),
+					UE_LOGF(LogMLDeformer, Warning, "Mask contains a bone named '%ls', which cannot be found in the ref skeleton of skeletal mesh '%ls'.",
 						*MaskBoneName.ToString(),
 						*SkeletalMesh->GetName());
 				}
@@ -1019,13 +1019,13 @@ namespace UE::MLDeformer
 				}
 				else
 				{
-					UE_LOG(LogMLDeformer, Warning, TEXT("Mask references a vertex attribute '%s' which doesn't exist on skeletal mesh %s."), *VertexAttributeName.ToString(), *SkeletalMesh->GetName());
+					UE_LOGF(LogMLDeformer, Warning, "Mask references a vertex attribute '%ls' which doesn't exist on skeletal mesh %ls.", *VertexAttributeName.ToString(), *SkeletalMesh->GetName());
 					FillMaskValues(ItemMaskBuffer, 1.0f);
 				}
 			}
 			else
 			{
-				UE_LOG(LogMLDeformer, Warning, TEXT("Mask is set to use a vertex attribute, but none is specified."));
+				UE_LOGF(LogMLDeformer, Warning, "Mask is set to use a vertex attribute, but none is specified.");
 				FillMaskValues(ItemMaskBuffer, 1.0f);
 			}
 		}

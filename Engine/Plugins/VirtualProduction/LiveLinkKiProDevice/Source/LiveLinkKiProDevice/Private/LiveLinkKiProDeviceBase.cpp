@@ -171,7 +171,7 @@ bool ULiveLinkKiProDeviceBase::Connect_Implementation()
 			DeviceSettings->FirmwareVersion = DecodeFirmwareVersion(EncodedVersion);
 
 			ConnectionStatus = ELiveLinkDeviceConnectionStatus::Connected;
-			UE_LOG(LogTemp, Log, TEXT("Connected to Ki Pro at %s, Firmware: %s"), *DeviceSettings->IpAddress, *DeviceSettings->FirmwareVersion);
+			UE_LOGF(LogTemp, Log, "Connected to Ki Pro at %ls, Firmware: %ls", *DeviceSettings->IpAddress, *DeviceSettings->FirmwareVersion);
 		}
 		else
 		{
@@ -210,7 +210,7 @@ bool ULiveLinkKiProDeviceBase::StartRecording_Implementation()
 	const FString Slate = RecordingSession.GetSlateName();
 	const int32 Take = RecordingSession.GetTakeNumber();
 
-	UE_LOG(LogTemp, Log, TEXT("Starting recording: Slate=%s, Take=%d"), *Slate, Take);
+	UE_LOGF(LogTemp, Log, "Starting recording: Slate=%ls, Take=%d", *Slate, Take);
 
 	// Set media state for recording
 	SetMediaStateForRecordPlay();
@@ -458,7 +458,7 @@ void ULiveLinkKiProDeviceBase::OnRecordingStopped()
 	{
 		if (bSuccess)
 		{
-			UE_LOG(LogTemp, Log, TEXT("Recording stopped. Clip: %s"), *Text);
+			UE_LOGF(LogTemp, Log, "Recording stopped. Clip: %ls", *Text);
 		}
 
 		// Auto-play if enabled
@@ -593,7 +593,7 @@ void ULiveLinkKiProDeviceBase::HandleSlateNameChanged(FStringView InSlateName)
 	if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected)
 	{
 		FString SlateName(InSlateName);
-		UE_LOG(LogTemp, Log, TEXT("Slate name changed to: %s"), *SlateName);
+		UE_LOGF(LogTemp, Log, "Slate name changed to: %ls", *SlateName);
 		SetParameter(TEXT("eParamID_CustomClipName"), SlateName, [](bool bSuccess) {});
 	}
 }

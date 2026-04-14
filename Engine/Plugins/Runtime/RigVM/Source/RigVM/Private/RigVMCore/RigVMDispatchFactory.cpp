@@ -495,7 +495,7 @@ const FRigVMTemplate* FRigVMDispatchFactory::GetTemplate_NoLock(FRigVMRegistryHa
 		
 		if (Index != INDEX_NONE)
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Failed to add template for dispatch '%s'. Argument '%s' is an execute type."),
+			UE_LOGF(LogRigVM, Error, "Failed to add template for dispatch '%ls'. Argument '%ls' is an execute type.",
 				*FactoryNameString, *Info.Name.ToString());
 			return nullptr;			
 		}

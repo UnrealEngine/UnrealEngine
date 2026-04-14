@@ -180,7 +180,7 @@ void UUIFrameworkUserWidget::LocalAddChild(FUIFrameworkWidgetId ChildId)
 					}
 					else
 					{
-						UE_LOG(LogUIFramework, Log, TEXT("Can't set the NamedSlot on widget '%s' because it is not a UserWidget."), *ChildUMGWidget->GetName());
+						UE_LOGF(LogUIFramework, Log, "Can't set the NamedSlot on widget '%ls' because it is not a UserWidget.", *ChildUMGWidget->GetName());
 						Super::LocalAddChild(ChildId);
 					}
 				}

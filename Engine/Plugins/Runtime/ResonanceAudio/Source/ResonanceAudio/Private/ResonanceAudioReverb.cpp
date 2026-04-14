@@ -97,7 +97,7 @@ namespace ResonanceAudio
 		}
 		else if (OutData.NumChannels == 1)
 		{
-			UE_LOG(LogResonanceAudio, Warning, TEXT("Resonance Audio Reverb connected to 1-channel output, down-mixing spatialized audio"));
+			UE_LOGF(LogResonanceAudio, Warning, "Resonance Audio Reverb connected to 1-channel output, down-mixing spatialized audio");
 
 			// FillInterleavedOutputBuffer (below) can fail if the graph does not have any sources to process, so the temp buffer must be zeroed
 			TemporaryStereoBuffer.Reset();
@@ -169,7 +169,7 @@ namespace ResonanceAudio
 		}
 		else
 		{
-			UE_LOG(LogResonanceAudio, Error, TEXT("Failed to create Resonance Reverb global Preset"));
+			UE_LOGF(LogResonanceAudio, Error, "Failed to create Resonance Reverb global Preset");
 			ReverbPluginPreset = nullptr;
 		}
 	}
@@ -209,7 +209,7 @@ namespace ResonanceAudio
 			if (!IgnoreUserResonanceSubmixCVar)
 			{
 				static const FString DefaultSubmixName = TEXT("Resonance Reverb Submix");
-				UE_LOG(LogResonanceAudio, Error, TEXT("Couldn't load Resonance Reverb Submix from object path '%s' in ResonanceSettings. Creating stub submix '%s'."),
+				UE_LOGF(LogResonanceAudio, Error, "Couldn't load Resonance Reverb Submix from object path '%ls' in ResonanceSettings. Creating stub submix '%ls'.",
 					*Settings->OutputSubmix.GetAssetPathString(),
 					*DefaultSubmixName);
 			}
@@ -228,7 +228,7 @@ namespace ResonanceAudio
 				if (const FAudioDevice* MainDevice = DeviceManager->GetMainAudioDeviceRaw())
 				{
 					USoundSubmix* MainSubmixObjectPtr = &MainDevice->GetMainSubmixObject();
-					UE_LOG(LogResonanceAudio, Log, TEXT("Setting Resonance's submix parent to Main Submix %s")
+					UE_LOGF(LogResonanceAudio, Log, "Setting Resonance's submix parent to Main Submix %ls"
 						, *MainSubmixObjectPtr->GetName());
 
 					ReverbSubmixPtr->SetParentSubmix(MainSubmixObjectPtr, false /* bModifyAssets */);
@@ -262,7 +262,7 @@ namespace ResonanceAudio
 				if (!IgnoreUserResonanceSubmixCVar)
 				{
 					static const FString DefaultPresetName = TEXT("ResonanceReverbDefault_0");
-					UE_LOG(LogResonanceAudio, Error, TEXT("Failed to find Resonance UResonanceAudioReverbPluginPreset on default reverb submix. Creating stub '%s'."),
+					UE_LOGF(LogResonanceAudio, Error, "Failed to find Resonance UResonanceAudioReverbPluginPreset on default reverb submix. Creating stub '%ls'.",
 						*DefaultPresetName);
 				}
 				ReverbSubmixPtr->SubmixEffectChain.Add(ReverbPluginPreset);

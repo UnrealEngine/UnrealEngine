@@ -63,7 +63,7 @@ FString const FLinuxDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 #endif
 	}
 
-	UE_LOG(LogLinux, Log, TEXT("Selected Device Profile: [%s]"), *ProfileName);
+	UE_LOGF(LogLinux, Log, "Selected Device Profile: [%ls]", *ProfileName);
 	return ProfileName;
 }
 

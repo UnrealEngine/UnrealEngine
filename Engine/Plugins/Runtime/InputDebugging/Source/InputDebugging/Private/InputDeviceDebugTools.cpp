@@ -283,7 +283,7 @@ void FInputDeviceDebugTools::ListAllKnownHardwareDeviceIdentifier(const TArray<F
 		const TArray<FHardwareDeviceIdentifier>& Devices = System->GetHardwareDevices();
 		for (const FHardwareDeviceIdentifier& Device : Devices)
 		{
-			UE_LOG(LogInputDeviceProperties, Log, TEXT("%s::%s"), *Device.InputClassName.ToString(), *Device.HardwareDeviceIdentifier.ToString());
+			UE_LOGF(LogInputDeviceProperties, Log, "%ls::%ls", *Device.InputClassName.ToString(), *Device.HardwareDeviceIdentifier.ToString());
 		}
 	}
 }
@@ -294,7 +294,7 @@ void FInputDeviceDebugTools::LogAllConnectedDevices(const TArray<FString>& Args,
 
 	if (!System)
 	{
-		UE_LOG(LogInput, Error, TEXT("[%hs] 'Input.LogAllConnectedDevices' command failed! Unable to find a valid UInputDeviceSubsystem!"), __func__);
+		UE_LOGF(LogInput, Error, "[%s] 'Input.LogAllConnectedDevices' command failed! Unable to find a valid UInputDeviceSubsystem!", __func__);
 		return;
 	}
 
@@ -343,7 +343,7 @@ void FInputDeviceDebugTools::LogAllConnectedDevices(const TArray<FString>& Args,
 		}
 	}
 
-	UE_LOG(LogInput, Log, TEXT("[%hs] Logging all connected input devices from 'Input.LogAllConnectedDevices' command... \n%s"), __func__, *LogMessage);
+	UE_LOGF(LogInput, Log, "[%s] Logging all connected input devices from 'Input.LogAllConnectedDevices' command... \n%ls", __func__, *LogMessage);
 }
 
 #endif	// SUPPORT_INPUT_DEVICE_DEBUGGING

@@ -22,17 +22,17 @@ namespace EditorScriptingUtils
 	{
 		if (!IsInGameThread())
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("You are not on the main thread."));
+			UE_LOGF(LogEditorScripting, Error, "You are not on the main thread.");
 			return false;
 		}
 		if (!GIsEditor)
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("You are not in the Editor."));
+			UE_LOGF(LogEditorScripting, Error, "You are not in the Editor.");
 			return false;
 		}
 		if (GEditor->PlayWorld || GIsPlayInEditorWorld)
 		{
-			UE_LOG(LogEditorScripting, Error, TEXT("The Editor is currently in a play mode."));
+			UE_LOGF(LogEditorScripting, Error, "The Editor is currently in a play mode.");
 			return false;
 		}
 		return true;

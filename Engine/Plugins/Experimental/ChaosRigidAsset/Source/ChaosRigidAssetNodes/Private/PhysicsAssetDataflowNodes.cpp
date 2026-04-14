@@ -1079,7 +1079,7 @@ void FDataflowRigidSimulationCachingNode::BuildSimulationFromState(const FPhysic
 				//OutSimState.Simulation->AddToCollidingPairs(NewBodyHandle);
 				OutSimState.ActorsByName.Add(BodySetup->BoneName, NewBodyHandle);
 				OutSimState.Actors.Add(NewBodyHandle);
-				UE_LOG(LogTemp, Warning, TEXT("@@ Create Sim Actor : [%s] - bSimulated[%d] - Transform[%s]"), *BodySetup->BoneName.ToString(), (int)bSimulated, *BoneComponentSpaceTransform.ToString());
+				UE_LOGF(LogTemp, Warning, "@@ Create Sim Actor : [%ls] - bSimulated[%d] - Transform[%ls]", *BodySetup->BoneName.ToString(), (int)bSimulated, *BoneComponentSpaceTransform.ToString());
 			}
 		}
 	}

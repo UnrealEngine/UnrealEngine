@@ -489,9 +489,9 @@ FSlateInvalidationWidgetIndex FSlateInvalidationWidgetList::Internal_BuildWidget
 						<< FReflectionMetaData::GetWidgetPath(NewWidget.GetParentWidget().Get()) << TEXT("' as parent, but is also a child of widget '")
 						<< FReflectionMetaData::GetWidgetPath(Widget) << ("' This is not supported and may eventually crash. Please fix.");
 #if UE_BUILD_SHIPPING
-						UE_LOG(LogSlate, Error, TEXT("%s"), Builder.ToString());
+						UE_LOGF(LogSlate, Error, "%ls", Builder.ToString());
 #else
-						UE_LOG(LogSlate, Fatal, TEXT("%s"), Builder.ToString());
+						UE_LOGF(LogSlate, Fatal, "%ls", Builder.ToString());
 #endif
 					}
 					LeafMostChildIndex = Internal_BuildWidgetList_Recursive(NewWidget, NewIndex, LastestIndex, NewVisibility, bParentOrSelfVolatile);

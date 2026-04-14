@@ -69,14 +69,14 @@ bool UVPTimecodeCustomTimeStep::UpdateTimeStep(UEngine* InEngine)
 
 			if (TimecodeProvider == nullptr)
 			{
-				UE_LOG(LogVPUtilities, Error, TEXT("There is no Timecode Provider for '%s'."), *GetName());
+				UE_LOGF(LogVPUtilities, Error, "There is no Timecode Provider for '%ls'.", *GetName());
 				State = ECustomTimeStepSynchronizationState::Error;
 				return true;
 			}
 
 			if (TimecodeProvider->GetSynchronizationState() != ETimecodeProviderSynchronizationState::Synchronized)
 			{
-				UE_LOG(LogVPUtilities, Error, TEXT("Timecode Provider '%s' became invalid for '%s'."), *TimecodeProvider->GetName(), *GetName());
+				UE_LOGF(LogVPUtilities, Error, "Timecode Provider '%ls' became invalid for '%ls'.", *TimecodeProvider->GetName(), *GetName());
 				State = ECustomTimeStepSynchronizationState::Error;
 				return true;
 			}
@@ -106,7 +106,7 @@ bool UVPTimecodeCustomTimeStep::UpdateTimeStep(UEngine* InEngine)
 
 		if (NewFrameNumber != PreviousFrameNumber + 1)
 		{
-			UE_LOG(LogVPUtilities, Error, TEXT("The timecode is not consecutive for '%s'. Previous: '%s'. Current '%s'.")
+			UE_LOGF(LogVPUtilities, Error, "The timecode is not consecutive for '%ls'. Previous: '%ls'. Current '%ls'."
 				, *GetName()
 				, *PreviousTimecode.ToString()
 				, *NewTimecode.ToString());
@@ -124,7 +124,7 @@ bool UVPTimecodeCustomTimeStep::UpdateTimeStep(UEngine* InEngine)
 
 	if (!bSucceed)
 	{
-		UE_LOG(LogVPUtilities, Error, TEXT("It took more than %f to update '%s'."), MaxDeltaTime, *GetName());
+		UE_LOGF(LogVPUtilities, Error, "It took more than %f to update '%ls'.", MaxDeltaTime, *GetName());
 		State = ECustomTimeStepSynchronizationState::Error;
 	}
 
@@ -139,7 +139,7 @@ bool UVPTimecodeCustomTimeStep::InitializeFirstStep(UEngine* InEngine)
 	const UTimecodeProvider* TimecodeProvider = InEngine->GetTimecodeProvider();
 	if (TimecodeProvider == nullptr)
 	{
-		UE_LOG(LogVPUtilities, Error, TEXT("There is no Timecode Provider for '%s'."), *GetName());
+		UE_LOGF(LogVPUtilities, Error, "There is no Timecode Provider for '%ls'.", *GetName());
 		State = ECustomTimeStepSynchronizationState::Error;
 		return false;
 	}
@@ -158,7 +158,7 @@ bool UVPTimecodeCustomTimeStep::InitializeFirstStep(UEngine* InEngine)
 		if ((FApp::GetCurrentTime() - InitializedSeconds) > NumberOfSecondsBeforeWarning)
 		{
 			bWarnAboutSynchronizationState = true;
-			UE_LOG(LogVPUtilities, Warning, TEXT("The TimecodeProvider '%s' is not Synchronized for '%s'."), *TimecodeProvider->GetName(), *GetName());
+			UE_LOGF(LogVPUtilities, Warning, "The TimecodeProvider '%ls' is not Synchronized for '%ls'.", *TimecodeProvider->GetName(), *GetName());
 		}
 	}
 
@@ -170,7 +170,7 @@ void UVPTimecodeCustomTimeStep::OnTimecodeProviderChanged()
 	// Test if the Timecode provider changed
 	if (bErrorIfTimecodeProviderChanged)
 	{
-		UE_LOG(LogVPUtilities, Error, TEXT("The Timecode Provider changed for '%s'."), *GetName());
+		UE_LOGF(LogVPUtilities, Error, "The Timecode Provider changed for '%ls'.", *GetName());
 		State = ECustomTimeStepSynchronizationState::Error;
 	}
 }

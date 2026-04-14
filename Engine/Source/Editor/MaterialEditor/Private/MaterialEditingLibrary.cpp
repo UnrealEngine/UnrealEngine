@@ -1439,7 +1439,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInst
 
 	if (FoundType == EMaterialParameterType::None)
 	{
-		UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("SetMaterialInstanceParameterOverride: Parameter '%s' not found in material hierarchy."), *ParameterName.ToString());
+		UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceParameterOverride: Parameter '%ls' not found in material hierarchy.", *ParameterName.ToString());
 		return false;
 	}
 
@@ -1467,7 +1467,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInst
 		case EMaterialParameterType::ParameterCollection:	Instance->SetParameterCollectionParameterValueEditorOnly(ParamInfo, Meta.Value.ParameterCollection); break;
 		case EMaterialParameterType::StaticComponentMask:	Instance->SetStaticComponentMaskParameterValueEditorOnly(ParamInfo, Meta.Value.AsStaticComponentMask()); break;
 		default:
-			UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("SetMaterialInstanceParameterOverride: Unsupported parameter type for '%s'."), *ParameterName.ToString());
+			UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceParameterOverride: Unsupported parameter type for '%ls'.", *ParameterName.ToString());
 			return false;
 		}
 	}
@@ -1518,7 +1518,7 @@ bool UMaterialEditingLibrary::SetMaterialInstanceParameterOverride(UMaterialInst
 		case EMaterialParameterType::StaticSwitch:			bRemoved = RemoveStaticParameter(Instance->StaticParametersRuntime.StaticSwitchParameters); break;
 		case EMaterialParameterType::StaticComponentMask:	bRemoved = RemoveStaticParameter(Instance->GetEditorOnlyData()->StaticParameters.StaticComponentMaskParameters); break;
 		default:
-			UE_LOG(LogMaterialEditingLibrary, Warning, TEXT("SetMaterialInstanceParameterOverride: Unsupported parameter type for '%s'."), *ParameterName.ToString());
+			UE_LOGF(LogMaterialEditingLibrary, Warning, "SetMaterialInstanceParameterOverride: Unsupported parameter type for '%ls'.", *ParameterName.ToString());
 		}
 
 		if (!bRemoved)

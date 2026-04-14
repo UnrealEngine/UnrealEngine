@@ -14,7 +14,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogCPSProtocolDevice, Log, All);
 	if (InCondition) \
 	{ \
 		FString Message = FString::Printf(InFormat, ##__VA_ARGS__); \
-		UE_LOG(LogCPSProtocolDevice, Warning, TEXT("%s"), *Message); \
+		UE_LOGF(LogCPSProtocolDevice, Warning, "%ls", *Message); \
 		return FCaptureProtocolError(MoveTemp(Message)); \
 	}
 
@@ -385,7 +385,7 @@ void FCPSDevice::ConnectControlClient(FEmpty)
 
 	if (ControlMessenger.Start(DeviceIpAddress, DeviceControlPort).HasError())
 	{
-		UE_LOG(LogCPSProtocolDevice, Verbose, TEXT("Failed to connect to %s:%d"), *DeviceIpAddress, DeviceControlPort);
+		UE_LOGF(LogCPSProtocolDevice, Verbose, "Failed to connect to %ls:%d", *DeviceIpAddress, DeviceControlPort);
 		return;
 	}
 
@@ -409,7 +409,7 @@ void FCPSDevice::ConnectControlClient(FEmpty)
 
 	bIsConnected.store(true);
 
-	UE_LOG(LogCPSProtocolDevice, Display, TEXT("Connected to the CPS Device: %s:%d"), *DeviceIpAddress, DeviceControlPort);
+	UE_LOGF(LogCPSProtocolDevice, Display, "Connected to the CPS Device: %ls:%d", *DeviceIpAddress, DeviceControlPort);
 }
 
 void FCPSDevice::RegisterForAllEvents()
@@ -440,7 +440,7 @@ void FCPSDevice::OnConnectTick()
 {
 	if (!bIsConnected.load())
 	{
-		UE_LOG(LogCPSProtocolDevice, Log, TEXT("Connecting to the CPS Device: %s:%d"), *DeviceIpAddress, DeviceControlPort);
+		UE_LOGF(LogCPSProtocolDevice, Log, "Connecting to the CPS Device: %ls:%d", *DeviceIpAddress, DeviceControlPort);
 		ConnThread->Add(FEmpty()); // Initiate connect
 	}
 	else

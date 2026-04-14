@@ -14,7 +14,7 @@
 
 void UTG_Expression_Graph::NotifyGraphChanged()
 {
-	UE_LOG(LogTextureGraph, Log, TEXT("Graph Expression Reset Signature."));
+	UE_LOGF(LogTextureGraph, Log, "Graph Expression Reset Signature.");
 
 	// Signature is reset, notify the owning node / graph to update itself
 	NotifySignatureChanged();

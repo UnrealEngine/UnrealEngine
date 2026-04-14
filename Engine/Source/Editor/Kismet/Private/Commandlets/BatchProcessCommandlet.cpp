@@ -10,8 +10,8 @@
 
 static void PrintBatchProcessCommandletUsage()
 {
-	UE_LOG(LogBatchProcess, Display,
-		TEXT("Repro command: UnrealEditor ProjectName -run=BatchProcessCommandlet Jobs.json [-resultsfile=Path/To/results.txt] [-numworkers=N]"));
+	UE_LOGF(LogBatchProcess, Display,
+		"Repro command: UnrealEditor ProjectName -run=BatchProcessCommandlet Jobs.json [-resultsfile=Path/To/results.txt] [-numworkers=N]");
 }
 
 UBatchProcessCommandlet::UBatchProcessCommandlet(const FObjectInitializer& ObjectInitializer)
@@ -35,7 +35,7 @@ int32 UBatchProcessCommandlet::Main(const FString& Params)
 	FString JobJson;
 	if (!FFileHelper::LoadFileToString(JobJson, *Tokens[0]))
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("Failed to read job file: %s"), *Tokens[0]);
+		UE_LOGF(LogBatchProcess, Error, "Failed to read job file: %ls", *Tokens[0]);
 		return -1;
 	}
 
@@ -49,7 +49,7 @@ int32 UBatchProcessCommandlet::Main(const FString& Params)
 
 	if (RunResult.bHasCoordinatorErrors)
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("%s"), *RunResult.CoordinatorErrorString);
+		UE_LOGF(LogBatchProcess, Error, "%ls", *RunResult.CoordinatorErrorString);
 		return -1;
 	}
 
@@ -94,8 +94,8 @@ int32 UBatchProcessCommandlet::Main(const FString& Params)
 		RunResult.Jobs.Num(), RunResult.Jobs.Num() - NumFailed, NumFailed));
 	FFileHelper::SaveStringArrayToFile(AllLines, *ResultsFile);
 
-	UE_LOG(LogBatchProcess, Display,
-		TEXT("Results: %d/%d passed  —  report: %s"),
+	UE_LOGF(LogBatchProcess, Display,
+		"Results: %d/%d passed  —  report: %ls",
 		RunResult.Jobs.Num() - NumFailed, RunResult.Jobs.Num(), *ResultsFile);
 
 	return NumFailed > 0 ? -1 : 0;

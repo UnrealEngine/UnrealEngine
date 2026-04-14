@@ -436,7 +436,7 @@ TSharedPtr<NodeType, ESPMode::ThreadSafe> FStateGraphNode::Next(ArgsTypes&&... A
 	FStateGraphPtr StateGraphPtr = GetStateGraph();
 	if (!StateGraphPtr)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *LogName);
+		UE_LOGF(LogStateGraph, Warning, "[%ls] Node attempted to be created with invalid state graph", *LogName);
 		return TSharedPtr<NodeType, ESPMode::ThreadSafe>();
 	}
 
@@ -451,7 +451,7 @@ FStateGraphNodeFunctionPtr FStateGraphNode::Next(ArgsTypes&&... Args) const
 	FStateGraphPtr StateGraphPtr = GetStateGraph();
 	if (!StateGraphPtr)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Node attempted to be created with invalid state graph"), *LogName);
+		UE_LOGF(LogStateGraph, Warning, "[%ls] Node attempted to be created with invalid state graph", *LogName);
 		return FStateGraphNodeFunctionPtr();
 	}
 

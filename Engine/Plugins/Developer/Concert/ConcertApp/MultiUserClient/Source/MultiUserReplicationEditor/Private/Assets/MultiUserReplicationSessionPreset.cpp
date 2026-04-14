@@ -23,7 +23,7 @@ const FMultiUserReplicationClientPreset* UMultiUserReplicationSessionPreset::Get
 	{
 		if (IsPerfectMatch(Content))
 		{
-			UE_CLOG(bIsBestMatchPerfect, LogConcert, Warning, TEXT("Preset %s contained client (name: %s, device: %s) multiple times"), *GetPathName(), *ClientInfo.DisplayName, *ClientInfo.DeviceName);
+			UE_CLOGF(bIsBestMatchPerfect, LogConcert, Warning, "Preset %ls contained client (name: %ls, device: %ls) multiple times", *GetPathName(), *ClientInfo.DisplayName, *ClientInfo.DeviceName);
 			bIsBestMatchPerfect = true;
 			BestMatch = &Content;
 		}

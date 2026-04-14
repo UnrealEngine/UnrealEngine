@@ -447,7 +447,7 @@ bool USocialParty::TryPromoteMember(const ULocalPlayer& PerformingPlayer, const 
 {
 	if (CanPromoteMember(PerformingPlayer, PartyMember))
 	{
-		UE_LOG(LogParty, VeryVerbose, TEXT("Party [%s] Attempting to promote member [%s]"), *ToDebugString(), *PartyMember.ToDebugString(false));
+		UE_LOGF(LogParty, VeryVerbose, "Party [%ls] Attempting to promote member [%ls]", *ToDebugString(), *PartyMember.ToDebugString(false));
 
 		// We could have some modified RepData pending replication. Ensure it is updated up before promoting a new leader.
 		PartyDataReplicator.Flush();
@@ -473,7 +473,7 @@ bool USocialParty::TryKickMember(const ULocalPlayer& PerformingPlayer, const UPa
 {
 	if (CanKickMember(PerformingPlayer, PartyMember))
 	{
-		UE_LOG(LogParty, VeryVerbose, TEXT("Party [%s] Attempting to kick member [%s]"), *ToDebugString(), *PartyMember.ToDebugString(false));
+		UE_LOGF(LogParty, VeryVerbose, "Party [%ls] Attempting to kick member [%ls]", *ToDebugString(), *PartyMember.ToDebugString(false));
 
 		IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 		return PartyInterface->KickMember(*PerformingPlayer.GetPreferredUniqueNetId(), GetPartyId(), *PartyMember.GetPrimaryNetId());
@@ -511,7 +511,7 @@ void USocialParty::InitializeParty(const TSharedRef<const FOnlineParty>& InOssPa
 			InitializePartyInternal();
 		}
 
-		UE_LOG(LogParty, VeryVerbose, TEXT("New party [%s] created"), *ToDebugString());
+		UE_LOGF(LogParty, VeryVerbose, "New party [%ls] created", *ToDebugString());
 	}
 }
 
@@ -602,7 +602,7 @@ void USocialParty::RefreshPublicJoinability()
 
 void USocialParty::InitializePartyRepData()
 {
-	UE_LOG(LogParty, Verbose, TEXT("Initializing rep data for party [%s]"), *ToDebugString());
+	UE_LOGF(LogParty, Verbose, "Initializing rep data for party [%ls]", *ToDebugString());
 	bHasReceivedRepData = true;
 }
 
@@ -764,7 +764,7 @@ UPartyMember* USocialParty::GetOrCreatePartyMember(const FUniqueNetId& MemberId)
 				}
 				else
 				{
-					UE_LOG(LogParty, Warning, TEXT("Cannot create party member - user [%s] is not in party [%s]"), *MemberId.ToDebugString(), *PartyId.ToDebugString());
+					UE_LOGF(LogParty, Warning, "Cannot create party member - user [%ls] is not in party [%ls]", *MemberId.ToDebugString(), *PartyId.ToDebugString());
 				}
 			}
 		}
@@ -801,7 +801,7 @@ void USocialParty::HandlePartyJoinRequestReceived(const FUniqueNetId& LocalUserI
 		JoinApproval.GetApprovalAction() == EApprovalAction::EnqueueAndStartBeacon)
 	{
 		// Enqueue for a more opportune time
-		UE_LOG(LogParty, Verbose, TEXT("[%s] Enqueuing approval request for %s"), *PartyId.ToString(), *PrimaryJoiningUser->GetUserId()->ToDebugString());
+		UE_LOGF(LogParty, Verbose, "[%ls] Enqueuing approval request for %ls", *PartyId.ToString(), *PrimaryJoiningUser->GetUserId()->ToDebugString());
 		
 		FPendingMemberApproval PendingApproval;
 		PendingApproval.RecipientId.SetUniqueNetId(LocalUserId.AsShared());
@@ -821,7 +821,7 @@ void USocialParty::HandlePartyJoinRequestReceived(const FUniqueNetId& LocalUserI
 	else
 	{
 		const bool bIsApproved = JoinApproval.CanJoin();
-		UE_LOG(LogParty, Log, TEXT("[%s] Responding to approval request for %s with %s"), *PartyId.ToString(), *PrimaryJoiningUser->GetUserId()->ToDebugString(), bIsApproved ? TEXT("approved") : TEXT("denied"));
+		UE_LOGF(LogParty, Log, "[%ls] Responding to approval request for %ls with %ls", *PartyId.ToString(), *PrimaryJoiningUser->GetUserId()->ToDebugString(), bIsApproved ? TEXT("approved") : TEXT("denied"));
 		
 		PartyInterface->ApproveJoinRequest(LocalUserId, PartyId, *PrimaryJoiningUser->GetUserId(), bIsApproved, JoinApproval.GetDenialReason());
 	}
@@ -843,7 +843,7 @@ void USocialParty::RemovePlayerFromReservationBeacon(const FUniqueNetId& LocalUs
 	FUserPlatform MemberPlatform = FUserPlatform();
 
 	// Enqueue for a more opportune time
-	UE_LOG(LogParty, Verbose, TEXT("[%s] Enqueuing ReservationBeacon update to remove player %s"), *GetPartyId().ToString(), *PlayerToRemove.ToDebugString());
+	UE_LOGF(LogParty, Verbose, "[%ls] Enqueuing ReservationBeacon update to remove player %ls", *GetPartyId().ToString(), *PlayerToRemove.ToDebugString());
 
 	FPendingMemberApproval PendingApproval;
 	PendingApproval.RecipientId.SetUniqueNetId(LocalUserId.AsShared());
@@ -870,7 +870,7 @@ void USocialParty::HandleJoinabilityQueryReceived(const FUniqueNetId& LocalUserI
 		const IOnlinePartyUserPendingJoinRequestInfoConstRef& PrimaryJoiningUser = JoiningUsers[0];
 
 		FPartyJoinApproval JoinabilityInfo = EvaluateJoinRequest(JoiningUsers, false);
-		UE_LOG(LogParty, VeryVerbose, TEXT("[%s] Responding to approval request for %s with %s"), *PartyId.ToString(), *PrimaryJoiningUser->GetUserId()->ToString(), JoinabilityInfo.CanJoin() ? TEXT("approved") : TEXT("denied"));
+		UE_LOGF(LogParty, VeryVerbose, "[%ls] Responding to approval request for %ls with %ls", *PartyId.ToString(), *PrimaryJoiningUser->GetUserId()->ToString(), JoinabilityInfo.CanJoin() ? TEXT("approved") : TEXT("denied"));
 
 		const IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 		PartyInterface->RespondToQueryJoinability(LocalUserId, PartyId, *PrimaryJoiningUser->GetUserId(), JoinabilityInfo.CanJoin(), JoinabilityInfo.GetDenialReason(), FOnlinePartyDataConstPtr());		
@@ -879,7 +879,7 @@ void USocialParty::HandleJoinabilityQueryReceived(const FUniqueNetId& LocalUserI
 
 void USocialParty::HandlePartyDataReceived(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, const FName& Namespace, const FOnlinePartyData& PartyData)
 {
-	UE_LOG(LogParty, Verbose, TEXT("USocialParty::HandlePartyDataReceived"));
+	UE_LOGF(LogParty, Verbose, "USocialParty::HandlePartyDataReceived");
 
 	if (Namespace != DefaultPartyDataNamespace)
 	{
@@ -928,14 +928,14 @@ void USocialParty::HandleUpdatePartyConfigComplete(const FUniqueNetId& LocalUser
 {
 	if (!OssParty.IsValid())
 	{
-		UE_LOG(LogParty, Error, TEXT("[%s] Invalid OssParty value. Party %s"), ANSI_TO_TCHAR(__FUNCTION__), *PartyId.ToDebugString());
+		UE_LOGF(LogParty, Error, "[%ls] Invalid OssParty value. Party %ls", ANSI_TO_TCHAR(__FUNCTION__), *PartyId.ToDebugString());
 		return;
 	}
 
 	if (Result == EUpdateConfigCompletionResult::Succeeded)
 	{
 		CurrentConfig = *OssParty->GetConfiguration();
-		UE_LOG(LogParty, Verbose, TEXT("[%s] Success updating Party Config for %s - OssParty Configuration:%s"),
+		UE_LOGF(LogParty, Verbose, "[%ls] Success updating Party Config for %ls - OssParty Configuration:%ls",
 			ANSI_TO_TCHAR(__FUNCTION__),
 			*PartyId.ToDebugString(),
 			*::ToDebugString(CurrentConfig)
@@ -946,7 +946,7 @@ void USocialParty::HandleUpdatePartyConfigComplete(const FUniqueNetId& LocalUser
 	else
 	{	
 		const FPartyConfiguration& OssConfig = *OssParty->GetConfiguration();
-		UE_LOG(LogParty, Error, TEXT("[%s] Failed to update Party Config for %s - Current Configuration:%s Oss Configuration:%s Result:%s"),
+		UE_LOGF(LogParty, Error, "[%ls] Failed to update Party Config for %ls - Current Configuration:%ls Oss Configuration:%ls Result:%ls",
 			ANSI_TO_TCHAR(__FUNCTION__),
 			*PartyId.ToDebugString(),
 			*::ToDebugString(CurrentConfig),
@@ -973,7 +973,7 @@ void USocialParty::HandlePartyMemberPromoted(const FUniqueNetId& LocalUserId, co
 {
 	if (PartyId == GetPartyId())
 	{
-		UE_LOG(LogParty, VeryVerbose, TEXT("Party member [%s] in party [%s] promoted"), *NewLeaderId.ToDebugString(), *PartyId.ToDebugString());
+		UE_LOGF(LogParty, VeryVerbose, "Party member [%ls] in party [%ls] promoted", *NewLeaderId.ToDebugString(), *PartyId.ToDebugString());
 
 		UPartyMember* PreviousLeader = GetPartyMember(CurrentLeaderId);
 
@@ -1065,7 +1065,7 @@ void USocialParty::HandleMemberSessionIdChanged(const FSessionId& NewSessionId, 
 	else if (!ensure(NewSessionId.IsEmpty()))
 	{
 		// This member has just joined a session on a platform we have no entry for, which really shouldn't be possible
-		UE_LOG(LogParty, Error, TEXT("[%s]: Member [%s] claims to be in session [%s], but we have no record of it."), *OwningLocalUserId.ToDebugString(), *Member->GetDisplayName(), *NewSessionId);
+		UE_LOGF(LogParty, Error, "[%ls]: Member [%ls] claims to be in session [%ls], but we have no record of it.", *OwningLocalUserId.ToDebugString(), *Member->GetDisplayName(), *NewSessionId);
 	}
 }
 
@@ -1078,7 +1078,7 @@ void USocialParty::HandleLeavePartyComplete(const FUniqueNetId& LocalUserId, con
 
 void USocialParty::HandleRemoveLocalPlayerComplete(const FUniqueNetId& LocalUserId, const FOnlinePartyId& PartyId, ELeavePartyCompletionResult LeaveResult, FOnLeavePartyAttemptComplete OnAttemptComplete)
 {
-	UE_LOG(LogParty, Verbose, TEXT("Removed Local player [%s] is no longer in party [%s]."), *LocalUserId.ToDebugString(), *ToDebugString());
+	UE_LOGF(LogParty, Verbose, "Removed Local player [%ls] is no longer in party [%ls].", *LocalUserId.ToDebugString(), *ToDebugString());
 
 	// Remove the secondary member from the party members ids
 	for (UPartyMember* PartyMember : GetPartyMembers())
@@ -1202,14 +1202,14 @@ void USocialParty::HandlePartyMemberExited(const FUniqueNetId& LocalUserId, cons
 		}
 		else
 		{
-			UE_LOG(LogParty, Error, TEXT("Party [%s] received notification that member ID [%s] has exited, but cannot find them in the party"), *ToDebugString(), *MemberId.ToDebugString());
+			UE_LOGF(LogParty, Error, "Party [%ls] received notification that member ID [%ls] has exited, but cannot find them in the party", *ToDebugString(), *MemberId.ToDebugString());
 		}
 	}
 }
 
 void USocialParty::HandlePartySystemStateChange(EPartySystemState NewState)
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("Party [%s] received notification of a party system state change to [%d]"), *ToDebugString(), (int32)NewState);
+	UE_LOGF(LogParty, VeryVerbose, "Party [%ls] received notification of a party system state change to [%d]", *ToDebugString(), (int32)NewState);
 	if (NewState == EPartySystemState::RequestingShutdown)
 	{
 		// Need to display message
@@ -1359,7 +1359,7 @@ void USocialParty::UpdatePartyConfig(bool bResetAccessKey)
 {
 	check(IsLocalPlayerPartyLeader());
 
-	UE_LOG(LogParty, Log, TEXT("Party [%s] attempting to update party config"), *ToDebugString());
+	UE_LOGF(LogParty, Log, "Party [%ls] attempting to update party config", *ToDebugString());
 
 	IOnlinePartyPtr PartyInterface = Online::GetPartyInterfaceChecked(GetWorld());
 	PartyInterface->UpdateParty(*OwningLocalUserId, GetPartyId(), CurrentConfig, bResetAccessKey, FOnUpdatePartyComplete::CreateUObject(this, &USocialParty::HandleUpdatePartyConfigComplete));
@@ -1380,7 +1380,7 @@ void USocialParty::LeaveParty(const FOnLeavePartyAttemptComplete& OnLeaveAttempt
 	}
 	else
 	{
-		UE_LOG(LogParty, Log, TEXT("Attempting to leave party [%s]"), *ToDebugString());
+		UE_LOGF(LogParty, Log, "Attempting to leave party [%ls]", *ToDebugString());
 
 		BeginLeavingParty(EMemberExitedReason::Left);
 
@@ -1408,7 +1408,7 @@ void USocialParty::RemoveLocalMember(const FUniqueNetIdRepl& LocalUserId, const 
 	}
 	else
 	{
-		UE_LOG(LogParty, Log, TEXT("Attempting to leave party LocalUserId=[%s] [%s] "), *LocalUserId.ToDebugString(), *ToDebugString());
+		UE_LOGF(LogParty, Log, "Attempting to leave party LocalUserId=[%ls] [%ls] ", *LocalUserId.ToDebugString(), *ToDebugString());
 
 		const FOnlinePartyId& PartyId = GetPartyId();
 		if (LocalUserId.IsValid() && PartyId.IsValid())
@@ -1552,7 +1552,7 @@ void USocialParty::ConnectToReservationBeacon()
 							// Save as weak pointer.
 							ReservationBeaconClient = LocalReservationBeaconClient;
 
-							UE_LOG(LogParty, Verbose, TEXT("Party [%s] created reservation beacon [%s]."), *ToDebugString(), *LocalReservationBeaconClient->GetName());
+							UE_LOGF(LogParty, Verbose, "Party [%ls] created reservation beacon [%ls].", *ToDebugString(), *LocalReservationBeaconClient->GetName());
 
 							if (InitializeBeaconEncryptionData(*ReservationBeaconClient, Session->GetSessionIdStr()))
 							{
@@ -1604,7 +1604,7 @@ void USocialParty::RejectAllPendingJoinRequests()
 	{
 		PendingApprovals.Dequeue(PendingApproval);
 		const FUniqueNetId& PrimaryJoiningUserId = *PendingApproval.Members[0].MemberId.GetUniqueNetId();
-		UE_LOG(LogParty, Log, TEXT("[%s] Responding to approval request for %s with %s"), *PartyId.ToString(), *PrimaryJoiningUserId.ToDebugString(), ToString(EPartyJoinDenialReason::Busy));
+		UE_LOGF(LogParty, Log, "[%ls] Responding to approval request for %ls with %ls", *PartyId.ToString(), *PrimaryJoiningUserId.ToDebugString(), ToString(EPartyJoinDenialReason::Busy));
 		if (PendingApproval.bIsJIPApproval)
 		{
 			RespondToJoinInProgressRequest(PendingApproval, EPartyJoinDenialReason::Busy);
@@ -1619,7 +1619,7 @@ void USocialParty::RejectAllPendingJoinRequests()
 void USocialParty::HandleBeaconHostConnectionFailed()
 {
 	APartyBeaconClient* LocalReservationBeaconClient = ReservationBeaconClient.Get();
-	UE_LOG(LogParty, Verbose, TEXT("Host connection failed for reservation beacon [%s]"), LocalReservationBeaconClient ? *LocalReservationBeaconClient->GetName() : TEXT(""));
+	UE_LOGF(LogParty, Verbose, "Host connection failed for reservation beacon [%ls]", LocalReservationBeaconClient ? *LocalReservationBeaconClient->GetName() : TEXT(""));
 
 	// empty the queue, denying all requests
 	RejectAllPendingJoinRequests();
@@ -1686,7 +1686,7 @@ void USocialParty::PumpApprovalQueue()
 		}
 		else
 		{
-			UE_LOG(LogParty, Warning, TEXT("ReservationBeaconClient is null while trying to process more requests"));
+			UE_LOGF(LogParty, Warning, "ReservationBeaconClient is null while trying to process more requests");
 			RejectAllPendingJoinRequests();
 		}
 	}
@@ -1715,7 +1715,7 @@ FPartyJoinDenialReason ReservationResponseToJoinDenialReason(const EPartyReserva
 
 void USocialParty::HandleReservationRequestComplete(EPartyReservationResult::Type ReservationResponse)
 {
-	UE_LOG(LogParty, Verbose, TEXT("Reservation request complete with response: %s"), EPartyReservationResult::ToString(ReservationResponse));
+	UE_LOGF(LogParty, Verbose, "Reservation request complete with response: %ls", EPartyReservationResult::ToString(ReservationResponse));
 
 	const bool bReservationApproved = ReservationResponse == EPartyReservationResult::ReservationAccepted || ReservationResponse == EPartyReservationResult::ReservationDuplicate;
 	const FPartyJoinDenialReason DenialReason = ReservationResponseToJoinDenialReason(ReservationResponse);
@@ -1756,7 +1756,7 @@ void USocialParty::CleanupReservationBeacon()
 {
 	if (APartyBeaconClient* LocalReservationBeaconClient = ReservationBeaconClient.Get())
 	{
-		UE_LOG(LogParty, Verbose, TEXT("Party reservation beacon cleanup while in state %s, pending approvals: %s"), ToString(LocalReservationBeaconClient->GetConnectionState()), !PendingApprovals.IsEmpty() ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogParty, Verbose, "Party reservation beacon cleanup while in state %ls, pending approvals: %ls", ToString(LocalReservationBeaconClient->GetConnectionState()), !PendingApprovals.IsEmpty() ? TEXT("true") : TEXT("false"));
 
 		LastReservationBeaconClientNetDriverName = LocalReservationBeaconClient->GetNetDriverName();
 		LocalReservationBeaconClient->OnHostConnectionFailure().Unbind();
@@ -1770,7 +1770,7 @@ void USocialParty::CleanupSpectatorBeacon()
 {
 	if (ASpectatorBeaconClient* LocalSpectatorBeaconClient = SpectatorBeaconClient.Get())
 	{
-		UE_LOG(LogParty, Verbose, TEXT("Spectator reservation beacon cleanup while in state %s, pending approvals: %s"), ToString(SpectatorBeaconClient->GetConnectionState()), !PendingApprovals.IsEmpty() ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogParty, Verbose, "Spectator reservation beacon cleanup while in state %ls, pending approvals: %ls", ToString(SpectatorBeaconClient->GetConnectionState()), !PendingApprovals.IsEmpty() ? TEXT("true") : TEXT("false"));
 
 		LastReservationBeaconClientNetDriverName = LocalSpectatorBeaconClient->GetNetDriverName();
 		LocalSpectatorBeaconClient->OnHostConnectionFailure().Unbind();
@@ -1795,7 +1795,7 @@ void USocialParty::SetIsMissingPlatformSession(bool bInIsMissingPlatformSession)
 {
 	if (bInIsMissingPlatformSession != bIsMissingPlatformSession)
 	{
-		UE_LOG(LogParty, VeryVerbose, TEXT("Party [%s] is %s missing platform session"), *ToDebugString(), bInIsMissingPlatformSession ? TEXT("now") : TEXT("no longer"));
+		UE_LOGF(LogParty, VeryVerbose, "Party [%ls] is %ls missing platform session", *ToDebugString(), bInIsMissingPlatformSession ? TEXT("now") : TEXT("no longer"));
 
 		const bool bWasPartyFunctionalityDegraded = IsPartyFunctionalityDegraded();
 		bIsMissingPlatformSession = bInIsMissingPlatformSession;
@@ -1812,7 +1812,7 @@ void USocialParty::SetIsMissingXmppConnection(bool bInMissingXmppConnection)
 	if (!bIsMissingXmppConnection.IsSet() || 
 		bInMissingXmppConnection != bIsMissingXmppConnection)
 	{
-		UE_CLOG(bIsMissingXmppConnection.IsSet(), LogParty, VeryVerbose, TEXT("Party [%s] is %s missing XMPP connection"), *ToDebugString(), bInMissingXmppConnection ? TEXT("now") : TEXT("no longer"));
+		UE_CLOGF(bIsMissingXmppConnection.IsSet(), LogParty, VeryVerbose, "Party [%ls] is %ls missing XMPP connection", *ToDebugString(), bInMissingXmppConnection ? TEXT("now") : TEXT("no longer"));
 
 		const bool bWasPartyFunctionalityDegraded = IsPartyFunctionalityDegraded();
 		bIsMissingXmppConnection = bInMissingXmppConnection;
@@ -1829,7 +1829,7 @@ void USocialParty::SetIsRequestingShutdown(bool bInRequestingShutdown)
 	if (!bIsRequestingShutdown.IsSet() ||
 		bIsRequestingShutdown != bInRequestingShutdown)
 	{
-		UE_CLOG(bIsRequestingShutdown.IsSet(), LogParty, VeryVerbose, TEXT("Party [%s] is %s in a version transition"), *ToDebugString(), bInRequestingShutdown ? TEXT("now") : TEXT("no longer"));
+		UE_CLOGF(bIsRequestingShutdown.IsSet(), LogParty, VeryVerbose, "Party [%ls] is %ls in a version transition", *ToDebugString(), bInRequestingShutdown ? TEXT("now") : TEXT("no longer"));
 
 		const bool bWasPartyFunctionalityDegraded = IsPartyFunctionalityDegraded();
 		bIsRequestingShutdown = bInRequestingShutdown;
@@ -1859,7 +1859,7 @@ void USocialParty::DisconnectParty()
 void USocialParty::FinalizePartyLeave(EMemberExitedReason Reason)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialParty_FinalizePartyLeave);
-	UE_LOG(LogParty, Log, TEXT("Local player [%s] is no longer in party [%s]. Reason [%s]."), *GetOwningLocalMember().ToDebugString(false), *ToDebugString(), ToString(Reason));
+	UE_LOGF(LogParty, Log, "Local player [%ls] is no longer in party [%ls]. Reason [%ls].", *GetOwningLocalMember().ToDebugString(false), *ToDebugString(), ToString(Reason));
 
 	if (!bIsLeavingParty)
 	{
@@ -1937,7 +1937,7 @@ void USocialParty::UpdatePlatformSessionLeader(const FString& SessionType)
 
 		if (NewSessionOwner)
 		{
-			UE_LOG(LogParty, Verbose, TEXT("Party [%s] updating session owner on platform [%s] to [%s]"), *ToDebugString(), *SessionType, *NewSessionOwner->ToDebugString(false));
+			UE_LOGF(LogParty, Verbose, "Party [%ls] updating session owner on platform [%ls] to [%ls]", *ToDebugString(), *SessionType, *NewSessionOwner->ToDebugString(false));
 
 			FPartyPlatformSessionInfo ModifiedSessionInfo = *PlatformSessionInfo;
 			ModifiedSessionInfo.OwnerPrimaryId = NewSessionOwner->GetPrimaryNetId();
@@ -1945,7 +1945,7 @@ void USocialParty::UpdatePlatformSessionLeader(const FString& SessionType)
 		}
 		else
 		{
-			UE_LOG(LogParty, Verbose, TEXT("Party [%s] no longer has any members on platform [%s], clearing session info entry."), *ToDebugString(), *SessionType);
+			UE_LOGF(LogParty, Verbose, "Party [%ls] no longer has any members on platform [%ls], clearing session info entry.", *ToDebugString(), *SessionType);
 
 			PlatformSessionInfo = nullptr;
 			GetMutableRepData().ClearPlatformSessionInfo(SessionType);
@@ -1974,7 +1974,7 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 	});
 	if (RejectSelfJoinInProgress != 0 && bTargetIsSelf)
 	{
-		UE_LOG(LogParty, Warning, TEXT("RequestJoinInProgress: Target %s is the same as the requesting local player -- ignoring."), *TargetId.ToDebugString());
+		UE_LOGF(LogParty, Warning, "RequestJoinInProgress: Target %ls is the same as the requesting local player -- ignoring.", *TargetId.ToDebugString());
 		CompletionDelegate.ExecuteIfBound(EPartyJoinDenialReason::JoinAttemptAborted);
 		return;
 	}
@@ -1990,7 +1990,7 @@ void USocialParty::RequestJoinInProgress(const UPartyMember& TargetMember, const
 	Request.Target = TargetMember.GetPrimaryNetId();
 	Request.Time = FDateTime::UtcNow().ToUnixTimestamp();
 
-	UE_LOG(LogParty, Log, TEXT("RequestJoinInProgress: Sending request Target=%s Time=%d"), *Request.Target.ToDebugString(), Request.Time);
+	UE_LOGF(LogParty, Log, "RequestJoinInProgress: Sending request Target=%ls Time=%d", *Request.Target.ToDebugString(), Request.Time);
 	for (UPartyMember* RequestingMember : GetLocalPartyMembersForJoinInProgress())
 	{
 		if (RequestingMember && ensure(RequestingMember->IsLocalPlayer()))
@@ -2005,7 +2005,7 @@ void USocialParty::CancelJoinInProgressRequest()
 {
 	if (IsJoinInProgeressRequestActive())
 	{
-		UE_LOG(LogParty, Log, TEXT("RequestJoinInProgress: Canceling join-in-progress request."));
+		UE_LOGF(LogParty, Log, "RequestJoinInProgress: Canceling join-in-progress request.");
 
 		FPartyMemberJoinInProgressRequest EmptyRequest;
 		for (UPartyMember* RequestingMember : GetLocalPartyMembersForJoinInProgress())
@@ -2036,7 +2036,7 @@ void USocialParty::HandleJoinInProgressDataRequestChanged(const FPartyMemberJoin
 	const UPartyMember* TargetPartyMember = GetPartyMember(Request.Target);
 	if (!TargetPartyMember)
 	{
-		UE_LOG(LogParty, Warning, TEXT("HandleJoinInProgressDataRequestChanged: Could not find member for request Target=%s Time=%d"), *Request.Target.ToDebugString(), Request.Time);
+		UE_LOGF(LogParty, Warning, "HandleJoinInProgressDataRequestChanged: Could not find member for request Target=%ls Time=%d", *Request.Target.ToDebugString(), Request.Time);
 		return;
 	}
 
@@ -2046,7 +2046,7 @@ void USocialParty::HandleJoinInProgressDataRequestChanged(const FPartyMemberJoin
 		return;
 	}
 
-	UE_LOG(LogParty, Log, TEXT("HandleJoinInProgressDataRequestChanged: Received request Requester=%s Time=%d"), *Member->GetPrimaryNetId().ToDebugString(), Request.Time);
+	UE_LOGF(LogParty, Log, "HandleJoinInProgressDataRequestChanged: Received request Requester=%ls Time=%d", *Member->GetPrimaryNetId().ToDebugString(), Request.Time);
 	FPendingMemberApproval PendingApproval;
 	PendingApproval.RecipientId = OwningLocalUserId;
 	PendingApproval.Members.Emplace(Member->GetPrimaryNetId(), Member->GetRepData().GetPlatformDataPlatform());
@@ -2069,7 +2069,7 @@ void USocialParty::RespondToJoinInProgressRequest(const FPendingMemberApproval& 
 	const UPartyMember* RequestingMember = GetPartyMember(PendingApproval.Members[0].MemberId);
 	if (!RequestingMember)
 	{
-		UE_LOG(LogParty, Warning, TEXT("RespondToJoinInProgressRequest: Could not find member for approval MemberId=%s"), *PendingApproval.Members[0].MemberId.ToDebugString());
+		UE_LOGF(LogParty, Warning, "RespondToJoinInProgressRequest: Could not find member for approval MemberId=%ls", *PendingApproval.Members[0].MemberId.ToDebugString());
 		return;
 	}
 
@@ -2079,7 +2079,7 @@ void USocialParty::RespondToJoinInProgressRequest(const FPendingMemberApproval& 
 	Response.ResponseTime = FDateTime::UtcNow().ToUnixTimestamp();
 	Response.DenialReason = static_cast<uint8>(DenialReason);
 
-	UE_LOG(LogParty, Log, TEXT("RespondToJoinInProgressRequest: Sending response Requester=%s RequestTime=%d ResponseTime=%d DenialReason=%s"),
+	UE_LOGF(LogParty, Log, "RespondToJoinInProgressRequest: Sending response Requester=%ls RequestTime=%d ResponseTime=%d DenialReason=%ls",
 		*Response.Requester.ToDebugString(), Response.RequestTime, Response.ResponseTime, ToString(DenialReason));
 	TArray<FPartyMemberJoinInProgressResponse> Responses = GetOwningLocalMember().GetRepData().GetJoinInProgressDataResponses();
 	Responses.Add(Response);
@@ -2133,7 +2133,7 @@ void USocialParty::HandleJoinInProgressDataResponsesChanged(const TArray<FPartyM
 
 		if (!RequestingMember)
 		{
-			UE_LOG(LogParty, Warning, TEXT("HandleJoinInProgressDataResponsesChanged: Could not find member for response Requester=%s RequestTime=%d ResponseTime=%d DenialReason=%s"),
+			UE_LOGF(LogParty, Warning, "HandleJoinInProgressDataResponsesChanged: Could not find member for response Requester=%ls RequestTime=%d ResponseTime=%d DenialReason=%ls",
 				*Response.Requester.ToDebugString(), Response.RequestTime, Response.ResponseTime, ToString(DenialReason));
 			continue;
 		}
@@ -2146,7 +2146,7 @@ void USocialParty::HandleJoinInProgressDataResponsesChanged(const TArray<FPartyM
 
 		// Responses are ordered newest first, so use the first one we find.
 		const int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
-		UE_LOG(LogParty, Log, TEXT("HandleJoinInProgressDataResponsesChanged: Received response Requester=%s RequestTime=%d ResponseTime=%d DenialReason=%s RTT=%d"),
+		UE_LOGF(LogParty, Log, "HandleJoinInProgressDataResponsesChanged: Received response Requester=%ls RequestTime=%d ResponseTime=%d DenialReason=%ls RTT=%d",
 			*Response.Requester.ToDebugString(), Response.RequestTime, Response.ResponseTime, ToString(DenialReason), Now - Response.RequestTime);
 		CallJoinInProgressComplete(DenialReason);
 		break;
@@ -2165,7 +2165,7 @@ void USocialParty::CallJoinInProgressComplete(const EPartyJoinDenialReason Denia
 
 void USocialParty::RunJoinInProgressTimer()
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("RunJoinInProgressTimer: Checking for stale data"));
+	UE_LOGF(LogParty, VeryVerbose, "RunJoinInProgressTimer: Checking for stale data");
 
 	const int64 Now = FDateTime::UtcNow().ToUnixTimestamp();
 	int64 NextTimer = 0;
@@ -2180,7 +2180,7 @@ void USocialParty::RunJoinInProgressTimer()
 				const int64 Expires = Request.Time + JoinInProgressRequestTimeout;
 				if (Expires <= Now)
 				{
-					UE_LOG(LogParty, Verbose, TEXT("RunJoinInProgressTimer: Removing request data"));
+					UE_LOGF(LogParty, Verbose, "RunJoinInProgressTimer: Removing request data");
 					CallJoinInProgressComplete(EPartyJoinDenialReason::JoinAttemptAborted);
 					Request.Target = FUniqueNetIdRepl::Invalid();
 					Request.Time = 0;
@@ -2206,7 +2206,7 @@ void USocialParty::RunJoinInProgressTimer()
 
 			if (Responses.Num() != ResponsesToKeep.Num())
 			{
-				UE_LOG(LogParty, Verbose, TEXT("RunJoinInProgressTimer: Removing response data, %d remaining"), ResponsesToKeep.Num());
+				UE_LOGF(LogParty, Verbose, "RunJoinInProgressTimer: Removing response data, %d remaining", ResponsesToKeep.Num());
 				RequestingMember->GetMutableRepData().SetJoinInProgressDataResponses(ResponsesToKeep);
 			}
 		}
@@ -2214,7 +2214,7 @@ void USocialParty::RunJoinInProgressTimer()
 
 	if (NextTimer > 0)
 	{
-		UE_LOG(LogParty, Verbose, TEXT("RunJoinInProgressTimer: Running again in %d seconds"), NextTimer);
+		UE_LOGF(LogParty, Verbose, "RunJoinInProgressTimer: Running again in %d seconds", NextTimer);
 		GetWorld()->GetTimerManager().SetTimer(JoinInProgressTimerHandle, this, &USocialParty::RunJoinInProgressTimer, static_cast<float>(NextTimer));
 	}
 }

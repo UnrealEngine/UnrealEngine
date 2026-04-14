@@ -1083,7 +1083,7 @@ bool FAudioDecoderImpl::CheckBackgrounding()
 	// If in background, wait until we get activated again.
 	if (!ApplicationRunningSignal.IsSignaled())
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("FAudioDecoderImpl(%p): OnSuspending"), this);
+		UE_LOGF(LogElectraPlayer, Log, "FAudioDecoderImpl(%p): OnSuspending", this);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->Suspend();
@@ -1092,7 +1092,7 @@ bool FAudioDecoderImpl::CheckBackgrounding()
 		while(!ApplicationRunningSignal.WaitTimeout(100 * 1000) && !TerminateThreadSignal.IsSignaled())
 		{
 		}
-		UE_LOG(LogElectraPlayer, Log, TEXT("FAudioDecoderImpl(%p): OnResuming"), this);
+		UE_LOGF(LogElectraPlayer, Log, "FAudioDecoderImpl(%p): OnResuming", this);
 		if (DecoderInstance.IsValid())
 		{
 			DecoderInstance->Resume();

@@ -67,7 +67,7 @@ namespace EditorSettingsTestUtils
 		}
 		else
 		{
-			UE_LOG(LogEditorSettingsTests, Error, TEXT("Failed to load settings from %s"), *SourceFilename);
+			UE_LOGF(LogEditorSettingsTests, Error, "Failed to load settings from %ls", *SourceFilename);
 		}
 	}
 
@@ -133,7 +133,7 @@ namespace EditorSettingsTestUtils
 		if (!FEditorPromotionTestUtilities::SetEditorKeybinding(CommandContext, Command, NewChord))
 		{
 			// Trigger a failure when used in an automated test
-			UE_LOG(LogEditorSettingsTests, Error, TEXT("Could not find keybinding for %s using context %s"), *Command, *CommandContext);
+			UE_LOGF(LogEditorSettingsTests, Error, "Could not find keybinding for %ls using context %ls", *Command, *CommandContext);
 		}
 		return NewChord;
 	}
@@ -151,17 +151,17 @@ namespace EditorSettingsTestUtils
 		FInputChord CurrentChord = FEditorPromotionTestUtilities::GetEditorKeybinding(CommandContext, Command);
 		if (!CurrentChord.IsValidChord())
 		{
-			UE_LOG(LogEditorSettingsTests, Error, TEXT("Could not find keybinding for %s using context %s"), *Command, *CommandContext);
+			UE_LOGF(LogEditorSettingsTests, Error, "Could not find keybinding for %ls using context %ls", *Command, *CommandContext);
 		}
 		else
 		{
 			if (CurrentChord == ExpectedChord)
 			{
-				UE_LOG(LogEditorSettingsTests, Display, TEXT("%s keybinding correct."), *Command);
+				UE_LOGF(LogEditorSettingsTests, Display, "%ls keybinding correct.", *Command);
 			}
 			else
 			{
-				UE_LOG(LogEditorSettingsTests, Error, TEXT("%s keybinding incorrect."), *Command);
+				UE_LOGF(LogEditorSettingsTests, Error, "%ls keybinding incorrect.", *Command);
 			}
 		}
 	}
@@ -175,12 +175,12 @@ bool FSettingsCheckForPIECommand::Update()
 	if (GEditor->PlayWorld != NULL)
 	{
 		//Success
-		UE_LOG(LogEditorSettingsTests, Display, TEXT("PlayInEditor keyboard shortcut success"));
+		UE_LOGF(LogEditorSettingsTests, Display, "PlayInEditor keyboard shortcut success");
 		FEditorPromotionTestUtilities::EndPIE();
 	}
 	else
 	{
-		UE_LOG(LogEditorSettingsTests, Error, TEXT("PlayInEditor keyboard shortcut failed"));
+		UE_LOGF(LogEditorSettingsTests, Error, "PlayInEditor keyboard shortcut failed");
 	}
 	return true;
 }
@@ -190,7 +190,7 @@ bool FSettingsCheckForPIECommand::Update()
 */
 bool FEditorSettingsKeybindingsTest::RunTest(const FString& Parameters)
 {
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Exporting Current keybindings and editor settings"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Exporting Current keybindings and editor settings");
 
 	// Ensure layers module is loaded
 	FModuleManager::Get().LoadModule("Layers");
@@ -206,20 +206,20 @@ bool FEditorSettingsKeybindingsTest::RunTest(const FString& Parameters)
 
 	//New Editor Settings
 	//Bind H to CreateEmptyLayer keybinding
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Binding create empty layer shortcut"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Binding create empty layer shortcut");
 	FInputChord NewCreateChord = EditorSettingsTestUtils::SetKeybinding(TEXT("LayersView"), TEXT("CreateEmptyLayer"), EKeys::H, EModifierKey::None);
 	
 	//Bind J to RequestRenameLayer
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Binding request rename layer shortcut"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Binding request rename layer shortcut");
 	FInputChord NewRenameChord = EditorSettingsTestUtils::SetKeybinding(TEXT("LayersView"), TEXT("RequestRenameLayer"), EKeys::J, EModifierKey::None);
 	
 	// Bind CTRL+L to PIE
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Binding play shortcut (PIE)"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Binding play shortcut (PIE)");
 	FInputChord NewPIEChord = EditorSettingsTestUtils::SetKeybinding(TEXT("PlayWorld"), TEXT("RepeatLastPlay"), EKeys::L, EModifierKey::Control);
 	
 	//Export the keybindings
 	const FString TargetKeybindFile = FString::Printf(TEXT("%s/BuildPromotion/Keybindings-%d.ini"), *FPaths::AutomationDir(), FEngineVersion::Current().GetChangelist());
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Exporting keybind"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Exporting keybind");
 	EditorSettingsTestUtils::ExportKeybindings(TargetKeybindFile);
 
 	// Verify keybindings were assigned correctly
@@ -246,7 +246,7 @@ bool FEditorSettingsKeybindingsTest::RunTest(const FString& Parameters)
 			FSlateApplication::Get().ProcessKeyDownEvent(PIEKeyEvent);
 			FSlateApplication::Get().ProcessKeyUpEvent(PIEKeyEvent);
 
-			UE_LOG(LogEditorSettingsTests, Display, TEXT("Sent PIE keyboard shortcut"));
+			UE_LOGF(LogEditorSettingsTests, Display, "Sent PIE keyboard shortcut");
 
 			ADD_LATENT_AUTOMATION_COMMAND(FWaitLatentCommand(3.f));
 			ADD_LATENT_AUTOMATION_COMMAND(FSettingsCheckForPIECommand());
@@ -256,7 +256,7 @@ bool FEditorSettingsKeybindingsTest::RunTest(const FString& Parameters)
 
 	//Import original keybindings and set changed binds back to cached values
 	EditorSettingsTestUtils::ImportKeybindings(TargetOriginalKeybindFile);
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Reloaded original keybindings"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Reloaded original keybindings");
 
 	FEditorPromotionTestUtilities::SetEditorKeybinding(TEXT("LayersView"), TEXT("CreateEmptyLayer"), OriginalCreateChord);
 	FEditorPromotionTestUtilities::SetEditorKeybinding(TEXT("LayersView"), TEXT("RequestRenameLayer"), OriginalRenameChord);
@@ -270,7 +270,7 @@ bool FEditorSettingsKeybindingsTest::RunTest(const FString& Parameters)
 */
 bool FEditorSettingsPreferencesTest::RunTest(const FString& Parameters)
 {
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Exporting Current keybindings and editor settings"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Exporting Current keybindings and editor settings");
 
 	//Export the original preferences
 	const FString TargetOriginalPreferenceFile = FString::Printf(TEXT("%s/BuildPromotion/OriginalPreferences-%d.ini"), *FPaths::AutomationDir(), FEngineVersion::Current().GetChangelist());
@@ -280,7 +280,7 @@ bool FEditorSettingsPreferencesTest::RunTest(const FString& Parameters)
 	FString OldStyleSetting = FEditorPromotionTestUtilities::GetPropertyByName(EditorStyleSettings, TEXT("bUseSmallToolBarIcons"));
 	
 	FEditorPromotionTestUtilities::SetPropertyByName(EditorStyleSettings, TEXT("bUseSmallToolBarIcons"), TEXT("true"));
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Enabled UseSmallToolBarIcons"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Enabled UseSmallToolBarIcons");
 
 	//Export the preferences
 	const FString TargetPreferenceFile = FString::Printf(TEXT("%s/BuildPromotion/Preferences-%d.ini"), *FPaths::AutomationDir(), FEngineVersion::Current().GetChangelist());
@@ -292,10 +292,10 @@ bool FEditorSettingsPreferencesTest::RunTest(const FString& Parameters)
 
 	//Change the setting back
 	FEditorPromotionTestUtilities::SetPropertyByName(EditorStyleSettings, TEXT("bUseSmallToolBarIcons"), OldStyleSetting);
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Set UseSmallToolBarIcons to original state"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Set UseSmallToolBarIcons to original state");
 
 	EditorSettingsTestUtils::ImportEditorSettings(TargetOriginalPreferenceFile);
-	UE_LOG(LogEditorSettingsTests, Display, TEXT("Reloaded original preferences"));
+	UE_LOGF(LogEditorSettingsTests, Display, "Reloaded original preferences");
 
 	return true;
 }

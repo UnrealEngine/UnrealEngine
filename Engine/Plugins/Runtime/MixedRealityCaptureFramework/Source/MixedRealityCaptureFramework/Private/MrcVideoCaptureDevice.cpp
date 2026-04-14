@@ -85,7 +85,7 @@ TArray<FMrcVideoCaptureFeedIndex> FMrcVideoCaptureUtils::EnumerateAvailableFeeds
 	}
 	else
 	{
-		UE_LOG(LogMixedRealityCapture, Warning, TEXT("Invalid media player for query - a valid, open capture feed is required for this query."));
+		UE_LOGF(LogMixedRealityCapture, Warning, "Invalid media player for query - a valid, open capture feed is required for this query.");
 	}
 	return AvailableFormats;
 }

@@ -60,9 +60,9 @@ namespace Metasound::Engine
 				{
 					if (NumRemoved > 1 && InAssetPath.GetPackageName().IsNone())
 					{
-						UE_LOG(LogMetaSound, Display,
-							TEXT("MetaSoundAssetManager: Multiple assets registered with key '%s' and is removing all asset class info with provided asset path missing package.  "
-							"Likely caused by diff and request for removal is currently amidst diff object distruction."),
+						UE_LOGF(LogMetaSound, Display,
+							"MetaSoundAssetManager: Multiple assets registered with key '%ls' and is removing all asset class info with provided asset path missing package.  "
+							"Likely caused by diff and request for removal is currently amidst diff object distruction.",
 							*AssetKey.ToString());
 					}
 
@@ -109,8 +109,8 @@ namespace Metasound::Engine
 			{
 				TArray<FString> PathStrings;
 				Algo::Transform(TagDatas, PathStrings, [](const FMetaSoundAssetClassInfo& WarnInfo) { return WarnInfo.AssetPath.ToString(); });
-				UE_LOG(LogMetaSound, Warning,
-					TEXT("MetaSoundAssetManager has registered multiple assets with key '%s':\n%s\n. Reassign the class name of colliding assets by using the Reassign Asset Class Guid asset action in the right click -> Asset Actions menu of the MetaSound."),
+				UE_LOGF(LogMetaSound, Warning,
+					"MetaSoundAssetManager has registered multiple assets with key '%ls':\n%ls\n. Reassign the class name of colliding assets by using the Reassign Asset Class Guid asset action in the right click -> Asset Actions menu of the MetaSound.",
 					*AssetKey.ToString(),
 					*FString::Join(PathStrings, TEXT("\n")));
 			}
@@ -153,12 +153,12 @@ namespace Metasound::Engine
 
 			if (!InfoOnShutdown.IsEmpty())
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("AssetManager is shutting down with the following %i assets active:"), InfoOnShutdown.Num());
+				UE_LOGF(LogMetaSound, Display, "AssetManager is shutting down with the following %i assets active:", InfoOnShutdown.Num());
 				for (const TPair<FMetaSoundAssetKey, TArray<FMetaSoundAssetClassInfo>>& Pair : InfoOnShutdown)
 				{
 					for (const FMetaSoundAssetClassInfo& ClassInfo : Pair.Value)
 					{
-						UE_LOG(LogMetaSound, Display, TEXT("- %s"), *ClassInfo.AssetPath.ToString());
+						UE_LOGF(LogMetaSound, Display, "- %ls", *ClassInfo.AssetPath.ToString());
 					}
 				}
 			}
@@ -191,7 +191,7 @@ namespace Metasound::Engine
 			{
 				if (AddOrUpdateFromObject(*InAssetBase.GetOwningAsset()).IsValid())
 				{
-					UE_LOG(LogMetaSound, Verbose, TEXT("Adding asset '%s' to MetaSoundAsset registry."), *InAssetBase.GetOwningAssetName());
+					UE_LOGF(LogMetaSound, Verbose, "Adding asset '%ls' to MetaSoundAsset registry.", *InAssetBase.GetOwningAssetName());
 				}
 			}
 		}
@@ -204,7 +204,7 @@ namespace Metasound::Engine
 			const bool bIsKey = FNodeRegistryKey::Parse(KeyString, RegistryKey);
 			if (!bIsKey || !ContainsKey(FMetaSoundAssetKey(RegistryKey)))
 			{
-				UE_LOG(LogMetaSound, Verbose, TEXT("Missing referenced class '%s' asset entry."), *KeyString);
+				UE_LOGF(LogMetaSound, Verbose, "Missing referenced class '%ls' asset entry.", *KeyString);
 				bAddFromReferencedAssets = true;
 			}
 		}
@@ -215,7 +215,7 @@ namespace Metasound::Engine
 			return false;
 		}
 
-		UE_LOG(LogMetaSound, Verbose, TEXT("Attempting preemptive reference load..."));
+		UE_LOGF(LogMetaSound, Verbose, "Attempting preemptive reference load...");
 
 		TArray<FMetasoundAssetBase*> ReferencedAssets = InAssetBase.GetReferencedAssets();
 		for (FMetasoundAssetBase* Asset : ReferencedAssets)
@@ -228,9 +228,9 @@ namespace Metasound::Engine
 				const FMetaSoundAssetKey ClassKey(RefDocument.RootGraph);
 				if (!ContainsKey(ClassKey))
 				{
-					UE_LOG(LogMetaSound, Verbose,
-						TEXT("Preemptive load of class '%s' due to early "
-							"registration request (asset scan likely not complete)."),
+					UE_LOGF(LogMetaSound, Verbose,
+						"Preemptive load of class '%ls' due to early "
+							"registration request (asset scan likely not complete).",
 						*ClassKey.ToString());
 
 					UObject* MetaSoundObject = Asset->GetOwningAsset();
@@ -242,7 +242,7 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Null referenced dependent asset in %s. Resaving asset in editor may fix the issue"), *InAssetBase.GetOwningAssetName());
+				UE_LOGF(LogMetaSound, Warning, "Null referenced dependent asset in %ls. Resaving asset in editor may fix the issue", *InAssetBase.GetOwningAssetName());
 			}
 		}
 
@@ -315,7 +315,7 @@ namespace Metasound::Engine
 		const FSoftObjectPath Path = InAssetData.ToSoftObjectPath();
 		if (UObject* Object = Path.ResolveObject())
 		{
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync called, but object ''%s' already loaded. Updating entry using in-memory object definition."), *Path.ToString());
+			UE_LOGF(LogMetaSound, VeryVerbose, "FMetaSoundAssetManager::AddOrLoadAndUpdateFromObjectAsync called, but object ''%ls' already loaded. Updating entry using in-memory object definition.", *Path.ToString());
 			const FMetaSoundAssetKey AssetKey = AddOrUpdateFromObjectInternal(*Object);
 			OnUpdatedAssetLoaded(AssetKey, *Object);
 			OnUpdatedAssetLoaded.Reset();
@@ -326,7 +326,7 @@ namespace Metasound::Engine
 		ActiveAsyncAssetLoadRequests++;
 #endif // WITH_EDITORONLY_DATA
 
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSoundAssetManager requested aync loading asset '%s'..."), *InAssetData.GetSoftObjectPath().ToString());
+		UE_LOGF(LogMetaSound, VeryVerbose, "MetaSoundAssetManager requested aync loading asset '%ls'...", *InAssetData.GetSoftObjectPath().ToString());
 
 		LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda([OnAssetLoaded = MoveTemp(OnUpdatedAssetLoaded)](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result) mutable
 		{
@@ -356,7 +356,7 @@ namespace Metasound::Engine
 		const FSoftObjectPath Path = InAssetData.ToSoftObjectPath();
 		if (UObject* Object = Path.ResolveObject())
 		{
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("AddOrUpdateFromAssetData called, but object '%s' already loaded. Updating entry using in-memory object definition."), *Path.ToString());
+			UE_LOGF(LogMetaSound, VeryVerbose, "AddOrUpdateFromAssetData called, but object '%ls' already loaded. Updating entry using in-memory object definition.", *Path.ToString());
 			AddOrUpdateFromObjectInternal(*Object);
 		}
 		else
@@ -374,7 +374,7 @@ namespace Metasound::Engine
 				ActiveAsyncAssetLoadRequests++;
 #endif // WITH_EDITORONLY_DATA
 		
-				UE_LOG(LogMetaSound, Verbose, TEXT("MetaSound tags require updating: MetaSoundAssetManager aync loading asset '%s' to access tags/update entry..."), *InAssetData.GetSoftObjectPath().ToString());
+				UE_LOGF(LogMetaSound, Verbose, "MetaSound tags require updating: MetaSoundAssetManager aync loading asset '%ls' to access tags/update entry...", *InAssetData.GetSoftObjectPath().ToString());
 
 				LoadPackageAsync(Path.GetLongPackageName(), FLoadPackageAsyncDelegate::CreateLambda([](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
 				{
@@ -658,7 +658,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (AssetManager->IsInitialAssetScanComplete() && AssetManager->ActiveAsyncAssetLoadRequests == 0)
 			{
 				AssetManager->bNotifyTagDataScanComplete = false;
-				UE_LOG(LogMetaSound, Display, TEXT("Async MetaSound Load/Asset Tag Prime Complete"));
+				UE_LOGF(LogMetaSound, Display, "Async MetaSound Load/Asset Tag Prime Complete");
 			}
 		}
 #endif // WITH_EDITOR
@@ -692,13 +692,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			case EAsyncLoadingResult::Canceled:
 			{
-				UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSoundAssetManager request to aync load asset '%s' canceled"), *PackageLoadedArgs.PackageName.ToString());
+				UE_LOGF(LogMetaSound, VeryVerbose, "MetaSoundAssetManager request to aync load asset '%ls' canceled", *PackageLoadedArgs.PackageName.ToString());
 				break;
 			}
 
 			default:
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("MetaSoundAssetManager request to aync load asset '%s' failed"), *PackageLoadedArgs.PackageName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "MetaSoundAssetManager request to aync load asset '%ls' failed", *PackageLoadedArgs.PackageName.ToString());
 				break;
 			}
 		}
@@ -749,11 +749,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						if (IsInitialAssetScanComplete())
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("MetaSound Node Class with registry key '%s' not registered when gathering referenced asset classes from '%s': Retrieving all asset classes may not be comprehensive."), *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
+							UE_LOGF(LogMetaSound, Warning, "MetaSound Node Class with registry key '%ls' not registered when gathering referenced asset classes from '%ls': Retrieving all asset classes may not be comprehensive.", *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
 						}
 						else
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Attempt to get registered dependent asset with key '%s' from MetaSound asset '%s' before asset scan has completed: Asset class cannot be provided"), *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
+							UE_LOGF(LogMetaSound, Warning, "Attempt to get registered dependent asset with key '%ls' from MetaSound asset '%ls' before asset scan has completed: Asset class cannot be provided", *AssetKey.ToString(), *InAssetBase.GetOwningAssetName());
 						}
 					}
 				}
@@ -810,7 +810,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!ReferencedAsset)
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("MetaSound preset '%s' does not provide valid parent asset. Ending referenced preset iteration."), *InAsset.GetOwningAssetName());
+			UE_LOGF(LogMetaSound, Display, "MetaSound preset '%ls' does not provide valid parent asset. Ending referenced preset iteration.", *InAsset.GetOwningAssetName());
 			return false;
 		}
 
@@ -1096,7 +1096,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Display, TEXT("Cannot replace references in MetaSound asset '%s': NewClass '%s' does not exist"), *InMetaSound.GetObject()->GetFullName(), *NewClassKey.ToString());
+				UE_LOGF(LogMetaSound, Display, "Cannot replace references in MetaSound asset '%ls': NewClass '%ls' does not exist", *InMetaSound.GetObject()->GetFullName(), *NewClassKey.ToString());
 			}
 		}
 		
@@ -1134,7 +1134,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Cannot replace references in MetaSound assets found in given directory/directories: NewClass '%s' does not exist"), *NewClassKey.ToString());
+			UE_LOGF(LogMetaSound, Display, "Cannot replace references in MetaSound assets found in given directory/directories: NewClass '%ls' does not exist", *NewClassKey.ToString());
 		}
 #endif // WITH_EDITORONLY_DATA
 
@@ -1181,7 +1181,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot load async asset as FMetasoundAssetBase null owning UObject"));
+				UE_LOGF(LogMetaSound, Error, "Cannot load async asset as FMetasoundAssetBase null owning UObject");
 			}
 		}
 
@@ -1307,7 +1307,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to find or load referenced MetaSound asset with key '%s'"), *KeyString);
+				UE_LOGF(LogMetaSound, Error, "Failed to find or load referenced MetaSound asset with key '%ls'", *KeyString);
 				bSucceeded = false;
 			}
 		}
@@ -1374,7 +1374,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (AssetRegistryModule.Get().IsGathering())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Asset Registry is still scanning, wait to update MetaSound AccessFlags in given folder(s) until initial scan is complete."));
+			UE_LOGF(LogMetaSound, Error, "Asset Registry is still scanning, wait to update MetaSound AccessFlags in given folder(s) until initial scan is complete.");
 			return Results;
 		}
 
@@ -1389,7 +1389,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (ClassInfo.AccessFlags == Flags)
 				{
 					Results.PackagesUpToDate.Add(PackagePath);
-					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' already has given flag(s), skipping update."), *AssetData.GetFullName());
+					UE_LOGF(LogMetaSound, Display, "MetaSound '%ls' already has given flag(s), skipping update.", *AssetData.GetFullName());
 					return true;
 				}
 			}
@@ -1403,12 +1403,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				MetaSoundObject->Modify(bAlwaysMarkDirty);
 				Results.PackagesToReserialize.Add(AssetData.GetPackage());
 				DocBuilder.SetAccessFlags(Flags);
-				UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' access flags updated."), *AssetData.GetFullName());
+				UE_LOGF(LogMetaSound, Display, "MetaSound '%ls' access flags updated.", *AssetData.GetFullName());
 				return true;
 			}
 
 			Results.FailedPackages.Add(PackagePath);
-			UE_LOG(LogMetaSound, Error, TEXT("MetaSound asset '%s' failed to load: asset AccessFlags not updated."), *AssetData.GetFullName());
+			UE_LOGF(LogMetaSound, Error, "MetaSound asset '%ls' failed to load: asset AccessFlags not updated.", *AssetData.GetFullName());
 			return true;
 		});
 
@@ -1437,7 +1437,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (AssetRegistryModule.Get().IsGathering())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Asset Registry is still scanning, wait to version MetaSound assets in given folder(s) until initial scan is complete."));
+			UE_LOGF(LogMetaSound, Error, "Asset Registry is still scanning, wait to version MetaSound assets in given folder(s) until initial scan is complete.");
 			return Results;
 		}
 
@@ -1455,7 +1455,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (ClassInfo.DocInfo.DocumentVersion >= FVersioningManager::GetMaxDocumentVersion())
 				{
 					Results.PackagesUpToDate.Add(PackagePath);
-					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' already versioned & contains valid asset tags. Skipping reserialization."), *AssetData.GetFullName());
+					UE_LOGF(LogMetaSound, Display, "MetaSound '%ls' already versioned & contains valid asset tags. Skipping reserialization.", *AssetData.GetFullName());
 					return true;
 				}
 			}
@@ -1485,20 +1485,20 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (bVersioned)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' document versioned to %s"), *AssetData.GetFullName(), *DocVersion);
+					UE_LOGF(LogMetaSound, Display, "MetaSound '%ls' document versioned to %ls", *AssetData.GetFullName(), *DocVersion);
 					Results.PackagesToReserialize.Add(AssetData.GetPackage());
 					return true;
 				}
 				else
 				{
 					Results.PackagesToReserialize.Add(AssetData.GetPackage());
-					UE_LOG(LogMetaSound, Display, TEXT("MetaSound '%s' already opened but not versioned. Reserializing to ensure tags updated."), *AssetData.GetFullName());
+					UE_LOGF(LogMetaSound, Display, "MetaSound '%ls' already opened but not versioned. Reserializing to ensure tags updated.", *AssetData.GetFullName());
 					return true;
 				}
 			}
 
 			Results.FailedPackages.Add(PackagePath);
-			UE_LOG(LogMetaSound, Error, TEXT("MetaSound asset '%s' failed to load: asset document not versioned/tags updated."), *AssetData.GetFullName());
+			UE_LOGF(LogMetaSound, Error, "MetaSound asset '%ls' failed to load: asset document not versioned/tags updated.", *AssetData.GetFullName());
 			return true;
 		});
 
@@ -1527,12 +1527,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TSharedPtr<FStreamableHandle> StreamableHandle = LoadingDependency->StreamableHandle;
 				if (StreamableHandle.IsValid())
 				{
-					UE_LOG(LogMetaSound, Verbose, TEXT("Waiting on async load (id: %d) from asset %s"), LoadingDependency->LoadID, *InAssetBase.GetOwningAssetName());
+					UE_LOGF(LogMetaSound, Verbose, "Waiting on async load (id: %d) from asset %ls", LoadingDependency->LoadID, *InAssetBase.GetOwningAssetName());
 
 					EAsyncPackageState::Type LoadState = StreamableHandle->WaitUntilComplete();
 					if (EAsyncPackageState::Complete != LoadState)
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Failed to complete loading of async dependent assets from parent asset %s"), *InAssetBase.GetOwningAssetName());
+						UE_LOGF(LogMetaSound, Error, "Failed to complete loading of async dependent assets from parent asset %ls", *InAssetBase.GetOwningAssetName());
 						RemoveLoadingDependencies(LoadingDependency->LoadID);
 					}
 					else

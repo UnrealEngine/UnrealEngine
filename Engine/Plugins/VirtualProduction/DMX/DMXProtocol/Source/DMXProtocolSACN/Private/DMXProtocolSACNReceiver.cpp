@@ -36,7 +36,7 @@ FDMXProtocolSACNReceiver::FDMXProtocolSACNReceiver(const TSharedPtr<FDMXProtocol
 	FString ReceiverThreadName = FString(TEXT("SACNReceiver_")) + InEndpointInternetAddr->ToString(true);
 	Thread = FRunnableThread::Create(this, *ReceiverThreadName, 0, TPri_TimeCritical, FPlatformAffinity::GetPoolThreadMask());
 
-	UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Created sACN Receiver at %s"), *EndpointInternetAddr->ToString(false));
+	UE_LOGF(LogDMXProtocol, VeryVerbose, "Created sACN Receiver at %ls", *EndpointInternetAddr->ToString(false));
 }
 
 FDMXProtocolSACNReceiver::~FDMXProtocolSACNReceiver()
@@ -53,7 +53,7 @@ FDMXProtocolSACNReceiver::~FDMXProtocolSACNReceiver()
 		SocketSubsystem->DestroySocket(Socket);
 	}
 
-	UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Destroyed sACN Receiver at %s"), *EndpointInternetAddr->ToString(false));
+	UE_LOGF(LogDMXProtocol, VeryVerbose, "Destroyed sACN Receiver at %ls", *EndpointInternetAddr->ToString(false));
 }
 
 TSharedPtr<FDMXProtocolSACNReceiver> FDMXProtocolSACNReceiver::TryCreate(const TSharedPtr<FDMXProtocolSACN, ESPMode::ThreadSafe>& SACNProtocol, const FString& IPAddress)
@@ -61,7 +61,7 @@ TSharedPtr<FDMXProtocolSACNReceiver> FDMXProtocolSACNReceiver::TryCreate(const T
 	const TSharedPtr<FInternetAddr> EndpointInternetAddr = FDMXProtocolUtils::CreateInternetAddr(IPAddress, ACN_PORT);
 	if (!EndpointInternetAddr.IsValid())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create sACN receiver: Invalid IP address: %s"), *IPAddress);
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create sACN receiver: Invalid IP address: %ls", *IPAddress);
 		return nullptr;
 	}
 	const FIPv4Endpoint Endpoint(EndpointInternetAddr);
@@ -82,7 +82,7 @@ TSharedPtr<FDMXProtocolSACNReceiver> FDMXProtocolSACNReceiver::TryCreate(const T
 
 	if (!NewListeningSocket)
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create sACN receiver: Error create ListeningSocket for: %s"), *IPAddress);
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create sACN receiver: Error create ListeningSocket for: %ls", *IPAddress);
 		return nullptr;
 	}
 
@@ -91,7 +91,7 @@ TSharedPtr<FDMXProtocolSACNReceiver> FDMXProtocolSACNReceiver::TryCreate(const T
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 		SocketSubsystem->DestroySocket(NewListeningSocket);
 
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create sACN receiver: Platform does not support IP_PKTINFO required for sACN."));
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create sACN receiver: Platform does not support IP_PKTINFO required for sACN.");
 		return nullptr;
 	}
 
@@ -322,7 +322,7 @@ void FDMXProtocolSACNReceiver::HandleDataPacket(uint16 UniverseID, const TShared
 		static bool PerAddressPriorityUnsupportedLogged = false;
 		if (!PerAddressPriorityUnsupportedLogged)
 		{
-			UE_LOG(LogDMXProtocol, Warning, TEXT("Received DMX sACN packet(s) that specify a per address priority. This is not supported in the current Engine version."));
+			UE_LOGF(LogDMXProtocol, Warning, "Received DMX sACN packet(s) that specify a per address priority. This is not supported in the current Engine version.");
 			PerAddressPriorityUnsupportedLogged = true;
 		}
 		return;

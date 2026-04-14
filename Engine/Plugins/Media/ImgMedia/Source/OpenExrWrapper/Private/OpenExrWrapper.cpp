@@ -47,7 +47,7 @@ FRgbaInputFile::FRgbaInputFile(const FString& FilePath)
 	}
 	catch (std::exception const& Exception)
 	{
-		UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot load EXR file: %s"), StringCast<TCHAR>(Exception.what()).Get());
+		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot load EXR file: %ls", StringCast<TCHAR>(Exception.what()).Get());
 		InputFile = nullptr;
 	}
 }
@@ -61,7 +61,7 @@ FRgbaInputFile::FRgbaInputFile(const FString& FilePath, uint16 ThreadCount)
 	}
 	catch (std::exception const& Exception)
 	{
-		UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot load EXR file: %s"), StringCast<TCHAR>(Exception.what()).Get());
+		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot load EXR file: %ls", StringCast<TCHAR>(Exception.what()).Get());
 		InputFile = nullptr;
 	}
 }
@@ -244,7 +244,7 @@ void FRgbaInputFile::ReadPixels(int32 StartY, int32 EndY)
 	}
 	catch (std::exception const& Exception)
 	{
-		UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot read EXR file: %s (%s)"),
+		UE_LOGF(LogOpenEXRWrapper, Error, "Cannot read EXR file: %ls (%ls)",
 			ANSI_TO_TCHAR(((Imf::RgbaInputFile*)InputFile)->fileName()),
 			StringCast<TCHAR>(Exception.what()).Get());
 	}
@@ -517,7 +517,7 @@ void FBaseOutputFile::AddIntAttribute(const FString& Name, int32 Value)
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error, TEXT("Attribute %s added after calling CreateOutputFile."),
+		UE_LOGF(LogOpenEXRWrapper, Error, "Attribute %ls added after calling CreateOutputFile.",
 			*Name);
 	}
 }
@@ -556,7 +556,7 @@ void FTiledRgbaOutputFile::CreateOutputFile(const FString& FilePath,
 				Channels = Imf::WRITE_RGBA;
 				break;
 			default:
-				UE_LOG(LogOpenEXRWrapper, Error, TEXT("Unsupported number of channels %d"),
+				UE_LOGF(LogOpenEXRWrapper, Error, "Unsupported number of channels %d",
 					NumChannels);
 				Channels = Imf::WRITE_RGBA;
 				break;
@@ -572,14 +572,14 @@ void FTiledRgbaOutputFile::CreateOutputFile(const FString& FilePath,
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot write EXR file: %s (%s)"),
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls (%ls)",
 				*FilePath, StringCast<TCHAR>(Exception.what()).Get());
 		}
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("Cannot create output file as it has already been created."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"Cannot create output file as it has already been created.");
 	}
 }
 
@@ -591,8 +591,8 @@ int32 FTiledRgbaOutputFile::GetNumberOfMipLevels()
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("GetNumberOfMipLevels failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"GetNumberOfMipLevels failed: CreateOutputFile has not been called yet.");
 		return 0;
 	}
 }
@@ -605,8 +605,8 @@ void FTiledRgbaOutputFile::SetFrameBuffer(void* Buffer, const FIntPoint& Stride)
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("SetFrameBuffer failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"SetFrameBuffer failed: CreateOutputFile has not been called yet.");
 	}
 }
 
@@ -620,14 +620,14 @@ void FTiledRgbaOutputFile::WriteTile(int32 TileX, int32 TileY, int32 MipLevel)
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot write EXR file: %s"),
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls",
 				StringCast<TCHAR>(Exception.what()).Get());
 		}
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("WriteTile failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"WriteTile failed: CreateOutputFile has not been called yet.");
 	}
 }
 
@@ -681,14 +681,14 @@ void FTiledOutputFile::CreateOutputFile(const FString& FilePath,
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot write EXR file: %s (%s)"),
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls (%ls)",
 				*FilePath, StringCast<TCHAR>(Exception.what()).Get());
 		}
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("Cannot create output file as it has already been created."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"Cannot create output file as it has already been created.");
 	}
 }
 
@@ -712,7 +712,7 @@ void FTiledOutputFile::UpdateFrameBufferChannel(const FString& Name, void* Base,
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error, TEXT("Could not find frame buffer channel %s."), *Name);
+		UE_LOGF(LogOpenEXRWrapper, Error, "Could not find frame buffer channel %ls.", *Name);
 	}
 }
 
@@ -731,8 +731,8 @@ void FTiledOutputFile::SetFrameBuffer()
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("Cannot set frame buffer as there is no output file."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"Cannot set frame buffer as there is no output file.");
 	}
 }
 
@@ -748,14 +748,14 @@ void FTiledOutputFile::WriteTile(int32 TileX, int32 TileY, int32 MipLevel)
 			}
 			catch (std::exception const& Exception)
 			{
-				UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot write EXR file: %s"),
+				UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls",
 					StringCast<TCHAR>(Exception.what()).Get());
 			}
 		}
 		else
 		{
-			UE_LOG(LogOpenEXRWrapper, Error,
-				TEXT("WriteTile failed: CreateOutputFile has not been called yet."));
+			UE_LOGF(LogOpenEXRWrapper, Error,
+				"WriteTile failed: CreateOutputFile has not been called yet.");
 		}
 	}
 	else
@@ -782,14 +782,14 @@ void FTiledOutputFile::WriteTiles(int32 TileX1, int32 TileX2, int32 TileY1, int3
 		}
 		catch (std::exception const& Exception)
 		{
-			UE_LOG(LogOpenEXRWrapper, Error, TEXT("Cannot write EXR file: %s"),
+			UE_LOGF(LogOpenEXRWrapper, Error, "Cannot write EXR file: %ls",
 				StringCast<TCHAR>(Exception.what()).Get());
 		}
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("WriteTiles failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"WriteTiles failed: CreateOutputFile has not been called yet.");
 	}
 }
 
@@ -808,8 +808,8 @@ int32 FTiledOutputFile::GetNumberOfMipLevels()
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("GetNumberOfMipLevels failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"GetNumberOfMipLevels failed: CreateOutputFile has not been called yet.");
 		return 0;
 	}
 }
@@ -830,8 +830,8 @@ int32 FTiledOutputFile::GetMipWidth(int32 MipLevel)
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("GetMipWidth failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"GetMipWidth failed: CreateOutputFile has not been called yet.");
 		return 0;
 	}
 }
@@ -852,8 +852,8 @@ int32 FTiledOutputFile::GetMipHeight(int32 MipLevel)
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("GetMipHeight failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"GetMipHeight failed: CreateOutputFile has not been called yet.");
 		return 0;
 	}
 }
@@ -873,8 +873,8 @@ int32 FTiledOutputFile::GetNumXTiles(int32 MipLevel)
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("GetNumXTiles failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"GetNumXTiles failed: CreateOutputFile has not been called yet.");
 		return 0;
 	}
 }
@@ -894,8 +894,8 @@ int32 FTiledOutputFile::GetNumYTiles(int32 MipLevel)
 	}
 	else
 	{
-		UE_LOG(LogOpenEXRWrapper, Error,
-			TEXT("GetNumYTiles failed: CreateOutputFile has not been called yet."));
+		UE_LOGF(LogOpenEXRWrapper, Error,
+			"GetNumYTiles failed: CreateOutputFile has not been called yet.");
 		return 0;
 	}
 }

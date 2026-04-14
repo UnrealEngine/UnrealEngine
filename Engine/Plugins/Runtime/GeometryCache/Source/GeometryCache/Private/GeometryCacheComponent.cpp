@@ -322,7 +322,7 @@ FPrimitiveSceneProxy* UGeometryCacheComponent::CreateSceneProxy()
 	IGeometryCacheStreamingManager::Get().PrefetchData(this);
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogGeometryCache, Verbose, TEXT("Skipping CreateSceneProxy for GeometryCacheComponent %s (PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogGeometryCache, Verbose, "Skipping CreateSceneProxy for GeometryCacheComponent %ls (PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 	return new FGeometryCacheSceneProxy(this);

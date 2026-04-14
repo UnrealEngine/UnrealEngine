@@ -23,7 +23,7 @@ namespace UE::MediaCapture::Private
 		{
 			if (DesiredSize.X != TargetSize.X || DesiredSize.Y != TargetSize.Y)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("Can not %s the capture. The Render Target size doesn't match with the requested size. SceneViewport: %d,%d  MediaOutput: %d,%d")
+				UE_LOGF(LogMediaIOCore, Error, "Can not %ls the capture. The Render Target size doesn't match with the requested size. SceneViewport: %d,%d  MediaOutput: %d,%d"
 					, bCurrentlyCapturing ? TEXT("continue") : TEXT("start")
 					, TargetSize.X, TargetSize.Y
 					, DesiredSize.X, DesiredSize.Y);
@@ -37,7 +37,7 @@ namespace UE::MediaCapture::Private
 			{
 				if (CaptureOptions.CustomCapturePoint.X < 0 || CaptureOptions.CustomCapturePoint.Y < 0)
 				{
-					UE_LOG(LogMediaIOCore, Error, TEXT("Can not %s the capture. The start capture point is negatif. Start Point: %d,%d")
+					UE_LOGF(LogMediaIOCore, Error, "Can not %ls the capture. The start capture point is negatif. Start Point: %d,%d"
 						, bCurrentlyCapturing ? TEXT("continue") : TEXT("start")
 						, StartCapturePoint.X, StartCapturePoint.Y);
 					return false;
@@ -47,7 +47,7 @@ namespace UE::MediaCapture::Private
 
 			if (DesiredSize.X + StartCapturePoint.X > TargetSize.X || DesiredSize.Y + StartCapturePoint.Y > TargetSize.Y)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("Can not %s the capture. The Render Target size is too small for the requested cropping options. SceneViewport: %d,%d  MediaOutput: %d,%d Start Point: %d,%d")
+				UE_LOGF(LogMediaIOCore, Error, "Can not %ls the capture. The Render Target size is too small for the requested cropping options. SceneViewport: %d,%d  MediaOutput: %d,%d Start Point: %d,%d"
 					, bCurrentlyCapturing ? TEXT("continue") : TEXT("start")
 					, TargetSize.X, TargetSize.Y
 					, DesiredSize.X, DesiredSize.Y
@@ -63,7 +63,7 @@ namespace UE::MediaCapture::Private
 	{
 		if (!SceneViewport.IsValid())
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("Can not %s the capture. The Scene Viewport is invalid.")
+			UE_LOGF(LogMediaIOCore, Error, "Can not %ls the capture. The Scene Viewport is invalid."
 				, bCurrentlyCapturing ? TEXT("continue") : TEXT("start"));
 			return false;
 		}
@@ -80,7 +80,7 @@ namespace UE::MediaCapture::Private
 		{
 			if (!UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(SceneTargetFormat) || !CaptureOptions.bConvertToDesiredPixelFormat)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("Can not %s the capture. The Render Target pixel format doesn't match with the requested pixel format. %sRenderTarget: %s MediaOutput: %s")
+				UE_LOGF(LogMediaIOCore, Error, "Can not %ls the capture. The Render Target pixel format doesn't match with the requested pixel format. %lsRenderTarget: %ls MediaOutput: %ls"
 					, bCurrentlyCapturing ? TEXT("continue") : TEXT("start")
 					, (UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(SceneTargetFormat) && !CaptureOptions.bConvertToDesiredPixelFormat) ? TEXT("Please enable \"Convert To Desired Pixel Format\" option in Media Capture settings") : TEXT("")
 					, GetPixelFormatString(SceneTargetFormat)
@@ -89,7 +89,7 @@ namespace UE::MediaCapture::Private
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, Warning, TEXT("The Render Target pixel format doesn't match with the requested pixel format. Render target will be automatically converted. This could have a slight performance impact. RenderTarget: %s MediaOutput: %s")
+				UE_LOGF(LogMediaIOCore, Warning, "The Render Target pixel format doesn't match with the requested pixel format. Render target will be automatically converted. This could have a slight performance impact. RenderTarget: %ls MediaOutput: %ls"
 					, GetPixelFormatString(SceneTargetFormat)
 					, GetPixelFormatString(DesiredPixelFormat));
 			}
@@ -102,7 +102,7 @@ namespace UE::MediaCapture::Private
 	{
 		if (InRenderTarget2D == nullptr)
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("Couldn't %s the capture. The Render Target is invalid.")
+			UE_LOGF(LogMediaIOCore, Error, "Couldn't %ls the capture. The Render Target is invalid."
 				, bCurrentlyCapturing ? TEXT("continue") : TEXT("start"));
 			return false;
 		}
@@ -116,7 +116,7 @@ namespace UE::MediaCapture::Private
 		{
 			if (!UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(InRenderTarget2D->GetFormat()) || !CaptureOptions.bConvertToDesiredPixelFormat)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("Can not %s the capture. The Render Target pixel format doesn't match with the requested pixel format. %sRenderTarget: %s MediaOutput: %s")
+				UE_LOGF(LogMediaIOCore, Error, "Can not %ls the capture. The Render Target pixel format doesn't match with the requested pixel format. %lsRenderTarget: %ls MediaOutput: %ls"
 					, bCurrentlyCapturing ? TEXT("continue") : TEXT("start")
 					, (UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(InRenderTarget2D->GetFormat()) && !CaptureOptions.bConvertToDesiredPixelFormat) ? TEXT("Please enable \"Convert To Desired Pixel Format\" option in Media Capture settings. ") : TEXT("")
 					, GetPixelFormatString(InRenderTarget2D->GetFormat())
@@ -125,7 +125,7 @@ namespace UE::MediaCapture::Private
 			}
 			else
 			{
-				UE_LOG(LogMediaIOCore, Warning, TEXT("The Render Target pixel format doesn't match with the requested pixel format. Render target will be automatically converted. This could have a slight performance impact. RenderTarget: %s MediaOutput: %s")
+				UE_LOGF(LogMediaIOCore, Warning, "The Render Target pixel format doesn't match with the requested pixel format. Render target will be automatically converted. This could have a slight performance impact. RenderTarget: %ls MediaOutput: %ls"
 					, GetPixelFormatString(InRenderTarget2D->GetFormat())
 					, GetPixelFormatString(DesiredPixelFormat));
 			}
@@ -138,7 +138,7 @@ namespace UE::MediaCapture::Private
 	{
 		if (InMediaTexture == nullptr)
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("Couldn't %s the capture. The Media Texture is invalid.")
+			UE_LOGF(LogMediaIOCore, Error, "Couldn't %ls the capture. The Media Texture is invalid."
 				, bCurrentlyCapturing ? TEXT("continue") : TEXT("start"));
 			return false;
 		}

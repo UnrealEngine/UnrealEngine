@@ -125,7 +125,7 @@ public:
 			TServerRecvData_Fixed<ModelDef>& ServerRecvData = DataStore->ServerRecv.GetByIndexChecked(Remote.ServerRecvIdx);
 			if (ServerRecvData.LastRecvFrame == INDEX_NONE)
 			{
-				//UE_LOG(LogNetworkPrediction, Warning, TEXT("[Remote.Input] None received"));
+				//UE_LOGF(LogNetworkPrediction, Warning, "[Remote.Input] None received");
 				continue;
 			}
 

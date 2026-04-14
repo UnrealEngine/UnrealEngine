@@ -118,7 +118,7 @@ namespace UE::DisplayCluster::RootActor_Editor
 						const UDisplayClusterConfigurationViewport* ArchetypeViewport = CastChecked<UDisplayClusterConfigurationViewport>(ArchetypeToUse);
 						if (InstanceViewport->ProjectionPolicy.Parameters.IsEmpty() && !ArchetypeViewport->ProjectionPolicy.Parameters.IsEmpty())
 						{
-							UE_LOG(LogDisplayClusterBlueprint, Warning, TEXT("Projection Policy mismatch from archetype on viewport, correcting. Instance: %s, Archetype: %s."),
+							UE_LOGF(LogDisplayClusterBlueprint, Warning, "Projection Policy mismatch from archetype on viewport, correcting. Instance: %ls, Archetype: %ls.",
 								*ObjectToAdd->GetName(), *ObjectToAdd->GetArchetype()->GetName());
 
 							InstanceViewport->ProjectionPolicy.Parameters = ArchetypeViewport->ProjectionPolicy.Parameters;
@@ -180,7 +180,7 @@ namespace UE::DisplayCluster::RootActor_Editor
 							ensure(bArchetypeCorrect || bIsMultiUserSession);
 						}
 #endif
-						UE_LOG(LogDisplayClusterBlueprint, Warning, TEXT("Archetype mismatch on nDisplay config %s. Make sure the config is compiled and saved. Property: %s, Instance: %s, Archetype: %s, Default: %s."),
+						UE_LOGF(LogDisplayClusterBlueprint, Warning, "Archetype mismatch on nDisplay config %ls. Make sure the config is compiled and saved. Property: %ls, Instance: %ls, Archetype: %ls, Default: %ls.",
 							*RootActor->GetName(), *MapProperty->GetName(), *InstancedObject->GetName(), *InstancedObject->GetArchetype()->GetName(), *DefaultObject->GetName());
 					}
 					continue;

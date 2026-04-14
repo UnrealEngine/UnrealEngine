@@ -64,14 +64,14 @@ void UAsyncAction_ListenForAsyncMessage::StartListeningForMessage()
 	
 	if (!MessageToListenFor.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Invalid MessageToListenFor '%s' on action %s"), __func__, *MessageToListenFor.ToString(), *GetNameSafe(this));
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Invalid MessageToListenFor '%ls' on action %ls", __func__, *MessageToListenFor.ToString(), *GetNameSafe(this));
 		return;
 	}
 
 	TSharedPtr<FAsyncGameplayMessageSystem> Sys = GetAssociatedMessageSystem();
 	if (!Sys.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Failed to find the associated message system for async action %s"), __func__, *GetNameSafe(this));
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Failed to find the associated message system for async action %ls", __func__, *GetNameSafe(this));
 		return;
 	}
 
@@ -86,7 +86,7 @@ void UAsyncAction_ListenForAsyncMessage::StartListeningForMessage()
 	// If for some reason we failed to bind the handle, then destroy this async action and log an error
 	if (!BoundListenerHandle.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Failed to bind listener for async action %s"), __func__, *GetNameSafe(this));
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Failed to bind listener for async action %ls", __func__, *GetNameSafe(this));
 		
 		SetReadyToDestroy();
 		return;
@@ -96,7 +96,7 @@ void UAsyncAction_ListenForAsyncMessage::StartListeningForMessage()
 	UAsyncMessageWorldSubsystem* WorldSubsystem = GetAssociatedSubsystem();
 	if (!WorldSubsystem)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("[%hs] Failed to find async message world subsystem %s"), __func__, *GetNameSafe(this));
+		UE_LOGF(LogAsyncMessageSystem, Error, "[%s] Failed to find async message world subsystem %ls", __func__, *GetNameSafe(this));
 		SetReadyToDestroy();
 		return;
 	}

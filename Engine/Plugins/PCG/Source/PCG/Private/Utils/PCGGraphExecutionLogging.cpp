@@ -92,7 +92,7 @@ namespace PCGGraphExecutionLogging
 			TEXT("MISSINGPINDEPS");
 #endif
 
-		UE_LOG(LogPCG, Log, TEXT("\t\tID: %u\tParent: %u\tNode: %s\tInputs: %s\tPinDeps: %s\tSuccessors: %s"),
+		UE_LOGF(LogPCG, Log, "\t\tID: %u\tParent: %u\tNode: %ls\tInputs: %ls\tPinDeps: %ls\tSuccessors: %ls",
 			TaskId,
 			Task.ParentId != InvalidPCGTaskId ? Task.ParentId : 0,
 			Task.Node ? (*Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString()) : TEXT("NULL"),
@@ -141,7 +141,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Display, TEXT("[%s/%s] --- SCHEDULE GRAPH %s ---"),
+		UE_LOGF(LogPCG, Display, "[%ls/%ls] --- SCHEDULE GRAPH %ls ---",
 			*PCGLog::GetExecutionSourceName(InExecutionSource),
 			(InExecutionSource && InExecutionSource->GetExecutionState().GetGraph()) ? *InExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 			InScheduledGraph ? *InScheduledGraph->GetName() : TEXT("MISSINGGRAPH)"));
@@ -162,7 +162,7 @@ namespace PCGGraphExecutionLogging
 			InFromStack->CreateStackFramePath(FromStackString);
 		}
 
-		UE_LOG(LogPCG, Display, TEXT("[%s/%s] --- SCHEDULE GRAPH FOR DEPENDENCY, from stack: %s"),
+		UE_LOGF(LogPCG, Display, "[%ls/%ls] --- SCHEDULE GRAPH FOR DEPENDENCY, from stack: %ls",
 			*PCGLog::GetExecutionSourceName(InExecutionSource),
 			(InExecutionSource && InExecutionSource->GetExecutionState().GetGraph()) ? *InExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 			*FromStackString);
@@ -183,7 +183,7 @@ namespace PCGGraphExecutionLogging
 			InFromStack->CreateStackFramePath(FromStackString);
 		}
 
-		UE_LOG(LogPCG, Warning, TEXT("[%s/%s] Failed to schedule dependency, from stack: %s"),
+		UE_LOGF(LogPCG, Warning, "[%ls/%ls] Failed to schedule dependency, from stack: %ls",
 			*PCGLog::GetExecutionSourceName(InExecutionSource),
 			(InExecutionSource && InExecutionSource->GetExecutionState().GetGraph()) ? *InExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 			*FromStackString);
@@ -198,7 +198,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("POST SCHEDULE:"));
+		UE_LOGF(LogPCG, Log, "POST SCHEDULE:");
 
 		LogGraphTasks(Tasks, &TaskSuccessors);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
@@ -212,7 +212,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Display, TEXT("[%s/%s] IPCGGraphExecutionSource::PostProcessGraph"),
+		UE_LOGF(LogPCG, Display, "[%ls/%ls] IPCGGraphExecutionSource::PostProcessGraph",
 			*PCGLog::GetExecutionSourceName(InExecutionSource),
 			(InExecutionSource && InExecutionSource->GetExecutionState().GetGraph()) ? *InExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
@@ -228,7 +228,7 @@ namespace PCGGraphExecutionLogging
 
 		for (const IPCGGraphExecutionSource* ExecutionSource : CancelledExecutionSources)
 		{
-			UE_LOG(LogPCG, Display, TEXT("[%s/%s] ExecutionSource cancelled"),
+			UE_LOGF(LogPCG, Display, "[%ls/%ls] ExecutionSource cancelled",
 				*PCGLog::GetExecutionSourceName(ExecutionSource),
 				(ExecutionSource && ExecutionSource->GetExecutionState().GetGraph()) ? *ExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"));
 		}
@@ -243,7 +243,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[%s/%s] Change origin ignored: '%s' (%s)"),
+		UE_LOGF(LogPCG, Log, "[%ls/%ls] Change origin ignored: '%ls' (%ls)",
 			*PCGLog::GetExecutionSourceName(InExecutionSource),
 			(InExecutionSource && InExecutionSource->GetExecutionState().GetGraph()) ? *InExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 			InObject ? *InObject->GetName() : TEXT("MISSINGOBJECT"),
@@ -259,7 +259,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("--- FINISH FPCGGRAPHEXECUTOR::EXECUTE ---"));
+		UE_LOGF(LogPCG, Log, "--- FINISH FPCGGRAPHEXECUTOR::EXECUTE ---");
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 
@@ -295,7 +295,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("         [%s/%s] %s\t\tEXECUTE"),
+		UE_LOGF(LogPCG, Log, "         [%ls/%ls] %ls\t\tEXECUTE",
 			*PCGLog::GetExecutionSourceName(ExecutionSource),
 			ExecutionSource->GetExecutionState().GetGraph() ? *ExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, Task.Node ? *Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("")));
@@ -316,7 +316,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Warning, TEXT("[%s/%s] %s\t\tCACHING DISABLED"),
+		UE_LOGF(LogPCG, Warning, "[%ls/%ls] %ls\t\tCACHING DISABLED",
 			*PCGLog::GetExecutionSourceName(ExecutionSource),
 			ExecutionSource->GetExecutionState().GetGraph() ? *ExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 			*FString::Printf(TEXT("%" UINT64_FMT "'%s'"), Task.NodeId, Task.Node ? *Task.Node->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() : TEXT("")));
@@ -331,7 +331,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("BEGIN CullInactiveDownstreamNodes, CompletedTaskId: %u, InactiveOutputPinBitmask: %u, Deactivating pin IDs: %s"),
+		UE_LOGF(LogPCG, Log, "BEGIN CullInactiveDownstreamNodes, CompletedTaskId: %u, InactiveOutputPinBitmask: %u, Deactivating pin IDs: %ls",
 			CompletedTaskId, InactiveOutputPinBitmask, *GetPinsToDeactivateString(PinIdsToDeactivate));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
@@ -344,7 +344,7 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("LOOP: DEACTIVATE %u_%u, remaining IDs: %s"), PinTaskId, PinIndex, *GetPinsToDeactivateString(PinIdsToDeactivate));
+		UE_LOGF(LogPCG, Log, "LOOP: DEACTIVATE %u_%u, remaining IDs: %ls", PinTaskId, PinIndex, *GetPinsToDeactivateString(PinIdsToDeactivate));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 
@@ -363,11 +363,11 @@ namespace PCGGraphExecutionLogging
 			TEXT("MISSINGPINDEPS");
 #endif
 
-		UE_LOG(LogPCG, Log, TEXT("UPDATED PIN DEP EXPRESSION (task ID %u): %s"), TaskId, *PinDependencyString);
+		UE_LOGF(LogPCG, Log, "UPDATED PIN DEP EXPRESSION (task ID %u): %ls", TaskId, *PinDependencyString);
 
 		if (bDependencyExpressionBecameFalse)
 		{
-			UE_LOG(LogPCG, Log, TEXT("CULL task ID %u"), TaskId);
+			UE_LOGF(LogPCG, Log, "CULL task ID %u", TaskId);
 		}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
@@ -381,7 +381,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Log, TEXT("[GRIDLINKING] [%s] STORE. GenerationGridSize=%u, FromGridSize=%u, ToGridSize=%u, Path=%s, DataItems=%d"),
+		UE_LOGF(LogPCG, Log, "[GRIDLINKING] [%ls] STORE. GenerationGridSize=%u, FromGridSize=%u, ToGridSize=%u, Path=%ls, DataItems=%d",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			InGenerationGrid,
 			InFromGridSize,
@@ -400,7 +400,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Log, TEXT("[GRIDLINKING] [%s] RETRIEVE. GenerationGridSize=%u, FromGridSize=%u, ToGridSize=%u, Path=%s"),
+		UE_LOGF(LogPCG, Log, "[GRIDLINKING] [%ls] RETRIEVE. GenerationGridSize=%u, FromGridSize=%u, ToGridSize=%u, Path=%ls",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			InGenerationGrid,
 			InFromGridSize,
@@ -418,7 +418,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Log, TEXT("[GRIDLINKING] [%s] RETRIEVE: SUCCESS. Path=%s, DataItems=%d"),
+		UE_LOGF(LogPCG, Log, "[GRIDLINKING] [%ls] RETRIEVE: SUCCESS. Path=%ls, DataItems=%d",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			*InResourcePath,
 			InDataItemCount);
@@ -434,7 +434,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Log, TEXT("[GRIDLINKING] [%s] RETRIEVE: SCHEDULE GRAPH. Source=%s, Path=%s"),
+		UE_LOGF(LogPCG, Log, "[GRIDLINKING] [%ls] RETRIEVE: SCHEDULE GRAPH. Source=%ls, Path=%ls",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			*PCGLog::GetExecutionSourceName(InScheduledSource, /*bUseLabel=*/true),
 			*InResourcePath);
@@ -450,7 +450,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Log, TEXT("[GRIDLINKING] [%s] RETRIEVE: WAIT FOR SCHEDULED GRAPH. Source=%s, Path=%s"),
+		UE_LOGF(LogPCG, Log, "[GRIDLINKING] [%ls] RETRIEVE: WAIT FOR SCHEDULED GRAPH. Source=%ls, Path=%ls",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			*PCGLog::GetExecutionSourceName(InWaitOnSource, /*bUseLabel=*/true),
 			*InResourcePath);
@@ -466,7 +466,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Log, TEXT("[GRIDLINKING] [%s] RETRIEVE: WOKEN BY Source=%s"),
+		UE_LOGF(LogPCG, Log, "[GRIDLINKING] [%ls] RETRIEVE: WOKEN BY Source=%ls",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			*PCGLog::GetExecutionSourceName(InWokenBySource, /*bUseLabel=*/true));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
@@ -481,7 +481,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Warning, TEXT("[GRIDLINKING] [%s] RETRIEVE: FAILED: No overlapping local source found. This may be expected. Path=%s"),
+		UE_LOGF(LogPCG, Warning, "[GRIDLINKING] [%ls] RETRIEVE: FAILED: No overlapping local source found. This may be expected. Path=%ls",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			*InResourcePath);
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
@@ -496,7 +496,7 @@ namespace PCGGraphExecutionLogging
 		}
 		check(InContext);
 
-		UE_LOG(LogPCG, Warning, TEXT("[GRIDLINKING] [%s] RETRIEVE: FAILED: No data found on source. Source=%s, Path=%s"),
+		UE_LOGF(LogPCG, Warning, "[GRIDLINKING] [%ls] RETRIEVE: FAILED: No data found on source. Source=%ls, Path=%ls",
 			*PCGLog::GetExecutionSourceName(InContext->ExecutionSource.Get(), /*bUseLabel=*/true),
 			*PCGLog::GetExecutionSourceName(InExecutionSource, /*bUseLabel=*/true),
 			*InResourcePath);

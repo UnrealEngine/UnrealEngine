@@ -3212,7 +3212,7 @@ void UScriptStruct::PrepareCppStructOps()
 		}
 		if (CppStructOps->HasMoveAssign())
 		{
-			UE_LOG(LogClass, Verbose, TEXT("Native struct %s has a native move assign."),*GetName());
+			UE_LOGF(LogClass, Verbose, "Native struct %ls has a native move assign.",*GetName());
 			StructFlags = EStructFlags(StructFlags | STRUCT_MoveAssignNative);
 
 			// Move-only types are not yet supported. MoveAssignScriptStruct falls back to

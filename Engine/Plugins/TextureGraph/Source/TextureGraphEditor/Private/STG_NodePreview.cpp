@@ -233,17 +233,17 @@ UTexture* FNodeViewer::GetTextureFromBuffer(const DeviceBufferPtr& Buffer) const
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Texture is not a UTexture2D | UTextureRenderTarget2D."));
+				UE_LOGF(LogTemp, Warning, "Texture is not a UTexture2D | UTextureRenderTarget2D.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Buffer is not an FXBuffer."));
+			UE_LOGF(LogTemp, Warning, "Buffer is not an FXBuffer.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("BlobTexture failed to find the buffer."));
+		UE_LOGF(LogTemp, Warning, "BlobTexture failed to find the buffer.");
 	}
 
 	return OutTexture;

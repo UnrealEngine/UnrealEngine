@@ -21,12 +21,12 @@ bool FTestCustomLayeredMove::GenerateMove(const FMoverTickStartData& SimState, c
 
 void FTestCustomLayeredMove::OnStart(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard)
 {
-	UE_LOG(LogMover, Log, TEXT("Custom test layered move started!"));
+	UE_LOGF(LogMover, Log, "Custom test layered move started!");
 }
 
 void FTestCustomLayeredMove::OnEnd(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs)
 {
-	UE_LOG(LogMover, Log, TEXT("Custom test layered move ended!"));
+	UE_LOGF(LogMover, Log, "Custom test layered move ended!");
 }
 
 FLayeredMoveBase* FTestCustomLayeredMove::Clone() const

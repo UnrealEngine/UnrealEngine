@@ -160,7 +160,7 @@ namespace BuildPatchServices
 			FThreadVerifyJob& OurJob = ThreadJobList[OurJobIndex];
 			if (OurJob.BuildFileManifest == nullptr)
 			{
-				UE_LOG(LogVerifier, Error, TEXT("FVerifier: Unable to find a file manifest for: %s"), *OurJob.FileName);
+				UE_LOGF(LogVerifier, Error, "FVerifier: Unable to find a file manifest for: %ls", *OurJob.FileName);
 				ThreadJobResults[OurJobIndex] = EVerifyResult::FileMissing;
 				continue;
 			}
@@ -242,7 +242,7 @@ namespace BuildPatchServices
 		// Select verify function.
 		const bool bVerifyShaMode = VerifyMode == EVerifyMode::ShaVerifyAllFiles || VerifyMode == EVerifyMode::ShaVerifyTouchedFiles;
 		
-		UE_LOG(LogVerifier, Verbose, TEXT("FVerifier: Setup progress tracking: files %d, mode %s."), VerifyList.Num(), LexToString(VerifyMode));
+		UE_LOGF(LogVerifier, Verbose, "FVerifier: Setup progress tracking: files %d, mode %ls.", VerifyList.Num(), LexToString(VerifyMode));
 
 		ThreadJobList.Reset();
 		ThreadJobResults.Reset();
@@ -351,7 +351,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					UE_LOG(LogVerifier, Error, TEXT("FVerifier: Failed to get manifest for file %s"), *BuildFile);
+					UE_LOGF(LogVerifier, Error, "FVerifier: Failed to get manifest for file %ls", *BuildFile);
 				}
 			}
 			FullFilePath = StagedFileDirectory / BuildFilenameToUse;
@@ -422,7 +422,7 @@ namespace BuildPatchServices
 				}
 				else if (!bShouldAbort)
 				{
-					UE_LOG(LogVerifier, Error, TEXT("FVerifier: Hash check failed for %s. Calculated SHA1: %s, Manifest SHA1: %s"), *BuildFile, *HashValue.ToString(), *BuildFileManifest.SHA1Hash.ToString());
+					UE_LOGF(LogVerifier, Error, "FVerifier: Hash check failed for %ls. Calculated SHA1: %ls, Manifest SHA1: %ls", *BuildFile, *HashValue.ToString(), *BuildFileManifest.SHA1Hash.ToString());
 					VerifyResult = EVerifyResult::HashCheckFailed;
 				}
 				else

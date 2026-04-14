@@ -54,7 +54,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		UObject* SubobjectOuter = ResolveObjectDependencyForSnapshotWorld(WorldData, Cache, OuterIndex, ProcessObjectDependency, LocalisationNamespace);
 		if (!SubobjectOuter)
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to create '%s' because its outer could not be created."), *SnapshotPathToSubobject.ToString());
+			UE_LOGF(LogLevelSnapshots, Warning, "Failed to create '%ls' because its outer could not be created.", *SnapshotPathToSubobject.ToString());
 			return nullptr;
 		}
 	
@@ -74,7 +74,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		}();
 		if (bSubobjectNameIsTaken)
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to create '%s' because subobject name was already taken."), *SnapshotPathToSubobject.ToString());
+			UE_LOGF(LogLevelSnapshots, Warning, "Failed to create '%ls' because subobject name was already taken.", *SnapshotPathToSubobject.ToString());
 			return nullptr;
 		}
 		
@@ -83,7 +83,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		if (!Archetype)
 		{
 			const FSoftClassPath ClassPath = GetClass(*SubobjectData, WorldData);
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to create '%s' because class was '%s' not found. Maybe it was removed?"), *SnapshotPathToSubobject.ToString(), *ClassPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Warning, "Failed to create '%ls' because class was '%ls' not found. Maybe it was removed?", *SnapshotPathToSubobject.ToString(), *ClassPath.ToString());
 			return nullptr;
 		}
 		
@@ -118,14 +118,14 @@ namespace UE::LevelSnapshots::Private::Internal
 		const UClass* ExpectedClass = ClassPath.ResolveClass();
 		if (!ExpectedClass)
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Class '%s' could not be resolved."), *ClassPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Warning, "Class '%ls' could not be resolved.", *ClassPath.ToString());
 			return nullptr;
 		}
 		// Suppose ActorA and ActorB. ActorA is being serialized before ActorB. ActorA has a reference to a component in ActorB.
 		// That component is instanced and was not recreated yet because, unluckily, we're serializing ActorA before ActorB.
 		if (ExpectedClass->IsChildOf(UActorComponent::StaticClass()))
 		{
-			UE_LOG(LogLevelSnapshots, Error, TEXT("Object depends on a component that must be recreated and is owned by another actor. Support for this is not yet implemented."));
+			UE_LOGF(LogLevelSnapshots, Error, "Object depends on a component that must be recreated and is owned by another actor. Support for this is not yet implemented.");
 			return nullptr;
 		}
 		
@@ -174,7 +174,7 @@ namespace UE::LevelSnapshots::Private::Internal
 			UObject* Outer = ResolveObjectDependencyForEditorWorld(WorldData, Cache, SubobjectData.OuterIndex, LocalisationNamespace, SelectionMap);
 			if (!Outer)
 			{
-				UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to create object '%s' because its outer '%s' could not be resolved"), *OriginalObjectPath.ToString(), *WorldData.SerializedObjectReferences[SubobjectData.OuterIndex].ToString());
+				UE_LOGF(LogLevelSnapshots, Error, "Failed to create object '%ls' because its outer '%ls' could not be resolved", *OriginalObjectPath.ToString(), *WorldData.SerializedObjectReferences[SubobjectData.OuterIndex].ToString());
 				return nullptr;
 			}
 			
@@ -183,7 +183,7 @@ namespace UE::LevelSnapshots::Private::Internal
 			const TOptional<TNonNullPtr<UObject>> Archetype = GetSubobjectArchetype(WorldData, SubobjectData.ClassIndex, Cache, Fallback);
 			if (!Archetype)
 			{
-				UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to create object '%s' because its archetype could not be resolved"), *OriginalObjectPath.ToString());
+				UE_LOGF(LogLevelSnapshots, Error, "Failed to create object '%ls' because its archetype could not be resolved", *OriginalObjectPath.ToString());
 				return nullptr;	
 			}
 			
@@ -245,7 +245,7 @@ namespace UE::LevelSnapshots::Private::Internal
 		const FSoftClassPath ClassPath = GetClass(*SubobjectData, WorldData);
 		if (ClassPath.ResolveClass() != ExistingObject->GetClass())
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Skipping serialisation of subobject because classes are different. Snapshot object '%s' will not contain values saved in snapshot."), *ExistingObject->GetName());
+			UE_LOGF(LogLevelSnapshots, Warning, "Skipping serialisation of subobject because classes are different. Snapshot object '%ls' will not contain values saved in snapshot.", *ExistingObject->GetName());
 			return;
 		}
 
@@ -345,7 +345,7 @@ UObject* UE::LevelSnapshots::Private::ResolveObjectDependencyForEditorWorld(FWor
 	}
 	
 	// This should not happen after release of 4.27. This is error may happen if certain snapshots in an older data format are applied because the data wasn't yet captured.
-	UE_LOG(LogLevelSnapshots, Warning, TEXT("Trying to resolve a subobject but found no associated object data."));
+	UE_LOGF(LogLevelSnapshots, Warning, "Trying to resolve a subobject but found no associated object data.");
 	return ResolvedObject;
 }
 
@@ -390,7 +390,7 @@ int32 UE::LevelSnapshots::Private::AddCustomSubobjectDependency(FWorldSnapshotDa
 	}
 	else
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Object %s was already added as dependency. Investigate"), *ReferenceFromOriginalObject->GetName());
+		UE_LOGF(LogLevelSnapshots, Warning, "Object %ls was already added as dependency. Investigate", *ReferenceFromOriginalObject->GetName());
 		UE_DEBUG_BREAK();
 	}
 		

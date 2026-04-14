@@ -270,7 +270,7 @@ bool UAjaMediaCapture::ValidateMediaOutput() const
 	UAjaMediaOutput* AjaMediaOutput = Cast<UAjaMediaOutput>(MediaOutput);
 	if (!AjaMediaOutput)
 	{
-		UE_LOG(LogAjaMediaOutput, Error, TEXT("Can not start the capture. MediaSource's class is not supported."));
+		UE_LOGF(LogAjaMediaOutput, Error, "Can not start the capture. MediaSource's class is not supported.");
 		return false;
 	}
 
@@ -488,7 +488,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	IAjaMediaModule& MediaModule = FModuleManager::LoadModuleChecked<IAjaMediaModule>(TEXT("AjaMedia"));
 	if (!MediaModule.CanBeUsed())
 	{
-		UE_LOG(LogAjaMediaOutput, Warning, TEXT("The AjaMediaCapture can't open MediaOutput '%s' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage"), *InAjaMediaOutput->GetName());
+		UE_LOGF(LogAjaMediaOutput, Warning, "The AjaMediaCapture can't open MediaOutput '%ls' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage", *InAjaMediaOutput->GetName());
 		return false;
 	}
 
@@ -503,7 +503,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	{
 		if (InAjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard != EMediaIOStandardType::Progressive)
 		{
-			UE_LOG(LogAjaMediaOutput, Warning, TEXT("GPU DMA is not supported with interlaced, defaulting to regular path."));
+			UE_LOGF(LogAjaMediaOutput, Warning, "GPU DMA is not supported with interlaced, defaulting to regular path.");
 			TextureTransfer.Reset();
 		}
 	}
@@ -552,7 +552,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	{
 		if (!CreateAudioOutput(AudioDeviceHandle, InAjaMediaOutput))
 		{
-			UE_LOG(LogAjaMediaOutput, Error, TEXT("Failed to initialize audio output."));
+			UE_LOGF(LogAjaMediaOutput, Error, "Failed to initialize audio output.");
 		}
 	}
 	
@@ -568,7 +568,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	OutputChannel = MakePimpl<FAJAOutputChannel>();
 	if (!OutputChannel->Initialize(DeviceOptions, ChannelOptions))
 	{
-		UE_LOG(LogAjaMediaOutput, Warning, TEXT("The AJA output port for '%s' could not be opened."), *InAjaMediaOutput->GetName());
+		UE_LOGF(LogAjaMediaOutput, Warning, "The AJA output port for '%ls' could not be opened.", *InAjaMediaOutput->GetName());
 		OutputChannel.Reset();
 		OutputCallback.Reset();
 		return false;
@@ -580,7 +580,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 		bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
 		if (bLockToVsync)
 		{
-			UE_LOG(LogAjaMediaOutput, Warning, TEXT("The Engine use VSync and something wants to wait for the sync event. This may break the \"gen-lock\"."));
+			UE_LOGF(LogAjaMediaOutput, Warning, "The Engine use VSync and something wants to wait for the sync event. This may break the \"gen-lock\".");
 		}
 
 		const bool bIsManualReset = false;
@@ -589,7 +589,7 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 
 	if (ShouldCaptureRHIResource())
 	{
-		UE_LOG(LogAjaMediaOutput, Display, TEXT("Aja capture started using GPU Direct"));
+		UE_LOGF(LogAjaMediaOutput, Display, "Aja capture started using GPU Direct");
 	}
 
 	return true;
@@ -753,12 +753,12 @@ bool UAjaMediaCapture::FAjaOutputCallback::OnOutputFrameCopied(const AJA::AJAOut
 			static const int32 NumMaxFrameBeforeWarning = 50;
 			if (PreviousDroppedCount % NumMaxFrameBeforeWarning == 0)
 			{
-				UE_LOG(LogAjaMediaOutput, Warning, TEXT("Loosing frames on AJA output %s. The current count is %d."), *Owner->PortName, PreviousDroppedCount);
+				UE_LOGF(LogAjaMediaOutput, Warning, "Loosing frames on AJA output %ls. The current count is %d.", *Owner->PortName, PreviousDroppedCount);
 			}
 		}
 		else if (PreviousDroppedCount > 0)
 		{
-			UE_LOG(LogAjaMediaOutput, Warning, TEXT("Lost %d frames on AJA output %s. Frame rate may be too slow."), PreviousDroppedCount, *Owner->PortName);
+			UE_LOGF(LogAjaMediaOutput, Warning, "Lost %d frames on AJA output %ls. Frame rate may be too slow.", PreviousDroppedCount, *Owner->PortName);
 			PreviousDroppedCount = 0;
 		}
 	}

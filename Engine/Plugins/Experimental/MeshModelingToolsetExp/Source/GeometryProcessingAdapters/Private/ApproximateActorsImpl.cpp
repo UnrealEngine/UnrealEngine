@@ -150,7 +150,7 @@ static void BakeTexturesFromPhotoCapture(
 	int32 Supersample = FMath::Max(1, Options.AntiAliasMultiSampling);
 	if ( (Options.TextureImageSize * Supersample) > 16384)
 	{
-		UE_LOG(LogApproximateActors, Warning, TEXT("Ignoring requested supersampling rate %d because it would require image buffers with resolution %d, please try lower value."), Supersample, Options.TextureImageSize * Supersample);
+		UE_LOGF(LogApproximateActors, Warning, "Ignoring requested supersampling rate %d because it would require image buffers with resolution %d, please try lower value.", Supersample, Options.TextureImageSize * Supersample);
 		Supersample = 1;
 	}
 
@@ -435,7 +435,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 	// avoid insane memory usage
 	if (VoxelDimTarget > Options.ClampVoxelDimension)
 	{
-		UE_LOG(LogApproximateActors, Log, TEXT("very large voxel size %d clamped to %d"), VoxelDimTarget, Options.ClampVoxelDimension);
+		UE_LOGF(LogApproximateActors, Log, "very large voxel size %d clamped to %d", VoxelDimTarget, Options.ClampVoxelDimension);
 		VoxelDimTarget = Options.ClampVoxelDimension;
 	}
 
@@ -472,7 +472,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 	// if solid mesh has no triangles, something has gone wrong
 	if (SolidMesh.TriangleCount() == 0)
 	{
-		UE_LOG(LogApproximateActors, Warning, TEXT("Solidify mesh has no triangles - unable to generate mesh"));
+		UE_LOGF(LogApproximateActors, Warning, "Solidify mesh has no triangles - unable to generate mesh");
 		Result->ResultCode = IGeometryProcessing_ApproximateActors::EResultCode::MeshGenerationFailed;
 		return Result;
 	}
@@ -483,7 +483,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 
 	if (Options.bVerbose)
 	{
-		UE_LOG(LogApproximateActors, Log, TEXT("Solidify mesh has %d triangles"), CurResultMesh->TriangleCount());
+		UE_LOGF(LogApproximateActors, Log, "Solidify mesh has %d triangles", CurResultMesh->TriangleCount());
 	}
 
 	// we are done w/ the FMeshSceneAdapter now and can free it's memory
@@ -515,7 +515,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 
 		if (Options.bVerbose)
 		{
-			UE_LOG(LogApproximateActors, Log, TEXT("Morphology mesh has %d triangles"), CurResultMesh->TriangleCount());
+			UE_LOGF(LogApproximateActors, Log, "Morphology mesh has %d triangles", CurResultMesh->TriangleCount());
 		}
 	}
 
@@ -606,7 +606,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 		int32 AfterCount = CurResultMesh->TriangleCount();
 		if (Options.bVerbose)
 		{
-			UE_LOG(LogApproximateActors, Log, TEXT("Simplified mesh from %d to %d triangles"), BeforeCount, AfterCount);
+			UE_LOGF(LogApproximateActors, Log, "Simplified mesh from %d to %d triangles", BeforeCount, AfterCount);
 		}
 	}
 
@@ -681,7 +681,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 					}
 					else
 					{
-						UE_LOG(LogApproximateActors, Warning, TEXT("DiscardFullyHiddenFaces Ground Plane Clipping Policy ignored because no Ground Clip Plane is set"));
+						UE_LOGF(LogApproximateActors, Warning, "DiscardFullyHiddenFaces Ground Plane Clipping Policy ignored because no Ground Clip Plane is set");
 					}
 				}
 			}
@@ -696,7 +696,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 
 		if (Options.bVerbose)
 		{
-			UE_LOG(LogApproximateActors, Log, TEXT("Occlusion-Filtered mesh has %d triangles (removed %d)"), CurResultMesh->TriangleCount(), NumRemoved);
+			UE_LOGF(LogApproximateActors, Log, "Occlusion-Filtered mesh has %d triangles (removed %d)", CurResultMesh->TriangleCount(), NumRemoved);
 		}
 	}
 
@@ -723,7 +723,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 		}
 		else
 		{
-			UE_LOG(LogApproximateActors, Warning, TEXT("Ground Plane Cut/Fill Policy ignored because no Ground Clip Plane is set"));
+			UE_LOGF(LogApproximateActors, Warning, "Ground Plane Cut/Fill Policy ignored because no Ground Clip Plane is set");
 		}
 	}
 
@@ -810,7 +810,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 	FGeometryResult UVResultInfo = ParameterizeMeshOp.GetResultInfo();
 	if (! UVResultInfo.HasResult())
 	{
-		UE_LOG(LogApproximateActors, Warning, TEXT("UV Auto-Generation Failed for target path %s"), *Options.BasePackagePath);
+		UE_LOGF(LogApproximateActors, Warning, "UV Auto-Generation Failed for target path %ls", *Options.BasePackagePath);
 		bHaveValidUVs = false;
 		FinalMesh = MakeUnique<FDynamicMesh3>(MoveTemp(*UVInputMesh));
 	}
@@ -850,7 +850,7 @@ static TSharedPtr<FApproximationMeshData> GenerateApproximationMesh(
 			bool bPackingOK = Packer.StandardPack();
 			if (!bPackingOK)
 			{
-				UE_LOG(LogApproximateActors, Warning, TEXT("UV Packing Failed for target path %s"), *Options.BasePackagePath);
+				UE_LOGF(LogApproximateActors, Warning, "UV Packing Failed for target path %ls", *Options.BasePackagePath);
 			}
 		}
 	}
@@ -1071,7 +1071,7 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 		// If it ain't the case, fail immediatelly
 		if (!AllowDebugViewmodes())
 		{
-			UE_LOG(LogApproximateActors, Error, TEXT("Debug view modes not are available - unable to generate material"));
+			UE_LOGF(LogApproximateActors, Error, "Debug view modes not are available - unable to generate material");
 			ResultsOut.ResultCode = EResultCode::MaterialGenerationFailed;
 			return;
 		}
@@ -1110,7 +1110,7 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 
 	if (!Scene->IsValid())
 	{
-		UE_LOG(LogApproximateActors, Warning, TEXT("No valid input actors/components - unable to generate mesh"));
+		UE_LOGF(LogApproximateActors, Warning, "No valid input actors/components - unable to generate mesh");
 		ResultsOut.ResultCode = EResultCode::MeshGenerationFailed;
 		return;
 	}
@@ -1124,7 +1124,7 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 	{
 		FMeshSceneAdapter::FStatistics Stats;
 		Scene->GetGeometryStatistics(Stats);
-		UE_LOG(LogApproximateActors, Log, TEXT("%lld triangles in %lld unique meshes, total %lld triangles in %lld instances"),
+		UE_LOGF(LogApproximateActors, Log, "%lld triangles in %lld unique meshes, total %lld triangles in %lld instances",
 			Stats.UniqueMeshTriangleCount, Stats.UniqueMeshCount, Stats.InstanceMeshTriangleCount, Stats.InstanceMeshCount);
 	}
 

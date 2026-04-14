@@ -1182,7 +1182,7 @@ PyObject* Log(PyObject* InSelf, PyObject* InArgs)
 		if (ShouldLog(LogMessage))
 		{
 			Py_BEGIN_ALLOW_THREADS
-			UE_LOG(LogPython, Log, TEXT("%s"), *LogMessage);
+			UE_LOGF(LogPython, Log, "%ls", *LogMessage);
 			Py_END_ALLOW_THREADS
 			GetPythonLogCapture().Broadcast(EPythonLogOutputType::Info, *LogMessage);
 		}
@@ -1202,7 +1202,7 @@ PyObject* LogWarning(PyObject* InSelf, PyObject* InArgs)
 		if (ShouldLog(LogMessage))
 		{
 			Py_BEGIN_ALLOW_THREADS
-			UE_LOG(LogPython, Warning, TEXT("%s"), *LogMessage);
+			UE_LOGF(LogPython, Warning, "%ls", *LogMessage);
 			Py_END_ALLOW_THREADS
 			GetPythonLogCapture().Broadcast(EPythonLogOutputType::Warning, *LogMessage);
 		}
@@ -1222,7 +1222,7 @@ PyObject* LogError(PyObject* InSelf, PyObject* InArgs)
 		if (ShouldLog(LogMessage))
 		{
 			Py_BEGIN_ALLOW_THREADS
-			UE_LOG(LogPython, Error, TEXT("%s"), *LogMessage);
+			UE_LOGF(LogPython, Error, "%ls", *LogMessage);
 			Py_END_ALLOW_THREADS
 			GetPythonLogCapture().Broadcast(EPythonLogOutputType::Error, *LogMessage);
 		}

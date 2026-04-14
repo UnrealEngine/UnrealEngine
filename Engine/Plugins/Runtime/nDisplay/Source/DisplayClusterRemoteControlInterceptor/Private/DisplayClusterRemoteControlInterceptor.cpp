@@ -42,7 +42,7 @@ FDisplayClusterRemoteControlInterceptor::FDisplayClusterRemoteControlInterceptor
 	// Send the queue of replication events at the end of the tick
 	FCoreDelegates::OnEndFrame.AddRaw(this, &FDisplayClusterRemoteControlInterceptor::SendReplicationQueue);
 
-	UE_LOG(LogDisplayClusterRemoteControlInterceptor, Log, TEXT("DisplayClusterRemoteControlInterceptor has been registered"));
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, Log, "DisplayClusterRemoteControlInterceptor has been registered");
 }
 
 FDisplayClusterRemoteControlInterceptor::~FDisplayClusterRemoteControlInterceptor()
@@ -54,7 +54,7 @@ FDisplayClusterRemoteControlInterceptor::~FDisplayClusterRemoteControlIntercepto
 	// Remove delegates from end of the engine frame
 	FCoreDelegates::OnEndFrame.RemoveAll(this);
 
-	UE_LOG(LogDisplayClusterRemoteControlInterceptor, Log, TEXT("DisplayClusterRemoteControlInterceptor has been unregistered"));
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, Log, "DisplayClusterRemoteControlInterceptor has been unregistered");
 }
 
 ERCIResponse FDisplayClusterRemoteControlInterceptor::SetObjectProperties(FRCIPropertiesMetadata& InProperties)
@@ -179,7 +179,7 @@ void FDisplayClusterRemoteControlInterceptor::QueueInterceptEvent(const FName& I
 
 void FDisplayClusterRemoteControlInterceptor::OnReplication_SetObjectProperties(const TArray<uint8>& Buffer)
 {
-	UE_LOG(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, TEXT("Processing replication event SetObjectProperties: %d bytes"), Buffer.Num());
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, "Processing replication event SetObjectProperties: %d bytes", Buffer.Num());
 
 	// Deserialize command data
 	FMemoryReader MemoryReader(Buffer);
@@ -204,7 +204,7 @@ void FDisplayClusterRemoteControlInterceptor::OnReplication_SetObjectProperties(
 
 void FDisplayClusterRemoteControlInterceptor::OnReplication_ResetObjectProperties(const TArray<uint8>& Buffer)
 {
-	UE_LOG(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, TEXT("Processing replication event ResetObjectProperties: %d bytes"), Buffer.Num());
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, "Processing replication event ResetObjectProperties: %d bytes", Buffer.Num());
 
 	// Deserialize command data
 	FMemoryReader MemoryReader(Buffer);
@@ -229,7 +229,7 @@ void FDisplayClusterRemoteControlInterceptor::OnReplication_ResetObjectPropertie
 
 void FDisplayClusterRemoteControlInterceptor::OnReplication_InvokeCall(const TArray<uint8>& Buffer)
 {
-	UE_LOG(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, TEXT("Processing replication event InvokeCall: %d bytes"), Buffer.Num());
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, "Processing replication event InvokeCall: %d bytes", Buffer.Num());
 
 	// Deserialize command data
 	FMemoryReader MemoryReader(Buffer);
@@ -254,7 +254,7 @@ void FDisplayClusterRemoteControlInterceptor::OnReplication_InvokeCall(const TAr
 
 void FDisplayClusterRemoteControlInterceptor::OnReplication_SetPresetController(const TArray<uint8>& Buffer)
 {
-	UE_LOG(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, TEXT("Processing replication event SetPresetController: %d bytes"), Buffer.Num());
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, VeryVerbose, "Processing replication event SetPresetController: %d bytes", Buffer.Num());
 
 	// Deserialize command data
 	FMemoryReader MemoryReader(Buffer);

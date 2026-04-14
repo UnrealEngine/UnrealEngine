@@ -85,7 +85,7 @@ bool FMaterialBridge::StoreState(const FStoreStateContext& InContext, TNotNull<T
 		TInstancedStruct<FAvaMaterialContainerState> NewContainerState = CreateContainerState();
 		if (!NewContainerState.IsValid())
 		{
-			UE_LOG(LogAvaMaterialBridge, Verbose, TEXT("Material Container State (Type: '%s') for Material Bridge (Bridged Type: '%s') could not be created.")
+			UE_LOGF(LogAvaMaterialBridge, Verbose, "Material Container State (Type: '%ls') for Material Bridge (Bridged Type: '%ls') could not be created."
 				, *GetNameSafe(ContainerStateType)
 				, *GetNameSafe(BridgedType));
 			return false;

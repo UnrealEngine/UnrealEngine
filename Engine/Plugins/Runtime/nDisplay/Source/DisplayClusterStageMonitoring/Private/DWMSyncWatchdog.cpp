@@ -30,7 +30,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogDisplayClusterStageMonitoringDWM, Log, All)
 
 FDWMSyncWatchdog::FDWMSyncWatchdog()
 {
-	UE_LOG(LogDisplayClusterStageMonitoringDWM, Log, TEXT("DWM Sync watchdog active"));
+	UE_LOGF(LogDisplayClusterStageMonitoringDWM, Log, "DWM Sync watchdog active");
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPresentationPreSynchronization_RHIThread().AddRaw(this, &FDWMSyncWatchdog::OnPresentationPreSynchronization_RHIThread);
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPresentationPostSynchronization_RHIThread().AddRaw(this, &FDWMSyncWatchdog::OnPresentationPostSynchronization_RHIThread);
 }
@@ -56,7 +56,7 @@ void FDWMSyncWatchdog::OnPresentationPreSynchronization_RHIThread(FRHIViewport* 
 			uint32 ThisPresentId = 0;
 			if (SwapChain->GetLastPresentCount(&ThisPresentId) == S_OK)
 			{
-				UE_LOG(LogDisplayClusterStageMonitoringDWM, VeryVerbose, TEXT("PreSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u")
+				UE_LOGF(LogDisplayClusterStageMonitoringDWM, VeryVerbose, "PreSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u"
 					, GFrameNumberRenderThread
 					, Stats.PresentCount
 					, ThisPresentId
@@ -83,7 +83,7 @@ void FDWMSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewport*
 			{
 				bIsValidFrame = true;
 
-				UE_LOG(LogDisplayClusterStageMonitoringDWM, VeryVerbose, TEXT("PostSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u")
+				UE_LOGF(LogDisplayClusterStageMonitoringDWM, VeryVerbose, "PostSync(%d): PresentCount: %u, LastPresentCount: %u, PresentRefreshCount: %u, SyncRefreshCount: %u"
 					, GFrameNumberRenderThread
 					, Stats.PresentCount
 					, LastPresentCount
@@ -106,7 +106,7 @@ void FDWMSyncWatchdog::OnPresentationPostSynchronization_RHIThread(FRHIViewport*
 						const uint32 PresentCount = Stats.PresentCount;
 						const uint32 PresentRefreshCount = Stats.PresentRefreshCount;
 
-						UE_LOG(LogDisplayClusterStageMonitoringDWM, Warning, TEXT("'%d' VBlanks were missed."), MissedFrames);
+						UE_LOGF(LogDisplayClusterStageMonitoringDWM, Warning, "'%d' VBlanks were missed.", MissedFrames);
 						AsyncTask(ENamedThreads::GameThread, [MissedFrames, PresentCount, LastPresentCount, PresentRefreshCount]()
 						{
 							IStageDataProvider::SendMessage<FDWMSyncEvent>(EStageMessageFlags::Reliable, MissedFrames, PresentCount, LastPresentCount, PresentRefreshCount);

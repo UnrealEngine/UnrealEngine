@@ -132,7 +132,7 @@ void SAvaRundownChannelLayerStatusList::RefreshList()
 			// If we're not a combo page, just add our id to the layer request
 			if (!TemplatePage.IsComboTemplate())
 			{
-				//UE_LOG(LogAvaRundown, Verbose, TEXT("Non-Template page playing on: %s: %s: %d"), *ChannelName.ToString(), *LayerName.ToString(), PageId);
+				//UE_LOGF(LogAvaRundown, Verbose, "Non-Template page playing on: %ls: %ls: %d", *ChannelName.ToString(), *LayerName.ToString(), PageId);
 				LayerPageRequest.FindOrAdd(ChannelName).FindOrAdd(LayerName).Add(PageId);
 			}
 			/**
@@ -157,7 +157,7 @@ void SAvaRundownChannelLayerStatusList::RefreshList()
 						continue;
 					}
 
-					//UE_LOG(LogAvaRundown, Warning, TEXT("Template page playing on: %s: %s: %d"), *ChannelName.ToString(), *TemplateLayerName.ToString(), PageId);
+					//UE_LOGF(LogAvaRundown, Warning, "Template page playing on: %ls: %ls: %d", *ChannelName.ToString(), *TemplateLayerName.ToString(), PageId);
 					LayerPageRequest.FindOrAdd(ChannelName).FindOrAdd(TemplateLayerName).Add(PageId);
 				}
 			}

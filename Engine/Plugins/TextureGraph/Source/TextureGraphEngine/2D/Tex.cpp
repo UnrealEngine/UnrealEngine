@@ -239,7 +239,7 @@ void Tex::FreeGenericTexture(UTexture** Texture)
 {
 	if (Texture && *Texture)
 	{
-		UE_LOG(LogTexture, Verbose, TEXT("Deleting Texture: %s [Ptr = 0x%llx]"), *((*Texture)->GetName()), (*Texture));
+		UE_LOGF(LogTexture, Verbose, "Deleting Texture: %ls [Ptr = 0x%llx]", *((*Texture)->GetName()), (*Texture));
 		FTextureResource* TextureResource = (*Texture)->GetResource();
 
 		if (!TextureGraphEngine::IsDestroying() && TextureResource && TextureResource->IsInitialized())
@@ -253,7 +253,7 @@ void Tex::FreeRT(UTextureRenderTarget2D** RT)
 {
 	if (RT && *RT)
 	{
-		UE_LOG(LogTexture, Verbose, TEXT("Deleting render target: %s [Ptr = 0x%llx]"), *((*RT)->GetName()), (*RT));
+		UE_LOGF(LogTexture, Verbose, "Deleting render target: %ls [Ptr = 0x%llx]", *((*RT)->GetName()), (*RT));
 		FTextureResource* RTResource = (*RT)->GetResource();
 
 		if (!TextureGraphEngine::IsDestroying() && RTResource && RTResource->IsInitialized())
@@ -352,11 +352,11 @@ void Tex::InitRT(bool ForceFloat /* = false */)
 	check(IsInGameThread());
 	check(Desc.Width > 0 && Desc.Height > 0);
 
-	UE_LOG(LogTexture, VeryVerbose, TEXT("InitRT: Freeing existing Texture: %s"), *Desc.Name)
+	UE_LOGF(LogTexture, VeryVerbose, "InitRT: Freeing existing Texture: %ls", *Desc.Name)
 
 	Free();
 
-	UE_LOG(LogTexture, VeryVerbose, TEXT("InitRT: Existing Texture freed: %s"), *Desc.Name)
+	UE_LOGF(LogTexture, VeryVerbose, "InitRT: Existing Texture freed: %ls", *Desc.Name)
 
 	if (ForceFloat)
 	{
@@ -375,7 +375,7 @@ void Tex::InitRT(bool ForceFloat /* = false */)
 	const FName UniqueName = MakeUniqueObjectName(Package, UTextureRenderTarget2D::StaticClass(), Name);
 	RT = NewObject<UTextureRenderTarget2D>(Package, UniqueName);
 
-	UE_LOG(LogTexture, VeryVerbose, TEXT("InitRT: Creating new render target: %s"), *Name.ToString());
+	UE_LOGF(LogTexture, VeryVerbose, "InitRT: Creating new render target: %ls", *Name.ToString());
 	
 	check(RT);
 	
@@ -535,21 +535,21 @@ UTexture2D* Tex::CreateTexture(uint32 Width, uint32 Height, EPixelFormat Format,
 
 		if (Width <= 0 || Height <= 0)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Negative size specified for UTexture2D::CreateTransient()"));
+			UE_LOGF(LogTexture, Warning, "Negative size specified for UTexture2D::CreateTransient()");
 			return nullptr;
 		}
 
 		if ((Width % GPixelFormats[Format].BlockSizeX) ||
 			(Height % GPixelFormats[Format].BlockSizeY))
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Size specified isn't valid for block-based pixel format in UTexture2D::CreateTransient()"));
+			UE_LOGF(LogTexture, Warning, "Size specified isn't valid for block-based pixel format in UTexture2D::CreateTransient()");
 			return nullptr;
 		}
 
 		FGuardedInt64 BytesForImageValidation = FGuardedInt64(NumBlocksX) * NumBlocksY * GPixelFormats[Format].BlockBytes;
 		if (BytesForImageValidation.IsValid() == false)
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Size specified overflows in UTexture2D::CreateTransient()"));
+			UE_LOGF(LogTexture, Warning, "Size specified overflows in UTexture2D::CreateTransient()");
 			return nullptr;
 		}
 
@@ -576,7 +576,7 @@ UTexture2D* Tex::CreateTexture(uint32 Width, uint32 Height, EPixelFormat Format,
 	}
 	else
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Invalid parameters specified for UTexture2D::CreateTransient()"));
+		UE_LOGF(LogTexture, Warning, "Invalid parameters specified for UTexture2D::CreateTransient()");
 	}
 
 	return NewTexture;
@@ -864,7 +864,7 @@ bool Tex::CopyImageToBuffer(EPixelFormat& PixelFormat, int32& Width, int32& Heig
 			}
 			else
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Error creating Texture. Bit depth is unsupported. (%d)"), BitDepth);
+				UE_LOGF(LogTexture, Warning, "Error creating Texture. Bit depth is unsupported. (%d)", BitDepth);
 				return false;
 			}
 
@@ -1328,7 +1328,7 @@ bool Tex::LoadFile(const FString& Filename, const DesiredImageProperties* Props 
 	}
 
 	TArray<uint8> Buffer;
-	UE_LOG(LogTexture, Log, TEXT("Trying to load file %s"), *Filename);
+	UE_LOGF(LogTexture, Log, "Trying to load file %ls", *Filename);
 	bool DidLoadBuffer = false;
 
 	if (FFileHelper::LoadFileToArray(Buffer, *Filename))
@@ -1343,7 +1343,7 @@ bool Tex::LoadFile(const FString& Filename, const DesiredImageProperties* Props 
 		if (Success)
 		{
 			DidLoadBuffer = true;
-			UE_LOG(LogTexture, Log, TEXT("Loading file %s Success"), *Filename);
+			UE_LOGF(LogTexture, Log, "Loading file %ls Success", *Filename);
 
 			try
 			{
@@ -1369,19 +1369,19 @@ bool Tex::LoadFile(const FString& Filename, const DesiredImageProperties* Props 
 			}
 			catch (const std::exception_ptr e)
 			{
-				UE_LOG(LogTexture, Error, TEXT("Exception while loading filename: %s"), *Filename);
+				UE_LOGF(LogTexture, Error, "Exception while loading filename: %ls", *Filename);
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogTexture, Log, TEXT("CopyImageToBuffer failed for file: %s"), *Filename);
+			UE_LOGF(LogTexture, Log, "CopyImageToBuffer failed for file: %ls", *Filename);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogTexture, Log, TEXT("FFileHelper::LoadFileToArray failed for file: %s"), *Filename);
+		UE_LOGF(LogTexture, Log, "FFileHelper::LoadFileToArray failed for file: %ls", *Filename);
 		return false;
 	}
 
@@ -1455,19 +1455,19 @@ bool Tex::SaveImage(UTextureRenderTarget2D* RT, const FString& Path, const FStri
 
 	if (!RT)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("TextureRenderTarget must be non-null."));
+		UE_LOGF(LogTexture, Warning, "TextureRenderTarget must be non-null.");
 	}
 	else if (!RT->GetResource())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("TextureRenderTarget has been released"));
+		UE_LOGF(LogTexture, Warning, "TextureRenderTarget has been released");
 	}
 	else if (!PathError.IsEmpty())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Path is invalid - %s"),*PathError.ToString());
+		UE_LOGF(LogTexture, Warning, "Path is invalid - %ls",*PathError.ToString());
 	}
 	else if (Filename.IsEmpty())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("No filename specified. Please provide filename with extension"));
+		UE_LOGF(LogTexture, Warning, "No filename specified. Please provide filename with extension");
 	}
 	else
 	{
@@ -1506,7 +1506,7 @@ bool Tex::SaveImage(UTextureRenderTarget2D* RT, const FString& Path, const FStri
 		}
 		else
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Failed to access path or file"));
+			UE_LOGF(LogTexture, Warning, "Failed to access path or file");
 		}
 	}
 	return bSuccess;

@@ -253,11 +253,11 @@ bool FSwitchboardEditorModule::CreateNewConfig(const FSwitchboardNewConfigUserOp
 
 	if (!FFileHelper::SaveStringToFile(ScriptArgsString, *ScriptArgsFilepath))
 	{
-		UE_LOG(LogSwitchboardPlugin, Log, TEXT("Could not save temp script arguments file '%s'"), *ScriptArgsFilepath);
+		UE_LOGF(LogSwitchboardPlugin, Log, "Could not save temp script arguments file '%ls'", *ScriptArgsFilepath);
 		return false;
 	}
 	
-	UE_LOG(LogSwitchboardPlugin, Verbose, TEXT("Will launch Switchboard using script arguments: '%s' which were saved in: '%s'"),
+	UE_LOGF(LogSwitchboardPlugin, Verbose, "Will launch Switchboard using script arguments: '%ls' which were saved in: '%ls'",
 		*ScriptArgsString, *ScriptArgsFilepath
 	);
 
@@ -286,7 +286,7 @@ bool FSwitchboardEditorModule::RunProcess(const FString& InExe, const FString& I
 	const TCHAR* WorkingDirectory = nullptr;
 	void* PipeWriteChild = nullptr;
 
-	UE_LOG(LogSwitchboardPlugin, Display, TEXT("Launching: %s %s"), *InExe, *InArgs);
+	UE_LOGF(LogSwitchboardPlugin, Display, "Launching: %ls %ls", *InExe, *InArgs);
 
 	const FProcHandle Handle = FPlatformProcess::CreateProc(*InExe, *InArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, OutProcessId, PriorityModifier, WorkingDirectory, PipeWriteChild);
 	return Handle.IsValid();
@@ -334,14 +334,14 @@ TSharedFuture<FSwitchboardVerifyResult> FSwitchboardEditorModule::GetVerifyResul
 		CachedShortcutCompares.Empty();
 #endif
 
-		UE_LOG(LogSwitchboardPlugin, Log, TEXT("Issuing verify for venv: %s"), *CurrentVenv);
+		UE_LOGF(LogSwitchboardPlugin, Log, "Issuing verify for venv: %ls", *CurrentVenv);
 
 		TFuture<FSwitchboardVerifyResult> Future = FSwitchboardVerifyResult::RunVerify(CurrentVenv);
 		Future = Future.Next([Venv = CurrentVenv](const FSwitchboardVerifyResult& Result)
 		{
-			UE_LOG(LogSwitchboardPlugin, Log, TEXT("Verify complete for venv: %s"), *Venv);
-			UE_LOG(LogSwitchboardPlugin, Log, TEXT("Verify summary: %d"), int(Result.Summary));
-			UE_LOG(LogSwitchboardPlugin, Log, TEXT("Verify log: %s"), *Result.Log);
+			UE_LOGF(LogSwitchboardPlugin, Log, "Verify complete for venv: %ls", *Venv);
+			UE_LOGF(LogSwitchboardPlugin, Log, "Verify summary: %d", int(Result.Summary));
+			UE_LOGF(LogSwitchboardPlugin, Log, "Verify log: %ls", *Result.Log);
 
 			// Disabled hiding for now; new dropdown menu items have been added which have no other UI,
 			// and some user confusion has been reported. We need to revisit this UX.
@@ -477,12 +477,12 @@ bool FSwitchboardEditorModule::OnEditorSettingsModified()
 		const FString ConfigExecutable = GetDefault<USwitchboardEditorSettings>()->GetListenerPlatformPath();
 		if (AutolaunchEntryExecutable == ConfigExecutable)
 		{
-			UE_LOG(LogSwitchboardPlugin, Log, TEXT("Updating listener auto-launch entry"));
+			UE_LOGF(LogSwitchboardPlugin, Log, "Updating listener auto-launch entry");
 			SetListenerAutolaunchEnabled(true);
 		}
 		else
 		{
-			UE_LOG(LogSwitchboardPlugin, Log, TEXT("NOT updating listener auto-launch; paths differ:\n\t%s\n\t%s"),
+			UE_LOGF(LogSwitchboardPlugin, Log, "NOT updating listener auto-launch; paths differ:\n\t%ls\n\t%ls",
 				*AutolaunchEntryExecutable, *ConfigExecutable);
 		}
 	}

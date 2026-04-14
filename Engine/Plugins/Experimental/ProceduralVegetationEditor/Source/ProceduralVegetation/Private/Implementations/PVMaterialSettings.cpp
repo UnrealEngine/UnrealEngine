@@ -210,7 +210,7 @@ void FPVMaterialSettings::SetBaseUVs(FManagedArrayCollection& Collection, TArray
 
 	if(PointScales.Num() == 0)
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("PointScales Array is empty when setting Base UVs."));
+		UE_LOGF(LogProceduralVegetation, Warning, "PointScales Array is empty when setting Base UVs.");
 		return;
 	}
 	
@@ -218,7 +218,7 @@ void FPVMaterialSettings::SetBaseUVs(FManagedArrayCollection& Collection, TArray
 
 	if(MaxPointScale <= 0.0)
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("MaxPointScale is zero when setting Base UVs."));
+		UE_LOGF(LogProceduralVegetation, Warning, "MaxPointScale is zero when setting Base UVs.");
 		return;
 	}
 

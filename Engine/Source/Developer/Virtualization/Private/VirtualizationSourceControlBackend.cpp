@@ -352,13 +352,13 @@ IVirtualizationBackend::EConnectionStatus FSourceControlBackend::OnConnect()
 	TSharedPtr<IPlugin> P4Plugin = IPluginManager::Get().FindPlugin("PerforceSourceControl");
 	if (!P4Plugin)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to find the 'PerforceSourceControl' plugin"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "[%ls] Failed to find the 'PerforceSourceControl' plugin", *GetDebugName());
 		return IVirtualizationBackend::EConnectionStatus::Error;
 	}
 
 	if (!P4Plugin->IsEnabled())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] The 'PerforceSourceControl' plugin is disabled for this target"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "[%ls] The 'PerforceSourceControl' plugin is disabled for this target", *GetDebugName());
 		return IVirtualizationBackend::EConnectionStatus::Error;
 	}
 
@@ -483,7 +483,7 @@ IVirtualizationBackend::EConnectionStatus FSourceControlBackend::OnConnectIntern
 	SCCProvider = ISourceControlModule::Get().CreateProvider(FName("Perforce"), TEXT("Virtualization"), SCCSettings);
 	if (!SCCProvider.IsValid())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to create a perforce revision control provider"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "[%ls] Failed to create a perforce revision control provider", *GetDebugName());
 		return IVirtualizationBackend::EConnectionStatus::Error;
 	}
 
@@ -583,7 +583,7 @@ bool FSourceControlBackend::PullData(TArrayView<FPullRequest> Requests, EPullFla
 
 	if (RetryCount <= 0)
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("[%s] Retry count is set to 0, no attempts can be made!"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Warning, "[%ls] Retry count is set to 0, no attempts can be made!", *GetDebugName());
 		return false;
 	}
 
@@ -592,7 +592,7 @@ bool FSourceControlBackend::PullData(TArrayView<FPullRequest> Requests, EPullFla
 		// Only warn if the backend is configured to retry
 		if (Retries != 0)
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("[%s] Failed to pull payloads! Attempt (%d/%d) retrying in %d(ms)..."), *GetDebugName(), Retries, RetryCount, RetryWaitTimeMS);
+			UE_LOGF(LogVirtualization, Warning, "[%ls] Failed to pull payloads! Attempt (%d/%d) retrying in %d(ms)...", *GetDebugName(), Retries, RetryCount, RetryWaitTimeMS);
 			FPlatformProcess::SleepNoStats(static_cast<float>(RetryWaitTimeMS) * 0.001f);
 		}
 
@@ -631,7 +631,7 @@ bool FSourceControlBackend::PullData(TArrayView<FPullRequest> Requests, EPullFla
 
 		if (++Retries >= RetryCount)
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("[%s] Failed to pull payloads! Attempt (%d/%d)"), *GetDebugName(), Retries, RetryCount);
+			UE_LOGF(LogVirtualization, Warning, "[%ls] Failed to pull payloads! Attempt (%d/%d)", *GetDebugName(), Retries, RetryCount);
 			
 			FTextBuilder ErrorBuilder;
 			if (DownloadCommand->GetResultInfo().DidConnectionFail())
@@ -707,7 +707,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 			}
 		}
 
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Found %d unique payload(s)"), *GetDebugName(), UniqueRequests.Num());
+		UE_LOGF(LogVirtualization, Log, "[%ls] Found %d unique payload(s)", *GetDebugName(), UniqueRequests.Num());
 	}
 
 	TArray<const FPushRequest*> RequestsToPush;
@@ -744,7 +744,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 
 			if (!DoPayloadsExist(PayloadIdentifiers, PayloadResults))
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to find the current file state for payloads"), *GetDebugName());
+				UE_LOGF(LogVirtualization, Error, "[%ls] Failed to find the current file state for payloads", *GetDebugName());
 				return false;
 			}
 
@@ -766,7 +766,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 		}
 	}
 
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Determined that %d payload(s) require submission to revision control"), *GetDebugName(), RequestsToPush.Num());
+	UE_LOGF(LogVirtualization, Log, "[%ls] Determined that %d payload(s) require submission to revision control", *GetDebugName(), RequestsToPush.Num());
 
 	if (RequestsToPush.IsEmpty())
 	{
@@ -790,18 +790,18 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 
 	const FGuid SessionGuid = FGuid::NewGuid();
 	
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Started payload submission session '%s' for '%d' payload(s)"), *GetDebugName(), *LexToString(SessionGuid), RequestsToPush.Num());
+	UE_LOGF(LogVirtualization, Log, "[%ls] Started payload submission session '%ls' for '%d' payload(s)", *GetDebugName(), *LexToString(SessionGuid), RequestsToPush.Num());
 
 	TStringBuilder<260> SessionDirectory;
 	FPathViews::Append(SessionDirectory, SubmissionRootDir, SessionGuid);
 
 	if (!TrySetupSubmissionSessionDirectory(SessionDirectory, IgnoreFileName))
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to setup the directory to submit payloads from"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "[%ls] Failed to setup the directory to submit payloads from", *GetDebugName());
 		return false;
 	}
 
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Created directory '%s' to submit payloads from"), *GetDebugName(), SessionDirectory.ToString());
+	UE_LOGF(LogVirtualization, Log, "[%ls] Created directory '%ls' to submit payloads from", *GetDebugName(), SessionDirectory.ToString());
 
 	ON_SCOPE_EXIT
 	{
@@ -841,7 +841,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 
 		if (SCCProvider->Execute(CreateWorkspaceCommand) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to create temp workspace '%s' to use for payload submission"),
+			UE_LOGF(LogVirtualization, Error, "[%ls] Failed to create temp workspace '%ls' to use for payload submission",
 				*GetDebugName(),
 				WorkspaceName.ToString());
 
@@ -854,7 +854,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 		// Remove the temp workspace mapping
 		if (SCCProvider->Execute(ISourceControlOperation::Create<FDeleteWorkspace>(WorkspaceName)) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("[%s] Failed to remove temp workspace '%s' please delete manually"), *GetDebugName(), WorkspaceName.ToString());
+			UE_LOGF(LogVirtualization, Warning, "[%ls] Failed to remove temp workspace '%ls' please delete manually", *GetDebugName(), WorkspaceName.ToString());
 		}
 	};
 
@@ -865,7 +865,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 		FSourceControlResultInfo SwitchToNewWorkspaceInfo;
 		if (SCCProvider->SwitchWorkspace(WorkspaceName, SwitchToNewWorkspaceInfo, &OriginalWorkspace) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to switch to temp workspace '%s' when trying to submit payloads"),
+			UE_LOGF(LogVirtualization, Error, "[%ls] Failed to switch to temp workspace '%ls' when trying to submit payloads",
 				*GetDebugName(),
 				WorkspaceName.ToString());
 
@@ -878,17 +878,17 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 		FSourceControlResultInfo SwitchToOldWorkspaceInfo;
 		if (SCCProvider->SwitchWorkspace(OriginalWorkspace, SwitchToOldWorkspaceInfo, nullptr) != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to restore the original workspace '%s'"), *GetDebugName(), *OriginalWorkspace);
+			UE_LOGF(LogVirtualization, Error, "[%ls] Failed to restore the original workspace '%ls'", *GetDebugName(), *OriginalWorkspace);
 		}
 	};
 
 	const int32 NumBatches = FMath::DivideAndRoundUp<int32>(RequestsToPush.Num(), MaxBatchCount);
 
-	UE_LOG(LogVirtualization, Log, TEXT("[%s] Splitting the submission into '%d' batches"), *GetDebugName(), NumBatches);
+	UE_LOGF(LogVirtualization, Log, "[%ls] Splitting the submission into '%d' batches", *GetDebugName(), NumBatches);
 
 	for (int32 BatchIndex = 0; BatchIndex < NumBatches; ++BatchIndex)
 	{
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Processing batch %d/%d..."), *GetDebugName(), BatchIndex + 1, NumBatches);
+		UE_LOGF(LogVirtualization, Log, "[%ls] Processing batch %d/%d...", *GetDebugName(), BatchIndex + 1, NumBatches);
 
 		const int32 BatchStart = BatchIndex * MaxBatchCount;
 		const int32 BatchEnd = FMath::Min((BatchIndex + 1) * MaxBatchCount, RequestsToPush.Num());
@@ -913,12 +913,12 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 				TStringBuilder<260> PayloadFilePath;
 				FPathViews::Append(PayloadFilePath, SessionDirectory, LocalPayloadPath);
 
-				UE_LOG(LogVirtualization, Verbose, TEXT("[%s] Writing payload to '%s' for submission"), *GetDebugName(), PayloadFilePath.ToString());
+				UE_LOGF(LogVirtualization, Verbose, "[%ls] Writing payload to '%ls' for submission", *GetDebugName(), PayloadFilePath.ToString());
 
 				FCompressedBuffer Payload = Request->GetPayload();
 				if (Payload.IsNull())
 				{
-					UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to acquire payload '%s' contents to '%s' for writing"),
+					UE_LOGF(LogVirtualization, Error, "[%ls] Failed to acquire payload '%ls' contents to '%ls' for writing",
 						*GetDebugName(),
 						*LexToString(Request->GetIdentifier()),
 						PayloadFilePath.ToString());
@@ -932,7 +932,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 					TStringBuilder<MAX_SPRINTF> SystemErrorMsg;
 					Utils::GetFormattedSystemError(SystemErrorMsg);
 
-					UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to write payload '%s' contents to '%s' due to system error: %s"),
+					UE_LOGF(LogVirtualization, Error, "[%ls] Failed to write payload '%ls' contents to '%ls' due to system error: %ls",
 						*GetDebugName(),
 						*LexToString(Request->GetIdentifier()),
 						PayloadFilePath.ToString(),
@@ -948,7 +948,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 					TStringBuilder<MAX_SPRINTF> SystemErrorMsg;
 					Utils::GetFormattedSystemError(SystemErrorMsg);
 
-					UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to write payload '%s' contents to '%s' due to system error: %s"),
+					UE_LOGF(LogVirtualization, Error, "[%ls] Failed to write payload '%ls' contents to '%ls' due to system error: %ls",
 						*GetDebugName(),
 						*LexToString(Request->GetIdentifier()),
 						*PayloadFilePath,
@@ -969,7 +969,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 
 			if (SCCProvider->Execute(ISourceControlOperation::Create<FMarkForAdd>(), FilesToSubmit) != ECommandResult::Succeeded)
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to mark the payload file for Add in revision control"), *GetDebugName());
+				UE_LOGF(LogVirtualization, Error, "[%ls] Failed to mark the payload file for Add in revision control", *GetDebugName());
 				return false;
 			}
 		}
@@ -987,7 +987,7 @@ bool FSourceControlBackend::PushData(TArrayView<FPushRequest> Requests, EPushFla
 
 			if (SCCProvider->Execute(CheckInOperation, FilesToSubmit) != ECommandResult::Succeeded)
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to submit the payload file(s) to revision control"), *GetDebugName());
+				UE_LOGF(LogVirtualization, Error, "[%ls] Failed to submit the payload file(s) to revision control", *GetDebugName());
 				return false;
 			}
 		}
@@ -1038,7 +1038,7 @@ bool FSourceControlBackend::DoPayloadsExist(TArrayView<const FIoHash> PayloadIds
 	ECommandResult::Type Result = GetDepotPathStates(*SCCProvider, DepotPaths, PathStates);
 	if (Result != ECommandResult::Type::Succeeded)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to query the state of files in the revision control depot"), *GetDebugName());
+		UE_LOGF(LogVirtualization, Error, "[%ls] Failed to query the state of files in the revision control depot", *GetDebugName());
 		return false;
 	}
 
@@ -1065,11 +1065,11 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 		FParse::Value(*ConfigEntry, TEXT("ClientStream="), ClientStream);
 		if (!ClientStream.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Using client stream: '%s'"), *GetDebugName(), *ClientStream);
+			UE_LOGF(LogVirtualization, Log, "[%ls] Using client stream: '%ls'", *GetDebugName(), *ClientStream);
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Not using client stream"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Log, "[%ls] Not using client stream", *GetDebugName());
 		}
 	}
 
@@ -1077,7 +1077,7 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 	{
 		if (FParse::Value(*ConfigEntry, TEXT("DepotRoot="), DepotPathRoot))
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("[%s] Entry 'DepotRoot' is deprecated, replace with 'DepotPath'"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Warning, "[%ls] Entry 'DepotRoot' is deprecated, replace with 'DepotPath'", *GetDebugName());
 		}
 		else
 		{
@@ -1091,7 +1091,7 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 
 		if (DepotPathRoot.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("[%s] 'DepotPath' was not found in the config file!"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Error, "[%ls] 'DepotPath' was not found in the config file!", *GetDebugName());
 			return false;
 		}
 
@@ -1106,18 +1106,18 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 
 		if (!ServerAddress.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Using server address: '%s'"), *GetDebugName(), *ServerAddress);
+			UE_LOGF(LogVirtualization, Log, "[%ls] Using server address: '%ls'", *GetDebugName(), *ServerAddress);
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Will connect to the default server address"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Log, "[%ls] Will connect to the default server address", *GetDebugName());
 		}
 	}
 
 	// Check to see if we should use partitioned clients or not. This is a perforce specific optimization to make the workspace churn cheaper on the server
 	{
 		FParse::Bool(*ConfigEntry, TEXT("UsePartitionedClient="), bUsePartitionedClient);
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Using partitioned clients: '%s'"), *GetDebugName(), bUsePartitionedClient ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogVirtualization, Log, "[%ls] Using partitioned clients: '%ls'", *GetDebugName(), bUsePartitionedClient ? TEXT("true") : TEXT("false"));
 	}
 
 	// Allow the source control backend to retry failed pulls
@@ -1134,7 +1134,7 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 			RetryWaitTimeMS = RetryWaitTimeMSIniFile;
 		}
 
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Will retry failed downloads attempts %d time(s) with a gap of %dms between them"), *GetDebugName(), RetryCount, RetryWaitTimeMS);
+		UE_LOGF(LogVirtualization, Log, "[%ls] Will retry failed downloads attempts %d time(s) with a gap of %dms between them", *GetDebugName(), RetryCount, RetryWaitTimeMS);
 	}
 
 	// Allow the number of concurrent connections to be limited
@@ -1145,11 +1145,11 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 		if (MaxLimit != INDEX_NONE)
 		{
 			ConcurrentConnectionLimit = MakeUnique<FSemaphore>(MaxLimit, FSemaphore::EFlags::PrioritizeGameThread);
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Limited to %d concurrent revision control connections"), *GetDebugName(), MaxLimit);
+			UE_LOGF(LogVirtualization, Log, "[%ls] Limited to %d concurrent revision control connections", *GetDebugName(), MaxLimit);
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Has no limit to it's concurrent revision control connections"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Log, "[%ls] Has no limit to it's concurrent revision control connections", *GetDebugName());
 		}
 	}
 
@@ -1161,7 +1161,7 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 			MaxBatchCount = MaxBatchCountIniFile;
 		}
 
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Will push payloads in batches of up to %d payloads(s) at a time"), *GetDebugName(), MaxBatchCount);
+		UE_LOGF(LogVirtualization, Log, "[%ls] Will push payloads in batches of up to %d payloads(s) at a time", *GetDebugName(), MaxBatchCount);
 	}
 
 	// Check to see if connection error notification pop ups should be shown or not
@@ -1170,17 +1170,17 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 
 		if (bSuppressNotifications)
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Connection pop up warnings are suppressed"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Log, "[%ls] Connection pop up warnings are suppressed", *GetDebugName());
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Connection pop up warnings will be shown"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Log, "[%ls] Connection pop up warnings will be shown", *GetDebugName());
 		}
 	}
 
 	{
 		FParse::Bool(*ConfigEntry, TEXT("UseLocalIniFileSettings="), bUseLocalIniFileSettings);
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Reading settings from local SourceControlSettings.ini is %s"), *GetDebugName(), bUseLocalIniFileSettings ? TEXT("enabled") : TEXT("disabled"));	
+		UE_LOGF(LogVirtualization, Log, "[%ls] Reading settings from local SourceControlSettings.ini is %ls", *GetDebugName(), bUseLocalIniFileSettings ? TEXT("enabled") : TEXT("disabled"));	
 	}
 
 	{
@@ -1191,7 +1191,7 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 			bUseRetryConnectionDialog = false;
 		}
 
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Showing a reconnect dialog on initial failure %s"), *GetDebugName(), bUseRetryConnectionDialog ? TEXT("enabled") : TEXT("disabled"));
+		UE_LOGF(LogVirtualization, Log, "[%ls] Showing a reconnect dialog on initial failure %ls", *GetDebugName(), bUseRetryConnectionDialog ? TEXT("enabled") : TEXT("disabled"));
 	}
 
 	{
@@ -1203,13 +1203,13 @@ bool FSourceControlBackend::TryApplySettingsFromConfigFiles(const FString& Confi
 #if 0
 			if (IgnoreFileName.Contains(TEXT("\\")) || IgnoreFileName.Contains(TEXT("/")))
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("[%s] Invalid IgnoreFile entry! This value should just be the filename and not contain any path info"), *GetDebugName());
+				UE_LOGF(LogVirtualization, Error, "[%ls] Invalid IgnoreFile entry! This value should just be the filename and not contain any path info", *GetDebugName());
 				return false;
 			}
 #endif
 		}
 
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Using '%s' as the p4 ignore file name"), *GetDebugName(), *IgnoreFileName);
+		UE_LOGF(LogVirtualization, Log, "[%ls] Using '%ls' as the p4 ignore file name", *GetDebugName(), *IgnoreFileName);
 	}
 
 	if (!FindSubmissionWorkingDir(ConfigEntry))
@@ -1244,7 +1244,7 @@ bool FSourceControlBackend::FindSubmissionWorkingDir(const FString& ConfigEntry)
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Failed to correctly expand 'WorkingDir=%s'"), *GetDebugName(), *WorkingDirFromIniFile);
+			UE_LOGF(LogVirtualization, Log, "[%ls] Failed to correctly expand 'WorkingDir=%ls'", *GetDebugName(), *WorkingDirFromIniFile);
 		}
 	}
 	
@@ -1253,7 +1253,7 @@ bool FSourceControlBackend::FindSubmissionWorkingDir(const FString& ConfigEntry)
 		SubmissionRootDir = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-VirtualizationWorkingDir"));
 		if (!SubmissionRootDir.IsEmpty())
 		{
-			UE_LOG(LogVirtualization, Log, TEXT("[%s] Found Environment Variable: UE-VirtualizationWorkingDir"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Log, "[%ls] Found Environment Variable: UE-VirtualizationWorkingDir", *GetDebugName());
 		}
 	}
 
@@ -1263,7 +1263,7 @@ bool FSourceControlBackend::FindSubmissionWorkingDir(const FString& ConfigEntry)
 		bool bSubmitFromTempDir = false;
 		if (FParse::Bool(*ConfigEntry, TEXT("SubmitFromTempDir="), bSubmitFromTempDir))
 		{
-			UE_LOG(LogVirtualization, Warning, TEXT("[%s] Found legacy ini file setting 'SubmitFromTempDir' use '-WorkingDir=$(Temp)/UnrealEngine/VASubmission' instead!"), *GetDebugName());
+			UE_LOGF(LogVirtualization, Warning, "[%ls] Found legacy ini file setting 'SubmitFromTempDir' use '-WorkingDir=$(Temp)/UnrealEngine/VASubmission' instead!", *GetDebugName());
 		}
 
 		TStringBuilder<260> PathBuilder;
@@ -1283,7 +1283,7 @@ bool FSourceControlBackend::FindSubmissionWorkingDir(const FString& ConfigEntry)
 
 	if (IFileManager::Get().DirectoryExists(*SubmissionRootDir) || IFileManager::Get().MakeDirectory(*SubmissionRootDir))
 	{
-		UE_LOG(LogVirtualization, Log, TEXT("[%s] Setting '%s' as the working directory"), *GetDebugName(), *SubmissionRootDir);
+		UE_LOGF(LogVirtualization, Log, "[%ls] Setting '%ls' as the working directory", *GetDebugName(), *SubmissionRootDir);
 		return true;
 	}
 	else
@@ -1291,7 +1291,7 @@ bool FSourceControlBackend::FindSubmissionWorkingDir(const FString& ConfigEntry)
 		TStringBuilder<MAX_SPRINTF> SystemErrorMsg;
 		Utils::GetFormattedSystemError(SystemErrorMsg);
 
-		UE_LOG(LogVirtualization, Error, TEXT("[%s] Failed to set the  working directory to '%s' due to %s"), *GetDebugName(), *SubmissionRootDir, SystemErrorMsg.ToString());
+		UE_LOGF(LogVirtualization, Error, "[%ls] Failed to set the  working directory to '%ls' due to %ls", *GetDebugName(), *SubmissionRootDir, SystemErrorMsg.ToString());
 		SubmissionRootDir.Empty();
 
 		return false;
@@ -1328,8 +1328,8 @@ void FSourceControlBackend::OnConnectionError(FText ErrorMessage)
 
 	if (!Utils::IsProcessInteractive())
 	{
-		UE_LOG(LogVirtualization, Warning, TEXT("%s"), *ErrorMessage.ToString());
-		UE_LOG(LogVirtualization, Warning, TEXT("%s"), *UserMessage.ToString());
+		UE_LOGF(LogVirtualization, Warning, "%ls", *ErrorMessage.ToString());
+		UE_LOGF(LogVirtualization, Warning, "%ls", *UserMessage.ToString());
 
 		return;
 	}
@@ -1351,8 +1351,8 @@ void FSourceControlBackend::OnConnectionError(FText ErrorMessage)
 	{
 		// We can only send a FMessageLog on the GameThread so for now just log the error
 		// and we can send it to the FMessageLog system next tick
-		UE_LOG(LogVirtualization, Error, TEXT("%s"), *ErrorMessage.ToString());
-		UE_LOG(LogVirtualization, Error, TEXT("%s"), *UserMessage.ToString());
+		UE_LOGF(LogVirtualization, Error, "%ls", *ErrorMessage.ToString());
+		UE_LOGF(LogVirtualization, Error, "%ls", *UserMessage.ToString());
 
 		auto Callback = [ErrorMessage, TokenizedMsg, bShouldNotify = !bSuppressNotifications](float Delta)->bool
 		{

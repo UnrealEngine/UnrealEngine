@@ -67,7 +67,7 @@ void FBakeTextureFromCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		if (!bIsValidUVChannel)
 		{
 			// log until we have proper error reporting in context 
-			UE_LOG(LogChaosDataflow, Error, TEXT("Dataflow Node [%s] : Invalid UV channel [%d] - The collection has %d UV channels"), *GetName().ToString(), InUVChannel, GeomCollection->NumUVLayers());
+			UE_LOGF(LogChaosDataflow, Error, "Dataflow Node [%ls] : Invalid UV channel [%d] - The collection has %d UV channels", *GetName().ToString(), InUVChannel, GeomCollection->NumUVLayers());
 
 			const FString Message = FString::Printf(TEXT("Invalid UV channel [%d] - The collection has %d UV channels"), InUVChannel, GeomCollection->NumUVLayers());
 			Context.Warning(Message, this, Out);

@@ -49,7 +49,7 @@ namespace UE::PixelStreaming2
 		// Count should be lower than CreationCount
 		if (uint32 Count = PlatformPtr->Release(); Count != CreationCount-1 && Count != 0)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to validate platform. Platform has invalid reference count. Expected (%d), Actual (%d)"), CreationCount-1, Count);
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to validate platform. Platform has invalid reference count. Expected (%d), Actual (%d)", CreationCount-1, Count);
 			return false;
 		}
 
@@ -78,7 +78,7 @@ namespace UE::PixelStreaming2
 
 		if (Platform.GetReference() != OtherPlatform.GetReference())
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Expected Platform and OtherPlatform to reference the same pointer"));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Expected Platform and OtherPlatform to reference the same pointer");
 			return false;
 		}
 

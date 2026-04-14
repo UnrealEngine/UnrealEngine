@@ -68,7 +68,7 @@ void UChaosCharacterWalkingExecutor::ExecuteMove_Async(const FSimulationTickPara
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterWalkingExecutor (%s): No Simulation set. Check you have a Chaos Backend."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): No Simulation set. Check you have a Chaos Backend.", *GetName());
 		return;
 	}
 
@@ -76,14 +76,14 @@ void UChaosCharacterWalkingExecutor::ExecuteMove_Async(const FSimulationTickPara
 	const FCharacterDefaultInputs* CharacterInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterWalkingExecutor (%s): Requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs.", *GetName());
 		return;
 	}
 
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterWalkingExecutor (%s): Unable to read from shared settings (USharedChaosCharacterMovementSettings)."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Unable to read from shared settings (USharedChaosCharacterMovementSettings).", *GetName());
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
@@ -93,7 +93,7 @@ void UChaosCharacterWalkingExecutor::ExecuteMove_Async(const FSimulationTickPara
 	const FMoverDefaultSyncState* StartingSyncState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	if (!StartingSyncState)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterWalkingExecutor (%s): Requires FMoverDefaultSyncState in the sync state collection."), *GetName());
+		UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Requires FMoverDefaultSyncState in the sync state collection.", *GetName());
 		return;
 	}
 
@@ -230,7 +230,7 @@ float UChaosCharacterWalkingExecutor::GetMaxSpeed() const
 		return SharedSettingsStrongPtr->MaxSpeed;
 	}
 
-	UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterWalkingExecutor (%s): Unable to read MaxSpeed from shared settings."), *GetName());
+	UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Unable to read MaxSpeed from shared settings.", *GetName());
 	return 0.0f;
 }
 
@@ -256,7 +256,7 @@ float UChaosCharacterWalkingExecutor::GetAcceleration() const
 		return SharedSettingsStrongPtr->Acceleration;
 	}
 
-	UE_LOG(LogChaosMover, Warning, TEXT("UChaosCharacterWalkingExecutor (%s): Unable to read Acceleration from shared settings."), *GetName());
+	UE_LOGF(LogChaosMover, Warning, "UChaosCharacterWalkingExecutor (%ls): Unable to read Acceleration from shared settings.", *GetName());
 	return 0.0f;
 }
 

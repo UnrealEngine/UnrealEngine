@@ -146,7 +146,7 @@ void UUAFRigVMAssetEditorData::Serialize(FArchive& Ar)
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (bUsesExternalPackages_DEPRECATED)
 		{
-			UE_LOG(LogAnimation, Error, TEXT("External packages support for UAF has been deprecated in 5.7, please resave content as non-external packages in 5.6 before upgrading."));
+			UE_LOGF(LogAnimation, Error, "External packages support for UAF has been deprecated in 5.7, please resave content as non-external packages in 5.6 before upgrading.");
        	}
 		// Copy any internal entries to the main entries array and clear out deprecated array
 		Entries.Append(InternalEntries_DEPRECATED);
@@ -3035,7 +3035,7 @@ void UUAFRigVMAssetEditorData::HandleMessageFromCompiler(TSharedRef<FTokenizedMe
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Display, TEXT("%s"), *InMessage->ToText().ToString());
+		UE_LOGF(LogAnimation, Display, "%ls", *InMessage->ToText().ToString());
 	}
 
 	if (bAddMessageToLog)

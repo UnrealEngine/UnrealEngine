@@ -119,7 +119,7 @@ FNiagaraDataInterfaceProxyRW* FNiagaraComputeExecutionContext::FindIterationInte
 		}
 	}
 
-	UE_LOG(LogNiagara, Verbose, TEXT("FNiagaraComputeExecutionContext::FindIterationInterface could not find IterationInterface %s"), *SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface.ToString());
+	UE_LOGF(LogNiagara, Verbose, "FNiagaraComputeExecutionContext::FindIterationInterface could not find IterationInterface %ls", *SimStageExecData->SimStageMetaData[SimulationStageIndex].IterationDataInterface.ToString());
 
 	return nullptr;
 }
@@ -150,7 +150,7 @@ bool FNiagaraComputeExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemI
 
 		if (bHasMismatchedDIs)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Niagara GPU Execution Context Mismatch with DataInterfaces. System (%s) will not run"), *GetNameSafe(ParentSystemInstance->GetSystem()));
+			UE_LOGF(LogNiagara, Error, "Niagara GPU Execution Context Mismatch with DataInterfaces. System (%ls) will not run", *GetNameSafe(ParentSystemInstance->GetSystem()));
 
 			const int32 MaxDataInterfaces = FMath::Max(DIClassNames.Num(), DataInterfaces.Num());
 			for (int32 i = 0; i < MaxDataInterfaces; ++i)
@@ -162,7 +162,7 @@ bool FNiagaraComputeExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemI
 				{
 					ErrorType = TEXT("Mismatched");
 				}
-				UE_LOG(LogNiagara, Error, TEXT(" - DI(%d) SourceType(%s) ExpectedType(%s) %s"), i, *SourceType.ToString(), *ExpectedType.ToString(), ErrorType);
+				UE_LOGF(LogNiagara, Error, " - DI(%d) SourceType(%ls) ExpectedType(%ls) %ls", i, *SourceType.ToString(), *ExpectedType.ToString(), ErrorType);
 			}
 
 			return false;

@@ -316,7 +316,7 @@ void FRigVMClient::RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostL
 				}
 
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("--- Graph: [%s/%s]  - NumNodes : [%d]"), *Graph->GetOuter()->GetName(), *Graph->GetName(), RepopulatePinsNodesData.Num());
+				UE_LOGF(LogRigVMDeveloper, Display, "--- Graph: [%ls/%ls]  - NumNodes : [%d]", *Graph->GetOuter()->GetName(), *Graph->GetName(), RepopulatePinsNodesData.Num());
 #endif
 
 				Controller->OrphanPins(RepopulatePinsNodesData);

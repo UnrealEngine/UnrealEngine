@@ -247,14 +247,14 @@ bool FTestVoice::Tick(float DeltaTime)
 			bool bIsPlaying = VoiceComp->IsPlaying();
 			if (bIsPlaying != bLastWasPlaying)
 			{
-				UE_LOG(LogVoice, Log, TEXT("VOIP audio component %s playing!"), bIsPlaying ? TEXT("is") : TEXT("is not"));
+				UE_LOGF(LogVoice, Log, "VOIP audio component %ls playing!", bIsPlaying ? TEXT("is") : TEXT("is not"));
 				bLastWasPlaying = bIsPlaying;
 			}
 
 			StarvedDataCount = (!bIsPlaying || (SoundStreaming->GetAvailableAudioByteCount() != 0)) ? 0 : (StarvedDataCount + 1);
 			if (StarvedDataCount > 1)
 			{
-				UE_LOG(LogVoice, Log, TEXT("VOIP audio component starved %d frames!"), StarvedDataCount);
+				UE_LOGF(LogVoice, Log, "VOIP audio component starved %d frames!", StarvedDataCount);
 			}
 
 			bool bDoWork = false;
@@ -271,7 +271,7 @@ bool FTestVoice::Tick(float DeltaTime)
 				EVoiceCaptureState::Type MicState = VoiceCapture->GetCaptureState(NewVoiceDataBytes);
 				if (MicState == EVoiceCaptureState::Ok && NewVoiceDataBytes > 0)
 				{
-					//UE_LOG(LogVoice, Log, TEXT("Getting data! %d"), NewVoiceDataBytes);
+					//UE_LOGF(LogVoice, Log, "Getting data! %d", NewVoiceDataBytes);
 					if (LastRemainderSize > 0)
 					{
 						// Add back any data from the previous frame
@@ -287,7 +287,7 @@ bool FTestVoice::Tick(float DeltaTime)
 					// Check to make sure this buffer has a valid, chronological buffer count.
 					if (SampleCount <= CachedSampleCount)
 					{
-						UE_LOG(LogVoice, Log, TEXT("Out of order or ambiguous sample count detected! This sample count: %lu Previous sample count: %lu"), SampleCount, CachedSampleCount);
+						UE_LOGF(LogVoice, Log, "Out of order or ambiguous sample count detected! This sample count: %lu Previous sample count: %lu", SampleCount, CachedSampleCount);
 					}
 
 					CachedSampleCount = SampleCount;
@@ -318,7 +318,7 @@ bool FTestVoice::Tick(float DeltaTime)
 					{
 						if (LastRemainderSize > MaxRemainderSize)
 						{
-							UE_LOG(LogVoice, Verbose, TEXT("Overflow!"));
+							UE_LOGF(LogVoice, Verbose, "Overflow!");
 							Remainder.AddUninitialized(LastRemainderSize - MaxRemainderSize);
 							MaxRemainderSize = Remainder.Num();
 						}
@@ -347,7 +347,7 @@ bool FTestVoice::Tick(float DeltaTime)
 				{
 					if (UncompressedDataSize > 0)
 					{
-						//UE_LOG(LogVoice, Log, TEXT("Queuing uncompressed data! %d"), UncompressedDataSize);
+						//UE_LOGF(LogVoice, Log, "Queuing uncompressed data! %d", UncompressedDataSize);
 						if (bZeroOutput)
 						{
 							FMemory::Memzero((uint8*)UncompressedData.GetData(), UncompressedDataSize);
@@ -359,7 +359,7 @@ bool FTestVoice::Tick(float DeltaTime)
 				}
 				else
 				{
-					//UE_LOG(LogVoice, Log, TEXT("Queuing original data! %d"), UncompressedDataSize);
+					//UE_LOGF(LogVoice, Log, "Queuing original data! %d", UncompressedDataSize);
 					VoiceDataPtr = RawCaptureData.GetData();
 					VoiceDataSize = (TotalVoiceBytes - LastRemainderSize);
 				}
@@ -380,14 +380,14 @@ bool FTestVoice::Tick(float DeltaTime)
 					}
 					else
 					{
-						UE_LOG(LogVoice, Warning, TEXT("UncompressedDataQueue Overflow!"));
+						UE_LOGF(LogVoice, Warning, "UncompressedDataQueue Overflow!");
 					}
 				}
 
 				// Wait for approx 1 sec worth of data before playing
 				if (!bIsPlaying && (CurrentUncompressedDataQueueSize > (MaxUncompressedDataSize / 2)))
 				{
-					UE_LOG(LogVoice, Log, TEXT("Playback started"));
+					UE_LOGF(LogVoice, Log, "Playback started");
 					VoiceComp->Play();
 				}
 			}
@@ -470,7 +470,7 @@ bool FTestVoice::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& 
 				}
 				else
 				{
-					UE_LOG(LogVoice, Warning, TEXT("Failed to change device name %s"), *DeviceName);
+					UE_LOGF(LogVoice, Warning, "Failed to change device name %ls", *DeviceName);
 				}
 			}
 		}
@@ -539,7 +539,7 @@ bool FTestVoice::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& 
 		{
 			if (!VoiceEncoder->SetVBR(bVBR))
 			{
-				UE_LOG(LogVoice, Warning, TEXT("Failed to set VBR %d"), bVBR);
+				UE_LOGF(LogVoice, Warning, "Failed to set VBR %d", bVBR);
 			}
 		}
 
@@ -554,7 +554,7 @@ bool FTestVoice::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& 
 		{
 			if (!VoiceEncoder->SetBitrate(NewBitrate))
 			{
-				UE_LOG(LogVoice, Warning, TEXT("Failed to set bitrate %d"), NewBitrate);
+				UE_LOGF(LogVoice, Warning, "Failed to set bitrate %d", NewBitrate);
 			}
 		}
 
@@ -569,7 +569,7 @@ bool FTestVoice::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& 
 		{
 			if (!VoiceEncoder->SetComplexity(NewComplexity))
 			{
-				UE_LOG(LogVoice, Warning, TEXT("Failed to set complexity %d"), NewComplexity);
+				UE_LOGF(LogVoice, Warning, "Failed to set complexity %d", NewComplexity);
 			}
 		}
 

@@ -19,7 +19,7 @@ UFixSoundWaveTimecodeInfoCommandlet::UFixSoundWaveTimecodeInfoCommandlet()
 
 int32 UFixSoundWaveTimecodeInfoCommandlet::Main(const FString& Params)
 {
-	UE_LOG(LogFixSoundWaveTimecodeInfoCommandlet, Display, TEXT("Fixing soundwave timecodeInfo. Note: Params are ignored."));
+	UE_LOGF(LogFixSoundWaveTimecodeInfoCommandlet, Display, "Fixing soundwave timecodeInfo. Note: Params are ignored.");
 
 	// Return 0 on success
 	int32 ReturnCode = 0;
@@ -43,7 +43,7 @@ int32 UFixSoundWaveTimecodeInfoCommandlet::Main(const FString& Params)
 			if (SoundWave->FixTimeCodeInfo())
 			{
 				check(SoundWave->GetTimecodeInfo().IsSet());
-				UE_LOG(LogFixSoundWaveTimecodeInfoCommandlet, Display, TEXT("Fixed: %s's TimecodeInfo. TimecodeInfo::Description: %s"), 
+				UE_LOGF(LogFixSoundWaveTimecodeInfoCommandlet, Display, "Fixed: %ls's TimecodeInfo. TimecodeInfo::Description: %ls", 
 					*SoundWave->GetName(), *SoundWave->GetTimecodeInfo()->Description);
 				
 				if (UPackage* SoundWavePackage = SoundWave->GetPackage())
@@ -56,11 +56,11 @@ int32 UFixSoundWaveTimecodeInfoCommandlet::Main(const FString& Params)
 
 					if (bSuccess)
 					{
-						UE_LOG(LogFixSoundWaveTimecodeInfoCommandlet, Display, TEXT("Fixed SoundWave: %s saved."), *SoundWave->GetName());
+						UE_LOGF(LogFixSoundWaveTimecodeInfoCommandlet, Display, "Fixed SoundWave: %ls saved.", *SoundWave->GetName());
 					}
 					else
 					{
-						UE_LOG(LogFixSoundWaveTimecodeInfoCommandlet, Warning, TEXT("Fixed SoundWave: %s failed to save."), *SoundWave->GetName());
+						UE_LOGF(LogFixSoundWaveTimecodeInfoCommandlet, Warning, "Fixed SoundWave: %ls failed to save.", *SoundWave->GetName());
 
 						ReturnCode = 1;
 					}
@@ -68,7 +68,7 @@ int32 UFixSoundWaveTimecodeInfoCommandlet::Main(const FString& Params)
 			}
 			else
 			{
-				UE_LOG(LogFixSoundWaveTimecodeInfoCommandlet, Verbose, TEXT("%s's TimecodeInfo is valid and no fix was needed."), *SoundWave->GetName());
+				UE_LOGF(LogFixSoundWaveTimecodeInfoCommandlet, Verbose, "%ls's TimecodeInfo is valid and no fix was needed.", *SoundWave->GetName());
 			}
 		}
 	}

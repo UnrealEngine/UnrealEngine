@@ -254,7 +254,7 @@ void UMeshVertexSculptTool::Setup()
 		TUniquePtr<FMeshRenderDecomposition> Decomp = MakeUnique<FMeshRenderDecomposition>();
 		FMeshRenderDecomposition::BuildChunkedDecomposition(SculptMesh, &MaterialSet, *Decomp);
 		Decomp->BuildAssociations(SculptMesh);
-		//UE_LOG(LogTemp, Warning, TEXT("Decomposition has %d groups"), Decomp->Num());
+		//UE_LOGF(LogTemp, Warning, "Decomposition has %d groups", Decomp->Num());
 		DynamicMeshComponent->SetExternalDecomposition(MoveTemp(Decomp));
 	});
 
@@ -1987,7 +1987,7 @@ void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
 	//  of brush active so we don't crash.
 	if (!PrimaryBrushOp && ensure(!BrushOpFactories.IsEmpty()))
 	{
-		UE_LOG(LogGeometry, Error, TEXT("Sculpt tool was unable to activate chosen brush."));
+		UE_LOGF(LogGeometry, Error, "Sculpt tool was unable to activate chosen brush.");
 		SetActivePrimaryBrushType(BrushOpFactories.CreateIterator()->Key);
 		ensure(PrimaryBrushOp);
 	}

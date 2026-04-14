@@ -43,15 +43,15 @@ void FDMXFixturePatchChannel::UpdateNumberOfChannels(bool bResetDefaultValues /*
 	UDMXEntityFixtureType* FixtureType = Patch ? Patch->GetFixtureType() : nullptr;
 	if (!Patch || !FixtureType)
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot find patch for Sequence. Likely it was removed from its DMX Library. Corresponding DMX Channel are not created."));
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot find patch for Sequence. Likely it was removed from its DMX Library. Corresponding DMX Channel are not created.");
 
 		if (!FixtureType)
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Sequence has no valid Parent Fixture Type set. Corresponding DMX Channel removed from Sequencer."));
+			UE_LOGF(LogDMXRuntime, Warning, "Sequence has no valid Parent Fixture Type set. Corresponding DMX Channel removed from Sequencer.");
 		}
 		else if (!FixtureType->Modes.IsValidIndex(ActiveMode))
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Recorded referenced Mode no longer exists in Sequence. Channel Removed from Sequencer."));
+			UE_LOGF(LogDMXRuntime, Warning, "Recorded referenced Mode no longer exists in Sequence. Channel Removed from Sequencer.");
 		}
 
 		FunctionChannels.Empty();
@@ -62,8 +62,8 @@ void FDMXFixturePatchChannel::UpdateNumberOfChannels(bool bResetDefaultValues /*
 	const FDMXFixtureMode& Mode = FixtureType->Modes[ActiveMode];
 	if (Patch->GetActiveModeIndex() != ActiveMode)
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Active Mode of '%s' changed. Its channel in Sequencer uses recorded Mode."), *FixtureType->Name);
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Only channels with matching attribute will be displayed and played, potentially resulting in empty channels."));
+		UE_LOGF(LogDMXRuntime, Warning, "Active Mode of '%ls' changed. Its channel in Sequencer uses recorded Mode.", *FixtureType->Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Only channels with matching attribute will be displayed and played, potentially resulting in empty channels.");
 	}
 
 	const int32 PatchChannelOffset = Patch->GetStartingChannel() - 1;
@@ -161,7 +161,7 @@ FDMXCachedFunctionChannelInfo::FDMXCachedFunctionChannelInfo(const TArray<FDMXFi
 	UDMXEntityFixturePatch* FixturePatch = FixturePatchChannel.Reference.GetFixturePatch();
 	if (!FixturePatch || !FixturePatch->IsValidLowLevelFast())
 	{
-		UE_LOG(MovieSceneDMXLibrarySectionLog, Error, TEXT("%hs: A Fixture Patch is null."), __FUNCTION__);
+		UE_LOGF(MovieSceneDMXLibrarySectionLog, Error, "%s: A Fixture Patch is null.", __FUNCTION__);
 		return;
 	}
 
@@ -175,13 +175,13 @@ FDMXCachedFunctionChannelInfo::FDMXCachedFunctionChannelInfo(const TArray<FDMXFi
 	const UDMXEntityFixtureType* FixtureType = FixturePatch->GetFixtureType();
 	if (!FixtureType || !FixtureType->IsValidLowLevelFast())
 	{
-		UE_LOG(MovieSceneDMXLibrarySectionLog, Error, TEXT("%hs: Patch %s has invalid Fixture Type template."), __FUNCTION__, *FixturePatch->GetDisplayName());
+		UE_LOGF(MovieSceneDMXLibrarySectionLog, Error, "%s: Patch %ls has invalid Fixture Type template.", __FUNCTION__, *FixturePatch->GetDisplayName());
 		return;
 	}
 
 	if (FixturePatchChannel.ActiveMode >= FixtureType->Modes.Num())
 	{
-		UE_LOG(MovieSceneDMXLibrarySectionLog, Error, TEXT("%hs: Patch track %s ActiveMode is invalid."), __FUNCTION__, *FixturePatch->GetDisplayName());
+		UE_LOGF(MovieSceneDMXLibrarySectionLog, Error, "%s: Patch track %ls ActiveMode is invalid.", __FUNCTION__, *FixturePatch->GetDisplayName());
 		return;
 	}
 
@@ -203,8 +203,8 @@ FDMXCachedFunctionChannelInfo::FDMXCachedFunctionChannelInfo(const TArray<FDMXFi
 		const bool bMissingFunction = !AttributeNameChannelMap.Contains(FunctionChannel.AttributeName) || !CellAttributePtr;
 		if (!CellAttributePtr || bMissingFunction)
 		{
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Function with attribute %s from %s doesn't have a counterpart Fixture Function."), __FUNCTION__, *FunctionChannel.AttributeName.ToString(), *FixturePatch->GetDisplayName());
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Further attributes may be missing. Warnings ommited to avoid overflowing the log."), __FUNCTION__);
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Function with attribute %ls from %ls doesn't have a counterpart Fixture Function.", __FUNCTION__, *FunctionChannel.AttributeName.ToString(), *FixturePatch->GetDisplayName());
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Further attributes may be missing. Warnings ommited to avoid overflowing the log.", __FUNCTION__);
 
 			return;
 		}
@@ -226,7 +226,7 @@ FDMXCachedFunctionChannelInfo::FDMXCachedFunctionChannelInfo(const TArray<FDMXFi
 
 		if (!FunctionPtr)
 		{
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Function with attribute %s from %s doesn't have a counterpart Fixture Function."), __FUNCTION__, *FunctionChannel.AttributeName.ToString(), *FixturePatch->GetDisplayName());
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Function with attribute %ls from %ls doesn't have a counterpart Fixture Function.", __FUNCTION__, *FunctionChannel.AttributeName.ToString(), *FixturePatch->GetDisplayName());
 
 			return;
 		}
@@ -344,12 +344,12 @@ void UMovieSceneDMXLibrarySection::Serialize(FArchive& Ar)
 					static const bool bIssueLogged = false;
 					if (!bIssueLogged)
 					{
-						UE_LOG(LogDMXRuntime, Error, TEXT("Found Fixture Patch being used in a dynamically created 4.26 DMX Sequence, e.g. a level sequence player in a blueprint. This caused a issues in 4.26, the sequence would not play."));
-						UE_LOG(LogDMXRuntime, Error, TEXT("To restore functionality, please follow these steps:"));
-						UE_LOG(LogDMXRuntime, Error, TEXT("1. Remove the blueprint that uses the sequence player from the level and save the level."));
-						UE_LOG(LogDMXRuntime, Error, TEXT("2. Restart the engine: This message should no longer appear and dmx tracks should show in the sequence. Resave your sequence."));
-						UE_LOG(LogDMXRuntime, Error, TEXT("3. Restart the engine again. Now add the blueprint back to the level, save the level."));
-						UE_LOG(LogDMXRuntime, Error, TEXT("From hereon the sequence should play fine. These steps will not be required with newly recorded sequences from 4.27 on. Appologies for the inconveniences."));
+						UE_LOGF(LogDMXRuntime, Error, "Found Fixture Patch being used in a dynamically created 4.26 DMX Sequence, e.g. a level sequence player in a blueprint. This caused a issues in 4.26, the sequence would not play.");
+						UE_LOGF(LogDMXRuntime, Error, "To restore functionality, please follow these steps:");
+						UE_LOGF(LogDMXRuntime, Error, "1. Remove the blueprint that uses the sequence player from the level and save the level.");
+						UE_LOGF(LogDMXRuntime, Error, "2. Restart the engine: This message should no longer appear and dmx tracks should show in the sequence. Resave your sequence.");
+						UE_LOGF(LogDMXRuntime, Error, "3. Restart the engine again. Now add the blueprint back to the level, save the level.");
+						UE_LOGF(LogDMXRuntime, Error, "From hereon the sequence should play fine. These steps will not be required with newly recorded sequences from 4.27 on. Appologies for the inconveniences.");
 					}
 				}
 			}
@@ -790,7 +790,7 @@ void UMovieSceneDMXLibrarySection::UpdateChannelProxy(bool bResetDefaultChannelV
 	{
 		if (!IsValid(PatchChannel.DMXLibrary))
 		{
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Missing library for sequence section."), __FUNCTION__);
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Missing library for sequence section.", __FUNCTION__);
 		}
 
 		PatchChannel.UpdateNumberOfChannels(bResetDefaultChannelValues);
@@ -798,7 +798,7 @@ void UMovieSceneDMXLibrarySection::UpdateChannelProxy(bool bResetDefaultChannelV
 		UDMXEntityFixturePatch* Patch = PatchChannel.Reference.GetFixturePatch();
 		if (!IsValid(Patch))
 		{
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Ignoring null Patch. Presumably the library changed and patches were removed or changed. This is not supported."), __FUNCTION__);
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Ignoring null Patch. Presumably the library changed and patches were removed or changed. This is not supported.", __FUNCTION__);
 			InvalidPatchChannelIndices.Add(PatchChannelIndex);
 			continue;
 		}
@@ -811,7 +811,7 @@ void UMovieSceneDMXLibrarySection::UpdateChannelProxy(bool bResetDefaultChannelV
 			// This will give users the impression that the Patch isn't added, but it is,
 			// which prevents the user from adding it again. So, to mitigate that, we remove
 			// the Patch from the track section.
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Ignoring patch without functions %s"), __FUNCTION__, *Patch->GetDisplayName());
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Ignoring patch without functions %ls", __FUNCTION__, *Patch->GetDisplayName());
 			InvalidPatchChannelIndices.Add(PatchChannelIndex);
 			continue;
 		}
@@ -819,13 +819,13 @@ void UMovieSceneDMXLibrarySection::UpdateChannelProxy(bool bResetDefaultChannelV
 		UDMXEntityFixtureType* FixtureType = Patch->GetFixtureType();
 		if (!FixtureType)
 		{
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Ignoring patch  %s without valid parent fixture type"), __FUNCTION__, *Patch->GetDisplayName());
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Ignoring patch  %ls without valid parent fixture type", __FUNCTION__, *Patch->GetDisplayName());
 			continue;
 		}
 
 		if (!FixtureType->Modes.IsValidIndex(PatchChannel.ActiveMode))
 		{
-			UE_LOG(MovieSceneDMXLibrarySectionLog, Warning, TEXT("%hs: Recorded active mode no longer valid. Ignoring Patch %s."), __FUNCTION__, *Patch->GetDisplayName());
+			UE_LOGF(MovieSceneDMXLibrarySectionLog, Warning, "%s: Recorded active mode no longer valid. Ignoring Patch %ls.", __FUNCTION__, *Patch->GetDisplayName());
 			continue;
 		}
 

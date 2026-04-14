@@ -96,14 +96,14 @@ namespace BuildPatchServices
 
 				if (RetryCount >= 0)
 				{
-					UE_LOG(LogChunkWriter, Verbose, TEXT("Retry to create cloud directory (%s), attempts left (%d)."), *Config.ChunkDirectory, RetryCount + 1);
+					UE_LOGF(LogChunkWriter, Verbose, "Retry to create cloud directory (%ls), attempts left (%d).", *Config.ChunkDirectory, RetryCount + 1);
 					FPlatformProcess::Sleep(Config.OperationRetryTime);
 				}
 			}
 
 			if (!bMakeDirSuccess)
 			{
-				UE_LOG(LogChunkWriter, Error, TEXT("Could not create cloud directory (%s)."), *Config.ChunkDirectory);
+				UE_LOGF(LogChunkWriter, Error, "Could not create cloud directory (%ls).", *Config.ChunkDirectory);
 				check(bMakeDirSuccess); // Abort the program because cloud directory was not created
 			}
 
@@ -274,7 +274,7 @@ namespace BuildPatchServices
 					bool bChunkSuccess = ChunkBytesWriter.Close() && ChunkSaveResult == EChunkSaveResult::Success;
 					if (!bChunkSuccess)
 					{
-						UE_LOG(LogChunkWriter, Log, TEXT("Could not serialise chunk to memory [%d %s]."), ChunkBytesWriter.IsError(), ToString(ChunkSaveResult));
+						UE_LOGF(LogChunkWriter, Log, "Could not serialise chunk to memory [%d %ls].", ChunkBytesWriter.IsError(), ToString(ChunkSaveResult));
 					}
 					const FString NewChunkFilename = Config.ChunkDirectory / FBuildPatchUtils::GetChunkNewFilename(Config.FeatureLevel, ChunkHeader);
 					const bool bSaveToFile = bChunkSuccess && (Config.bResaveExistingChunks || !FileSystem->FileExists(*NewChunkFilename));
@@ -290,7 +290,7 @@ namespace BuildPatchServices
 							FStatsCollector::AccumulateTimeEnd(StatSerlialiseTime, ChunkWriteTime);
 							if (!bChunkSuccess)
 							{
-								UE_LOG(LogChunkWriter, Log, TEXT("Could not create chunk (%s). %s"), *NewChunkFilename, RetryCount > 0 ? TEXT("Retrying...") : TEXT("Fatal!"));
+								UE_LOGF(LogChunkWriter, Log, "Could not create chunk (%ls). %ls", *NewChunkFilename, RetryCount > 0 ? TEXT("Retrying...") : TEXT("Fatal!"));
 								FPlatformProcess::Sleep(Config.OperationRetryTime);
 								continue;
 							}
@@ -350,11 +350,11 @@ namespace BuildPatchServices
 								ChunkOutputAuthTagQueue.Enqueue(FChunkOutputAuthTag(ChunkGuid, ChunkHeader.AESAuthTag));
 							}
 							InFlightChunks.Decrement();
-							UE_LOG(LogChunkWriter, Log, TEXT("Skipped save of existing chunk (%s)."), *NewChunkFilename);
+							UE_LOGF(LogChunkWriter, Log, "Skipped save of existing chunk (%ls).", *NewChunkFilename);
 						}
 						else
 						{
-							UE_LOG(LogChunkWriter, Log, TEXT("Could not read existing chunk (%s)."), *NewChunkFilename);
+							UE_LOGF(LogChunkWriter, Log, "Could not read existing chunk (%ls).", *NewChunkFilename);
 						}
 					}
 					if (!bChunkSuccess)
@@ -366,7 +366,7 @@ namespace BuildPatchServices
 						}
 						else
 						{
-							UE_LOG(LogChunkWriter, Fatal, TEXT("Failed to serialise chunk (%s)."), *NewChunkFilename);
+							UE_LOGF(LogChunkWriter, Fatal, "Failed to serialise chunk (%ls).", *NewChunkFilename);
 						}
 					}
 				}

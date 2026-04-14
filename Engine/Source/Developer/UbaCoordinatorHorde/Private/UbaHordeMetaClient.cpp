@@ -403,7 +403,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 
 			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("No response from Horde for cache server request"));
+				UE_LOGF(LogUbaHorde, Display, "No response from Horde for cache server request");
 				return;
 			}
 
@@ -412,13 +412,13 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 
 			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail || ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("Horde cache server request returned with HTTP/%d: %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Horde cache server request returned with HTTP/%d: %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
 			if (ResponseCode == EHttpServerResponseCodes::Denied)
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("Token expired during cache server request"));
+				UE_LOGF(LogUbaHorde, Display, "Token expired during cache server request");
 				return;
 			}
 
@@ -427,14 +427,14 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 
 			if (!FJsonSerializer::Deserialize(Reader, OutJson, FJsonSerializer::EFlags::None))
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body for cache server request (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Invalid response body for cache server request (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
 			TSharedPtr<FJsonValue> CacheEndpointValue = OutJson->AsObject()->TryGetField(TEXT("cacheEndpoint"));
 			if (!CacheEndpointValue.Get())
 			{
-				UE_LOG(LogUbaHorde, Display, TEXT("Missing \"cacheEndpoint\" in cache server response (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				UE_LOGF(LogUbaHorde, Display, "Missing \"cacheEndpoint\" in cache server response (HTTP/%d): %ls", (int32)ResponseCode, *ResponseStr);
 				return;
 			}
 
@@ -450,7 +450,7 @@ TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FU
 				Info.bWriteAccess = WriteAccessValue->AsBool();
 			}
 
-			UE_LOG(LogUbaHorde, Display, TEXT("Horde cache server assigned: %s (WriteAccess: %s)"), *Info.CacheEndpoint, Info.bWriteAccess ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogUbaHorde, Display, "Horde cache server assigned: %ls (WriteAccess: %ls)", *Info.CacheEndpoint, Info.bWriteAccess ? TEXT("true") : TEXT("false"));
 		});
 
 	Request->ProcessRequest();

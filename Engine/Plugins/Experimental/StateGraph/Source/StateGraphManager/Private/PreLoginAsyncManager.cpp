@@ -25,7 +25,7 @@ void UPreLoginAsyncManager::InitializeStateGraph(UE::FStateGraph& StateGraph, co
 	UE::FStateGraphRef* OldStateGraph = RunningStateGraphs.Find(UniqueId);
 	if (OldStateGraph)
 	{
-		UE_LOG(LogStateGraph, Warning, TEXT("[%s] Duplicate login detected"), *StateGraph.GetContextName());
+		UE_LOGF(LogStateGraph, Warning, "[%ls] Duplicate login detected", *StateGraph.GetContextName());
 		CompleteLogin((*OldStateGraph).Get(), TEXT("Duplicate login detected"));
 	}
 
@@ -65,7 +65,7 @@ void UPreLoginAsyncManager::InitializeStateGraph(UE::FStateGraph& StateGraph, co
 
 void UPreLoginAsyncManager::CompleteLogin(UE::FStateGraph& StateGraph, const FString& Error)
 {
-	UE_LOG(LogStateGraph, Log, TEXT("[%s] CompleteLogin: %s"), *StateGraph.GetContextName(), Error.IsEmpty() ? TEXT("Success") : *Error);
+	UE_LOGF(LogStateGraph, Log, "[%ls] CompleteLogin: %ls", *StateGraph.GetContextName(), Error.IsEmpty() ? TEXT("Success") : *Error);
 
 	UE::PreLoginAsync::FOptionsPtr Options = UE::PreLoginAsync::FOptions::Get(StateGraph);
 	if (Options)

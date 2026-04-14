@@ -680,7 +680,7 @@ bool FMeshData::ConvertToTriMeshCollisionData(FTriMeshCollisionData* CollisionDa
 		Timer.Stop();
 		float ReducedVertPct = 100.0f * (float)CollisionData->Vertices.Num() / (float)Vertices.Num();
 		float ReducedTriPct = 100.0f * (float)CollisionData->Indices.Num() / (float)Triangles.Num();
-		UE_LOG(LogMegaMesh, Display, TEXT("FCustomMeshData: Prepared simplified collision data with edge length %f, %.2f seconds, Initial: %d verts / %d tris, Simplified: %d (%.1f%%) verts / %d (%.1f%%) tris"),
+		UE_LOGF(LogMegaMesh, Display, "FCustomMeshData: Prepared simplified collision data with edge length %f, %.2f seconds, Initial: %d verts / %d tris, Simplified: %d (%.1f%%) verts / %d (%.1f%%) tris",
 			SimplifyOptions.TargetEdgeLength, Time, Vertices.Num(), Triangles.Num(), CollisionData->Vertices.Num(), ReducedVertPct, CollisionData->Indices.Num(), ReducedTriPct);
 	}
 	else
@@ -699,7 +699,7 @@ bool FMeshData::ConvertToTriMeshCollisionData(FTriMeshCollisionData* CollisionDa
 				return Result;
 			});
 
-		UE_LOG(LogMegaMesh, Verbose, TEXT("FCustomMeshData: Prepared collision data. %d verts / %d tris"), Vertices.Num(), Triangles.Num());
+		UE_LOGF(LogMegaMesh, Verbose, "FCustomMeshData: Prepared collision data. %d verts / %d tris", Vertices.Num(), Triangles.Num());
 	}
 
 	CollisionData->bFastCook = true;

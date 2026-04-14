@@ -85,7 +85,7 @@ UUIFrameworkPlayerComponent::UUIFrameworkPlayerComponent()
 	: RootList(this)
 	, WidgetTree(GetOwner(), this)
 {
-	UE_LOG(LogUIFramework, VeryVerbose, TEXT("Constructing UIFrameworkPlayerComponent"));
+	UE_LOGF(LogUIFramework, VeryVerbose, "Constructing UIFrameworkPlayerComponent");
 	SetIsReplicatedByDefault(true);
 	bWantsInitializeComponent = true;
 
@@ -98,7 +98,7 @@ void UUIFrameworkPlayerComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
 
-	UE_LOG(LogUIFramework, VeryVerbose, TEXT("Initializing UIFrameworkPlayerComponent"));
+	UE_LOGF(LogUIFramework, VeryVerbose, "Initializing UIFrameworkPlayerComponent");
 
 	if (GetOwner()->HasAuthority())
 	{
@@ -112,7 +112,7 @@ void UUIFrameworkPlayerComponent::InitializeComponent()
 
 void UUIFrameworkPlayerComponent::UninitializeComponent()
 {
-	UE_LOG(LogUIFramework, VeryVerbose, TEXT("Uninitializing UIFrameworkPlayerComponent"));
+	UE_LOGF(LogUIFramework, VeryVerbose, "Uninitializing UIFrameworkPlayerComponent");
 
 	// On local, remove all UWidget.
 	if (GetOwner()->HasAuthority())
@@ -256,7 +256,7 @@ void UUIFrameworkPlayerComponent::HandleAddPending()
 		}
 		else
 		{
-			UE_LOG(LogUIFramework, Verbose, TEXT("A widget would have been added but couldn't be found anymore."));
+			UE_LOGF(LogUIFramework, Verbose, "A widget would have been added but couldn't be found anymore.");
 		}
 	}
 
@@ -323,7 +323,7 @@ void UUIFrameworkPlayerComponent::TickComponent(float DeltaTime, enum ELevelTick
 
 	if (AddPending.Num() > 0 && ClassesToLoad.Num() == 0 && NetReplicationPending.Num() == 0)
 	{
-		UE_LOG(LogUIFramework, VeryVerbose, TEXT("Pending widgets found, attempting to add."));
+		UE_LOGF(LogUIFramework, VeryVerbose, "Pending widgets found, attempting to add.");
 		HandleAddPending();
 	}
 
@@ -462,19 +462,19 @@ void UUIFrameworkPlayerComponent::LocalOnClassLoaded(TSoftClassPtr<UWidget> Widg
 				}
 				else
 				{
-					UE_LOG(LogUIFramework, Log, TEXT("A widget with class %s was removed."), *WidgetClass.Get()->GetName());
+					UE_LOGF(LogUIFramework, Log, "A widget with class %ls was removed.", *WidgetClass.Get()->GetName());
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogUIFramework, Error, TEXT("Failed to load widget class %s."), *WidgetClass.ToString());
+			UE_LOGF(LogUIFramework, Error, "Failed to load widget class %ls.", *WidgetClass.ToString());
 			ensure(false);
 		}
 	}
 	else
 	{
-		UE_LOG(LogUIFramework, Log, TEXT("A load request for class %s was not found but could had be removed."), *WidgetClass.Get()->GetName());
+		UE_LOGF(LogUIFramework, Log, "A load request for class %ls was not found but could had be removed.", *WidgetClass.Get()->GetName());
 	}
 
 	PrimaryComponentTick.SetTickFunctionEnable(NetReplicationPending.Num() > 0 || AddPending.Num() > 0 || ClassesToLoad.Num() > 0);
@@ -495,7 +495,7 @@ void UUIFrameworkPlayerComponent::LocalAddChild(FUIFrameworkWidgetId WidgetId)
 				if (UUIFrameworkPresenter* PresenterPtr = GetOrCreatePresenter())
 				{
 					PresenterPtr->AddToViewport(UMGWidget, *LayerSlot);
-					UE_LOG(LogUIFramework, VeryVerbose, TEXT("Widget %s added to the local viewport via the presenter."), *UMGWidget->GetName());
+					UE_LOGF(LogUIFramework, VeryVerbose, "Widget %ls added to the local viewport via the presenter.", *UMGWidget->GetName());
 
 				}
 			}

@@ -335,7 +335,7 @@ namespace MP4Boxes
 				{
 					// We assume that this is not actually wanted but a problem with the tool creating the file,
 					// so we emit a warning and ignore the edits `media_time`
-					UE_LOG(LogMP4Boxes, Verbose, TEXT("Edit list entry of track #%u maps non-existent media at composition time %lld to the timeline track. First available media composition time is %lld. Empty media will be ignored."), Convs.TrackID, (long long int)ElstEntries[0].media_time, (long long int)Convs.CompositionTimeAtZeroPoint);
+					UE_LOGF(LogMP4Boxes, Verbose, "Edit list entry of track #%u maps non-existent media at composition time %lld to the timeline track. First available media composition time is %lld. Empty media will be ignored.", Convs.TrackID, (long long int)ElstEntries[0].media_time, (long long int)Convs.CompositionTimeAtZeroPoint);
 				}
 				else
 				{
@@ -485,7 +485,7 @@ namespace MP4Boxes
 			double PaddingDuration = (pts1 - HighestEndPTS) / (double)Convs.DurationFromMdhdBox.GetDenominator();
 			if (PaddingDuration >= 0.001)
 			{
-				UE_LOG(LogMP4Boxes, Verbose, TEXT("Last sample duration in track #%u will be extended by %#.5f seconds to align with the movie duration in the `mvhd` box."), Convs.TrackID, PaddingDuration);
+				UE_LOGF(LogMP4Boxes, Verbose, "Last sample duration in track #%u will be extended by %#.5f seconds to align with the movie duration in the `mvhd` box.", Convs.TrackID, PaddingDuration);
 			}
 		}
 		// The mapping truncates the media. Find where that is.

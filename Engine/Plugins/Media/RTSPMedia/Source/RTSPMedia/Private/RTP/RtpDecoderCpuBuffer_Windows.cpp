@@ -37,7 +37,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 	void* MFSampleHandle = InVideoOutput->GetPlatformOutputHandle(EElectraDecoderPlatformOutputHandleType::MFSample);
 	if (!MFSampleHandle)
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("PopulateCpuBuffer: No MFSample available on video output"));
+		UE_LOGF(LogRtspMedia, VeryVerbose, "PopulateCpuBuffer: No MFSample available on video output");
 		return;
 	}
 
@@ -46,7 +46,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 	HRESULT Result = Sample->GetBufferByIndex(0, MediaBuffer.GetInitReference());
 	if (FAILED(Result))
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: GetBufferByIndex failed (0x%08X)"), static_cast<uint32>(Result));
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: GetBufferByIndex failed (0x%08X)", static_cast<uint32>(Result));
 		return;
 	}
 
@@ -54,7 +54,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 	Result = MediaBuffer->QueryInterface(__uuidof(IMF2DBuffer), reinterpret_cast<void**>(Buffer2D.GetInitReference()));
 	if (FAILED(Result))
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: IMF2DBuffer query failed (0x%08X)"), static_cast<uint32>(Result));
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: IMF2DBuffer query failed (0x%08X)", static_cast<uint32>(Result));
 		return;
 	}
 
@@ -63,7 +63,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 	Result = Buffer2D->Lock2D(&Data, &Pitch);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: Lock2D failed (0x%08X)"), static_cast<uint32>(Result));
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: Lock2D failed (0x%08X)", static_cast<uint32>(Result));
 		return;
 	}
 
@@ -74,7 +74,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 
 	if (!Data || Pitch <= 0)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: Lock2D returned invalid data (Data=%p, Pitch=%d)"), Data, static_cast<int32>(Pitch));
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: Lock2D returned invalid data (Data=%p, Pitch=%d)", Data, static_cast<int32>(Pitch));
 		return;
 	}
 
@@ -84,7 +84,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 
 	if (TotalBytes <= 0)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: Invalid buffer dimensions (Pitch=%d, DecodedHeight=%d)"), static_cast<int32>(Pitch), DecodedHeight);
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: Invalid buffer dimensions (Pitch=%d, DecodedHeight=%d)", static_cast<int32>(Pitch), DecodedHeight);
 		return;
 	}
 

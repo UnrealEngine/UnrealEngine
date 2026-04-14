@@ -50,8 +50,8 @@ bool FPhysicsControlRecord::InitConstraint(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("Failed to find expected parent body %s when making constraint for control %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"Failed to find expected parent body %ls when making constraint for control %ls",
 				*PhysicsControl.ParentBoneName.ToString(),
 				*ControlName.ToString());
 		}
@@ -61,8 +61,8 @@ bool FPhysicsControlRecord::InitConstraint(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("Failed to find expected child body %s when making constraint for control %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"Failed to find expected child body %ls when making constraint for control %ls",
 				*PhysicsControl.ChildBoneName.ToString(),
 				*ControlName.ToString());
 		}

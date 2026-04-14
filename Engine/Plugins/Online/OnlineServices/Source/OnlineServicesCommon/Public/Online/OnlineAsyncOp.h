@@ -1496,7 +1496,7 @@ public:
 
 	virtual void ClearCallback() override
 	{
-		UE_LOG(LogOnlineServices, Log, TEXT("%p %s clear complete callbacks while in state %s"), this, OpType::Name, LexToString(SharedState->State));
+		UE_LOGF(LogOnlineServices, Log, "%p %ls clear complete callbacks while in state %ls", this, OpType::Name, LexToString(SharedState->State));
 		TArray<TSharedRef<FAsyncOpSharedHandleState>> SharedHandleStatesCopy(SharedHandleStates);
 		for (TSharedRef<FAsyncOpSharedHandleState>& SharedHandleState : SharedHandleStatesCopy)
 		{
@@ -1544,14 +1544,14 @@ public:
 	{
 		check(SharedState->State < EAsyncOpState::Queued);
 		SharedState->State = EAsyncOpState::Queued;
-		UE_LOG(LogOnlineServices, Verbose, TEXT("%p %s op state set to: %s"), this, OpType::Name, LexToString(SharedState->State));
+		UE_LOGF(LogOnlineServices, Verbose, "%p %ls op state set to: %ls", this, OpType::Name, LexToString(SharedState->State));
 		Queue.Enqueue(*this, DelayInSeconds);
 	}
 
 	void Start()
 	{
 		SharedState->State = EAsyncOpState::Running;
-		UE_LOG(LogOnlineServices, Verbose, TEXT("%p %s op state set to: %s"), this, OpType::Name, LexToString(SharedState->State));
+		UE_LOGF(LogOnlineServices, Verbose, "%p %ls op state set to: %ls", this, OpType::Name, LexToString(SharedState->State));
 		OnStartEvent.Broadcast(*this);
 		ExecuteNextStep();
 	}
@@ -1598,7 +1598,7 @@ protected:
 
 			SharedState->Result = MoveTemp(Result);
 			SharedState->State = State;
-			UE_LOG(LogOnlineServices, Verbose, TEXT("%p %s op state set to: %s"), this, OpType::Name, LexToString(State));
+			UE_LOGF(LogOnlineServices, Verbose, "%p %ls op state set to: %ls", this, OpType::Name, LexToString(State));
 
 			TriggerOnComplete(SharedState->Result);
 		}

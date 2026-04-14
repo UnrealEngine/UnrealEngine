@@ -208,7 +208,7 @@ FString UVariantManagerBlueprintLibrary::GetPropertyTypeString(UPropertyValue* P
 {
 	if (PropVal == nullptr)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Input UPropertyValue was nullptr!"));
+		UE_LOGF(LogVariantManager, Error, "Input UPropertyValue was nullptr!");
 		return FString();
 	}
 
@@ -277,7 +277,7 @@ FString UVariantManagerBlueprintLibrary::GetPropertyTypeString(UPropertyValue* P
 		return TEXT("object");
 	}
 
-	UE_LOG(LogVariantManager, Error, TEXT("Invalid property type for UPropertyValue '%s'!"), *PropVal->GetFullDisplayString());
+	UE_LOGF(LogVariantManager, Error, "Invalid property type for UPropertyValue '%ls'!", *PropVal->GetFullDisplayString());
 	return FString();
 }
 
@@ -316,19 +316,19 @@ UPropertyValue* UVariantManagerBlueprintLibrary::CaptureProperty(UVariant* Varia
 {
 	if (Variant == nullptr)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant was null!"));
+		UE_LOGF(LogVariantManager, Error, "Variant was null!");
 		return nullptr;
 	}
 
 	if (Actor == nullptr)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Actor was null!"));
+		UE_LOGF(LogVariantManager, Error, "Actor was null!");
 		return nullptr;
 	}
 
 	if (PropertyPath.IsEmpty())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("PropertyPath was empty!"));
+		UE_LOGF(LogVariantManager, Error, "PropertyPath was empty!");
 		return nullptr;
 	}
 
@@ -346,7 +346,7 @@ UPropertyValue* UVariantManagerBlueprintLibrary::CaptureProperty(UVariant* Varia
 
 	if (TargetBinding == nullptr)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant '%s' does not have a binding to actor '%s'. Use 'variant.add_actor_binding(actor)' to create one"), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Error, "Variant '%ls' does not have a binding to actor '%ls'. Use 'variant.add_actor_binding(actor)' to create one", *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 		return nullptr;
 	}
 
@@ -356,7 +356,7 @@ UPropertyValue* UVariantManagerBlueprintLibrary::CaptureProperty(UVariant* Varia
 
 	if (OutProps.Num() < 1)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Actor '%s' does not have a property with path '%s'!"), *Actor->GetActorLabel(), *PropertyPath);
+		UE_LOGF(LogVariantManager, Error, "Actor '%ls' does not have a property with path '%ls'!", *Actor->GetActorLabel(), *PropertyPath);
 		return nullptr;
 	}
 
@@ -494,19 +494,19 @@ T GetPropertyValueImpl(UPropertyValue* Property, T InDefaultValue)
 {
 	if (Property == nullptr)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Tried to access recorded data from an invalid property!"));
+		UE_LOGF(LogVariantManager, Error, "Tried to access recorded data from an invalid property!");
 		return InDefaultValue;
 	}
 
 	if (!Property->HasRecordedData())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Tried to access recorded data from property '%s', which does not have any!"), *Property->GetFullDisplayString());
+		UE_LOGF(LogVariantManager, Error, "Tried to access recorded data from property '%ls', which does not have any!", *Property->GetFullDisplayString());
 		return InDefaultValue;
 	}
 
 	if (Property->GetValueSizeInBytes() < sizeof(T))
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Tried to access recorded data from property '%s', but size of property data is less then needed!"), *Property->GetFullDisplayString());
+		UE_LOGF(LogVariantManager, Error, "Tried to access recorded data from property '%ls', but size of property data is less then needed!", *Property->GetFullDisplayString());
 		return InDefaultValue;
 	}
 
@@ -525,19 +525,19 @@ T GetPropertyValueRefTypeImpl(UPropertyValue* Property, T InDefaultValue)
 {
 	if (Property == nullptr)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Tried to access recorded data from an invalid property!"));
+		UE_LOGF(LogVariantManager, Error, "Tried to access recorded data from an invalid property!");
 		return InDefaultValue;
 	}
 
 	if (!Property->HasRecordedData())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Tried to access recorded data from property '%s', which does not have any!"), *Property->GetFullDisplayString());
+		UE_LOGF(LogVariantManager, Error, "Tried to access recorded data from property '%ls', which does not have any!", *Property->GetFullDisplayString());
 		return InDefaultValue;
 	}
 
 	if (Property->GetValueSizeInBytes() != sizeof(T))
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Tried to access recorded data from property '%s' as a type with size %llu, but the recorded data has size %d!"), *Property->GetFullDisplayString(), sizeof(T), Property->GetValueSizeInBytes());
+		UE_LOGF(LogVariantManager, Error, "Tried to access recorded data from property '%ls' as a type with size %llu, but the recorded data has size %d!", *Property->GetFullDisplayString(), sizeof(T), Property->GetValueSizeInBytes());
 		return InDefaultValue;
 	}
 
@@ -560,7 +560,7 @@ void UVariantManagerBlueprintLibrary::SetValueBool(UPropertyValue* Property, boo
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a bool as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a bool as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -615,7 +615,7 @@ void UVariantManagerBlueprintLibrary::SetValueInt(UPropertyValue* Property, int3
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set an integer as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *PropertyClass->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set an integer as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *PropertyClass->GetName());
 	}
 }
 
@@ -685,7 +685,7 @@ void UVariantManagerBlueprintLibrary::SetValueFloat(UPropertyValue* Property, fl
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a float as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *PropertyClass->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a float as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *PropertyClass->GetName());
 	}
 }
 
@@ -724,7 +724,7 @@ void UVariantManagerBlueprintLibrary::SetValueObject(UPropertyValue* Property, U
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set an UObject as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set an UObject as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -754,7 +754,7 @@ void UVariantManagerBlueprintLibrary::SetValueString(UPropertyValue* Property, c
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a string as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a string as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -795,7 +795,7 @@ void UVariantManagerBlueprintLibrary::SetValueRotator(UPropertyValue* Property, 
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a Rotator as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a Rotator as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -818,7 +818,7 @@ void UVariantManagerBlueprintLibrary::SetValueColor(UPropertyValue* Property, FC
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a Color as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a Color as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -841,7 +841,7 @@ void UVariantManagerBlueprintLibrary::SetValueLinearColor(UPropertyValue* Proper
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a LinearColor as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a LinearColor as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -864,7 +864,7 @@ void UVariantManagerBlueprintLibrary::SetValueVector(UPropertyValue* Property, F
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a Vector as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a Vector as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -887,7 +887,7 @@ void UVariantManagerBlueprintLibrary::SetValueQuat(UPropertyValue* Property, FQu
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a Quat as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a Quat as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -910,7 +910,7 @@ void UVariantManagerBlueprintLibrary::SetValueVector4(UPropertyValue* Property, 
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a Vector4 as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a Vector4 as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -933,7 +933,7 @@ void UVariantManagerBlueprintLibrary::SetValueVector2D(UPropertyValue* Property,
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set a Vector2D as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set a Vector2D as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -956,7 +956,7 @@ void UVariantManagerBlueprintLibrary::SetValueIntPoint(UPropertyValue* Property,
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Cannot set an IntPoint as the value of '%s', which is a %s!"), *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantManager, Error, "Cannot set an IntPoint as the value of '%ls', which is a %ls!", *Property->GetFullDisplayString(), *Property->GetPropertyClass()->GetName());
 	}
 }
 
@@ -978,16 +978,16 @@ UBlueprint* UVariantManagerBlueprintLibrary::GetOrCreateDirectorBlueprint(UVaria
 				return GetVariantManager().GetOrCreateDirectorBlueprint(LevelVariantSets);
 			}
 
-			UE_LOG(LogVariantManager, Error, TEXT("VariantSet '%s' does not have a parent LevelVariantSets!"), *VariantSet->GetDisplayText().ToString());
+			UE_LOGF(LogVariantManager, Error, "VariantSet '%ls' does not have a parent LevelVariantSets!", *VariantSet->GetDisplayText().ToString());
 		}
 		else
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("Variant '%s' does not have a parent VariantSet!"), *Variant->GetDisplayText().ToString());
+			UE_LOGF(LogVariantManager, Error, "Variant '%ls' does not have a parent VariantSet!", *Variant->GetDisplayText().ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant was null!"));
+		UE_LOGF(LogVariantManager, Error, "Variant was null!");
 	}
 	
 	return nullptr;
@@ -997,7 +997,7 @@ TArray<FName> UVariantManagerBlueprintLibrary::GetFunctionCallerNames(UVariant* 
 {
 	if (Variant == nullptr || Actor == nullptr)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant or Actor was null!"));
+		UE_LOGF(LogVariantManager, Error, "Variant or Actor was null!");
 
 		return {};
 	}
@@ -1016,7 +1016,7 @@ TArray<FName> UVariantManagerBlueprintLibrary::GetFunctionCallerNames(UVariant* 
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Warning, TEXT("Variant '%s' does not have a binding for actor '%s'!"), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Variant '%ls' does not have a binding for actor '%ls'!", *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 
 	return FunctionCallerNames;
@@ -1032,7 +1032,7 @@ bool UVariantManagerBlueprintLibrary::GetFunctionCallerArguments(
 
 	if (Variant == nullptr || Actor == nullptr || FunctionName.IsNone() || !FunctionName.IsValid())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant, Actor, or FunctionName was not specified!"));
+		UE_LOGF(LogVariantManager, Error, "Variant, Actor, or FunctionName was not specified!");
 		return false;
 	}
 
@@ -1049,11 +1049,11 @@ bool UVariantManagerBlueprintLibrary::GetFunctionCallerArguments(
 			return true;
 		}
 
-		UE_LOG(LogVariantManager, Warning, TEXT("Function caller '%s' not found in variant '%s' for actor '%s'!"), *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Function caller '%ls' not found in variant '%ls' for actor '%ls'!", *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Warning, TEXT("Variant '%s' does not have a binding for actor '%s'!"), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Variant '%ls' does not have a binding for actor '%ls'!", *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 
 	return false;
@@ -1067,7 +1067,7 @@ bool UVariantManagerBlueprintLibrary::CreateFunctionCaller(
 {
 	if (Variant == nullptr || Actor == nullptr || FunctionName.IsNone() || !FunctionName.IsValid())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant, Actor, or FunctionName was not specified!"));
+		UE_LOGF(LogVariantManager, Error, "Variant, Actor, or FunctionName was not specified!");
 		return false;
 	}
 	
@@ -1077,7 +1077,7 @@ bool UVariantManagerBlueprintLibrary::CreateFunctionCaller(
 	{
 		if (CheckTheFunctionSignature(Variant, Actor, FunctionName, Signature))
 		{
-			UE_LOG(LogVariantManager, Display, TEXT("Function caller '%s' with matching signature already exists in variant '%s' for actor '%s', forwarding to AddFunctionCaller..."), *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+			UE_LOGF(LogVariantManager, Display, "Function caller '%ls' with matching signature already exists in variant '%ls' for actor '%ls', forwarding to AddFunctionCaller...", *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 
 			return AddFunctionCaller(Variant, Actor, FunctionName);
 		}
@@ -1231,7 +1231,7 @@ bool UVariantManagerBlueprintLibrary::CreateFunctionCaller(
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Failed to create a binding for actor '%s' in variant '%s' when trying to create a function caller!"), *Actor->GetActorLabel(), *Variant->GetDisplayText().ToString());
+		UE_LOGF(LogVariantManager, Error, "Failed to create a binding for actor '%ls' in variant '%ls' when trying to create a function caller!", *Actor->GetActorLabel(), *Variant->GetDisplayText().ToString());
 	}
 
 	return false;
@@ -1244,7 +1244,7 @@ bool UVariantManagerBlueprintLibrary::AddFunctionCaller(
 {
 	if (Variant == nullptr || Actor == nullptr || FunctionName.IsNone() || !FunctionName.IsValid())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant, Actor, or FunctionName was not specified!"));
+		UE_LOGF(LogVariantManager, Error, "Variant, Actor, or FunctionName was not specified!");
 		return false;
 	}
 
@@ -1257,7 +1257,7 @@ bool UVariantManagerBlueprintLibrary::AddFunctionCaller(
 			return Caller.FunctionName == FunctionName;
 		}))
 		{
-			UE_LOG(LogVariantManager, Warning, TEXT("Function caller '%s' already exists in variant '%s' for actor '%s'!"), *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+			UE_LOGF(LogVariantManager, Warning, "Function caller '%ls' already exists in variant '%ls' for actor '%ls'!", *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 
 			return false;
 		}
@@ -1302,24 +1302,24 @@ bool UVariantManagerBlueprintLibrary::AddFunctionCaller(
 						return true;
 					}
 
-					UE_LOG(LogVariantManager, Warning, TEXT("Could not find function entry node for function '%s' in the director blueprint for variant '%s'!"), *FunctionName.ToString(), *Variant->GetDisplayText().ToString());
+					UE_LOGF(LogVariantManager, Warning, "Could not find function entry node for function '%ls' in the director blueprint for variant '%ls'!", *FunctionName.ToString(), *Variant->GetDisplayText().ToString());
 				}
 
-				UE_LOG(LogVariantManager, Warning, TEXT("Function '%s' does not match any supported signatures for function callers in variant '%s' for actor '%s'!"), *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+				UE_LOGF(LogVariantManager, Warning, "Function '%ls' does not match any supported signatures for function callers in variant '%ls' for actor '%ls'!", *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 			}
 			else
 			{
-				UE_LOG(LogVariantManager, Error, TEXT("VariantSet '%s' does not have a parent LevelVariantSets!"), *VariantSet->GetDisplayText().ToString());
+				UE_LOGF(LogVariantManager, Error, "VariantSet '%ls' does not have a parent LevelVariantSets!", *VariantSet->GetDisplayText().ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("Variant '%s' does not have a parent VariantSet!"), *Variant->GetDisplayText().ToString());
+			UE_LOGF(LogVariantManager, Error, "Variant '%ls' does not have a parent VariantSet!", *Variant->GetDisplayText().ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Warning, TEXT("Variant '%s' does not have a binding for actor '%s'!"), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Variant '%ls' does not have a binding for actor '%ls'!", *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 
 	return false;
@@ -1333,7 +1333,7 @@ bool UVariantManagerBlueprintLibrary::UpdateFunctionCallerArguments(
 {
 	if (Variant == nullptr || Actor == nullptr || FunctionName.IsNone() || !FunctionName.IsValid())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant, Actor, or FunctionName was not specified!"));
+		UE_LOGF(LogVariantManager, Error, "Variant, Actor, or FunctionName was not specified!");
 		return false;
 	}
 
@@ -1351,11 +1351,11 @@ bool UVariantManagerBlueprintLibrary::UpdateFunctionCallerArguments(
 			return true;
 		}
 
-		UE_LOG(LogVariantManager, Warning, TEXT("Function caller '%s' not found in variant '%s' for actor '%s'!"), *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Function caller '%ls' not found in variant '%ls' for actor '%ls'!", *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Warning, TEXT("Variant '%s' does not have a binding for actor '%s'!"), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Variant '%ls' does not have a binding for actor '%ls'!", *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 
 	return false;
@@ -1368,7 +1368,7 @@ bool UVariantManagerBlueprintLibrary::RemoveFunctionCaller(
 {
 	if (Variant == nullptr || Actor == nullptr || FunctionName.IsNone() || !FunctionName.IsValid())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant, Actor, or FunctionName was not specified!"));
+		UE_LOGF(LogVariantManager, Error, "Variant, Actor, or FunctionName was not specified!");
 		return false;
 	}
 
@@ -1386,11 +1386,11 @@ bool UVariantManagerBlueprintLibrary::RemoveFunctionCaller(
 			return true;
 		}
 
-		UE_LOG(LogVariantManager, Warning, TEXT("Function caller '%s' not found in variant '%s' for actor '%s'!"), *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Function caller '%ls' not found in variant '%ls' for actor '%ls'!", *FunctionName.ToString(), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 	else
 	{
-		UE_LOG(LogVariantManager, Warning, TEXT("Variant '%s' does not have a binding for actor '%s'!"), *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
+		UE_LOGF(LogVariantManager, Warning, "Variant '%ls' does not have a binding for actor '%ls'!", *Variant->GetDisplayText().ToString(), *Actor->GetActorLabel());
 	}
 
 	return false;
@@ -1508,7 +1508,7 @@ bool UVariantManagerBlueprintLibrary::CheckTheFunctionSignature(UVariant* Varian
 {
 	if (Variant == nullptr || FunctionName.IsNone() || !FunctionName.IsValid())
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("Variant or FunctionName was not specified!"));
+		UE_LOGF(LogVariantManager, Error, "Variant or FunctionName was not specified!");
 		return false;
 	}
 

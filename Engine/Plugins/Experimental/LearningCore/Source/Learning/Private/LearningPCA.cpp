@@ -70,7 +70,7 @@ namespace UE::Learning
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Computing PCA..."));
+			UE_LOGF(LogLearning, Display, "Computing PCA...");
 		}
 
 		if (Settings.bStableComputation)
@@ -105,7 +105,7 @@ namespace UE::Learning
 
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Display, TEXT("--- PCA Cumulative Variance ---"));
+				UE_LOGF(LogLearning, Display, "--- PCA Cumulative Variance ---");
 			}
 
 			for (int32 ValueIndex = 0; ValueIndex < FMath::Min((int32)VarianceRatio.size(), Settings.MaximumDimensions); ValueIndex++)
@@ -115,7 +115,7 @@ namespace UE::Learning
 
 				if (LogSettings != ELogSetting::Silent)
 				{
-					UE_LOG(LogLearning, Display, TEXT("%4i: %6.4f"), ValueIndex, KeptVarianceRatio);
+					UE_LOGF(LogLearning, Display, "%4i: %6.4f", ValueIndex, KeptVarianceRatio);
 				}
 
 				if (KeptVarianceRatio > Settings.MaximumVarianceRatio)
@@ -126,14 +126,14 @@ namespace UE::Learning
 
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Display, TEXT("--------------------"));
+				UE_LOGF(LogLearning, Display, "--------------------");
 			}
 
 			check(ComponentsToKeepNum > 0);
 
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Display, TEXT("Kept %i of %i Components"), ComponentsToKeepNum, DimensionNum);
+				UE_LOGF(LogLearning, Display, "Kept %i of %i Components", ComponentsToKeepNum, DimensionNum);
 			}
 
 			// Copy Transform
@@ -144,7 +144,7 @@ namespace UE::Learning
 		}
 		else
 		{
-			UE_LOG(LogLearning, Warning, TEXT("PCA Computation Failed: %s"), Eigen::ComputationInfoString(Info));
+			UE_LOGF(LogLearning, Warning, "PCA Computation Failed: %ls", Eigen::ComputationInfoString(Info));
 			Empty();
 		}
 

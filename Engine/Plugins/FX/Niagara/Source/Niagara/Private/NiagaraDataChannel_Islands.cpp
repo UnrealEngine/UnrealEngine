@@ -181,7 +181,7 @@ void UNiagaraDataChannelHandler_Islands::Tick(float DeltaTime, ETickingGroup Tic
 	Super::Tick(DeltaTime, TickGroup);
 
 	//static UEnum* TGEnum = StaticEnum<ETickingGroup>();
-	//UE_LOG(LogNiagara,Warning, TEXT("UNiagaraDataChannelHandler_Islands::Tick - %s"), *TGEnum->GetDisplayNameTextByValue((int32)TickGroup).ToString());
+	//UE_LOGF(LogNiagara,Warning, "UNiagaraDataChannelHandler_Islands::Tick - %ls", *TGEnum->GetDisplayNameTextByValue((int32)TickGroup).ToString());
 	const UNiagaraDataChannel_Islands* IslandChannel = GetChannelTyped<const UNiagaraDataChannel_Islands>();
 	for (auto It = ActiveIslands.CreateIterator(); It; ++It)
 	{
@@ -292,7 +292,7 @@ int32 UNiagaraDataChannelHandler_Islands::ActivateNewIsland(FVector Location)
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Failed to allocate new island for Island Data Channel %s"), *GetDataChannel()->GetName());
+		UE_LOGF(LogNiagara, Error, "Failed to allocate new island for Island Data Channel %ls", *GetDataChannel()->GetName());
 	}
 
 	return NewIndex;

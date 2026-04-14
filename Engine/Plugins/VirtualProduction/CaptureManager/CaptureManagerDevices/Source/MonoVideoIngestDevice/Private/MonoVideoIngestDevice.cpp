@@ -104,7 +104,7 @@ void UMonoVideoIngestDevice::RunConvertAndUploadTake(const UIngestCapability_Pro
 
 			if (!This.IsValid())
 			{
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to ingest take, the device has been destroyed");
 				return;
 			}
 
@@ -257,7 +257,7 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 
 		if (!bParse)
 		{
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to match the specified format (%s) with the video file (%s)"), *(FileNameFormat), *InCurrentTakeFile);
+			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to match the specified format (%ls) with the video file (%ls)", *(FileNameFormat), *InCurrentTakeFile);
 			return {};
 		}
 
@@ -345,17 +345,17 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 	}
 	else
 	{
-		UE_LOG(LogVideoLiveLinkDevice, Error, TEXT("Failed to read metadata for video file \"%s\""), *FPaths::GetCleanFilename(InCurrentTakeFile));
+		UE_LOGF(LogVideoLiveLinkDevice, Error, "Failed to read metadata for video file \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
 	}
 
 	if (!Video.TimecodeStart.IsSet())
 	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the timecode for the video file \"%s\"."), *FPaths::GetCleanFilename(InCurrentTakeFile));
+		UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file \"%ls\".", *FPaths::GetCleanFilename(InCurrentTakeFile));
 	}
 
 	if (FMath::IsNearlyZero(Video.FrameRate))
 	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine frame rate for video file: \"%s\""), *FPaths::GetCleanFilename(InCurrentTakeFile));
+		UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
 	}
 
 	TakeMetadata.Video.Add(Video);

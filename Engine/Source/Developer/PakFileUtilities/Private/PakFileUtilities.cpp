@@ -315,7 +315,7 @@ bool FPakOrderMap::ProcessOrderFile(const TCHAR* ResponseFile, bool bSecondaryOr
 	}
 	// List of all items to add to pak file
 	FString Text;
-	UE_LOG(LogPakFile, Display, TEXT("Loading pak order file %s..."), ResponseFile);
+	UE_LOGF(LogPakFile, Display, "Loading pak order file %ls...", ResponseFile);
 	if (FFileHelper::LoadFileToString(Text, ResponseFile))
 	{
 		// Read all lines
@@ -335,7 +335,7 @@ bool FPakOrderMap::ProcessOrderFile(const TCHAR* ResponseFile, bool bSecondaryOr
 
 			if (!FParse::Token(OrderLinePtr, Path, false))
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Invalid entry in the response file %s."), *Lines[EntryIndex]);
+				UE_LOGF(LogPakFile, Error, "Invalid entry in the response file %ls.", *Lines[EntryIndex]);
 				return false;
 			}
 
@@ -355,7 +355,7 @@ bool FPakOrderMap::ProcessOrderFile(const TCHAR* ResponseFile, bool bSecondaryOr
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Error, TEXT("Invalid entry in the response file %s, couldn't parse an order number after the path."), *Lines[EntryIndex]);
+					UE_LOGF(LogPakFile, Error, "Invalid entry in the response file %ls, couldn't parse an order number after the path.", *Lines[EntryIndex]);
 					return false;
 				}
 			}
@@ -377,12 +377,12 @@ bool FPakOrderMap::ProcessOrderFile(const TCHAR* ResponseFile, bool bSecondaryOr
 			MaxIndex = FMath::Max(MaxIndex, OpenOrderNumber + OrderOffset);
 		}
 
-		UE_LOG(LogPakFile, Display, TEXT("Finished loading pak order file %s."), ResponseFile);
+		UE_LOGF(LogPakFile, Display, "Finished loading pak order file %ls.", ResponseFile);
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Unable to load pak order file %s."), ResponseFile);
+		UE_LOGF(LogPakFile, Error, "Unable to load pak order file %ls.", ResponseFile);
 		return false;
 	}
 }
@@ -902,7 +902,7 @@ bool FCompressedFileBuffer::ReadSource(const FPakInputPair& InputInfo, FCookedPa
 
 			if (RehydrationCount)
 			{
-				UE_LOG(LogPakFile, Verbose, TEXT("Rehydrated (+%lld bytes) %s"), RehydrationBytes, *PackagePath[0]);
+				UE_LOGF(LogPakFile, Verbose, "Rehydrated (+%lld bytes) %ls", RehydrationBytes, *PackagePath[0]);
 			}
 
 			return true;
@@ -1231,7 +1231,7 @@ void ProcessCommonCommandLine(const TCHAR* CmdLine, FPakCommandLineParameters& C
 	if (FParse::Param(CmdLine, TEXT("ForceCompress")))
 	{
 		CmdLineParameters.bForceCompress = true;
-		UE_LOG(LogPakFile, Warning, TEXT("-ForceCompress is deprecated.  It will be removed in a future release."));
+		UE_LOGF(LogPakFile, Warning, "-ForceCompress is deprecated.  It will be removed in a future release.");
 	}
 
 	if (FParse::Param(CmdLine, TEXT("FileRegions")))
@@ -1257,7 +1257,7 @@ void ProcessCommonCommandLine(const TCHAR* CmdLine, FPakCommandLineParameters& C
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Warning, TEXT("Compression format %s is not recognized"), *Format);
+				UE_LOGF(LogPakFile, Warning, "Compression format %ls is not recognized", *Format);
 			}
 		}
 	}
@@ -1265,7 +1265,7 @@ void ProcessCommonCommandLine(const TCHAR* CmdLine, FPakCommandLineParameters& C
 	// disable zlib as fallback if requested
 	if (FParse::Param(CmdLine, TEXT("disablezlib")))
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Disabling ZLib as a compression option."));
+		UE_LOGF(LogPakFile, Display, "Disabling ZLib as a compression option.");
 	}
 	else
 	{
@@ -1301,7 +1301,7 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 		{
 			// the correct way to enable compression is via bCompressed in UProjectPackagingSettings
 			//	which passes -compressed to CopyBuildToStaging and writes the response file
-			UE_LOG(LogPakFile, Warning, TEXT("-compress is deprecated, use -compressed with UAT instead"));
+			UE_LOGF(LogPakFile, Warning, "-compress is deprecated, use -compressed with UAT instead");
 		}
 
 		bool bEncrypt = FParse::Param(CmdLine, TEXT("encrypt"));		
@@ -1312,7 +1312,7 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 			FString OutputPath;
 			if (FParse::Value(CmdLine, TEXT("extractedpaktemp="), OutputPath) == false)
 			{
-				UE_LOG(LogPakFile, Error, TEXT("-extractedpaktemp= not specified.  Required when specifying pak file as the response file."));
+				UE_LOGF(LogPakFile, Error, "-extractedpaktemp= not specified.  Required when specifying pak file as the response file.");
 			}
 
 			FString ExtractedPakKeysFile;
@@ -1339,7 +1339,7 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(LoadResponseFile);
 				FString Text;
-				UE_LOG(LogPakFile, Display, TEXT("Loading response file %s"), *ResponseFile);
+				UE_LOGF(LogPakFile, Display, "Loading response file %ls", *ResponseFile);
 				if (FFileHelper::LoadFileToString(Text, *ResponseFile))
 				{
 					// Remove all carriage return characters.
@@ -1349,7 +1349,7 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Error, TEXT("Failed to load %s"), *ResponseFile);
+					UE_LOGF(LogPakFile, Error, "Failed to load %ls", *ResponseFile);
 				}
 			}
 
@@ -1430,7 +1430,7 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 				Input.bNeedsCompression |= bCompress;
 				Input.bNeedEncryption |= bEncrypt;
 
-				UE_LOG(LogPakFile, Verbose, TEXT("Added file Source: %s Dest: %s"), *Input.Source, *Input.Dest);
+				UE_LOGF(LogPakFile, Verbose, "Added file Source: %ls Dest: %ls", *Input.Source, *Input.Dest);
 
 				bool bIsMappedBulk = Input.Source.EndsWith(TEXT(".m.ubulk"));
 				if (bIsMappedBulk && CmdLineParameters.AlignForMemoryMapping > 0 && Input.bNeedsCompression
@@ -1438,12 +1438,12 @@ void ProcessPakFileSpecificCommandLine(const TCHAR* CmdLine, const TArray<FStrin
 				{
 					// no compression for bulk aligned files because they are memory mapped
 					Input.bNeedsCompression = false;
-					UE_LOG(LogPakFile, Verbose, TEXT("Stripped compression from %s for memory mapping."), *Input.Dest);
+					UE_LOGF(LogPakFile, Verbose, "Stripped compression from %ls for memory mapping.", *Input.Dest);
 				}
 			}
 		}
 
-		UE_LOG(LogPakFile, Display, TEXT("Added %d entries to add to pak file."), Entries.Num());
+		UE_LOGF(LogPakFile, Display, "Added %d entries to add to pak file.", Entries.Num());
 	}
 	else
 	{
@@ -1490,11 +1490,11 @@ bool InitializeVirtualizationSystem()
 		return true;
 	}
 
-	UE_LOG(LogPakFile, Display, TEXT("Initializing the virtualization system..."));
+	UE_LOGF(LogPakFile, Display, "Initializing the virtualization system...");
 
 	if (FModuleManager::Get().LoadModule(TEXT("Virtualization"), ELoadModuleFlags::LogFailures) == nullptr)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Failed to load the virtualization module"));
+		UE_LOGF(LogPakFile, Error, "Failed to load the virtualization module");
 		return false;
 	}
 
@@ -1504,7 +1504,7 @@ bool InitializeVirtualizationSystem()
 	FText ErrorMsg;
 	if (!PluginMgr.AddToPluginsList(PerforcePluginPath, &ErrorMsg))
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Failed to find 'PerforceSourceControl' plugin due to: %s"), *ErrorMsg.ToString());
+		UE_LOGF(LogPakFile, Error, "Failed to find 'PerforceSourceControl' plugin due to: %ls", *ErrorMsg.ToString());
 		return false;
 	}
 
@@ -1513,7 +1513,7 @@ bool InitializeVirtualizationSystem()
 	TSharedPtr<IPlugin> Plugin = PluginMgr.FindPlugin(TEXT("PerforceSourceControl"));
 	if (Plugin == nullptr || !Plugin->IsEnabled())
 	{
-		UE_LOG(LogPakFile, Error, TEXT("The 'PerforceSourceControl' plugin is disabled."));
+		UE_LOGF(LogPakFile, Error, "The 'PerforceSourceControl' plugin is disabled.");
 		return false;
 	}
 
@@ -1525,7 +1525,7 @@ bool InitializeVirtualizationSystem()
 
 	if (!FConfigCacheIni::LoadExternalIniFile(Config, TEXT("Engine"), *EngineConfigPath, *ProjectConfigPath, true))
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Failed to load config files for the project '%s"), *ProjectPath);
+		UE_LOGF(LogPakFile, Error, "Failed to load config files for the project '%ls", *ProjectPath);
 		return false;
 	}
 
@@ -1537,7 +1537,7 @@ bool InitializeVirtualizationSystem()
 	UE::Virtualization::FInitParams InitParams(FApp::GetProjectName(), Config);
 	UE::Virtualization::Initialize(InitParams, UE::Virtualization::EInitializationFlags::ForceInitialize);
 
-	UE_LOG(LogPakFile, Display, TEXT("Virtualization system initialized"));
+	UE_LOGF(LogPakFile, Display, "Virtualization system initialized");
 
 	return true;
 }
@@ -1546,7 +1546,7 @@ bool InitializeVirtualizationSystem()
 void CollectFilesToAdd(TArray<FPakInputPair>& OutFilesToAdd, const TArray<FPakInputPair>& InEntries, const FPakOrderMap& OrderMap, const FPakCommandLineParameters& CmdLineParameters)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CollectFilesToAdd);
-	UE_LOG(LogPakFile, Display, TEXT("Collecting files to add to pak file..."));
+	UE_LOGF(LogPakFile, Display, "Collecting files to add to pak file...");
 	const double StartTime = FPlatformTime::Seconds();
 
 	// Start collecting files
@@ -1680,7 +1680,7 @@ void CollectFilesToAdd(TArray<FPakInputPair>& OutFilesToAdd, const TArray<FPakIn
 		}
 	};
 	OutFilesToAdd.Sort(FInputPairSort());
-	UE_LOG(LogPakFile, Display, TEXT("Collected %d files in %.2lfs."), OutFilesToAdd.Num(), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogPakFile, Display, "Collected %d files in %.2lfs.", OutFilesToAdd.Num(), FPlatformTime::Seconds() - StartTime);
 }
 
 bool BufferedCopyFile(FArchive& Dest, FArchive& Source, const FPakFile& PakFile, const FPakEntry& Entry, void* Buffer, int64 BufferSize, const FKeyChain& InKeyChain)
@@ -1787,7 +1787,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 	FString CryptoKeysCacheFilename;
 	if (FParse::Value(CmdLine, TEXT("cryptokeys="), CryptoKeysCacheFilename))
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Parsing crypto keys from a crypto key cache file"));
+		UE_LOGF(LogPakFile, Display, "Parsing crypto keys from a crypto key cache file");
 		KeyChainUtilities::LoadKeyChainFromFile(CryptoKeysCacheFilename, OutCryptoSettings);
 	}
 	else if (FParse::Param(CmdLine, TEXT("encryptionini")))
@@ -1798,7 +1798,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 			&& FParse::Value(CmdLine, TEXT("enginedir="), EngineDir, false)
 			&& FParse::Value(CmdLine, TEXT("platform="), Platform, false))
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated"));
+			UE_LOGF(LogPakFile, Warning, "A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated");
 
 			FConfigFile EngineConfig;
 
@@ -1821,7 +1821,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 
 			if (ConfigFile.Num())
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Using new format crypto.ini files for crypto configuration"));
+				UE_LOGF(LogPakFile, Display, "Using new format crypto.ini files for crypto configuration");
 
 				static const TCHAR* SectionName = TEXT("/Script/CryptoKeys.CryptoKeysSettings");
 
@@ -1845,7 +1845,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 
 					OutCryptoSettings.SetSigningKey(FRSA::CreateKey(PublicExp, PrivateExp, Modulus));
 
-					UE_LOG(LogPakFile, Display, TEXT("Parsed signature keys from config files."));
+					UE_LOGF(LogPakFile, Display, "Parsed signature keys from config files.");
 				}
 
 				if (bEncryptPak)
@@ -1863,7 +1863,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 						NewKey.Guid = FGuid();
 						FMemory::Memcpy(NewKey.Key.Key, &Key[0], sizeof(FAES::FAESKey::Key));
 						OutCryptoSettings.GetEncryptionKeys().Add(NewKey.Guid, NewKey);
-						UE_LOG(LogPakFile, Display, TEXT("Parsed AES encryption key from config files."));
+						UE_LOGF(LogPakFile, Display, "Parsed AES encryption key from config files.");
 					}
 				}
 			}
@@ -1871,7 +1871,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 			{
 				static const TCHAR* SectionName = TEXT("Core.Encryption");
 
-				UE_LOG(LogPakFile, Display, TEXT("Using old format encryption.ini files for crypto configuration"));
+				UE_LOGF(LogPakFile, Display, "Using old format encryption.ini files for crypto configuration");
 
 				FConfigCacheIni::LoadExternalIniFile(ConfigFile, TEXT("Encryption"), *FPaths::Combine(EngineDir, TEXT("Config\\")), *FPaths::Combine(ProjectDir, TEXT("Config/")), true, *Platform);
 				ConfigFile.GetBool(SectionName, TEXT("SignPak"), bSignPak);
@@ -1890,7 +1890,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 					//OutSigningKey.PublicKey.Exponent.Parse(RSAPublicExp);
 					//OutSigningKey.PublicKey.Modulus = OutSigningKey.PrivateKey.Modulus;
 
-					UE_LOG(LogPakFile, Display, TEXT("Parsed signature keys from config files."));
+					UE_LOGF(LogPakFile, Display, "Parsed signature keys from config files.");
 				}
 
 				if (bEncryptPak)
@@ -1907,7 +1907,7 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 							NewKey.Key.Key[Index] = (uint8)EncryptionKeyString[Index];
 						}
 						OutCryptoSettings.GetEncryptionKeys().Add(NewKey.Guid, NewKey);
-						UE_LOG(LogPakFile, Display, TEXT("Parsed AES encryption key from config files."));
+						UE_LOGF(LogPakFile, Display, "Parsed AES encryption key from config files.");
 					}
 				}
 			}
@@ -1915,14 +1915,14 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 	}
 	else
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Using command line for crypto configuration"));
+		UE_LOGF(LogPakFile, Display, "Using command line for crypto configuration");
 
 		FString EncryptionKeyString;
 		FParse::Value(CmdLine, TEXT("aes="), EncryptionKeyString, false);
 
 		if (EncryptionKeyString.Len() > 0)
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated"));
+			UE_LOGF(LogPakFile, Warning, "A legacy command line syntax is being used for crypto config. Please update to using the -cryptokey parameter as soon as possible as this mode is deprecated");
 
 			FNamedAESKey NewKey;
 			NewKey.Name = TEXT("Default");
@@ -1932,25 +1932,25 @@ void LoadKeyChain(const TCHAR* CmdLine, FKeyChain& OutCryptoSettings)
 			// Error checking
 			if (EncryptionKeyString.Len() < RequiredKeyLength)
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("AES encryption key must be %d characters long"), RequiredKeyLength);
+				UE_LOGF(LogPakFile, Fatal, "AES encryption key must be %d characters long", RequiredKeyLength);
 			}
 
 			if (EncryptionKeyString.Len() > RequiredKeyLength)
 			{
-				UE_LOG(LogPakFile, Warning, TEXT("AES encryption key is more than %d characters long, so will be truncated!"), RequiredKeyLength);
+				UE_LOGF(LogPakFile, Warning, "AES encryption key is more than %d characters long, so will be truncated!", RequiredKeyLength);
 				EncryptionKeyString.LeftInline(RequiredKeyLength);
 			}
 
 			if (!FCString::IsPureAnsi(*EncryptionKeyString))
 			{
-				UE_LOG(LogPakFile, Fatal, TEXT("AES encryption key must be a pure ANSI string!"));
+				UE_LOGF(LogPakFile, Fatal, "AES encryption key must be a pure ANSI string!");
 			}
 
 			const auto AsAnsi = StringCast<ANSICHAR>(*EncryptionKeyString);
 			check(AsAnsi.Length() == RequiredKeyLength);
 			FMemory::Memcpy(NewKey.Key.Key, AsAnsi.Get(), RequiredKeyLength);
 			OutCryptoSettings.GetEncryptionKeys().Add(NewKey.Guid, NewKey);
-			UE_LOG(LogPakFile, Display, TEXT("Parsed AES encryption key from command line."));
+			UE_LOGF(LogPakFile, Display, "Parsed AES encryption key from command line.");
 		}
 	}
 
@@ -1970,7 +1970,7 @@ FArchive* CreatePakWriter(const TCHAR* Filename, const FKeyChain& InKeyChain, bo
 {
 	if (IFileManager::Get().FileExists(Filename))
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Failed to create pak at %s. File already exists at that location."), Filename);
+		UE_LOGF(LogPakFile, Error, "Failed to create pak at %ls. File already exists at that location.", Filename);
 		return nullptr;
 	}
 
@@ -1980,12 +1980,12 @@ FArchive* CreatePakWriter(const TCHAR* Filename, const FKeyChain& InKeyChain, bo
 	{
 		if (bSign)
 		{
-			UE_LOG(LogPakFile, Display, TEXT("Creating signed pak %s."), Filename);
+			UE_LOGF(LogPakFile, Display, "Creating signed pak %ls.", Filename);
 			Writer = new FSignedArchiveWriter(*Writer, Filename, InKeyChain.GetSigningKey());
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Display, TEXT("Creating pak %s."), Filename);
+			UE_LOGF(LogPakFile, Display, "Creating pak %ls.", Filename);
 		}
 	}
 
@@ -2229,7 +2229,7 @@ bool FPakWriterContext::Initialize(const FPakCommandLineParameters& InCmdLinePar
 			}
 			FormatLogLine += CompressionMethod.ToString();
 		}
-		UE_LOG(LogPakFile, Display, TEXT("%s"), *FormatLogLine);
+		UE_LOGF(LogPakFile, Display, "%ls", *FormatLogLine);
 	}
 
 	if (!CmdLineParameters.ProjectStoreFilename.IsEmpty())
@@ -2242,7 +2242,7 @@ bool FPakWriterContext::Initialize(const FPakCommandLineParameters& InCmdLinePar
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("Failed loading project store '%s'"), *CmdLineParameters.ProjectStoreFilename);
+			UE_LOGF(LogPakFile, Fatal, "Failed loading project store '%ls'", *CmdLineParameters.ProjectStoreFilename);
 		}
 	}
 
@@ -2256,7 +2256,7 @@ bool FPakWriterContext::Initialize(const FPakCommandLineParameters& InCmdLinePar
 	{
 		// NoPluginCompression sets are empty
 
-		UE_LOG(LogPakFile, Display, TEXT("Oodle enabled on 'NoPluginCompression' files"));
+		UE_LOGF(LogPakFile, Display, "Oodle enabled on 'NoPluginCompression' files");
 	}
 	else
 	{
@@ -2306,7 +2306,7 @@ bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInput
 	}
 	if (!OutputPakFile->PakFileHandle)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Unable to create pak file \"%s\"."), Filename);
+		UE_LOGF(LogPakFile, Error, "Unable to create pak file \"%ls\".", Filename);
 		return false;
 	}
 
@@ -2319,14 +2319,14 @@ bool FPakWriterContext::AddPakFile(const TCHAR* Filename, const TArray<FPakInput
 		}
 		if (!OutputPakFile->PakFileRegionsHandle)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Unable to create pak regions file \"%s\"."), *RegionsFilename);
+			UE_LOGF(LogPakFile, Error, "Unable to create pak regions file \"%ls\".", *RegionsFilename);
 			return false;
 		}
 	}
 
 	if (InKeyChain.GetPrincipalEncryptionKey())
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Using encryption key '%s' [%s]"), *InKeyChain.GetPrincipalEncryptionKey()->Name, *InKeyChain.GetPrincipalEncryptionKey()->Guid.ToString());
+		UE_LOGF(LogPakFile, Display, "Using encryption key '%ls' [%ls]", *InKeyChain.GetPrincipalEncryptionKey()->Name, *InKeyChain.GetPrincipalEncryptionKey()->Guid.ToString());
 	}
 
 	OutputPakFile->Info.bEncryptedIndex = (InKeyChain.GetPrincipalEncryptionKey() && CmdLineParameters.EncryptIndex);
@@ -2637,7 +2637,7 @@ void FPakWriterContext::WriterThreadFunc()
 				check(PaddingRequired < RealFileSize);
 				if (PaddingRequired > 0)
 				{
-					UE_LOG(LogPakFile, Verbose, TEXT("%14llu - %14llu : %14llu padding."), PakFileHandle->Tell(), PakFileHandle->Tell() + PaddingRequired, PaddingRequired);
+					UE_LOGF(LogPakFile, Verbose, "%14llu - %14llu : %14llu padding.", PakFileHandle->Tell(), PakFileHandle->Tell() + PaddingRequired, PaddingRequired);
 					while (PaddingRequired > 0)
 					{
 						int64 AmountToWrite = FMath::Min(PaddingRequired, PaddingBuffer.Num());
@@ -2662,7 +2662,7 @@ void FPakWriterContext::WriterThreadFunc()
 					check(PaddingBuffer.Num() >= PaddingRequired);
 
 					{
-						UE_LOG(LogPakFile, Verbose, TEXT("%14llu - %14llu : %14llu bulk padding."), PakFileHandle->Tell(), PakFileHandle->Tell() + PaddingRequired, PaddingRequired);
+						UE_LOGF(LogPakFile, Verbose, "%14llu - %14llu : %14llu bulk padding.", PakFileHandle->Tell(), PakFileHandle->Tell() + PaddingRequired, PaddingRequired);
 						PakFileHandle->Serialize(PaddingBuffer.GetData(), PaddingRequired);
 						check(PakFileHandle->Tell() == NewEntryOffset);
 					}
@@ -2719,7 +2719,7 @@ void FPakWriterContext::WriterThreadFunc()
 						check(PaddingSize >= 0);
 						if (PaddingSize)
 						{
-							UE_LOG(LogPakFile, Verbose, TEXT("%14llu - %14llu : %14llu patch padding."), PakFileHandle->Tell(), PakFileHandle->Tell() + PaddingSize, PaddingSize);
+							UE_LOGF(LogPakFile, Verbose, "%14llu - %14llu : %14llu patch padding.", PakFileHandle->Tell(), PakFileHandle->Tell() + PaddingSize, PaddingSize);
 							check(PaddingSize <= PaddingBuffer.Num());
 
 							//have to pad manually with 0's.  File locations skipped by Seek and never written are uninitialized which would defeat the whole purpose
@@ -2784,7 +2784,7 @@ void FPakWriterContext::WriterThreadFunc()
 					FFileRegion::AccumulateFileRegions(OutputEntry->PakFile->AllFileRegions, Offset, PayloadOffset, EndOffset, CurrentFileRegions);
 				}
 
-				UE_LOG(LogPakFile, Verbose, TEXT("%14llu [header] - %14llu - %14llu : %14llu header+file %s."), Offset, PayloadOffset, EndOffset, EndOffset - Offset, *NewEntry.Filename);
+				UE_LOGF(LogPakFile, Verbose, "%14llu [header] - %14llu - %14llu : %14llu header+file %ls.", Offset, PayloadOffset, EndOffset, EndOffset - Offset, *NewEntry.Filename);
 			}
 
 			// Update offset now and store it in the index (and only in index)
@@ -2842,7 +2842,7 @@ bool FPakWriterContext::Flush()
 				{
 					break;
 				}
-				UE_LOG(LogPakFile, Display, TEXT("Writing entries (%llu/%llu)..."), RetiredEntriesCount.Load(), TotalEntriesCount);
+				UE_LOGF(LogPakFile, Display, "Writing entries (%llu/%llu)...", RetiredEntriesCount.Load(), TotalEntriesCount);
 			}
 		}
 
@@ -2852,18 +2852,18 @@ bool FPakWriterContext::Flush()
 
 		if (bPakFileIsEmpty)
 		{
-			UE_LOG(LogPakFile, Display, TEXT("Created empty pak file: %s"), *OutputPakFile->Filename);
+			UE_LOGF(LogPakFile, Display, "Created empty pak file: %ls", *OutputPakFile->Filename);
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Display, TEXT("Created pak file: %s"), *OutputPakFile->Filename);
+			UE_LOGF(LogPakFile, Display, "Created pak file: %ls", *OutputPakFile->Filename);
 		}
 
 		for (FOutputPakFileEntry& OutputEntry : OutputPakFile->Entries)
 		{
 			if (!OutputEntry.bSomeCompressionSucceeded)
 			{
-				UE_LOG(LogPakFile, Verbose, TEXT("File \"%s\" did not get small enough from compression, or compression failed."), *OutputEntry.InputPair.Source);
+				UE_LOGF(LogPakFile, Verbose, "File \"%ls\" did not get small enough from compression, or compression failed.", *OutputEntry.InputPair.Source);
 			}
 			if (OutputEntry.bCopiedToPak)
 			{
@@ -2882,22 +2882,22 @@ bool FPakWriterContext::Flush()
 					float PercentLess = ((float)OutputEntry.Entry.Info.Size / ((float)OutputEntry.Entry.Info.UncompressedSize / 100.f));
 					if (OutputEntry.InputPair.SuggestedOrder < MAX_uint64)
 					{
-						UE_LOG(LogPakFile, Verbose, TEXT("Added compressed %sfile \"%s\", %.2f%% of original size. Compressed with %s, Size %lld bytes, Original Size %lld bytes (order %llu)."), EncryptedString, *OutputEntry.Entry.Filename, PercentLess, *OutputEntry.CompressionMethod.ToString(), OutputEntry.Entry.Info.Size, OutputEntry.Entry.Info.UncompressedSize, OutputEntry.InputPair.SuggestedOrder);
+						UE_LOGF(LogPakFile, Verbose, "Added compressed %lsfile \"%ls\", %.2f%% of original size. Compressed with %ls, Size %lld bytes, Original Size %lld bytes (order %llu).", EncryptedString, *OutputEntry.Entry.Filename, PercentLess, *OutputEntry.CompressionMethod.ToString(), OutputEntry.Entry.Info.Size, OutputEntry.Entry.Info.UncompressedSize, OutputEntry.InputPair.SuggestedOrder);
 					}
 					else
 					{
-						UE_LOG(LogPakFile, Verbose, TEXT("Added compressed %sfile \"%s\", %.2f%% of original size. Compressed with %s, Size %lld bytes, Original Size %lld bytes (no order given)."), EncryptedString, *OutputEntry.Entry.Filename, PercentLess, *OutputEntry.CompressionMethod.ToString(), OutputEntry.Entry.Info.Size, OutputEntry.Entry.Info.UncompressedSize);
+						UE_LOGF(LogPakFile, Verbose, "Added compressed %lsfile \"%ls\", %.2f%% of original size. Compressed with %ls, Size %lld bytes, Original Size %lld bytes (no order given).", EncryptedString, *OutputEntry.Entry.Filename, PercentLess, *OutputEntry.CompressionMethod.ToString(), OutputEntry.Entry.Info.Size, OutputEntry.Entry.Info.UncompressedSize);
 					}
 				}
 				else
 				{
 					if (OutputEntry.InputPair.SuggestedOrder < MAX_uint64)
 					{
-						UE_LOG(LogPakFile, Verbose, TEXT("Added %sfile \"%s\", %lld bytes (order %llu)."), EncryptedString, *OutputEntry.Entry.Filename, OutputEntry.Entry.Info.Size, OutputEntry.InputPair.SuggestedOrder);
+						UE_LOGF(LogPakFile, Verbose, "Added %lsfile \"%ls\", %lld bytes (order %llu).", EncryptedString, *OutputEntry.Entry.Filename, OutputEntry.Entry.Info.Size, OutputEntry.InputPair.SuggestedOrder);
 					}
 					else
 					{
-						UE_LOG(LogPakFile, Verbose, TEXT("Added %sfile \"%s\", %lld bytes (no order given)."), EncryptedString, *OutputEntry.Entry.Filename, OutputEntry.Entry.Info.Size);
+						UE_LOGF(LogPakFile, Verbose, "Added %lsfile \"%ls\", %lld bytes (no order given).", EncryptedString, *OutputEntry.Entry.Filename, OutputEntry.Entry.Info.Size);
 					}
 				}
 			}
@@ -2905,11 +2905,11 @@ bool FPakWriterContext::Flush()
 			{
 				if (OutputEntry.InputPair.bIsDeleteRecord)
 				{
-					UE_LOG(LogPakFile, Verbose, TEXT("Created delete record for file \"%s\"."), *OutputEntry.InputPair.Source);
+					UE_LOGF(LogPakFile, Verbose, "Created delete record for file \"%ls\".", *OutputEntry.InputPair.Source);
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Missing file \"%s\" will not be added to PAK file."), *OutputEntry.InputPair.Source);
+					UE_LOGF(LogPakFile, Warning, "Missing file \"%ls\" will not be added to PAK file.", *OutputEntry.InputPair.Source);
 				}
 			}
 		}
@@ -2967,7 +2967,7 @@ bool FPakWriterContext::Flush()
 				if (OutputPakFile->Compressor_Stat_Count[MethodIndex])
 				{
 					FName CompressionMethod = CompressionFormatsAndNone[MethodIndex];
-					UE_LOG(LogPakFile, Display, TEXT("CompressionFormat %d [%s] : %d files, %lld -> %lld bytes"), MethodIndex, *(CompressionMethod.ToString()),
+					UE_LOGF(LogPakFile, Display, "CompressionFormat %d [%ls] : %d files, %lld -> %lld bytes", MethodIndex, *(CompressionMethod.ToString()),
 						OutputPakFile->Compressor_Stat_Count[MethodIndex],
 						OutputPakFile->Compressor_Stat_RawBytes[MethodIndex],
 						OutputPakFile->Compressor_Stat_CompBytes[MethodIndex]
@@ -2975,7 +2975,7 @@ bool FPakWriterContext::Flush()
 				}
 			}
 
-			UE_LOG(LogPakFile, Display, TEXT("Added %d files, %lld bytes total"), OutputPakFile->Index.Num(), TotalPakFileSize);
+			UE_LOGF(LogPakFile, Display, "Added %d files, %lld bytes total", OutputPakFile->Index.Num(), TotalPakFileSize);
 			UE_LOG(LogPakFile, Display, TEXT("PrimaryIndex size: %" INT64_FMT " bytes"), Footer.PrimaryIndexSize);
 			UE_LOG(LogPakFile, Display, TEXT("PathHashIndex size: %" INT64_FMT " bytes"), Footer.PathHashIndexSize);
 			UE_LOG(LogPakFile, Display, TEXT("FullDirectoryIndex size: %" INT64_FMT " bytes"), Footer.FullDirectoryIndexSize);
@@ -2987,7 +2987,7 @@ bool FPakWriterContext::Flush()
 
 			if (OutputPakFile->RehydratedCount > 0)
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Asset Rehydration"));
+				UE_LOGF(LogPakFile, Display, "Asset Rehydration");
 
 				UE_LOG(LogPakFile, Display, TEXT("  Rehydrated: %" UINT64_FMT " payloads"), OutputPakFile->RehydratedCount);
 				UE_LOG(LogPakFile, Display, TEXT("  Rehydrated: %" UINT64_FMT " bytes (%.2fMB)"), OutputPakFile->RehydratedBytes, (float)OutputPakFile->RehydratedBytes / 1024.0f / 1024.0f);
@@ -2995,7 +2995,7 @@ bool FPakWriterContext::Flush()
 
 			if (OutputPakFile->TotalEncryptedDataSize)
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Encryption - ENABLED"));
+				UE_LOGF(LogPakFile, Display, "Encryption - ENABLED");
 				UE_LOG(LogPakFile, Display, TEXT("  Files: %" UINT64_FMT), OutputPakFile->TotalEncryptedFiles);
 
 				if (OutputPakFile->Info.bEncryptedIndex)
@@ -3004,7 +3004,7 @@ bool FPakWriterContext::Flush()
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Display, TEXT("  Index: Unencrypted"));
+					UE_LOGF(LogPakFile, Display, "  Index: Unencrypted");
 				}
 
 
@@ -3012,20 +3012,20 @@ bool FPakWriterContext::Flush()
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Encryption - DISABLED"));
+				UE_LOGF(LogPakFile, Display, "Encryption - DISABLED");
 			}
 
 			if (OutputPakFile->TotalEncryptedFiles < OutputPakFile->TotalRequestedEncryptedFiles)
 			{
 				UE_LOG(LogPakFile, Display, TEXT("%" UINT64_FMT " files requested encryption, but no AES key was supplied! Encryption was skipped for these files"), OutputPakFile->TotalRequestedEncryptedFiles);
 			}
-			UE_LOG(LogPakFile, Display, TEXT(""));
+			UE_LOGF(LogPakFile, Display, "");
 		}
 	}
 
 	WriterThread.Wait();
 	CompressionThread.Wait();
-	UE_LOG(LogPakFile, Display, TEXT("Writer and Compression Threads exited."));
+	UE_LOGF(LogPakFile, Display, "Writer and Compression Threads exited.");
 
 	if (TotalFilesWithPoorForcedCompression > 0)
 	{
@@ -3033,12 +3033,12 @@ bool FPakWriterContext::Flush()
 	}
 
 #if DETAILED_UNREALPAK_TIMING
-	UE_LOG(LogPakFile, Display, TEXT("Detailed timing stats"));
-	UE_LOG(LogPakFile, Display, TEXT("Compression time: %lf"), ((double)GCompressionTime) * FPlatformTime::GetSecondsPerCycle());
-	UE_LOG(LogPakFile, Display, TEXT("DDC Hits: %d"), GDDCHits);
-	UE_LOG(LogPakFile, Display, TEXT("DDC Misses: %d"), GDDCMisses);
-	UE_LOG(LogPakFile, Display, TEXT("DDC Sync Read Time: %lf"), ((double)GDDCSyncReadTime) * FPlatformTime::GetSecondsPerCycle());
-	UE_LOG(LogPakFile, Display, TEXT("DDC Sync Write Time: %lf"), ((double)GDDCSyncWriteTime) * FPlatformTime::GetSecondsPerCycle());
+	UE_LOGF(LogPakFile, Display, "Detailed timing stats");
+	UE_LOGF(LogPakFile, Display, "Compression time: %lf", ((double)GCompressionTime) * FPlatformTime::GetSecondsPerCycle());
+	UE_LOGF(LogPakFile, Display, "DDC Hits: %d", GDDCHits);
+	UE_LOGF(LogPakFile, Display, "DDC Misses: %d", GDDCMisses);
+	UE_LOGF(LogPakFile, Display, "DDC Sync Read Time: %lf", ((double)GDDCSyncReadTime) * FPlatformTime::GetSecondsPerCycle());
+	UE_LOGF(LogPakFile, Display, "DDC Sync Write Time: %lf", ((double)GDDCSyncWriteTime) * FPlatformTime::GetSecondsPerCycle());
 #endif
 
 	if (CmdLineParameters.CsvPath.Len() > 0)
@@ -3270,7 +3270,7 @@ bool TestPakFile(const TCHAR* Filename, bool TestHashes)
 	}
 	else
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Unable to open pak file \"%s\"."), Filename);
+		UE_LOGF(LogPakFile, Error, "Unable to open pak file \"%ls\".", Filename);
 		return false;
 	}
 }
@@ -3287,7 +3287,7 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 
 	if (PakFile.IsValid())
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Listing %s with mount point \"%s\""),
+		UE_LOGF(LogPakFile, Display, "Listing %ls with mount point \"%ls\"",
 			*FPaths::GetCleanFilename(InPakFilename), *PakFile.GetMountPoint());
 
 		TArray<TPair<TOptional<FString>, FPakEntry>> Records;
@@ -3340,7 +3340,7 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 			TUniquePtr<FArchive> OutputArchive(IFileManager::Get().CreateFileWriter(*CSVFilename, WriteFlags));
 			if (!OutputArchive.IsValid())
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Failed to save CSV file %s"), *CSVFilename);
+				UE_LOGF(LogPakFile, Display, "Failed to save CSV file %ls", *CSVFilename);
 				return false;
 			}
 
@@ -3381,7 +3381,7 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 			}
 
 			OutputArchive->Flush();
-			UE_LOG(LogPakFile, Display, TEXT("Saved CSV file to %s"), *CSVFilename);
+			UE_LOGF(LogPakFile, Display, "Saved CSV file to %ls", *CSVFilename);
 			return true;
 		}
 
@@ -3421,7 +3421,7 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 					}
 					else
 					{
-						UE_LOG(LogPakFile, Error, TEXT("Error parsing inspect chunk range '%s'"), *InspectChunkRangeString);
+						UE_LOGF(LogPakFile, Error, "Error parsing inspect chunk range '%ls'", *InspectChunkRangeString);
 					}
 				}
 			}
@@ -3461,7 +3461,7 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 			}
 			FileSize += Entry.Size;
 		}
-		UE_LOG(LogPakFile, Display, TEXT("%d files (%lld bytes), (%lld filtered bytes)."), FileCount, FileSize, FilteredSize);
+		UE_LOGF(LogPakFile, Display, "%d files (%lld bytes), (%lld filtered bytes).", FileCount, FileSize, FilteredSize);
 
 		return true;
 	}
@@ -3469,7 +3469,7 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 	{
 		if (PakFile.GetInfo().Magic != 0 && PakFile.GetInfo().EncryptionKeyGuid.IsValid() && !InKeyChain.GetEncryptionKeys().Contains(PakFile.GetInfo().EncryptionKeyGuid))
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("Missing encryption key %s for pak file \"%s\"."), *PakFile.GetInfo().EncryptionKeyGuid.ToString(), InPakFilename);
+			UE_LOGF(LogPakFile, Fatal, "Missing encryption key %ls for pak file \"%ls\".", *PakFile.GetInfo().EncryptionKeyGuid.ToString(), InPakFilename);
 		}
 		else if (LegacyListIoStoreContainer(InPakFilename, SizeFilter, CSVFilename, InKeyChain))
 		{
@@ -3477,7 +3477,7 @@ bool ListFilesInPak(const TCHAR * InPakFilename, int64 SizeFilter, bool bInclude
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("Unable to open pak file \"%s\"."), InPakFilename);
+			UE_LOGF(LogPakFile, Fatal, "Unable to open pak file \"%ls\".", InPakFilename);
 		}
 
 		return false;
@@ -3548,7 +3548,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 	}
 	if (PakFileList.Num() == 0)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("No pak files found searching \"%s\"."), *InputPath);
+		UE_LOGF(LogPakFile, Error, "No pak files found searching \"%ls\".", *InputPath);
 		return false;
 	}
 	
@@ -3579,7 +3579,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 			const bool bIncludeDeleted = true;
 			if (!PakFile.HasFilenames())
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot audit."));
+				UE_LOGF(LogPakFile, Error, "Pakfiles were loaded without Filenames, cannot audit.");
 				return false;
 			}
 
@@ -3622,7 +3622,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Unable to open pak file \"%s\"."), *PakFilename);
+			UE_LOGF(LogPakFile, Error, "Unable to open pak file \"%ls\".", *PakFilename);
 			return false;
 		}
 	}
@@ -3636,7 +3636,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 		CSVFileWriter = IFileManager::Get().CreateFileWriter(*CSVFilename);
 		if (CSVFileWriter == nullptr)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Unable to open csv file \"%s\"."), *CSVFilename);
+			UE_LOGF(LogPakFile, Error, "Unable to open csv file \"%ls\".", *CSVFilename);
 			return false;
 		}
 	}
@@ -3650,7 +3650,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Display, TEXT("%s"), *Text );
+			UE_LOGF(LogPakFile, Display, "%ls", *Text );
 		}
 	};
 
@@ -3658,7 +3658,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 	TMap<FString,uint64> CachedOpenOrder;
 	if( bHasOpenOrder )
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Checking open order data") );
+		UE_LOGF(LogPakFile, Display, "Checking open order data" );
 		for (auto Itr : FileRevisions)
 		{
 			const FString& AssetPath = Itr.Key;
@@ -3688,7 +3688,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 	//log every file, sorted alphabetically
 	if( bSortByOrdering && bHasOpenOrder )
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Sorting pak audit data by open order") );
+		UE_LOGF(LogPakFile, Display, "Sorting pak audit data by open order" );
 		FileRevisions.KeySort([&]( const FString& A, const FString& B )
 		{
 			return FindOpenOrder(A) < FindOpenOrder(B);
@@ -3700,7 +3700,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 	}
 	else
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Sorting pak audit data by name") );
+		UE_LOGF(LogPakFile, Display, "Sorting pak audit data by name" );
 		FileRevisions.KeySort([]( const FString& A, const FString& B )
 		{
 			return A.Compare(B, ESearchCase::IgnoreCase) < 0;
@@ -3715,7 +3715,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 	int NumSeeks = 0;
 	int NumReads = 0;
 
-	UE_CLOG((CSVFileWriter!=nullptr),LogPakFile, Display, TEXT("Writing pak audit CSV file %s..."), *CSVFilename );
+	UE_CLOGF((CSVFileWriter!=nullptr),LogPakFile, Display, "Writing pak audit CSV file %ls...", *CSVFilename );
 	WriteCSVLine( TEXT("AssetName,State,Pak,Prev.Pak,Rev,Prev.Rev,Size,AssetPath,Patch.Chunk,OpenOrder" ) );
 	for (auto Itr : FileRevisions)
 	{
@@ -3818,7 +3818,7 @@ bool AuditPakFiles( const FString& InputPath, bool bOnlyDeleted, const FString& 
 	//write seek summary
 	if( bSortByOrdering && bHasOpenOrder && NumReads > 0 )
 	{
-		UE_LOG( LogPakFile, Display, TEXT("%d guaranteed seeks out of %d files read (%.2f%%) with the given open order"), NumSeeks, NumReads, (float)(NumSeeks*100.0) / (float)NumReads );
+		UE_LOGF( LogPakFile, Display, "%d guaranteed seeks out of %d files read (%.2f%%) with the given open order", NumSeeks, NumReads, (float)(NumSeeks*100.0) / (float)NumReads );
 	}
 
 	return true;
@@ -3828,7 +3828,7 @@ bool ListFilesAtOffset( const TCHAR* InPakFileName, const TArray<int64>& InOffse
 {
 	if( InOffsets.Num() == 0 )
 	{
-		UE_LOG(LogPakFile, Error, TEXT("No offsets specified") );
+		UE_LOGF(LogPakFile, Error, "No offsets specified" );
 		return false;
 	}
 
@@ -3836,11 +3836,11 @@ bool ListFilesAtOffset( const TCHAR* InPakFileName, const TArray<int64>& InOffse
 	FPakFile& PakFile = *PakFilePtr;
 	if (!PakFile.IsValid())
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Failed to open %s"), InPakFileName );
+		UE_LOGF(LogPakFile, Error, "Failed to open %ls", InPakFileName );
 		return false;
 	}
 
-	UE_LOG( LogPakFile, Display, TEXT("%-12s%-12s%-12s%s"), TEXT("Offset"), TEXT("File Offset"), TEXT("File Size"), TEXT("File Name") );
+	UE_LOGF( LogPakFile, Display, "%-12ls%-12ls%-12ls%ls", TEXT("Offset"), TEXT("File Offset"), TEXT("File Size"), TEXT("File Name") );
 
 	TArray<int64> OffsetsToCheck = InOffsets;
 	FSharedPakReader PakReader = PakFile.GetSharedReader(NULL);
@@ -3885,13 +3885,13 @@ bool ShowCompressionBlockCRCs( const TCHAR* InPakFileName, TArray<int64>& InOffs
 	FPakFile& PakFile = *PakFilePtr;
 	if (!PakFile.IsValid())
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Failed to open %s"), InPakFileName );
+		UE_LOGF(LogPakFile, Error, "Failed to open %ls", InPakFileName );
 		return false;
 	}
 
 	// read the pak file and iterate over all given offsets
 	FSharedPakReader PakReader = PakFile.GetSharedReader(NULL);
-	UE_LOG(LogPakFile, Display, TEXT("") );
+	UE_LOGF(LogPakFile, Display, "" );
 	for( int64 Offset : InOffsets )
 	{
 		//sanity check the offset
@@ -3918,19 +3918,19 @@ bool ShowCompressionBlockCRCs( const TCHAR* InPakFileName, TArray<int64>& InOffs
 		}
 		if (Entry == nullptr)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Offset: %lld - no entry found."), Offset );
+			UE_LOGF(LogPakFile, Error, "Offset: %lld - no entry found.", Offset );
 			continue;
 		}
 
 		// sanity check
 		if (Entry->CompressionMethodIndex == 0)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("    Entry isn't compressed (not supported)") );
+			UE_LOGF(LogPakFile, Error, "    Entry isn't compressed (not supported)" );
 			continue;
 		}
 		if (Entry->IsDeleteRecord())
 		{
-			UE_LOG(LogPakFile, Error, TEXT("    Entry is deleted") );
+			UE_LOGF(LogPakFile, Error, "    Entry is deleted" );
 			continue;
 		}
 
@@ -3980,11 +3980,11 @@ bool ShowCompressionBlockCRCs( const TCHAR* InPakFileName, TArray<int64>& InOffs
 		}
 
 		FMemory::Free(PersistentBuffer);
-		UE_LOG(LogPakFile, Display, TEXT("") );
+		UE_LOGF(LogPakFile, Display, "" );
 
 	}
 
-	UE_LOG(LogPakFile, Display, TEXT("done") );
+	UE_LOGF(LogPakFile, Display, "done" );
 	return true;
 }
 
@@ -3992,13 +3992,13 @@ bool GeneratePIXMappingFile(const TArray<FString> InPakFileList, const FString& 
 {
 	if (!InPakFileList.Num())
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Pak file list can not be empty."));
+		UE_LOGF(LogPakFile, Error, "Pak file list can not be empty.");
 		return false;
 	}
 
 	if (!FPaths::DirectoryExists(OutputPath))
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Output path doesn't exist.  Create %s."), *OutputPath);
+		UE_LOGF(LogPakFile, Error, "Output path doesn't exist.  Create %ls.", *OutputPath);
 		FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*OutputPath);
 	}
 
@@ -4012,7 +4012,7 @@ bool GeneratePIXMappingFile(const TArray<FString> InPakFileList, const FString& 
 			CSVFileWriter = IFileManager::Get().CreateFileWriter(*OutputMappingFilename);
 			if (CSVFileWriter == nullptr)
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Unable to open csv file \"%s\"."), *OutputMappingFilename);
+				UE_LOGF(LogPakFile, Error, "Unable to open csv file \"%ls\".", *OutputMappingFilename);
 				return false;
 			}
 		}
@@ -4021,7 +4021,7 @@ bool GeneratePIXMappingFile(const TArray<FString> InPakFileList, const FString& 
 		FPakFile& PakFile = *PakFilePtr;
 		if (!PakFile.IsValid())
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Failed to open %s"), *PakFileName);
+			UE_LOGF(LogPakFile, Error, "Failed to open %ls", *PakFileName);
 			return false;
 		}
 
@@ -4031,7 +4031,7 @@ bool GeneratePIXMappingFile(const TArray<FString> InPakFileList, const FString& 
 		FSharedPakReader PakReader = PakFile.GetSharedReader(NULL);
 		if (!PakFile.HasFilenames())
 		{
-			UE_LOG(LogPakFile, Error, TEXT("PakFiles were loaded without filenames, cannot generate PIX mapping file."));
+			UE_LOGF(LogPakFile, Error, "PakFiles were loaded without filenames, cannot generate PIX mapping file.");
 			return false;
 		}
 
@@ -4078,8 +4078,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 	{
 		if (PakFileList.Num() > 1)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("ExtractFilesFromPak: Collecting the order of the files in a pak is not implemented when multiple packs are specified by wildcard. ")
-				TEXT("ExtractFilesFromPak was called on '%s', which matched %d pakfiles."), InPakFilename, PakFileList.Num());
+			UE_LOGF(LogPakFile, Error, "ExtractFilesFromPak: Collecting the order of the files in a pak is not implemented when multiple packs are specified by wildcard. " "ExtractFilesFromPak was called on '%ls', which matched %d pakfiles.", InPakFilename, PakFileList.Num());
 			return false;
 		}
 		OutOrderMap->Empty();
@@ -4115,7 +4114,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 			FString PakMountPoint = bUseMountPoint ? PakFile.GetMountPoint().Replace(TEXT("../../../"), TEXT("")) : TEXT("");
 			if (!PakFile.HasFilenames())
 			{
-				UE_LOG(LogPakFile, Error, TEXT("PakFiles were loaded without filenames, cannot extract."));
+				UE_LOGF(LogPakFile, Error, "PakFiles were loaded without filenames, cannot extract.");
 				return false;
 			}
 
@@ -4141,7 +4140,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 					if (Entry.IsDeleteRecord())
 					{
 						checkSlow(OutDeletedEntries);
-						UE_LOG(LogPakFile, Display, TEXT("Found delete record for \"%s\"."), *EntryFileName);
+						UE_LOGF(LogPakFile, Display, "Found delete record for \"%ls\".", *EntryFileName);
 
 						FPakInputPair DeleteRecord;
 						DeleteRecord.bIsDeleteRecord = true;
@@ -4162,7 +4161,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 						uint64 EntryHash = FXxHash64::HashBuffer(*EntryPath, EntryPath.Len() * sizeof(TCHAR)).Hash;
 						FString HashDir = FString::Printf(TEXT("%016llx"), EntryHash);
 						FString SafeDestFilename = FPaths::ConvertRelativePathToFull(DestPath / HashDir / FPaths::GetCleanFilename(EntryFileName));
-						UE_LOG(LogPakFile, Display, TEXT("Fixup extract path for \"%s\": from \"%s\" to \"%s\""),
+						UE_LOGF(LogPakFile, Display, "Fixup extract path for \"%ls\": from \"%ls\" to \"%ls\"",
 							*EntryFileName, *DestFilename, *SafeDestFilename);
 						DestFilename = SafeDestFilename;
 					}
@@ -4184,7 +4183,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 							{
 								UncompressCopyFile(*FileHandle, PakReader.GetArchive(), Entry, PersistentCompressionBuffer, CompressionBufferSize, InKeyChain, PakFile);
 							}
-							UE_LOG(LogPakFile, Display, TEXT("Extracted \"%s\" to \"%s\" Offset %lld."), *EntryFileName, *DestFilename, Entry.Offset);
+							UE_LOGF(LogPakFile, Display, "Extracted \"%ls\" to \"%ls\" Offset %lld.", *EntryFileName, *DestFilename, Entry.Offset);
 							ExtractedCount++;
 
 							if (OutOrderMap != nullptr)
@@ -4209,13 +4208,13 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 						}
 						else
 						{
-							UE_LOG(LogPakFile, Error, TEXT("Unable to create file \"%s\"."), *DestFilename);
+							UE_LOGF(LogPakFile, Error, "Unable to create file \"%ls\".", *DestFilename);
 							ErrorCount++;
 						}
 					}
 					else
 					{
-						UE_LOG(LogPakFile, Error, TEXT("PakEntry mismatch for \"%s\"."), *EntryFileName);
+						UE_LOGF(LogPakFile, Error, "PakEntry mismatch for \"%ls\".", *EntryFileName);
 						ErrorCount++;
 					}
 				}
@@ -4223,7 +4222,7 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 			FMemory::Free(Buffer);
 			FMemory::Free(PersistentCompressionBuffer);
 
-			UE_LOG(LogPakFile, Log, TEXT("Finished extracting %d (including %d errors)."), ExtractedCount, ErrorCount);
+			UE_LOGF(LogPakFile, Log, "Finished extracting %d (including %d errors).", ExtractedCount, ErrorCount);
 		}
 		else
 		{
@@ -4238,13 +4237,13 @@ bool ExtractFilesFromPak(const TCHAR* InPakFilename, TMap<FString, FFileInfo>& I
 				OutUsedEncryptionKeys,
 				&bIoStoreContainerIsSigned))
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Unable to open pak file \"%s\"."), *PakFilename);
+				UE_LOGF(LogPakFile, Error, "Unable to open pak file \"%ls\".", *PakFilename);
 				return false;
 			}
 
 			if (OutEntries)
 			{
-				UE_LOG(LogPakFile, Warning, TEXT("Generating response files from IoStore containers is not supported."));
+				UE_LOGF(LogPakFile, Warning, "Generating response files from IoStore containers is not supported.");
 			}
 
 			if (OutOrderMap)
@@ -4300,17 +4299,17 @@ bool DumpPakInfo(const FString& InPakFilename, const FKeyChain& InKeyChain)
 
 	const FPakInfo& Info = PakFile.GetInfo();
 
-	UE_LOG(LogPakFile, Display, TEXT("Pak File: %s"), *InPakFilename);
-	UE_LOG(LogPakFile, Display, TEXT("    Version: %d"), Info.Version);
+	UE_LOGF(LogPakFile, Display, "Pak File: %ls", *InPakFilename);
+	UE_LOGF(LogPakFile, Display, "    Version: %d", Info.Version);
 	UE_LOG(LogPakFile, Display, TEXT("    IndexOffset: %" INT64_FMT), Info.IndexOffset);
 	UE_LOG(LogPakFile, Display, TEXT("    IndexSize: %" INT64_FMT), Info.IndexSize);
-	UE_LOG(LogPakFile, Display, TEXT("    IndexHash: %s"), *Info.IndexHash.ToString());
-	UE_LOG(LogPakFile, Display, TEXT("    bEncryptedIndex: %d"), Info.bEncryptedIndex);
-	UE_LOG(LogPakFile, Display, TEXT("    EncryptionKeyGuid: %s"), *Info.EncryptionKeyGuid.ToString());
-	UE_LOG(LogPakFile, Display, TEXT("    CompressionMethods:"));
+	UE_LOGF(LogPakFile, Display, "    IndexHash: %ls", *Info.IndexHash.ToString());
+	UE_LOGF(LogPakFile, Display, "    bEncryptedIndex: %d", Info.bEncryptedIndex);
+	UE_LOGF(LogPakFile, Display, "    EncryptionKeyGuid: %ls", *Info.EncryptionKeyGuid.ToString());
+	UE_LOGF(LogPakFile, Display, "    CompressionMethods:");
 	for (FName Method : Info.CompressionMethods)
 	{
-		UE_LOG(LogPakFile, Display, TEXT("        %s"), *Method.ToString());
+		UE_LOGF(LogPakFile, Display, "        %ls", *Method.ToString());
 	}
 
 	return true;
@@ -4331,11 +4330,11 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 	FPakFile& PakFile2 = *PakFilePtr2;
 	if (PakFile1.IsValid() && PakFile2.IsValid())
 	{		
-		UE_LOG(LogPakFile, Log, TEXT("FileEventType, FileName, Size1, Size2"));
+		UE_LOGF(LogPakFile, Log, "FileEventType, FileName, Size1, Size2");
 
 		if (!PakFile1.HasFilenames() || !PakFile2.HasFilenames())
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot diff."));
+			UE_LOGF(LogPakFile, Error, "Pakfiles were loaded without Filenames, cannot diff.");
 			return false;
 		}
 
@@ -4363,7 +4362,7 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 
 			if (!EntryInfo1.IndexDataEquals(Entry1))
 			{
-				UE_LOG(LogPakFile, Log, TEXT("PakEntry1Invalid, %s, 0, 0"), *PAK1FileName);
+				UE_LOGF(LogPakFile, Log, "PakEntry1Invalid, %ls, 0, 0", *PAK1FileName);
 				continue;
 			}
 			
@@ -4386,7 +4385,7 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 			EntryInfo2.Serialize(PakReader2.GetArchive(), PakFile2.GetInfo().Version);
 			if (!EntryInfo2.IndexDataEquals(Entry2))
 			{
-				UE_LOG(LogPakFile, Log, TEXT("PakEntry2Invalid, %s, 0, 0"), *PAK1FileName);
+				UE_LOGF(LogPakFile, Log, "PakEntry2Invalid, %ls, 0, 0", *PAK1FileName);
 				continue;;
 			}
 
@@ -4461,7 +4460,7 @@ bool DiffFilesInPaks(const FString& InPakFilename1, const FString& InPakFilename
 		FMemory::Free(Buffer);
 		Buffer = nullptr;
 
-		UE_LOG(LogPakFile, Display, TEXT("Unique to first pak: %i, Unique to second pak: %i, Num Different: %i, NumEqual: %i"), NumUniquePAK1, NumUniquePAK2, NumDifferentContents, NumEqualContents);
+		UE_LOGF(LogPakFile, Display, "Unique to first pak: %i, Unique to second pak: %i, Num Different: %i, NumEqual: %i", NumUniquePAK1, NumUniquePAK2, NumDifferentContents, NumEqualContents);
 		return true;
 	}
 	else if (LegacyDiffIoStoreContainers(*InPakFilename1, *InPakFilename2, bLogUniques1, bLogUniques2, InKeyChain1, &InKeyChain2))
@@ -4535,7 +4534,7 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 			FString PakMountPoint = bUseMountPoint ? PakFile.GetMountPoint().Replace(TEXT("../../../"), TEXT("")) : TEXT("");
 			if (!PakFile.HasFilenames())
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot GenerateHashesFromPak."));
+				UE_LOGF(LogPakFile, Error, "Pakfiles were loaded without Filenames, cannot GenerateHashesFromPak.");
 				return false;
 			}
 
@@ -4596,7 +4595,7 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 								UncompressCopyFile(*FileHandle, PakReader.GetArchive(), Entry, PersistentCompressionBuffer, CompressionBufferSize, InKeyChain, PakFile);
 							}
 
-							UE_LOG(LogPakFile, Display, TEXT("Generated hash for \"%s\""), *FullFilename);
+							UE_LOGF(LogPakFile, Display, "Generated hash for \"%ls\"", *FullFilename);
 							GenerateHashForFile(MemoryFile.GetData(), MemoryFile.TotalSize(), FileHash);
 							FileHash.PatchIndex = PakPriority;
 							FileHash.bIsDeleteRecord = false;
@@ -4605,14 +4604,14 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 						}
 						/*else
 						{
-						UE_LOG(LogPakFile, Error, TEXT("Unable to create file \"%s\"."), *DestFilename);
+						UE_LOGF(LogPakFile, Error, "Unable to create file \"%ls\".", *DestFilename);
 						ErrorCount++;
 						}*/
 
 					}
 					else
 					{
-						UE_LOG(LogPakFile, Error, TEXT("Serialized hash mismatch for \"%s\"."), **It.TryGetFilename());
+						UE_LOGF(LogPakFile, Error, "Serialized hash mismatch for \"%ls\".", **It.TryGetFilename());
 						ErrorCount++;
 					}
 				}
@@ -4633,11 +4632,11 @@ bool GenerateHashesFromPak(const TCHAR* InPakFilename, const TCHAR* InDestPakFil
 			FMemory::Free(Buffer);
 			FMemory::Free(PersistentCompressionBuffer);
 
-			UE_LOG(LogPakFile, Log, TEXT("Finished extracting %d files (including %d errors)."), FileCount, ErrorCount);
+			UE_LOGF(LogPakFile, Log, "Finished extracting %d files (including %d errors).", FileCount, ErrorCount);
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Unable to open pak file \"%s\"."), *PakFilename);
+			UE_LOGF(LogPakFile, Error, "Unable to open pak file \"%ls\".", *PakFilename);
 			return false;
 		}
 	}
@@ -4668,12 +4667,12 @@ bool FileIsIdentical(FString SourceFile, FString DestFilename, const FFileInfo* 
 		if (GenerateHashForFile(SourceFile, SourceFileHash) == false)
 		{
 			// file size doesn't match 
-			UE_LOG(LogPakFile, Display, TEXT("Source file size %s doesn't exist will be included in build"), *SourceFile);
+			UE_LOGF(LogPakFile, Display, "Source file size %ls doesn't exist will be included in build", *SourceFile);
 			return false;;
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Generated hash for file %s but it should have been in the FileHashes array"), *SourceFile);
+			UE_LOGF(LogPakFile, Warning, "Generated hash for file %ls but it should have been in the FileHashes array", *SourceFile);
 		}
 	}
 	else
@@ -4685,14 +4684,14 @@ bool FileIsIdentical(FString SourceFile, FString DestFilename, const FFileInfo* 
 	if (GenerateHashForFile(DestFilename, DestFileHash) == false)
 	{
 		// destination file was removed don't really care about it
-		UE_LOG(LogPakFile, Display, TEXT("File was removed from destination cooked content %s not included in patch"), *DestFilename);
+		UE_LOGF(LogPakFile, Display, "File was removed from destination cooked content %ls not included in patch", *DestFilename);
 		return false;
 	}
 
 	int32 Diff = FMemory::Memcmp(&SourceFileHash.Hash, &DestFileHash.Hash, sizeof(DestFileHash.Hash));
 	if (Diff != 0)
 	{
-		UE_LOG(LogPakFile, Display, TEXT("Source file hash for %s doesn't match dest file hash %s and will be included in patch"), *SourceFile, *DestFilename);
+		UE_LOGF(LogPakFile, Display, "Source file hash for %ls doesn't match dest file hash %ls and will be included in patch", *SourceFile, *DestFilename);
 		return false;
 	}
 
@@ -4761,13 +4760,13 @@ int32 AddOrphanedFiles(const TArray<FPakInputPair>& FilesToPak, const TArray<int
 			{
 				if (!IncludeFilesMask[i])
 				{
-					//UE_LOG(LogPakFile, Display, TEXT("Added %s because %s is already included"), *FilesToPak[i].Source, *FilesToPak[CounterpartFileIndex].Source);
+					//UE_LOGF(LogPakFile, Display, "Added %ls because %ls is already included", *FilesToPak[i].Source, *FilesToPak[CounterpartFileIndex].Source);
 					IncludeFilesMask[i] = true;
 					OutSizeIncrease += FileSizes[i];
 				}
 				else
 				{
-					//UE_LOG(LogPakFile, Display, TEXT("Added %s because %s is already included"), *FilesToPak[CounterpartFileIndex].Source, *FilesToPak[i].Source);
+					//UE_LOGF(LogPakFile, Display, "Added %ls because %ls is already included", *FilesToPak[CounterpartFileIndex].Source, *FilesToPak[i].Source);
 					IncludeFilesMask[CounterpartFileIndex] = true;
 					OutSizeIncrease += FileSizes[CounterpartFileIndex];
 				}
@@ -4911,7 +4910,7 @@ bool DoIncrementalGapFilling(const TArray<FPakInputPair>& FilesToPak, const TArr
 
 void ApplyGapFilling(const TArray<FPakInputPair>& FilesToPak, const TArray<int64>& FileSizes, const TArray<int32>& UAssetToUexpMapping, TBitArray<>& IncludeFilesMask, const FPatchSeekOptParams& SeekOptParams)
 {
-	UE_CLOG(SeekOptParams.MaxGapSize == 0, LogPakFile, Fatal, TEXT("ApplyGapFilling requires MaxGapSize > 0"));
+	UE_CLOGF(SeekOptParams.MaxGapSize == 0, LogPakFile, Fatal, "ApplyGapFilling requires MaxGapSize > 0");
 	check(SeekOptParams.MaxGapSize > 0);
 	float FragmentationPercentageOriginal = GetFragmentationPercentage(FilesToPak, IncludeFilesMask, SeekOptParams.MaxAdjacentOrderDiff, true);
 	float FragmentationPercentageOriginalPrimary = GetFragmentationPercentage(FilesToPak, IncludeFilesMask, SeekOptParams.MaxAdjacentOrderDiff, false);
@@ -4931,14 +4930,14 @@ void ApplyGapFilling(const TArray<FPakInputPair>& FilesToPak, const TArray<int64
 	case ESeekOptMode::Incremental:
 	case ESeekOptMode::Incremental_OnlyPrimaryOrder:
 	{
-		UE_CLOG(SeekOptParams.MaxInflationPercent == 0.0f, LogPakFile, Fatal, TEXT("ESeekOptMode::Incremental* requires MaxInflationPercent > 0.0"));
+		UE_CLOGF(SeekOptParams.MaxInflationPercent == 0.0f, LogPakFile, Fatal, "ESeekOptMode::Incremental* requires MaxInflationPercent > 0.0");
 		bool bFillSecondaryOrderFiles = (SeekOptParams.Mode == ESeekOptMode::Incremental);
 		DoIncrementalGapFilling(FilesToPak, FileSizes, UAssetToUexpMapping, IncludeFilesMask, MinIncrementalGapSize, SeekOptParams.MaxGapSize, SeekOptParams.MaxAdjacentOrderDiff, true, bFillSecondaryOrderFiles, IncrementalMaxPatchSize);
 	}
 	break;
 	case ESeekOptMode::Incremental_PrimaryThenSecondary:
 	{
-		UE_CLOG(SeekOptParams.MaxInflationPercent == 0.0f, LogPakFile, Fatal, TEXT("ESeekOptMode::Incremental* requires MaxInflationPercent > 0.0"));
+		UE_CLOGF(SeekOptParams.MaxInflationPercent == 0.0f, LogPakFile, Fatal, "ESeekOptMode::Incremental* requires MaxInflationPercent > 0.0");
 		int64 PassMaxPatchSize[3];
 		PassMaxPatchSize[0] = OriginalPatchSize + (int64)((double)(IncrementalMaxPatchSize - OriginalPatchSize) * 0.9);
 		PassMaxPatchSize[1] = IncrementalMaxPatchSize;
@@ -4962,21 +4961,21 @@ void ApplyGapFilling(const TArray<FPakInputPair>& FilesToPak, const TArray<int64
 	double SizeIncreasePercent = 100.0 * SizeIncreaseMB / OriginalSizeMB;
 	if (NewPatchFileCount == OriginalPatchSize)
 	{
-		UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Patch seek optimization did not modify patch pak size (no additional files added)"));
+		UE_LOGF(LogPakFile, SEEK_OPT_VERBOSITY, "Patch seek optimization did not modify patch pak size (no additional files added)");
 	}
 	else
 	{
-		UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Patch seek optimization increased estimated patch pak size from %.2fMB to %.2fMB (+%.1f%%)"), OriginalSizeMB, TotalSizeMB, SizeIncreasePercent);
-		UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Total files added : %d (from %d)"), NewPatchFileCount - OriginalPatchFileCount, OriginalPatchFileCount);
+		UE_LOGF(LogPakFile, SEEK_OPT_VERBOSITY, "Patch seek optimization increased estimated patch pak size from %.2fMB to %.2fMB (+%.1f%%)", OriginalSizeMB, TotalSizeMB, SizeIncreasePercent);
+		UE_LOGF(LogPakFile, SEEK_OPT_VERBOSITY, "Total files added : %d (from %d)", NewPatchFileCount - OriginalPatchFileCount, OriginalPatchFileCount);
 	}
 
 
 	float FragmentationPercentageNew = GetFragmentationPercentage(FilesToPak, IncludeFilesMask, SeekOptParams.MaxAdjacentOrderDiff, true);
 	float FragmentationPercentageNewPrimary = GetFragmentationPercentage(FilesToPak, IncludeFilesMask, SeekOptParams.MaxAdjacentOrderDiff, false);
-	UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Fragmentation pre-optimization: %.2f%%"), FragmentationPercentageOriginal);
-	UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Fragmentation final: %.2f%%"), FragmentationPercentageNew);
-	UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Fragmentation pre-optimization (primary files): %.2f%%"), FragmentationPercentageOriginalPrimary);
-	UE_LOG(LogPakFile, SEEK_OPT_VERBOSITY, TEXT("Fragmentation final (primary files): %.2f%%"), FragmentationPercentageNewPrimary);
+	UE_LOGF(LogPakFile, SEEK_OPT_VERBOSITY, "Fragmentation pre-optimization: %.2f%%", FragmentationPercentageOriginal);
+	UE_LOGF(LogPakFile, SEEK_OPT_VERBOSITY, "Fragmentation final: %.2f%%", FragmentationPercentageNew);
+	UE_LOGF(LogPakFile, SEEK_OPT_VERBOSITY, "Fragmentation pre-optimization (primary files): %.2f%%", FragmentationPercentageOriginalPrimary);
+	UE_LOGF(LogPakFile, SEEK_OPT_VERBOSITY, "Fragmentation final (primary files): %.2f%%", FragmentationPercentageNewPrimary);
 }
 
 void RemoveIdenticalFiles( TArray<FPakInputPair>& FilesToPak, const FString& SourceDirectory, const TMap<FString, FFileInfo>& FileHashes, const FPatchSeekOptParams& SeekOptParams, const FString ChangedFilesOutputFilename)
@@ -5051,7 +5050,7 @@ void RemoveIdenticalFiles( TArray<FPakInputPair>& FilesToPak, const FString& Sou
 
 			if (!FoundFileHash)
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Didn't find hash for %s No mount %s"), *SourceFilename, *SourceFileNoMountPoint);
+				UE_LOGF(LogPakFile, Display, "Didn't find hash for %ls No mount %ls", *SourceFilename, *SourceFileNoMountPoint);
 			}
 
 #if GUARANTEE_UASSET_AND_UEXP_IN_SAME_PAK
@@ -5075,7 +5074,7 @@ void RemoveIdenticalFiles( TArray<FPakInputPair>& FilesToPak, const FString& Sou
 
 			if (!bForceInclude && bFileIsIdentical)
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Source file %s matches dest file %s and will not be included in patch"), *SourceFilename, *DestFilename);
+				UE_LOGF(LogPakFile, Display, "Source file %ls matches dest file %ls and will not be included in patch", *SourceFilename, *DestFilename);
 				// remove from the files to pak list
 				IncludeFilesMask[Idx] = false;
 			}
@@ -5100,7 +5099,7 @@ void RemoveIdenticalFiles( TArray<FPakInputPair>& FilesToPak, const FString& Sou
 			{
 				if (IncludeFilesMask[Idx] != IncludeFilesMask[CounterpartFileIndex])
 				{
-					UE_LOG(LogPakFile, Display, TEXT("One of %s and %s is different from source, so both will be included in patch"), *FilesToPak[Idx].Source, *FilesToPak[CounterpartFileIndex].Source);
+					UE_LOGF(LogPakFile, Display, "One of %ls and %ls is different from source, so both will be included in patch", *FilesToPak[Idx].Source, *FilesToPak[CounterpartFileIndex].Source);
 					IncludeFilesMask[Idx] = true;
 					IncludeFilesMask[CounterpartFileIndex] = true;
 				}
@@ -5142,7 +5141,7 @@ void ProcessLegacyFileMoves( TArray<FPakInputPair>& InDeleteRecords, TMap<FStrin
 	IFileManager::Get().FindFiles(PakFileList, *InInputPath, TEXT(".pak") );
 	if( PakFileList.Num() == 0 )
 	{
-		UE_LOG( LogPakFile, Error, TEXT("No pak files searching \"%s\""), *InInputPath );
+		UE_LOGF( LogPakFile, Error, "No pak files searching \"%ls\"", *InInputPath );
 		return;
 	}
 
@@ -5174,7 +5173,7 @@ void ProcessLegacyFileMoves( TArray<FPakInputPair>& InDeleteRecords, TMap<FStrin
 		int32 PakPriority = GetPakPriorityFromFilename(PakFilename);
 		int32 PakChunkIndex = GetPakChunkIndexFromFilename(PakFilename);
 
-		UE_LOG(LogPakFile, Display, TEXT("Checking old pak file \"%s\" Pri:%d Chunk:%d."), *PakFilename, PakPriority, PakChunkIndex );
+		UE_LOGF(LogPakFile, Display, "Checking old pak file \"%ls\" Pri:%d Chunk:%d.", *PakFilename, PakPriority, PakChunkIndex );
 
 
 		TRefCountPtr<FPakFile> PakFilePtr = MakeRefCount<FPakFile>(&FPlatformFileManager::Get().GetPlatformFile(), *PakFilename, /*bIsSigned=*/ false);
@@ -5186,7 +5185,7 @@ void ProcessLegacyFileMoves( TArray<FPakInputPair>& InDeleteRecords, TMap<FStrin
 			const bool bIncludeDeleted = true;
 			if (!PakFile.HasFilenames())
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot ProcessLegacyFileMoves."));
+				UE_LOGF(LogPakFile, Error, "Pakfiles were loaded without Filenames, cannot ProcessLegacyFileMoves.");
 				return;
 			}
 			for (FPakFile::FPakEntryIterator It(PakFile,bIncludeDeleted); It; ++It)
@@ -5242,7 +5241,7 @@ void ProcessLegacyFileMoves( TArray<FPakInputPair>& InDeleteRecords, TMap<FStrin
 	//prevent delete records being created for files that have historically been moved
 	for (auto Itr : DeletedFileRevisions)
 	{
-		UE_LOG(LogPakFile, Display, TEXT("checking deleted revision %s chunk %d vs %d   pak version %d vs %d"), *Itr.Key, Itr.Value.PakChunkIndex, CurrentPatchChunkIndex, Itr.Value.PakVersion, FPakInfo::PakFile_Version_DeleteRecords );
+		UE_LOGF(LogPakFile, Display, "checking deleted revision %ls chunk %d vs %d   pak version %d vs %d", *Itr.Key, Itr.Value.PakChunkIndex, CurrentPatchChunkIndex, Itr.Value.PakVersion, FPakInfo::PakFile_Version_DeleteRecords );
 
 		//asset hasn't been deleted in the latest version and the latest known version is in a different chunk to us from a previous version of unrealpak
 		if( Itr.Value.PakChunkIndex != CurrentPatchChunkIndex )
@@ -5253,7 +5252,7 @@ void ProcessLegacyFileMoves( TArray<FPakInputPair>& InDeleteRecords, TMap<FStrin
 			});
 			if( NumDeleted > 0 )
 			{
-				UE_LOG( LogPakFile, Display, TEXT("Ignoring delete record for %s - it was moved to %s before delete records were created"), *Itr.Key, *FPaths::GetCleanFilename(Itr.Value.PakFilename) );
+				UE_LOGF( LogPakFile, Display, "Ignoring delete record for %ls - it was moved to %ls before delete records were created", *Itr.Key, *FPaths::GetCleanFilename(Itr.Value.PakFilename) );
 			}
 		}
 	}
@@ -5266,13 +5265,13 @@ void ProcessLegacyFileMoves( TArray<FPakInputPair>& InDeleteRecords, TMap<FStrin
 		{
 			if( InExistingPackagedFileHashes.Contains(Itr.Key) )
 			{
-				UE_LOG( LogPakFile, Display, TEXT("Ensuring %s is included in the pak file - it was moved to %s before delete records were created"), *Itr.Key, *FPaths::GetCleanFilename(Itr.Value.PakFilename) );
+				UE_LOGF( LogPakFile, Display, "Ensuring %ls is included in the pak file - it was moved to %ls before delete records were created", *Itr.Key, *FPaths::GetCleanFilename(Itr.Value.PakFilename) );
 				InExistingPackagedFileHashes[Itr.Key].bForceInclude = true;
 			}
 		}
 	}
 
-	UE_LOG(LogPakFile, Display, TEXT("...took %.2fs to manage legacy patch pak files"), FPlatformTime::Seconds() - StartTime );
+	UE_LOGF(LogPakFile, Display, "...took %.2fs to manage legacy patch pak files", FPlatformTime::Seconds() - StartTime );
 }
 
 
@@ -5310,12 +5309,12 @@ TArray<FPakInputPair> GetNewDeleteRecords( const TArray<FPakInputPair>& InFilesT
 			DeleteRecord.Source = SourceFileName;
 			DeleteRecord.Dest = TEXT("../../../") + SourceFileName;
 			DeleteRecords.Add(DeleteRecord);
-			UE_LOG(LogPakFile, Display, TEXT("Existing pak entry %s not found in new pak asset list, so a delete record will be created in the patch pak."), *SourceFileName);
+			UE_LOGF(LogPakFile, Display, "Existing pak entry %ls not found in new pak asset list, so a delete record will be created in the patch pak.", *SourceFileName);
 		}
  	}
 
 
-	UE_LOG(LogPakFile, Display, TEXT("Took %.2fS for delete records"), FPlatformTime::Seconds()-StartTime );
+	UE_LOGF(LogPakFile, Display, "Took %.2fS for delete records", FPlatformTime::Seconds()-StartTime );
 	return DeleteRecords;
 }
 
@@ -5348,7 +5347,7 @@ FString GetPakPath(const TCHAR* SpecifiedPath, bool bIsForCreation)
 
 		if (!AtLeastOnePakFileExists(PakFilename))
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("Existing pak file %s could not be found (checked against binary and launch directories)"), SpecifiedPath);
+			UE_LOGF(LogPakFile, Fatal, "Existing pak file %ls could not be found (checked against binary and launch directories)", SpecifiedPath);
 			return TEXT("");
 		}
 	}
@@ -5382,7 +5381,7 @@ bool Repack(const FString& InputPakFile, const FString& OutputPakFile, const FPa
 		}
 		else if (DeletedEntries.Num() > 0)
 		{
-			UE_LOG(LogPakFile, Display, TEXT("%s has %d delete records - these will not be included in the repackage. Specify -IncludeDeleted to include them"), *InputPakFile, DeletedEntries.Num() );
+			UE_LOGF(LogPakFile, Display, "%ls has %d delete records - these will not be included in the repackage. Specify -IncludeDeleted to include them", *InputPakFile, DeletedEntries.Num() );
 		}
 
 		// Get a temporary output filename. We'll only create/replace the final output file once successful.
@@ -5395,7 +5394,7 @@ bool Repack(const FString& InputPakFile, const FString& OutputPakFile, const FPa
 		ModifiedKeyChain.SetPrincipalEncryptionKey( InKeyChain.GetEncryptionKeys().Find(EncryptionKeys.Num() ? EncryptionKeys[0] : FGuid()) );
 
 		// Create the new pak file
-		UE_LOG(LogPakFile, Display, TEXT("Creating %s..."), *OutputPakFile);
+		UE_LOGF(LogPakFile, Display, "Creating %ls...", *OutputPakFile);
 		if (CreatePakFile(*TempOutputPakFile, FilesToAdd, ModifiedCmdLineParameters, ModifiedKeyChain))
 		{
 			IFileManager::Get().Move(*OutputPakFile, *TempOutputPakFile);
@@ -5438,14 +5437,14 @@ void CheckAndReallocThreadPool()
 		const int32 DesiredThreadCount = NumberOfWorkerThreadsDesired();
 		if (ThreadsSpawned < DesiredThreadCount)
 		{
-			UE_LOG(LogPakFile, Log, TEXT("Engine only spawned %d worker threads, bumping up to %d!"), ThreadsSpawned, DesiredThreadCount);
+			UE_LOGF(LogPakFile, Log, "Engine only spawned %d worker threads, bumping up to %d!", ThreadsSpawned, DesiredThreadCount);
 			GThreadPool->Destroy();
 			GThreadPool = FQueuedThreadPool::Allocate();
 			verify(GThreadPool->Create(DesiredThreadCount, 128 * 1024));
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Log, TEXT("Continuing with %d spawned worker threads."), ThreadsSpawned);
+			UE_LOGF(LogPakFile, Log, "Continuing with %d spawned worker threads.", ThreadsSpawned);
 		}
 	}
 }
@@ -5455,28 +5454,28 @@ bool MakeBinaryConfig(const TCHAR* CmdLine)
 	FString OutputFile;
 	if (!FParse::Value(CmdLine, TEXT("OutputFile="), OutputFile))
 	{
-		UE_LOG(LogMakeBinaryConfig, Error, TEXT("OutputFile= parameter required"));
+		UE_LOGF(LogMakeBinaryConfig, Error, "OutputFile= parameter required");
 		return false;
 	}
 
 	FString StagedPluginsFile;
 	if (!FParse::Value(CmdLine, TEXT("StagedPluginsFile="), StagedPluginsFile))
 	{
-		UE_LOG(LogMakeBinaryConfig, Error, TEXT("StagedPluginsFile= parameter required"));
+		UE_LOGF(LogMakeBinaryConfig, Error, "StagedPluginsFile= parameter required");
 		return false;
 	}
 
 	FString ProjectFile;
 	if (!FParse::Value(CmdLine, TEXT("Project="), ProjectFile))
 	{
-		UE_LOG(LogMakeBinaryConfig, Error, TEXT("ProjectFile= parameter required (path to .uproject file)"));
+		UE_LOGF(LogMakeBinaryConfig, Error, "ProjectFile= parameter required (path to .uproject file)");
 		return false;
 	}
 
 	FString PlatformName;
 	if (!FParse::Value(CmdLine, TEXT("Platform="), PlatformName))
 	{
-		UE_LOG(LogMakeBinaryConfig, Error, TEXT("Platform= parameter required (Ini platform name, not targetplatform name - Windows, not Win64 or WindowsClient)"));
+		UE_LOGF(LogMakeBinaryConfig, Error, "Platform= parameter required (Ini platform name, not targetplatform name - Windows, not Win64 or WindowsClient)");
 		return false;
 	}
 
@@ -5545,7 +5544,7 @@ bool MakeBinaryConfig(const TCHAR* CmdLine)
 	TArray<FString> PluginAndConfigsList;
 	if (!FFileHelper::LoadFileToStringArray(PluginAndConfigsList, *StagedPluginsFile))
 	{
-		UE_LOG(LogMakeBinaryConfig, Fatal, TEXT("Failed to load required file %s"), *StagedPluginsFile);
+		UE_LOGF(LogMakeBinaryConfig, Fatal, "Failed to load required file %ls", *StagedPluginsFile);
 	}
 
 	// IMPORTANT - we use local paths to config files when reading in the known configs to limit
@@ -5643,7 +5642,7 @@ bool MakeBinaryConfig(const TCHAR* CmdLine)
 
 	if (!FFileHelper::SaveArrayToFile(FileContent, *OutputFile))
 	{
-		UE_LOG(LogMakeBinaryConfig, Error, TEXT("Failed to create binary config file '%s'"), *OutputFile);
+		UE_LOGF(LogMakeBinaryConfig, Error, "Failed to create binary config file '%ls'", *OutputFile);
 		return false;
 	}
 
@@ -5663,7 +5662,7 @@ bool MakeBinaryConfig(const TCHAR* CmdLine)
  */
 bool ExecuteUnrealPak(const TCHAR* CmdLine)
 {
-	UE_LOG(LogPakFile, Display, TEXT("ProjectDir: %s"), *FPaths::ProjectDir());
+	UE_LOGF(LogPakFile, Display, "ProjectDir: %ls", *FPaths::ProjectDir());
 	{
 		FString IoStoreArg;
 		if (FParse::Value(CmdLine, TEXT("-CreateGlobalContainer="), IoStoreArg) ||
@@ -5719,20 +5718,20 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (!IFileManager::Get().FileExists(*ProjectArg))
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Project file does not exist: %s"), *ProjectArg);
+			UE_LOGF(LogPakFile, Error, "Project file does not exist: %ls", *ProjectArg);
 		}
 
-		UE_LOG(LogPakFile, Error, TEXT("Project should be specified as a first unnamed argument. E.g. 'UnrealPak %s -arg1 -arg2"), *ProjectArg);
+		UE_LOGF(LogPakFile, Error, "Project should be specified as a first unnamed argument. E.g. 'UnrealPak %ls -arg1 -arg2", *ProjectArg);
 		return false;
 	}
 
 	if (FParse::Param(CmdLine, TEXT("listformats")))
 	{
 		TArray<ICompressionFormat*> Formats = IModularFeatures::Get().GetModularFeatureImplementations<ICompressionFormat>(COMPRESSION_FORMAT_FEATURE_NAME);
-		UE_LOG(LogPakFile, Display, TEXT("Supported Pak Formats:"));
+		UE_LOGF(LogPakFile, Display, "Supported Pak Formats:");
 		for (auto& Format : Formats)
 		{
-			UE_LOG(LogPakFile, Display, TEXT("\t%s %d"), *Format->GetCompressionFormatName().ToString(), Format->GetVersion());
+			UE_LOGF(LogPakFile, Display, "\t%ls %d", *Format->GetCompressionFormatName().ToString(), Format->GetVersion());
 		}
 		return true;
 	}
@@ -5743,14 +5742,14 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		TArray<FString> Commands;
 		if (!FFileHelper::LoadFileToStringArray(Commands, *BatchFileName))
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Unable to read '%s'"), *BatchFileName);
+			UE_LOGF(LogPakFile, Error, "Unable to read '%ls'", *BatchFileName);
 			return false;
 		}
 
-		UE_LOG(LogPakFile, Display, TEXT("Running UnrealPak in batch mode with commands:"));
+		UE_LOGF(LogPakFile, Display, "Running UnrealPak in batch mode with commands:");
 		for (int i = 0; i < Commands.Num(); i++)
 		{
-			UE_LOG(LogPakFile, Display, TEXT("[%d] : %s"), i, *Commands[i]);
+			UE_LOGF(LogPakFile, Display, "[%d] : %ls", i, *Commands[i]);
 		}
 
 		TAtomic<bool> Result(true);
@@ -5769,7 +5768,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (NonOptionArguments.Num() != 1)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -Test <PakFile>"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -Test <PakFile>");
 			return false;
 		}
 
@@ -5785,7 +5784,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 
 		if (NonOptionArguments.Num() != 1)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -List <PakFile> [-SizeFilter=N]"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -List <PakFile> [-SizeFilter=N]");
 			return false;
 		}
 
@@ -5898,7 +5897,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (NonOptionArguments.Num() != 1)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -Info <PakFile>"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -Info <PakFile>");
 			return false;
 		}
 
@@ -5911,7 +5910,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if(NonOptionArguments.Num() != 2)
 		{
-			UE_LOG(LogPakFile,Error,TEXT("Incorrect arguments. Expected: -Diff <PakFile1|PakPath1> <PakFile2|PakPath2> [-NoUniques] [-NoUniquesFile1] [-NoUniquesFile2] -CryptoKeys2=<cryptofile>"));
+			UE_LOGF(LogPakFile,Error,"Incorrect arguments. Expected: -Diff <PakFile1|PakPath1> <PakFile2|PakPath2> [-NoUniques] [-NoUniquesFile1] [-NoUniquesFile2] -CryptoKeys2=<cryptofile>");
 			return false;
 		}
 
@@ -5959,9 +5958,9 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		SourcePakFileSet.Append(SourcePakFiles);
 		TargetPakFileSet.Append(TargetPakFiles);
 
-		UE_LOG(LogPakFile, Display, TEXT("Diff Source Pak Folder: %s - %d pak file(s)"),
+		UE_LOGF(LogPakFile, Display, "Diff Source Pak Folder: %ls - %d pak file(s)",
 			*SourceFolderName, SourcePakFiles.Num());
-		UE_LOG(LogPakFile, Display, TEXT("Diff Target Pak Folder: %s - %d pak file(s)"),
+		UE_LOGF(LogPakFile, Display, "Diff Target Pak Folder: %ls - %d pak file(s)",
 			*TargetFolderName, TargetPakFiles.Num());
 
 		for (int32 I = SourcePakFiles.Num() - 1; I >= 0; --I)
@@ -5970,7 +5969,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 			{
 				if (bLogUniques1)
 				{
-					UE_LOG(LogPakFile, Display, TEXT("Source PakFile '%s' is missing in target folder"),
+					UE_LOGF(LogPakFile, Display, "Source PakFile '%ls' is missing in target folder",
 						*SourcePakFiles[I]);
 				}
 				SourcePakFiles.RemoveAtSwap(I, EAllowShrinking::No);
@@ -5982,7 +5981,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 			{
 				if (!SourcePakFileSet.Contains(TargetPakFiles[I]))
 				{
-					UE_LOG(LogPakFile, Display, TEXT("Target PakFile '%s' is missing in source folder"),
+					UE_LOGF(LogPakFile, Display, "Target PakFile '%ls' is missing in source folder",
 						*TargetPakFiles[I]);
 				}
 			}
@@ -5997,7 +5996,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 			SourceFile.ReplaceInline(TEXT("/"), TEXT("\\"));
 			TargetFile = TargetFolderName / PakFile;
 			TargetFile.ReplaceInline(TEXT("/"), TEXT("\\"));
-			UE_LOG(LogPakFile, Display, TEXT("Diffing PakFile '%s'"), *PakFile);
+			UE_LOGF(LogPakFile, Display, "Diffing PakFile '%ls'", *PakFile);
 			Success &= DiffFilesInPaks(SourceFile, TargetFile, bLogUniques1, bLogUniques2, KeyChain, KeyChain2);
 		}
 		return Success;
@@ -6011,7 +6010,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	
 		if (NonOptionArguments.Num() != 2)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -Extract <PakFile> <OutputPath> [-responsefile=<outputresponsefilename> -order=<outputordermap>]"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -Extract <PakFile> <OutputPath> [-responsefile=<outputresponsefilename> -order=<outputordermap>]");
 			return false;
 		}
 
@@ -6094,7 +6093,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (NonOptionArguments.Num() != 1)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -AuditFiles <PakFolder> -CSV=<OutputPath> [-OnlyDeleted] [-Order=<OrderingFile>] [-SortByOrdering]"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -AuditFiles <PakFolder> -CSV=<OutputPath> [-OnlyDeleted] [-Order=<OrderingFile>] [-SortByOrdering]");
 			return false;
 		}
 		
@@ -6145,7 +6144,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (NonOptionArguments.Num() < 2)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -WhatsAtOffset <PakFile> [Offset...]"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -WhatsAtOffset <PakFile> [Offset...]");
 			return false;
 		}
 		
@@ -6167,7 +6166,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (NonOptionArguments.Num() < 2)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected -CalcCompressionBlockCRCs <PakFile> [Offset...] ") );
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected -CalcCompressionBlockCRCs <PakFile> [Offset...] " );
 			return false;
 		}
 
@@ -6189,7 +6188,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (NonOptionArguments.Num() != 1)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -GeneratePIXMappingFile <PakFile> [-OutputPath=<OutputPath>]"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -GeneratePIXMappingFile <PakFile> [-OutputPath=<OutputPath>]");
 			return false;
 		}
 
@@ -6216,7 +6215,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 	{
 		if (NonOptionArguments.Num() != 1)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("Incorrect arguments. Expected: -Repack <PakFile> [-Output=<PakFile>]"));
+			UE_LOGF(LogPakFile, Error, "Incorrect arguments. Expected: -Repack <PakFile> [-Output=<PakFile>]");
 			return false;
 		}
 
@@ -6244,7 +6243,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 
 		if (InputPakFiles.Num() == 0)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("No files found matching '%s'"), *NonOptionArguments[0]);
+			UE_LOGF(LogPakFile, Error, "No files found matching '%ls'", *NonOptionArguments[0]);
 			return false;
 		}
 
@@ -6279,7 +6278,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		// Repack them all
 		for (int Idx = 0; Idx < InputPakFiles.Num(); Idx++)
 		{
-			UE_LOG(LogPakFile, Display, TEXT("Repacking %s into %s"), *InputPakFiles[Idx], *OutputPakFiles[Idx]);
+			UE_LOGF(LogPakFile, Display, "Repacking %ls into %ls", *InputPakFiles[Idx], *OutputPakFiles[Idx]);
 			if (!Repack(InputPakFiles[Idx], OutputPakFiles[Idx], CmdLineParameters, KeyChain, !bExcludeDeleted))
 			{
 				return false;
@@ -6296,7 +6295,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		{
 			if (!FFileHelper::LoadFileToStringArray(CreatePakCommandsList, *CreateMultipleCommandListPath))
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Failed to read command list file '%s'."), *CreateMultipleCommandListPath);
+				UE_LOGF(LogPakFile, Error, "Failed to read command list file '%ls'.", *CreateMultipleCommandListPath);
 				return false;
 			}
 		}
@@ -6421,15 +6420,15 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 
 				IFileManager::Get().DeleteDirectory(*TempOutputPath);
 
-				UE_LOG(LogPakFile, Display, TEXT("Generating patch from %s."), *CmdLineParameters.SourcePatchPakFilename);
+				UE_LOGF(LogPakFile, Display, "Generating patch from %ls.", *CmdLineParameters.SourcePatchPakFilename);
 
 				TArray<FGuid> UsedEncryptionKeys;
 				if (!GenerateHashesFromPak(*CmdLineParameters.SourcePatchPakFilename, *PakFilename, SourceFileHashes, true, PatchKeyChain, /*Out*/LowestSourcePakVersion, &UsedEncryptionKeys))
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Unable to generate hashes from pak file %s"), *CmdLineParameters.SourcePatchPakFilename);
+					UE_LOGF(LogPakFile, Warning, "Unable to generate hashes from pak file %ls", *CmdLineParameters.SourcePatchPakFilename);
 					if (ExtractFilesFromPak(*CmdLineParameters.SourcePatchPakFilename, SourceFileHashes, *TempOutputPath, true, PatchKeyChain, nullptr, nullptr, nullptr, nullptr, &UsedEncryptionKeys) == false)
 					{
-						UE_LOG(LogPakFile, Warning, TEXT("Unable to extract files from source pak file for patch"));
+						UE_LOGF(LogPakFile, Warning, "Unable to extract files from source pak file for patch");
 					}
 					else
 					{
@@ -6442,7 +6441,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 				{
 					if (UsedEncryptionKeys[0].IsValid())
 					{
-						UE_LOG(LogPakFile, Display, TEXT("Found encryption key %s in pak file %s will use to encrypt patch"), *((UsedEncryptionKeys[0]).ToString()), *CmdLineParameters.SourcePatchPakFilename);
+						UE_LOGF(LogPakFile, Display, "Found encryption key %ls in pak file %ls will use to encrypt patch", *((UsedEncryptionKeys[0]).ToString()), *CmdLineParameters.SourcePatchPakFilename);
 						KeyChainForPakFile.SetPrincipalEncryptionKey(KeyChainForPakFile.GetEncryptionKeys().Find(UsedEncryptionKeys[0]));
 					}
 				}
@@ -6478,7 +6477,7 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 				{
 					int32 CurrentPatchChunkIndex = GetPakChunkIndexFromFilename(PakFilename);
 
-					UE_LOG(LogPakFile, Display, TEXT("Some patch source paks were generated with an earlier version of UnrealPak that didn't support delete records. checking for historic assets that have moved between chunks to avoid creating invalid delete records"));
+					UE_LOGF(LogPakFile, Display, "Some patch source paks were generated with an earlier version of UnrealPak that didn't support delete records. checking for historic assets that have moved between chunks to avoid creating invalid delete records");
 					FString SourcePakFolder = FPaths::GetPath(CmdLineParameters.SourcePatchPakFilename);
 
 					//remove invalid items from DeleteRecords and set 'bForceInclude' on some SourceFileHashes
@@ -6512,37 +6511,37 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		return bResult;
 	}
 
-	UE_LOG(LogPakFile, Error, TEXT("No pak file name specified. Usage:"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -Test"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -Verify"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -Info"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -List [-ExcludeDeleted]"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> <GameUProjectName> <GameFolderName> -ExportDependencies=<OutputFileBase> -NoAssetRegistryCache -ForceDependsGathering"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -Extract <ExtractDir> [-Filter=<filename>]"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -Create=<ResponseFile> [Options]"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -Dest=<MountPoint>"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -Repack [-Output=Path] [-ExcludeDeleted] [Options]"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename1> <PakFilename2> -diff"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFolder> -AuditFiles [-OnlyDeleted] [-CSV=<filename>] [-order=<OrderingFile>] [-SortByOrdering]"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFilename> -WhatsAtOffset [offset1] [offset2] [offset3] [...]"));
-	UE_LOG(LogPakFile, Error, TEXT("  UnrealPak <PakFolder> -GeneratePIXMappingFile -OutputPath=<Path>"));
-	UE_LOG(LogPakFile, Error, TEXT("  Options:"));
-	UE_LOG(LogPakFile, Error, TEXT("    -blocksize=<BlockSize>"));
-	UE_LOG(LogPakFile, Error, TEXT("    -bitwindow=<BitWindow>"));
-	UE_LOG(LogPakFile, Error, TEXT("    -compress"));
-	UE_LOG(LogPakFile, Error, TEXT("    -encrypt"));
-	UE_LOG(LogPakFile, Error, TEXT("    -order=<OrderingFile>"));
-	UE_LOG(LogPakFile, Error, TEXT("    -diff (requires 2 filenames first)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -enginedir (specify engine dir for when using ini encryption configs)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -projectdir (specify project dir for when using ini encryption configs)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -cryptokeys=<cryptofile> (For example Crypto.json in cooked data)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -encryptionini (specify ini base name to gather encryption settings from)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -extracttomountpoint (Extract to mount point path of pak file)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -encryptindex (encrypt the pak file index, making it unusable in unrealpak without supplying the key)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -compressionformat[s]=<Format[,format2,...]> (set the format(s) to compress with, falling back on failures)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -encryptionkeyoverrideguid (override the encryption key guid used for encrypting data in this pak file)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -sign (generate a signature (.sig) file alongside the pak)"));
-	UE_LOG(LogPakFile, Error, TEXT("    -fallbackOrderForNonUassetFiles (if order is not specified for ubulk/uexp files, figure out implicit order based on the uasset order. Generally applies only to the cooker order)"));
+	UE_LOGF(LogPakFile, Error, "No pak file name specified. Usage:");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -Test");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -Verify");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -Info");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -List [-ExcludeDeleted]");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> <GameUProjectName> <GameFolderName> -ExportDependencies=<OutputFileBase> -NoAssetRegistryCache -ForceDependsGathering");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -Extract <ExtractDir> [-Filter=<filename>]");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -Create=<ResponseFile> [Options]");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -Dest=<MountPoint>");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -Repack [-Output=Path] [-ExcludeDeleted] [Options]");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename1> <PakFilename2> -diff");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFolder> -AuditFiles [-OnlyDeleted] [-CSV=<filename>] [-order=<OrderingFile>] [-SortByOrdering]");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFilename> -WhatsAtOffset [offset1] [offset2] [offset3] [...]");
+	UE_LOGF(LogPakFile, Error, "  UnrealPak <PakFolder> -GeneratePIXMappingFile -OutputPath=<Path>");
+	UE_LOGF(LogPakFile, Error, "  Options:");
+	UE_LOGF(LogPakFile, Error, "    -blocksize=<BlockSize>");
+	UE_LOGF(LogPakFile, Error, "    -bitwindow=<BitWindow>");
+	UE_LOGF(LogPakFile, Error, "    -compress");
+	UE_LOGF(LogPakFile, Error, "    -encrypt");
+	UE_LOGF(LogPakFile, Error, "    -order=<OrderingFile>");
+	UE_LOGF(LogPakFile, Error, "    -diff (requires 2 filenames first)");
+	UE_LOGF(LogPakFile, Error, "    -enginedir (specify engine dir for when using ini encryption configs)");
+	UE_LOGF(LogPakFile, Error, "    -projectdir (specify project dir for when using ini encryption configs)");
+	UE_LOGF(LogPakFile, Error, "    -cryptokeys=<cryptofile> (For example Crypto.json in cooked data)");
+	UE_LOGF(LogPakFile, Error, "    -encryptionini (specify ini base name to gather encryption settings from)");
+	UE_LOGF(LogPakFile, Error, "    -extracttomountpoint (Extract to mount point path of pak file)");
+	UE_LOGF(LogPakFile, Error, "    -encryptindex (encrypt the pak file index, making it unusable in unrealpak without supplying the key)");
+	UE_LOGF(LogPakFile, Error, "    -compressionformat[s]=<Format[,format2,...]> (set the format(s) to compress with, falling back on failures)");
+	UE_LOGF(LogPakFile, Error, "    -encryptionkeyoverrideguid (override the encryption key guid used for encrypting data in this pak file)");
+	UE_LOGF(LogPakFile, Error, "    -sign (generate a signature (.sig) file alongside the pak)");
+	UE_LOGF(LogPakFile, Error, "    -fallbackOrderForNonUassetFiles (if order is not specified for ubulk/uexp files, figure out implicit order based on the uasset order. Generally applies only to the cooker order)");
 
 	return false;
 }

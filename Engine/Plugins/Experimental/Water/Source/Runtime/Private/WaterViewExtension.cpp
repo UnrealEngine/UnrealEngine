@@ -470,7 +470,7 @@ void FWaterViewExtension::RenderWaterInfoTexture(FSceneViewFamily& InViewFamily,
 	}
 	else if (WaterInfoRenderMethod == 0)
 	{
-		UE_LOG(LogWater, Error, TEXT("Water Info Render Method 0 is deprecated and no longer functions! Please set r.Water.WaterInfo.RenderMethod to either 1 or 2"));
+		UE_LOGF(LogWater, Error, "Water Info Render Method 0 is deprecated and no longer functions! Please set r.Water.WaterInfo.RenderMethod to either 1 or 2");
 	}
 }
 
@@ -555,7 +555,7 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 						}
 					}
 
-					UE_LOG(LogWater, Verbose, TEXT("Number of views changed. Water Zone (%s) ViewInfos was reset."), *GetNameSafe(WaterZone));
+					UE_LOGF(LogWater, Verbose, "Number of views changed. Water Zone (%ls) ViewInfos was reset.", *GetNameSafe(WaterZone));
 				}
 
 				CurrentNumViews = NumViews;
@@ -591,7 +591,7 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 					{
 						UpdateViewInfo(WaterZone, InView);
 
-						UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) ViewInfo for view %d updated."), *GetNameSafe(WaterZone), ViewPlayerIndex);
+						UE_LOGF(LogWater, Verbose, "Water Zone (%ls) ViewInfo for view %d updated.", *GetNameSafe(WaterZone), ViewPlayerIndex);
 
 						// make sure that if !IsLocalOnlyTessellationEnabled, we only update the WaterInfoTexture for a single view
 						if (WaterZone->IsLocalOnlyTessellationEnabled() || ViewPlayerIndex == 0)
@@ -625,7 +625,7 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 			bForceBoundsUpdate = true;
 			bRequestForcedBoundsUpdate = false;
 
-			UE_LOG(LogWater, Verbose, TEXT("Forced Bounds Update requested for view %d."), ViewPlayerIndex);
+			UE_LOGF(LogWater, Verbose, "Forced Bounds Update requested for view %d.", ViewPlayerIndex);
 		}
 		else
 		{
@@ -712,7 +712,7 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 									}
 								});
 
-							UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) queued a quadtree update for view %d updated."), *GetNameSafe(WaterZone), ViewPlayerIndex);
+							UE_LOGF(LogWater, Verbose, "Water Zone (%ls) queued a quadtree update for view %d updated.", *GetNameSafe(WaterZone), ViewPlayerIndex);
 							
 							WaterZoneViewInfo.bShouldUpdateQuadtree = false;
 						}
@@ -757,7 +757,7 @@ void FWaterViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 									}
 								});
 
-							UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) queued a search for the closest quadtree for a View (0x%p) which has no WaterInfo."), *GetNameSafe(WaterZone), View);
+							UE_LOGF(LogWater, Verbose, "Water Zone (%ls) queued a search for the closest quadtree for a View (0x%p) which has no WaterInfo.", *GetNameSafe(WaterZone), View);
 						}
 					}
 				}
@@ -894,14 +894,14 @@ void FWaterViewExtension::AddWaterZone(AWaterZone* InWaterZone)
 	CurrentNumViews = 0;
 	WaterZoneInfo.ViewInfos.Emplace(FWaterZoneInfo::FWaterZoneViewInfo());
 
-	UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s): AddWaterZone was called."), *GetNameSafe(InWaterZone));
+	UE_LOGF(LogWater, Verbose, "Water Zone (%ls): AddWaterZone was called.", *GetNameSafe(InWaterZone));
 }
 
 void FWaterViewExtension::RemoveWaterZone(AWaterZone* InWaterZone)
 {
 	WaterZoneInfos.FindAndRemoveChecked(InWaterZone);
 
-	UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s): RemoveWaterZone was called."), *GetNameSafe(InWaterZone));
+	UE_LOGF(LogWater, Verbose, "Water Zone (%ls): RemoveWaterZone was called.", *GetNameSafe(InWaterZone));
 }
 
 bool FWaterViewExtension::GetZoneLocation(const AWaterZone* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const
@@ -921,7 +921,7 @@ bool FWaterViewExtension::GetZoneLocation(const AWaterZone* InWaterZone, int32 P
 		}
 	}
 
-	UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) called FWaterViewExtension::GetZoneLocation() but didn't get a valid location because of missing/uninitialized WaterZoneInfo->ViewInfos."), *GetNameSafe(InWaterZone));
+	UE_LOGF(LogWater, Verbose, "Water Zone (%ls) called FWaterViewExtension::GetZoneLocation() but didn't get a valid location because of missing/uninitialized WaterZoneInfo->ViewInfos.", *GetNameSafe(InWaterZone));
 
 	return false;
 }

@@ -30,12 +30,12 @@ FRigVMTemplateArgumentType::FRigVMTemplateArgumentType(const FName& InCPPType, U
 		const FString InCPPTypeString = CPPType.ToString();
 		if (const UClass* ObjectClass = InCPPTypeObject ? InCPPTypeObject->GetClass() : nullptr)
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("FRigVMTemplateArgumentType(): Input CPPType '%s' (Input Object '%s') could not be resolved."),
+			UE_LOGF(LogRigVM, Warning, "FRigVMTemplateArgumentType(): Input CPPType '%ls' (Input Object '%ls') could not be resolved.",
 				*InCPPTypeString, *ObjectClass->GetName());
 		}
 		else
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("FRigVMTemplateArgumentType(): Input CPPType '%s' could not be resolved."), *InCPPTypeString);
+			UE_LOGF(LogRigVM, Warning, "FRigVMTemplateArgumentType(): Input CPPType '%ls' could not be resolved.", *InCPPTypeString);
 		}
 	}
 #endif
@@ -1131,7 +1131,7 @@ FRigVMTemplate::FTypeMap FRigVMTemplate::GetArgumentTypesFromString_NoLock(const
 						}
 						else
 						{
-							UE_LOG(LogRigVM, Display, TEXT("RigVMTemplate '%s' cannot resolve type '%s' when solving permutation for '%s'."),
+							UE_LOGF(LogRigVM, Display, "RigVMTemplate '%ls' cannot resolve type '%ls' when solving permutation for '%ls'.",
 									*GetNotation().ToString(),
 									*TypeName,
 									*InTypeString);
@@ -1506,7 +1506,7 @@ bool FRigVMTemplate::Merge(const FRigVMTemplate& InOther, const FRigVMRegistryHa
 	if(InOther.GetExecuteContextStruct_NoLock(InRegistry) != GetExecuteContextStruct_NoLock(InRegistry))
 	{
 		// find the previously defined permutation.
-		UE_LOG(LogRigVM, Display, TEXT("RigVMFunction '%s' cannot be merged into the '%s' template. ExecuteContext Types differ ('%s' vs '%s' from '%s')."),
+		UE_LOGF(LogRigVM, Display, "RigVMFunction '%ls' cannot be merged into the '%ls' template. ExecuteContext Types differ ('%ls' vs '%ls' from '%ls').",
 			*InOther.GetPrimaryPermutation_NoLock(InRegistry)->Name,
 			*GetNotation().ToString(),
 			*InOther.GetExecuteContextStruct_NoLock(InRegistry)->GetStructCPPName(),
@@ -1534,7 +1534,7 @@ bool FRigVMTemplate::Merge(const FRigVMTemplate& InOther, const FRigVMRegistryHa
 		if(MatchingArguments == Arguments.Num())
 		{
 			// find the previously defined permutation.
-			UE_LOG(LogRigVM, Display, TEXT("RigVMFunction '%s' cannot be merged into the '%s' template. It collides with '%s'."),
+			UE_LOGF(LogRigVM, Display, "RigVMFunction '%ls' cannot be merged into the '%ls' template. It collides with '%ls'.",
 				*InOther.GetPrimaryPermutation_NoLock(InRegistry)->Name,
 				*GetNotation().ToString(),
 				*GetPermutation_NoLock(PermutationIndex, InRegistry)->Name);
@@ -2663,7 +2663,7 @@ void FRigVMTemplate::HandleTypeRemoval(TRigVMTypeIndex InTypeIndex, FRigVMRegist
 	// Verify our indices
 	if (PermutationIndices.Num() != SlowPermutationIndices.Num())
 	{
-		UE_LOG(LogRigVM, Error, TEXT("HandleTypeRemoval: bad permutation count %d v %d (%d)"),
+		UE_LOGF(LogRigVM, Error, "HandleTypeRemoval: bad permutation count %d v %d (%d)",
 		PermutationIndices.Num(), SlowPermutationIndices.Num(), PermutationIndices.Num() > 0 ? PermutationIndices[0] : SlowPermutationIndices[0]);
 	}
 	else
@@ -2672,7 +2672,7 @@ void FRigVMTemplate::HandleTypeRemoval(TRigVMTypeIndex InTypeIndex, FRigVMRegist
 		{
 			if (PermutationIndices[TestIndex] != SlowPermutationIndices[TestIndex])
 			{
-				UE_LOG(LogRigVM, Error, TEXT("HandleTypeRemoval: bad permutation index %d v %d"),
+				UE_LOGF(LogRigVM, Error, "HandleTypeRemoval: bad permutation index %d v %d",
 					PermutationIndices[TestIndex], SlowPermutationIndices[TestIndex]);
 			}
 		}
@@ -2863,7 +2863,7 @@ bool FRigVMTemplate::SetPermutationsOverride_NoLock(const TArray<FRigVMTemplateT
 	{
 		if(!Permutation.Num() == Template->NumArguments())
 		{
-			UE_LOG(LogRigVM, Error, TEXT("%s - SetPermutationsOverride_NoLock: Provided permutation has incorrect number of types (%d), expected %d."),
+			UE_LOGF(LogRigVM, Error, "%ls - SetPermutationsOverride_NoLock: Provided permutation has incorrect number of types (%d), expected %d.",
 				*GetFactoryName().ToString(), Permutation.Num(), Template->NumArguments());
 			return false;
 		}
@@ -2872,7 +2872,7 @@ bool FRigVMTemplate::SetPermutationsOverride_NoLock(const TArray<FRigVMTemplateT
 			const FRigVMTemplateArgument* Argument = Template->FindArgument(TypePair.Key);
 			if(Argument == nullptr)
 			{
-				UE_LOG(LogRigVM, Error, TEXT("%s - SetPermutationsOverride_NoLock: Argument '%s' not found in template."),
+				UE_LOGF(LogRigVM, Error, "%ls - SetPermutationsOverride_NoLock: Argument '%ls' not found in template.",
 					*GetFactoryName().ToString(), TypePair.Key.ToString());
 				return false;
 			}
@@ -2880,7 +2880,7 @@ bool FRigVMTemplate::SetPermutationsOverride_NoLock(const TArray<FRigVMTemplateT
 			if(!Argument->SupportsTypeIndex_NoLock(InRegistry, TypePair.Value))
 			{
 				const FRigVMTemplateArgumentType& Type = InRegistry->GetType_NoLock(TypePair.Value);
-				UE_LOG(LogRigVM, Error, TEXT("%s - SetPermutationsOverride_NoLock: Argument '%s' doesn't support type '%s'."),
+				UE_LOGF(LogRigVM, Error, "%ls - SetPermutationsOverride_NoLock: Argument '%ls' doesn't support type '%ls'.",
 					*GetFactoryName().ToString(), TypePair.Key.ToString(), *Type.CPPType.ToString());
 				return false;
 			}

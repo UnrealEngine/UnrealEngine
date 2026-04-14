@@ -1036,18 +1036,18 @@ static void WritePages(
 
 	const uint32 TotalPageGPUSize = TotalRootGPUSize + TotalStreamingGPUSize;
 	const uint32 TotalPageDiskSize = TotalRootDiskSize + TotalStreamingDiskSize;
-	UE_LOG(LogStaticMesh, Log, TEXT("WritePages: %u"), NumPages);
-	UE_LOG(LogStaticMesh, Log, TEXT("  Root: GPU size: %d bytes. %d Pages. %.3f bytes per page (%.3f%% utilization)."), TotalRootGPUSize, NumRootPages, (float)TotalRootGPUSize / (float)NumRootPages, (float)TotalRootGPUSize / (float(NumRootPages * NANITE_ROOT_PAGE_GPU_SIZE)) * 100.0f);
+	UE_LOGF(LogStaticMesh, Log, "WritePages: %u", NumPages);
+	UE_LOGF(LogStaticMesh, Log, "  Root: GPU size: %d bytes. %d Pages. %.3f bytes per page (%.3f%% utilization).", TotalRootGPUSize, NumRootPages, (float)TotalRootGPUSize / (float)NumRootPages, (float)TotalRootGPUSize / (float(NumRootPages * NANITE_ROOT_PAGE_GPU_SIZE)) * 100.0f);
 	if(NumStreamingPages > 0)
 	{
-		UE_LOG(LogStaticMesh, Log, TEXT("  Streaming: GPU size: %d bytes. %d Pages (%d with relative encoding). %.3f bytes per page (%.3f%% utilization)."), TotalStreamingGPUSize, NumStreamingPages, NumRelativeEncodingPages, (float)TotalStreamingGPUSize / float(NumStreamingPages), (float)TotalStreamingGPUSize / (float(NumStreamingPages * NANITE_STREAMING_PAGE_GPU_SIZE)) * 100.0f);
+		UE_LOGF(LogStaticMesh, Log, "  Streaming: GPU size: %d bytes. %d Pages (%d with relative encoding). %.3f bytes per page (%.3f%% utilization).", TotalStreamingGPUSize, NumStreamingPages, NumRelativeEncodingPages, (float)TotalStreamingGPUSize / float(NumStreamingPages), (float)TotalStreamingGPUSize / (float(NumStreamingPages * NANITE_STREAMING_PAGE_GPU_SIZE)) * 100.0f);
 	}
 	else
 	{
-		UE_LOG(LogStaticMesh, Log, TEXT("  Streaming: 0 bytes."));
+		UE_LOGF(LogStaticMesh, Log, "  Streaming: 0 bytes.");
 	}
-	UE_LOG(LogStaticMesh, Log, TEXT("  Page data disk size: %d bytes. Fixup data size: %d bytes."), TotalPageDiskSize, TotalFixupSize);
-	UE_LOG(LogStaticMesh, Log, TEXT("  Total GPU size: %d bytes, Total disk size: %d bytes."), TotalPageGPUSize, TotalPageDiskSize + TotalFixupSize);
+	UE_LOGF(LogStaticMesh, Log, "  Page data disk size: %d bytes. Fixup data size: %d bytes.", TotalPageDiskSize, TotalFixupSize);
+	UE_LOGF(LogStaticMesh, Log, "  Total GPU size: %d bytes, Total disk size: %d bytes.", TotalPageGPUSize, TotalPageDiskSize + TotalFixupSize);
 
 	// Store PageData
 	Resources.StreamablePages.Lock(LOCK_READ_WRITE);

@@ -398,7 +398,7 @@ void FPCGMetadataDomain::InitializeAsCopy(const FPCGMetadataDomainInitializePara
 
 	if (Parent || Attributes.Num() != 0)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Metadata has already been initialized or already contains attributes"));
+		UE_LOGF(LogPCG, Error, "Metadata has already been initialized or already contains attributes");
 		return;
 	}
 
@@ -516,7 +516,7 @@ void FPCGMetadataDomain::CopyAttributes(const FPCGMetadataDomain* InOther)
 
 	if (GetItemCountForChild() != InOther->GetItemCountForChild())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Mismatch in copy attributes since the entries do not match"));
+		UE_LOGF(LogPCG, Error, "Mismatch in copy attributes since the entries do not match");
 		return;
 	}
 
@@ -551,7 +551,7 @@ void FPCGMetadataDomain::CopyAttribute(const FPCGMetadataDomain* InOther, FName 
 
 	if (GetItemCountForChild() != InOther->GetItemCountForChild())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Mismatch in copy attributes since the entries do not match"));
+		UE_LOGF(LogPCG, Error, "Mismatch in copy attributes since the entries do not match");
 		return;
 	}
 
@@ -638,7 +638,7 @@ bool FPCGMetadataDomain::FlattenAndCompress(const TArrayView<const PCGMetadataEn
 		if (InEntryKeysToKeep.Num() > 1 && !SupportsMultiEntries())
 		{
 			EntryKeysToKeep = InEntryKeysToKeep.Left(1);
-			UE_LOG(LogPCG, Warning, TEXT("Tried to flatten and compress a domain '%ls', which doesn't support multiple entries, with %d entries to keep. Will only keep the first one."), *DomainID.DebugName.ToString(), InEntryKeysToKeep.Num());
+			UE_LOGF(LogPCG, Warning, "Tried to flatten and compress a domain '%ls', which doesn't support multiple entries, with %d entries to keep. Will only keep the first one.", *DomainID.DebugName.ToString(), InEntryKeysToKeep.Num());
 		}
 
 		{
@@ -893,7 +893,7 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::CopyAttribute(FName AttributeToCo
 
 	if (!OriginalAttribute)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Attribute %s does not exist, therefore cannot be copied"), *AttributeToCopy.ToString());
+		UE_LOGF(LogPCG, Warning, "Attribute %ls does not exist, therefore cannot be copied", *AttributeToCopy.ToString());
 		return nullptr;
 	}
 
@@ -923,7 +923,7 @@ bool FPCGMetadataDomain::RenameAttribute(FName AttributeToRename, FName NewAttri
 {
 	if (!FPCGMetadataAttributeBase::IsValidName(NewAttributeName))
 	{
-		UE_LOG(LogPCG, Error, TEXT("New attribute name %s is not valid"), *NewAttributeName.ToString());
+		UE_LOGF(LogPCG, Error, "New attribute name %ls is not valid", *NewAttributeName.ToString());
 		return false;
 	}
 
@@ -946,7 +946,7 @@ bool FPCGMetadataDomain::RenameAttribute(FName AttributeToRename, FName NewAttri
 
 	if (!bRenamed)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Attribute %s does not exist and therefore cannot be renamed"), *AttributeToRename.ToString());
+		UE_LOGF(LogPCG, Warning, "Attribute %ls does not exist and therefore cannot be renamed", *AttributeToRename.ToString());
 	}
 
 	return bRenamed;
@@ -992,7 +992,7 @@ void FPCGMetadataDomain::DeleteAttribute(FName AttributeToDelete)
 	}
 	else
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Attribute %s does not exist and therefore cannot be deleted"), *AttributeToDelete.ToString());
+		UE_LOGF(LogPCG, Verbose, "Attribute %ls does not exist and therefore cannot be deleted", *AttributeToDelete.ToString());
 	}
 }
 
@@ -1011,7 +1011,7 @@ bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, const FPCGMeta
 
 	if (!Attribute)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Attribute '%s' does not exist and therefore cannot change its type"), *AttributeName.ToString());
+		UE_LOGF(LogPCG, Error, "Attribute '%ls' does not exist and therefore cannot change its type", *AttributeName.ToString());
 		return false;
 	}
 
@@ -1071,7 +1071,7 @@ int64 FPCGMetadataDomain::AddEntry(int64 ParentEntry)
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Try to add an entry to a domain (%ls) that doesn't support multi entries. Will always return 0."), *DomainID.DebugName.ToString());
+			UE_LOGF(LogPCG, Warning, "Try to add an entry to a domain (%ls) that doesn't support multi entries. Will always return 0.", *DomainID.DebugName.ToString());
 		}
 		
 		return 0;
@@ -1101,7 +1101,7 @@ TArray<int64> FPCGMetadataDomain::AddEntries(TArrayView<const int64> ParentEntry
 	{
 		if (ParentEntryKeys.Num() > 1 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0."), *DomainID.DebugName.ToString());
+			UE_LOGF(LogPCG, Warning, "Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0.", *DomainID.DebugName.ToString());
 		}
 		
 		if (ParentKeys.IsEmpty() && ItemKeyOffset == 0)
@@ -1136,7 +1136,7 @@ void FPCGMetadataDomain::AddEntriesInPlace(TArrayView<int64*> ParentEntryKeys)
 	{
 		if (ParentEntryKeys.Num() > 1 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0."), *DomainID.DebugName.ToString());
+			UE_LOGF(LogPCG, Warning, "Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0.", *DomainID.DebugName.ToString());
 		}
 		
 		if (ParentKeys.IsEmpty() && ItemKeyOffset == 0)
@@ -1164,7 +1164,7 @@ int64 FPCGMetadataDomain::AddEntryPlaceholder()
 		const int64 DelayedEntry = DelayedEntriesIndex.IncrementExchange();
 		if (DelayedEntry != 0 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Try to add an entry to a domain (%ls) that doesn't support multi entries. Will always return 0."), *DomainID.DebugName.ToString());
+			UE_LOGF(LogPCG, Warning, "Try to add an entry to a domain (%ls) that doesn't support multi entries. Will always return 0.", *DomainID.DebugName.ToString());
 		}
 		
 		return 0;
@@ -1194,7 +1194,7 @@ void FPCGMetadataDomain::AddDelayedEntries(const TArray<TTuple<int64, int64>>& A
 	{
 		if (AllEntries.Num() > 1 || !ParentKeys.IsEmpty() || ItemKeyOffset != 0)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0."), *DomainID.DebugName.ToString());
+			UE_LOGF(LogPCG, Warning, "Try to add multiple entries to a metadata domain that don't support it (%ls). Will always return 0.", *DomainID.DebugName.ToString());
 		}
 
 		if (ParentKeys.IsEmpty() && ItemKeyOffset == 0)
@@ -1253,7 +1253,7 @@ PCGMetadataEntryKey FPCGMetadataDomain::GetParentKey(PCGMetadataEntryKey LocalIt
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Invalid metadata key - check for entry key not properly initialized"));
+			UE_LOGF(LogPCG, Warning, "Invalid metadata key - check for entry key not properly initialized");
 			return PCGInvalidEntryKey;
 		}
 	}
@@ -1279,7 +1279,7 @@ void FPCGMetadataDomain::GetParentKeysWithRange(TPCGValueRange<PCGMetadataEntryK
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Invalid metadata key - check for entry key not properly initialized"));
+			UE_LOGF(LogPCG, Warning, "Invalid metadata key - check for entry key not properly initialized");
 			LocalItemKey = PCGInvalidEntryKey;
 		}
 	};
@@ -1333,7 +1333,7 @@ void FPCGMetadataDomain::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const
 
 		if (AttributeA && !AttributeA->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
+			UE_LOGF(LogPCG, Error, "Metadata type mismatch with attribute %ls", *AttributeName.ToString());
 			AttributeA = nullptr;
 		}
 
@@ -1346,7 +1346,7 @@ void FPCGMetadataDomain::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const
 
 		if (AttributeB && !AttributeB->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
+			UE_LOGF(LogPCG, Error, "Metadata type mismatch with attribute %ls", *AttributeName.ToString());
 			AttributeB = nullptr;
 		}
 
@@ -1394,7 +1394,7 @@ void FPCGMetadataDomain::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey,
 		{
 			if (!OtherAttribute->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
+				UE_LOGF(LogPCG, Error, "Metadata type mismatch with attribute %ls", *AttributeName.ToString());
 				continue;
 			}
 
@@ -1433,7 +1433,7 @@ void FPCGMetadataDomain::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, c
 		{
 			if (!OtherAttribute->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
+				UE_LOGF(LogPCG, Error, "Metadata type mismatch with attribute %ls", *AttributeName.ToString());
 				continue;
 			}
 
@@ -1470,7 +1470,7 @@ void FPCGMetadataDomain::SetAttributes(PCGMetadataEntryKey InKey, const FPCGMeta
 		{
 			if (!OtherAttribute->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
+				UE_LOGF(LogPCG, Error, "Metadata type mismatch with attribute %ls", *AttributeName.ToString());
 				continue;
 			}
 
@@ -1633,7 +1633,7 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::CreateAttributeInternal(const FPC
 	const FName AttributeName(AttributeDesc.Name);
 	if (!FPCGMetadataAttributeBase::IsValidName(AttributeName))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Attribute name '%s' is invalid"), *AttributeName.ToString());
+		UE_LOGF(LogPCG, Error, "Attribute name '%ls' is invalid", *AttributeName.ToString());
 		return nullptr;
 	}
 
@@ -1667,12 +1667,12 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::CreateAttributeInternal(const FPC
 			delete NewAttribute;
 			if (!(*ExistingAttribute)->GetAttributeDesc().IsSameType(AttributeDesc))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Attribute %s already exists but is not the right type. Abort."), *AttributeName.ToString());
+				UE_LOGF(LogPCG, Error, "Attribute %ls already exists but is not the right type. Abort.", *AttributeName.ToString());
 				return nullptr;
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Attribute %s already exists"), *AttributeName.ToString());
+				UE_LOGF(LogPCG, Warning, "Attribute %ls already exists", *AttributeName.ToString());
 				NewAttribute = *ExistingAttribute;
 			}
 		}

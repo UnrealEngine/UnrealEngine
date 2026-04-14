@@ -67,7 +67,7 @@ namespace UE::Interchange::Gltf::Private
 	{
 		if (SegmentValues.Num() <= kIndex || SegmentValues.Num() <= kp1Index || kIndex < 0 || kp1Index < 0)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Interpolation Failed due to invalid kIndices"));
+			UE_LOGF(LogInterchangeImport, Warning, "Interpolation Failed due to invalid kIndices");
 			return T();
 		}
 
@@ -367,11 +367,11 @@ namespace UE::Interchange::Gltf::Private
 			}
 			case GLTF::FAnimation::EPath::Weights:
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Animation[%d]:Channel[%d]: Morph Animation (weight path) type not supported for transform-like animations. Morph animations should be handled through the \"GetMorphTargetAnimationPayloadData\" function."), AnimationIndex, ChannelIndex);
+				UE_LOGF(LogInterchangeImport, Warning, "Animation[%d]:Channel[%d]: Morph Animation (weight path) type not supported for transform-like animations. Morph animations should be handled through the \"GetMorphTargetAnimationPayloadData\" function.", AnimationIndex, ChannelIndex);
 				break;
 			}
 			default:
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Animation type not supported"));
+				UE_LOGF(LogInterchangeImport, Warning, "Animation type not supported");
 				break;
 			}
 		}
@@ -527,7 +527,7 @@ namespace UE::Interchange::Gltf::Private
 					break;
 				}
 				default:
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Animation type not supported"));
+					UE_LOGF(LogInterchangeImport, Warning, "Animation type not supported");
 					break;
 			}
 		}
@@ -651,7 +651,7 @@ namespace UE::Interchange::Gltf::Private
 				break;
 			}
 			default:
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Animation type not supported."));
+				UE_LOGF(LogInterchangeImport, Warning, "Animation type not supported.");
 				break;
 			}
 		}
@@ -856,7 +856,7 @@ namespace UE::Interchange::Gltf::Private
 							if (!ValidateChannelSampler(Channel, Sampler))
 							{
 								// if any of the channels are corrupt the joint will not receive any of the  animation data
-								UE_LOG(LogInterchangeImport, Warning, TEXT("glTF sampler corrupt. Input and Output do not meet expectations."));
+								UE_LOGF(LogInterchangeImport, Warning, "glTF sampler corrupt. Input and Output do not meet expectations.");
 								break;
 							}
 

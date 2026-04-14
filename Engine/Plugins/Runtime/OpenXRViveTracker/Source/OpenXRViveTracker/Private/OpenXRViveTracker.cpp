@@ -141,7 +141,7 @@ FOpenXRViveTracker::FOpenXRViveTracker(const TSharedRef<FGenericApplicationMessa
 	// initialized at this point.
 	if (!IOpenXRHMDModule::Get().IsAvailable())
 	{
-		UE_LOG(LogOpenXRViveTracker, Error, TEXT("Error - OpenXRHMDPlugin isn't available"));
+		UE_LOGF(LogOpenXRViveTracker, Error, "Error - OpenXRHMDPlugin isn't available");
 	}
 
 	MotionSourceToEControllerHandMap.Add(TEXT("Pad"), EControllerHand::Pad);

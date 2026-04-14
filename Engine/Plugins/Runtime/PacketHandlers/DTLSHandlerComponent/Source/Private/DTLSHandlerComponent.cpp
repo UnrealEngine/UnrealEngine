@@ -102,7 +102,7 @@ void FDTLSHandlerComponent::SetEncryptionData(const FEncryptionData& EncryptionD
 			}
 			else
 			{
-				UE_LOG(LogDTLSHandler, Error, TEXT("SetEncryptionData: Invalid fingerprint size: got %d expected %d"), EncryptionData.Fingerprint.Num(), FDTLSFingerprint::Length);
+				UE_LOGF(LogDTLSHandler, Error, "SetEncryptionData: Invalid fingerprint size: got %d expected %d", EncryptionData.Fingerprint.Num(), FDTLSFingerprint::Length);
 			}
 		}
 	}
@@ -112,7 +112,7 @@ void FDTLSHandlerComponent::EnableEncryption()
 {
 	EDTLSContextType ContextType = (Handler->Mode == UE::Handler::Mode::Server) ? EDTLSContextType::Server : EDTLSContextType::Client;
 
-	UE_LOG(LogDTLSHandler, Log, TEXT("EnableEncryption: %s"), LexToString(ContextType));
+	UE_LOGF(LogDTLSHandler, Log, "EnableEncryption: %ls", LexToString(ContextType));
 
 	DTLSContext = MakeUnique<FDTLSContext>(ContextType);
 	if (DTLSContext.IsValid())
@@ -132,19 +132,19 @@ void FDTLSHandlerComponent::EnableEncryption()
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("EnableEncryption: Failed to initialize context."));
+			UE_LOGF(LogDTLSHandler, Error, "EnableEncryption: Failed to initialize context.");
 			DTLSContext.Reset();
 		}
 	}
 	else
 	{
-		UE_LOG(LogDTLSHandler, Error, TEXT("EnableEncryption: Invalid context."));
+		UE_LOGF(LogDTLSHandler, Error, "EnableEncryption: Invalid context.");
 	}
 }
 
 void FDTLSHandlerComponent::DisableEncryption()
 {
-	UE_LOG(LogDTLSHandler, Log, TEXT("DisableEncryption"));
+	UE_LOGF(LogDTLSHandler, Log, "DisableEncryption");
 
 	DTLSContext.Reset();
 }
@@ -184,7 +184,7 @@ void FDTLSHandlerComponent::Incoming(FBitReader& Packet)
 			}
 			else
 			{
-				UE_LOG(LogDTLSHandler, Log, TEXT("FDTLSHandlerComponent::Incoming: invalid payload size"));
+				UE_LOGF(LogDTLSHandler, Log, "FDTLSHandlerComponent::Incoming: invalid payload size");
 				Packet.SetError();
 				return;
 			}
@@ -197,7 +197,7 @@ void FDTLSHandlerComponent::Incoming(FBitReader& Packet)
 				const int32 BytesWritten = BIO_write(DTLSContext->GetInBIO(), TempBuffer, PayloadBytes);
 				if (BytesWritten != PayloadBytes)
 				{
-					UE_LOG(LogDTLSHandler, Warning, TEXT("Failed to write entire incoming packet to input BIO: %d / %d"), BytesWritten, PayloadBytes);
+					UE_LOGF(LogDTLSHandler, Warning, "Failed to write entire incoming packet to input BIO: %d / %d", BytesWritten, PayloadBytes);
 					Packet.SetError();
 					return;
 				}
@@ -218,7 +218,7 @@ void FDTLSHandlerComponent::Incoming(FBitReader& Packet)
 			{
 				if (InternalState == EDTLSHandlerState::Handshaking)
 				{
-					UE_LOG(LogDTLSHandler, Verbose, TEXT("Ignoring non-handshake packet while handshake is still in progress."));
+					UE_LOGF(LogDTLSHandler, Verbose, "Ignoring non-handshake packet while handshake is still in progress.");
 					Packet.SetData(nullptr, 0);
 					return;
 				}
@@ -247,7 +247,7 @@ void FDTLSHandlerComponent::Incoming(FBitReader& Packet)
 							}
 							else
 							{
-								UE_LOG(LogTemp, Log, TEXT("DTLS Error"));
+								UE_LOGF(LogTemp, Log, "DTLS Error");
 								Packet.SetError();
 							}
 						}
@@ -257,33 +257,33 @@ void FDTLSHandlerComponent::Incoming(FBitReader& Packet)
 
 							if (SSLError == SSL_ERROR_WANT_READ)
 							{
-								UE_LOG(LogDTLSHandler, Verbose, TEXT("Ignoring non-handshake packet due to pending handshake data."));
+								UE_LOGF(LogDTLSHandler, Verbose, "Ignoring non-handshake packet due to pending handshake data.");
 								Packet.SetData(nullptr, 0);
 								return;
 							}
 							else
 							{
-								UE_LOG(LogDTLSHandler, Error, TEXT("SSL_read error: %d"), SSLError);
+								UE_LOGF(LogDTLSHandler, Error, "SSL_read error: %d", SSLError);
 								Packet.SetError();
 							}
 						}
 					}
 					else
 					{
-						UE_LOG(LogDTLSHandler, Error, TEXT("Failed to write entire incoming packet to input BIO: %d / %d"), BytesWritten, PayloadBytes);
+						UE_LOGF(LogDTLSHandler, Error, "Failed to write entire incoming packet to input BIO: %d / %d", BytesWritten, PayloadBytes);
 						Packet.SetError();
 					}
 				}
 				else
 				{
-					UE_LOG(LogDTLSHandler, Error, TEXT("Attempted to process packet with handler in invalid state"));
+					UE_LOGF(LogDTLSHandler, Error, "Attempted to process packet with handler in invalid state");
 					Packet.SetError();
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Verbose, TEXT("Ignoring encrypted packet before handler has been enabled."));
+			UE_LOGF(LogDTLSHandler, Verbose, "Ignoring encrypted packet before handler has been enabled.");
 			Packet.SetData(nullptr, 0);
 		}
 	}
@@ -306,7 +306,7 @@ void FDTLSHandlerComponent::DoHandshake()
 
 		if (SSLError != SSL_ERROR_NONE && SSLError != SSL_ERROR_WANT_READ && SSLError != SSL_ERROR_WANT_WRITE)
 		{
-			UE_LOG(LogDTLSHandler, Error, TEXT("DoHandshake:  Handshaking failed with result: %d error: %d"), HandshakeResult, SSLError);
+			UE_LOGF(LogDTLSHandler, Error, "DoHandshake:  Handshaking failed with result: %d error: %d", HandshakeResult, SSLError);
 			DTLSContext.Reset();
 			return;
 		}
@@ -321,11 +321,11 @@ void FDTLSHandlerComponent::DoHandshake()
 	const int32 GetTimeoutResult = DTLSv1_get_timeout(SSLPtr, &TimeLeft);
 	if (GetTimeoutResult != 0)
 	{
-		UE_LOG(LogDTLSHandler, VeryVerbose, TEXT("DoHandshake:  Timeout: %d / %d"), TimeLeft.sec, TimeLeft.usec);
+		UE_LOGF(LogDTLSHandler, VeryVerbose, "DoHandshake:  Timeout: %d / %d", TimeLeft.sec, TimeLeft.usec);
 
 		if (TimeLeft.sec <= 0 && TimeLeft.usec <= 0)
 		{
-			UE_LOG(LogDTLSHandler, Log, TEXT("DoHandshake:  Handshaking timeout occurred, retrying."));
+			UE_LOGF(LogDTLSHandler, Log, "DoHandshake:  Handshaking timeout occurred, retrying.");
 
 			const int32 HandleTimeoutResult = DTLSv1_handle_timeout(SSLPtr);
 			if (HandleTimeoutResult < 0)
@@ -352,7 +352,7 @@ void FDTLSHandlerComponent::DoHandshake()
 					OutPacket.WriteBit(1);	// handshake packet
 					OutPacket.SerializeBits(TempBuffer, BytesRead * 8);
 
-					UE_LOG(LogDTLSHandler, Verbose, TEXT("DoHandshake:  Sending handshake packet: %d bytes"), BytesRead);
+					UE_LOGF(LogDTLSHandler, Verbose, "DoHandshake:  Sending handshake packet: %d bytes", BytesRead);
 
 					// SendHandlerPacket is a low level send and is not reliable
 					FOutPacketTraits Traits;
@@ -361,20 +361,20 @@ void FDTLSHandlerComponent::DoHandshake()
 				else
 				{
 					DTLSContext.Reset();
-					UE_LOG(LogDTLSHandler, Error, TEXT("Unexpected value from BIO_read: Read: %d Pending: %d"), BytesRead, Pending);
+					UE_LOGF(LogDTLSHandler, Error, "Unexpected value from BIO_read: Read: %d Pending: %d", BytesRead, Pending);
 					return;
 				}
 			}
 			else
 			{
-				UE_LOG(LogDTLSHandler, Error, TEXT("BIO_read error: %d"), BytesRead);
+				UE_LOGF(LogDTLSHandler, Error, "BIO_read error: %d", BytesRead);
 				return;
 			}
 		}
 		else
 		{
 			DTLSContext.Reset();
-			UE_LOG(LogDTLSHandler, Error, TEXT("BIO_ctrl_pending returned value out of range: %d"), Pending);
+			UE_LOGF(LogDTLSHandler, Error, "BIO_ctrl_pending returned value out of range: %d", Pending);
 			return;
 		}
 
@@ -398,7 +398,7 @@ void FDTLSHandlerComponent::TickHandshake()
 		if (DTLSContext.IsValid() && DTLSContext->IsHandshakeComplete() && (InternalState == EDTLSHandlerState::Handshaking))
 		{
 			InternalState = EDTLSHandlerState::Encrypted;
-			UE_LOG(LogDTLSHandler, Log, TEXT("UpdateHandshake:  Handshaking completed"));
+			UE_LOGF(LogDTLSHandler, Log, "UpdateHandshake:  Handshaking completed");
 		}
 
 		bPendingHandshakeData = false;
@@ -434,7 +434,7 @@ void FDTLSHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Trait
 				}
 				else if (BytesWritten != Packet.GetNumBytes())
 				{
-					UE_LOG(LogDTLSHandler, Warning, TEXT("Failed to write entire outgoing packet to SSL: %d / %d"), BytesWritten, Packet.GetNumBytes());
+					UE_LOGF(LogDTLSHandler, Warning, "Failed to write entire outgoing packet to SSL: %d / %d", BytesWritten, Packet.GetNumBytes());
 					Packet.SetError();
 					return;
 				}
@@ -451,37 +451,37 @@ void FDTLSHandlerComponent::Outgoing(FBitWriter& Packet, FOutPacketTraits& Trait
 						}
 						else
 						{
-							UE_LOG(LogDTLSHandler, Error, TEXT("BIO_read error: %d"), BytesRead);
+							UE_LOGF(LogDTLSHandler, Error, "BIO_read error: %d", BytesRead);
 							Packet.SetError();
 						}
 					}
 					else
 					{
-						UE_LOG(LogDTLSHandler, Error, TEXT("BIO_ctrl_pending returned value out of range: %d"), Pending);
+						UE_LOGF(LogDTLSHandler, Error, "BIO_ctrl_pending returned value out of range: %d", Pending);
 						Packet.SetError();
 					}
 				}
 				else
 				{
-					UE_LOG(LogDTLSHandler, Error, TEXT("BIO_ctrl_pending error: %d"), Pending);
+					UE_LOGF(LogDTLSHandler, Error, "BIO_ctrl_pending error: %d", Pending);
 					Packet.SetError();
 				}
 			}
 			else if (InternalState == EDTLSHandlerState::Handshaking)
 			{
-				UE_LOG(LogDTLSHandler, Verbose, TEXT("Attempted to send packet during handshaking, dropping."));
+				UE_LOGF(LogDTLSHandler, Verbose, "Attempted to send packet during handshaking, dropping.");
 				Packet.Reset();
 				return;
 			}
 			else
 			{
-				UE_LOG(LogDTLSHandler, Log, TEXT("Attempted to send packet while handler was in invalid state"));
+				UE_LOGF(LogDTLSHandler, Log, "Attempted to send packet while handler was in invalid state");
 				Packet.SetError();
 			}
 		}
 		else
 		{
-			UE_LOG(LogDTLSHandler, Verbose, TEXT("Outgoing: Invalid DTLS context."));
+			UE_LOGF(LogDTLSHandler, Verbose, "Outgoing: Invalid DTLS context.");
 			Packet.SetError();
 		}
 	}
@@ -523,7 +523,7 @@ void FDTLSHandlerComponent::LogError(const TCHAR* Context, int32 Result)
 	{
 		const int32 SSLErrorCode = SSL_get_error(DTLSContext->GetSSLPtr(), Result);
 
-		UE_LOG(LogDTLSHandler, Error, TEXT("%s: SSL_get_error: %d"), Context, SSLErrorCode);
+		UE_LOGF(LogDTLSHandler, Error, "%ls: SSL_get_error: %d", Context, SSLErrorCode);
 
 		BIO* MemBIO = BIO_new(BIO_s_mem());
 		ERR_print_errors(MemBIO);
@@ -535,7 +535,7 @@ void FDTLSHandlerComponent::LogError(const TCHAR* Context, int32 Result)
 
 		BIO_free(MemBIO);
 
-		UE_LOG(LogDTLSHandler, Error, TEXT("%s: ERR_print_errors: %s"), Context, *ErrorString);
+		UE_LOGF(LogDTLSHandler, Error, "%ls: ERR_print_errors: %ls", Context, *ErrorString);
 	}
 }
 

@@ -106,7 +106,7 @@ bool UWebSocketNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL, b
 	LocalURL.Port = WebSocketPort;
 	LocalAddr = GetSocketSubsystem()->GetLocalBindAddr(*GLog);
 	LocalAddr->SetPort(WebSocketPort);
-	UE_LOG(LogWebSocketNetworking, Log, TEXT("%s WebSocketNetDriver listening on port %i"), *GetDescription(), LocalURL.Port);
+	UE_LOGF(LogWebSocketNetworking, Log, "%ls WebSocketNetDriver listening on port %i", *GetDescription(), LocalURL.Port);
 
 	// server has no server connection.
 	ServerConnection = NULL;
@@ -161,7 +161,7 @@ void UWebSocketNetDriver::LowLevelSend(TSharedPtr<const FInternetAddr> Address, 
 	}
 	else
 	{
-		UE_LOG(LogNet, Warning, TEXT("UWebSocketNetDriver::LowLevelSend: Invalid send address '%s'"), *Address->ToString(false));
+		UE_LOGF(LogNet, Warning, "UWebSocketNetDriver::LowLevelSend: Invalid send address '%ls'", *Address->ToString(false));
 	}
 }
 
@@ -239,18 +239,18 @@ void UWebSocketNetDriver::OnWebSocketClientConnected(INetworkingWebSocket* Clien
 #if !UE_BUILD_SHIPPING
 		else if (FParse::Param(FCommandLine::Get(), TEXT("NoPacketHandler")))
 		{
-			UE_LOG(LogNet, Log, TEXT("Accepting connection without handshake, due to '-NoPacketHandler'."))
+			UE_LOGF(LogNet, Log, "Accepting connection without handshake, due to '-NoPacketHandler'.")
 		}
 #endif
 		else
 		{
-			UE_LOG(LogNet, Log,
-					TEXT("Invalid ConnectionlessHandler (%i) or StatelessConnectComponent (%i); can't accept connections."),
+			UE_LOGF(LogNet, Log,
+					"Invalid ConnectionlessHandler (%i) or StatelessConnectComponent (%i); can't accept connections.",
 					(int32)(ConnectionlessHandler.IsValid()), (int32)(StatelessConnectComponent.IsValid()));
 		}
 		ClientWebSocket->SetReceiveCallBack(CallBack);
 
-		UE_LOG(LogWebSocketNetworking, Log, TEXT(" WebSocket server running on %s Accepted Connection from %s "), *WebSocketServer->Info(),*ClientWebSocket->RemoteEndPoint(true));
+		UE_LOGF(LogWebSocketNetworking, Log, " WebSocket server running on %ls Accepted Connection from %ls ", *WebSocketServer->Info(),*ClientWebSocket->RemoteEndPoint(true));
 	}
 }
 
@@ -270,7 +270,7 @@ bool UWebSocketNetDriver::IsNetResourceValid(void)
 void UWebSocketNetDriver::OnWebSocketServerConnected()
 {
 	check(GetServerConnection());
-	UE_LOG(LogWebSocketNetworking, Log, TEXT(" %s WebSocket Client %s connected to server %s "), *GetDescription(),
+	UE_LOGF(LogWebSocketNetworking, Log, " %ls WebSocket Client %ls connected to server %ls ", *GetDescription(),
 		*GetServerConnection()->WebSocket->LocalEndPoint(true),
 		*GetServerConnection()->WebSocket->RemoteEndPoint(true));
 }

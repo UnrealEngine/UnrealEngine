@@ -727,7 +727,7 @@ namespace SlateIM
 				{
 					TSharedPtr<FString> SelectedItem = ComboWidget->GetSelectedItem();
 					const int32 NewSelectedIndex = SelectedItem.IsValid() ? ComboBoxData->Data.IndexOfByKey(SelectedItem) : INDEX_NONE;
-					UE_LOG(LogSlateIM, Verbose, TEXT("Combo Selection Changed %d -> %d"), InOutSelectedItemIndex, NewSelectedIndex);
+					UE_LOGF(LogSlateIM, Verbose, "Combo Selection Changed %d -> %d", InOutSelectedItemIndex, NewSelectedIndex);
 					InOutSelectedItemIndex = NewSelectedIndex;
 				}
 			}
@@ -804,7 +804,7 @@ namespace SlateIM
 				{
 					TSharedPtr<FString> SelectedItem = ComboWidget->GetSelectedItem();
 					const int32 NewSelectedIndex = SelectedItem.IsValid() ? ComboBoxData->Data.IndexOfByKey(SelectedItem) : INDEX_NONE;
-					UE_LOG(LogSlateIM, Verbose, TEXT("Combo Selection Changed %d -> %d"), InOutSelectedItemIndex, NewSelectedIndex);
+					UE_LOGF(LogSlateIM, Verbose, "Combo Selection Changed %d -> %d", InOutSelectedItemIndex, NewSelectedIndex);
 					InOutSelectedItemIndex = NewSelectedIndex;
 				}
 			}
@@ -877,7 +877,7 @@ namespace SlateIM
 				.ListItemsSource(&(ListViewData->Data))
 				.OnSelectionChanged_Lambda([ActivationData = Scope.GetOrCreateActivationMetadata().ToWeakPtr()](TSharedPtr<FString> NewVal, ESelectInfo::Type SelectType)
 				{
-					UE_LOG(LogSlateIM, Verbose, TEXT("Selected %s"), NewVal.IsValid() ? **NewVal.Get() : TEXT("[NULL]"));
+					UE_LOGF(LogSlateIM, Verbose, "Selected %ls", NewVal.IsValid() ? **NewVal.Get() : TEXT("[NULL]"));
 					FSlateIMManager::Get().ActivateWidget(ActivationData.Pin());
 				})
 				.OnGenerateRow_Lambda([](TSharedPtr<FString> ListItem, const TSharedRef<STableViewBase>& OwnerTable)
@@ -921,7 +921,7 @@ namespace SlateIM
 				{
 					TArray<TSharedPtr<FString>> SelectedItems = ListWidget->GetSelectedItems();
 					const int32 NewSelectedIndex = SelectedItems.Num() > 0 ? ListViewData->Data.IndexOfByKey(SelectedItems[0]) : INDEX_NONE;
-					UE_LOG(LogSlateIM, Verbose, TEXT("List Selection Changed %d -> %d"), InOutSelectedItemIndex, NewSelectedIndex);
+					UE_LOGF(LogSlateIM, Verbose, "List Selection Changed %d -> %d", InOutSelectedItemIndex, NewSelectedIndex);
 					InOutSelectedItemIndex = NewSelectedIndex;
 				}
 			}

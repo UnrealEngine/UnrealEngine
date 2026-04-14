@@ -115,7 +115,7 @@ bool UMovieGraphMP4EncoderNode::Initialize_EncodeThread(MovieRenderGraph::IVideo
 	const FMP4CodecWriter* CodecWriter = static_cast<FMP4CodecWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Movie Pipeline MP4 writer. An encoder that supports the render resolution and requested MP4 encode options was not found. Try again with a different resolution and/or encoder settings."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Movie Pipeline MP4 writer. An encoder that supports the render resolution and requested MP4 encode options was not found. Try again with a different resolution and/or encoder settings.");
 		return false;
 	}
 	
@@ -218,7 +218,7 @@ void UMovieGraphMP4EncoderNode::BeginFinalize_EncodeThread(MovieRenderGraph::IVi
 	{
 		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid shot index was requested for audio data, skipping audio writes."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid shot index was requested for audio data, skipping audio writes.");
 			continue;
 		}
 

@@ -98,28 +98,28 @@ BuildPatchTool::EReturnCode FChunkDirectoryToolMode::Execute()
 	// Check build root exists
 	if (!FPaths::DirectoryExists(BuildRoot))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Specified build root directory does not exist."));
+		UE_LOGF(LogBuildPatchTool, Error, "Specified build root directory does not exist.");
 		return BuildPatchTool::EReturnCode::DirectoryNotFound;
 	}
 
 	// Check existence of the file list
 	if (!FileList.IsEmpty() && !FPaths::FileExists(FileList))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Provided file list was not found %s"), *FileList);
+		UE_LOGF(LogBuildPatchTool, Error, "Provided file list was not found %ls", *FileList);
 		return BuildPatchTool::EReturnCode::FileNotFound;
 	}
 
 	// Check existence of file ignore list
 	if (!FileIgnoreList.IsEmpty() && !FPaths::FileExists(FileIgnoreList))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Provided file ignore list was not found %s"), *FileIgnoreList);
+		UE_LOGF(LogBuildPatchTool, Error, "Provided file ignore list was not found %ls", *FileIgnoreList);
 		return BuildPatchTool::EReturnCode::FileNotFound;
 	}
 
 	// Check existence of file attributes list
 	if (!FileAttributeList.IsEmpty() && !FPaths::FileExists(FileAttributeList))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Provided file attribute list was not found %s"), *FileAttributeList);
+		UE_LOGF(LogBuildPatchTool, Error, "Provided file attribute list was not found %ls", *FileAttributeList);
 		return BuildPatchTool::EReturnCode::FileNotFound;
 	}
 
@@ -133,7 +133,7 @@ BuildPatchTool::EReturnCode FChunkDirectoryToolMode::Execute()
 	{
 		if (OutputFilename.Contains(TEXT("/")))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Provided OutputFilename should be clean filename only. Invalid arg: %s"), *OutputFilename);
+			UE_LOGF(LogBuildPatchTool, Error, "Provided OutputFilename should be clean filename only. Invalid arg: %ls", *OutputFilename);
 			return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 		}
 	}
@@ -178,7 +178,7 @@ BuildPatchTool::EReturnCode FChunkDirectoryToolMode::Execute()
 		LexFromString(Configuration.FileSortOrder, *FileSortOrder);
 		if (Configuration.FileSortOrder == BuildPatchServices::EFileSortOrder::InvalidOrMax)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Provided FileSortOrder is not recognised. Invalid arg: -FileSortOrder=%s"), *FileSortOrder);
+			UE_LOGF(LogBuildPatchTool, Error, "Provided FileSortOrder is not recognised. Invalid arg: -FileSortOrder=%ls", *FileSortOrder);
 			return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 		}
 	}
@@ -186,43 +186,43 @@ BuildPatchTool::EReturnCode FChunkDirectoryToolMode::Execute()
 	// Check feature compatibility
 	if (Configuration.FeatureLevel == BuildPatchServices::EFeatureLevel::Invalid)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Provided FeatureLevel is not recognised. Invalid arg: -FeatureLevel=%s"), *FeatureLevel);
+		UE_LOGF(LogBuildPatchTool, Error, "Provided FeatureLevel is not recognised. Invalid arg: -FeatureLevel=%ls", *FeatureLevel);
 		return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 	}
 	const bool bHasCustomFields = Configuration.CustomFields.Num() > 0;
 	if (Configuration.FeatureLevel < BuildPatchServices::EFeatureLevel::CustomFields && bHasCustomFields)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid args: FeatureLevel %s is not compatible with Custom, CustomInt, or CustomFloat."), LexToString(Configuration.FeatureLevel));
+		UE_LOGF(LogBuildPatchTool, Error, "Invalid args: FeatureLevel %ls is not compatible with Custom, CustomInt, or CustomFloat.", LexToString(Configuration.FeatureLevel));
 		return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 	}
 	const bool bHasAnyPrereqInfo = !PrereqName.IsEmpty() || !PrereqPath.IsEmpty() || !PrereqArgs.IsEmpty();
 	if (Configuration.FeatureLevel < BuildPatchServices::EFeatureLevel::StoresPrerequisitesInfo && bHasAnyPrereqInfo)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid args: FeatureLevel %s is not compatible with PrereqName, PrereqPath, or PrereqArgs."), LexToString(Configuration.FeatureLevel));
+		UE_LOGF(LogBuildPatchTool, Error, "Invalid args: FeatureLevel %ls is not compatible with PrereqName, PrereqPath, or PrereqArgs.", LexToString(Configuration.FeatureLevel));
 		return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 	}
 	const bool bHasPrereqIds = Configuration.PrereqIds.Num() > 0;
 	if (Configuration.FeatureLevel < BuildPatchServices::EFeatureLevel::StoresPrerequisiteIds && bHasPrereqIds)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid args: FeatureLevel %s is not compatible with PrereqIds."), LexToString(Configuration.FeatureLevel));
+		UE_LOGF(LogBuildPatchTool, Error, "Invalid args: FeatureLevel %ls is not compatible with PrereqIds.", LexToString(Configuration.FeatureLevel));
 		return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 	}
 	const bool bHasUninstallAction = !Configuration.UninstallActionPath.IsEmpty() || !Configuration.UninstallActionArgs.IsEmpty();
 	if (Configuration.FeatureLevel < BuildPatchServices::EFeatureLevel::StoresUninstallActions && bHasUninstallAction)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid args: FeatureLevel %s is not compatible with either UninstallActionPath or UninstallActionArgs."), LexToString(Configuration.FeatureLevel));
+		UE_LOGF(LogBuildPatchTool, Error, "Invalid args: FeatureLevel %ls is not compatible with either UninstallActionPath or UninstallActionArgs.", LexToString(Configuration.FeatureLevel));
 		return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 	}
 	const bool bHasNonDefaultWindowSize = Configuration.OutputChunkWindowSize != DefaultChunkWindowSize;
 	if (Configuration.FeatureLevel < BuildPatchServices::EFeatureLevel::VariableSizeChunks && bHasNonDefaultWindowSize)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid args: FeatureLevel %s is not compatible with -ChunkWindowSize=%u."), LexToString(Configuration.FeatureLevel), Configuration.OutputChunkWindowSize);
+		UE_LOGF(LogBuildPatchTool, Error, "Invalid args: FeatureLevel %ls is not compatible with -ChunkWindowSize=%u.", LexToString(Configuration.FeatureLevel), Configuration.OutputChunkWindowSize);
 		return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 	}
 	const bool bUsingEncryption = Configuration.EncryptionSecretKey.Num() > 0 || Configuration.EncryptionSecretId.IsValid();
 	if (Configuration.FeatureLevel < BuildPatchServices::EFeatureLevel::ManifestEncryptionSupport && bUsingEncryption)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid args: FeatureLevel %s is not compatible with encryption arguments."), LexToString(Configuration.FeatureLevel));
+		UE_LOGF(LogBuildPatchTool, Error, "Invalid args: FeatureLevel %ls is not compatible with encryption arguments.", LexToString(Configuration.FeatureLevel));
 		return BuildPatchTool::EReturnCode::ArgumentProcessingError;
 	}
 
@@ -230,7 +230,7 @@ BuildPatchTool::EReturnCode FChunkDirectoryToolMode::Execute()
 	bool bSuccess;
 
 	// Run the build generation
-	UE_LOG(LogBuildPatchTool, Display, TEXT("Beginning chunk generation of version %s of artifact %s. Build root: %s"), *Configuration.BuildVersion, *Configuration.AppName, *Configuration.RootDirectory);
+	UE_LOGF(LogBuildPatchTool, Display, "Beginning chunk generation of version %ls of artifact %ls. Build root: %ls", *Configuration.BuildVersion, *Configuration.AppName, *Configuration.RootDirectory);
 	DirectoryChunker = BpsInterface.CreateDirectoryChunker(Configuration);
 
 	DirectoryChunker->OnManifestGeneratedDecrypted().AddRaw(this, &FChunkDirectoryToolMode::StoreMetadata);
@@ -239,11 +239,11 @@ BuildPatchTool::EReturnCode FChunkDirectoryToolMode::Execute()
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("An unexpected error occurred generating chunks."));
+		UE_LOGF(LogBuildPatchTool, Error, "An unexpected error occurred generating chunks.");
 		return BuildPatchTool::EReturnCode::ToolFailure;
 	}
 
-	UE_LOG(LogBuildPatchTool, Display, TEXT("Chunk generation complete."));
+	UE_LOGF(LogBuildPatchTool, Display, "Chunk generation complete.");
 
 	return BuildPatchTool::EReturnCode::OK;
 }
@@ -285,7 +285,7 @@ bool FChunkDirectoryToolMode::ParseCustomField(const FString& Switch, TMap<FStri
 		Right.TrimStartAndEndInline();
 		if (!Right.IsNumeric())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("An error occurred processing numeric token from commandline -%s"), *Switch);
+			UE_LOGF(LogBuildPatchTool, Error, "An error occurred processing numeric token from commandline -%ls", *Switch);
 			return false;
 		}
 		CustomFields.Add(Left, FVariant(TCString<TCHAR>::Atoi64(*Right)));
@@ -295,7 +295,7 @@ bool FChunkDirectoryToolMode::ParseCustomField(const FString& Switch, TMap<FStri
 		Right.TrimStartAndEndInline();
 		if (!Right.IsNumeric())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("An error occurred processing numeric token from commandline -%s"), *Switch);
+			UE_LOGF(LogBuildPatchTool, Error, "An error occurred processing numeric token from commandline -%ls", *Switch);
 			return false;
 		}
 		CustomFields.Add(Left, FVariant(TCString<TCHAR>::Atod(*Right)));
@@ -331,7 +331,7 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 		&& PARSE_SWITCH(AppLaunch)
 		&& PARSE_SWITCH(AppArgs)))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("CloudDir, BuildRoot, ArtifactId, BuildVersion, AppLaunch, and AppArgs are required parameters"));
+		UE_LOGF(LogBuildPatchTool, Error, "CloudDir, BuildRoot, ArtifactId, BuildVersion, AppLaunch, and AppArgs are required parameters");
 		return false;
 	}
 
@@ -344,7 +344,7 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 
 	if (!bFeatureLevelPresent)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("FeatureLevel was not provided. Please provide the FeatureLevel commandline argument which matches the existing client support."));
+		UE_LOGF(LogBuildPatchTool, Error, "FeatureLevel was not provided. Please provide the FeatureLevel commandline argument which matches the existing client support.");
 		return false;
 	}
 	else
@@ -352,7 +352,7 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 		LexFromString(FeatureLevelToSetNumeric, *FeatureLevel);
 		if (BuildPatchServices::EFeatureLevel::Invalid == FeatureLevelToSetNumeric)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid arg: -FeatureLevel=%s. FeatureLevel was provided, but not recognized. Please provide the FeatureLevel commandline argument which matches the existing client support."), *FeatureLevel);
+			UE_LOGF(LogBuildPatchTool, Error, "Invalid arg: -FeatureLevel=%ls. FeatureLevel was provided, but not recognized. Please provide the FeatureLevel commandline argument which matches the existing client support.", *FeatureLevel);
 			return false;
 		}
 	}
@@ -369,13 +369,13 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 
 	if (BuildRoot.IsEmpty())
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("No build root was provided."));
+		UE_LOGF(LogBuildPatchTool, Error, "No build root was provided.");
 		return false;
 	}
 
 	if (CloudDir.IsEmpty())
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("No cloud directory was provided."));
+		UE_LOGF(LogBuildPatchTool, Error, "No cloud directory was provided.");
 		return false;
 	}
 
@@ -386,21 +386,21 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 	// Check that the CloudDir and BuildRoot directories are not identical.
 	if (CloudDir.Equals(BuildRoot))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("The BuildRoot and CloudDir directories must be different."));
+		UE_LOGF(LogBuildPatchTool, Error, "The BuildRoot and CloudDir directories must be different.");
 		return false;
 	}
 
 	// Check that the CloudDir is not a child of the BuildRoot.
 	if (CloudDir.StartsWith(BuildRoot) && (CloudDir[BuildRoot.Len()] == TEXT('/')))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("The CloudDir directory must not be a child of the BuildRoot directory."));
+		UE_LOGF(LogBuildPatchTool, Error, "The CloudDir directory must not be a child of the BuildRoot directory.");
 		return false;
 	}
 
 	// Check that the BuildRoot is not a child of the CloudDir.
 	if (BuildRoot.StartsWith(CloudDir) && (BuildRoot[CloudDir.Len()] == TEXT('/')))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("The BuildRoot directory must not be a child of the CloudDir directory."));
+		UE_LOGF(LogBuildPatchTool, Error, "The BuildRoot directory must not be a child of the CloudDir directory.");
 		return false;
 	}
 
@@ -464,18 +464,18 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 	ChunkWindowSize = FMath::Clamp<uint32>(ChunkWindowSize, 32000, 10485760);
 	if (RequestedChunkWindowSize != ChunkWindowSize)
 	{
-		UE_LOG(LogBuildPatchTool, Warning, TEXT("Requested -ChunkWindowSize=%u is outside of allowed range 10485760 >= n >= 32000. Please update your args to be within range. Continuing with %u."), RequestedChunkWindowSize, ChunkWindowSize);
+		UE_LOGF(LogBuildPatchTool, Warning, "Requested -ChunkWindowSize=%u is outside of allowed range 10485760 >= n >= 32000. Please update your args to be within range. Continuing with %u.", RequestedChunkWindowSize, ChunkWindowSize);
 	}
 
 	// Check numeric values
 	if (!AppId.IsEmpty() && (!AppId.IsNumeric() || TCString<TCHAR>::Atoi64(*AppId) < 0))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("An error occurred processing numeric token from commandline -AppId=%s"), *AppId);
+		UE_LOGF(LogBuildPatchTool, Error, "An error occurred processing numeric token from commandline -AppId=%ls", *AppId);
 		return false;
 	}
 	if (!DataAgeThreshold.IsEmpty() && (!DataAgeThreshold.IsNumeric() || TCString<TCHAR>::Atod(*DataAgeThreshold) < 0.0))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("An error occurred processing numeric token from commandline -DataAgeThreshold=%s"), *DataAgeThreshold);
+		UE_LOGF(LogBuildPatchTool, Error, "An error occurred processing numeric token from commandline -DataAgeThreshold=%ls", *DataAgeThreshold);
 		return false;
 	}
 
@@ -487,21 +487,21 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 		break;
 
 		default:
-			UE_LOG(LogBuildPatchTool, Error, TEXT("For encryption, EncryptionSecretKey must be 256 bit."));
+			UE_LOGF(LogBuildPatchTool, Error, "For encryption, EncryptionSecretKey must be 256 bit.");
 			return false;
 	}
 
 	// Check that if an encryption ID was provided, that it was successfully parsed
 	if (EncryptionSecretIdString.Len() > 0 && !EncryptionSecretId.IsValid())
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("For encryption, EncryptionSecretId must be a valid 32 character hexidecimal GUID."));
+		UE_LOGF(LogBuildPatchTool, Error, "For encryption, EncryptionSecretId must be a valid 32 character hexidecimal GUID.");
 		return false;
 	}
 
 	// Check neither or both encryption values are received
 	if (EncryptionSecretKey.Num() > 0 != EncryptionSecretId.IsValid())
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("For encryption, both EncryptionSecretKey and EncryptionSecretId must be provided."));
+		UE_LOGF(LogBuildPatchTool, Error, "For encryption, both EncryptionSecretKey and EncryptionSecretId must be provided.");
 		return false;
 	}
 
@@ -517,7 +517,7 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 
 	if (!PrereqIds.IsEmpty() && !ParsePrereqIds(PrereqIds, PrereqIdsSet))
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("An error occurred processing comma-separated list from commandline -PrereqIds=%s"), *PrereqIds);
+		UE_LOGF(LogBuildPatchTool, Error, "An error occurred processing comma-separated list from commandline -PrereqIds=%ls", *PrereqIds);
 		return false;
 	}
 
@@ -528,37 +528,37 @@ bool FChunkDirectoryToolMode::ProcessCommandline()
 
 void FChunkDirectoryToolMode::LogConfig() const
 {
-	UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for ChunkDirectory------"));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   ArtifactId: %s"), *ArtifactId);
+	UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for ChunkDirectory------");
+	UE_LOGF(LogBuildPatchTool, Log, "   ArtifactId: %ls", *ArtifactId);
 
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   FeatureLevel: %s"), *FeatureLevel);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   BuildRoot: %s"), *BuildRoot);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   CloudDir: %s"), *CloudDir);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   AppId: %s"), *AppId);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   BuildVersion: %s"), *BuildVersion);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   AppLaunch: %s"), *AppLaunch);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   AppArgs: %s"), *AppArgs);
+	UE_LOGF(LogBuildPatchTool, Log, "   FeatureLevel: %ls", *FeatureLevel);
+	UE_LOGF(LogBuildPatchTool, Log, "   BuildRoot: %ls", *BuildRoot);
+	UE_LOGF(LogBuildPatchTool, Log, "   CloudDir: %ls", *CloudDir);
+	UE_LOGF(LogBuildPatchTool, Log, "   AppId: %ls", *AppId);
+	UE_LOGF(LogBuildPatchTool, Log, "   BuildVersion: %ls", *BuildVersion);
+	UE_LOGF(LogBuildPatchTool, Log, "   AppLaunch: %ls", *AppLaunch);
+	UE_LOGF(LogBuildPatchTool, Log, "   AppArgs: %ls", *AppArgs);
 
 	FString PrereqIdString = FString::Join(PrereqIdsSet.Array(), TEXT(","));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   PrereqIds: %s"), *PrereqIdString);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   PrereqName: %s"), *PrereqName);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   PrereqPath: %s"), *PrereqPath);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   PrereqArgs: %s"), *PrereqArgs);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   UninstallActionPath: %s"), *UninstallActionPath);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   UninstallActionArgs: %s"), *UninstallActionArgs);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   FileList: %s"), *FileList);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   FileIgnoreList: %s"), *FileIgnoreList);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   FileAttributeList: %s"), *FileAttributeList);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   DataAgeThreshold: %s"), *DataAgeThreshold);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   ChunkWindowSize: %u"), ChunkWindowSize);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   MetadataOutput: %s"), *MetadataOutput);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   bIgnoreOtherWindowSizes: %s"), bIgnoreOtherWindowSizes ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   bFollowSymlinks: %s"), bFollowSymlinks ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   bResaveKnownChunks: %s"), bResaveKnownChunks ? TEXT("true") : TEXT("false"));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("   bSHA1Only: %s"), bSHA1Only ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogBuildPatchTool, Log, "   PrereqIds: %ls", *PrereqIdString);
+	UE_LOGF(LogBuildPatchTool, Log, "   PrereqName: %ls", *PrereqName);
+	UE_LOGF(LogBuildPatchTool, Log, "   PrereqPath: %ls", *PrereqPath);
+	UE_LOGF(LogBuildPatchTool, Log, "   PrereqArgs: %ls", *PrereqArgs);
+	UE_LOGF(LogBuildPatchTool, Log, "   UninstallActionPath: %ls", *UninstallActionPath);
+	UE_LOGF(LogBuildPatchTool, Log, "   UninstallActionArgs: %ls", *UninstallActionArgs);
+	UE_LOGF(LogBuildPatchTool, Log, "   FileList: %ls", *FileList);
+	UE_LOGF(LogBuildPatchTool, Log, "   FileIgnoreList: %ls", *FileIgnoreList);
+	UE_LOGF(LogBuildPatchTool, Log, "   FileAttributeList: %ls", *FileAttributeList);
+	UE_LOGF(LogBuildPatchTool, Log, "   DataAgeThreshold: %ls", *DataAgeThreshold);
+	UE_LOGF(LogBuildPatchTool, Log, "   ChunkWindowSize: %u", ChunkWindowSize);
+	UE_LOGF(LogBuildPatchTool, Log, "   MetadataOutput: %ls", *MetadataOutput);
+	UE_LOGF(LogBuildPatchTool, Log, "   bIgnoreOtherWindowSizes: %ls", bIgnoreOtherWindowSizes ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogBuildPatchTool, Log, "   bFollowSymlinks: %ls", bFollowSymlinks ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogBuildPatchTool, Log, "   bResaveKnownChunks: %ls", bResaveKnownChunks ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogBuildPatchTool, Log, "   bSHA1Only: %ls", bSHA1Only ? TEXT("true") : TEXT("false"));
 	if (EncryptionSecretId.IsValid())
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   EncryptionSecretId: %s"), *LexToString(EncryptionSecretId));
+		UE_LOGF(LogBuildPatchTool, Log, "   EncryptionSecretId: %ls", *LexToString(EncryptionSecretId));
 	}
 
 	for (const TPair<FString, FVariant>& CustomField : CustomFields)
@@ -566,13 +566,13 @@ void FChunkDirectoryToolMode::LogConfig() const
 		switch (CustomField.Value.GetType())
 		{
 		case EVariantTypes::String:
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   Custom Field %s: %s"), *CustomField.Get<0>(), *CustomField.Get<1>().GetValue<FString>());
+			UE_LOGF(LogBuildPatchTool, Log, "   Custom Field %ls: %ls", *CustomField.Get<0>(), *CustomField.Get<1>().GetValue<FString>());
 			break;
 		case EVariantTypes::Int64:
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   Custom Field %s: %lld"), *CustomField.Get<0>(), CustomField.Get<1>().GetValue<int64>());
+			UE_LOGF(LogBuildPatchTool, Log, "   Custom Field %ls: %lld", *CustomField.Get<0>(), CustomField.Get<1>().GetValue<int64>());
 			break;
 		case EVariantTypes::Double:
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   Custom Field %s: %f"), *CustomField.Get<0>(), CustomField.Get<1>().GetValue<double>());
+			UE_LOGF(LogBuildPatchTool, Log, "   Custom Field %ls: %f", *CustomField.Get<0>(), CustomField.Get<1>().GetValue<double>());
 			break;
 
 		default:

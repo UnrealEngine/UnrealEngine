@@ -382,12 +382,12 @@ FSkeletalMeshConnectivityProxy::Initialize(const FSkeletalMeshConnectivity& Conn
 
 		if (!AdjacencySuccess)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to build adjacency for %s.  Check project settings for NDISkelMesh_AdjacencyTriangleIndexFormat.  Currently using %s."),
+			UE_LOGF(LogNiagara, Warning, "Failed to build adjacency for %ls.  Check project settings for NDISkelMesh_AdjacencyTriangleIndexFormat.  Currently using %ls.",
 				*Connectivity.GetMeshName(), *StaticEnum<ENDISkelMesh_AdjacencyTriangleIndexFormat::Type>()->GetValueAsString(IndexFormat));
 		}
 		if (MaxFoundAdjacentTriangleCount > MaxAdjacentTriangleCount)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Max adjacency limit of %d exceeded (up to %d found) when processing %s.  Some connections will be ignored."),
+			UE_LOGF(LogNiagara, Warning, "Max adjacency limit of %d exceeded (up to %d found) when processing %ls.  Some connections will be ignored.",
 				MaxAdjacentTriangleCount, MaxFoundAdjacentTriangleCount, *Connectivity.GetMeshName());
 		}
 

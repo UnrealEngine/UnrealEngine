@@ -49,11 +49,11 @@ public:
 				// Likely cause of failure is having source name collision.
 				if (NDILibHandle->Senders.Contains(FullSenderName))
 				{
-					UE_LOG(LogNDIMedia, Error, TEXT("Failed to create NDI capture \"%s\". A source of the same name has already been created."), *FullSenderName);
+					UE_LOGF(LogNDIMedia, Error, "Failed to create NDI capture \"%ls\". A source of the same name has already been created.", *FullSenderName);
 				}
 				else
 				{
-					UE_LOG(LogNDIMedia, Error, TEXT("Failed to create NDI capture \"%s\"."), *FullSenderName);	
+					UE_LOGF(LogNDIMedia, Error, "Failed to create NDI capture \"%ls\".", *FullSenderName);	
 				}
 			}
 		}
@@ -400,7 +400,7 @@ bool UNDIMediaCapture::PostInitializeCaptureViewport(TSharedPtr<FSceneViewport>&
 	const bool bSuccess = StartNewCapture();
 	if (bSuccess)
 	{
-		UE_LOG(LogNDIMedia, Log, TEXT("Media Capture Started: Scene Viewport (%d x %d)."), 
+		UE_LOGF(LogNDIMedia, Log, "Media Capture Started: Scene Viewport (%d x %d).", 
 			InSceneViewport->GetSize().X, InSceneViewport->GetSize().Y);
 	}
 	return bSuccess;
@@ -411,7 +411,7 @@ bool UNDIMediaCapture::PostInitializeCaptureRenderTarget(UTextureRenderTarget2D*
 	const bool bSuccess = StartNewCapture();
 	if (bSuccess)
 	{
-		UE_LOG(LogNDIMedia, Log, TEXT("Media Capture Started: Render Target (%d x %d)."), 
+		UE_LOGF(LogNDIMedia, Log, "Media Capture Started: Render Target (%d x %d).", 
 			InRenderTarget->SizeX, InRenderTarget->SizeY);
 	}
 	return bSuccess;
@@ -422,7 +422,7 @@ bool UNDIMediaCapture::PostInitializeCaptureRHIResource(const FRHICaptureResourc
 	const bool bSuccess = StartNewCapture();
 	if (bSuccess)
 	{
-		UE_LOG(LogNDIMedia, Log, TEXT("Media Capture Started: Render Target (%d x %d)."), 
+		UE_LOGF(LogNDIMedia, Log, "Media Capture Started: Render Target (%d x %d).", 
 			InResourceDescription.ResourceSize.X, InResourceDescription.ResourceSize.Y);
 	}
 	return bSuccess;
@@ -433,7 +433,7 @@ bool UNDIMediaCapture::PostInitializeCaptureMediaTexture(UMediaTexture* InMediaT
 	const bool bSuccess = StartNewCapture();
 	if (bSuccess)
 	{
-		UE_LOG(LogNDIMedia, Log, TEXT("Media Capture Started: Media Texture (%d x %d)."), 
+		UE_LOGF(LogNDIMedia, Log, "Media Capture Started: Media Texture (%d x %d).", 
 			InMediaTexture->GetWidth(), InMediaTexture->GetHeight());
 	}
 	return bSuccess;
@@ -497,7 +497,7 @@ bool UNDIMediaCapture::StartNewCapture()
 		}
 		else
 		{
-			UE_LOG(LogNDIMedia, Error, TEXT("Internal Error: Media Capture's associated Media Output is not of type \"UNDIMediaOutput\"."));
+			UE_LOGF(LogNDIMedia, Error, "Internal Error: Media Capture's associated Media Output is not of type \"UNDIMediaOutput\".");
 		}
 	}
 

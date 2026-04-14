@@ -47,7 +47,7 @@ void AMultiServerBeaconClient::OnConnected()
 {
 	Super::OnConnected();
 
-	UE_LOG(LogMultiServerBeacon, Log, TEXT("MultiServer beacon connection established."));
+	UE_LOGF(LogMultiServerBeacon, Log, "MultiServer beacon connection established.");
 
 	if (ensureMsgf(OwningNode, TEXT("No owning node")))
 	{
@@ -107,7 +107,7 @@ void AMultiServerBeaconClient::ConnectToServer(const FString& ConnectInfo)
 	}
 	else
 	{
-		UE_LOG(LogMultiServerBeacon, Warning, TEXT("ConnectToRelay: Failure to init client beacon with %s."), *Params.URL.ToString());
+		UE_LOGF(LogMultiServerBeacon, Warning, "ConnectToRelay: Failure to init client beacon with %ls.", *Params.URL.ToString());
 	}
 
 	if (!bSuccess)
@@ -169,7 +169,7 @@ bool AMultiServerBeaconClient::ServerUpdateLevelVisibility_Validate(const FUpdat
 
 	if (!FPackageName::IsValidLongPackageName(LevelVisibility.PackageName.ToString(), true, &Reason))
 	{
-		UE_LOG(LogMultiServerBeacon, Warning, TEXT("ServerUpdateLevelVisibility() Invalid package name: %s (%s)"), *LevelVisibility.PackageName.ToString(), *Reason.ToString());
+		UE_LOGF(LogMultiServerBeacon, Warning, "ServerUpdateLevelVisibility() Invalid package name: %ls (%ls)", *LevelVisibility.PackageName.ToString(), *Reason.ToString());
 		return false;
 	}
 
@@ -199,7 +199,7 @@ bool AMultiServerBeaconClient::ServerUpdateMultipleLevelsVisibility_Validate(con
 
 void AMultiServerBeaconClient::ServerSetRemotePeerId_Implementation(const FString& NewRemoteId)
 {
-	UE_LOG(LogMultiServerBeacon, Log, TEXT("ServerSetRemotePeerId: %s %s"), *GetNameSafe(this), *NewRemoteId);
+	UE_LOGF(LogMultiServerBeacon, Log, "ServerSetRemotePeerId: %ls %ls", *GetNameSafe(this), *NewRemoteId);
 	RemotePeerId = NewRemoteId;
 
 	if (OwningNode)

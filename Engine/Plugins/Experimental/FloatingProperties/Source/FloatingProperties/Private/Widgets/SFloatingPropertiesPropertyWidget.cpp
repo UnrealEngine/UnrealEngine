@@ -327,7 +327,7 @@ void SFloatingPropertiesPropertyWidget::AddSavedValue()
 
 	if (NewValueName.IsEmpty())
 	{
-		UE_LOG(LogFloatingProperties, Error, TEXT("Attempted to save a value with no name."));
+		UE_LOGF(LogFloatingProperties, Error, "Attempted to save a value with no name.");
 		return;
 	}
 

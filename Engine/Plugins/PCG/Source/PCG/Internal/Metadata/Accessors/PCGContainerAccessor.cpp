@@ -17,7 +17,7 @@ TUniquePtr<IPCGAttributeAccessor> PCGContainerAccessorHelpers::MakeContainerAcce
 		{
 			if (ContainerPropertyIndex != INDEX_NONE)
 			{
-				UE_LOG(LogPCG, Error, TEXT("[PCGContainerAccessorHelpers::MakeContainerAccessor] Tried to create an accessor on a property chain with multiple containers. Unsupported."))
+				UE_LOGF(LogPCG, Error, "[PCGContainerAccessorHelpers::MakeContainerAccessor] Tried to create an accessor on a property chain with multiple containers. Unsupported.")
 				return nullptr;
 			}
 				

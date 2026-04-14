@@ -144,7 +144,7 @@ FLightmapTilePoolGPU::FLightmapTilePoolGPU(FRHICommandListBase& RHICmdList, int3
 		ensure(PooledRenderTargets[RenderTargetIndex].IsValid());
 	}
 
-	// UE_LOG(LogGPULightmass, Log, TEXT("LightmapTilePool created with %.2fMB"), MemorySize / 1024.0f / 1024.0f);
+	// UE_LOGF(LogGPULightmass, Log, "LightmapTilePool created with %.2fMB", MemorySize / 1024.0f / 1024.0f);
 }
 
 void FLightmapTilePoolGPU::Initialize(FRHICommandListBase& RHICmdList, TArray<FLayerFormatAndTileSize> Layers)
@@ -179,7 +179,7 @@ void FLightmapTilePoolGPU::Initialize(FRHICommandListBase& RHICmdList, TArray<FL
 		ensure(PooledRenderTargets[RenderTargetIndex].IsValid());
 	}
 
-	UE_LOG(LogGPULightmass, Log, TEXT("LightmapTilePool created with %.2fMB"), MemorySize / 1024.0f / 1024.0f);
+	UE_LOGF(LogGPULightmass, Log, "LightmapTilePool created with %.2fMB", MemorySize / 1024.0f / 1024.0f);
 }
 
 FIntPoint FLightmapTilePoolGPU::GetPositionFromLinearAddress(uint32 Address)

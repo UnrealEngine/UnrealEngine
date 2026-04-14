@@ -185,7 +185,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 				OutputCollections.Emplace(MoveTemp(PropertyCollection));
 
-				UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook[ON] %s:[%d] [size:%d]"), 
+				UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook[ON] %ls:[%d] [size:%d]", 
 					*InAssetName, Index++, PropertyCollection->GetAllocatedSize());
 			}
 			return OutputCollections;
@@ -193,7 +193,7 @@ namespace UE::Chaos::ClothAsset::Private
 #endif
 		for (TSharedRef<const FManagedArrayCollection> ClothCollection : InClothCollections)
 		{
-			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook [OFF] %s:[%d] [size:%d]"),
+			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook [OFF] %ls:[%d] [size:%d]",
 				*InAssetName, Index++, ClothCollection->GetAllocatedSize());
 		}
 		return InClothCollections;
@@ -277,8 +277,8 @@ void UChaosClothAsset::Serialize(FArchive& Ar)
 					FClothGeometryTools::BindMeshToRootBone(NewClothCollection, !bHasValidSimSkinweights, !bHasValidRenderSkinweights);
 					ClothCollection = MoveTemp(NewClothCollection);
 
-					UE_CLOG(!bHasValidSimSkinweights, LogChaosClothAsset, Warning, TEXT("%s had invalid simulation mesh skin weights. This asset must be resaved."), *GetFullName());
-					UE_CLOG(!bHasValidRenderSkinweights, LogChaosClothAsset, Warning, TEXT("%s had invalid render mesh skin weights. This asset must be resaved."), *GetFullName());
+					UE_CLOGF(!bHasValidSimSkinweights, LogChaosClothAsset, Warning, "%ls had invalid simulation mesh skin weights. This asset must be resaved.", *GetFullName());
+					UE_CLOGF(!bHasValidRenderSkinweights, LogChaosClothAsset, Warning, "%ls had invalid render mesh skin weights. This asset must be resaved.", *GetFullName());
 				}
 			}
 		}
@@ -395,7 +395,7 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 	// Make sure that there is at least one valid collection
 	if (GetClothCollectionsInternal().IsEmpty())
 	{
-		UE_LOG(LogChaosClothAsset, Warning, TEXT("Invalid Cloth Collection (no LODs) found while loading Cloth Asset %s."), *GetFullName());
+		UE_LOGF(LogChaosClothAsset, Warning, "Invalid Cloth Collection (no LODs) found while loading Cloth Asset %ls.", *GetFullName());
 		TSharedRef<FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>();
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		ClothFacade.DefineSchema();
@@ -412,7 +412,7 @@ void UChaosClothAsset::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Conte
 		const FCollectionClothConstFacade ClothConstFacade(ClothCollection);
 		if (!ClothConstFacade.IsValid())
 		{
-			UE_LOG(LogChaosClothAsset, Warning, TEXT("Invalid Cloth Collection found at LOD %i while loading Cloth Asset %s."), LODIndex, *GetFullName());
+			UE_LOGF(LogChaosClothAsset, Warning, "Invalid Cloth Collection found at LOD %i while loading Cloth Asset %ls.", LODIndex, *GetFullName());
 			TSharedRef<FManagedArrayCollection> NewClothCollection = MakeShared<FManagedArrayCollection>();
 			FCollectionClothFacade NewClothFacade = FCollectionClothFacade(NewClothCollection);
 			NewClothFacade.DefineSchema();

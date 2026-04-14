@@ -74,26 +74,26 @@ static int32 RunDiffAssetBulkData()
 	if (FParse::Value(CmdLine, TEXT("Base="), BaseFileName) == false ||
 		FParse::Value(CmdLine, TEXT("Current="), CurrentFileName) == false)
 	{
-		UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("Diff Asset Bulk Data"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("Loads two development asset registries and finds all bulk data changes, and tries to find why"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("the bulk data changed. Development asset registries are in the cooked /Metadata directory."));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("Parameters:"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -Base=<path/to/file>              Base Development Asset Registry (Required)"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -Current=<path/to/file>           New Development Asset Registry (Required)"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -Optional                         Evaluate Optional bulk data changes instead."));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -ListMixed                        Show the list of changed packages with assets that have matching"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("                                      blame tags, but also assets without."));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -ListDeterminism                  Show the list of changed packages with assets that have matching"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("                                      blame tags."));		
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -ListBlame=<blame tag>            Show the list of assets that changed due to a specific blame"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("                                      tag or \"All\" to list all changed assets with known blame."));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -ListUnrepresented                Show the list of packages where a representative asset couldn't be found.")); 
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -ListNoBlame=<class>              Show the list of assets that changed for a specific class, or \"All\""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    -ListCSV=<filename>               Write all changed packages to the given CSV file."));
+		UE_LOGF(LogDiffAssetBulk, Display, "");
+		UE_LOGF(LogDiffAssetBulk, Display, "Diff Asset Bulk Data");
+		UE_LOGF(LogDiffAssetBulk, Display, "");
+		UE_LOGF(LogDiffAssetBulk, Display, "Loads two development asset registries and finds all bulk data changes, and tries to find why");
+		UE_LOGF(LogDiffAssetBulk, Display, "the bulk data changed. Development asset registries are in the cooked /Metadata directory.");
+		UE_LOGF(LogDiffAssetBulk, Display, "");
+		UE_LOGF(LogDiffAssetBulk, Display, "Parameters:");
+		UE_LOGF(LogDiffAssetBulk, Display, "");
+		UE_LOGF(LogDiffAssetBulk, Display, "    -Base=<path/to/file>              Base Development Asset Registry (Required)");
+		UE_LOGF(LogDiffAssetBulk, Display, "    -Current=<path/to/file>           New Development Asset Registry (Required)");
+		UE_LOGF(LogDiffAssetBulk, Display, "    -Optional                         Evaluate Optional bulk data changes instead.");
+		UE_LOGF(LogDiffAssetBulk, Display, "    -ListMixed                        Show the list of changed packages with assets that have matching");
+		UE_LOGF(LogDiffAssetBulk, Display, "                                      blame tags, but also assets without.");
+		UE_LOGF(LogDiffAssetBulk, Display, "    -ListDeterminism                  Show the list of changed packages with assets that have matching");
+		UE_LOGF(LogDiffAssetBulk, Display, "                                      blame tags.");		
+		UE_LOGF(LogDiffAssetBulk, Display, "    -ListBlame=<blame tag>            Show the list of assets that changed due to a specific blame");
+		UE_LOGF(LogDiffAssetBulk, Display, "                                      tag or \"All\" to list all changed assets with known blame.");
+		UE_LOGF(LogDiffAssetBulk, Display, "    -ListUnrepresented                Show the list of packages where a representative asset couldn't be found."); 
+		UE_LOGF(LogDiffAssetBulk, Display, "    -ListNoBlame=<class>              Show the list of assets that changed for a specific class, or \"All\"");
+		UE_LOGF(LogDiffAssetBulk, Display, "    -ListCSV=<filename>               Write all changed packages to the given CSV file.");
 		return 1;
 	}
 
@@ -119,7 +119,7 @@ static int32 RunDiffAssetBulkData()
 		ChangedCSVAr.Reset(IFileManager::Get().CreateFileWriter(*(Base + TEXT("Changed.") + Extension), 0));
 		if (!ChangedCSVAr)
 		{
-			UE_LOG(LogDiffAssetBulk, Error, TEXT("Unable to open output CSV file: %s"), *(Base + TEXT("Changed.") + Extension));
+			UE_LOGF(LogDiffAssetBulk, Error, "Unable to open output CSV file: %ls", *(Base + TEXT("Changed.") + Extension));
 			return false;
 		}
 		ChangedCSVAr->Logf(TEXT("Blame, Class, PackageName, BlameBefore, BlameAfter, OldCompressedSize, NewCompressedSize, OldUncompressedSize, NewUncompressedSize"));
@@ -127,7 +127,7 @@ static int32 RunDiffAssetBulkData()
 		NewCSVAr.Reset(IFileManager::Get().CreateFileWriter(*(Base + TEXT("New.") + Extension), 0));
 		if (!NewCSVAr)
 		{
-			UE_LOG(LogDiffAssetBulk, Error, TEXT("Unable to open output CSV file: %s"), *(Base + TEXT("New.") + Extension));
+			UE_LOGF(LogDiffAssetBulk, Error, "Unable to open output CSV file: %ls", *(Base + TEXT("New.") + Extension));
 			return false;
 		}
 		NewCSVAr->Logf(TEXT("Class, PackageName"));
@@ -135,7 +135,7 @@ static int32 RunDiffAssetBulkData()
 		DeletedCSVAr.Reset(IFileManager::Get().CreateFileWriter(*(Base + TEXT("Deleted.") + Extension), 0));
 		if (!DeletedCSVAr)
 		{
-			UE_LOG(LogDiffAssetBulk, Error, TEXT("Unable to open output CSV file: %s"), *(Base + TEXT("Deleted.") + Extension));
+			UE_LOGF(LogDiffAssetBulk, Error, "Unable to open output CSV file: %ls", *(Base + TEXT("Deleted.") + Extension));
 			return false;
 		}
 		DeletedCSVAr->Logf(TEXT("Class, PackageName"));
@@ -143,7 +143,7 @@ static int32 RunDiffAssetBulkData()
 		MovedCSVAr.Reset(IFileManager::Get().CreateFileWriter(*(Base + TEXT("Moved.") + Extension), 0));
 		if (!MovedCSVAr)
 		{
-			UE_LOG(LogDiffAssetBulk, Error, TEXT("Unable to open output CSV file: %s"), *(Base + TEXT("Moved.") + Extension));
+			UE_LOGF(LogDiffAssetBulk, Error, "Unable to open output CSV file: %ls", *(Base + TEXT("Moved.") + Extension));
 			return false;
 		}
 		MovedCSVAr->Logf(TEXT("Class, PackageName"));
@@ -158,16 +158,16 @@ static int32 RunDiffAssetBulkData()
 
 	FAssetRegistryState BaseState, CurrentState;
 	FAssetRegistryVersion::Type BaseVersion, CurrentVersion;
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("Loading Base... (%s)"), *BaseFileName);
+	UE_LOGF(LogDiffAssetBulk, Display, "Loading Base... (%ls)", *BaseFileName);
 	if (FAssetRegistryState::LoadFromDisk(*BaseFileName, FAssetRegistryLoadOptions(), BaseState, &BaseVersion) == false)
 	{
-		UE_LOG(LogDiffAssetBulk, Error, TEXT("Failed load base (%s)"), *BaseFileName);
+		UE_LOGF(LogDiffAssetBulk, Error, "Failed load base (%ls)", *BaseFileName);
 		return 1;
 	}
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("Loading Current... (%s)"), *CurrentFileName);
+	UE_LOGF(LogDiffAssetBulk, Display, "Loading Current... (%ls)", *CurrentFileName);
 	if (FAssetRegistryState::LoadFromDisk(*CurrentFileName, FAssetRegistryLoadOptions(), CurrentState, &CurrentVersion) == false)
 	{
-		UE_LOG(LogDiffAssetBulk, Error, TEXT("Failed load current (%s)"), *CurrentFileName);
+		UE_LOGF(LogDiffAssetBulk, Error, "Failed load current (%ls)", *CurrentFileName);
 		return 1;
 	}
 
@@ -177,12 +177,12 @@ static int32 RunDiffAssetBulkData()
 	//
 	if (BaseVersion < FAssetRegistryVersion::AddedChunkHashes)
 	{
-		UE_LOG(LogDiffAssetBulk, Error, TEXT("Base asset registry version is too old (%d, need %d)"), BaseVersion, FAssetRegistryVersion::AddedChunkHashes);
+		UE_LOGF(LogDiffAssetBulk, Error, "Base asset registry version is too old (%d, need %d)", BaseVersion, FAssetRegistryVersion::AddedChunkHashes);
 		return 1;
 	}
 	if (CurrentVersion < FAssetRegistryVersion::AddedChunkHashes)
 	{
-		UE_LOG(LogDiffAssetBulk, Error, TEXT("Current asset registry version is too old (%d, need %d)"), CurrentVersion, FAssetRegistryVersion::AddedChunkHashes);
+		UE_LOGF(LogDiffAssetBulk, Error, "Current asset registry version is too old (%d, need %d)", CurrentVersion, FAssetRegistryVersion::AddedChunkHashes);
 		return 1;
 	}
 
@@ -441,9 +441,9 @@ static int32 RunDiffAssetBulkData()
 
 		if (MovedPackagesFromTo.Contains(MovedFrom))
 		{
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("Package %s appears to have moved twice. Perhaps duplicated multiple times and original deleted? Or Material change?"), *MovedFromStr);
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("    Existing: %s"), *WriteToString<64>(*MovedPackagesFromTo.Find(MovedFrom)));
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("         New: %s"), *WriteToString<64>(PackageHashesPair.Key));
+			UE_LOGF(LogDiffAssetBulk, Display, "Package %ls appears to have moved twice. Perhaps duplicated multiple times and original deleted? Or Material change?", *MovedFromStr);
+			UE_LOGF(LogDiffAssetBulk, Display, "    Existing: %ls", *WriteToString<64>(*MovedPackagesFromTo.Find(MovedFrom)));
+			UE_LOGF(LogDiffAssetBulk, Display, "         New: %ls", *WriteToString<64>(PackageHashesPair.Key));
 			continue;
 		}
 		MovedPackagesFromTo.Add(MovedFrom, PackageHashesPair.Key);
@@ -457,11 +457,11 @@ static int32 RunDiffAssetBulkData()
 	{
 		if (!PackagesWithNewChunks.Remove(MovedPackageFromTo.Value))
 		{
-			UE_LOG(LogDiffAssetBulk, Warning, TEXT("Unable to remove moved package %s from the new list"), *WriteToString<64>(MovedPackageFromTo.Value));
+			UE_LOGF(LogDiffAssetBulk, Warning, "Unable to remove moved package %ls from the new list", *WriteToString<64>(MovedPackageFromTo.Value));
 		}
 		if (!PackagesWithDeletedChunks.Remove(MovedPackageFromTo.Key))
 		{
-			UE_LOG(LogDiffAssetBulk, Warning, TEXT("Unable to remove moved package %s from the deleted list"), *WriteToString<64>(MovedPackageFromTo.Key));
+			UE_LOGF(LogDiffAssetBulk, Warning, "Unable to remove moved package %ls from the deleted list", *WriteToString<64>(MovedPackageFromTo.Key));
 		}
 	}
 
@@ -686,42 +686,42 @@ static int32 RunDiffAssetBulkData()
 
 	int32 PackagesWithNoSize = UnionedPackages.Num() - PackageSizes.Num();
 	
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    ====================================================="));
+	UE_LOGF(LogDiffAssetBulk, Display, "    =====================================================");
 	if (bEvaluateOptional)
 	{
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    OPTIONAL bulk data only"));
+		UE_LOGF(LogDiffAssetBulk, Display, "    OPTIONAL bulk data only");
 	}
 	else
 	{
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    Excluding OPTIONAL bulk data chunks"));
+		UE_LOGF(LogDiffAssetBulk, Display, "    Excluding OPTIONAL bulk data chunks");
 	}
 
-	UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
+	UE_LOGF(LogDiffAssetBulk, Display, "");
 
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    Base Packages:                %8d %17s bytes"), BasePackages.Num(), *FText::AsNumber(BaseTotalSize).ToString());
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    Current Packages:             %8d %17s bytes"), CurrentPackages.Num(), *FText::AsNumber(CurrentTotalSize).ToString());
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    Bulk Data Packages Added:     %8d %17s bytes"), PackagesWithNewChunks.Num(), *FText::AsNumber(TotalNewPackagesSize).ToString());
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    Bulk Data Packages Deleted:   %8d %17s bytes"), PackagesWithDeletedChunks.Num(), *FText::AsNumber(TotalDeletedPackagesSize).ToString());
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    Bulk Data Packages Moved:     %8d %17s bytes"), MovedPackagesFromTo.Num(), *FText::AsNumber(TotalMovedPackagesSize).ToString());
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    Bulk Data Packages Changed:   %8d %17s bytes (all chunks!)"), PackagesWithChangedChunks.Num(), *FText::AsNumber(TotalChangedSize).ToString());
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("    Packages with no size info:   %8d"), PackagesWithNoSize);
-	UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
+	UE_LOGF(LogDiffAssetBulk, Display, "    Base Packages:                %8d %17ls bytes", BasePackages.Num(), *FText::AsNumber(BaseTotalSize).ToString());
+	UE_LOGF(LogDiffAssetBulk, Display, "    Current Packages:             %8d %17ls bytes", CurrentPackages.Num(), *FText::AsNumber(CurrentTotalSize).ToString());
+	UE_LOGF(LogDiffAssetBulk, Display, "    Bulk Data Packages Added:     %8d %17ls bytes", PackagesWithNewChunks.Num(), *FText::AsNumber(TotalNewPackagesSize).ToString());
+	UE_LOGF(LogDiffAssetBulk, Display, "    Bulk Data Packages Deleted:   %8d %17ls bytes", PackagesWithDeletedChunks.Num(), *FText::AsNumber(TotalDeletedPackagesSize).ToString());
+	UE_LOGF(LogDiffAssetBulk, Display, "    Bulk Data Packages Moved:     %8d %17ls bytes", MovedPackagesFromTo.Num(), *FText::AsNumber(TotalMovedPackagesSize).ToString());
+	UE_LOGF(LogDiffAssetBulk, Display, "    Bulk Data Packages Changed:   %8d %17ls bytes (all chunks!)", PackagesWithChangedChunks.Num(), *FText::AsNumber(TotalChangedSize).ToString());
+	UE_LOGF(LogDiffAssetBulk, Display, "    Packages with no size info:   %8d", PackagesWithNoSize);
+	UE_LOGF(LogDiffAssetBulk, Display, "");
 
 	if (PackagesWithChangedChunks.Num())
 	{
 		TArray<FName>& CantDetermineAssetClassPackages = NoTagPackagesByAssumedClass.FindOrAdd(FTopLevelAssetPath());
 
 		// Note this output is parsed by build scripts, be sure to fix those up if you change anything here.
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("Changed package breakdown:                               // -ListNoBlame=<class name>"));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("    No blame information available:"));
+		UE_LOGF(LogDiffAssetBulk, Display, "Changed package breakdown:                               // -ListNoBlame=<class name>");
+		UE_LOGF(LogDiffAssetBulk, Display, "    No blame information available:");
 		{
 			Algo::Sort(CantDetermineAssetClassPackages, FNameLexicalLess());
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("        Unknown                               %6d     // Couldn't pick a representative asset in the package. -ListUnrepresented"), CantDetermineAssetClassPackages.Num());
+			UE_LOGF(LogDiffAssetBulk, Display, "        Unknown                               %6d     // Couldn't pick a representative asset in the package. -ListUnrepresented", CantDetermineAssetClassPackages.Num());
 			if (bListUnrepresented)
 			{
 				for (const FName& PackageName : CantDetermineAssetClassPackages)
 				{
-					UE_LOG(LogDiffAssetBulk, Display, TEXT("            %s"), *PackageName.ToString());
+					UE_LOGF(LogDiffAssetBulk, Display, "            %ls", *PackageName.ToString());
 				}
 			}
 			if (ChangedCSVAr.IsValid())
@@ -744,13 +744,13 @@ static int32 RunDiffAssetBulkData()
 			TStringBuilder<64> ClassName;
 			ClassName << ClassPackages.Key;
 
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("        %-37s %6d %17s bytes"), *ClassName, ClassPackages.Value.Num(), *FText::AsNumber(TotalSizes).ToString());
+			UE_LOGF(LogDiffAssetBulk, Display, "        %-37ls %6d %17ls bytes", *ClassName, ClassPackages.Value.Num(), *FText::AsNumber(TotalSizes).ToString());
 			if (ListNoBlame.Compare(TEXT("All"), ESearchCase::IgnoreCase) == 0 ||
 				ListNoBlame.Compare(ClassPackages.Key.ToString(), ESearchCase::IgnoreCase) == 0)
 			{
 				for (const FName& PackageName : ClassPackages.Value)
 				{
-					UE_LOG(LogDiffAssetBulk, Display, TEXT("        %s"), *WriteToString<64>(PackageName));
+					UE_LOGF(LogDiffAssetBulk, Display, "        %ls", *WriteToString<64>(PackageName));
 				}
 			}
 			if (ChangedCSVAr.IsValid())
@@ -779,7 +779,7 @@ static int32 RunDiffAssetBulkData()
 			}
 		
 
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("    Can't determine blame:                    %6d     // Assets had blame tags but all matched - check determinism! -ListDeterminism"), TotalUnassignablePackages);
+			UE_LOGF(LogDiffAssetBulk, Display, "    Can't determine blame:                    %6d     // Assets had blame tags but all matched - check determinism! -ListDeterminism", TotalUnassignablePackages);
 			for (TPair<FTopLevelAssetPath, TArray<FName>>& ClassPackages : PackagesWithUnassignableDiffsByAssumedClass)
 			{
 				uint64 TotalSizes = SumPackageSizes(ClassPackages.Value, false);
@@ -787,13 +787,13 @@ static int32 RunDiffAssetBulkData()
 				TStringBuilder<64> ClassName;
 				ClassName << ClassPackages.Key;
 
-				UE_LOG(LogDiffAssetBulk, Display, TEXT("        %-37s %6d %17s bytes"), *ClassName, ClassPackages.Value.Num(), *FText::AsNumber(TotalSizes).ToString());
+				UE_LOGF(LogDiffAssetBulk, Display, "        %-37ls %6d %17ls bytes", *ClassName, ClassPackages.Value.Num(), *FText::AsNumber(TotalSizes).ToString());
 				Algo::Sort(ClassPackages.Value, FNameLexicalLess());
 				if (bListDeterminism)
 				{
 					for (const FName& PackageName : ClassPackages.Value)
 					{
-						UE_LOG(LogDiffAssetBulk, Display, TEXT("            %s"), *WriteToString<64>(PackageName));
+						UE_LOGF(LogDiffAssetBulk, Display, "            %ls", *WriteToString<64>(PackageName));
 					}
 				}
 				if (ChangedCSVAr.IsValid())
@@ -810,12 +810,12 @@ static int32 RunDiffAssetBulkData()
 		{
 			Algo::Sort(PackagesWithUnassignableDiffsAndUntaggedAssets, FNameLexicalLess());
 		
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("    Potential untagged assets:          %6d     // Package had assets with blame tags that matched, but also untagged assets. Might be determinism! -ListMixed"), PackagesWithUnassignableDiffsAndUntaggedAssets.Num());
+			UE_LOGF(LogDiffAssetBulk, Display, "    Potential untagged assets:          %6d     // Package had assets with blame tags that matched, but also untagged assets. Might be determinism! -ListMixed", PackagesWithUnassignableDiffsAndUntaggedAssets.Num());
 			if (bListMixed)
 			{
 				for (const FName& PackageName : PackagesWithUnassignableDiffsAndUntaggedAssets)
 				{
-					UE_LOG(LogDiffAssetBulk, Display, TEXT("        %s"), *PackageName.ToString());
+					UE_LOGF(LogDiffAssetBulk, Display, "        %ls", *PackageName.ToString());
 				}
 			}
 			if (ChangedCSVAr.IsValid())
@@ -829,7 +829,7 @@ static int32 RunDiffAssetBulkData()
 
 		if (Results.Num())
 		{
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("    Summary changes by blame tag:                        // -ListBlame=<BlameTag>"));
+			UE_LOGF(LogDiffAssetBulk, Display, "    Summary changes by blame tag:                        // -ListBlame=<BlameTag>");
 
 			for (TPair<FName, TMap<FTopLevelAssetPath, TArray<FDiffResult>>>& TagResults : Results)
 			{
@@ -845,11 +845,11 @@ static int32 RunDiffAssetBulkData()
 				const TCHAR** TagHelp = BuiltinDiffTagHelpMap.Find(TagResults.Key);
 				if (TagHelp != nullptr)
 				{
-					UE_LOG(LogDiffAssetBulk, Display, TEXT("        %-37s %6d     // %s"), *TagName, TagCount, *TagHelp);
+					UE_LOGF(LogDiffAssetBulk, Display, "        %-37ls %6d     // %ls", *TagName, TagCount, *TagHelp);
 				}
 				else
 				{
-					UE_LOG(LogDiffAssetBulk, Display, TEXT("        %-37s %6d"), *TagName, TagCount);
+					UE_LOGF(LogDiffAssetBulk, Display, "        %-37ls %6d", *TagName, TagCount);
 				}
 
 				bool bListing = FCString::Stricmp(*ListBlame, TEXT("All")) == 0 ||
@@ -863,7 +863,7 @@ static int32 RunDiffAssetBulkData()
 					{
 						for (FDiffResult& Result : ClassResults.Value)
 						{
-							UE_LOG(LogDiffAssetBulk, Display, TEXT("                %s [%s -> %s]"), *Result.ChangedAssetObjectPath, *Result.TagBaseValue, *Result.TagCurrentValue);
+							UE_LOGF(LogDiffAssetBulk, Display, "                %ls [%ls -> %ls]", *Result.ChangedAssetObjectPath, *Result.TagBaseValue, *Result.TagCurrentValue);
 						}
 					}
 					if (ChangedCSVAr.IsValid())
@@ -887,7 +887,7 @@ static int32 RunDiffAssetBulkData()
 
 			uint64 TotalSize = SumPackageSizes(PackagesForClass.Value, bUseBaseSizes);
 
-			UE_LOG(LogDiffAssetBulk, Display, TEXT("    %-37s %6d %17s bytes"), *ClassName, PackagesForClass.Value.Num(), *FText::AsNumber(TotalSize).ToString());
+			UE_LOGF(LogDiffAssetBulk, Display, "    %-37ls %6d %17ls bytes", *ClassName, PackagesForClass.Value.Num(), *FText::AsNumber(TotalSize).ToString());
 
 			if (CSVArchive)
 			{
@@ -908,27 +908,27 @@ static int32 RunDiffAssetBulkData()
 
 	if (PackagesWithNewChunks.Num())
 	{
-		UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("New package breakdown:"));
+		UE_LOGF(LogDiffAssetBulk, Display, "");
+		UE_LOGF(LogDiffAssetBulk, Display, "New package breakdown:");
 		ProcessPackagesByClass(NewPackagesByClass, NewCSVAr.Get(), nullptr, false);
 	}
 
 	if (PackagesWithDeletedChunks.Num())
 	{
-		UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("Deleted package breakdown:"));
+		UE_LOGF(LogDiffAssetBulk, Display, "");
+		UE_LOGF(LogDiffAssetBulk, Display, "Deleted package breakdown:");
 		ProcessPackagesByClass(DeletedPackagesByClass, DeletedCSVAr.Get(), nullptr, true);
 	}
 
 	if (MovedPackagesFromTo.Num())
 	{
-		UE_LOG(LogDiffAssetBulk, Display, TEXT(""));
-		UE_LOG(LogDiffAssetBulk, Display, TEXT("Moved package breakdown:"));
+		UE_LOGF(LogDiffAssetBulk, Display, "");
+		UE_LOGF(LogDiffAssetBulk, Display, "Moved package breakdown:");
 		ProcessPackagesByClass(MovedPackagesByClass, MovedCSVAr.Get(), &MovedPackagesFromTo, true);
 	}
 
 
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("Done."));
+	UE_LOGF(LogDiffAssetBulk, Display, "Done.");
 
 	return 0;
 }
@@ -945,7 +945,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	int32 Result = RunDiffAssetBulkData();
 
-	UE_LOG(LogDiffAssetBulk, Display, TEXT("Logging.."));
+	UE_LOGF(LogDiffAssetBulk, Display, "Logging..");
 
 	GLog->Flush();
 

@@ -23,7 +23,7 @@ void FCompositeCoreModule::StartupModule()
 
 	if (IsHDREnabled())
 	{
-		UE_LOG(LogCompositeCore, Warning, TEXT("Composite pipeline disabled: HDR mode is not currently supported."));
+		UE_LOGF(LogCompositeCore, Warning, "Composite pipeline disabled: HDR mode is not currently supported.");
 	}
 }
 

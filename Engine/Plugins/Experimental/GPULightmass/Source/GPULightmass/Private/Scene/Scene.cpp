@@ -184,7 +184,7 @@ void FScene::GatherImportanceVolumes()
 		{
 			// The scene isn't too big, so we'll use the scene's bounds as a synthetic importance volume
 			// NOTE: We don't want to pop up a message log for this common case when creating a new level, so we just spray a log message.  It's not very important to a user.
-			UE_LOG(LogGPULightmass, Warning, TEXT("No importance volume found, so the scene bounding box was used.  You can optimize your scene's quality and lighting build times by adding importance volumes."));
+			UE_LOGF(LogGPULightmass, Warning, "No importance volume found, so the scene bounding box was used.  You can optimize your scene's quality and lighting build times by adding importance volumes.");
 
 			float AutomaticImportanceVolumeExpandBy = 0.0f;
 			verify(GConfig->GetFloat(TEXT("DevOptions.StaticLightingSceneConstants"), TEXT("AutomaticImportanceVolumeExpandBy"), AutomaticImportanceVolumeExpandBy, GLightmassIni));
@@ -381,7 +381,7 @@ void FScene::AddLight(LightComponentType* LightComponent)
 	{
 		if (LightComponent->PreviewShadowMapChannel == INDEX_NONE)
 		{
-			UE_LOG(LogGPULightmass, Log, TEXT("Ignoring light with ShadowMapChannel == -1 (probably in the middle of SpawnActor)"));
+			UE_LOGF(LogGPULightmass, Log, "Ignoring light with ShadowMapChannel == -1 (probably in the middle of SpawnActor)");
 			return;
 		}
 	}
@@ -599,13 +599,13 @@ void FScene::AddLight(USkyLightComponent* SkyLight)
 
 	if (!SkyLight->GetProcessedSkyTexture())
 	{
-		UE_LOG(LogGPULightmass, Log, TEXT("Skipping skylight with empty cubemap"));
+		UE_LOGF(LogGPULightmass, Log, "Skipping skylight with empty cubemap");
 		return;
 	}
 
 	if (LightScene.SkyLight.IsSet())
 	{
-		UE_LOG(LogGPULightmass, Log, TEXT("Warning: trying to add more than one skylight - removing the old one"));
+		UE_LOGF(LogGPULightmass, Log, "Warning: trying to add more than one skylight - removing the old one");
 		RemoveLight(LightScene.SkyLight->ComponentUObject);
 	}
 

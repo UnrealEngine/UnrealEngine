@@ -191,7 +191,7 @@ UCameraCalibration* LoadLiveLinkFaceCameraCalibration(UClass* InClass, UObject* 
 		ErrorText = FString::Printf(TEXT("Failed to read iPhone camera calibration file '%s'."), *ErrorFilename);
 	}
 
-	UE_LOG(LogMetaHumanCore, Error, TEXT("%s"), *ErrorText);
+	UE_LOGF(LogMetaHumanCore, Error, "%ls", *ErrorText);
 
 	return nullptr;
 }

@@ -143,7 +143,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 		if (NumVertices <= 0 || NumFaces <= 0)
 		{
-			UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Failed to convert the Cloth Collection to Dynamic Mesh. Cloth Collection is empty."));
+			UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Failed to convert the Cloth Collection to Dynamic Mesh. Cloth Collection is empty.");
 			return false;
 		}
 
@@ -509,7 +509,7 @@ namespace UE::Chaos::ClothAsset::Private
 					// any matches on the source at all with the current transfer settings.
 					if (!TransferBoneWeights.TransferWeightsToMesh(Submesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName))
 					{
-						UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Failed to transfer skin weights to some of the vertices of the render mesh using inpaint method, falling back to closest point method."));
+						UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Failed to transfer skin weights to some of the vertices of the render mesh using inpaint method, falling back to closest point method.");
 
 						// We can reuse the same operator but change the method type
 						TransferBoneWeights.TransferMethod = FTransferBoneWeights::ETransferBoneWeightsMethod::ClosestPointOnSurface;
@@ -523,7 +523,7 @@ namespace UE::Chaos::ClothAsset::Private
 						// This should always succeed
 						if (!ensure(TransferBoneWeights.TransferWeightsToMesh(Submesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName)))
 						{
-							UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode:  Failed to transfer skin weights to some of the vertices of the render mesh."));
+							UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode:  Failed to transfer skin weights to some of the vertices of the render mesh.");
 						}
 
 						// Revert back the settings
@@ -539,7 +539,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 		if (bTransferParametersInvalid)
 		{
-			UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Transfer method parameters are invalid."));
+			UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Transfer method parameters are invalid.");
 			return false;
 		}
 
@@ -578,7 +578,7 @@ namespace UE::Chaos::ClothAsset::Private
 		// Convert cloth sim mesh LOD to the welded dynamic sim mesh.
 		if (!ClothToDynamicMesh(ClothCollection, TargetRefSkeleton, true, WeldedSimMesh))
 		{
-			UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Failed to weld the simulation mesh for LOD."));
+			UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Failed to weld the simulation mesh for LOD.");
 			return false;
 		}
 
@@ -597,12 +597,12 @@ namespace UE::Chaos::ClothAsset::Private
 
 		if (TransferBoneWeights.Validate() != EOperationValidationResult::Ok)
 		{
-			UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Transfer method parameters are invalid."));
+			UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Transfer method parameters are invalid.");
 			return false;
 		}
 		if (!TransferBoneWeights.TransferWeightsToMesh(WeldedSimMesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName))
 		{
-			UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Transferring skin weights failed."));
+			UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Transferring skin weights failed.");
 			return false;
 		}
 
@@ -636,14 +636,14 @@ namespace UE::Chaos::ClothAsset::Private
 		FDynamicMesh3 RenderDynamicMesh;
 		if (!ClothToDynamicMesh(ClothCollection, TargetRefSkeleton, false, RenderDynamicMesh))
 		{
-			UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Failed to create the render dynamic mesh for LOD."));
+			UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Failed to create the render dynamic mesh for LOD.");
 			return false;
 		}
 
 		const FNonManifoldMappingSupport NonManifoldMapping(RenderDynamicMesh);
 		if (NonManifoldMapping.IsNonManifoldVertexInSource())
 		{
-			UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Render mesh inpaint method failed due to non manifold geometry, falling back to closest point method instead."));
+			UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Render mesh inpaint method failed due to non manifold geometry, falling back to closest point method instead.");
 			checkf(!TransferSettings.bTransferToRenderFromSim, TEXT("Logic error, TransferClosestPointOnSurface should have been called instead transferring from Sim mesh."));
 			TransferBoneWeightsSettings NewTransferSettings = TransferSettings;
 			NewTransferSettings.bTransferToSim = false;
@@ -656,7 +656,7 @@ namespace UE::Chaos::ClothAsset::Private
 			// Transfer weights to render mesh
 			if (!TransferInpaintWeightsToMeshComponents(TargetRefSkeleton, SourceDynamicMesh, RenderDynamicMesh, TransferSettings))
 			{
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Failed to transfer skin weights to render mesh."));
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Failed to transfer skin weights to render mesh.");
 				return false;
 			}
 		}
@@ -753,7 +753,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 			if (TransferBoneWeights.Validate() != EOperationValidationResult::Ok)
 			{
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Transfer method parameters are invalid."));
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Transfer method parameters are invalid.");
 				return false;
 			}
 		
@@ -794,7 +794,7 @@ namespace UE::Chaos::ClothAsset::Private
 
 			if (TransferBoneWeights.Validate() != EOperationValidationResult::Ok)
 			{
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Transfer method parameters are invalid."));
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Transfer method parameters are invalid.");
 				return false;
 			}
 
@@ -1017,7 +1017,7 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 					const int32 NumInfluences = ClothFacade.GetSimBoneIndices()[VID].Num();
 					if (!ensure(NumInfluences <= static_cast<int32>(FChaosClothAssetTransferSkinWeightsNode::MaxNumInfluences)))
 					{
-						UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Maximum number of influences is exceeded for sim vertex %i."), VID);
+						UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Maximum number of influences is exceeded for sim vertex %i.", VID);
 					}
 				}
 
@@ -1026,7 +1026,7 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 					const int32 NumInfluences = ClothFacade.GetRenderBoneIndices()[VID].Num();
 					if (!ensure(NumInfluences <= static_cast<int32>(FChaosClothAssetTransferSkinWeightsNode::MaxNumInfluences)))
 					{
-						UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("TransferSkinWeightsNode: Maximum number of influences is exceeded for render vertex %i."), VID);
+						UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "TransferSkinWeightsNode: Maximum number of influences is exceeded for render vertex %i.", VID);
 					}
 				}
 			}

@@ -141,7 +141,7 @@ TArray<float> UMLDeformerTrainingModel::GetTrainingInputAnimMaskData(FName MaskN
 	{
 		if (MaskName != DefaultMaskName)
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("Failed to get vertex mask data for mask '%s'. A fully painted mask will be used."), *MaskName.ToString());
+			UE_LOGF(LogMLDeformer, Warning, "Failed to get vertex mask data for mask '%ls'. A fully painted mask will be used.", *MaskName.ToString());
 		}
 		
 		const int32 NumModelVerts = EditorModel->GetModel()->GetNumBaseMeshVerts();
@@ -195,13 +195,13 @@ bool UMLDeformerTrainingModel::NextSample()
 
 bool UMLDeformerTrainingModel::SampleNextFrame()
 {
-	UE_LOG(LogMLDeformer, Warning, TEXT("Please override the SampleNextFrame method in your UMLDeformerTrainingModel inherited class."));
+	UE_LOGF(LogMLDeformer, Warning, "Please override the SampleNextFrame method in your UMLDeformerTrainingModel inherited class.");
 	return false;
 }
 
 bool UMLDeformerTrainingModel::SampleFrame(int32 Index)
 {
-	UE_LOG(LogMLDeformer, Warning, TEXT("Please use UMLDeformerTrainingModel::NextSample() instead."));
+	UE_LOGF(LogMLDeformer, Warning, "Please use UMLDeformerTrainingModel::NextSample() instead.");
 	return false;
 }
 

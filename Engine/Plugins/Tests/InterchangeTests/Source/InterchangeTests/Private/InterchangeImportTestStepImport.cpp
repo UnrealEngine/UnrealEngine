@@ -182,14 +182,14 @@ void UInterchangeImportTestStepImport::EditPipelineSettings()
 	UE::Interchange::FScopedTranslator ScopedTranslator(ScopedSourceData.GetSourceData());
 	if (!ScopedTranslator.GetTranslator())
 	{
-		UE_LOG(LogInterchangeTests, Error, TEXT("Cannot import file. The source data is not supported. Try enabling the [%s] extension for Interchange."), *FPaths::GetExtension(ScopedSourceData.GetSourceData()->GetFilename()));
+		UE_LOGF(LogInterchangeTests, Error, "Cannot import file. The source data is not supported. Try enabling the [%ls] extension for Interchange.", *FPaths::GetExtension(ScopedSourceData.GetSourceData()->GetFilename()));
 		return;
 	}
 
 	const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportIntoLevel);
 	if (InterchangeImportSettings.PipelineStacks.Num() == 0)
 	{
-		UE_LOG(LogInterchangeTests, Error, TEXT("Failed to configure pipelines. There is no pipeline stack defined for the content import type."));
+		UE_LOGF(LogInterchangeTests, Error, "Failed to configure pipelines. There is no pipeline stack defined for the content import type.");
 		return;
 	}
 
@@ -214,7 +214,7 @@ void UInterchangeImportTestStepImport::EditPipelineSettings()
 			RegisteredPipelineConfiguration = NewObject<UInterchangePipelineConfigurationBase>(GetTransientPackage(), PipelineConfigurationClass, NAME_None, RF_NoFlags);
 			if (RegisteredPipelineConfiguration == nullptr)
 			{
-				UE_LOG(LogInterchangeTests, Error, TEXT("Failed to create a pipeline configuration object."));
+				UE_LOGF(LogInterchangeTests, Error, "Failed to create a pipeline configuration object.");
 				return;
 			}
 		}
@@ -264,7 +264,7 @@ void UInterchangeImportTestStepImport::EditPipelineSettings()
 
 		if (StackInfo.Pipelines.IsEmpty())
 		{
-			UE_LOG(LogInterchangeTests, Error, TEXT("Failed to configure pipelines. There are no pipelines in the override stack"));
+			UE_LOGF(LogInterchangeTests, Error, "Failed to configure pipelines. There are no pipelines in the override stack");
 			return;
 		}
 	}
@@ -536,14 +536,14 @@ TArray<TObjectPtr<UInterchangePipelineBase>> UInterchangeImportTestStepImport::G
 		UE::Interchange::FScopedTranslator ScopedTranslator(ScopedSourceData.GetSourceData());
 		if (!ScopedTranslator.GetTranslator())
 		{
-			UE_LOG(LogInterchangeTests, Error, TEXT("Cannot import file. The source data is not supported. Try enabling the [%s] extension for Interchange."), *FPaths::GetExtension(ScopedSourceData.GetSourceData()->GetFilename()));
+			UE_LOGF(LogInterchangeTests, Error, "Cannot import file. The source data is not supported. Try enabling the [%ls] extension for Interchange.", *FPaths::GetExtension(ScopedSourceData.GetSourceData()->GetFilename()));
 			return OutPipelines;
 		}
 
 		const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bImportIntoLevel);
 		if (InterchangeImportSettings.PipelineStacks.Num() == 0)
 		{
-			UE_LOG(LogInterchangeTests, Error, TEXT("Failed to configure pipelines. There is no pipeline stack defined for the content import type."));
+			UE_LOGF(LogInterchangeTests, Error, "Failed to configure pipelines. There is no pipeline stack defined for the content import type.");
 			return OutPipelines;
 		}
 
@@ -568,7 +568,7 @@ TArray<TObjectPtr<UInterchangePipelineBase>> UInterchangeImportTestStepImport::G
 				RegisteredPipelineConfiguration = NewObject<UInterchangePipelineConfigurationBase>(GetTransientPackage(), PipelineConfigurationClass, NAME_None, RF_NoFlags);
 				if (RegisteredPipelineConfiguration == nullptr)
 				{
-					UE_LOG(LogInterchangeTests, Error, TEXT("Failed to create a pipeline configuration object."));
+					UE_LOGF(LogInterchangeTests, Error, "Failed to create a pipeline configuration object.");
 					return OutPipelines;
 				}
 			}
@@ -657,7 +657,7 @@ TArray<TObjectPtr<UInterchangePipelineBase>> UInterchangeImportTestStepImport::G
 		}
 		else
 		{
-			UE_LOG(LogInterchangeTests, Error, TEXT("Interchange Test Plan: Cannot find any valid stack. Could not build shared test plan data."));
+			UE_LOGF(LogInterchangeTests, Error, "Interchange Test Plan: Cannot find any valid stack. Could not build shared test plan data.");
 		}
 	}
 

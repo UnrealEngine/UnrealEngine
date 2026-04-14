@@ -138,7 +138,7 @@ UObject* UDataprepEditingOperation::AddAsset( const UObject* Asset, const FStrin
 		return OperationContext->AddAssetDelegate.Execute( Asset, AssetName.Len() > 0 ? *AssetName : nullptr );
 	}
 
-	UE_LOG( LogDataprepCore, Log, TEXT("UDataprepEditingOperation::AddAsset called without context") );
+	UE_LOGF( LogDataprepCore, Log, "UDataprepEditingOperation::AddAsset called without context" );
 
 	return nullptr;
 }
@@ -150,7 +150,7 @@ UObject* UDataprepEditingOperation::CreateAsset( UClass* AssetClass, const FStri
 		return OperationContext->CreateAssetDelegate.Execute( AssetClass, AssetName.Len() > 0 ? *AssetName : nullptr );
 	}
 
-	UE_LOG( LogDataprepCore, Log, TEXT("UDataprepEditingOperation::CreateAsset called without context") );
+	UE_LOGF( LogDataprepCore, Log, "UDataprepEditingOperation::CreateAsset called without context" );
 
 	return nullptr;
 }
@@ -162,7 +162,7 @@ AActor * UDataprepEditingOperation::CreateActor(UClass* ActorClass, const FStrin
 		return OperationContext->CreateActorDelegate.Execute( ActorClass, ActorName.Len() > 0 ? *ActorName : nullptr );
 	}
 
-	UE_LOG( LogDataprepCore, Log, TEXT("UDataprepEditingOperation::CreateActor called without context") );
+	UE_LOGF( LogDataprepCore, Log, "UDataprepEditingOperation::CreateActor called without context" );
 
 	return nullptr;
 }
@@ -175,7 +175,7 @@ void UDataprepEditingOperation::RemoveObject( UObject* Object, bool bLocalContex
 		return;
 	}
 
-	UE_LOG( LogDataprepCore, Log, TEXT("UDataprepEditingOperation::RemoveObject called without context") );
+	UE_LOGF( LogDataprepCore, Log, "UDataprepEditingOperation::RemoveObject called without context" );
 }
 
 void UDataprepEditingOperation::RemoveObjects(TArray<UObject*> Objects, bool bLocalContext)
@@ -189,7 +189,7 @@ void UDataprepEditingOperation::RemoveObjects(TArray<UObject*> Objects, bool bLo
 		return;
 	}
 
-	UE_LOG( LogDataprepCore, Log, TEXT("UDataprepEditingOperation::RemoveObjects called without context") );
+	UE_LOGF( LogDataprepCore, Log, "UDataprepEditingOperation::RemoveObjects called without context" );
 }
 
 void UDataprepEditingOperation::DeleteObject( UObject* Object )
@@ -202,7 +202,7 @@ void UDataprepEditingOperation::DeleteObject( UObject* Object )
 		return;
 	}
 
-	UE_LOG( LogDataprepCore, Log, TEXT("UDataprepEditingOperation::DeleteObject called without context") );
+	UE_LOGF( LogDataprepCore, Log, "UDataprepEditingOperation::DeleteObject called without context" );
 }
 
 void UDataprepEditingOperation::DeleteObjects( TArray<UObject*> Objects )
@@ -212,7 +212,7 @@ void UDataprepEditingOperation::DeleteObjects( TArray<UObject*> Objects )
 		OperationContext->DeleteObjectsDelegate.Execute( MoveTemp( Objects ) );
 	}
 
-	UE_LOG( LogDataprepCore, Log, TEXT("UDataprepEditingOperation::DeleteObjects called without context") );
+	UE_LOGF( LogDataprepCore, Log, "UDataprepEditingOperation::DeleteObjects called without context" );
 }
 
 #undef LOCTEXT_NAMESPACE

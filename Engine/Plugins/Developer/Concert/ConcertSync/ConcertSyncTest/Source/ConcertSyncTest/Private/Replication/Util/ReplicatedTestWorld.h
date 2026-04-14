@@ -47,7 +47,7 @@ namespace UE::ConcertSyncTests::Replication
 			const bool bHasInvalid = Algo::AnyOf(Properties, [](const TOptional<FConcertPropertyChain>& Property){ return !Property.IsSet(); });
 			if (bHasInvalid)
 			{
-				UE_LOG(LogConcert, Error, TEXT("Did not resolve property"));
+				UE_LOGF(LogConcert, Error, "Did not resolve property");
 				return;
 			}
 

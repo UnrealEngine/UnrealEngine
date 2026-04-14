@@ -58,11 +58,11 @@ FConPTYAPI InitConPTYAPI()
 			if (SourceModule)
 			{
 				API.BundledConPTYModule = SourceModule;
-				UE_LOG(LogTerminal, Display, TEXT("Loaded bundled ConPTY: %s"), *BundledConPTYPath);
+				UE_LOGF(LogTerminal, Display, "Loaded bundled ConPTY: %ls", *BundledConPTYPath);
 			}
 			else
 			{
-				UE_LOG(LogTerminal, Warning, TEXT("Failed to load bundled conpty.dll from %s (error %d). Falling back to system ConPTY."), *BundledConPTYPath, GetLastError());
+				UE_LOGF(LogTerminal, Warning, "Failed to load bundled conpty.dll from %ls (error %d). Falling back to system ConPTY.", *BundledConPTYPath, GetLastError());
 			}
 		}
 	}
@@ -70,7 +70,7 @@ FConPTYAPI InitConPTYAPI()
 	if (!SourceModule)
 	{
 		SourceModule = GetModuleHandleW(L"kernel32.dll");
-		UE_LOG(LogTerminal, Display, TEXT("Using system ConPTY from kernel32.dll."));
+		UE_LOGF(LogTerminal, Display, "Using system ConPTY from kernel32.dll.");
 	}
 
 	if (SourceModule)
@@ -117,7 +117,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 	const FConPTYAPI& API = GetConPTYAPI();
 	if (!API.CreatePseudoConsole)
 	{
-		UE_LOG(LogTerminal, Error, TEXT("ConPTY API is not available on this system."));
+		UE_LOGF(LogTerminal, Error, "ConPTY API is not available on this system.");
 		return false;
 	}
 
@@ -129,12 +129,12 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 
 	if (!CreatePipe(&InputPipeReadHandle, &InputPipeWriteHandle, nullptr, 0))
 	{
-		UE_LOG(LogTerminal, Error, TEXT("Failed to create input pipe."));
+		UE_LOGF(LogTerminal, Error, "Failed to create input pipe.");
 		return false;
 	}
 	if (!CreatePipe(&OutputPipeReadHandle, &OutputPipeWriteHandle, nullptr, 0))
 	{
-		UE_LOG(LogTerminal, Error, TEXT("Failed to create output pipe."));
+		UE_LOGF(LogTerminal, Error, "Failed to create output pipe.");
 		CloseHandle(InputPipeReadHandle);
 		CloseHandle(InputPipeWriteHandle);
 		return false;
@@ -151,7 +151,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 	HRESULT Result = API.CreatePseudoConsole(ConsoleSize, InputPipeReadHandle, OutputPipeWriteHandle, 0, &PseudoConsole);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogTerminal, Error, TEXT("CreatePseudoConsole failed with HRESULT 0x%08X."), Result);
+		UE_LOGF(LogTerminal, Error, "CreatePseudoConsole failed with HRESULT 0x%08X.", Result);
 		CloseHandle(InputPipeReadHandle);
 		CloseHandle(InputPipeWriteHandle);
 		CloseHandle(OutputPipeReadHandle);
@@ -175,7 +175,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 		}
 	}
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("Resolved shell path: %s (requested: %s). Console size: %dx%d."), *EffectiveShellPath, ShellPath.IsEmpty() ? TEXT("<default>") : *ShellPath, ClampedColumns, ClampedRows);
+	UE_LOGF(LogTerminal, VeryVerbose, "Resolved shell path: %ls (requested: %ls). Console size: %dx%d.", *EffectiveShellPath, ShellPath.IsEmpty() ? TEXT("<default>") : *ShellPath, ClampedColumns, ClampedRows);
 
 	// Set up the startup info with the pseudo-console attribute.
 	// First call with nullptr intentionally fails to retrieve the required buffer size.
@@ -186,7 +186,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 	LPPROC_THREAD_ATTRIBUTE_LIST AttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(AttributeListStorage.GetData());
 	if (!AttributeList)
 	{
-		UE_LOG(LogTerminal, Error, TEXT("Failed to allocate attribute list storage."));
+		UE_LOGF(LogTerminal, Error, "Failed to allocate attribute list storage.");
 		if (API.ClosePseudoConsole)
 		{
 			API.ClosePseudoConsole(PseudoConsole);
@@ -200,7 +200,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 
 	if (!InitializeProcThreadAttributeList(AttributeList, 1, 0, &AttributeListSize))
 	{
-		UE_LOG(LogTerminal, Error, TEXT("InitializeProcThreadAttributeList failed."));
+		UE_LOGF(LogTerminal, Error, "InitializeProcThreadAttributeList failed.");
 		if (API.ClosePseudoConsole)
 		{
 			API.ClosePseudoConsole(PseudoConsole);
@@ -220,7 +220,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 		PseudoConsole, sizeof(void*),
 		nullptr, nullptr))
 	{
-		UE_LOG(LogTerminal, Error, TEXT("UpdateProcThreadAttribute failed."));
+		UE_LOGF(LogTerminal, Error, "UpdateProcThreadAttribute failed.");
 		DeleteProcThreadAttributeList(AttributeList);
 		if (API.ClosePseudoConsole)
 		{
@@ -261,7 +261,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 		|| !SetStdHandle(STD_OUTPUT_HANDLE, INVALID_HANDLE_VALUE)
 		|| !SetStdHandle(STD_ERROR_HANDLE, INVALID_HANDLE_VALUE))
 	{
-		UE_LOG(LogTerminal, Warning, TEXT("Failed to clear standard handles before CreateProcessW (error %u). Child may inherit parent handles."), GetLastError());
+		UE_LOGF(LogTerminal, Warning, "Failed to clear standard handles before CreateProcessW (error %u). Child may inherit parent handles.", GetLastError());
 	}
 
 	BOOL bSuccess = CreateProcessW(
@@ -280,7 +280,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 		|| !SetStdHandle(STD_OUTPUT_HANDLE, SavedStdOutput)
 		|| !SetStdHandle(STD_ERROR_HANDLE, SavedStdError))
 	{
-		UE_LOG(LogTerminal, Warning, TEXT("Failed to restore standard handles after CreateProcessW (error %u)."), GetLastError());
+		UE_LOGF(LogTerminal, Warning, "Failed to restore standard handles after CreateProcessW (error %u).", GetLastError());
 	}
 
 	DeleteProcThreadAttributeList(AttributeList);
@@ -291,7 +291,7 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogTerminal, Error, TEXT("CreateProcessW failed for shell: %s (error %d)."), *EffectiveShellPath, GetLastError());
+		UE_LOGF(LogTerminal, Error, "CreateProcessW failed for shell: %ls (error %d).", *EffectiveShellPath, GetLastError());
 		if (API.ClosePseudoConsole)
 		{
 			API.ClosePseudoConsole(PseudoConsole);
@@ -316,12 +316,12 @@ bool FConPTYSession::Create(const FString& ShellPath, const FString& WorkingDire
 
 	if (!ReaderThread)
 	{
-		UE_LOG(LogTerminal, Error, TEXT("Failed to create reader thread for shell: %s"), *EffectiveShellPath);
+		UE_LOGF(LogTerminal, Error, "Failed to create reader thread for shell: %ls", *EffectiveShellPath);
 		Shutdown();
 		return false;
 	}
 
-	UE_LOG(LogTerminal, Display, TEXT("Terminal session created with shell: %s"), *EffectiveShellPath);
+	UE_LOGF(LogTerminal, Display, "Terminal session created with shell: %ls", *EffectiveShellPath);
 	return true;
 }
 
@@ -405,12 +405,12 @@ void FConPTYSession::WriteInput(TArrayView<const uint8> Data)
 		DWORD BytesWritten = 0;
 		if (!WriteFile(static_cast<HANDLE>(InputPipeWrite), Data.GetData() + Offset, Data.Num() - Offset, &BytesWritten, nullptr))
 		{
-			UE_LOG(LogTerminal, Warning, TEXT("WriteInput: WriteFile failed (error %d). Attempted %d bytes."), GetLastError(), Data.Num() - Offset);
+			UE_LOGF(LogTerminal, Warning, "WriteInput: WriteFile failed (error %d). Attempted %d bytes.", GetLastError(), Data.Num() - Offset);
 			break;
 		}
 		Offset += static_cast<int32>(BytesWritten);
 	}
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("WriteInput: wrote %d/%d bytes to input pipe."), Offset, Data.Num());
+	UE_LOGF(LogTerminal, VeryVerbose, "WriteInput: wrote %d/%d bytes to input pipe.", Offset, Data.Num());
 }
 
 void FConPTYSession::Resize(int32 Columns, int32 Rows)
@@ -465,7 +465,7 @@ uint32 FConPTYSession::FReaderRunnable::Run()
 		return 0;
 	}
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread started. Pipe handle: %p."), CachedOutputPipeRead);
+	UE_LOGF(LogTerminal, VeryVerbose, "Reader thread started. Pipe handle: %p.", CachedOutputPipeRead);
 
 	constexpr int32 ReadBufferSize = 65536;
 	constexpr int32 MaxStagingBufferSize = 16 * 1024 * 1024; // 16 MB backpressure cap.
@@ -486,12 +486,12 @@ uint32 FConPTYSession::FReaderRunnable::Run()
 		if (!bSuccess || BytesRead == 0)
 		{
 			const DWORD LastError = bSuccess ? 0 : GetLastError();
-			UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread: ReadFile returned success=%d bytes=%d error=%d. Total bytes read: %lld."), bSuccess, BytesRead, LastError, TotalBytesRead);
+			UE_LOGF(LogTerminal, VeryVerbose, "Reader thread: ReadFile returned success=%d bytes=%d error=%d. Total bytes read: %lld.", bSuccess, BytesRead, LastError, TotalBytesRead);
 			break;
 		}
 
 		TotalBytesRead += BytesRead;
-		UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread: ReadFile returned %d bytes (total: %lld)."), BytesRead, TotalBytesRead);
+		UE_LOGF(LogTerminal, VeryVerbose, "Reader thread: ReadFile returned %d bytes (total: %lld).", BytesRead, TotalBytesRead);
 
 		{
 			FScopeLock Lock(&Owner->StagingLock);
@@ -502,18 +502,18 @@ uint32 FConPTYSession::FReaderRunnable::Run()
 				Owner->StagingBuffer.Append(ReadBuffer.GetData(), BytesToAppend);
 				if (BytesToAppend < static_cast<int32>(BytesRead))
 				{
-					UE_LOG(LogTerminal, Warning, TEXT("Staging buffer backpressure: %d of %d bytes dropped (cap %d)."),
+					UE_LOGF(LogTerminal, Warning, "Staging buffer backpressure: %d of %d bytes dropped (cap %d).",
 						BytesRead - BytesToAppend, BytesRead, MaxStagingBufferSize);
 				}
 			}
 			else
 			{
-				UE_LOG(LogTerminal, Warning, TEXT("Staging buffer full: %d bytes dropped (cap %d)."), BytesRead, MaxStagingBufferSize);
+				UE_LOGF(LogTerminal, Warning, "Staging buffer full: %d bytes dropped (cap %d).", BytesRead, MaxStagingBufferSize);
 			}
 		}
 	}
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread exiting. Total bytes read: %lld. StopRequested: %d."), TotalBytesRead, bStopRequested ? 1 : 0);
+	UE_LOGF(LogTerminal, VeryVerbose, "Reader thread exiting. Total bytes read: %lld. StopRequested: %d.", TotalBytesRead, bStopRequested ? 1 : 0);
 
 	// Check for process exit.
 	if (Owner->ProcessHandle)

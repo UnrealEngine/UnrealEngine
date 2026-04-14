@@ -98,7 +98,7 @@ void ULiveLinkSoundDeviceBase::OnSettingChanged(const FPropertyChangedEvent& InP
 	// When settings change, attempt immediate reconnection if disconnected
 	if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Disconnected)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Settings changed, attempting connection to Sound Devices..."));
+		UE_LOGF(LogTemp, Log, "Settings changed, attempting connection to Sound Devices...");
 		AttemptReconnection();
 	}
 }
@@ -152,13 +152,13 @@ bool ULiveLinkSoundDeviceBase::Connect_Implementation()
 	{
 		if (!bSuccess)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Failed to connect to Sound Devices"));
+			UE_LOGF(LogTemp, Warning, "Failed to connect to Sound Devices");
 			ConnectionStatus = ELiveLinkDeviceConnectionStatus::Disconnected;
 			SetConnectionStatus(ConnectionStatus);
 			return;
 		}
 
-		UE_LOG(LogTemp, Log, TEXT("Connected to Sound Devices, timecode: %s"), *Response);
+		UE_LOGF(LogTemp, Log, "Connected to Sound Devices, timecode: %ls", *Response);
 
 		// Set filename format to Scene-Take
 		SetSetting(TEXT("FileNameFormat"), TEXT("Scene-Take"), [](bool bSuccess) {});
@@ -174,7 +174,7 @@ bool ULiveLinkSoundDeviceBase::Connect_Implementation()
 		ConnectionStatus = ELiveLinkDeviceConnectionStatus::Connected;
 		SetConnectionStatus(ConnectionStatus);
 
-		UE_LOG(LogTemp, Log, TEXT("Sound Devices configured and ready"));
+		UE_LOGF(LogTemp, Log, "Sound Devices configured and ready");
 	});
 
 	return true;
@@ -206,7 +206,7 @@ bool ULiveLinkSoundDeviceBase::Disconnect_Implementation()
 	ConnectionStatus = ELiveLinkDeviceConnectionStatus::Disconnected;
 	SetConnectionStatus(ConnectionStatus);
 
-	UE_LOG(LogTemp, Log, TEXT("Disconnected from Sound Devices"));
+	UE_LOGF(LogTemp, Log, "Disconnected from Sound Devices");
 
 	return true;
 }
@@ -226,7 +226,7 @@ bool ULiveLinkSoundDeviceBase::StartRecording_Implementation()
 	const FString Slate = Session.GetSlateName();
 	const int32 Take = Session.GetTakeNumber();
 
-	UE_LOG(LogTemp, Log, TEXT("Starting recording: %s Take %d"), *Slate, Take);
+	UE_LOGF(LogTemp, Log, "Starting recording: %ls Take %d", *Slate, Take);
 
 	// Set reel to today's date
 	FString DateStr = FDateTime::Now().ToString(TEXT("%Y%m%d"));
@@ -257,7 +257,7 @@ bool ULiveLinkSoundDeviceBase::StopRecording_Implementation()
 		return false;
 	}
 
-	UE_LOG(LogTemp, Log, TEXT("Stopping recording..."));
+	UE_LOGF(LogTemp, Log, "Stopping recording...");
 
 	// Send stop command
 	SendCommand(TEXT("settransport/stop"), [](bool, const FString&) {});
@@ -345,7 +345,7 @@ void ULiveLinkSoundDeviceBase::SendCommand(const FString& Command, TFunction<voi
 					}
 					else
 					{
-						UE_LOG(LogTemp, Warning, TEXT("Failed to parse Digest challenge"));
+						UE_LOGF(LogTemp, Warning, "Failed to parse Digest challenge");
 						if (OnComplete)
 						{
 							OnComplete(false, FString());
@@ -362,7 +362,7 @@ void ULiveLinkSoundDeviceBase::SendCommand(const FString& Command, TFunction<voi
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("HTTP error: %d"), Resp->GetResponseCode());
+					UE_LOGF(LogTemp, Warning, "HTTP error: %d", Resp->GetResponseCode());
 					if (OnComplete)
 					{
 						OnComplete(false, FString());
@@ -371,7 +371,7 @@ void ULiveLinkSoundDeviceBase::SendCommand(const FString& Command, TFunction<voi
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("HTTP request failed for command: %s"), *Command);
+				UE_LOGF(LogTemp, Warning, "HTTP request failed for command: %ls", *Command);
 				if (OnComplete)
 				{
 					OnComplete(false, FString());
@@ -416,7 +416,7 @@ void ULiveLinkSoundDeviceBase::RetryWithAuth(const FString& Command, const FDige
 			{
 				if (Resp.IsValid())
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Authenticated request failed: %d"), Resp->GetResponseCode());
+					UE_LOGF(LogTemp, Warning, "Authenticated request failed: %d", Resp->GetResponseCode());
 				}
 				if (OnComplete)
 				{
@@ -458,7 +458,7 @@ void ULiveLinkSoundDeviceBase::GetTransportState(TFunction<void(bool bSuccess, c
 			}
 		}
 
-		UE_LOG(LogTemp, Warning, TEXT("Failed to parse transport state from response: %s"), *Response);
+		UE_LOGF(LogTemp, Warning, "Failed to parse transport state from response: %ls", *Response);
 		if (OnComplete)
 		{
 			OnComplete(false, FString());
@@ -501,7 +501,7 @@ void ULiveLinkSoundDeviceBase::PollTransportState()
 	// Check timeout
 	if (FPlatformTime::Seconds() - PollingStartTime > PollingTimeoutSeconds)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Transport state polling timeout"));
+		UE_LOGF(LogTemp, Warning, "Transport state polling timeout");
 		CurrentPollingOperation = EPollingOperation::None;
 		bPollingRequestInFlight = false;
 		return;
@@ -539,7 +539,7 @@ void ULiveLinkSoundDeviceBase::OnTransportStateReceived(bool bSuccess, const FSt
 		{
 			bIsRecording = true;
 			bComplete = true;
-			UE_LOG(LogTemp, Log, TEXT("Recording started"));
+			UE_LOGF(LogTemp, Log, "Recording started");
 		}
 	}
 	else if (CurrentPollingOperation == EPollingOperation::WaitingForIdle)
@@ -560,7 +560,7 @@ void ULiveLinkSoundDeviceBase::OnTransportStateReceived(bool bSuccess, const FSt
 
 void ULiveLinkSoundDeviceBase::OnRecordingStopped()
 {
-	UE_LOG(LogTemp, Log, TEXT("Recording stopped, retrieving file metadata..."));
+	UE_LOGF(LogTemp, Log, "Recording stopped, retrieving file metadata...");
 
 	TWeakObjectPtr<ULiveLinkSoundDeviceBase> WeakThis(this);
 
@@ -583,7 +583,7 @@ void ULiveLinkSoundDeviceBase::OnRecordingStopped()
 			{
 				// Normalize path
 				FString NormalizedPath = NormalizeFilePath(Path);
-				UE_LOG(LogTemp, Log, TEXT("Recording path: %s"), *NormalizedPath);
+				UE_LOGF(LogTemp, Log, "Recording path: %ls", *NormalizedPath);
 
 				// Retrieve file metadata
 				WeakThis->RetrieveFileMetadata(Path);
@@ -620,7 +620,7 @@ void ULiveLinkSoundDeviceBase::RetrieveFileMetadata(const FString& FilePath)
 				FileDetails->TryGetStringField(TEXT("timecodeStart"), TimecodeStart);
 				FileDetails->TryGetNumberField(TEXT("duration"), Duration);
 
-				UE_LOG(LogTemp, Log, TEXT("File metadata - TC Start: %s, Duration: %.2fs"),
+				UE_LOGF(LogTemp, Log, "File metadata - TC Start: %ls, Duration: %.2fs",
 					*TimecodeStart, Duration);
 			}
 		}
@@ -668,7 +668,7 @@ void ULiveLinkSoundDeviceBase::AttemptReconnection()
 {
 	if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Disconnected)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Attempting reconnection to Sound Devices..."));
+		UE_LOGF(LogTemp, Log, "Attempting reconnection to Sound Devices...");
 		Connect_Implementation();
 	}
 }
@@ -678,7 +678,7 @@ void ULiveLinkSoundDeviceBase::HandleSlateNameChanged(FStringView InSlateName)
 	if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected)
 	{
 		FString Slate(InSlateName);
-		UE_LOG(LogTemp, Log, TEXT("Slate name changed to: %s"), *Slate);
+		UE_LOGF(LogTemp, Log, "Slate name changed to: %ls", *Slate);
 		SetSetting(TEXT("SceneName"), Slate, [](bool) {});
 	}
 }
@@ -687,7 +687,7 @@ void ULiveLinkSoundDeviceBase::HandleTakeNumberChanged(int32 InTakeNumber)
 {
 	if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Connected)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Take number changed to: %d"), InTakeNumber);
+		UE_LOGF(LogTemp, Log, "Take number changed to: %d", InTakeNumber);
 		SetSetting(TEXT("TakeNumber"), FString::FromInt(InTakeNumber), [](bool) {});
 	}
 }

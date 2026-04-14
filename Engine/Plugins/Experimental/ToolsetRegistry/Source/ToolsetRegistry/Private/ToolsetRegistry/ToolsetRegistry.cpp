@@ -47,7 +47,7 @@ namespace UE::ToolsetRegistry
 				*ToolsetAndToolName);
 			if (LogErrors)
 			{
-				UE_LOG(LogToolsetRegistry, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogToolsetRegistry, Error, "%ls", *Message);
 			}
 			return MakeError(Message);
 		}
@@ -58,13 +58,13 @@ namespace UE::ToolsetRegistry
 	{
 		if (!ToolsetHandler.IsValid())
 		{
-			UE_LOG(LogToolsetRegistry, Warning, TEXT("Toolset must not be null"));
+			UE_LOGF(LogToolsetRegistry, Warning, "Toolset must not be null");
 			return false;
 		}
 		if (ToolsetHandlers.Contains(ToolsetHandler->GetToolsetName()))
 		{
-			UE_LOG(
-				LogToolsetRegistry, Warning, TEXT("Toolset '%s' already registered."),
+			UE_LOGF(
+				LogToolsetRegistry, Warning, "Toolset '%ls' already registered.",
 				*ToolsetHandler->GetToolsetName());
 			return false;
 		}
@@ -77,13 +77,13 @@ namespace UE::ToolsetRegistry
 	{
 		if (!ToolsetHandler.IsValid())
 		{
-			UE_LOG(LogToolsetRegistry, Warning, TEXT("Toolset must not be null"));
+			UE_LOGF(LogToolsetRegistry, Warning, "Toolset must not be null");
 			return false;
 		}
 		if (ToolsetHandlers.Remove(ToolsetHandler->GetToolsetName()) == 0)
 		{
-			UE_LOG(
-				LogToolsetRegistry, Warning, TEXT("Toolset '%s' not registered"),
+			UE_LOGF(
+				LogToolsetRegistry, Warning, "Toolset '%ls' not registered",
 				*ToolsetHandler->GetToolsetName());
 			return false;
 		}
@@ -107,7 +107,7 @@ namespace UE::ToolsetRegistry
 				FString Message = FString::Printf(TEXT("Toolset '%s' not found"), *ToolsetName);
 				if (LogErrors)
 				{
-					UE_LOG(LogToolsetRegistry, Error, TEXT("%s"), *Message);
+					UE_LOGF(LogToolsetRegistry, Error, "%ls", *Message);
 				}
 				if (ErrorMessage != nullptr)
 				{

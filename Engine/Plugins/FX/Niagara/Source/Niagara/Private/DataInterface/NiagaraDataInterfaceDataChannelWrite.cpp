@@ -361,7 +361,7 @@ struct FNDIDataChannelWriteInstanceData
 								MissingParamsString += FString::Printf(TEXT("%s %s\n"), *MissingParam.GetType().GetName(), *MissingParam.GetName().ToString());
 							}
 
-							UE_LOG(LogNiagara, Warning, TEXT("Niagara Data Channel Writer Interface is trying to write parameters that do not exist in this channel.\nIt's likely that the Data Channel Definition has been changed and this system needs to be updated.\nData Channel: %s\nSystem: %s\nComponent:%s\nMissing Parameters:\n%s\n")
+							UE_LOGF(LogNiagara, Warning, "Niagara Data Channel Writer Interface is trying to write parameters that do not exist in this channel.\nIt's likely that the Data Channel Definition has been changed and this system needs to be updated.\nData Channel: %ls\nSystem: %ls\nComponent:%ls\nMissing Parameters:\n%ls\n"
 								, *DataChannel->GetDataChannel()->GetName()
 								, *Instance->GetSystem()->GetPathName()
 								, *Instance->GetAttachComponent()->GetPathName()
@@ -371,7 +371,7 @@ struct FNDIDataChannelWriteInstanceData
 					}
 					else
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Failed to find or add Naigara DataChannel Channel: %s"), *Interface->Channel.GetName());
+						UE_LOGF(LogNiagara, Warning, "Failed to find or add Naigara DataChannel Channel: %ls", *Interface->Channel.GetName());
 						return false;
 					}
 				}
@@ -454,7 +454,7 @@ struct FNDIDataChannelWriteInstanceData
 		//Verify our function info.
 		if(!ensure(Interface->GetCompiledData().GetFunctionInfo().Num() == FunctionToDatSetBindingInfo.Num()))
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Invalid Bindings for Niagara Data Interface Data Channel Write: %s"), *Interface->Channel.GetName());
+			UE_LOGF(LogNiagara, Warning, "Invalid Bindings for Niagara Data Interface Data Channel Write: %ls", *Interface->Channel.GetName());
 			return false;			
 		}
 
@@ -462,7 +462,7 @@ struct FNDIDataChannelWriteInstanceData
 		{
 			if(Binding.IsValid() == false)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Invalid Bindings for Niagara Data Interface Data Channel Write: %s"), *Interface->Channel.GetName());
+				UE_LOGF(LogNiagara, Warning, "Invalid Bindings for Niagara Data Interface Data Channel Write: %ls", *Interface->Channel.GetName());
 				return false;			
 			}
 		}
@@ -1230,7 +1230,7 @@ void UNiagaraDataInterfaceDataChannelWrite::GetVMExternalFunction(const FVMExter
 		}
 		else
 		{
-			UE_LOG(LogTemp, Display, TEXT("Could not find data interface external function in %s. Received Name: %s"), *GetPathNameSafe(this), *BindingInfo.Name.ToString());
+			UE_LOGF(LogTemp, Display, "Could not find data interface external function in %ls. Received Name: %ls", *GetPathNameSafe(this), *BindingInfo.Name.ToString());
 		}
 	}
 }

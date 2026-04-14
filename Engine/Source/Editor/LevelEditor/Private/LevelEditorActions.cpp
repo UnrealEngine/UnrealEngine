@@ -1878,7 +1878,7 @@ void FLevelEditorActionCallbacks::PlayFromHere()
 			}
 			else
 			{
-				UE_LOG(LevelEditorActions, Log, TEXT("PlayFromHere: Selected actor to play from must set bCanPlayFromHere to true, falling back on last clicked location..."));
+				UE_LOGF(LevelEditorActions, Log, "PlayFromHere: Selected actor to play from must set bCanPlayFromHere to true, falling back on last clicked location...");
 			}
 		}
 	}

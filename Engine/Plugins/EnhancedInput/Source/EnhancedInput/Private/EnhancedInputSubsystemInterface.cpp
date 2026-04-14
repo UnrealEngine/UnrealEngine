@@ -347,8 +347,8 @@ void IEnhancedInputSubsystemInterface::RemoveMappingContext(const UInputMappingC
 
 FGameplayTagContainer IEnhancedInputSubsystemInterface::GetInputMode() const
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,		
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,		
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	if (const UEnhancedPlayerInput* Input = GetPlayerInput())
@@ -363,8 +363,8 @@ FGameplayTagContainer IEnhancedInputSubsystemInterface::GetInputMode() const
 
 void IEnhancedInputSubsystemInterface::SetInputMode(const FGameplayTagContainer& NewMode, const FModifyContextOptions& Options)
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	UEnhancedPlayerInput* Input = GetPlayerInput();
@@ -381,8 +381,8 @@ void IEnhancedInputSubsystemInterface::SetInputMode(const FGameplayTagContainer&
 
 void IEnhancedInputSubsystemInterface::AppendTagsToInputMode(const FGameplayTagContainer& TagsToAdd, const FModifyContextOptions& Options)
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	UEnhancedPlayerInput* Input = GetPlayerInput();
@@ -404,8 +404,8 @@ void IEnhancedInputSubsystemInterface::AddTagToInputMode(const FGameplayTag& Tag
 
 void IEnhancedInputSubsystemInterface::RemoveTagsFromInputMode(const FGameplayTagContainer& TagsToRemove, const FModifyContextOptions& Options)
 {
-	UE_CLOG(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
-		LogEnhancedInput, Warning, TEXT("[%hs] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen."),
+	UE_CLOGF(!GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering,
+		LogEnhancedInput, Warning, "[%s] bEnableInputModeFiltering is false in the Enhanced Input developer settings. Nothing will happen.",
 		__func__);
 	
 	UEnhancedPlayerInput* Input = GetPlayerInput();

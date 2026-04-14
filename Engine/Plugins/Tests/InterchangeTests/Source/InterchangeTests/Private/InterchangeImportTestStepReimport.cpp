@@ -218,7 +218,7 @@ void  UInterchangeImportTestStepReimport::EditPipelineSettings()
 	FString SourceFilePathString  = GetReimportStepSourceFilePathString();
 	if (SourceFilePathString.IsEmpty())
 	{
-		UE_LOG(LogInterchangeTests, Error, TEXT("Import Step doesn't have a valid Source File to get the default pipeline stack."));
+		UE_LOGF(LogInterchangeTests, Error, "Import Step doesn't have a valid Source File to get the default pipeline stack.");
 		return;
 	}
 
@@ -226,13 +226,13 @@ void  UInterchangeImportTestStepReimport::EditPipelineSettings()
 	UE::Interchange::FScopedTranslator ScopedTranslator(ScopedSourceData.GetSourceData());
 	if (!ScopedTranslator.GetTranslator())
 	{
-		UE_LOG(LogInterchangeTests, Error, TEXT("Cannot import file. The source data is not supported. Try enabling the [%s] extension for Interchange."), *FPaths::GetExtension(ScopedSourceData.GetSourceData()->GetFilename()));
+		UE_LOGF(LogInterchangeTests, Error, "Cannot import file. The source data is not supported. Try enabling the [%ls] extension for Interchange.", *FPaths::GetExtension(ScopedSourceData.GetSourceData()->GetFilename()));
 		return;
 	}
 
 	if (!CachedImportStep.IsValid())
 	{
-		UE_LOG(LogInterchangeTests, Error, TEXT("No valid import step found. Make sure this Reimport Step is part of an Interchange Test Plan Asset and is not used independently."));
+		UE_LOGF(LogInterchangeTests, Error, "No valid import step found. Make sure this Reimport Step is part of an Interchange Test Plan Asset and is not used independently.");
 		return;
 	}
 
@@ -240,7 +240,7 @@ void  UInterchangeImportTestStepReimport::EditPipelineSettings()
 	const FInterchangeImportSettings& InterchangeImportSettings = FInterchangeProjectSettingsUtils::GetDefaultImportSettings(bIsSceneImport);
 	if (InterchangeImportSettings.PipelineStacks.Num() == 0)
 	{
-		UE_LOG(LogInterchangeTests, Error, TEXT("Failed to configure pipelines. There is no pipeline stack defined for the content import type."));
+		UE_LOGF(LogInterchangeTests, Error, "Failed to configure pipelines. There is no pipeline stack defined for the content import type.");
 		return;
 	}
 
@@ -265,7 +265,7 @@ void  UInterchangeImportTestStepReimport::EditPipelineSettings()
 			RegisteredPipelineConfiguration = NewObject<UInterchangePipelineConfigurationBase>(GetTransientPackage(), PipelineConfigurationClass, NAME_None, RF_NoFlags);
 			if (RegisteredPipelineConfiguration == nullptr)
 			{
-				UE_LOG(LogInterchangeTests, Error, TEXT("Failed to create a pipeline configuration object."));
+				UE_LOGF(LogInterchangeTests, Error, "Failed to create a pipeline configuration object.");
 				return;
 			}
 		}
@@ -317,7 +317,7 @@ void  UInterchangeImportTestStepReimport::EditPipelineSettings()
 
 			if (StackInfo.Pipelines.IsEmpty())
 			{
-				UE_LOG(LogInterchangeTests, Error, TEXT("Failed to configure pipelines. There are no pipelines in the override stack"));
+				UE_LOGF(LogInterchangeTests, Error, "Failed to configure pipelines. There are no pipelines in the override stack");
 				return;
 			}
 		}

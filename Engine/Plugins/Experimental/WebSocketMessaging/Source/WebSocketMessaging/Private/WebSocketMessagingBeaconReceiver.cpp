@@ -97,7 +97,7 @@ bool FWebSocketMessagingBeaconReceiver::GetDiscoveryAddress(FIPv4Address& OutAdd
 	FIPv4Address DiscoveryAddress;
 	if (!FIPv4Address::Parse(Settings.DiscoveryEndpoint, DiscoveryAddress))
 	{
-		UE_LOG(LogWebSocketMessaging, Error, TEXT("Failed to parse WebSocket Messaging discovery endpoint address \"%s\""), *Settings.DiscoveryEndpoint);
+		UE_LOGF(LogWebSocketMessaging, Error, "Failed to parse WebSocket Messaging discovery endpoint address \"%ls\"", *Settings.DiscoveryEndpoint);
 		return false;
 	}
 

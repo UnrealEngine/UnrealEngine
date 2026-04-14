@@ -105,7 +105,7 @@ namespace UE::PixelStreaming2
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Selected codec was not a supported codec."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Selected codec was not a supported codec.");
 			}
 		}
 		else

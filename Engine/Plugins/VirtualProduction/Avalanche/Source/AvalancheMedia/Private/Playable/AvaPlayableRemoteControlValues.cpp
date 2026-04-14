@@ -229,8 +229,8 @@ void FAvaPlayableRemoteControlValues::CopyFrom(const URemoteControlPreset* InRem
 
 			if (Failed(Result))
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Error,
-					TEXT("Failed to read value of entity \"%s\" (id:%s) from RemoteControlPreset \"%s\": %s."),
+				UE_LOGF(LogAvaPlayableRemoteControl, Error,
+					"Failed to read value of entity \"%ls\" (id:%ls) from RemoteControlPreset \"%ls\": %ls.",
 					*Entity->GetLabel().ToString(), *Entity->GetId().ToString(), *InRemoteControlPreset->GetName(), *EnumToString(Result));
 				continue;
 			}
@@ -251,8 +251,8 @@ void FAvaPlayableRemoteControlValues::CopyFrom(const URemoteControlPreset* InRem
 
 			if (Failed(Result))
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Error,
-					TEXT("Failed to read value of controller \"%s\" (id:%s) from RemoteControlPreset \"%s\": %s."),
+				UE_LOGF(LogAvaPlayableRemoteControl, Error,
+					"Failed to read value of controller \"%ls\" (id:%ls) from RemoteControlPreset \"%ls\": %ls.",
 					*Controller->DisplayName.ToString(), *Controller->Id.ToString(), *InRemoteControlPreset->GetName(), *EnumToString(Result));
 				continue;
 			}
@@ -321,8 +321,8 @@ bool FAvaPlayableRemoteControlValues::SetEntityValue(const FGuid& InId, const UR
 
 	if (!Entity)
 	{
-		UE_LOG(LogAvaPlayableRemoteControl, Error,
-			TEXT("Requested entity id \"%s\" was not found in RemoteControlPreset \"%s\"."),
+		UE_LOGF(LogAvaPlayableRemoteControl, Error,
+			"Requested entity id \"%ls\" was not found in RemoteControlPreset \"%ls\".",
 			*InId.ToString(), *InRemoteControlPreset->GetName());
 		return false;
 	}
@@ -335,8 +335,8 @@ bool FAvaPlayableRemoteControlValues::SetEntityValue(const FGuid& InId, const UR
 
 	if (Failed(Result))
 	{
-		UE_LOG(LogAvaPlayableRemoteControl, Error,
-			TEXT("Failed to read value of entity \"%s\" (id:%s) from RemoteControlPreset \"%s\": %s."),
+		UE_LOGF(LogAvaPlayableRemoteControl, Error,
+			"Failed to read value of entity \"%ls\" (id:%ls) from RemoteControlPreset \"%ls\": %ls.",
 			*Entity->GetLabel().ToString(), *InId.ToString(), *InRemoteControlPreset->GetName(), *EnumToString(Result));
 		return false;
 	}
@@ -351,8 +351,8 @@ bool FAvaPlayableRemoteControlValues::SetControllerValue(const FGuid& InId, cons
 
 	if (!Controller)
 	{
-		UE_LOG(LogAvaPlayableRemoteControl, Error,
-			TEXT("Requested controller id \"%s\" was not found in RemoteControlPreset \"%s\"."),
+		UE_LOGF(LogAvaPlayableRemoteControl, Error,
+			"Requested controller id \"%ls\" was not found in RemoteControlPreset \"%ls\".",
 			*InId.ToString(), *InRemoteControlPreset->GetName());
 		return false;
 	}
@@ -365,8 +365,8 @@ bool FAvaPlayableRemoteControlValues::SetControllerValue(const FGuid& InId, cons
 	
 	if (Failed(Result))
 	{
-		UE_LOG(LogAvaPlayableRemoteControl, Error,
-			TEXT("Failed to read value of controller \"%s\" (id:%s) from RemoteControlPreset \"%s\": %s."),
+		UE_LOGF(LogAvaPlayableRemoteControl, Error,
+			"Failed to read value of controller \"%ls\" (id:%ls) from RemoteControlPreset \"%ls\": %ls.",
 			*Controller->DisplayName.ToString(), *InId.ToString(), *InRemoteControlPreset->GetName(), *EnumToString(Result));
 		return false;
 	}
@@ -388,7 +388,7 @@ void FAvaPlayableRemoteControlValues::ApplyEntityValuesToRemoteControlPreset(URe
 		{
 			if (InSkipEntities.Contains(Entity->GetId()))
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Verbose, TEXT("Skipping exposed entity \"%s\" (id:%s)."),
+				UE_LOGF(LogAvaPlayableRemoteControl, Verbose, "Skipping exposed entity \"%ls\" (id:%ls).",
 					*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
 				continue;
 			}
@@ -398,7 +398,7 @@ void FAvaPlayableRemoteControlValues::ApplyEntityValuesToRemoteControlPreset(URe
 				const EAvaPlayableRemoteControlResult Result = SetValueOfEntity(Entity, Value->Value); 
 				if (Failed(Result))
 				{
-					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Failed to set value of exposed entity \"%s\" (id:%s): %s."),
+					UE_LOGF(LogAvaPlayableRemoteControl, Error, "Failed to set value of exposed entity \"%ls\" (id:%ls): %ls.",
 						*Entity->GetLabel().ToString(), *Entity->GetId().ToString(), *EnumToString(Result));
 				}
 			}
@@ -407,12 +407,12 @@ void FAvaPlayableRemoteControlValues::ApplyEntityValuesToRemoteControlPreset(URe
 				FString AccessError;
 				if (!HasReadAccess(Entity, AccessError))
 				{
-					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Exposed entity \"%s\" (id:%s): value not found in page. Reason: %s."),
+					UE_LOGF(LogAvaPlayableRemoteControl, Error, "Exposed entity \"%ls\" (id:%ls): value not found in page. Reason: %ls.",
 						*Entity->GetLabel().ToString(), *Entity->GetId().ToString(), *AccessError);
 				}
 				else
 				{
-					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Exposed entity \"%s\" (id:%s): value not found in page."),
+					UE_LOGF(LogAvaPlayableRemoteControl, Error, "Exposed entity \"%ls\" (id:%ls): value not found in page.",
 						*Entity->GetLabel().ToString(), *Entity->GetId().ToString());
 				}
 			}
@@ -435,13 +435,13 @@ void FAvaPlayableRemoteControlValues::ApplyControllerValuesToRemoteControlPreset
 			EAvaPlayableRemoteControlResult Result = SetValueOfController(Controller, Value->Value, /*bInBehaviorsEnabled*/ !bInForceDisableBehaviors);
 			if (Failed(Result))
 			{
-				UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Failed to set virtual value of controller \"%s\" (id:%s): %s."),
+				UE_LOGF(LogAvaPlayableRemoteControl, Error, "Failed to set virtual value of controller \"%ls\" (id:%ls): %ls.",
 					*Controller->DisplayName.ToString(), *Controller->Id.ToString(), *EnumToString(Result));
 			}
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Controller \"%s\" (id:%s): value not found in page."),
+			UE_LOGF(LogAvaPlayableRemoteControl, Error, "Controller \"%ls\" (id:%ls): value not found in page.",
 				*Controller->DisplayName.ToString(), *Controller->Id.ToString());
 		}
 	}
@@ -490,7 +490,7 @@ void FAvaPlayableRemoteControlValues::CollectReferencedAssetPaths(const TMap<FGu
 		TSharedPtr<FJsonObject> ValueObject;
 		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Value.Value.Value), ValueObject) || !ValueObject.IsValid())
 		{
-			UE_LOG(LogAvaPlayableRemoteControl, Warning, TEXT("CollectReferencedPaths: Unable to parse json '%s'"), *Value.Value.Value);
+			UE_LOGF(LogAvaPlayableRemoteControl, Warning, "CollectReferencedPaths: Unable to parse json '%ls'", *Value.Value.Value);
 			continue;
 		}
 

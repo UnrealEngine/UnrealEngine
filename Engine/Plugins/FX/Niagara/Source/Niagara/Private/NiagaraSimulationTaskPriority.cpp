@@ -95,10 +95,10 @@ namespace NiagaraSimulationTaskPriority
 				auto DumpPriority =
 					[](int32 NiagaraPriority, const ENamedThreads::Type TaskThread, const TCHAR* TaskName)
 					{
-						UE_LOG(LogNiagara, Log, TEXT("%s = %d = Thread Priority(%d) Task Priority(%d)"), TaskName, NiagaraPriority, ENamedThreads::GetThreadPriorityIndex(TaskThread), ENamedThreads::GetTaskPriority(TaskThread));
+						UE_LOGF(LogNiagara, Log, "%ls = %d = Thread Priority(%d) Task Priority(%d)", TaskName, NiagaraPriority, ENamedThreads::GetThreadPriorityIndex(TaskThread), ENamedThreads::GetTaskPriority(TaskThread));
 					};
 
-				UE_LOG(LogNiagara, Log, TEXT("=== Niagara Task Priorities"));
+				UE_LOGF(LogNiagara, Log, "=== Niagara Task Priorities");
 				DumpPriority(GPostActorTickPriority, GetPostActorTickPriority(), TEXT("PostActorTickPriority"));
 
 				UEnum* TickingGroupEnum = StaticEnum<ETickingGroup>();

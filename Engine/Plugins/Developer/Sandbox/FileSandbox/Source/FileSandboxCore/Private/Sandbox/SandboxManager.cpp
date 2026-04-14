@@ -71,7 +71,7 @@ FLoadSandboxResult FSandboxManager::LoadSandbox(const FLoadSandboxByDirectoryArg
 	const FString AbsoluteRoot = FPaths::ConvertRelativePathToFull(InLoadArgs.SandboxRootPath);
 	if (!IsRootSandboxDirectory(AbsoluteRoot))
 	{
-		UE_LOG(LogFileSandbox, Error, TEXT("Directory %s does not contain any sandbox"), *AbsoluteRoot);
+		UE_LOGF(LogFileSandbox, Error, "Directory %ls does not contain any sandbox", *AbsoluteRoot);
 		return { MakeError(FLoadSandboxError{ ELoadSandboxLoadErrorReason::InvalidDirectory }) };
 	}
 
@@ -80,7 +80,7 @@ FLoadSandboxResult FSandboxManager::LoadSandbox(const FLoadSandboxByDirectoryArg
 	// Names are just a simplified concept for managing sandboxes that are placed in this default folder.
 	// This is a custom sandbox so it's beyond the default workflow.
 	const FString LastDirectoryName = FPaths::GetPathLeaf(AbsoluteRoot);
-	UE_CLOG(LastDirectoryName.IsEmpty(), LogFileSandbox, Warning, TEXT("Sandbox placed %s will not have any name."), *AbsoluteRoot);
+	UE_CLOGF(LastDirectoryName.IsEmpty(), LogFileSandbox, Warning, "Sandbox placed %ls will not have any name.", *AbsoluteRoot);
 	const TOptional<FString> SandboxName = LastDirectoryName.IsEmpty() ? LastDirectoryName : TOptional<FString>{};
 
 	// Check version compatibility BEFORE leaving current sandbox (UE-356522)
@@ -93,7 +93,7 @@ FLoadSandboxResult FSandboxManager::LoadSandbox(const FLoadSandboxByDirectoryArg
 
 		if (!SandboxVersionInfo.EngineVersion.IsCompatibleWith(CurrentVersion))
 		{
-			UE_LOG(LogFileSandbox, Error, TEXT("Cannot load sandbox at %s: Sandbox was created with version %s but current version is %s"),
+			UE_LOGF(LogFileSandbox, Error, "Cannot load sandbox at %ls: Sandbox was created with version %ls but current version is %ls",
 				*AbsoluteRoot,
 				*SandboxVersionInfo.EngineVersion.ToString(),
 				*CurrentVersion.ToString());

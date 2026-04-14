@@ -130,8 +130,8 @@ FIntRect FDisplayClusterViewportHelpers::GetValidViewportRect(const FIntRect& In
 	{
 		if (LogMessageStatePtr == nullptr || *LogMessageStatePtr == false)
 		{
-			UE_LOG(LogDisplayClusterViewport, Error,
-				TEXT("The '%s' %s has been clamped %dx%d->%dx%d (max texture dimensions is %d)"),
+			UE_LOGF(LogDisplayClusterViewport, Error,
+				"The '%ls' %ls has been clamped %dx%d->%dx%d (max texture dimensions is %d)",
 				*InViewportId,
 				(InResourceName == nullptr) ? TEXT("none") : InResourceName,
 				InRect.Width(), InRect.Height(),

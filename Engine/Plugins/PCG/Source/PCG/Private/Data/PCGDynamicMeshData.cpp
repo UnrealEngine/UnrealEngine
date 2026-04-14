@@ -30,7 +30,7 @@ void UPCGDynamicMeshData::Initialize(UDynamicMesh* InMesh, bool bCanTakeOwnershi
 
 	if (!InMesh)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Dynamic Mesh initialization failed because InMesh is null."));
+		UE_LOGF(LogPCG, Error, "Dynamic Mesh initialization failed because InMesh is null.");
 		return;
 	}
 
@@ -211,7 +211,7 @@ const UPCGBasePointData* UPCGDynamicMeshData::ToBasePointData(FPCGContext* Conte
 
 	Data->SetNumPoints(NumWritten);
 
-	UE_LOG(LogPCG, Verbose, TEXT("Dynamic Mesh extracted %d points"), NumWritten);
+	UE_LOGF(LogPCG, Verbose, "Dynamic Mesh extracted %d points", NumWritten);
 
 	return Data;
 }

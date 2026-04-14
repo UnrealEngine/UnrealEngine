@@ -41,7 +41,7 @@ namespace PCGMetadataElementCommon
 
 		if (Metadata->HasAttribute(DestinationAttribute))
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("Attribute %s already exists and will be overwritten"), *DestinationAttribute.ToString());
+			UE_LOGF(LogPCG, Verbose, "Attribute %ls already exists and will be overwritten", *DestinationAttribute.ToString());
 			Metadata->DeleteAttribute(DestinationAttribute);
 		}
 

@@ -182,7 +182,7 @@ void FMetaSoundFrontendPresetTemplate::OnPropertyChanged(const FPropertyChangedE
 				const bool bCreatesLoop = OutBuilder.GetMetasoundAsset().AddingReferenceCausesLoop(*ParentAsset);
 				if (bCreatesLoop)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Parent could not be set to '%s': Causes reference loop."), *ParentObject->GetFullName());
+					UE_LOGF(LogMetaSound, Error, "Parent could not be set to '%ls': Causes reference loop.", *ParentObject->GetFullName());
 					Parent = nullptr;
 				}
 				else

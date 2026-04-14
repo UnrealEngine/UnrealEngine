@@ -144,7 +144,7 @@ bool FDMMaterialShapshotLibrary::SnapshotMaterial(UMaterialInterface* InMaterial
 
 	if (!RenderTarget)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Unable to create render target for material snapshot."));
+		UE_LOGF(LogDynamicMaterialEditor, Warning, "Unable to create render target for material snapshot.");
 		return false;
 	}
 
@@ -158,7 +158,7 @@ bool FDMMaterialShapshotLibrary::SnapshotMaterial(UMaterialInterface* InMaterial
 
 	if (!Texture)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Unable to texture for material snapshot."));
+		UE_LOGF(LogDynamicMaterialEditor, Warning, "Unable to texture for material snapshot.");
 		return false;
 	}
 
@@ -170,7 +170,7 @@ bool FDMMaterialShapshotLibrary::SnapshotMaterial(UMaterialInterface* InMaterial
 
 	if (!Package)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("Unable to create package for material snapshot."));
+		UE_LOGF(LogDynamicMaterialEditor, Warning, "Unable to create package for material snapshot.");
 		return false;
 	}
 

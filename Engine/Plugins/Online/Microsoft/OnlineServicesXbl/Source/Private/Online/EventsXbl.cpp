@@ -20,32 +20,32 @@ bool FEventsXbl::TriggerEvent(const FAccountId& PlayerId, const TCHAR* EventName
 {
 	if (XGameRuntimeIsFeatureAvailable(XGameRuntimeFeature::XGameEvent) == false)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Event System not Available."), __FUNCTION__);
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Event System not Available.", __FUNCTION__);
 		return false;
 	}
 
 	if (!PlayerId.IsValid())
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Invalid AccountID."), __FUNCTION__);
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Invalid AccountID.", __FUNCTION__);
 		return false;
 	}
 
 	if (!Service->Get<FAuthXbl>()->IsLoggedIn(PlayerId))
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Account not signed in."), __FUNCTION__);
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Account not signed in.", __FUNCTION__);
 		return false;
 	}
 
 	uint64 XUID = FOnlineAccountIdRegistryXbl::Get().Find(PlayerId);
 	if (XUID == 0)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to find XUID for user %s."), __FUNCTION__, *ToString(PlayerId));
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to find XUID for user %ls.", __FUNCTION__, *ToString(PlayerId));
 		return false;
 	}
 
 	if (EventName == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Invalid Event Name."), __FUNCTION__);
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Invalid Event Name.", __FUNCTION__);
 		return false;
 	}
 
@@ -53,7 +53,7 @@ bool FEventsXbl::TriggerEvent(const FAccountId& PlayerId, const TCHAR* EventName
 
 	if (!GDKContext.IsValid())
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to find find GDK context for user %s."), __FUNCTION__, *ToString(PlayerId));
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to find find GDK context for user %ls.", __FUNCTION__, *ToString(PlayerId));
 		return false;
 	}
 
@@ -87,7 +87,7 @@ bool FEventsXbl::TriggerEvent(const FAccountId& PlayerId, const TCHAR* EventName
 		}
 		default:
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Unsupported argument type in event [%s] for field [%s]."), __FUNCTION__, EventName, *FieldName);
+			UE_LOGF(LogOnlineServices, Warning, "[%s]: Unsupported argument type in event [%ls] for field [%ls].", __FUNCTION__, EventName, *FieldName);
 			return false;
 		}
 		}
@@ -102,10 +102,10 @@ bool FEventsXbl::TriggerEvent(const FAccountId& PlayerId, const TCHAR* EventName
 	HRESULT Result = XblEventsWriteInGameEvent(GDKContext, TCHAR_TO_UTF8(EventName), TCHAR_TO_UTF8(*DimensionsJson), "{}");
 	if (Result != S_OK)
 	{
-		UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[%hs]: XblEventsWriteInGameEvent Failed for event: %s."), __FUNCTION__, EventName);
+		UE_LOGF(LogOnlineServices, VeryVerbose, "[%s]: XblEventsWriteInGameEvent Failed for event: %ls.", __FUNCTION__, EventName);
 		return false;
 	}
-	UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[%hs]: XblEventsWriteInGameEvent Succeeded for event: %s."), __FUNCTION__, EventName);
+	UE_LOGF(LogOnlineServices, VeryVerbose, "[%s]: XblEventsWriteInGameEvent Succeeded for event: %ls.", __FUNCTION__, EventName);
 	return true;
 }
 

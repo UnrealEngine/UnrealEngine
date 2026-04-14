@@ -167,7 +167,7 @@ namespace UE::PixelStreamingVCam
 
 		if (MediaOutput)
 		{
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("Activating PixelStreaming VCam Session. Endpoint: %s"), *MediaOutput->GetStreamer()->GetSignallingServerURL());
+			UE_LOGF(LogPixelStreamingVCam, Log, "Activating PixelStreaming VCam Session. Endpoint: %ls", *MediaOutput->GetStreamer()->GetSignallingServerURL());
 
 			// Start streaming here, this will trigger capturer to start
 			MediaOutput->StartStreaming();
@@ -421,7 +421,7 @@ namespace UE::PixelStreamingVCam
 
 	void FVCamPixelStreamingSessionLogic::SetupCapture(TWeakObjectPtr<UVCamPixelStreamingSession> WeakThisUObjectPtr)
 	{
-		UE_LOG(LogPixelStreamingVCam, Log, TEXT("Create new media capture for Pixel Streaming VCam."));
+		UE_LOGF(LogPixelStreamingVCam, Log, "Create new media capture for Pixel Streaming VCam.");
 
 		if (MediaCapture)
 		{
@@ -453,7 +453,7 @@ namespace UE::PixelStreamingVCam
 		if (UTextureRenderTarget2D* FinalOutput = WeakThisUObjectPtr->GetFinalOutputRenderTarget())
 		{
 			MediaCapture->CaptureTextureRenderTarget2D(FinalOutput, Options);
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("PixelStreaming set with CaptureTextureRenderTarget2D"));
+			UE_LOGF(LogPixelStreamingVCam, Log, "PixelStreaming set with CaptureTextureRenderTarget2D");
 		}
 		else
 		{
@@ -461,7 +461,7 @@ namespace UE::PixelStreamingVCam
 			if (TSharedPtr<FSceneViewport> PinnedSceneViewport = SceneViewport.Pin())
 			{
 				MediaCapture->CaptureSceneViewport(PinnedSceneViewport, Options);
-				UE_LOG(LogPixelStreamingVCam, Log, TEXT("PixelStreaming set to capture scene viewport."));
+				UE_LOGF(LogPixelStreamingVCam, Log, "PixelStreaming set to capture scene viewport.");
 			}
 		}
 	}
@@ -474,7 +474,7 @@ namespace UE::PixelStreamingVCam
 
 			checkf(UViewportWidgetOverlay::DoesDisplayTypeUsePostProcessSettings(EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension), TEXT("DisplayType not set up correctly in constructor!"));
 			InputWindow = This->GetUMGWidget()->GetPostProcessDisplayTypeSettingsFor(EViewportWidgetOverlay_DisplayType::PostProcessSceneViewExtension)->GetSlateWindow();
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport with UMG"));
+			UE_LOGF(LogPixelStreamingVCam, Log, "InputChannel callback - Routing input to active viewport with UMG");
 
 			if (ensure(MediaOutput))
 			{
@@ -486,7 +486,7 @@ namespace UE::PixelStreamingVCam
 		{
 			MediaOutput->GetStreamer()->SetTargetWindow(This->GetTargetInputWindow());
 			MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport"));
+			UE_LOGF(LogPixelStreamingVCam, Log, "InputChannel callback - Routing input to active viewport");
 		}
 
 		if (MediaOutput)
@@ -609,12 +609,12 @@ namespace UE::PixelStreamingVCam
 
 				if (bForceControl)
 				{
-					UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s forced control change"), *PlayerId);
+					UE_LOGF(LogPixelStreamingVCam, Log, "Player %ls forced control change", *PlayerId);
 				}
 
 				if (!TryTakeTransformControl(PlayerId, bForceControl))
 				{
-					UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s requested control, but was denied"), *PlayerId);
+					UE_LOGF(LogPixelStreamingVCam, Log, "Player %ls requested control, but was denied", *PlayerId);
 					SendTransformControlStatus(PlayerId, false);
 				}
 			};
@@ -632,7 +632,7 @@ namespace UE::PixelStreamingVCam
 		}
 		else
 		{
-			UE_LOG(LogPixelStreamingVCam, Error, TEXT("Failed to setup custom input handling."));
+			UE_LOGF(LogPixelStreamingVCam, Error, "Failed to setup custom input handling.");
 		}
 	}
 
@@ -646,30 +646,30 @@ namespace UE::PixelStreamingVCam
 		switch (MediaCapture->GetState())
 		{
 		case EMediaCaptureState::Capturing:
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("Starting media capture for Pixel Streaming VCam."));
+			UE_LOGF(LogPixelStreamingVCam, Log, "Starting media capture for Pixel Streaming VCam.");
 			break;
 		case EMediaCaptureState::Stopped:
 			if (MediaCapture->WasViewportResized())
 			{
-				UE_LOG(LogPixelStreamingVCam, Log, TEXT("Pixel Streaming VCam capture was stopped due to resize, going to restart capture."));
+				UE_LOGF(LogPixelStreamingVCam, Log, "Pixel Streaming VCam capture was stopped due to resize, going to restart capture.");
 				// If it was stopped and viewport resized we assume resize caused the stop, so try a restart of capture here.
 				SetupCapture(WeakThisUObjectPtr);
 			}
 			else
 			{
-				UE_LOG(LogPixelStreamingVCam, Log, TEXT("Stopping media capture for Pixel Streaming VCam."));
+				UE_LOGF(LogPixelStreamingVCam, Log, "Stopping media capture for Pixel Streaming VCam.");
 			}
 			break;
 		case EMediaCaptureState::Error:
 			if (MediaCapture->WasViewportResized())
 			{
-				UE_LOG(LogPixelStreamingVCam, Log, TEXT("Pixel Streaming VCam capture hit an error due to resize, going to restart capture."));
+				UE_LOGF(LogPixelStreamingVCam, Log, "Pixel Streaming VCam capture hit an error due to resize, going to restart capture.");
 				// If it was stopped and viewport resized we assume resize caused the error, so try a restart of capture here.
 				SetupCapture(WeakThisUObjectPtr);
 			}
 			else
 			{
-				UE_LOG(LogPixelStreamingVCam, Error, TEXT("Pixel Streaming VCam capture hit an error, capturing will stop."));
+				UE_LOGF(LogPixelStreamingVCam, Error, "Pixel Streaming VCam capture hit an error, capturing will stop.");
 			}
 			break;
 		default:
@@ -817,13 +817,13 @@ namespace UE::PixelStreamingVCam
 		// Notify affected players of control changes
 		if (TransformControlHolder.IsSet())
 		{
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s has released control"), *TransformControlHolder.GetValue());
+			UE_LOGF(LogPixelStreamingVCam, Log, "Player %ls has released control", *TransformControlHolder.GetValue());
 			SendTransformControlStatus(TransformControlHolder.GetValue(), false);
 		}
 
 		if (NewPlayerId.IsSet())
 		{
-			UE_LOG(LogPixelStreamingVCam, Log, TEXT("Player %s has taken control"), *NewPlayerId.GetValue());
+			UE_LOGF(LogPixelStreamingVCam, Log, "Player %ls has taken control", *NewPlayerId.GetValue());
 			SendTransformControlStatus(NewPlayerId.GetValue(), true);
 		}
 

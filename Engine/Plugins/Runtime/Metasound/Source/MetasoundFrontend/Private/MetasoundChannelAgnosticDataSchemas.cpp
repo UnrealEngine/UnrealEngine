@@ -27,7 +27,7 @@ namespace Metasound
 		{
 			FDataTypeRegistryInfo Info;
 			IDataTypeRegistry::Get().GetDataTypeInfo(i, Info);
-			UE_LOG(LogMetaSound, Display, TEXT("GetDataTypeInfo: %s, bIsPolymorphic=%d, bIsAbstract=%d, Base=%s"),
+			UE_LOGF(LogMetaSound, Display, "GetDataTypeInfo: %ls, bIsPolymorphic=%d, bIsAbstract=%d, Base=%ls",
 				*i.ToString(), (int32)Info.bIsPolymorphic,(int32)Info.bIsAbstract, *Info.ParentDataTypeName.ToString()  );
 		}
 	}));
@@ -41,7 +41,7 @@ namespace Metasound
 
 		for (const FPolyTypeInfo& i : All)
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("PolyType: %s, bIsPolymorphic=%d, Base=%s"),
+			UE_LOGF(LogMetaSound, Display, "PolyType: %ls, bIsPolymorphic=%d, Base=%ls",
 				*i.TypeName.ToString(), (int32)i.bIsPolymorphic, *i.BaseTypeName.ToString());
 		}
 	}));
@@ -124,7 +124,7 @@ namespace Metasound
 		FMetasoundDiscreteChannelTypeFamily(const FCatDiscreteDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
 			: Super(InSchema.Name, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, MakeOrderFromSchema(InSchema), InSchema.bIsParentsDefault, InSchema.bIsAbstract)
 		{
-			UE_LOG(LogMetaSound, Verbose, TEXT("Discrete: Unique=%s\tNumChannels=%d\tParent=%s\tFriendlyName=%s\tDefault=%s\tOrder=[%s]\tAbstract=%s"),
+			UE_LOGF(LogMetaSound, Verbose, "Discrete: Unique=%ls\tNumChannels=%d\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tOrder=[%ls]\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				Order.Num(),
 				*InSchema.BaseType.ToString(),
@@ -143,7 +143,7 @@ namespace Metasound
 		FMetasoundSoundfieldChannelTypeFamily(const FCatSoundfieldDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
 			: Super(InSchema.Name,  InSchema.NumOrders, InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, InSchema.bIsParentsDefault, InSchema.bIsAbstract)
 		{
-			UE_LOG(LogMetaSound, Verbose, TEXT("Soundfield: Unique=%s\tParent=%s\tFriendlyName=%s\tOrder=%d\tDefault=%s\tAbstract=%s"),
+			UE_LOGF(LogMetaSound, Verbose, "Soundfield: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tOrder=%d\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),
 				*InSchema.FriendlyName,
@@ -161,7 +161,7 @@ namespace Metasound
 		FMetasoundCompositeChannelTypeFamily(const FCatCompositeDataSchema& InSchema, Audio::IChannelTypeRegistry& InRegistry)
 			: Super(InSchema.Name,InRegistry.FindChannel(InSchema.BaseType), *InSchema.FriendlyName, InSchema.bIsParentsDefault)
 		{
-			UE_LOG(LogMetaSound, Verbose, TEXT("Composite: Unique=%s\tParent=%s\tFriendlyName=%s\tDefault=%s\tAbstract=%s"),
+			UE_LOGF(LogMetaSound, Verbose, "Composite: Unique=%ls\tParent=%ls\tFriendlyName=%ls\tDefault=%ls\tAbstract=%ls",
 				*InSchema.Name.ToString(),
 				*InSchema.BaseType.ToString(),
 				*InSchema.FriendlyName,
@@ -857,7 +857,7 @@ namespace Metasound
 		if (FName ProblemNode, ProblemParent; !BuildSchemaLoadOrder(Schemas, Order, ProblemNode, ProblemParent, CyclicNodes))
 		{
 #if !NO_LOGGING
-			UE_CLOG(!ProblemNode.IsNone(), LogMetaSound, Display, TEXT("LoadChannelAgosticDataSchemas: Error failed to find parent '%s' in schema '%s'"), 
+			UE_CLOGF(!ProblemNode.IsNone(), LogMetaSound, Display, "LoadChannelAgosticDataSchemas: Error failed to find parent '%ls' in schema '%ls'", 
 				*ProblemParent.ToString(), *ProblemNode.ToString());	
 			
 			// Log each cyclic.
@@ -878,7 +878,7 @@ namespace Metasound
 				for (FName i : CyclicNodes)
 				{
 					TArray<FName> Cyclic = WalkCycle(i);
-					UE_LOG(LogMetaSound, Error, TEXT("LoadChannelAgosticDataSchemas: Found cyclic loop in data schema '%s'"), 
+					UE_LOGF(LogMetaSound, Error, "LoadChannelAgosticDataSchemas: Found cyclic loop in data schema '%ls'", 
 						*FString::JoinBy(Cyclic, TEXT(" -> "), [](const FName Name){ return Name.ToString(); }));
 				}
 			}
@@ -901,7 +901,7 @@ namespace Metasound
 		LoadedSchemas.Append(LoadSchemas<FCatDiscreteDataSchema,		FMetasoundDiscreteChannelTypeFamily,	FDiscreteChannelAgnosticType>(		SchemaPath / TEXT("Discrete")));
 		LoadedSchemas.Append(LoadSchemas<FCatSoundfieldDataSchema,	FMetasoundSoundfieldChannelTypeFamily,	FSoundfieldChannelAgnosticType>(	SchemaPath / TEXT("Soundfield")));
 		LoadedSchemas.Append(LoadSchemas<FCatCompositeDataSchema,	FMetasoundCompositeChannelTypeFamily,	FCompositeChannelAgnosticType>(		SchemaPath / TEXT("Composite")));
-		UE_LOG(LogMetaSound, Display, TEXT("LoadChannelAgosticDataSchemas: Loaded %d schemas from [%s]"),LoadedSchemas.Num(), *SchemaPath);	
+		UE_LOGF(LogMetaSound, Display, "LoadChannelAgosticDataSchemas: Loaded %d schemas from [%ls]",LoadedSchemas.Num(), *SchemaPath);	
 		
 		return LoadedSchemas;
 	}

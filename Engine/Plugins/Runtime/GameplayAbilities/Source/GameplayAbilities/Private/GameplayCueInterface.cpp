@@ -143,7 +143,7 @@ void IGameplayCueInterface::HandleGameplayCue(UObject* Self, FGameplayTag Gamepl
 
 	if (UE_LOG_ACTIVE(LogGameplayCues, Verbose))
 	{
-		UE_LOG(LogGameplayCues, Verbose, TEXT("%s::%hs %s %s"), *GetNameSafe(Self), __func__, *GameplayCueTag.ToString(), *UEnum::GetValueAsString(EventType));
+		UE_LOGF(LogGameplayCues, Verbose, "%ls::%s %ls %ls", *GetNameSafe(Self), __func__, *GameplayCueTag.ToString(), *UEnum::GetValueAsString(EventType));
 		UE_VLOG(Self, LogGameplayCues, Verbose, TEXT("%hs %s %s"), __func__, *GameplayCueTag.ToString(), *UEnum::GetValueAsString(EventType));
 	}
 
@@ -265,7 +265,7 @@ void FActiveGameplayCue::PreReplicatedRemove(const struct FActiveGameplayCueCont
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(InArray);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(&InArray, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s %s"), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 	}
 
@@ -290,7 +290,7 @@ void FActiveGameplayCue::PostReplicatedAdd(const struct FActiveGameplayCueContai
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(InArray);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(&InArray, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s %s"), *PropertyName, __func__, *GameplayCueTag.ToString(), *PredictionKey.ToString());
 	}
 
@@ -319,7 +319,7 @@ void FActiveGameplayCueContainer::AddCue(const FGameplayTag& Tag, const FPredict
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(*this);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(this, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString(), *PredictionKey.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString(), *PredictionKey.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s %s"), *PropertyName, __func__, *Tag.ToString(), *PredictionKey.ToString());
 	}
 
@@ -344,7 +344,7 @@ void FActiveGameplayCueContainer::RemoveCue(const FGameplayTag& Tag)
 	{
 		const UObject* PropertyOwner = GameplayCueInterfacePrivate::GetPropertyOwner(*this);
 		const FString PropertyName = GameplayCueInterfacePrivate::FindNameOfProperty(this, PropertyOwner);
-		UE_LOG(LogGameplayCues, VeryVerbose, TEXT("%s.%s::%hs %s"), *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString());
+		UE_LOGF(LogGameplayCues, VeryVerbose, "%ls.%ls::%s %ls", *GetNameSafe(PropertyOwner), *PropertyName, __func__, *Tag.ToString());
 		UE_VLOG(PropertyOwner, LogGameplayCues, VeryVerbose, TEXT("%s::%hs %s"), *PropertyName, __func__, *Tag.ToString());
 	}
 
@@ -569,7 +569,7 @@ void FMinimalGameplayCueReplicationProxy::PreReplication(const FActiveGameplayCu
 
 							if (!CueParams->Key->Identical(CueParams->Value, ReplicatedParams->Value))
 							{
-								UE_LOG(LogGameplayCues, CANTREPLICATEPARAMS_SEVERITY, TEXT("%hs: Parameter %s on gameplay cue %s is set but cannot be replicated"), __FUNCTION__, *CueParams->Key->GetName(), *Cue.GameplayCueTag.ToString());
+								UE_LOGF(LogGameplayCues, CANTREPLICATEPARAMS_SEVERITY, "%s: Parameter %ls on gameplay cue %ls is set but cannot be replicated", __FUNCTION__, *CueParams->Key->GetName(), *Cue.GameplayCueTag.ToString());
 							}
 						}
 					}

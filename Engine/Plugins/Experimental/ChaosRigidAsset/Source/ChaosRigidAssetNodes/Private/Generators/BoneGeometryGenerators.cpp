@@ -1037,7 +1037,7 @@ TArray<FRigidAssetBoneGeometry> UBoneGeometryGenerator_ConvexDecomposition::Buil
 
 						if(SplitIndex == MaxUnconstrainedSplits - 1)
 						{
-							UE_LOG(LogBoneGeometryGenerators, Warning, TEXT("Decomposition ran maximum number of splits (%d), potentially stuck in a splitting loop"), MaxUnconstrainedSplits);
+							UE_LOGF(LogBoneGeometryGenerators, Warning, "Decomposition ran maximum number of splits (%d), potentially stuck in a splitting loop", MaxUnconstrainedSplits);
 						}
 					}
 
@@ -1069,7 +1069,7 @@ TArray<FRigidAssetBoneGeometry> UBoneGeometryGenerator_ConvexDecomposition::Buil
 
 						if(!ensure(UE::Geometry::FMeshConvexHull::SimplifyHull(HullMesh, Options)))
 						{
-							UE_LOG(LogBoneGeometryGenerators, Error, TEXT("Simplification failed for convex hull %d of %d, skipping"), HullIndex, NumComputedHulls);
+							UE_LOGF(LogBoneGeometryGenerators, Error, "Simplification failed for convex hull %d of %d, skipping", HullIndex, NumComputedHulls);
 							continue;
 						}
 

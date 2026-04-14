@@ -340,9 +340,9 @@ private:
 
 		void Dump()
 		{
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT(""));
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("DDC Remote Execution Stats"));
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("=========================="));
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "");
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "DDC Remote Execution Stats");
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "==========================");
 			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Total remote builds"), TotalRemoteBuilds.load());
 			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Successful remote builds"), TotalSuccessfulRemoteBuilds.load());
 			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Timed out remote builds"), TotalTimedOutRemoteBuilds.load());
@@ -605,7 +605,7 @@ bool FRemoteBuildExecutionRequest::IsResultOk(const UE::Zen::FZenHttpRequest::Re
 {
 	if (Result == Zen::FZenHttpRequest::Result::Failed)
 	{
-		UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: operation '%s' produced a failed result!"), OperationDesc);
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: operation '%ls' produced a failed result!", OperationDesc);
 
 		State.Owner.End(this, [this]
 		{
@@ -621,7 +621,7 @@ bool FRemoteBuildExecutionRequest::IsResponseOk(const int ResponseCode, const TC
 {
 	if (!UE::Zen::IsSuccessCode(ResponseCode))
 	{
-		UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: operation '%s' produced an error result (%d)!"), OperationDesc, ResponseCode);
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: operation '%ls' produced an error result (%d)!", OperationDesc, ResponseCode);
 
 		State.Owner.End(this, [this]
 			{
@@ -716,7 +716,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 
 				if (State.NeedHashes.Num() != WorkerFileHashes.Num())
 				{
-					UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: build input file missing!"));
+					UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: build input file missing!");
 					State.Result = UE::Zen::FZenHttpRequest::Result::Failed;
 					State.ResponseCode = 0;
 					OnPostWorkerPackageComplete(State.Result);
@@ -818,7 +818,7 @@ void FRemoteBuildExecutionRequest::PostActionPackage_Async()
 
 			if (!State.NeedHashes.IsEmpty() && (State.NeedHashes.Num() != ActionPackage.GetAttachments().Num()))
 			{
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: build input attachment missing!"));
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: build input attachment missing!");
 				State.Result = UE::Zen::FZenHttpRequest::Result::Failed;
 				State.ResponseCode = 0;
 				OnPostActionPackageComplete(State.Result);
@@ -865,7 +865,7 @@ void FRemoteBuildExecutionRequest::GetResultPackage_Async()
 			{
 				Executor.Stats.TotalTimedOutRemoteBuilds.fetch_add(1, std::memory_order_relaxed);
 
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("result package missing (uri: %s)"), *JobGetUri);
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "result package missing (uri: %ls)", *JobGetUri);
 			}
 			
 			OnGetResultPackageComplete(State.Result);
@@ -1047,7 +1047,7 @@ void FRemoteBuildExecutionRequest::OnGetResultPackageComplete(const UE::Zen::FZe
 
 	if (RemoteBuildOutput.IsNull())
 	{
-		UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: build output blob missing!"));
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: build output blob missing!");
 		State.Owner.End(this, [this]
 			{
 				CompletionCallback({ State.BuildAction.GetKey(), {}, {}, EStatus::Error });
@@ -1079,7 +1079,7 @@ void FRemoteBuildExecutionRequest::OnGetResultPackageComplete(const UE::Zen::FZe
 
 		if (BufferForValue.IsNull())
 		{
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: payload blob missing!"));
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: payload blob missing!");
 			State.Owner.End(this, [this]
 				{
 					CompletionCallback({ State.BuildAction.GetKey(), {}, {}, EStatus::Error });

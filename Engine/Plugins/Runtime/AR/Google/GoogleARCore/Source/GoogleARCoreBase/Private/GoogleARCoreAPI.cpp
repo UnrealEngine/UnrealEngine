@@ -100,7 +100,7 @@ namespace
 
 		if (SerializedDatabase.Num() == 0)
 		{
-			UE_LOG(LogGoogleARCoreAPI, Error, TEXT("AugmentedImageDatabase contains no cooked data! The cooking process for AugmentedImageDatabase may have failed. Check the Unreal Editor build log for details."));
+			UE_LOGF(LogGoogleARCoreAPI, Error, "AugmentedImageDatabase contains no cooked data! The cooking process for AugmentedImageDatabase may have failed. Check the Unreal Editor build log for details.");
 			return EGoogleARCoreAPIStatus::AR_ERROR_DATA_INVALID_FORMAT;
 		}
 
@@ -112,7 +112,7 @@ namespace
 
 		if (Status != EGoogleARCoreAPIStatus::AR_SUCCESS)
 		{
-			UE_LOG(LogGoogleARCoreAPI, Error, TEXT("ArAugmentedImageDatabase_deserialize failed!"));
+			UE_LOGF(LogGoogleARCoreAPI, Error, "ArAugmentedImageDatabase_deserialize failed!");
 			return Status;
 		}
 
@@ -131,7 +131,7 @@ namespace
 		case EGoogleARCoreCoordinates2DType::Viewport:
 			return AR_COORDINATES_2D_VIEW_NORMALIZED;
 		default:
-			UE_LOG(LogGoogleARCoreAPI, Error, TEXT("Unknown conversion from EGoogleARCoreCoordinates2DType to ArCoordinates2dType."));
+			UE_LOGF(LogGoogleARCoreAPI, Error, "Unknown conversion from EGoogleARCoreCoordinates2DType to ArCoordinates2dType.");
 			return AR_COORDINATES_2D_VIEW_NORMALIZED;
 		}
 	}
@@ -251,7 +251,7 @@ FGoogleARCoreSession::FGoogleARCoreSession()
 
 	if (SessionCreateStatus != EGoogleARCoreAPIStatus::AR_SUCCESS)
 	{
-		UE_LOG(LogGoogleARCoreAPI, Error, TEXT("ArSession_create returns with error: %d"), static_cast<int>(SessionCreateStatus));
+		UE_LOGF(LogGoogleARCoreAPI, Error, "ArSession_create returns with error: %d", static_cast<int>(SessionCreateStatus));
 		return;
 	}
 
@@ -500,7 +500,7 @@ TArray<FGoogleARCoreCameraConfig> FGoogleARCoreSession::GetSupportedCameraConfig
 
 EGoogleARCoreAPIStatus FGoogleARCoreSession::SetCameraConfig(FGoogleARCoreCameraConfig SelectedCameraConfig)
 {
-	UE_LOG(LogGoogleARCoreAPI, Log, TEXT("SetCameraConfig"));
+	UE_LOGF(LogGoogleARCoreAPI, Log, "SetCameraConfig");
 
 #if PLATFORM_ANDROID
 	ArCameraConfigList* CameraConfigList = nullptr;
@@ -518,7 +518,7 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::SetCameraConfig(FGoogleARCoreCamera
 	// Filter on facing
 	if (SelectedCameraConfig.CameraFacing != EGoogleARCoreCameraFacing::None)
 	{
-		UE_LOG(LogGoogleARCoreAPI, Log, TEXT("SelectedCameraConfig.CameraFacing %i"), (int32)SelectedCameraConfig.CameraFacing);
+		UE_LOGF(LogGoogleARCoreAPI, Log, "SelectedCameraConfig.CameraFacing %i", (int32)SelectedCameraConfig.CameraFacing);
 		ArCameraConfigFilter_setFacingDirection(SessionHandle, CameraConfigFilter, SelectedCameraConfig.CameraFacing == EGoogleARCoreCameraFacing::Back ? AR_CAMERA_CONFIG_FACING_DIRECTION_BACK : AR_CAMERA_CONFIG_FACING_DIRECTION_FRONT);
 	}
 
@@ -526,7 +526,7 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::SetCameraConfig(FGoogleARCoreCamera
 
 	int ListSize = 0;
 	ArCameraConfigList_getSize(SessionHandle, CameraConfigList, &ListSize);
-	UE_LOG(LogGoogleARCoreAPI, Log, TEXT("ArCameraConfigList_getSize %i"), ListSize);
+	UE_LOGF(LogGoogleARCoreAPI, Log, "ArCameraConfigList_getSize %i", ListSize);
 
 	ArCameraConfig* CameraConfigHandle = nullptr;
 	ArCameraConfig_create(SessionHandle, &CameraConfigHandle);
@@ -540,7 +540,7 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::SetCameraConfig(FGoogleARCoreCamera
 		if (CameraConfig.IsCompatibleWith(SelectedCameraConfig))
 		{
 			Status = ArSession_setCameraConfig(SessionHandle, CameraConfigHandle);
-			UE_LOG(LogGoogleARCoreAPI, Log, TEXT("Configure ARCore session with camera config(Camera Image - %d x %d, Camera Texture - %d x %d) returns %d"),
+			UE_LOGF(LogGoogleARCoreAPI, Log, "Configure ARCore session with camera config(Camera Image - %d x %d, Camera Texture - %d x %d) returns %d",
 				CameraConfig.CameraImageResolution.X, CameraConfig.CameraImageResolution.Y,
 				CameraConfig.CameraTextureResolution.X, CameraConfig.CameraTextureResolution.Y,
 				(int)Status);
@@ -549,7 +549,7 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::SetCameraConfig(FGoogleARCoreCamera
 		}
 		else
 		{
-			UE_LOG(LogGoogleARCoreAPI, Log, TEXT("Configure ARCore session skipping incompatibile format(Camera Image - %d x %d, Camera Texture - %d x %d) returns %d"),
+			UE_LOGF(LogGoogleARCoreAPI, Log, "Configure ARCore session skipping incompatibile format(Camera Image - %d x %d, Camera Texture - %d x %d) returns %d",
 				CameraConfig.CameraImageResolution.X, CameraConfig.CameraImageResolution.Y,
 				CameraConfig.CameraTextureResolution.X, CameraConfig.CameraTextureResolution.Y,
 				(int)Status);
@@ -567,7 +567,7 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::SetCameraConfig(FGoogleARCoreCamera
 
 	if (!bFoundSelectedConfig)
 	{
-		UE_LOG(LogGoogleARCoreAPI, Error, TEXT("The provided CameraConfig isn't supported on this device!"));
+		UE_LOGF(LogGoogleARCoreAPI, Error, "The provided CameraConfig isn't supported on this device!");
 	}
 
 	return ToARCoreAPIStatus(Status);
@@ -602,7 +602,7 @@ int FGoogleARCoreSession::AddRuntimeAugmentedImage(UGoogleARCoreAugmentedImageDa
 			if (DeserializeAugmentedImageDatabase(SessionHandle, TargetImageDatabase->SerializedDatabase, TargetImageDatabase->NativeHandle)
 				!= EGoogleARCoreAPIStatus::AR_SUCCESS)
 			{
-				UE_LOG(LogGoogleARCoreAPI, Warning, TEXT("Failed to add runtime augmented image: AugmentedImageDatabase is corrupte."));
+				UE_LOGF(LogGoogleARCoreAPI, Warning, "Failed to add runtime augmented image: AugmentedImageDatabase is corrupte.");
 				return -1;
 			}
 		}
@@ -626,7 +626,7 @@ int FGoogleARCoreSession::AddRuntimeAugmentedImage(UGoogleARCoreAugmentedImageDa
 
 	if (Status != AR_SUCCESS)
 	{
-		UE_LOG(LogGoogleARCoreAPI, Warning, TEXT("Failed to add runtime augmented image: image quality is insufficient. %d"), static_cast<int>(Status));
+		UE_LOGF(LogGoogleARCoreAPI, Warning, "Failed to add runtime augmented image: image quality is insufficient. %d", static_cast<int>(Status));
 		return -1;
 	}
 #endif
@@ -642,7 +642,7 @@ bool FGoogleARCoreSession::AddRuntimeCandidateImage(UARSessionConfig* TargetSess
 		if (TargetSessionConfig->GetCandidateImageList().Num() != 0) {
 			if (DeserializeAugmentedImageDatabase(SessionHandle, TargetSessionConfig->GetSerializedARCandidateImageDatabase(), DatabaseHandle) != EGoogleARCoreAPIStatus::AR_SUCCESS)
 			{
-				UE_LOG(LogGoogleARCoreAPI, Warning, TEXT("Failed to add runtime augmented image: AugmentedImageDatabase is corrupte."));
+				UE_LOGF(LogGoogleARCoreAPI, Warning, "Failed to add runtime augmented image: AugmentedImageDatabase is corrupte.");
 				return false;
 			}
 		}
@@ -673,7 +673,7 @@ bool FGoogleARCoreSession::AddRuntimeCandidateImage(UARSessionConfig* TargetSess
 
 	if (Status != AR_SUCCESS)
 	{
-		UE_LOG(LogGoogleARCoreAPI, Warning, TEXT("Failed to add runtime augmented image: image quality is insufficient. %d"), static_cast<int>(Status));
+		UE_LOGF(LogGoogleARCoreAPI, Warning, "Failed to add runtime augmented image: image quality is insufficient. %d", static_cast<int>(Status));
 		return false;
 	}
 	return true;
@@ -1428,7 +1428,7 @@ EGoogleARCoreAPIStatus FGoogleARCoreFrame::AcquirePointCloud(UGoogleARCorePointC
 	}
 	else
 	{
-		UE_LOG(LogGoogleARCoreAPI, Error, TEXT("AcquirePointCloud failed due to resource exhausted!"));
+		UE_LOGF(LogGoogleARCoreAPI, Error, "AcquirePointCloud failed due to resource exhausted!");
 	}
 #endif
 	return AcquirePointCloudStatus;
@@ -1456,7 +1456,7 @@ EGoogleARCoreAPIStatus FGoogleARCoreFrame::AcquireCameraImage(UGoogleARCoreCamer
 	}
 	else
 	{
-		UE_LOG(LogGoogleARCoreAPI, Error, TEXT("AcquireCameraImage failed!"));
+		UE_LOGF(LogGoogleARCoreAPI, Error, "AcquireCameraImage failed!");
 	}
 #endif
 
@@ -1710,17 +1710,17 @@ void UGoogleARCoreUObjectManager::DumpTrackableHandleMap(const ArSession* Sessio
 		ArTrackingState ARTrackingState = ArTrackingState::AR_TRACKING_STATE_STOPPED;
 		ArTrackable_getTrackingState(SessionHandle, TrackableHandle, &ARTrackingState);
 
-		UE_LOG(LogGoogleARCoreAPI, Log, TEXT("TrackableHandle - address: %p, type: 0x%x, tracking state: %d"),
+		UE_LOGF(LogGoogleARCoreAPI, Log, "TrackableHandle - address: %p, type: 0x%x, tracking state: %d",
 			TrackableHandle, (int)TrackableType, (int)ARTrackingState);
 		if (TrackedGeometry != nullptr)
 		{
 			FGoogleARCoreTrackableResource* NativeResource = reinterpret_cast<FGoogleARCoreTrackableResource*>(TrackedGeometry->GetNativeResource());
-			UE_LOG(LogGoogleARCoreAPI, Log, TEXT("TrackedGeometry - NativeResource:%p, type: %s, tracking state: %d"),
+			UE_LOGF(LogGoogleARCoreAPI, Log, "TrackedGeometry - NativeResource:%p, type: %ls, tracking state: %d",
 				NativeResource->GetNativeHandle(), *TrackedGeometry->GetClass()->GetFName().ToString(), (int)TrackedGeometry->GetTrackingState());
 		}
 		else
 		{
-			UE_LOG(LogGoogleARCoreAPI, Log, TEXT("TrackedGeometry - InValid or Pending Kill."))
+			UE_LOGF(LogGoogleARCoreAPI, Log, "TrackedGeometry - InValid or Pending Kill.")
 		}
 	}
 }
@@ -1841,7 +1841,7 @@ void UGoogleARCoreUObjectManager::OnSpawnARActor(AARActor* NewARActor, UARCompon
 	}
 	else
 	{
-		UE_LOG(LogGoogleARCoreAPI, Warning, TEXT("AR NativeID not found.  Make sure to set this on the ARComponent!"));
+		UE_LOGF(LogGoogleARCoreAPI, Warning, "AR NativeID not found.  Make sure to set this on the ARComponent!");
 	}
 #endif
 }
@@ -2012,7 +2012,7 @@ const FTrackedGeometryGroup* UGoogleARCoreUObjectManager::GetBaseTrackableFromHa
 		// Add the new object to the record
 		TrackableHandleMap.Add(TrackableHandle, TrackedGeometryGroup);
 		
-		UE_LOG(LogGoogleARCoreAPI, Log, TEXT("Added NewTrackableObject: %s %s for handle 0x%x of type %i, current total number of trackables: %d"),
+		UE_LOGF(LogGoogleARCoreAPI, Log, "Added NewTrackableObject: %ls %ls for handle 0x%x of type %i, current total number of trackables: %d",
 			*NewTrackableObject->GetName(), *NewTrackableObject->GetDebugName().ToString(), TrackableHandle, (int32)TrackableType, TrackableHandleMap.Num());
 		
 		const auto Guid = TrackableHandleToGuid(TrackableHandle);

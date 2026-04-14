@@ -85,7 +85,7 @@ bool FElectraProtronPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	if (!InUrl.StartsWith(TEXT("file://")))
 	{
 		LastError = FString::Printf(TEXT("File to open does not start with the file:// scheme"));
-		UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastError);
+		UE_LOGF(LogElectraProtron, Error, "%ls", *LastError);
 		return false;
 	}
 
@@ -188,7 +188,7 @@ void FElectraProtronPlayer::CheckForStateChanges()
 			CurrentState = EMediaState::Error;
 			CurrentStatus = EMediaStatus::None;
 			EventSink.ReceiveMediaEvent(EMediaEvent::MediaOpenFailed);
-			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastError);
+			UE_LOGF(LogElectraProtron, Error, "%ls", *LastError);
 		}
 	}
 
@@ -205,7 +205,7 @@ void FElectraProtronPlayer::CheckForStateChanges()
 				CurrentState = EMediaState::Error;
 				CurrentStatus = EMediaStatus::None;
 				EventSink.ReceiveMediaEvent(EMediaEvent::MediaClosed);
-				UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastError);
+				UE_LOGF(LogElectraProtron, Error, "%ls", *LastError);
 				return;
 			}
 		}

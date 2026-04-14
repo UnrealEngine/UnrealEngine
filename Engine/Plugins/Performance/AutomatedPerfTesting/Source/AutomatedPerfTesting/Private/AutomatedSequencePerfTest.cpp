@@ -64,7 +64,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 				NumCameraCuts = -1;
 				
 				// load the sequence specified by the user
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Loading sequence %s"), *CurrentMapSequenceCombo->Sequence.ToString());
+				UE_LOGF(LogAutomatedPerfTest, Log, "Loading sequence %ls", *CurrentMapSequenceCombo->Sequence.ToString());
 				ULevelSequence* TargetSequence = LoadObject<ULevelSequence>(NULL, *CurrentMapSequenceCombo->Sequence.ToString(), NULL, LOAD_None, NULL);
 				check(TargetSequence);
 		
@@ -91,7 +91,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 				// Setup profiling only when we are sure to run the sequence. 
 				SetupProfiling();
 
-				UE_LOG(LogAutomatedPerfTest, Verbose, TEXT("SetupMapTest:: Waiting for %f seconds before playing seqeuence"), Settings->SequenceStartDelay);
+				UE_LOGF(LogAutomatedPerfTest, Verbose, "SetupMapTest:: Waiting for %f seconds before playing seqeuence", Settings->SequenceStartDelay);
 				FTimerHandle UnusedHandle;
 				GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedSequencePerfTest::RunTest, 1.0, false, Settings->SequenceStartDelay);
 			}
@@ -105,7 +105,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Name %s is not expected %s, calling NextMap."), *GetCurrentMap(), *CurrentMapSequenceCombo->Map.GetAssetName())
+			UE_LOGF(LogAutomatedPerfTest, Log, "Current Map Name %ls is not expected %ls, calling NextMap.", *GetCurrentMap(), *CurrentMapSequenceCombo->Map.GetAssetName())
 			NextMap();
 		}
 	}
@@ -123,25 +123,25 @@ void UAutomatedSequencePerfTest::NextMap()
 	if(MapSequenceCombos.Num() > 0)
 	{
 		CurrentMapSequenceCombo = MapSequenceCombos.Pop();
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Setting up test for Map/Sequence combo %s"), *CurrentMapSequenceCombo->ComboName.ToString())
+		UE_LOGF(LogAutomatedPerfTest, Log, "Setting up test for Map/Sequence combo %ls", *CurrentMapSequenceCombo->ComboName.ToString())
 
 		// no need to prepend this with a ? since OpenLevel handles that part for us
 		FString OptionsString;
 		if(!CurrentMapSequenceCombo->GameModeOverride.IsEmpty())
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game Mode overridden to %s"), *CurrentMapSequenceCombo->GameModeOverride)
+			UE_LOGF(LogAutomatedPerfTest, Log, "Game Mode overridden to %ls", *CurrentMapSequenceCombo->GameModeOverride)
 			OptionsString += "game=" + CurrentMapSequenceCombo->GameModeOverride;
 		}
 		
 		if (OptionsString.IsEmpty() && AutomatedPerfTest::IsWorldLoaded(CurrentMapSequenceCombo->Map.GetAssetName()))
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("%s is already loaded and does not have any options string, skipping map load and setting up the test"), *CurrentMapSequenceCombo->Map.GetAssetName());
+			UE_LOGF(LogAutomatedPerfTest, Log, "%ls is already loaded and does not have any options string, skipping map load and setting up the test", *CurrentMapSequenceCombo->Map.GetAssetName());
 			// TODO: Fix up SetupTest's logic to also correctly deal with MultiWorld
 			SetupTest();
 		}
 		else 
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Opening map %s%s"), *CurrentMapSequenceCombo->Map.GetAssetName(), *OptionsString);
+			UE_LOGF(LogAutomatedPerfTest, Log, "Opening map %ls%ls", *CurrentMapSequenceCombo->Map.GetAssetName(), *OptionsString);
 			UGameplayStatics::OpenLevel(AutomatedPerfTest::FindCurrentWorld(), *CurrentMapSequenceCombo->Map.GetAssetName(), true, OptionsString);
 		}
 	}
@@ -324,7 +324,7 @@ void UAutomatedSequencePerfTest::OnInit()
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to find MapSequence combo name matching %s"), *SequenceTestName.ToString())
+			UE_LOGF(LogAutomatedPerfTest, Error, "Failed to find MapSequence combo name matching %ls", *SequenceTestName.ToString())
 		}
 	}
 	// otherwise, use all the maps defined in project settings
@@ -336,7 +336,7 @@ void UAutomatedSequencePerfTest::OnInit()
 		}
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %d MapSequence combos"), MapSequenceCombos.Num());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Initialized with %d MapSequence combos", MapSequenceCombos.Num());
 }
 
 void UAutomatedSequencePerfTest::UnbindAllDelegates()

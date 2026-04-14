@@ -533,11 +533,11 @@ void UWaterSubsystem::PrintToWaterLog(const FString& Message, bool bWarning)
 {
 	if (bWarning)
 	{
-		UE_LOG(LogWater, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogWater, Warning, "%ls", *Message);
 	}
 	else
 	{
-		UE_LOG(LogWater, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogWater, Log, "%ls", *Message);
 	}
 }
 

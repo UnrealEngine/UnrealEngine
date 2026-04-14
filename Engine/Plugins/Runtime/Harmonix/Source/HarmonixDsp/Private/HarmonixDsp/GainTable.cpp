@@ -54,7 +54,7 @@ void FGainTable::SetChannelLayout(EAudioBufferChannelLayout ChannelLayout)
 	switch (ChannelLayout)
 	{
 	case EAudioBufferChannelLayout::Raw:
-		UE_LOG(LogGainTable, Error, TEXT("Can't pan across 'Raw' channel ChannelLayout!"));
+		UE_LOGF(LogGainTable, Error, "Can't pan across 'Raw' channel ChannelLayout!");
 		checkNoEntry();
 		break;
 	case EAudioBufferChannelLayout::Mono:
@@ -67,7 +67,7 @@ void FGainTable::SetChannelLayout(EAudioBufferChannelLayout ChannelLayout)
 	}
 	break;
 	case EAudioBufferChannelLayout::AmbisonicOrderOne:
-		UE_LOG(LogGainTable, Warning, TEXT("Can't currently pan across 'AmbisonicOrderOne' channel ChannelLayout. Stereo panning will be used. Direct mapped ambisonic channels WILL be preserved."));
+		UE_LOGF(LogGainTable, Warning, "Can't currently pan across 'AmbisonicOrderOne' channel ChannelLayout. Stereo panning will be used. Direct mapped ambisonic channels WILL be preserved.");
 	case EAudioBufferChannelLayout::Stereo:
 	case EAudioBufferChannelLayout::StereoPointOne:
 		BuildPanEntriesFromPannableSpeakerAzimuths(2, FAudioBuffer::kDefaultSpeakerAzimuths[(uint8)EAudioBufferChannelLayout::Stereo], kStereoRemap);
@@ -86,7 +86,7 @@ void FGainTable::SetChannelLayout(EAudioBufferChannelLayout ChannelLayout)
 	case EAudioBufferChannelLayout::Num:
 	case EAudioBufferChannelLayout::UnsupportedFormat:
 	default:
-		UE_LOG(LogGainTable, Error, TEXT("Unrecognized channel ChannelLayout!"));
+		UE_LOGF(LogGainTable, Error, "Unrecognized channel ChannelLayout!");
 		checkNoEntry();
 		break;
 	}

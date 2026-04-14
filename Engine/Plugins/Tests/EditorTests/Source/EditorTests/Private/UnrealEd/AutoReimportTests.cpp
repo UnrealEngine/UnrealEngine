@@ -67,13 +67,13 @@ struct FAutoReimportTestPayload
 		if (!IFileManager::Get().MakeDirectory(*Config.Directory, true))
 		{
 			uint32 ErrorCode = FPlatformMisc::GetLastError();
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Failed to create the test cache folder %s. LastError code: %d"), *Config.Directory, ErrorCode);
+			UE_LOGF(LogAutoReimportTests, Error, "Failed to create the test cache folder %ls. LastError code: %d", *Config.Directory, ErrorCode);
 		}
 		// Just to be sure...
 		if (!IFileManager::Get().MakeDirectory(*InWorkingDir, true))
 		{
 			uint32 ErrorCode = FPlatformMisc::GetLastError();
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Failed to create the test cache folder %s (retry operation). LastError code: %d"), *InWorkingDir, ErrorCode);
+			UE_LOGF(LogAutoReimportTests, Error, "Failed to create the test cache folder %ls (retry operation). LastError code: %d", *InWorkingDir, ErrorCode);
 		}
 	}
 	~FAutoReimportTestPayload()
@@ -82,7 +82,7 @@ struct FAutoReimportTestPayload
 		FileCache = nullptr;
 		if (!IFileManager::Get().DeleteDirectory(*WorkingDir, false, true))
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Failed to delete the test cache folder %s."), *WorkingDir);
+			UE_LOGF(LogAutoReimportTests, Error, "Failed to delete the test cache folder %ls.", *WorkingDir);
 		}
 	}
 
@@ -148,7 +148,7 @@ bool CopyTestFiles(const FAutoReimportTestPayload& Test, const TArray<FSrcDstFil
 		const bool bCopied = PlatformFile.CopyFile(*(Test.Config.Directory / File.Dst), *(SourceDir / File.Src));
 		if (!bCopied)
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Failed to copy source file %s to the test directory as %s."), File.Src, File.Dst);
+			UE_LOGF(LogAutoReimportTests, Error, "Failed to copy source file %ls to the test directory as %ls.", File.Src, File.Dst);
 			return false;
 		}
 	}
@@ -200,17 +200,17 @@ bool FAutoReimportSimpleCreateTest::RunTest(const FString& Parameters)
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 			}
 			// Check that we got a relative path
 			else if (!Changes[0].Filename.Get().Equals(Filename))
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Path reported incorrectly (%s != %s)."), *Changes[0].Filename.Get(), Filename);
+				UE_LOGF(LogAutoReimportTests, Error, "Path reported incorrectly (%ls != %ls).", *Changes[0].Filename.Get(), Filename);
 			}
 			// Check it was the correct type
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Added)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for added file %s."), Filename);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for added file %ls.", Filename);
 			}
 			else
 			{
@@ -218,7 +218,7 @@ bool FAutoReimportSimpleCreateTest::RunTest(const FString& Parameters)
 
 				if (!Test->FileCache->FindFileData(Filename))
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Add transaction was not applied correctly."));
+					UE_LOGF(LogAutoReimportTests, Error, "Add transaction was not applied correctly.");
 				}
 			}
 			return true;
@@ -279,17 +279,17 @@ bool FAutoReimportSimpleModifyTest::RunTest(const FString& Parameters)
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 			}
 			// Check that we got a relative path
 			else if (!Changes[0].Filename.Get().Equals(DstFilename))
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Path reported incorrectly (%s != %s)."), *Changes[0].Filename.Get(), DstFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Path reported incorrectly (%ls != %ls).", *Changes[0].Filename.Get(), DstFilename);
 			}
 			// Check it was the correct type
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Modified)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for modified file %s."), DstFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for modified file %ls.", DstFilename);
 			}
 			else
 			{
@@ -300,7 +300,7 @@ bool FAutoReimportSimpleModifyTest::RunTest(const FString& Parameters)
 				const auto* Data = Test->FileCache->FindFileData(DstFilename);
 				if (!Data || Data->FileHash != FileHash)
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Modify transaction was not applied correctly."));
+					UE_LOGF(LogAutoReimportTests, Error, "Modify transaction was not applied correctly.");
 				}
 			}
 			return true;
@@ -340,7 +340,7 @@ bool FAutoReimportSimpleDeleteTest::RunTest(const FString& Parameters)
 		const bool bDeleted = IFileManager::Get().Delete(*(Test->Config.Directory / Filename));
 		if (!bDeleted)
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Failed to delete source file from the test directory."));
+			UE_LOGF(LogAutoReimportTests, Error, "Failed to delete source file from the test directory.");
 			return;
 		}
 
@@ -354,17 +354,17 @@ bool FAutoReimportSimpleDeleteTest::RunTest(const FString& Parameters)
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 			}
 			// Check that we got a relative path
 			else if (!Changes[0].Filename.Get().Equals(Filename))
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Path reported incorrectly (%s != %s)."), *Changes[0].Filename.Get(), Filename);
+				UE_LOGF(LogAutoReimportTests, Error, "Path reported incorrectly (%ls != %ls).", *Changes[0].Filename.Get(), Filename);
 			}
 			// Check it was the correct type
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Removed)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for deleted file %s."), Filename);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for deleted file %ls.", Filename);
 			}
 			else
 			{
@@ -372,7 +372,7 @@ bool FAutoReimportSimpleDeleteTest::RunTest(const FString& Parameters)
 
 				if (Test->FileCache->FindFileData(Filename))
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Remove transaction was not applied correctly."));
+					UE_LOGF(LogAutoReimportTests, Error, "Remove transaction was not applied correctly.");
 				}
 			}
 			return true;
@@ -424,20 +424,20 @@ bool FAutoReimportSimpleRenameTest::RunTest(const FString& Parameters)
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 			}
 			// Check it was the correct type
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Moved)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for renamed file %s -> %s."), SrcFilename, DstFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for renamed file %ls -> %ls.", SrcFilename, DstFilename);
 			}
 			else if (!Changes[0].Filename.Get().Equals(DstFilename))
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Source path reported incorrectly (%s != %s)."), *Changes[0].Filename.Get(), DstFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Source path reported incorrectly (%ls != %ls).", *Changes[0].Filename.Get(), DstFilename);
 			}
 			else if (!Changes[0].MovedFromFilename.Get().Equals(SrcFilename))
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Destination path reported incorrectly (%s != %s)."), *Changes[0].MovedFromFilename.Get(), SrcFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Destination path reported incorrectly (%ls != %ls).", *Changes[0].MovedFromFilename.Get(), SrcFilename);
 			}
 			else
 			{
@@ -445,7 +445,7 @@ bool FAutoReimportSimpleRenameTest::RunTest(const FString& Parameters)
 
 				if (Test->FileCache->FindFileData(SrcFilename) || !Test->FileCache->FindFileData(DstFilename))
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Rename transaction was not applied correctly."));
+					UE_LOGF(LogAutoReimportTests, Error, "Rename transaction was not applied correctly.");
 				}
 			}
 			return true;
@@ -484,7 +484,7 @@ bool FAutoReimportSimpleMoveExternallyTest::RunTest(const FString& Parameters)
 
 		if (!Test->FileCache->FindFileData(SrcFilename))
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Could not find file data for initial file %s."), SrcFilename);
+			UE_LOGF(LogAutoReimportTests, Error, "Could not find file data for initial file %ls.", SrcFilename);
 			return;
 		}
 
@@ -501,16 +501,16 @@ bool FAutoReimportSimpleMoveExternallyTest::RunTest(const FString& Parameters)
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 			}
 			// Check it was the correct type
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Removed)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for removed file %s -> %s."), SrcFilename, DstFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for removed file %ls -> %ls.", SrcFilename, DstFilename);
 			}
 			else if (!Changes[0].Filename.Get().Equals(SrcFilename))
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Source path reported incorrectly (%s != %s)."), *Changes[0].Filename.Get(), SrcFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Source path reported incorrectly (%ls != %ls).", *Changes[0].Filename.Get(), SrcFilename);
 			}
 			else
 			{
@@ -518,7 +518,7 @@ bool FAutoReimportSimpleMoveExternallyTest::RunTest(const FString& Parameters)
 
 				if (Test->FileCache->FindFileData(SrcFilename))
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Found data for file that should have been removed (%s)."), SrcFilename);
+					UE_LOGF(LogAutoReimportTests, Error, "Found data for file that should have been removed (%ls).", SrcFilename);
 				}
 			}
 			return true;
@@ -557,7 +557,7 @@ bool FAutoReimportRestartDetectionTest::RunTest(const FString& Parameters)
 
 		if (!Test->FileCache->FindFileData(SrcFilename))
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Could not find file data for initial file %s."), SrcFilename);
+			UE_LOGF(LogAutoReimportTests, Error, "Could not find file data for initial file %ls.", SrcFilename);
 			return;
 		}
 
@@ -582,18 +582,18 @@ bool FAutoReimportRestartDetectionTest::RunTest(const FString& Parameters)
 
 			for (auto& Change : Changes)
 			{
-				UE_LOG(LogAutoReimportTests, Log, TEXT("Change %d for file %s."), (uint8)Change.Action, *Change.Filename.Get());
+				UE_LOGF(LogAutoReimportTests, Log, "Change %d for file %ls.", (uint8)Change.Action, *Change.Filename.Get());
 			}
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 				return;
 			}
 			// Check it was the correct type
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Modified)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for modified file %s."), SrcFilename);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for modified file %ls.", SrcFilename);
 				return;
 			}
 			else
@@ -619,7 +619,7 @@ bool FAutoReimportRestartDetectionTest::RunTest(const FString& Parameters)
 				auto OutstandingChanges = Test->FileCache->GetOutstandingChanges();
 				if (OutstandingChanges.Num() != 0)
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Shouldn't have reported changes when bDetectChangesSinceLastRun is false (%d change(s) received)."), OutstandingChanges.Num());
+					UE_LOGF(LogAutoReimportTests, Error, "Shouldn't have reported changes when bDetectChangesSinceLastRun is false (%d change(s) received).", OutstandingChanges.Num());
 					return;
 				}
 
@@ -676,12 +676,12 @@ bool FAutoReimportMultipleChangesTest::RunTest(const FString& Parameters)
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 			}
 			// Check it was the correct type
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Added)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for added file %s."), Filename2);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for added file %ls.", Filename2);
 			}
 			return true;
 		};
@@ -733,17 +733,17 @@ bool FAutoReimportChangeExtensionsTest::RunTest(const FString& Parameters)
 
 			if (Changes.Num() != 1)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 				return true;
 			}
 			else if (Changes[0].Action != DirectoryWatcher::EFileAction::Added)
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect action for added file %s."), SrcFilename3);
+				UE_LOGF(LogAutoReimportTests, Error, "Incorrect action for added file %ls.", SrcFilename3);
 				return true;
 			}
 			else if (!Changes[0].Filename.Get().Equals(SrcFilename3))
 			{
-				UE_LOG(LogAutoReimportTests, Error, TEXT("Added file path reported incorrectly (%s != %s)."), *Changes[0].Filename.Get(), SrcFilename3);
+				UE_LOGF(LogAutoReimportTests, Error, "Added file path reported incorrectly (%ls != %ls).", *Changes[0].Filename.Get(), SrcFilename3);
 				return true;
 			}
 			Test->FileCache->CompleteTransaction(MoveTemp(Changes[0]));
@@ -760,7 +760,7 @@ bool FAutoReimportChangeExtensionsTest::RunTest(const FString& Parameters)
 					auto OutstandingChanges = Test->FileCache->GetOutstandingChanges();
 					if (OutstandingChanges.Num() != 0)
 					{
-						UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 0)."), OutstandingChanges.Num());
+						UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 0).", OutstandingChanges.Num());
 						return;
 					}
 				}
@@ -784,7 +784,7 @@ bool FAutoReimportChangeExtensionsTest::RunTest(const FString& Parameters)
 
 					if (OutstandingChanges.Num() != 1)
 					{
-						UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), OutstandingChanges.Num());
+						UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", OutstandingChanges.Num());
 					}
 					return true;
 				};
@@ -845,15 +845,15 @@ bool FAutoReimportWildcardFiltersTest::RunTest(const FString& Parameters)
 
 		if (!Test->FileCache->FindFileData(DstFilename3))
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Couldn't find data for %s."), DstFilename3);
+			UE_LOGF(LogAutoReimportTests, Error, "Couldn't find data for %ls.", DstFilename3);
 		}
 		else if (Test->FileCache->FindFileData(DstFilename2))
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Erroneously found data for %s."), DstFilename2);
+			UE_LOGF(LogAutoReimportTests, Error, "Erroneously found data for %ls.", DstFilename2);
 		}
 		else if (Test->FileCache->FindFileData(DstFilename1))
 		{
-			UE_LOG(LogAutoReimportTests, Error, TEXT("Erroneously found data for %s."), DstFilename1);
+			UE_LOGF(LogAutoReimportTests, Error, "Erroneously found data for %ls.", DstFilename1);
 		}
 		else
 		{
@@ -878,11 +878,11 @@ bool FAutoReimportWildcardFiltersTest::RunTest(const FString& Parameters)
 
 				if (Changes.Num() != 1)
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Incorrect number of changes reported (%d != 1)."), Changes.Num());
+					UE_LOGF(LogAutoReimportTests, Error, "Incorrect number of changes reported (%d != 1).", Changes.Num());
 				}
 				else if (!Changes[0].Filename.Get().Equals(DstFilename3))
 				{
-					UE_LOG(LogAutoReimportTests, Error, TEXT("Modified file path reported incorrectly (%s != %s)."), *Changes[0].Filename.Get(), DstFilename3);
+					UE_LOGF(LogAutoReimportTests, Error, "Modified file path reported incorrectly (%ls != %ls).", *Changes[0].Filename.Get(), DstFilename3);
 				}
 				return true;
 			};

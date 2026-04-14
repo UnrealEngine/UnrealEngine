@@ -261,7 +261,7 @@ bool CopyStructProperty(TStructType* InDest, TStructType* InSrc, const FProperty
 {
 	if (!ensure(InDest && InSrc))
 	{
-		UE_LOG(LogPropertyUtility, Warning, TEXT("Can't copy structs. Dest and Src must both be valid pointers"));
+		UE_LOGF(LogPropertyUtility, Warning, "Can't copy structs. Dest and Src must both be valid pointers");
 		return false;
 	}
 
@@ -272,7 +272,7 @@ bool CopyStructProperty(TStructType* InDest, TStructType* InSrc, const FProperty
 		// can't copy structs that don't match the head of the property chain
 		if (!ensure(StructProp->Struct->IsA(TStructType::StaticStruct()->StaticClass())))
 		{
-			UE_LOG(LogPropertyUtility, Warning, TEXT("Can't copy structs from property chain. Property Chain Head FStructType is of type: %s, while the src struct is of type: %s."),
+			UE_LOGF(LogPropertyUtility, Warning, "Can't copy structs from property chain. Property Chain Head FStructType is of type: %ls, while the src struct is of type: %ls.",
 				*StructProp->Struct->GetStructCPPName(), *TStructType::StaticStruct()->GetStructCPPName());
 			return false;
 		}
@@ -281,7 +281,7 @@ bool CopyStructProperty(TStructType* InDest, TStructType* InSrc, const FProperty
 	{
 		// property head chain isn't a FStructProperty
 		ensure(false);
-		UE_LOG(LogPropertyUtility, Warning, TEXT("Can't copy structs from property chain. Property Chain head is not a FStructType."));
+		UE_LOGF(LogPropertyUtility, Warning, "Can't copy structs from property chain. Property Chain head is not a FStructType.");
 		return false;
 	}
 
@@ -298,8 +298,8 @@ bool CopyStructProperty(TStructType* InDest, TStructType* InSrc, const FProperty
 
 		if (!SrcValuePtr || !DestValuePtr)
 		{
-			UE_LOG(LogPropertyUtility, Warning,
-				TEXT("Got a nullptr copying struct: \"%s\"\n\tProperty: \"%s\""),
+			UE_LOGF(LogPropertyUtility, Warning,
+				"Got a nullptr copying struct: \"%ls\"\n\tProperty: \"%ls\"",
 				*Head->GetValue()->GetName(), *Property->GetName());
 			return false;
 		}
@@ -315,8 +315,8 @@ bool CopyStructProperty(TStructType* InDest, TStructType* InSrc, const FProperty
 
 			if (!SrcValuePtr || !DestValuePtr)
 			{
-				UE_LOG(LogPropertyUtility, Warning, 
-					TEXT("Got a nullptr copying struct: \"%s\"\n\tArrayProperty: \"%s\", Index: %d"), 
+				UE_LOGF(LogPropertyUtility, Warning, 
+					"Got a nullptr copying struct: \"%ls\"\n\tArrayProperty: \"%ls\", Index: %d", 
 					*Head->GetValue()->GetName(), *Property->GetName(), Index);
 				return false;
 			}

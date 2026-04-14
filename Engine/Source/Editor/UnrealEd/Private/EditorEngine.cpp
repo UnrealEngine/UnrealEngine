@@ -696,7 +696,7 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 							}
 							else
 							{
-								UE_LOG(LogEditor, Warning, TEXT("Invalid custom property color %s (%s)"), *PropertyColorCustomProperty.Name.ToString(), *PropertyColorCustomProperty.PropertyChain);
+								UE_LOGF(LogEditor, Warning, "Invalid custom property color %ls (%ls)", *PropertyColorCustomProperty.Name.ToString(), *PropertyColorCustomProperty.PropertyChain);
 								break;
 							}
 						}
@@ -1172,7 +1172,7 @@ void UEditorEngine::InitEditor(IEngineLoop* InEngineLoop)
 				bNewSetEditMenusMode = (Args[0] == TEXT("1")) || FCString::ToBool(*Args[0]);
 			}
 
-			UE_LOG(LogEditor, Log, TEXT("%s menu editing"), bNewSetEditMenusMode ? TEXT("Enable") : TEXT("Disable"));
+			UE_LOGF(LogEditor, Log, "%ls menu editing", bNewSetEditMenusMode ? TEXT("Enable") : TEXT("Disable"));
 			UToolMenus::Get()->SetEditMenusMode(bNewSetEditMenusMode);
 		}));
 
@@ -1639,7 +1639,7 @@ void UEditorEngine::FinishDestroy()
 		if (PlayWorld)
 		{
 			// this needs to be already cleaned up
-			UE_LOG(LogEditor, Warning, TEXT("Warning: Play world is active"));
+			UE_LOGF(LogEditor, Warning, "Warning: Play world is active");
 		}
 
 		if (UToolMenus* ToolMenus = UToolMenus::TryGet())
@@ -1682,7 +1682,7 @@ void UEditorEngine::FinishDestroy()
 		{
 			if( GUndo )
 			{
-				UE_LOG(LogEditor, Warning, TEXT("Warning: A transaction is active") );
+				UE_LOGF(LogEditor, Warning, "Warning: A transaction is active" );
 			}
 			ResetTransaction( NSLOCTEXT("UnrealEd", "Shutdown", "Shutdown") );
 		}
@@ -1691,7 +1691,7 @@ void UEditorEngine::FinishDestroy()
 		PrivateEditorSelection::DestroySelectionSets();
 
 		// Remove editor array from root.
-		UE_LOG(LogExit, Log, TEXT("Editor shut down") );
+		UE_LOGF(LogExit, Log, "Editor shut down" );
 
 		// Any access of GEditor after finish destroy is invalid
 		// Null out GEditor so that potential module shutdown that happens after can check for nullptr
@@ -3310,7 +3310,7 @@ void UEditorEngine::LoadMapListFromIni(const FString& InSectionName, TArray<FStr
 			}
 			else
 			{
-				UE_LOG(LogEditor, Warning, TEXT("Invalid entry in map ini list: %s, %s=%s"),
+				UE_LOGF(LogEditor, Warning, "Invalid entry in map ini list: %ls, %ls=%ls",
 					*InSectionName, *(EntryType.ToString()), *EntryValue);
 			}
 		}
@@ -3906,13 +3906,13 @@ void UEditorEngine::BuildReflectionCaptures(UWorld* World)
 				}
 				else
 				{
-					UE_LOG(LogEditor, Error, TEXT("Unable to build Reflection Capture %s, requested reflection capture cube size of %d didn't fit in memory on host machine (size clamped to %d)"),
+					UE_LOGF(LogEditor, Error, "Unable to build Reflection Capture %ls, requested reflection capture cube size of %d didn't fit in memory on host machine (size clamped to %d)",
 						*CaptureComponent->GetPathName(), DesiredCaptureSize, ReadbackCaptureData.CubemapSize);
 				}
 			}
 			else
 			{
-				UE_LOG(LogEditor, Warning, TEXT("Unable to build Reflection Capture %s, max number of reflection captures exceeded"), *CaptureComponent->GetPathName());
+				UE_LOGF(LogEditor, Warning, "Unable to build Reflection Capture %ls, max number of reflection captures exceeded", *CaptureComponent->GetPathName());
 			}
 		}
 		// Queue an update
@@ -5163,8 +5163,8 @@ AActor* UEditorEngine::AddActor(ULevel* InLevel, UClass* Class, const FTransform
 	if( !bSilent )
 	{
 		const auto Location = Transform.GetLocation();
-		UE_LOG(LogEditor, Log,
-			TEXT("Attempting to add actor of class '%s' to level at %0.2f,%0.2f,%0.2f"),
+		UE_LOGF(LogEditor, Log,
+			"Attempting to add actor of class '%ls' to level at %0.2f,%0.2f,%0.2f",
 			*Class->GetName(), Location.X, Location.Y, Location.Z );
 	}
 
@@ -5173,17 +5173,17 @@ AActor* UEditorEngine::AddActor(ULevel* InLevel, UClass* Class, const FTransform
 
 	if( Class->HasAnyClassFlags(CLASS_Abstract) )
 	{
-		UE_LOG(LogEditor, Error, TEXT("Class %s is abstract.  You can't add actors of this class to the world."), *Class->GetName() );
+		UE_LOGF(LogEditor, Error, "Class %ls is abstract.  You can't add actors of this class to the world.", *Class->GetName() );
 		return NULL;
 	}
 	if( Class->HasAnyClassFlags(CLASS_NotPlaceable) )
 	{
-		UE_LOG(LogEditor, Error, TEXT("Class %s isn't placeable.  You can't add actors of this class to the world."), *Class->GetName() );
+		UE_LOGF(LogEditor, Error, "Class %ls isn't placeable.  You can't add actors of this class to the world.", *Class->GetName() );
 		return NULL;
 	}
 	if( Class->HasAnyClassFlags(CLASS_Transient) )
 	{
-		UE_LOG(LogEditor, Error, TEXT("Class %s is transient.  You can't add actors of this class in UnrealEd."), *Class->GetName() );
+		UE_LOGF(LogEditor, Error, "Class %ls is transient.  You can't add actors of this class in UnrealEd.", *Class->GetName() );
 		return NULL;
 	}
 
@@ -5332,8 +5332,8 @@ TArray<AActor*> UEditorEngine::AddExportTextActors(const FString& ExportText, bo
 
 	            if( !bSilent )
 	            {
-		            UE_LOG(LogEditor, Log,
-			            TEXT("Added '%d' actor(s) to level at %0.2f,%0.2f,%0.2f"),
+		            UE_LOGF(LogEditor, Log,
+			            "Added '%d' actor(s) to level at %0.2f,%0.2f,%0.2f",
 			            NewActors.Num(), Location.X, Location.Y, Location.Z );
 	            }
 			}
@@ -5517,7 +5517,7 @@ bool UEditorEngine::LoadPreviewMesh( int32 Index )
 	// Don't register the preview mesh into the PIE world!
 	if(GWorld->IsPlayInEditor())
 	{
-		UE_LOG(LogEditorViewport, Warning, TEXT("LoadPreviewMesh called while PIE world is GWorld."));
+		UE_LOGF(LogEditorViewport, Warning, "LoadPreviewMesh called while PIE world is GWorld.");
 		return false;
 	}
 
@@ -5547,12 +5547,12 @@ bool UEditorEngine::LoadPreviewMesh( int32 Index )
 		}
 		else
 		{
-			UE_LOG(LogEditorViewport, Warning, TEXT("Couldn't load the PreviewMeshNames for the player at index, %d, with the name, %s."), Index, *MeshName.ToString());
+			UE_LOGF(LogEditorViewport, Warning, "Couldn't load the PreviewMeshNames for the player at index, %d, with the name, %ls.", Index, *MeshName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogEditorViewport, Log,  TEXT("Invalid array index, %d, provided for PreviewMeshNames in UEditorEngine::LoadPreviewMesh"), Index );
+		UE_LOGF(LogEditorViewport, Log,  "Invalid array index, %d, provided for PreviewMeshNames in UEditorEngine::LoadPreviewMesh", Index );
 	}
 
 	return bMeshLoaded;
@@ -5750,7 +5750,7 @@ void UEditorEngine::UpdateAutoLoadProject()
 			}
 			else
 			{
-				UE_LOG(LogEditor, Warning, TEXT("Please update to the latest version of macOS for best performance and stability."));
+				UE_LOGF(LogEditor, Warning, "Please update to the latest version of macOS for best performance and stability.");
 			}
 		}
 		
@@ -5767,7 +5767,7 @@ void UEditorEngine::UpdateAutoLoadProject()
 			}
 			else
 			{
-				UE_LOG(LogEditor, Warning, TEXT("For best performance install at least 8GB of RAM."));
+				UE_LOGF(LogEditor, Warning, "For best performance install at least 8GB of RAM.");
 			}
 		}
 		
@@ -5784,7 +5784,7 @@ void UEditorEngine::UpdateAutoLoadProject()
 			}
 			else
 			{
-				UE_LOG(LogEditor, Warning, TEXT("For best performance a Quad-core Intel or AMD processor, 2.5 GHz or faster is recommended."));
+				UE_LOGF(LogEditor, Warning, "For best performance a Quad-core Intel or AMD processor, 2.5 GHz or faster is recommended.");
 			}
 		}
 	}
@@ -6040,8 +6040,8 @@ void UEditorEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* InWo
 
 			if (!ValidWorld)
 			{
-				UE_LOG(LogLoad, Error, TEXT("Previously active world %s not cleaned up by garbage collection!"), *World->GetPathName());
-				UE_LOG(LogLoad, Error, TEXT("Once a world has become active, it cannot be reused and must be destroyed and reloaded. World referenced by:"));
+				UE_LOGF(LogLoad, Error, "Previously active world %ls not cleaned up by garbage collection!", *World->GetPathName());
+				UE_LOGF(LogLoad, Error, "Once a world has become active, it cannot be reused and must be destroyed and reloaded. World referenced by:");
 			
 				FReferenceChainSearch::FindAndPrintStaleReferencesToObject(World,
 					UObjectBaseUtility::IsGarbageEliminationEnabled() ? EPrintStaleReferencesOptions::Fatal : (EPrintStaleReferencesOptions::Error | EPrintStaleReferencesOptions::Ensure));
@@ -6055,7 +6055,7 @@ void UEditorEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* InWo
 		{
 			if (UObject* Object = Key.ResolveObjectPtrEvenIfGarbage())
 			{
-				UE_LOG(LogLoad, Error, TEXT("Object %s not cleaned up by garbage collection!"), *Object->GetPathName());
+				UE_LOGF(LogLoad, Error, "Object %ls not cleaned up by garbage collection!", *Object->GetPathName());
 			
 				FReferenceChainSearch::FindAndPrintStaleReferencesToObject(Object,
 					UObjectBaseUtility::IsGarbageEliminationEnabled() ? EPrintStaleReferencesOptions::Fatal : (EPrintStaleReferencesOptions::Error | EPrintStaleReferencesOptions::Ensure));
@@ -6449,7 +6449,7 @@ void UEditorEngine::AutomationLoadMap(const FString& MapName, bool bForceReload,
 
 	if (bNeedPieStart)
 	{
-		UE_LOG(LogEditor, Log, TEXT("Starting PIE for the automation tests for world, %s"), *GWorld->GetMapName());
+		UE_LOGF(LogEditor, Log, "Starting PIE for the automation tests for world, %ls", *GWorld->GetMapName());
 
 		FRequestPlaySessionParams RequestParams;
 		ULevelEditorPlaySettings* EditorPlaySettings = NewObject<ULevelEditorPlaySettings>();
@@ -6637,11 +6637,11 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 	EShaderPlatform ShaderPlatform = NewPreviewPlatform.ShaderPlatform;
 	if (ShaderPlatform == GMaxRHIShaderPlatform)
 	{
-		UE_LOG(LogEditor, Display, TEXT("Disable Preview Platform"));
+		UE_LOGF(LogEditor, Display, "Disable Preview Platform");
 	}
 	else
 	{
-		UE_LOG(LogEditor, Display, TEXT("Set Preview Platform: %s (CompileShaders=%s)"),
+		UE_LOGF(LogEditor, Display, "Set Preview Platform: %ls (CompileShaders=%ls)",
 			*NewPreviewPlatform.GetFriendlyName().ToString(),
 			bCompileShaders ? TEXT("true") : TEXT("false"));
 	}
@@ -6794,7 +6794,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 			SaveEditorShaderPlatformPreview();
 		}
 	}
-	UE_LOG(LogEditor, Display, TEXT("Done with Preview Platform"));
+	UE_LOGF(LogEditor, Display, "Done with Preview Platform");
 }
 
 void UEditorEngine::TogglePreviewPlatform()
@@ -6806,7 +6806,7 @@ void UEditorEngine::TogglePreviewPlatform()
 	const bool bNeedsCompile = (NewInfo.PreviewFeatureLevel == GMaxRHIFeatureLevel);
 	if (bNeedsCompile)
 	{
-		UE_LOG(LogEditor, Display, TEXT("Toggle requires shader compilation: preview feature level matches editor feature level (GMaxRHIFeatureLevel)"));
+		UE_LOGF(LogEditor, Display, "Toggle requires shader compilation: preview feature level matches editor feature level (GMaxRHIFeatureLevel)");
 	}
 
 	SetPreviewPlatform(NewInfo, /*bSaveSettings=*/true, /*bCompileShaders=*/bNeedsCompile);
@@ -6883,7 +6883,7 @@ void UEditorEngine::LoadEditorShaderPlatformPreview()
 			PreviewShaderPlatformName = *(LexToString(GShaderPlatformForFeatureLevel[Settings->PreviewFeatureLevel]));
 		}
 
-		UE_LOG(LogExit, Display, TEXT("LoadEditorShaderPlatformPreview: %s %s"), *PreviewShaderPlatformName.ToString(), *Settings->PreviewPlatformName.ToString() );
+		UE_LOGF(LogExit, Display, "LoadEditorShaderPlatformPreview: %ls %ls", *PreviewShaderPlatformName.ToString(), *Settings->PreviewPlatformName.ToString() );
 
 		SetPreviewPlatform(FPreviewPlatformInfo(
 			(ERHIFeatureLevel::Type)Settings->PreviewFeatureLevel, 

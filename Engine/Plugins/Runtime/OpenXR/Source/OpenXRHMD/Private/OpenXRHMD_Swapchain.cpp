@@ -31,7 +31,7 @@ void FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread()
 	ImageAcquired.compare_exchange_strong(WasAcquired, true);
 	if (WasAcquired)
 	{
-		UE_LOG(LogHMD, Verbose, TEXT("Attempted to redundantly acquire image %d in swapchain %p"), SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
+		UE_LOGF(LogHMD, Verbose, "Attempted to redundantly acquire image %d in swapchain %p", SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
 		return;
 	}
 
@@ -46,7 +46,7 @@ void FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread()
 	RHITexture = RHITextureSwapChain[SwapChainIndex];
 	SwapChainIndex_RHIThread = SwapChainIndex;
 	
-	UE_LOG(LogHMD, VeryVerbose, TEXT("FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread() Acquired image %d in swapchain %p metal texture: 0x%x"), SwapChainIndex, reinterpret_cast<const void*>(Handle), RHITexture.GetReference()->GetNativeResource());
+	UE_LOGF(LogHMD, VeryVerbose, "FOpenXRSwapchain::IncrementSwapChainIndex_RHIThread() Acquired image %d in swapchain %p metal texture: 0x%x", SwapChainIndex, reinterpret_cast<const void*>(Handle), RHITexture.GetReference()->GetNativeResource());
 }
 
 void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
@@ -55,7 +55,7 @@ void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
 	ImageAcquired.compare_exchange_strong(WasAcquired, false);
 	if (!WasAcquired)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("Attempted to wait on unacquired image %d in swapchain %p"), SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
+		UE_LOGF(LogHMD, Warning, "Attempted to wait on unacquired image %d in swapchain %p", SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
 		return;
 	}
 
@@ -63,7 +63,7 @@ void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
 	ImageReady.compare_exchange_strong(WasReady, true);
 	if (WasReady)
 	{
-		UE_LOG(LogHMD, Verbose, TEXT("Attempted to redundantly wait on image %d in swapchain %p"), SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
+		UE_LOGF(LogHMD, Verbose, "Attempted to redundantly wait on image %d in swapchain %p", SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
 		return;
 	}
 
@@ -81,17 +81,17 @@ void FOpenXRSwapchain::WaitCurrentImage_RHIThread(int64 Timeout)
 		XR_ENSURE(WaitResult = xrWaitSwapchainImage(Handle, &WaitInfo));
 		if (WaitResult == XR_TIMEOUT_EXPIRED) //-V547
 		{
-			UE_LOG(LogHMD, Warning, TEXT("Timed out waiting on swapchain image %u! Attempts remaining %d."), SwapChainIndex_RHIThread.load(), RetryCount);
+			UE_LOGF(LogHMD, Warning, "Timed out waiting on swapchain image %u! Attempts remaining %d.", SwapChainIndex_RHIThread.load(), RetryCount);
 		}
 	} while (WaitResult == XR_TIMEOUT_EXPIRED && RetryCount-- > 0);
 
 	if (WaitResult != XR_SUCCESS) //-V547
 	{
 		// We can't continue without acquiring a new swapchain image since we won't have an image available to render to.
-		UE_LOG(LogHMD, Fatal, TEXT("Failed to wait on acquired swapchain image. This usually indicates a problem with the OpenXR runtime."));
+		UE_LOGF(LogHMD, Fatal, "Failed to wait on acquired swapchain image. This usually indicates a problem with the OpenXR runtime.");
 	}
 	
-	UE_LOG(LogHMD, VeryVerbose, TEXT("FOpenXRSwapchain::WaitCurrentImage_RHIThread() Waited on image swapchain %p"), reinterpret_cast<const void*>(Handle));
+	UE_LOGF(LogHMD, VeryVerbose, "FOpenXRSwapchain::WaitCurrentImage_RHIThread() Waited on image swapchain %p", reinterpret_cast<const void*>(Handle));
 }
 
 void FOpenXRSwapchain::ReleaseCurrentImage_RHIThread(IRHICommandContext* RHICmdContext)
@@ -100,7 +100,7 @@ void FOpenXRSwapchain::ReleaseCurrentImage_RHIThread(IRHICommandContext* RHICmdC
 	ImageReady.compare_exchange_strong(WasReady, false);
 	if (!WasReady)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("Attempted to release image %d in swapchain %p that wasn't ready for being written to."), SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
+		UE_LOGF(LogHMD, Warning, "Attempted to release image %d in swapchain %p that wasn't ready for being written to.", SwapChainIndex_RHIThread.load(), reinterpret_cast<const void*>(Handle));
 		return;
 	}
 
@@ -120,7 +120,7 @@ void FOpenXRSwapchain::ReleaseCurrentImage_RHIThread(IRHICommandContext* RHICmdC
 	ReleaseInfo.next = Next;
 	XR_ENSURE(xrReleaseSwapchainImage(Handle, &ReleaseInfo));
 
-	UE_LOG(LogHMD, VeryVerbose, TEXT("FOpenXRSwapchain::ReleaseCurrentImage_RHIThread() Released on image in swapchain %p"), reinterpret_cast<const void*>(Handle));
+	UE_LOGF(LogHMD, VeryVerbose, "FOpenXRSwapchain::ReleaseCurrentImage_RHIThread() Released on image in swapchain %p", reinterpret_cast<const void*>(Handle));
 }
 
 uint8 FOpenXRSwapchain::GetNearestSupportedSwapchainFormat(XrSession InSession, uint8 RequestedFormat, TFunction<uint32(uint8)> ToPlatformFormat /*= nullptr*/)
@@ -178,11 +178,11 @@ uint8 FOpenXRSwapchain::GetNearestSupportedSwapchainFormat(XrSession InSession, 
 
 	if (!FallbackFormat)
 	{
-		UE_LOG(LogHMD, Warning, TEXT("No compatible swapchain format found!"));
+		UE_LOGF(LogHMD, Warning, "No compatible swapchain format found!");
 		return PF_Unknown;
 	}
 
-	UE_LOG(LogHMD, Warning, TEXT("Swapchain format not supported (%d), falling back to runtime preferred format (%d)."), PlatformFormat, FallbackPlatformFormat);
+	UE_LOGF(LogHMD, Warning, "Swapchain format not supported (%d), falling back to runtime preferred format (%d).", PlatformFormat, FallbackPlatformFormat);
 	return FallbackFormat;
 }
 XrSwapchain FOpenXRSwapchain::CreateSwapchain(XrSession InSession, uint32 PlatformFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, void* Next /*= nullptr*/)
@@ -333,7 +333,7 @@ FXRSwapChainPtr CreateSwapchain_D3D11(XrSession InSession, uint8 Format, uint8& 
 	TArray<XrSwapchainImageD3D11KHR> Images = EnumerateImages<XrSwapchainImageD3D11KHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR);
 	if (Images.IsEmpty())
 	{
-		UE_LOG(LogHMD, Error, TEXT("Failed to enumerate D3D11 swapchain images"));
+		UE_LOGF(LogHMD, Error, "Failed to enumerate D3D11 swapchain images");
 		xrDestroySwapchain(Swapchain);
 		return nullptr;
 	}
@@ -352,7 +352,7 @@ FXRSwapChainPtr CreateSwapchain_D3D11(XrSession InSession, uint8 Format, uint8& 
 			TextureChain.Add(D3D11RHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
 			break;
 		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
+			UE_LOGF(LogHMD, Error, "Unsupported texture dimension");
 			return nullptr;
 		}
 	}
@@ -386,7 +386,7 @@ FXRSwapChainPtr CreateSwapchain_D3D12(XrSession InSession, uint8 Format, uint8& 
 	TArray<XrSwapchainImageD3D12KHR> Images = EnumerateImages<XrSwapchainImageD3D12KHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR);
 	if (Images.IsEmpty())
 	{
-		UE_LOG(LogHMD, Error, TEXT("Failed to enumerate D3D12 swapchain images"));
+		UE_LOGF(LogHMD, Error, "Failed to enumerate D3D12 swapchain images");
 		xrDestroySwapchain(Swapchain);
 		return nullptr;
 	}
@@ -405,7 +405,7 @@ FXRSwapChainPtr CreateSwapchain_D3D12(XrSession InSession, uint8 Format, uint8& 
 			TextureChain.Add(DynamicRHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
 			break;
 		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
+			UE_LOGF(LogHMD, Error, "Unsupported texture dimension");
 			ensure(false);
 			return nullptr;
 		}
@@ -435,7 +435,7 @@ FXRSwapChainPtr CreateSwapchain_OpenGL(XrSession InSession, uint8 Format, uint8&
 	TArray<XrSwapchainImageOpenGLKHR> Images = EnumerateImages<XrSwapchainImageOpenGLKHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR);
 	if (Images.IsEmpty())
 	{
-		UE_LOG(LogHMD, Error, TEXT("Failed to enumerate OpenGL swapchain images"));
+		UE_LOGF(LogHMD, Error, "Failed to enumerate OpenGL swapchain images");
 		xrDestroySwapchain(Swapchain);
 		return nullptr;
 	}
@@ -454,7 +454,7 @@ FXRSwapChainPtr CreateSwapchain_OpenGL(XrSession InSession, uint8 Format, uint8&
 			TextureChain.Add(DynamicRHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SizeX, false, NumMips, 1, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
 			break;
 		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
+			UE_LOGF(LogHMD, Error, "Unsupported texture dimension");
 			return nullptr;
 		}
 	}
@@ -493,7 +493,7 @@ FXRSwapChainPtr CreateSwapchain_OpenGLES(XrSession InSession, uint8 Format, uint
 	TArray<XrSwapchainImageOpenGLESKHR> Images = EnumerateImages<XrSwapchainImageOpenGLESKHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR);
 	if (Images.IsEmpty())
 	{
-		UE_LOG(LogHMD, Error, TEXT("Failed to enumerate OpenGL ES swapchain images"));
+		UE_LOGF(LogHMD, Error, "Failed to enumerate OpenGL ES swapchain images");
 		xrDestroySwapchain(Swapchain);
 		return nullptr;
 	}
@@ -512,7 +512,7 @@ FXRSwapChainPtr CreateSwapchain_OpenGLES(XrSession InSession, uint8 Format, uint
 			TextureChain.Add(DynamicRHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SizeX, false, NumMips, 1, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
 			break;
 		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
+			UE_LOGF(LogHMD, Error, "Unsupported texture dimension");
 			return nullptr;
 		}
 	}
@@ -580,7 +580,7 @@ FXRSwapChainPtr CreateSwapchain_Vulkan(XrSession InSession, uint8 Format, uint8&
 	TArray<XrSwapchainImageVulkanKHR> Images = EnumerateImages<XrSwapchainImageVulkanKHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR);
 	if (Images.IsEmpty())
 	{
-		UE_LOG(LogHMD, Error, TEXT("Failed to enumerate Vulkan swapchain images"));
+		UE_LOGF(LogHMD, Error, "Failed to enumerate Vulkan swapchain images");
 		xrDestroySwapchain(Swapchain);
 		return nullptr;
 	}

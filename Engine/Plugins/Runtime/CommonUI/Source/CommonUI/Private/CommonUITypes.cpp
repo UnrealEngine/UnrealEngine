@@ -90,7 +90,7 @@ const FCommonInputTypeInfo& FCommonInputActionDataBase::GetInputTypeInfo(ECommon
 		}
 
 		//ensureAlways(NewGamepadTypeInfo->GetKey().IsValid());
-		UE_CLOG(!GamepadTypeInfo->GetKey().IsValid(), LogCommonUI, Verbose, TEXT("Invalid default common action key for action \"%s\""), *DisplayName.ToString());
+		UE_CLOGF(!GamepadTypeInfo->GetKey().IsValid(), LogCommonUI, Verbose, "Invalid default common action key for action \"%ls\"", *DisplayName.ToString());
 		return *GamepadTypeInfo;
 	}
 	else if (InputType == ECommonInputType::Touch)

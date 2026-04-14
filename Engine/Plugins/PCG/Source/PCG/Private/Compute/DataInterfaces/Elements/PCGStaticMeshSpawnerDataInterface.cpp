@@ -376,11 +376,11 @@ bool UPCGStaticMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("No analysis data received by static mesh spawner kernel, worst case instance allocations will be made."));
+			UE_LOGF(LogPCG, Warning, "No analysis data received by static mesh spawner kernel, worst case instance allocations will be made.");
 
 			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 			{
-				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+				UE_LOGF(LogPCG, Error, "Data was not read back.");
 			}
 
 			return true;
@@ -531,7 +531,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		{
 			if (!PrimitiveInfo.Descriptor.StaticMesh.IsNull())
 			{
-				UE_LOG(LogPCG, Verbose, TEXT("Request '%s' to load."), *PrimitiveInfo.Descriptor.StaticMesh.ToString());
+				UE_LOGF(LogPCG, Verbose, "Request '%ls' to load.", *PrimitiveInfo.Descriptor.StaticMesh.ToString());
 				PathsToLoad.Add(PrimitiveInfo.Descriptor.StaticMesh.ToSoftObjectPath());
 			}
 		}
@@ -556,7 +556,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		{
 			if (PrimitiveInfo.Descriptor.StaticMesh.IsPending())
 			{
-				UE_LOG(LogPCG, Verbose, TEXT("Waiting for '%s' to load."), *PrimitiveInfo.Descriptor.StaticMesh.ToString());
+				UE_LOGF(LogPCG, Verbose, "Waiting for '%ls' to load.", *PrimitiveInfo.Descriptor.StaticMesh.ToString());
 
 				return false;
 			}
@@ -569,7 +569,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		{
 			if (!Cast<UStaticMesh>(PrimitiveInfo.Descriptor.StaticMesh.Get()))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Tried to use asset '%s' as a static mesh."), *PrimitiveInfo.Descriptor.StaticMesh.ToString());
+				UE_LOGF(LogPCG, Error, "Tried to use asset '%ls' as a static mesh.", *PrimitiveInfo.Descriptor.StaticMesh.ToString());
 				bAnyInvalid = true;
 			}
 		}
@@ -984,7 +984,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				const uint32 AdditionalAllocation = FMath::CeilToInt(3.0f * Sigma);
 
 				// Useful for debugging instance counts.
-				//UE_LOG(LogPCG, Warning, TEXT("Over allocation, N = %d, P = %.2f, NP = %d, 3sig = %f, Extra = %d (%.2f%%), Calculated = %d, Final = %d"), TotalInputPointCount, Weight, InstanceCount, float(3.0f * Sigma), AdditionalAllocation, float(AdditionalAllocation) / TotalInputPointCount, InstanceCount + AdditionalAllocation, FMath::Min(InstanceCount + AdditionalAllocation, TotalInputPointCount));
+				//UE_LOGF(LogPCG, Warning, "Over allocation, N = %d, P = %.2f, NP = %d, 3sig = %f, Extra = %d (%.2f%%), Calculated = %d, Final = %d", TotalInputPointCount, Weight, InstanceCount, float(3.0f * Sigma), AdditionalAllocation, float(AdditionalAllocation) / TotalInputPointCount, InstanceCount + AdditionalAllocation, FMath::Min(InstanceCount + AdditionalAllocation, TotalInputPointCount));
 
 				InstanceCount += AdditionalAllocation;
 			}
@@ -1007,7 +1007,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 	Primitives.PrimitiveMeshBounds = PrimitiveMeshBounds;
 
 	// Useful for debugging instance counts.
-	//UE_LOG(LogPCG, Log, TEXT("Input points %d, total instance count %d (+ %.2f%%)"), TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
+	//UE_LOGF(LogPCG, Log, "Input points %d, total instance count %d (+ %.2f%%)", TotalInputPointCount, Primitives.NumInstancesAllPrimitives, (float(Primitives.NumInstancesAllPrimitives - TotalInputPointCount) / TotalInputPointCount) * 100.0f);
 }
 
 bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, UPCGDataBinding* InBinding)

@@ -17,7 +17,7 @@ static FString GetAssetResourcePath()
 	TSharedPtr<IPlugin> ThisPlugin = IPluginManager::Get().FindPlugin(TEXT("GPUReshape"));
 	if (!ThisPlugin)
 	{
-		UE_LOG(LogGPUReshape, Error, TEXT("Failed to find plugin"));
+		UE_LOGF(LogGPUReshape, Error, "Failed to find plugin");
 		return "";
 	}
 	

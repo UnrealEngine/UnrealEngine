@@ -40,7 +40,7 @@ void FWidgetDropHandler::ShowErrorNotifications(const DataStorage::ICoreProvider
 		{
 			if (const FText* Reason = Operations::Utilities::GetDescriptionPtr(Storage, InputRow); Reason && !Reason->IsEmpty())
 			{
-				UE_LOG(LogWidgetDropHandler, Warning, TEXT("Drop operation failed: %s"), *Reason->ToString());
+				UE_LOGF(LogWidgetDropHandler, Warning, "Drop operation failed: %ls", *Reason->ToString());
 				
 				NotificationInfo.SubText = *Reason;
 				if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(NotificationInfo))

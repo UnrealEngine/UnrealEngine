@@ -71,24 +71,24 @@ namespace UE::UAF
 	{
 		FScopeLock Lock(&PoolAccessCriticalSection);
 
-		UE_LOG(LogRigLogicUAF, Display, TEXT("Pool data:"));
+		UE_LOGF(LogRigLogicUAF, Display, "Pool data:");
 		uint32 Counter = 0;
 		for (auto Iterator = Datas.CreateIterator(); Iterator; ++Iterator)
 		{
 			if (Iterator->Key.IsValid())
 			{
 				const USkeletalMesh* SkeletalMesh = Iterator->Key.Get();
-				UE_LOG(LogRigLogicUAF, Display, TEXT("   - Skeletal Mesh %s:"), *SkeletalMesh->GetPathName());
+				UE_LOGF(LogRigLogicUAF, Display, "   - Skeletal Mesh %ls:", *SkeletalMesh->GetPathName());
 
 				const TArray<TSharedPtr<FRigLogicInstanceData>>& InstanceDataArray = Iterator->Value;
 				for (int32 i = 0; i < InstanceDataArray.Num(); ++i)
 				{
-					UE_LOG(LogRigLogicUAF, Display, TEXT("      + InstanceData %i (0x%d):"), i, InstanceDataArray[i].Get());
+					UE_LOGF(LogRigLogicUAF, Display, "      + InstanceData %i (0x%d):", i, InstanceDataArray[i].Get());
 				}
 			}
 			else
 			{
-				UE_LOG(LogRigLogicUAF, Warning, TEXT("Entry %i linked to an invalid skeletal mesh."), Counter);
+				UE_LOGF(LogRigLogicUAF, Warning, "Entry %i linked to an invalid skeletal mesh.", Counter);
 			}
 			Counter++;
 		}

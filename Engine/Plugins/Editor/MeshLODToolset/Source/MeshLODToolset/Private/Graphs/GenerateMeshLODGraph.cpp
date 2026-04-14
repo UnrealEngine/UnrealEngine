@@ -157,7 +157,7 @@ void FGenerateMeshLODGraph::EvaluateResult(
 	}
 
 	ensure(NormalMapEvalResult == EGeometryFlowResult::Ok);
-	UE_LOG(LogMeshLODToolset, Display, TEXT("NormalMapPass - Evaluated %d Nodes, Recomputed %d"), NormalMapEvalInfo->NumEvaluations(), NormalMapEvalInfo->NumComputes());
+	UE_LOGF(LogMeshLODToolset, Display, "NormalMapPass - Evaluated %d Nodes, Recomputed %d", NormalMapEvalInfo->NumEvaluations(), NormalMapEvalInfo->NumComputes());
 
 
 	//
@@ -180,7 +180,7 @@ void FGenerateMeshLODGraph::EvaluateResult(
 		TextureImages.Add(MoveTemp(NewImage));
 		ensure(TexBakeEvalResult == EGeometryFlowResult::Ok);
 
-		UE_LOG(LogMeshLODToolset, Display, TEXT("TextureBakePass %s - Evaluated %d Nodes, Recomputed %d"), *TexBakeStep.Identifier, TexBakeEvalInfo->NumEvaluations(), TexBakeEvalInfo->NumComputes());
+		UE_LOGF(LogMeshLODToolset, Display, "TextureBakePass %ls - Evaluated %d Nodes, Recomputed %d", *TexBakeStep.Identifier, TexBakeEvalInfo->NumEvaluations(), TexBakeEvalInfo->NumComputes());
 	}
 
 
@@ -199,7 +199,7 @@ void FGenerateMeshLODGraph::EvaluateResult(
 		}
 
 		ensure(MultiTextureBakeEvalResult == EGeometryFlowResult::Ok);
-		UE_LOG(LogMeshLODToolset, Display, TEXT("MultiTextureBake - Evaluated %d Nodes, Recomputed %d"), MultiTextureBakeEvalInfo->NumEvaluations(), MultiTextureBakeEvalInfo->NumComputes());
+		UE_LOGF(LogMeshLODToolset, Display, "MultiTextureBake - Evaluated %d Nodes, Recomputed %d", MultiTextureBakeEvalInfo->NumEvaluations(), MultiTextureBakeEvalInfo->NumComputes());
 	}
 
 	// 
@@ -220,7 +220,7 @@ void FGenerateMeshLODGraph::EvaluateResult(
 	}
 
 	ensure(TangentsEvalResult == EGeometryFlowResult::Ok);
-	UE_LOG(LogMeshLODToolset, Display, TEXT("OutputTangentsPass - Evaluated %d Nodes, Recomputed %d"), TangentsEvalInfo->NumEvaluations(), TangentsEvalInfo->NumComputes());
+	UE_LOGF(LogMeshLODToolset, Display, "OutputTangentsPass - Evaluated %d Nodes, Recomputed %d", TangentsEvalInfo->NumEvaluations(), TangentsEvalInfo->NumComputes());
 
 
 	//
@@ -242,7 +242,7 @@ void FGenerateMeshLODGraph::EvaluateResult(
 	}
 
 	ensure(EvalResult == EGeometryFlowResult::Ok);
-	UE_LOG(LogMeshLODToolset, Display, TEXT("OutputMeshPass - Evaluated %d Nodes, Recomputed %d"), MeshEvalInfo->NumEvaluations(), MeshEvalInfo->NumComputes());
+	UE_LOGF(LogMeshLODToolset, Display, "OutputMeshPass - Evaluated %d Nodes, Recomputed %d", MeshEvalInfo->NumEvaluations(), MeshEvalInfo->NumComputes());
 
 	//
 	// evaluate collision
@@ -262,7 +262,7 @@ void FGenerateMeshLODGraph::EvaluateResult(
 	}
 
 	ensure(CollisionEvalResult == EGeometryFlowResult::Ok);
-	UE_LOG(LogMeshLODToolset, Display, TEXT("OutputCollisionPass - Evaluated %d Nodes, Recomputed %d"), CollisionEvalInfo->NumEvaluations(), CollisionEvalInfo->NumComputes());
+	UE_LOGF(LogMeshLODToolset, Display, "OutputCollisionPass - Evaluated %d Nodes, Recomputed %d", CollisionEvalInfo->NumEvaluations(), CollisionEvalInfo->NumComputes());
 
 }
 

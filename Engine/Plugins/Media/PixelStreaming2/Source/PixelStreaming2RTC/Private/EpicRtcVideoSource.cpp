@@ -64,7 +64,7 @@ namespace UE::PixelStreaming2
 
 		if (!Track->PushFrame(Frame))
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Unable to push Video frame id: %d"), Frame._id);
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Unable to push Video frame id: %d", Frame._id);
 		}
 	}
 } // namespace UE::PixelStreaming2

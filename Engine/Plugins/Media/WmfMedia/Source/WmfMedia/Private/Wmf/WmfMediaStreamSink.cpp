@@ -57,7 +57,7 @@ FWmfMediaStreamSink::FWmfMediaStreamSink(const GUID& InMajorType, DWORD InStream
 	, bSegmentEnded(true)
 	, bShowSubTypeErrorMessage(true)
 {
-	UE_LOG(LogWmfMedia, Verbose, TEXT("StreamSink %p: Created with stream type %s"), this, *WmfMedia::MajorTypeToString(StreamType));
+	UE_LOGF(LogWmfMedia, Verbose, "StreamSink %p: Created with stream type %ls", this, *WmfMedia::MajorTypeToString(StreamType));
 }
 
 
@@ -65,7 +65,7 @@ FWmfMediaStreamSink::~FWmfMediaStreamSink()
 {
 	check(RefCount == 0);
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("StreamSink %p: Destroyed"), this);
+	UE_LOGF(LogWmfMedia, Verbose, "StreamSink %p: Destroyed", this);
 }
 
 
@@ -80,7 +80,7 @@ bool FWmfMediaStreamSink::Initialize(FWmfMediaSink& InOwner)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("StreamSink %p: Failed to create event queue for stream sink: %s"), this, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "StreamSink %p: Failed to create event queue for stream sink: %ls", this, *WmfMedia::ResultToString(Result));
 		return false;
 	}
 
@@ -98,7 +98,7 @@ void FWmfMediaStreamSink::SetDecoder(WmfMediaDecoder* InDecoder)
 HRESULT FWmfMediaStreamSink::Pause()
 {
 	FScopeLock Lock(&CriticalSection);
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink::Pause"));
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink::Pause");
 	return QueueEvent(MEStreamSinkPaused, GUID_NULL, S_OK, NULL);
 }
 
@@ -112,7 +112,7 @@ HRESULT FWmfMediaStreamSink::Restart()
 		return Result;
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p:Restart Request Sample"), this);
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p:Restart Request Sample", this);
 
 	return S_OK;
 }
@@ -146,7 +146,7 @@ HRESULT FWmfMediaStreamSink::Start()
 		return Result;
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p:Start Request Sample"), this);
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p:Start Request Sample", this);
 
 	bSegmentEnded = false;
 	bSeekInProgress = false;
@@ -160,7 +160,7 @@ HRESULT FWmfMediaStreamSink::Stop()
 	HRESULT Res;
 	TFunction<void()> TempAction;
 	{
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink::Stop"));
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink::Stop");
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -415,7 +415,7 @@ STDMETHODIMP FWmfMediaStreamSink::IsMediaTypeSupported(IMFMediaType* pMediaType,
 		return E_POINTER;
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Checking if media type is supported:\n%s"), this, *WmfMedia::DumpAttributes(*pMediaType));
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Checking if media type is supported:\n%ls", this, *WmfMedia::DumpAttributes(*pMediaType));
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -437,7 +437,7 @@ STDMETHODIMP FWmfMediaStreamSink::IsMediaTypeSupported(IMFMediaType* pMediaType,
 
 	if (MajorType != StreamType)
 	{
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Media type doesn't match stream type %s"), this, *WmfMedia::MajorTypeToString(StreamType));
+		UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Media type doesn't match stream type %ls", this, *WmfMedia::MajorTypeToString(StreamType));
 		return MF_E_INVALIDMEDIATYPE;
 	}
 
@@ -457,12 +457,12 @@ STDMETHODIMP FWmfMediaStreamSink::IsMediaTypeSupported(IMFMediaType* pMediaType,
 
 		if (SUCCEEDED(Result) && (((OutFlags & CompareFlagsData) == CompareFlagsData) || ((OutFlags & CompareFlagsUserData) == CompareFlagsUserData)))
 		{
-			UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Media type is supported"), this);
+			UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Media type is supported", this);
 			return S_OK;
 		}
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Media type is not supported"), this);
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Media type is not supported", this);
 
 	return MF_E_INVALIDMEDIATYPE;
 }
@@ -475,7 +475,7 @@ STDMETHODIMP FWmfMediaStreamSink::SetCurrentMediaType(IMFMediaType* pMediaType)
 		return E_POINTER;
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Setting current media type:\n%s"), this, *WmfMedia::DumpAttributes(*pMediaType));
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Setting current media type:\n%ls", this, *WmfMedia::DumpAttributes(*pMediaType));
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -488,11 +488,11 @@ STDMETHODIMP FWmfMediaStreamSink::SetCurrentMediaType(IMFMediaType* pMediaType)
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Tried to set unsupported media type"), this);
+		UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Tried to set unsupported media type", this);
 		return Result;
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Current media type set"), this);
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Current media type set", this);
 
 	CurrentMediaType = pMediaType;
 
@@ -592,7 +592,7 @@ STDMETHODIMP FWmfMediaStreamSink::PlaceMarker(MFSTREAMSINK_MARKER_TYPE eMarkerTy
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("StreamSink %p: Failed to copy marker context: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "StreamSink %p: Failed to copy marker context: %ls", this, *WmfMedia::ResultToString(Result));
 			delete MarkerContext;
 
 			return Result;
@@ -675,7 +675,7 @@ bool FWmfMediaStreamSink::ExecuteOnceNoPendingRequests(TFunction<void()>&& Execu
 
 STDMETHODIMP FWmfMediaStreamSink::ProcessSample(__RPC__in_opt IMFSample* pSample)
 {
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Process Sample"), this);
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Process Sample", this);
 
 	if (pSample == nullptr)
 	{
@@ -704,7 +704,7 @@ STDMETHODIMP FWmfMediaStreamSink::ProcessSample(__RPC__in_opt IMFSample* pSample
 
 	if (!CurrentMediaType.IsValid())
 	{
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink %p: Stream received a sample while not having a valid media type set"), this);
+		UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink %p: Stream received a sample while not having a valid media type set", this);
 		return MF_E_INVALIDMEDIATYPE;
 	}
 
@@ -715,12 +715,12 @@ STDMETHODIMP FWmfMediaStreamSink::ProcessSample(__RPC__in_opt IMFSample* pSample
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Failed to get time from sink sample: %s"), *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, VeryVerbose, "Failed to get time from sink sample: %ls", *WmfMedia::ResultToString(Result));
 			return Result;
 		}
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink::ProcessSample Sample time %f"), FTimespan::FromMicroseconds(Time / 10).GetTotalSeconds());
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink::ProcessSample Sample time %f", FTimespan::FromMicroseconds(Time / 10).GetTotalSeconds());
 
 	if (!bSeekInProgress)
 	{
@@ -743,7 +743,7 @@ STDMETHODIMP FWmfMediaStreamSink::ProcessSample(__RPC__in_opt IMFSample* pSample
 
 		if (!bIdleWaitInProgress && !IsVideoSampleQueueFull() && ClockRate != 0.0f)
 		{
-			UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink::ProcessSample Request Sample2"));
+			UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink::ProcessSample Request Sample2");
 			QueueEvent(MEStreamSinkRequestSample, GUID_NULL, S_OK, NULL);
 			++NumRequestsInFlight;
 		}
@@ -820,17 +820,17 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 		return;
 	}
 
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("StreamSink::CopyTextureAndEnqueueSample Queue Size: %d"), VideoSampleQueue->Num());
+	UE_LOGF(LogWmfMedia, VeryVerbose, "StreamSink::CopyTextureAndEnqueueSample Queue Size: %d", VideoSampleQueue->Num());
 
 	if (!IsSampleStillDesired())
 	{
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Sample is from previous sequence, dropping sample"));
+		UE_LOGF(LogWmfMedia, VeryVerbose, "Sample is from previous sequence, dropping sample");
 		return;
 	}
 
 	if (IsVideoSampleQueueFull())
 	{
-		UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Queue is full, dropping sample"));
+		UE_LOGF(LogWmfMedia, VeryVerbose, "Queue is full, dropping sample");
 		return;
 	}
 
@@ -947,7 +947,7 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 			TArray<uint8> ExternalBuffer;
 			if (Decoder->GetExternalBuffer(ExternalBuffer, SampleTime) == false)
 			{
-				UE_LOG(LogWmfMedia, Error, TEXT("External buffer not found for time %f"),
+				UE_LOGF(LogWmfMedia, Error, "External buffer not found for time %f",
 					FTimespan::FromMicroseconds(SampleTime / 10).GetTotalSeconds());
 				return;
 			}
@@ -980,7 +980,7 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 			TextureSample->SetIsDestinationTextureSRGB(bIsDestinationTextureSRGB);
 			TextureSample->SetAlphaTexture(AlphaPixelFormat);
 			VideoSampleQueue->Enqueue(TextureSample);
-			UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Enqueued external buffer onto VideoSampleQueue."));
+			UE_LOGF(LogWmfMedia, VeryVerbose, "Enqueued external buffer onto VideoSampleQueue.");
 		}
 		else
 		{
@@ -1026,7 +1026,7 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 				SrcBox.bottom = videoArea.Area.cy;
 				SrcBox.back = 1;
 
-				UE_LOG(LogWmfMedia, VeryVerbose, TEXT("CopySubresourceRegion() ViewIndex:%d Time:%f"), dwViewIndex, FTimespan::FromMicroseconds(SampleTime / 10).GetTotalSeconds());
+				UE_LOGF(LogWmfMedia, VeryVerbose, "CopySubresourceRegion() ViewIndex:%d Time:%f", dwViewIndex, FTimespan::FromMicroseconds(SampleTime / 10).GetTotalSeconds());
 
 				TComPtr<IDXGIKeyedMutex> KeyedMutex;
 				SharedTexture->QueryInterface(_uuidof(IDXGIKeyedMutex), (void**)&KeyedMutex);
@@ -1042,7 +1042,7 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 						// Sample will be read in FWmfMediaHardwareVideoDecodingParameters::ConvertTextureFormat_RenderThread
 						KeyedMutex->ReleaseSync(1);
 						VideoSampleQueue->Enqueue(TextureSample);
-						UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Enqueued onto VideoSampleQueue."));
+						UE_LOGF(LogWmfMedia, VeryVerbose, "Enqueued onto VideoSampleQueue.");
 					}
 				}
 			}
@@ -1077,7 +1077,7 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 					TextureSample->SetPixelFormat(PixelFormat);
 
 					VideoSampleQueue->Enqueue(TextureSample);
-					UE_LOG(LogWmfMedia, VeryVerbose, TEXT("Enqueued onto VideoSampleQueue."));
+					UE_LOGF(LogWmfMedia, VeryVerbose, "Enqueued onto VideoSampleQueue.");
 				}
 
 			}
@@ -1087,7 +1087,7 @@ void FWmfMediaStreamSink::CopyTextureAndEnqueueSample(IMFSample* pSample)
 	{
 		if (bShowSubTypeErrorMessage)
 		{
-			UE_LOG(LogWmfMedia, Log, TEXT("StreamSink %p: Unable to query MF_MT_SUBTYPE GUID of current media type"), this);
+			UE_LOGF(LogWmfMedia, Log, "StreamSink %p: Unable to query MF_MT_SUBTYPE GUID of current media type", this);
 			bShowSubTypeErrorMessage = false;
 		}
 	}

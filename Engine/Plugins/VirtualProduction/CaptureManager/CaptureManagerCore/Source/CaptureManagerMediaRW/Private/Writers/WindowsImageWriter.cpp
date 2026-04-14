@@ -22,7 +22,7 @@ static const GUID UnsupportedEncoder = GUID_NULL;
 	if (FAILED(Result))                                                              \
 	{                                                                                \
 		FText ErrorMessage = FWindowsRWHelpers::CreateErrorMessage(Result, Message); \
-		UE_LOG(LogWindowsImageWriter, Error, TEXT("%s"), *ErrorMessage.ToString());  \
+		UE_LOGF(LogWindowsImageWriter, Error, "%ls", *ErrorMessage.ToString());  \
 		return ErrorMessage;														 \
 	}
 
@@ -164,7 +164,7 @@ public:
 						FString Message =
 							FString::Format(TEXT("Failed to convert from ({0}) to the ({1}) pixel format"),
 											{ Private::GetPixelFormatString(InInputFormat), Private::GetPixelFormatString(InOutputFormat) });
-						UE_LOG(LogWindowsImageWriter, Warning, TEXT("%s"), *Message);
+						UE_LOGF(LogWindowsImageWriter, Warning, "%ls", *Message);
 					}
 				}
 				else
@@ -173,17 +173,17 @@ public:
 						FString::Format(TEXT("Unsupported pixel format conversion: {0} -> {1}"),
 										{ Private::GetPixelFormatString(InInputFormat), Private::GetPixelFormatString(InOutputFormat) });
 
-					UE_LOG(LogWindowsImageWriter, Warning, TEXT("%s"), *Message);
+					UE_LOGF(LogWindowsImageWriter, Warning, "%ls", *Message);
 				}
 			}
 			else
 			{
-				UE_LOG(LogWindowsImageWriter, Warning, TEXT("Unsupported pixel format provided."));
+				UE_LOGF(LogWindowsImageWriter, Warning, "Unsupported pixel format provided.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogWindowsImageWriter, Warning, TEXT("Failed to create converter from WIC"));
+			UE_LOGF(LogWindowsImageWriter, Warning, "Failed to create converter from WIC");
 		}
 
 		return Converter;
@@ -219,7 +219,7 @@ TOptional<FText> FWindowsImageWriter::Open(const FString& InDirectory, const FSt
 	if (EncoderGuid == UnsupportedEncoder)
 	{
 		FText ErrorMessage = LOCTEXT("Open_UnsupportedEncoder", "Unsupported encoder provided");
-		UE_LOG(LogWindowsImageWriter, Error, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogWindowsImageWriter, Error, "%ls", *ErrorMessage.ToString());
 
 		return ErrorMessage;
 	}
@@ -292,7 +292,7 @@ TOptional<FText> FWindowsImageWriter::Append(UE::CaptureManager::FMediaTextureSa
 			FText::Format(
 				LOCTEXT("Append_UnsupportedPixelFormat", "Image has unsupported pixel format ({0})"), 
 						FText::FromString(*Private::GetPixelFormatString(InSample->CurrentFormat)));
-		UE_LOG(LogWindowsImageWriter, Error, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogWindowsImageWriter, Error, "%ls", *ErrorMessage.ToString());
 
 		return ErrorMessage;
 	}
@@ -314,7 +314,7 @@ TOptional<FText> FWindowsImageWriter::Append(UE::CaptureManager::FMediaTextureSa
 	TComPtr<IWICBitmapSource> Source = Converter.GetSource();
 	PixelFormat = Converter.GetPixelFormat();
 
-	UE_LOG(LogWindowsImageWriter, Verbose, TEXT("Output pixel format is %s"), *Private::GetPixelFormatString(InSample->CurrentFormat));
+	UE_LOGF(LogWindowsImageWriter, Verbose, "Output pixel format is %ls", *Private::GetPixelFormatString(InSample->CurrentFormat));
 	
 	TComPtr<IWICBitmapFlipRotator> Rotator = nullptr;
 

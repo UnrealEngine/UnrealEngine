@@ -59,7 +59,7 @@ void UCEClonerExtensionBase::ActivateExtension()
 	{
 		bExtensionActive = true;
 		const UCEClonerComponent* ClonerComponent = GetClonerComponentChecked();
-		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner extension activated %s"), *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
+		UE_LOGF(LogCECloner, Verbose, "%ls : Cloner extension activated %ls", *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
 		OnExtensionActivated();
 	}
 }
@@ -70,7 +70,7 @@ void UCEClonerExtensionBase::DeactivateExtension()
 	{
 		bExtensionActive = false;
 		const UCEClonerComponent* ClonerComponent = GetClonerComponentChecked();
-		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner extension deactivated %s"), *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
+		UE_LOGF(LogCECloner, Verbose, "%ls : Cloner extension deactivated %ls", *ClonerComponent->GetOwner()->GetActorNameOrLabel(), *GetExtensionName().ToString());
 		OnExtensionDeactivated();
 	}
 }

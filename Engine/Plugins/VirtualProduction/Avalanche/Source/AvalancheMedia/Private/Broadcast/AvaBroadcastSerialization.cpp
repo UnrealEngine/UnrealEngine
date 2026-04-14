@@ -205,7 +205,7 @@ bool FAvaBroadcastSerialization::SaveBroadcastToJson(const UAvaBroadcast* InBroa
 
 	if (!FFileHelper::SaveStringToFile(OutJsonString, *InFilename))
 	{
-		UE_LOG(LogAvaBroadcast, Error, TEXT("Couldn't save data to file: %s"), *InFilename);
+		UE_LOGF(LogAvaBroadcast, Error, "Couldn't save data to file: %ls", *InFilename);
 		return false;
 	}
 
@@ -218,7 +218,7 @@ bool FAvaBroadcastSerialization::LoadBroadcastFromJson(const FString& InFilename
 	// since it may not have been saved yet. However, we log it to help troubleshoot potential issues.
 	if (!FPaths::FileExists(InFilename))
 	{
-		UE_LOG(LogAvaBroadcast, Log, TEXT("Json Configuration file \"%s\" not found."), *InFilename);
+		UE_LOGF(LogAvaBroadcast, Log, "Json Configuration file \"%ls\" not found.", *InFilename);
 		return false;
 	}
 
@@ -227,7 +227,7 @@ bool FAvaBroadcastSerialization::LoadBroadcastFromJson(const FString& InFilename
 	// Load json text to the string object
 	if (!FFileHelper::LoadFileToString(JsonText, *InFilename))
 	{
-		UE_LOG(LogAvaBroadcast, Error, TEXT("Couldn't read file: %s"), *InFilename);
+		UE_LOGF(LogAvaBroadcast, Error, "Couldn't read file: %ls", *InFilename);
 		return false;
 	}
 
@@ -236,7 +236,7 @@ bool FAvaBroadcastSerialization::LoadBroadcastFromJson(const FString& InFilename
 	const TSharedRef<TJsonReader<TCHAR>> JsonReader = TJsonReaderFactory<TCHAR>::Create(JsonText);
 	if (!FJsonSerializer::Deserialize(JsonReader, JsonRoot))
 	{
-		UE_LOG(LogAvaBroadcast, Error, TEXT("Couldn't parse json data from file: %s"), *InFilename);
+		UE_LOGF(LogAvaBroadcast, Error, "Couldn't parse json data from file: %ls", *InFilename);
 		return false;
 	}
 

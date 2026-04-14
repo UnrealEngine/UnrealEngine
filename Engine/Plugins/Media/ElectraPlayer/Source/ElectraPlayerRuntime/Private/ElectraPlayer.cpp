@@ -402,7 +402,7 @@ FElectraPlayer::~FElectraPlayer()
 	SendAnalyticMetricsPerMinuteDelegate.RemoveAll(this);
 	ReportVideoStreamingErrorDelegate.RemoveAll(this);
 	ReportSubtitlesMetricsDelegate.RemoveAll(this);
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] ~FElectraPlayer() finished."), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] ~FElectraPlayer() finished.", PlayerUniqueID);
 
 	if (AsyncResourceReleaseNotification.IsValid())
 	{
@@ -458,13 +458,13 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	// Check that we have a valid option interface.
 	if (InOptions == nullptr)
 	{
-		UE_LOG(LogElectraPlayer, Error, TEXT("[%u] IMediaPlayer::Open: Options == nullptr"), PlayerUniqueID);
+		UE_LOGF(LogElectraPlayer, Error, "[%u] IMediaPlayer::Open: Options == nullptr", PlayerUniqueID);
 		SendMediaSinkEvent(EMediaEvent::MediaOpenFailed);
 		return false;
 	}
 	// Get the safe option interface to poll for changes during playback.
 	OptionInterface = StaticCastSharedPtr<IElectraSafeMediaOptionInterface>(InOptions->GetMediaOption(ElectraMediaOptions::GetSafeMediaOptions, TSharedPtr<IElectraSafeMediaOptionInterface, ESPMode::ThreadSafe>()));
-	UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open"), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open", PlayerUniqueID);
 
 	// Create the static resource provider using the safe media option interface.
 	StaticResourceProvider = MakeShared<FAdaptiveStreamingPlayerResourceProvider, ESPMode::ThreadSafe>(OptionInterface);
@@ -477,7 +477,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		if (InPlayerOptions->Loop != EMediaPlayerOptionBooleanOverride::UseMediaPlayerSetting)
 		{
 			bEnableLooping = InPlayerOptions->Loop == EMediaPlayerOptionBooleanOverride::Enabled;
-			UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open: Setting initial loop state to %s"), PlayerUniqueID, bEnableLooping ? TEXT("enabled") : TEXT("disabled"));
+			UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open: Setting initial loop state to %ls", PlayerUniqueID, bEnableLooping ? TEXT("enabled") : TEXT("disabled"));
 		}
 		if (InPlayerOptions->SeekTimeType != EMediaPlayerOptionSeekTimeType::Ignored)
 		{
@@ -486,11 +486,11 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 			if (InPlayerOptions->SeekTime > FTimespan::Zero())
 			{
 				PlaystartOptions.TimeOffset = InPlayerOptions->SeekTime;
-				UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open: Setting initial seek time to %.3f seconds"), PlayerUniqueID, InPlayerOptions->SeekTime.GetTotalSeconds());
+				UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open: Setting initial seek time to %.3f seconds", PlayerUniqueID, InPlayerOptions->SeekTime.GetTotalSeconds());
 			}
 			else
 			{
-				UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open: Setting initial seek time of zero will be ignored as it implies the beginning."), PlayerUniqueID);
+				UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open: Setting initial seek time of zero will be ignored as it implies the beginning.", PlayerUniqueID);
 			}
 		}
 		if (InPlayerOptions->TrackSelection == EMediaPlayerOptionTrackSelectMode::UseLanguageCodes)
@@ -498,17 +498,17 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 			if (InPlayerOptions->TracksByLanguage.Video.Len())
 			{
 				PlaystartOptions.InitialVideoTrackAttributes.Language_RFC4647 = InPlayerOptions->TracksByLanguage.Video;
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial video language \"%s\""), PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Video);
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Asking for initial video language \"%ls\"", PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Video);
 			}
 			if (InPlayerOptions->TracksByLanguage.Audio.Len())
 			{
 				PlaystartOptions.InitialAudioTrackAttributes.Language_RFC4647 = InPlayerOptions->TracksByLanguage.Audio;
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial audio language \"%s\""), PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Audio);
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Asking for initial audio language \"%ls\"", PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Audio);
 			}
 			if (InPlayerOptions->TracksByLanguage.Subtitle.Len())
 			{
 				PlaystartOptions.InitialSubtitleTrackAttributes.Language_RFC4647 = InPlayerOptions->TracksByLanguage.Subtitle;
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Asking for initial subtitle language \"%s\""), PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Subtitle);
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Asking for initial subtitle language \"%ls\"", PlayerUniqueID, *InPlayerOptions->TracksByLanguage.Subtitle);
 			}
 		}
 		else if (InPlayerOptions->TrackSelection == EMediaPlayerOptionTrackSelectMode::UseTrackOptionIndices)
@@ -524,7 +524,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	if (bNoPreloading)
 	{
 		PlaystartOptions.bDoNotPreload = true;
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: No preloading after opening media"), PlayerUniqueID);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: No preloading after opening media", PlayerUniqueID);
 	}
 
 	// Set up options to initialize the internal player with.
@@ -578,37 +578,37 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	if (InitialStreamBitrate > 0)
 	{
 		PlayerOptions.Set(Electra::OptionKeyInitialBitrate, Electra::FVariantValue(InitialStreamBitrate));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Using initial bitrate of %d bits/second"), PlayerUniqueID, (int32)InitialStreamBitrate);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Using initial bitrate of %d bits/second", PlayerUniqueID, (int32)InitialStreamBitrate);
 	}
 	FString MediaMimeType = InOptions->GetMediaOption(ElectraMediaOptions::Mimetype, FString());
 	if (MediaMimeType.Len())
 	{
 		PlayerOptions.Set(Electra::OptionKeyMimeType, Electra::FVariantValue(MediaMimeType));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Setting media mime type to \"%s\""), PlayerUniqueID, *MediaMimeType);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Setting media mime type to \"%ls\"", PlayerUniqueID, *MediaMimeType);
 	}
 	int64 MaxVerticalHeight = InOptions->GetMediaOption(ElectraMediaOptions::MaxElectraVerticalResolution, (int64)-1);
 	if (MaxVerticalHeight > 0)
 	{
 		PlayerOptions.Set(Electra::OptionKeyMaxVerticalResolution, Electra::FVariantValue(MaxVerticalHeight));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Limiting vertical resolution to %d for all streams"), PlayerUniqueID, (int32)MaxVerticalHeight);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Limiting vertical resolution to %d for all streams", PlayerUniqueID, (int32)MaxVerticalHeight);
 	}
 	int64 MaxVerticalHeightAt60 = InOptions->GetMediaOption(ElectraMediaOptions::MaxElectraVerticalResolutionOf60fpsVideos, (int64)-1);
 	if (MaxVerticalHeightAt60 > 0)
 	{
 		PlayerOptions.Set(Electra::OptionKeyMaxVerticalResolutionAbove30fps, Electra::FVariantValue(MaxVerticalHeightAt60));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Limiting vertical resolution to %d for streams >30fps"), PlayerUniqueID, (int32)MaxVerticalHeightAt60);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Limiting vertical resolution to %d for streams >30fps", PlayerUniqueID, (int32)MaxVerticalHeightAt60);
 	}
 	double LiveEdgeDistanceForNormalPresentation = InOptions->GetMediaOption(ElectraMediaOptions::ElectraLivePresentationOffset, (double)-1.0);
 	if (LiveEdgeDistanceForNormalPresentation > 0.0)
 	{
 		PlayerOptions.Set(Electra::OptionKeyLiveSeekableEndOffset, Electra::FVariantValue(Electra::FTimeValue().SetFromSeconds(LiveEdgeDistanceForNormalPresentation)));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Setting distance to live edge for normal presentations to %.3f seconds"), PlayerUniqueID, LiveEdgeDistanceForNormalPresentation);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Setting distance to live edge for normal presentations to %.3f seconds", PlayerUniqueID, LiveEdgeDistanceForNormalPresentation);
 	}
 	bool bThrowErrorWhenRebuffering = InOptions->GetMediaOption(ElectraMediaOptions::ElectraThrowErrorWhenRebuffering, (bool)false);
 	if (bThrowErrorWhenRebuffering)
 	{
 		PlayerOptions.Set(Electra::OptionThrowErrorWhenRebuffering, Electra::FVariantValue(bThrowErrorWhenRebuffering));
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: Throw playback error when rebuffering"), PlayerUniqueID);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: Throw playback error when rebuffering", PlayerUniqueID);
 	}
 	FString CDNHTTPStatusDenyStream = InOptions->GetMediaOption(ElectraMediaOptions::ElectraGetDenyStreamCode, FString());
 	if (CDNHTTPStatusDenyStream.Len())
@@ -618,7 +618,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		if (HTTPStatus > 0 && HTTPStatus < 1000)
 		{
 			PlayerOptions.Set(Electra::ABR::OptionKeyABR_CDNSegmentDenyHTTPStatus, Electra::FVariantValue((int64)HTTPStatus));
-			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaPlayer::Open: CDN HTTP status %d will deny a stream permanently"), PlayerUniqueID, HTTPStatus);
+			UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaPlayer::Open: CDN HTTP status %d will deny a stream permanently", PlayerUniqueID, HTTPStatus);
 		}
 	}
 
@@ -635,14 +635,14 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 	int64 MaxVerticalStreamResolution = InOptions->GetMediaOption(ElectraMediaOptions::MaxResolutionForMediaStreaming, DefaultValue);
 	if (MaxVerticalStreamResolution != 0)
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open: Limiting max resolution to %d"), PlayerUniqueID, (int32)MaxVerticalStreamResolution);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open: Limiting max resolution to %d", PlayerUniqueID, (int32)MaxVerticalStreamResolution);
 		PlaystartOptions.MaxVerticalStreamResolution = (int32)MaxVerticalStreamResolution;
 	}
 
 	int64 MaxBandwidthForStreaming = InOptions->GetMediaOption(ElectraMediaOptions::ElectraMaxStreamingBandwidth, (int64)0);
 	if (MaxBandwidthForStreaming > 0)
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Limiting max streaming bandwidth to %d bps"), PlayerUniqueID, (int32)MaxBandwidthForStreaming);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Limiting max streaming bandwidth to %d bps", PlayerUniqueID, (int32)MaxBandwidthForStreaming);
 		PlaystartOptions.MaxBandwidthForStreaming = (int32)MaxBandwidthForStreaming;
 	}
 
@@ -724,7 +724,7 @@ bool FElectraPlayer::OpenInternal(const FString& InUrl, const IMediaOptions* InO
 		SetPlaybackTimeRange(CurrentPlaybackRange);
 	}
 	// Issue load of the playlist.
-	UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Open(%s)"), PlayerUniqueID, *SanitizeMessage(MediaUrl));
+	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Open(%ls)", PlayerUniqueID, *SanitizeMessage(MediaUrl));
 	CurrentPlayer->AdaptivePlayer->LoadManifest(MediaUrl);
 
 	return true;
@@ -747,7 +747,7 @@ void FElectraPlayer::CloseInternal()
 		return;
 	}
 
-	UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::Close()"), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::Close()", PlayerUniqueID);
 	CSV_EVENT(ElectraPlayer, TEXT("Close"));
 
 
@@ -805,7 +805,7 @@ void FElectraPlayer::FInternalPlayerImpl::DoCloseAsync(TSharedPtr<FInternalPlaye
 		}
 
 		double TimeCloseEnded = FPlatformTime::Seconds();
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] DoCloseAsync() finished after %.3f msec!"), InPlayerID, (TimeCloseEnded - TimeCloseBegan) * 1000.0);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] DoCloseAsync() finished after %.3f msec!", InPlayerID, (TimeCloseEnded - TimeCloseBegan) * 1000.0);
 		if (InAsyncResourceReleaseNotification.IsValid())
 		{
 			InAsyncResourceReleaseNotification->Signal(IMediaPlayerLifecycleManagerDelegate::ResourceFlags_Decoder);
@@ -890,7 +890,7 @@ void FElectraPlayer::TickInternal(FTimespan DeltaTime, FTimespan Timecode)
 			if (NewVerticalStreamResolution != PlaystartOptions.MaxVerticalStreamResolution.Get(0))
 			{
 				PlaystartOptions.MaxVerticalStreamResolution = NewVerticalStreamResolution;
-				UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Limiting max vertical resolution to %d"), PlayerUniqueID, (int32)NewVerticalStreamResolution);
+				UE_LOGF(LogElectraPlayer, Log, "[%u] Limiting max vertical resolution to %d", PlayerUniqueID, (int32)NewVerticalStreamResolution);
 				Player->AdaptivePlayer->SetMaxResolution(0, (int32)NewVerticalStreamResolution);
 			}
 		}
@@ -902,7 +902,7 @@ void FElectraPlayer::TickInternal(FTimespan DeltaTime, FTimespan Timecode)
 			if (NewBandwidthForStreaming != PlaystartOptions.MaxBandwidthForStreaming.Get(0))
 			{
 				PlaystartOptions.MaxBandwidthForStreaming = NewBandwidthForStreaming;
-				UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Limiting max streaming bandwidth to %d bps"), PlayerUniqueID, (int32)NewBandwidthForStreaming);
+				UE_LOGF(LogElectraPlayer, Log, "[%u] Limiting max streaming bandwidth to %d bps", PlayerUniqueID, (int32)NewBandwidthForStreaming);
 				Player->AdaptivePlayer->SetBitrateCeiling((int32)NewBandwidthForStreaming);
 			}
 		}
@@ -1284,7 +1284,7 @@ void FElectraPlayer::HandlePlayerEventOpenSource(const FString& URL)
 	PlayerState.State = EMediaState::Preparing;
 	DeferredMediaEvents.Enqueue(EMediaEvent::MediaConnecting);
 
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Opening stream at \"%s\""), PlayerUniqueID, *SanitizeMessage(URL));
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Opening stream at \"%ls\"", PlayerUniqueID, *SanitizeMessage(URL));
 
 	// Update statistics
 	FScopeLock Lock(&StatisticsLock);
@@ -1305,7 +1305,7 @@ void FElectraPlayer::HandlePlayerEventOpenSource(const FString& URL)
 
 void FElectraPlayer::HandlePlayerEventReceivedMainPlaylist(const FString& EffectiveURL)
 {
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Received main playlist from \"%s\""), PlayerUniqueID, *SanitizeMessage(EffectiveURL));
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Received main playlist from \"%ls\"", PlayerUniqueID, *SanitizeMessage(EffectiveURL));
 
 	// Update statistics
 	FScopeLock Lock(&StatisticsLock);
@@ -1332,7 +1332,7 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 		return;
 	}
 
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Received initial stream playlists"), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Received initial stream playlists", PlayerUniqueID);
 
 	PlayerState.Status = PlayerState.Status & ~EMediaStatus::Connecting;
 
@@ -1372,7 +1372,7 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 			Statistics.VideoSegmentBitratesStreamed.Add(VideoStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
 			Statistics.VideoQualityPercentages.Add(VideoStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
 			StatisticsLock.Unlock();
-			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Found %d * %d video stream at bitrate %d"), PlayerUniqueID,
+			UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found %d * %d video stream at bitrate %d", PlayerUniqueID,
 												VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Width,
 												VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Height,
 												VideoStreamMetaData[0].StreamDetails[i].Bandwidth);
@@ -1392,7 +1392,7 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 			Statistics.AudioSegmentBitratesStreamed.Add(AudioStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
 			Statistics.AudioQualityPercentages.Add(AudioStreamMetaData[0].StreamDetails[i].Bandwidth, 0);
 			StatisticsLock.Unlock();
-			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Found audio stream at bitrate %d"), PlayerUniqueID,
+			UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found audio stream at bitrate %d", PlayerUniqueID,
 												AudioStreamMetaData[0].StreamDetails[i].Bandwidth);
 		}
 	}
@@ -1450,7 +1450,7 @@ void FElectraPlayer::HandlePlayerEventTracksChanged()
 		{
 			for(int32 i=0; i<VideoStreamMetaData[0].StreamDetails.Num(); ++i)
 			{
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Found %d * %d video stream at bitrate %d"), PlayerUniqueID,
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found %d * %d video stream at bitrate %d", PlayerUniqueID,
 													VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Width,
 													VideoStreamMetaData[0].StreamDetails[i].CodecInformation.GetResolution().Height,
 													VideoStreamMetaData[0].StreamDetails[i].Bandwidth);
@@ -1464,7 +1464,7 @@ void FElectraPlayer::HandlePlayerEventTracksChanged()
 		{
 			for(int32 i=0; i<AudioStreamMetaData[0].StreamDetails.Num(); ++i)
 			{
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Found audio stream at bitrate %d"), PlayerUniqueID,
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] Found audio stream at bitrate %d", PlayerUniqueID,
 													AudioStreamMetaData[0].StreamDetails[i].Bandwidth);
 			}
 		}
@@ -1535,13 +1535,13 @@ void FElectraPlayer::HandlePlayerEventLicenseKey(const Electra::Metrics::FLicens
 	// TBD
 	if (LicenseKeyStats.bWasSuccessful)
 	{
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] License key obtained"), PlayerUniqueID);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] License key obtained", PlayerUniqueID);
 		FScopeLock Lock(&StatisticsLock);
 		Statistics.AddMessageToHistory(TEXT("Obtained license key"));
 	}
 	else
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] License key error \"%s\""), PlayerUniqueID, *LicenseKeyStats.FailureReason);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] License key error \"%ls\"", PlayerUniqueID, *LicenseKeyStats.FailureReason);
 		FScopeLock Lock(&StatisticsLock);
 		Statistics.AddMessageToHistory(TEXT("License key error"));
 	}
@@ -1635,7 +1635,7 @@ void FElectraPlayer::HandlePlayerEventBufferingStart(Electra::Metrics::EBufferin
 	FString Msg = FString::Printf(TEXT("%s buffering starts"), Electra::Metrics::GetBufferingReasonString(BufferingReason));
 	Statistics.AddMessageToHistory(Msg);
 
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] %s"), PlayerUniqueID, *Msg);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] %ls", PlayerUniqueID, *Msg);
 	CSV_EVENT(ElectraPlayer, TEXT("Buffering starts"));
 }
 
@@ -1687,7 +1687,7 @@ void FElectraPlayer::HandlePlayerEventBufferingEnd(Electra::Metrics::EBufferingR
 		AnalyticEvent->ParamArray.Add(FAnalyticsEventAttribute(TEXT("Type"), Electra::Metrics::GetBufferingReasonString(BufferingReason)));
 		EnqueueAnalyticsEvent(AnalyticEvent);
 	}
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] %s buffering ended after %.3fs"), PlayerUniqueID, Electra::Metrics::GetBufferingReasonString(BufferingReason), BufferingDuration);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] %ls buffering ended after %.3fs", PlayerUniqueID, Electra::Metrics::GetBufferingReasonString(BufferingReason), BufferingDuration);
 	Statistics.AddMessageToHistory(TEXT("Buffering ended"));
 	Statistics.LastState = "Ready";
 
@@ -1697,7 +1697,7 @@ void FElectraPlayer::HandlePlayerEventBufferingEnd(Electra::Metrics::EBufferingR
 void FElectraPlayer::HandlePlayerEventBandwidth(int64 EffectiveBps, int64 ThroughputBps, double LatencyInSeconds)
 {
 //	FScopeLock Lock(&StatisticsLock);
-	UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] Observed bandwidth of %lld Kbps; throughput = %lld Kbps; latency = %.3fs"), PlayerUniqueID, EffectiveBps/1000, ThroughputBps/1000, LatencyInSeconds);
+	UE_LOGF(LogElectraPlayer, VeryVerbose, "[%u] Observed bandwidth of %lld Kbps; throughput = %lld Kbps; latency = %.3fs", PlayerUniqueID, EffectiveBps/1000, ThroughputBps/1000, LatencyInSeconds);
 }
 
 void FElectraPlayer::HandlePlayerEventBufferUtilization(const Electra::Metrics::FBufferStats& BufferStats)
@@ -1776,7 +1776,7 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 	}
 	if (SegmentDownloadStats.bWasSuccessful)
 	{
-		UE_LOG(LogElectraPlayer, VeryVerbose, TEXT("[%u] Downloaded %s segment at bitrate %d: Playback time = %.3fs, duration = %.3fs, download time = %.3fs, URL=%s \"%s\""), PlayerUniqueID, Electra::GetStreamTypeName(SegmentDownloadStats.StreamType), SegmentDownloadStats.Bitrate, SegmentDownloadStats.PresentationTime, SegmentDownloadStats.Duration, SegmentDownloadStats.TimeToDownload, *SegmentDownloadStats.Range, *SanitizeMessage(SegmentDownloadStats.URL.URL));
+		UE_LOGF(LogElectraPlayer, VeryVerbose, "[%u] Downloaded %ls segment at bitrate %d: Playback time = %.3fs, duration = %.3fs, download time = %.3fs, URL=%ls \"%ls\"", PlayerUniqueID, Electra::GetStreamTypeName(SegmentDownloadStats.StreamType), SegmentDownloadStats.Bitrate, SegmentDownloadStats.PresentationTime, SegmentDownloadStats.Duration, SegmentDownloadStats.TimeToDownload, *SegmentDownloadStats.Range, *SanitizeMessage(SegmentDownloadStats.URL.URL));
 	}
 	else if (SegmentDownloadStats.bWasAborted)
 	{
@@ -1784,7 +1784,7 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 	}
 	if (!SegmentDownloadStats.bWasSuccessful || SegmentDownloadStats.RetryNumber)
 	{
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] %s segment download issue (%s): retry:%d, success:%d, aborted:%d, filler:%d"), PlayerUniqueID, Electra::Metrics::GetSegmentTypeString(SegmentDownloadStats.SegmentType), *SegmentDownloadStats.FailureReason, SegmentDownloadStats.RetryNumber, SegmentDownloadStats.bWasSuccessful, SegmentDownloadStats.bWasAborted, SegmentDownloadStats.bInsertedFillerData);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] %ls segment download issue (%ls): retry:%d, success:%d, aborted:%d, filler:%d", PlayerUniqueID, Electra::Metrics::GetSegmentTypeString(SegmentDownloadStats.SegmentType), *SegmentDownloadStats.FailureReason, SegmentDownloadStats.RetryNumber, SegmentDownloadStats.bWasSuccessful, SegmentDownloadStats.bWasAborted, SegmentDownloadStats.bInsertedFillerData);
 
 		if (SegmentDownloadStats.FailureReason.Len())
 		{
@@ -1882,11 +1882,11 @@ void FElectraPlayer::HandlePlayerEventVideoQualityChange(int32 NewBitrate, int32
 	}
 	if (bIsDrasticDownswitch)
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Player switched video quality drastically down to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)"), PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumVideoQualityUpswitches, Statistics.NumVideoQualityDownswitches, Statistics.NumVideoQualityDrasticDownswitches);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Player switched video quality drastically down to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)", PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumVideoQualityUpswitches, Statistics.NumVideoQualityDownswitches, Statistics.NumVideoQualityDrasticDownswitches);
 	}
 	else
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Player switched video quality to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)"), PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumVideoQualityUpswitches, Statistics.NumVideoQualityDownswitches, Statistics.NumVideoQualityDrasticDownswitches);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Player switched video quality to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)", PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumVideoQualityUpswitches, Statistics.NumVideoQualityDownswitches, Statistics.NumVideoQualityDrasticDownswitches);
 	}
 
 	int32 prvWidth  = Statistics.CurrentlyActiveResolutionWidth;
@@ -1952,11 +1952,11 @@ void FElectraPlayer::HandlePlayerEventAudioQualityChange(int32 NewBitrate, int32
 	}
 	if (bIsDrasticDownswitch)
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Player switched audio quality drastically down to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)"), PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumAudioQualityUpswitches, Statistics.NumAudioQualityDownswitches, Statistics.NumAudioQualityDrasticDownswitches);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Player switched audio quality drastically down to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)", PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumAudioQualityUpswitches, Statistics.NumAudioQualityDownswitches, Statistics.NumAudioQualityDrasticDownswitches);
 	}
 	else
 	{
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Player switched audio quality to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)"), PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumAudioQualityUpswitches, Statistics.NumAudioQualityDownswitches, Statistics.NumAudioQualityDrasticDownswitches);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Player switched audio quality to %d bps from %d bps. %d upswitches, %d downswitches (%d drastic ones)", PlayerUniqueID, NewBitrate, PreviousBitrate, Statistics.NumAudioQualityUpswitches, Statistics.NumAudioQualityDownswitches, Statistics.NumAudioQualityDrasticDownswitches);
 	}
 
 	// Enqueue a "AudioQualityChange" event.
@@ -1992,7 +1992,7 @@ void FElectraPlayer::HandlePlayerEventPrerollStart()
 	// Update statistics
 	FScopeLock Lock(&StatisticsLock);
 	Statistics.TimeAtPrerollBegin = FPlatformTime::Seconds();
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Player starts prerolling to warm decoders and renderers"), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Player starts prerolling to warm decoders and renderers", PlayerUniqueID);
 
 	// Enqueue a "PrerollStart" event.
 	static const FString kEventNameElectraPrerollStart(TEXT("Electra.PrerollStart"));
@@ -2015,7 +2015,7 @@ void FElectraPlayer::HandlePlayerEventPrerollEnd()
 	{
 		Statistics.TimeForInitialPreroll = FPlatformTime::Seconds() - Statistics.TimeAtPrerollBegin;
 	}
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Player prerolling complete"), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Player prerolling complete", PlayerUniqueID);
 	Statistics.LastState = "Ready";
 
 	DeferredMediaEvents.Enqueue(EMediaEvent::MediaBufferingComplete);
@@ -2044,7 +2044,7 @@ void FElectraPlayer::HandlePlayerEventPlaybackStart()
 			Statistics.PlayPosAtStart = PlayPos;
 		}
 		Statistics.LastState = "Playing";
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Playback started at play position %.3f"), PlayerUniqueID, PlayPos);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Playback started at play position %.3f", PlayerUniqueID, PlayPos);
 		Statistics.AddMessageToHistory(TEXT("Playback started"));
 
 		// Enqueue a "Start" event.
@@ -2067,7 +2067,7 @@ void FElectraPlayer::HandlePlayerEventPlaybackPaused()
 		FScopeLock Lock(&StatisticsLock);
 		Statistics.LastState = "Paused";
 		double PlayPos = Player->AdaptivePlayer->GetPlayPosition().GetAsSeconds();
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Playback paused at play position %.3f"), PlayerUniqueID, PlayPos);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Playback paused at play position %.3f", PlayerUniqueID, PlayPos);
 		Statistics.AddMessageToHistory(TEXT("Playback paused"));
 
 		// Enqueue a "Pause" event.
@@ -2090,7 +2090,7 @@ void FElectraPlayer::HandlePlayerEventPlaybackResumed()
 		FScopeLock Lock(&StatisticsLock);
 		Statistics.LastState = "Playing";
 		double PlayPos = Player->AdaptivePlayer->GetPlayPosition().GetAsSeconds();
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Playback resumed at play position %.3f"), PlayerUniqueID, PlayPos);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Playback resumed at play position %.3f", PlayerUniqueID, PlayPos);
 		Statistics.AddMessageToHistory(TEXT("Playback resumed"));
 
 		// Enqueue a "Resume" event.
@@ -2116,7 +2116,7 @@ void FElectraPlayer::HandlePlayerEventPlaybackEnded()
 		FScopeLock Lock(&StatisticsLock);
 		Statistics.LastState = "Ended";
 		Statistics.bDidPlaybackEnd = true;
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Playback reached end at play position %.3f"), PlayerUniqueID, PlayPos);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Playback reached end at play position %.3f", PlayerUniqueID, PlayPos);
 		Statistics.AddMessageToHistory(TEXT("Playback ended"));
 
 		// Enqueue an "End" event.
@@ -2152,14 +2152,14 @@ void FElectraPlayer::HandlePlayerEventJumpInPlayPosition(const Electra::FTimeVal
 			{
 				++Statistics.NumTimesRewound;
 			}
-			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Jump in play position from %.3f to %.3f"), PlayerUniqueID, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
+			UE_LOGF(LogElectraPlayer, Verbose, "[%u] Jump in play position from %.3f to %.3f", PlayerUniqueID, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
 		}
 		else if (TimejumpReason == Electra::Metrics::ETimeJumpReason::Looping)
 		{
 			++Statistics.NumTimesLooped;
 			Electra::IAdaptiveStreamingPlayer::FLoopState loopState;
 			Player->AdaptivePlayer->GetLoopState(loopState);
-			UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Looping (%d) from %.3f to %.3f"), PlayerUniqueID, loopState.Count, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
+			UE_LOGF(LogElectraPlayer, Log, "[%u] Looping (%d) from %.3f to %.3f", PlayerUniqueID, loopState.Count, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
 			Statistics.AddMessageToHistory(TEXT("Looped"));
 		}
 
@@ -2190,7 +2190,7 @@ void FElectraPlayer::HandlePlayerEventPlaybackStopped()
 		FScopeLock Lock(&StatisticsLock);
 		Statistics.bDidPlaybackEnd = true;
 		// Note: we do not change Statistics.LastState since we want to keep the state the player was in when it got closed.
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Playback stopped. Last play position %.3f"), PlayerUniqueID, PlayPos);
+		UE_LOGF(LogElectraPlayer, Log, "[%u] Playback stopped. Last play position %.3f", PlayerUniqueID, PlayPos);
 		Statistics.AddMessageToHistory(TEXT("Stopped"));
 
 		// Enqueue a "Stop" event.
@@ -2206,7 +2206,7 @@ void FElectraPlayer::HandlePlayerEventPlaybackStopped()
 
 void FElectraPlayer::HandlePlayerEventSeekCompleted()
 {
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Seek completed"), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Seek completed", PlayerUniqueID);
 	MediaStateOnSeekFinished();
 }
 
@@ -2235,7 +2235,7 @@ void FElectraPlayer::HandlePlayerEventError(const FString& ErrorReason)
 		Statistics.LastError = ErrorReason;
 	}
 	// Note: we do not change Statistics.LastState to something like 'error' because we want to know the state the player was in when it errored.
-	UE_LOG(LogElectraPlayer, Error, TEXT("[%u] ReportError: \"%s\""), PlayerUniqueID, *SanitizeMessage(ErrorReason));
+	UE_LOGF(LogElectraPlayer, Error, "[%u] ReportError: \"%ls\"", PlayerUniqueID, *SanitizeMessage(ErrorReason));
 	Statistics.AddMessageToHistory(FString::Printf(TEXT("Error: %s"), *SanitizeMessage(ErrorReason)));
 	FString MessageHistory;
 	for(auto &msg : Statistics.MessageHistoryBuffer)
@@ -2263,26 +2263,26 @@ void FElectraPlayer::HandlePlayerEventLogMessage(Electra::IInfoLog::ELevel InLog
 	{
 		case Electra::IInfoLog::ELevel::Error:
 		{
-			UE_LOG(LogElectraPlayer, Error, TEXT("[%u] %s"), PlayerUniqueID, *m);
+			UE_LOGF(LogElectraPlayer, Error, "[%u] %ls", PlayerUniqueID, *m);
 			FScopeLock Lock(&StatisticsLock);
 			Statistics.AddMessageToHistory(m);
 			break;
 		}
 		case Electra::IInfoLog::ELevel::Warning:
 		{
-			UE_LOG(LogElectraPlayer, Warning, TEXT("[%u] %s"), PlayerUniqueID, *m);
+			UE_LOGF(LogElectraPlayer, Warning, "[%u] %ls", PlayerUniqueID, *m);
 			FScopeLock Lock(&StatisticsLock);
 			Statistics.AddMessageToHistory(m);
 			break;
 		}
 		case Electra::IInfoLog::ELevel::Info:
 		{
-			UE_LOG(LogElectraPlayer, Log, TEXT("[%u] %s"), PlayerUniqueID, *m);
+			UE_LOGF(LogElectraPlayer, Log, "[%u] %ls", PlayerUniqueID, *m);
 			break;
 		}
 		case Electra::IInfoLog::ELevel::Verbose:
 		{
-			UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] %s"), PlayerUniqueID, *m);
+			UE_LOGF(LogElectraPlayer, Verbose, "[%u] %ls", PlayerUniqueID, *m);
 			break;
 		}
 	}
@@ -2472,7 +2472,7 @@ void FElectraPlayer::LogStatistics()
 			MessageHistory.Append(FString::Printf(TEXT("%8.3f: %s"), msg.TimeSinceStart, *msg.Message));
 			MessageHistory.Append(TEXT("\n"));
 		}
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("Most recent log messages:\n%s"), *MessageHistory);
+		UE_LOGF(LogElectraPlayer, Verbose, "Most recent log messages:\n%ls", *MessageHistory);
 	}
 }
 
@@ -2490,12 +2490,12 @@ void FElectraPlayer::SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>&
 
 	if (!Statistics.bDidPlaybackEnd)
 	{
-		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Submitting analytics during playback, some data may be incomplete"), PlayerUniqueID);
+		UE_LOGF(LogElectraPlayer, Verbose, "[%u] Submitting analytics during playback, some data may be incomplete", PlayerUniqueID);
 		// Try to fill in some of the blanks.
 		UpdatePlayEndStatistics();
 	}
 
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Submitting analytics"), PlayerUniqueID);
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] Submitting analytics", PlayerUniqueID);
 
 
 	// First emit all enqueued events before sending the final one.
@@ -2854,7 +2854,7 @@ void FElectraPlayer::OnMediaPlayerEventReceived(TSharedPtrTS<IAdaptiveStreamingP
 {
 #if !UE_BUILD_SHIPPING
 	const TCHAR* const Origins[] = { TEXT("Playlist"), TEXT("Inband"), TEXT("TimedMetadata"), TEXT("n/a") };
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] %s event %s with \"%s\", \"%s\", \"%s\" PTS @ %.3f for %.3fs"), PlayerUniqueID,
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] %ls event %ls with \"%ls\", \"%ls\", \"%ls\" PTS @ %.3f for %.3fs", PlayerUniqueID,
 		Origins[Electra::Utils::Min((int32)InEvent->GetOrigin(), (int32)UE_ARRAY_COUNT(Origins)-1)],
 		InDispatchMode==IAdaptiveStreamingPlayerAEMSReceiver::EDispatchMode::OnReceive?TEXT("received"):TEXT("started"),
 		*InEvent->GetSchemeIdUri(), *InEvent->GetValue(), *InEvent->GetID(),
@@ -3228,7 +3228,7 @@ bool FElectraPlayer::SetLooping(bool bInLooping)
 	IAdaptiveStreamingPlayer::FLoopParam loop;
 	loop.bEnableLooping = bEnableLooping.GetValue();
 	Player->AdaptivePlayer->SetLooping(loop);
-	UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaPlayer::SetLooping(%s)"), PlayerUniqueID, bEnableLooping.GetValue()?TEXT("true"):TEXT("false"));
+	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaPlayer::SetLooping(%ls)", PlayerUniqueID, bEnableLooping.GetValue()?TEXT("true"):TEXT("false"));
 	return true;
 }
 
@@ -3254,7 +3254,7 @@ bool FElectraPlayer::SetRate(float InRate)
 			Player->AdaptivePlayer->Resume();
 		}
 	}
-	UE_LOG(LogElectraPlayer, Log, TEXT("[%u] IMediaControls::SetRate(%.3f)"), PlayerUniqueID, InRate);
+	UE_LOGF(LogElectraPlayer, Log, "[%u] IMediaControls::SetRate(%.3f)", PlayerUniqueID, InRate);
 	CSV_EVENT(ElectraPlayer, TEXT("Setting Rate"));
 	IAdaptiveStreamingPlayer::FTrickplayParams Params;
 	Player->AdaptivePlayer->SetPlayRate((double) InRate, Params);
@@ -3268,7 +3268,7 @@ bool FElectraPlayer::Seek(const FTimespan& InNewTime, const FMediaSeekParams& In
 	{
 		return false;
 	}
-	UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaControls::Seek() to %#.4f (%s)"), PlayerUniqueID, InNewTime.GetTotalSeconds(), *InNewTime.ToString(TEXT("%h:%m:%s.%f")));
+	UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaControls::Seek() to %#.4f (%ls)", PlayerUniqueID, InNewTime.GetTotalSeconds(), *InNewTime.ToString(TEXT("%h:%m:%s.%f")));
 	CSV_EVENT(ElectraPlayer, TEXT("Seeking"));
 	FTimespan Target;
 	CalculateTargetSeekTime(Target, InNewTime);
@@ -3358,15 +3358,15 @@ bool FElectraPlayer::SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange)
 			Player->AdaptivePlayer->SetPlaybackRange(Range);
 			if (Range.Start.IsSet() && Range.End.IsSet())
 			{
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaControls::SetPlaybackTimeRange(%#.4f - %#.4f)"), PlayerUniqueID, Range.Start.GetValue().GetAsSeconds(), Range.End.GetValue().GetAsSeconds());
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaControls::SetPlaybackTimeRange(%#.4f - %#.4f)", PlayerUniqueID, Range.Start.GetValue().GetAsSeconds(), Range.End.GetValue().GetAsSeconds());
 			}
 			else if (Range.Start.IsSet())
 			{
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaControls::SetPlaybackTimeRange(%#.4f - n/a)"), PlayerUniqueID, Range.Start.GetValue().GetAsSeconds());
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaControls::SetPlaybackTimeRange(%#.4f - n/a)", PlayerUniqueID, Range.Start.GetValue().GetAsSeconds());
 			}
 			else if (Range.End.IsSet())
 			{
-				UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] IMediaControls::SetPlaybackTimeRange(n/a - %#.4f)"), PlayerUniqueID, Range.End.GetValue().GetAsSeconds());
+				UE_LOGF(LogElectraPlayer, Verbose, "[%u] IMediaControls::SetPlaybackTimeRange(n/a - %#.4f)", PlayerUniqueID, Range.End.GetValue().GetAsSeconds());
 			}
 		}
 	}

@@ -70,13 +70,13 @@ namespace UE::NNEModelTests::Private
 				int32 Total = 0;
 				if (ModelTestsModule.RunModelTests(NumSuccesses, NumSkipped, Total))
 				{
-					UE_LOG(LogNNEModelTests, Log, TEXT("SUCCESS"));
-					UE_LOG(LogNNEModelTests, Log, TEXT("Summary: %d Tests / %d Fails / %d Skips"), Total, Total - NumSuccesses - NumSkipped, NumSkipped);
+					UE_LOGF(LogNNEModelTests, Log, "SUCCESS");
+					UE_LOGF(LogNNEModelTests, Log, "Summary: %d Tests / %d Fails / %d Skips", Total, Total - NumSuccesses - NumSkipped, NumSkipped);
 				}
 				else
 				{
-					UE_LOG(LogNNEModelTests, Error, TEXT("FAIL"));
-					UE_LOG(LogNNEModelTests, Error, TEXT("Summary: %d Tests / %d Fails / %d Skips"), Total, Total - NumSuccesses - NumSkipped, NumSkipped);
+					UE_LOGF(LogNNEModelTests, Error, "FAIL");
+					UE_LOGF(LogNNEModelTests, Error, "Summary: %d Tests / %d Fails / %d Skips", Total, Total - NumSuccesses - NumSkipped, NumSkipped);
 				}
 			}
 		)
@@ -253,11 +253,11 @@ namespace UE::NNEModelTests::Private
 
 		if constexpr (LogError)
 		{
-			UE_LOG(LogNNEModelTests, Error, TEXT("%s: %s"), *Label, *FString::Join(ElementStrings, TEXT(", ")));
+			UE_LOGF(LogNNEModelTests, Error, "%ls: %ls", *Label, *FString::Join(ElementStrings, TEXT(", ")));
 		}
 		else
 		{
-			UE_LOG(LogNNEModelTests, Log, TEXT("%s: %s"), *Label, *FString::Join(ElementStrings, TEXT(", ")));
+			UE_LOGF(LogNNEModelTests, Log, "%ls: %ls", *Label, *FString::Join(ElementStrings, TEXT(", ")));
 		}
 	}
 
@@ -366,7 +366,7 @@ protected:
 		TObjectPtr<UNNEModelData> ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *ModelTestParameters.ModelPath);
 		if (!ModelData)
 		{
-			UE_LOG(LogNNEModelTests, Error, TEXT("Unable to load UNNEModelData from %s"), *ModelTestParameters.ModelPath);
+			UE_LOGF(LogNNEModelTests, Error, "Unable to load UNNEModelData from %ls", *ModelTestParameters.ModelPath);
 			return false;
 		}
 
@@ -381,7 +381,7 @@ protected:
 			TObjectPtr<UNNEModelTestData> InputData = LoadObject<UNNEModelTestData>(GetTransientPackage(), *Input.Path);
 			if (!InputData)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Unable to load UNNEModelTestData from %s"), *Input.Path);
+				UE_LOGF(LogNNEModelTests, Error, "Unable to load UNNEModelTestData from %ls", *Input.Path);
 				return false;
 			}
 			Inputs.Add(InputData);
@@ -402,7 +402,7 @@ protected:
 			{
 				if (Dim < 0)
 				{
-					UE_LOG(LogNNEModelTests, Error, TEXT("Invalid shape for input %s"), *Input.Path);
+					UE_LOGF(LogNNEModelTests, Error, "Invalid shape for input %ls", *Input.Path);
 					return false;
 				}
 				ShapeArray.Emplace(Dim);
@@ -413,14 +413,14 @@ protected:
 			ENNETensorDataType Type = UE::NNEModelTests::Private::GetTypeFromString(Input.Type);
 			if (Type == ENNETensorDataType::None)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Invalid type %s for input %s"), *Input.Type, *Input.Path);
+				UE_LOGF(LogNNEModelTests, Error, "Invalid type %ls for input %ls", *Input.Type, *Input.Path);
 				return false;
 			}
 			InputTypes.Add(Type);
 
 			if ((uint64)Shape.Volume() * (uint64)UE::NNE::GetTensorDataTypeSizeInBytes(Type) > (uint64)InputData->GetData().Num())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Not enough input data for input %s"), *Input.Path);
+				UE_LOGF(LogNNEModelTests, Error, "Not enough input data for input %ls", *Input.Path);
 				return false;
 			}
 		}
@@ -433,7 +433,7 @@ protected:
 			TObjectPtr<UNNEModelTestData> OutputData = LoadObject<UNNEModelTestData>(GetTransientPackage(), *OutputPath);
 			if (!OutputData)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Unable to load UNNEModelTestData from %s"), *OutputPath);
+				UE_LOGF(LogNNEModelTests, Error, "Unable to load UNNEModelTestData from %ls", *OutputPath);
 				return false;
 			}
 			ReferenceOutputs.Add(OutputData);
@@ -455,21 +455,21 @@ protected:
 			TWeakInterfacePtr<INNERuntimeCPU> Runtime = UE::NNE::GetRuntime<INNERuntimeCPU>(RuntimeParameters.RuntimeName);
 			if (!Runtime.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not find runtime %s implementing interface %s"), *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not find runtime %ls implementing interface %ls", *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			TSharedPtr<UE::NNE::IModelCPU> Model = Runtime->CreateModelCPU(ModelData);
 			if (!Model.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath , *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath , *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			ModelInstanceRunSync = Model->CreateModelInstanceCPU();
 			if (!ModelInstanceRunSync.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model instance from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model instance from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 		}
@@ -478,21 +478,21 @@ protected:
 			TWeakInterfacePtr<INNERuntimeGPU> Runtime = UE::NNE::GetRuntime<INNERuntimeGPU>(RuntimeParameters.RuntimeName);
 			if (!Runtime.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not find runtime %s implementing interface %s"), *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not find runtime %ls implementing interface %ls", *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			TSharedPtr<UE::NNE::IModelGPU> Model = Runtime->CreateModelGPU(ModelData);
 			if (!Model.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			ModelInstanceRunSync = Model->CreateModelInstanceGPU();
 			if (!ModelInstanceRunSync.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model instance from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model instance from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 		}
@@ -501,21 +501,21 @@ protected:
 			TWeakInterfacePtr<INNERuntimeNPU> Runtime = UE::NNE::GetRuntime<INNERuntimeNPU>(RuntimeParameters.RuntimeName);
 			if (!Runtime.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not find runtime %s implementing interface %s"), *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not find runtime %ls implementing interface %ls", *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			TSharedPtr<UE::NNE::IModelNPU> Model = Runtime->CreateModelNPU(ModelData);
 			if (!Model.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			ModelInstanceRunSync = Model->CreateModelInstanceNPU();
 			if (!ModelInstanceRunSync.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model instance from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model instance from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 		}
@@ -524,27 +524,27 @@ protected:
 			TWeakInterfacePtr<INNERuntimeRDG> Runtime = UE::NNE::GetRuntime<INNERuntimeRDG>(RuntimeParameters.RuntimeName);
 			if (!Runtime.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not find runtime %s implementing interface %s"), *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not find runtime %ls implementing interface %ls", *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			TSharedPtr<UE::NNE::IModelRDG> Model = Runtime->CreateModelRDG(ModelData);
 			if (!Model.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
 			ModelInstanceRDG = Model->CreateModelInstanceRDG();
 			if (!ModelInstanceRDG.IsValid())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Could not create the model instance from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Could not create the model instance from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogNNEModelTests, Error, TEXT("Unknown interface %s"), *RuntimeParameters.Interface);
+			UE_LOGF(LogNNEModelTests, Error, "Unknown interface %ls", *RuntimeParameters.Interface);
 			return false;
 		}
 
@@ -556,7 +556,7 @@ protected:
 			// Set the input tensor shape
 			if (ModelInstanceRunSync->SetInputTensorShapes(InputShapes) != UE::NNE::IModelInstanceRunSync::ESetInputTensorShapesStatus::Ok)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Failed to set the input shapes of %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Failed to set the input shapes of %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
@@ -572,7 +572,7 @@ protected:
 			}
 			if (InputBindings.Num() < 1)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Not enough input values to run %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Not enough input values to run %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
@@ -590,7 +590,7 @@ protected:
 			// Run inference
 			if (ModelInstanceRunSync->RunSync(InputBindings, OutputBindings) != UE::NNE::IModelInstanceRunSync::ERunSyncStatus::Ok)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Failed to run inference on %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Failed to run inference on %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
@@ -599,7 +599,7 @@ protected:
 			TConstArrayView<UE::NNE::FTensorDesc> OutputDescs = ModelInstanceRunSync->GetOutputTensorDescs();
 			if (OutputShapes.Num() != ReferenceOutputs.Num() || OutputShapes.Num() != OutputDescs.Num())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Invalid number of outputs when running inference on %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Invalid number of outputs when running inference on %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
@@ -610,7 +610,7 @@ protected:
 				int32 NumOutputBytes = OutputShapes[i].Volume() * OutputDescs[i].GetElementByteSize();
 				if (NumOutputBytes != ReferenceOutputs[i]->GetData().Num() || NumOutputBytes != Outputs[i].Num())
 				{
-					UE_LOG(LogNNEModelTests, Error, TEXT("Invalid number of outputs when running inference on %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+					UE_LOGF(LogNNEModelTests, Error, "Invalid number of outputs when running inference on %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 					bValidOutputs = false;
 					continue;
 				}
@@ -626,7 +626,7 @@ protected:
 			// Set the input tensor shape
 			if (ModelInstanceRDG->SetInputTensorShapes(InputShapes) != UE::NNE::IModelInstanceRDG::ESetInputTensorShapesStatus::Ok)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Failed to set the input shapes of %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Failed to set the input shapes of %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
@@ -754,7 +754,7 @@ protected:
 			TConstArrayView<UE::NNE::FTensorDesc> OutputDescs = ModelInstanceRDG->GetOutputTensorDescs();
 			if (OutputShapes.Num() != ReferenceOutputs.Num() || OutputShapes.Num() != OutputDescs.Num())
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Invalid number of outputs when running inference on %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Invalid number of outputs when running inference on %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				return false;
 			}
 
@@ -765,7 +765,7 @@ protected:
 				int32 NumOutputBytes = OutputShapes[i].Volume() * OutputDescs[i].GetElementByteSize();
 				if (NumOutputBytes != ReferenceOutputs[i]->GetData().Num() || NumOutputBytes != Outputs[i].Num())
 				{
-					UE_LOG(LogNNEModelTests, Error, TEXT("Invalid number of outputs when running inference on %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+					UE_LOGF(LogNNEModelTests, Error, "Invalid number of outputs when running inference on %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 					bValidOutputs = false;
 					continue;
 				}
@@ -778,7 +778,7 @@ protected:
 		}
 		else
 		{
-			UE_LOG(LogNNEModelTests, Error, TEXT("Failed to create a model instance from %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+			UE_LOGF(LogNNEModelTests, Error, "Failed to create a model instance from %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 			return false;
 		}
 
@@ -839,33 +839,33 @@ protected:
 			}
 			if (bUnimplementedDataType)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Unimplemented data type in %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+				UE_LOGF(LogNNEModelTests, Error, "Unimplemented data type in %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 				bResult = false;
 			}
 			else if (!bCurrentResult)
 			{
-				UE_LOG(LogNNEModelTests, Error, TEXT("Wrong results in output %d when running %s using the runtime %s implementing the interface %s:\n\tContains NaNs: %s\n\tMaximum absolute error: %lf\n\tMaximum relative error: %lf\n\tAbsolute error tolerance: %lf\n\tRelative error tolerance: %lf"), i, *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface, bContainsNaNs ? TEXT("Yes") : TEXT("No"), AbsoluteError, RelativeError, RuntimeParameters.AbsoluteError, RuntimeParameters.RelativeError);
+				UE_LOGF(LogNNEModelTests, Error, "Wrong results in output %d when running %ls using the runtime %ls implementing the interface %ls:\n\tContains NaNs: %ls\n\tMaximum absolute error: %lf\n\tMaximum relative error: %lf\n\tAbsolute error tolerance: %lf\n\tRelative error tolerance: %lf", i, *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface, bContainsNaNs ? TEXT("Yes") : TEXT("No"), AbsoluteError, RelativeError, RuntimeParameters.AbsoluteError, RuntimeParameters.RelativeError);
 				bResult = false;
 			}
 		}
 
 		if (bResult)
 		{
-			UE_LOG(LogNNEModelTests, Display, TEXT("Success running %s using the runtime %s implementing the interface %s"), *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
+			UE_LOGF(LogNNEModelTests, Display, "Success running %ls using the runtime %ls implementing the interface %ls", *ModelTestParameters.ModelPath, *RuntimeParameters.RuntimeName, *RuntimeParameters.Interface);
 		}
 		else
 		{
 			constexpr int32 NumShow = 10;
 			constexpr int32 ShowOffset = 0;
 
-			UE_LOG(LogNNEModelTests, Error, TEXT("Debug partial view of input buffers content at position %d:"), ShowOffset);
+			UE_LOGF(LogNNEModelTests, Error, "Debug partial view of input buffers content at position %d:", ShowOffset);
 
 			for (int32 i = 0; i < Inputs.Num(); i++)
 			{
 				UE::NNEModelTests::Private::DebugPrintBufferContent<true>(FString::Printf(TEXT("Input   [%d]"), i), (void*)&Inputs[i]->GetData().GetData()[InputOffsets[i]], InputShapes[i].Volume(), InputTypes[i], NumShow, ShowOffset);
 			}
 
-			UE_LOG(LogNNEModelTests, Error, TEXT("Debug partial view of output buffers content at position %d:"), ShowOffset);
+			UE_LOGF(LogNNEModelTests, Error, "Debug partial view of output buffers content at position %d:", ShowOffset);
 
 			for (int32 i = 0; i < Outputs.Num(); i++)
 			{				
@@ -943,7 +943,7 @@ void FNNEModelTestsModule::ReloadModelTests()
 		}
 		if (!LoadModelTests(ModelTests))
 		{
-			UE_LOG(LogNNEModelTests, Warning, TEXT("Failed to load model tests for %s"), *ModelTests->GetPathName());
+			UE_LOGF(LogNNEModelTests, Warning, "Failed to load model tests for %ls", *ModelTests->GetPathName());
 		}
 	}
 }
@@ -977,11 +977,11 @@ bool FNNEModelTestsModule::RunModelTests(int32& NumSuccesses, int32& NumSkipped,
 				FString SkippingMessage = FString::Format(TEXT("Test Skipped. Name={{0}} Reason={{1}} Path={{2}}"), { *BeautifiedName, *Reason, TEXT("-") });
 				if (bWarn)
 				{
-					UE_LOG(LogNNEModelTests, Warning, TEXT("%s"), *SkippingMessage);
+					UE_LOGF(LogNNEModelTests, Warning, "%ls", *SkippingMessage);
 				}
 				else
 				{
-					UE_LOG(LogNNEModelTests, Display, TEXT("%s"), *SkippingMessage);
+					UE_LOGF(LogNNEModelTests, Display, "%ls", *SkippingMessage);
 				}
 
 				NumSkipped++;
@@ -1010,7 +1010,7 @@ bool FNNEModelTestsModule::LoadModelTests(TObjectPtr<UNNEModelTests> ModelTests)
 	{
 		if (ModelTestsMap.Contains(ModelTestParameters.TestName))
 		{
-			UE_LOG(LogNNEModelTests, Warning, TEXT("Replacing existing test %s"), *ModelTestParameters.TestName);
+			UE_LOGF(LogNNEModelTests, Warning, "Replacing existing test %ls", *ModelTestParameters.TestName);
 			ModelTestsMap.FindAndRemoveChecked(ModelTestParameters.TestName);
 		}
 		ModelTestsMap.Add(ModelTestParameters.TestName, MakeShared<FNNEModelTest>(ModelTestParameters));

@@ -69,7 +69,7 @@ namespace Metasound
 					{
 						if (!FMath::IsFinite(Data[i]))
 						{
-							UE_LOG(LogMetaSound, Error, TEXT("Found non-finite sample (%f) in channel %d of MetaSound %s"), Data[i], ChannelIndex, *InAssetPath.ToString());
+							UE_LOGF(LogMetaSound, Error, "Found non-finite sample (%f) in channel %d of MetaSound %ls", Data[i], ChannelIndex, *InAssetPath.ToString());
 							break;
 						}
 					}
@@ -81,7 +81,7 @@ namespace Metasound
 						const float MaxAbsValue = Audio::ArrayMaxAbsValue(Buffer);
 						if (MaxAbsValue > Threshold)
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %s"), MaxAbsValue, Threshold, ChannelIndex, *InAssetPath.ToString());
+							UE_LOGF(LogMetaSound, Warning, "Found sample (absolute value: %f) exceeding threshold (%f) in channel %d of MetaSound %ls", MaxAbsValue, Threshold, ChannelIndex, *InAssetPath.ToString());
 						}
 					}
 				}
@@ -186,7 +186,7 @@ namespace Metasound
 		{
 			if (IsAudioOutputVertex(InVertexName))
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot modify vertex %s. %s"), *InVertexName.ToString(), Message);
+				UE_LOGF(LogMetaSound, Error, "Cannot modify vertex %ls. %ls", *InVertexName.ToString(), Message);
 			}
 		};
 #else
@@ -322,7 +322,7 @@ namespace Metasound
 			return ClampToMixerChannelCount(Found->NumChannels());
 		}
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
-		UE_LOG(LogMetaSound, Warning, TEXT("CAT format '%s' not found in channel registry; defaulting to stereo."), *InSourceFormatName.ToString());
+		UE_LOGF(LogMetaSound, Warning, "CAT format '%ls' not found in channel registry; defaulting to stereo.", *InSourceFormatName.ToString());
 		return 2;
 	}
 
@@ -490,7 +490,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			int32 FoundNumChannels = InData->OutputBuffers.Num();
 
-			UE_LOG(LogMetaSound, Warning, TEXT("Metasound generator expected %d number of channels, found %d"), NumChannels, FoundNumChannels);
+			UE_LOGF(LogMetaSound, Warning, "Metasound generator expected %d number of channels, found %d", NumChannels, FoundNumChannels);
 
 			int32 NumChannelsToCopy = FMath::Min(FoundNumChannels, NumChannels);
 			int32 NumChannelsToCreate = NumChannels - NumChannelsToCopy;
@@ -790,7 +790,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				
 				if (ThisLoopNumSamplesWritten <= 0)
 				{
-					UE_LOG(LogMetasoundGenerator, Warning, TEXT("Terminating OnGenerateAudio() loop for MetaSound %s -- FillWithBuffer() returned %i"), *AssetPath.ToString(), ThisLoopNumSamplesWritten);
+					UE_LOGF(LogMetasoundGenerator, Warning, "Terminating OnGenerateAudio() loop for MetaSound %ls -- FillWithBuffer() returned %i", *AssetPath.ToString(), ThisLoopNumSamplesWritten);
 					break;
 				}
 			}
@@ -1104,7 +1104,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FOperatorAndInputs GraphOperatorAndInputs = OperatorPool->ClaimOperator(*OperatorPoolID, FOperatorContext::FromInitParams(InInitParams));
 			if (GraphOperatorAndInputs.Operator.IsValid())
 			{
-				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Using cached operator %s for MetaSound %s"), *OperatorPoolID->ToString(), *InInitParams.AssetPath.ToString());
+				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Using cached operator %ls for MetaSound %ls", *OperatorPoolID->ToString(), *InInitParams.AssetPath.ToString());
 				bUseOperatorPool = true; // raise this flag to make sure we put the operator back in the pool (regardless of CVAR state)
 
 				// Apply and default inputs to the operator.
@@ -1153,7 +1153,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (OperatorPool.IsValid() && GraphOperator.IsValid())
 			{
 				// Release graph operator and input data to the cache
-				UE_LOG(LogMetasoundGenerator, VeryVerbose, TEXT("Caching operator %s"), *OperatorPoolID->ToString());
+				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Caching operator %ls", *OperatorPoolID->ToString());
 
 				// give the operator a chance to reduce its memory footprint before being cached
 				// in the future this should be a conanical phase of an operator's lifecycle (i.e. Reset, Execute, Hybernate)

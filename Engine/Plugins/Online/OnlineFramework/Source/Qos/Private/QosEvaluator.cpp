@@ -61,19 +61,19 @@ void UQosEvaluator::FindDatacenters(const FQosParams& InParams, const TArray<FQo
 						}
 						else
 						{
-							UE_LOG(LogQos, Verbose, TEXT("Skipping datacenter [%s]"), *Datacenter.Id);
+							UE_LOGF(LogQos, Verbose, "Skipping datacenter [%ls]", *Datacenter.Id);
 						}
 					}
 				}
 
 				if (NumDatacenters == 0)
 				{
-					UE_LOG(LogQos, Warning, TEXT("Region [%s] has no usable datacenters"), *Region.RegionId);
+					UE_LOGF(LogQos, Warning, "Region [%ls] has no usable datacenters", *Region.RegionId);
 				}
 			}
 			else
 			{
-				UE_LOG(LogQos, Verbose, TEXT("Skipping region [%s]"), *Region.RegionId);
+				UE_LOGF(LogQos, Verbose, "Skipping region [%ls]", *Region.RegionId);
 			}
 		}
 
@@ -82,7 +82,7 @@ void UQosEvaluator::FindDatacenters(const FQosParams& InParams, const TArray<FQo
 	}
 	else
 	{
-		UE_LOG(LogQos, Log, TEXT("Qos evaluation already in progress, ignoring"));
+		UE_LOGF(LogQos, Log, "Qos evaluation already in progress, ignoring");
 		// Just trigger delegate now (Finalize resets state vars)
 		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateLambda([InCompletionDelegate]() {
 			InCompletionDelegate.ExecuteIfBound(EQosCompletionResult::Failure, TArray<FDatacenterQosInstance>(), nullptr, nullptr);
@@ -92,7 +92,7 @@ void UQosEvaluator::FindDatacenters(const FQosParams& InParams, const TArray<FQo
 
 void UQosEvaluator::CalculatePingAverages(int32 TimeToDiscount)
 {
-	UE_LOG(LogQos, Verbose, TEXT("ping average detail per datacenter:"));
+	UE_LOGF(LogQos, Verbose, "ping average detail per datacenter:");
 	for (FDatacenterQosInstance& Datacenter : Datacenters)
 	{
 		int32 TotalPingInMs = 0;
@@ -119,7 +119,7 @@ void UQosEvaluator::CalculatePingAverages(int32 TimeToDiscount)
 			Datacenter.AvgPingMs = FMath::Max<int32>(RawAvgPing - TimeToDiscount, 1);
 		}
 
-		UE_LOG(LogQos, Verbose, TEXT("\t%s (%s): %d/%d queries succeeded, average ping: %dms (adj: %dms)"), *Datacenter.Definition.Id, *Datacenter.Definition.RegionId, NumResults, NumResults + NumUnreachable, Datacenter.AvgPingMs, RawAvgPing);
+		UE_LOGF(LogQos, Verbose, "\t%ls (%ls): %d/%d queries succeeded, average ping: %dms (adj: %dms)", *Datacenter.Definition.Id, *Datacenter.Definition.RegionId, NumResults, NumResults + NumUnreachable, Datacenter.AvgPingMs, RawAvgPing);
 
 		if (QosStats.IsValid())
 		{
@@ -143,7 +143,7 @@ bool UQosEvaluator::AreAllRegionsComplete()
 
 void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult, int32 NumTestsPerRegion, const FOnQosSearchComplete& InQosSearchCompleteDelegate)
 {
-	UE_LOG(LogQos, Log, TEXT("UQosEvaluator OnEchoManyCompleted; result status=%d"), int(FinalResult.Status));
+	UE_LOGF(LogQos, Log, "UQosEvaluator OnEchoManyCompleted; result status=%d", int(FinalResult.Status));
 
 	// Copy our aggregated ping results to the appropriate datacenter result sets
 
@@ -160,7 +160,7 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 		{
 			FDatacenterQosInstance& Region = *FoundDatacenter;
 
-			UE_LOG(LogQos, VeryVerbose, TEXT("Ping Complete %s %s: %d"),
+			UE_LOGF(LogQos, VeryVerbose, "Ping Complete %ls %ls: %d",
 				*Region.Definition.ToDebugString(), *Result.ResolvedAddress, static_cast<int32>(Result.Time * 1000.0f));
 
 			int32 PingInMs = UNREACHABLE_PING;
@@ -176,7 +176,7 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 			{
 				const FString& DatacenterId = Region.Definition.Id;
 
-				UE_LOG(LogQos, VeryVerbose, TEXT("Record Qos attempt; ping=%d ms"), PingInMs);
+				UE_LOGF(LogQos, VeryVerbose, "Record Qos attempt; ping=%d ms", PingInMs);
 				QosStats->RecordQosAttempt(DatacenterId, Result.ResolvedAddress, PingInMs, bSuccess);
 			}
 
@@ -186,12 +186,12 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 				Region.Result = (Region.NumResponses == NumTestsPerRegion) ? EQosDatacenterResult::Success : EQosDatacenterResult::Incomplete;
 			}
 
-			UE_LOG(LogQos, VeryVerbose, TEXT("Got %d/%d ping results (%d reachable) for datacenter (%s, %s); status=%d"),
+			UE_LOGF(LogQos, VeryVerbose, "Got %d/%d ping results (%d reachable) for datacenter (%ls, %ls); status=%d",
 						 Region.PingResults.Num(), NumTestsPerRegion, Region.NumResponses, *Region.Definition.Id, *Region.Definition.RegionId, int(Region.Result));
 		}
 		else
 		{
-			UE_LOG(LogQos, Verbose, TEXT("could not find matching datacenter for result (%s) from %s:%d!"), LexToString(Result.Status), *Target.Address, Target.Port);
+			UE_LOGF(LogQos, Verbose, "could not find matching datacenter for result (%ls) from %ls:%d!", LexToString(Result.Status), *Target.Address, Target.Port);
 		}
 	}
 
@@ -201,7 +201,7 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 	{
 	case EIcmpEchoManyStatus::Success:
 	{
-		UE_LOG(LogQos, Verbose, TEXT("Qos complete in %0.2f s  (all regions: %s)"),
+		UE_LOGF(LogQos, Verbose, "Qos complete in %0.2f s  (all regions: %ls)",
 			FPlatformTime::Seconds() - StartTimestamp, AreAllRegionsComplete() ? TEXT("yes") : TEXT("no"));
 
 		CompletionResult = EQosCompletionResult::Success;
@@ -221,7 +221,7 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 
 	case EIcmpEchoManyStatus::Failure:
 	{
-		UE_LOG(LogQos, Verbose, TEXT("Qos failed after in %0.2f s"), FPlatformTime::Seconds() - StartTimestamp);
+		UE_LOGF(LogQos, Verbose, "Qos failed after in %0.2f s", FPlatformTime::Seconds() - StartTimestamp);
 
 		CompletionResult = EQosCompletionResult::Failure;
 		EndAnalytics(CompletionResult);
@@ -231,7 +231,7 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 
 	case EIcmpEchoManyStatus::Canceled:
 	{
-		UE_LOG(LogQos, Verbose, TEXT("Qos canceled after %0.2f s"), FPlatformTime::Seconds() - StartTimestamp);
+		UE_LOGF(LogQos, Verbose, "Qos canceled after %0.2f s", FPlatformTime::Seconds() - StartTimestamp);
 
 		CompletionResult = EQosCompletionResult::Canceled;
 		EndAnalytics(CompletionResult);
@@ -243,7 +243,7 @@ void UQosEvaluator::OnEchoManyCompleted(FIcmpEchoManyCompleteResult FinalResult,
 		break;
 	};
 
-	UE_LOG(LogQos, Verbose, TEXT("UQosEvaluator OnEchoManyCompleted; Qos result=%d"), int(CompletionResult));
+	UE_LOGF(LogQos, Verbose, "UQosEvaluator OnEchoManyCompleted; Qos result=%d", int(CompletionResult));
 }
 
 void UQosEvaluator::StartAnalytics()
@@ -309,7 +309,7 @@ TArray<FIcmpTarget>& UQosEvaluator::PopulatePingRequestList(TArray<FIcmpTarget>&
 		}
 		else
 		{
-			UE_LOG(LogQos, Verbose, TEXT("Datacenter disabled %s"), *Datacenter.Definition.ToDebugString());
+			UE_LOGF(LogQos, Verbose, "Datacenter disabled %ls", *Datacenter.Definition.ToDebugString());
 		}
 	}
 

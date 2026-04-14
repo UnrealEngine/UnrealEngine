@@ -71,7 +71,7 @@ void FVoicePacketImpl::Serialize(class FArchive& Ar)
 			Ar << CRC;
 			if (CRC != FCrc::MemCrc32(Buffer.GetData(), Length))
 			{
-				UE_LOG(LogVoice, Warning, TEXT("CRC Mismatch in voice packet"));
+				UE_LOGF(LogVoice, Warning, "CRC Mismatch in voice packet");
 				Length = 0;
 			}
 #endif

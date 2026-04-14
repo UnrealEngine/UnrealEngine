@@ -143,7 +143,7 @@ namespace BuildPatchServices
 		// Kick off the request if we should be.
 		if (DeltaPolicy != EDeltaPolicy::Skip)
 		{
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Requesting optimised delta file %s"), *RelativeDeltaFilePath);
+			UE_LOGF(LogOptimisedDelta, Log, "Requesting optimised delta file %ls", *RelativeDeltaFilePath);
 			RequestDeltaFileUri();
 		}
 		// Otherwise we provide the standard destination manifest.
@@ -220,7 +220,7 @@ namespace BuildPatchServices
 						DeltaManifest->GetFileHash(DeltaFilename, DeltaFileHash);
 						if (OriginalFileHash != DeltaFileHash)
 						{
-							UE_LOG(LogOptimisedDelta, Log, TEXT("Rejected optimised delta due to file SHA1 mismatch."));
+							UE_LOGF(LogOptimisedDelta, Log, "Rejected optimised delta due to file SHA1 mismatch.");
 							ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
 							bDeltaAccepted = false;
 							break;
@@ -228,7 +228,7 @@ namespace BuildPatchServices
 					}
 					else
 					{
-						UE_LOG(LogOptimisedDelta, Log, TEXT("Rejected optimised delta due to file list mismatch."));
+						UE_LOGF(LogOptimisedDelta, Log, "Rejected optimised delta due to file list mismatch.");
 						ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
 						bDeltaAccepted = false;
 						break;
@@ -240,7 +240,7 @@ namespace BuildPatchServices
 					NewManifest = FBuildMergeManifests::MergeDeltaManifest(Configuration.DestinationManifest.Get(), DeltaManifest.Get());
 					if (!NewManifest.IsValid())
 					{
-						UE_LOG(LogOptimisedDelta, Log, TEXT("Rejected optimised delta due to merge failure."));
+						UE_LOGF(LogOptimisedDelta, Log, "Rejected optimised delta due to merge failure.");
 						ErrorCode = DownloadErrorCodes::RejectedDeltaFile;
 						bDeltaAccepted = false;
 					}
@@ -253,31 +253,31 @@ namespace BuildPatchServices
 
 			if (NewManifest.IsValid())
 			{
-				UE_LOG(LogOptimisedDelta, Log, TEXT("Received optimised delta file successfully %s"), *RelativeDeltaFilePath);
+				UE_LOGF(LogOptimisedDelta, Log, "Received optimised delta file successfully %ls", *RelativeDeltaFilePath);
 				DownloadedBytes.Set(Download->GetData().Num());
 				SetResult(NewManifest);
 			}
 			else if (ShouldRetry(Download))
 			{
 				++RetryCount;
-				UE_LOG(LogOptimisedDelta, Log, TEXT("Invalid manifest (response code=%d) %s, retrying %i/%i"), Download->GetResponseCode(), *RelativeDeltaFilePath, RetryCount, DeltaRetries);
+				UE_LOGF(LogOptimisedDelta, Log, "Invalid manifest (response code=%d) %ls, retrying %i/%i", Download->GetResponseCode(), *RelativeDeltaFilePath, RetryCount, DeltaRetries);
 				RequestDeltaFileUri();
 			}
 			else
 			{
-				UE_LOG(LogOptimisedDelta, Log, TEXT("Invalid manifest (response code=%d) %s, ShouldRetry = false"), Download->GetResponseCode(), *RelativeDeltaFilePath);
+				UE_LOGF(LogOptimisedDelta, Log, "Invalid manifest (response code=%d) %ls, ShouldRetry = false", Download->GetResponseCode(), *RelativeDeltaFilePath);
 				SetFailedDownload();
 			}
 		}
 		else if (ShouldRetry(Download))
 		{
 			++RetryCount;
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Failed to download (response code=%d) %s, retrying %i/%i"), Download->GetResponseCode(), *RelativeDeltaFilePath, RetryCount, DeltaRetries);
+			UE_LOGF(LogOptimisedDelta, Log, "Failed to download (response code=%d) %ls, retrying %i/%i", Download->GetResponseCode(), *RelativeDeltaFilePath, RetryCount, DeltaRetries);
 			RequestDeltaFileUri();
 		}
 		else
 		{
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Failed to download (response code=%d) %s, ShouldRetry = false"), Download->GetResponseCode(), *RelativeDeltaFilePath);
+			UE_LOGF(LogOptimisedDelta, Log, "Failed to download (response code=%d) %ls, ShouldRetry = false", Download->GetResponseCode(), *RelativeDeltaFilePath);
 			ErrorCode = DownloadErrorCodes::MissingDeltaFile;
 			SetFailedDownload();
 		}
@@ -293,18 +293,18 @@ namespace BuildPatchServices
 	{
 		if (bSuccessful)
 		{
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Delta file URI response received: %s"), *DeltaUri);
+			UE_LOGF(LogOptimisedDelta, Log, "Delta file URI response received: %ls", *DeltaUri);
 			Dependencies.DownloadService->RequestFile(DeltaUri, ChunkDeltaComplete, ChunkDeltaProgress);
 		}
 		else if (bNeedRetry && DeltaUriRetryCount < DeltaUriRetries)
 		{
 			++DeltaUriRetryCount;
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Retrying while trying to get delta URI: %d"), DeltaUriRetryCount);
+			UE_LOGF(LogOptimisedDelta, Log, "Retrying while trying to get delta URI: %d", DeltaUriRetryCount);
 			RequestDeltaFileUri();
 		}
 		else
 		{
-			UE_LOG(LogOptimisedDelta, Log, TEXT("No delta file available"));
+			UE_LOGF(LogOptimisedDelta, Log, "No delta file available");
 			ErrorCode = DownloadErrorCodes::MissingDeltaFile;
 			SetFailedDownload();
 		}
@@ -338,12 +338,12 @@ namespace BuildPatchServices
 	{
 		if (DeltaPolicy == EDeltaPolicy::TryFetchContinueWithout)
 		{
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Skipping optimised delta file."));
+			UE_LOGF(LogOptimisedDelta, Log, "Skipping optimised delta file.");
 			SetResult(Configuration.DestinationManifest);
 		}
 		else
 		{
-			UE_LOG(LogOptimisedDelta, Log, TEXT("Failed optimised delta file fetch %s"), *RelativeDeltaFilePath);
+			UE_LOGF(LogOptimisedDelta, Log, "Failed optimised delta file fetch %ls", *RelativeDeltaFilePath);
 
 			TSharedPtr<FResultValueOrError> Result = MakeShared<FResultValueOrError, ESPMode::ThreadSafe>(MakeError(ErrorCode));
 			ChunkDeltaPromise.SetValue(Result);

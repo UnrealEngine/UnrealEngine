@@ -246,7 +246,7 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 			}
 			else
 			{
-				UE_LOG(LogConcert, Warning, TEXT("Package '%s' could not be found and assigned to Object '%s'."), *ObjectPackageToAssign.ToString(), *ObjectNameToCreate.ToString());
+				UE_LOGF(LogConcert, Warning, "Package '%ls' could not be found and assigned to Object '%ls'.", *ObjectPackageToAssign.ToString(), *ObjectNameToCreate.ToString());
 			}
 		}
 	};
@@ -302,7 +302,7 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 				// Find the new object (in case something already created it)
 				if (UObject* NewObject = StaticFindObject(ObjectClass, NewObjectOuter ? NewObjectOuter : ExistingObjectOuter, *ObjectNameToCreate.ToString(), EFindObjectFlags::ExactClass))
 				{
-					UE_LOG(LogConcert, Warning, TEXT("Attempted to rename '%s' over '%s'. Re-using the found object instead of performing the rename!"), *ExistingObject->GetPathName(), *NewObject->GetPathName());
+					UE_LOGF(LogConcert, Warning, "Attempted to rename '%ls' over '%ls'. Re-using the found object instead of performing the rename!", *ExistingObject->GetPathName(), *NewObject->GetPathName());
 					UpdatePendingKillState(ExistingObject, /*bIsPendingKill*/true);
 					ResultFlags |= EGetObjectResultFlags::NeedsGC;
 
@@ -355,11 +355,11 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 			if (!InSourceObject.IsNull())
 			{
 				SourceObject = InSourceObject.ResolveObject();
-				UE_CLOG(!SourceObject, LogConcert, Warning, TEXT("Failed to find source object '%s' for '%s'. This object will be created from its CDO instead."), *InSourceObject.ToString(), *ObjectNameToCreate.ToString());
+				UE_CLOGF(!SourceObject, LogConcert, Warning, "Failed to find source object '%ls' for '%ls'. This object will be created from its CDO instead.", *InSourceObject.ToString(), *ObjectNameToCreate.ToString());
 			}
 			if (SourceObject && SourceObject->GetClass() != ObjectClass)
 			{
-				UE_LOG(LogConcert, Warning, TEXT("Discarding source object '%s' for '%s' as it was not the expected class (%s). This object will be created from its CDO instead."), *InSourceObject.ToString(), *ObjectNameToCreate.ToString(), *ObjectClass->GetPathName());
+				UE_LOGF(LogConcert, Warning, "Discarding source object '%ls' for '%ls' as it was not the expected class (%ls). This object will be created from its CDO instead.", *InSourceObject.ToString(), *ObjectNameToCreate.ToString(), *ObjectClass->GetPathName());
 				SourceObject = nullptr;
 			}
 
@@ -438,18 +438,18 @@ FGetObjectResult GetObject(const FConcertObjectId& InObjectId, const FName InNew
 							}
 							else
 							{
-								UE_LOG(LogConcert, Warning, TEXT("Actor '%s' already exists! Expected class: '%s'"), *ExistingObjectOfDifferentClass->GetFullName(), *ObjectClass->GetPathName());
+								UE_LOGF(LogConcert, Warning, "Actor '%ls' already exists! Expected class: '%ls'", *ExistingObjectOfDifferentClass->GetFullName(), *ObjectClass->GetPathName());
 								ensureMsgf(!ExistingObjectOfDifferentClass, TEXT("Actor '%s' already exists! Expected class: '%s'"), *ExistingObjectOfDifferentClass->GetFullName(), *ObjectClass->GetPathName());
 							}
 						}
 						else
 						{
-							UE_LOG(LogConcert, Warning, TEXT("Actor '%s' could not find an owner World! This is unexpected and the Actor will be created via NewObject rather than SpawnActor."), *ObjectNameToCreate.ToString());
+							UE_LOGF(LogConcert, Warning, "Actor '%ls' could not find an owner World! This is unexpected and the Actor will be created via NewObject rather than SpawnActor.", *ObjectNameToCreate.ToString());
 						}
 					}
 					else
 					{
-						UE_LOG(LogConcert, Warning, TEXT("Actor '%s' wasn't directly outered to a Level! This is unexpected and the Actor will be created via NewObject rather than SpawnActor."), *ObjectNameToCreate.ToString());
+						UE_LOGF(LogConcert, Warning, "Actor '%ls' wasn't directly outered to a Level! This is unexpected and the Actor will be created via NewObject rather than SpawnActor.", *ObjectNameToCreate.ToString());
 					}
 				}
 				else

@@ -98,7 +98,7 @@ void FGDKPlatformDLC::Initialize()
 				}
 				else
 				{
-					UE_LOG(LogPlatformDLC, Warning, TEXT("Ignoring DLCPlugin %s because DLC %s is not known"), *Plugin, *DLCName);
+					UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLCPlugin %ls because DLC %ls is not known", *Plugin, *DLCName);
 				}
 			}
 		}
@@ -209,7 +209,7 @@ bool FGDKPlatformDLC::Tick( float DeltaSeconds )
 
 void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount)
 {
-	UE_CLOG(Details.installing, LogPlatformDLC, Error, TEXT("package %s is still installing - intelligent delivery is not supported for DLC at the moment"), UTF8_TO_TCHAR(Details.packageIdentifier) );
+	UE_CLOGF(Details.installing, LogPlatformDLC, Error, "package %ls is still installing - intelligent delivery is not supported for DLC at the moment", UTF8_TO_TCHAR(Details.packageIdentifier) );
 
 	TSharedPtr<FPackageData> Package;
 	{
@@ -227,7 +227,7 @@ void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount)
 
 		if (!Package.IsValid())
 		{
-			UE_LOG(LogPlatformDLC, Warning, TEXT("Ignoring DLC with StoreId %s because it isn't referenced in DLCPackages config array"), UTF8_TO_TCHAR(Details.storeId));
+			UE_LOGF(LogPlatformDLC, Warning, "Ignoring DLC with StoreId %ls because it isn't referenced in DLCPackages config array", UTF8_TO_TCHAR(Details.storeId));
 			return;
 		}
 
@@ -274,7 +274,7 @@ void FGDKPlatformDLC::BeginProcessingPackage_GameThread( TSharedPtr<FPackageData
 	{
 		Package->MountState = EMountState::Ignored_AgeRestricted;
 		ProcessingState = EProcessingState::Mount_Completed;
-		UE_LOG(LogPlatformDLC, Log, TEXT("Ignoring DLC %s because it is age restricted for one or more of the currently logged in users"), *Package->PackageName );
+		UE_LOGF(LogPlatformDLC, Log, "Ignoring DLC %ls because it is age restricted for one or more of the currently logged in users", *Package->PackageName );
 		return;
 	}
 
@@ -313,7 +313,7 @@ void FGDKPlatformDLC::Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageD
 	if (!EnsureValidStoreContext())
 	{
 		ProcessingState = EProcessingState::Mount_Completed;
-		UE_LOG(LogPlatformDLC, Error, TEXT("cannot mount DLC"));
+		UE_LOGF(LogPlatformDLC, Error, "cannot mount DLC");
 		return;
 	}
 
@@ -343,7 +343,7 @@ void FGDKPlatformDLC::Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageD
 
 				// register for a callback when the license is lost
 				hResult = XStoreRegisterPackageLicenseLost(Package->DLCLicense, FGDKAsyncTaskQueue::GetGenericQueue(), &Package->Context, &FGDKPlatformDLC::OnPackageLicenseLost, &Package->PackageLicenseLostToken );
-				UE_CLOG(FAILED(hResult), LogPlatformDLC, Warning, TEXT("Could not register for GDK license lost callback : 0x%X"), hResult);
+				UE_CLOGF(FAILED(hResult), LogPlatformDLC, Warning, "Could not register for GDK license lost callback : 0x%X", hResult);
 
 				// start mounting the DLC package
 				ProcessingState = EProcessingState::Mount_MountingPackage;
@@ -361,7 +361,7 @@ void FGDKPlatformDLC::Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageD
 
 			Package->LicenseState = ELicenseState::Unlicensed;
 			ProcessingState = EProcessingState::Mount_Completed;
-			UE_LOG(LogPlatformDLC, Error, TEXT("Failed to get valid license for package %s : 0x%X"), *Package->PackageName, hResult);
+			UE_LOGF(LogPlatformDLC, Error, "Failed to get valid license for package %ls : 0x%X", *Package->PackageName, hResult);
 		}
 	);
 
@@ -369,7 +369,7 @@ void FGDKPlatformDLC::Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageD
 	{
 		Package->LicenseState = ELicenseState::Unlicensed;
 		ProcessingState = EProcessingState::Mount_Completed;
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to start getting license for package %s : 0x%X"), *Package->PackageName, hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to start getting license for package %ls : 0x%X", *Package->PackageName, hResult);
 	}
 }
 
@@ -416,7 +416,7 @@ void FGDKPlatformDLC::Mount_AsyncMountPackage_GameThread( TSharedPtr<FPackageDat
 
 			Package->MountState = EMountState::NotMounted;
 			ProcessingState = EProcessingState::Mount_Completed;
-			UE_LOG(LogPlatformDLC, Error, TEXT("Failed to mount DLC '%s' : 0x%X"), *Package->PackageName, hResult);
+			UE_LOGF(LogPlatformDLC, Error, "Failed to mount DLC '%ls' : 0x%X", *Package->PackageName, hResult);
 		}
 	);
 
@@ -424,7 +424,7 @@ void FGDKPlatformDLC::Mount_AsyncMountPackage_GameThread( TSharedPtr<FPackageDat
 	{
 		Package->MountState = EMountState::NotMounted;
 		ProcessingState = EProcessingState::Mount_Completed;
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to start mounting mount DLC '%s' : 0x%X"), *Package->PackageName, hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to start mounting mount DLC '%ls' : 0x%X", *Package->PackageName, hResult);
 	}
 }
 
@@ -442,7 +442,7 @@ void FGDKPlatformDLC::Mount_CachePackageData_BackgroundThread( TSharedPtr<FPacka
 	{
 		Package->MountState = EMountState::NotMounted;
 		ProcessingState = EProcessingState::Mount_Completed;
-		UE_LOG(LogPlatformDLC, Error, TEXT("Failed to get mount path for DLC '%s' : 0x%X"), *Package->PackageName, hResult);
+		UE_LOGF(LogPlatformDLC, Error, "Failed to get mount path for DLC '%ls' : 0x%X", *Package->PackageName, hResult);
 
 		XPackageCloseMountHandle(Package->DLCHandle);
 		Package->DLCHandle = nullptr;
@@ -479,11 +479,11 @@ void FGDKPlatformDLC::Mount_MountPlugin_GameThread( TSharedPtr<FPackageData> Pac
 				IPakFile* PakFile = FCoreDelegates::MountPak.IsBound() ? FCoreDelegates::MountPak.Execute(PakFileName, INDEX_NONE) : nullptr;
 				if (PakFile)
 				{
-					UE_LOG(LogPlatformDLC, Log, TEXT("Successfully mounted %s"), *PakFileName);
+					UE_LOGF(LogPlatformDLC, Log, "Successfully mounted %ls", *PakFileName);
 				}
 				else
 				{
-					UE_LOG(LogPlatformDLC, Log, TEXT("Failed to mount %s"), *PakFileName);
+					UE_LOGF(LogPlatformDLC, Log, "Failed to mount %ls", *PakFileName);
 				}
 			}
 		}
@@ -511,7 +511,7 @@ void FGDKPlatformDLC::Mount_MountPlugin_GameThread( TSharedPtr<FPackageData> Pac
 		}
 		else
 		{
-			UE_LOG(LogPlatformDLC, Warning, TEXT("Plugin %s is not marked for explicit loading - unmounting DLC %s may fail"), *PluginName, *Package->DLCName.ToString());
+			UE_LOGF(LogPlatformDLC, Warning, "Plugin %ls is not marked for explicit loading - unmounting DLC %ls may fail", *PluginName, *Package->DLCName.ToString());
 			IPluginManager::Get().MountNewlyCreatedPlugin(PluginName);
 		}
 
@@ -528,7 +528,7 @@ void FGDKPlatformDLC::Mount_MountPlugin_GameThread( TSharedPtr<FPackageData> Pac
 			}
 			else
 			{
-				UE_LOG(LogPlatformDLC, Error, TEXT("Failed to load plugin asset registry state %s"), *AssetRegistryFileName);
+				UE_LOGF(LogPlatformDLC, Error, "Failed to load plugin asset registry state %ls", *AssetRegistryFileName);
 			}
 		}
 	}
@@ -571,7 +571,7 @@ bool FGDKPlatformDLC::Unmount( FName DLCName )
 	TSharedPtr<FGDKPlatformDLC::FPackageData> Package = FindDLC(DLCName);
 	if (!Package.IsValid())
 	{
-		UE_LOG(LogPlatformDLC, Error, TEXT("DLC %s not known"), *DLCName.ToString());
+		UE_LOGF(LogPlatformDLC, Error, "DLC %ls not known", *DLCName.ToString());
 		return false;	
 	}
 	
@@ -591,7 +591,7 @@ bool FGDKPlatformDLC::Unmount( FName DLCName )
 			if (Package->DLCPlugin->GetDescriptor().bExplicitlyLoaded)
 			{
 				bool bResult = IPluginManager::Get().UnmountExplicitlyLoadedPlugin(PluginName, &FailureReason);
-				UE_CLOG(!bResult, LogPlatformDLC, Warning, TEXT("Failed to unmount plugin %s : %s"), *PluginName, *FailureReason.ToString());
+				UE_CLOGF(!bResult, LogPlatformDLC, Warning, "Failed to unmount plugin %ls : %ls", *PluginName, *FailureReason.ToString());
 
 				IPluginManager::Get().RemoveFromPluginsList( Package->DLCPluginFilePath );
 			}
@@ -617,11 +617,11 @@ bool FGDKPlatformDLC::Unmount( FName DLCName )
 					bool bUnmounted = FCoreDelegates::OnUnmountPak.IsBound() ? FCoreDelegates::OnUnmountPak.Execute(PakFileName) : false;
 					if (bUnmounted)
 					{
-						UE_LOG(LogPlatformDLC, Log, TEXT("Successfully unmounted %s"), *PakFileName);
+						UE_LOGF(LogPlatformDLC, Log, "Successfully unmounted %ls", *PakFileName);
 					}
 					else
 					{
-						UE_LOG(LogPlatformDLC, Log, TEXT("Failed to unmount %s"), *PakFileName);
+						UE_LOGF(LogPlatformDLC, Log, "Failed to unmount %ls", *PakFileName);
 					}
 				}
 			}
@@ -680,7 +680,7 @@ void FGDKPlatformDLC::OnInstallationProgressChanged(void* Context, XPackageInsta
 		Package->CachedTotalBytes = Progress.totalBytes;
 
 		const float Percent = (Progress.totalBytes > 0) ? 100.0f * (float)Progress.installedBytes / (float)Progress.totalBytes : 0.0f;
-		UE_LOG(LogPlatformDLC, Verbose, TEXT("DLC %s download progress changed: %20llu / %20llu bytes  (%6.2f%%)  %s"), *Package->DLCName.ToString(), Progress.installedBytes, Progress.totalBytes, Percent, Progress.completed ? TEXT("Completed") : TEXT(""));
+		UE_LOGF(LogPlatformDLC, Verbose, "DLC %ls download progress changed: %20llu / %20llu bytes  (%6.2f%%)  %ls", *Package->DLCName.ToString(), Progress.installedBytes, Progress.totalBytes, Percent, Progress.completed ? TEXT("Completed") : TEXT(""));
 	}
 }
 
@@ -724,7 +724,7 @@ bool FGDKPlatformDLC::EnsureValidStoreContext()
 		HRESULT hResult = XStoreCreateContext(CurrentStoreUser, &CurrentStoreContext);
 		if (FAILED(hResult))
 		{
-			UE_LOG(LogPlatformDLC, Error, TEXT("Failed to create store context for user %s : 0x%X"), *LexToString(CurrentStoreUser), hResult);
+			UE_LOGF(LogPlatformDLC, Error, "Failed to create store context for user %ls : 0x%X", *LexToString(CurrentStoreUser), hResult);
 			return false;
 		}
 	}
@@ -789,7 +789,7 @@ bool FGDKPlatformDLC::Mount( FName DLCName )
 
 	if (Package->DownloadState != EDownloadState::Downloaded)
 	{
-		UE_LOG(LogPlatformDLC, Error, TEXT("DLC %s must be downloaded before it can be mounted"), *DLCName.ToString());
+		UE_LOGF(LogPlatformDLC, Error, "DLC %ls must be downloaded before it can be mounted", *DLCName.ToString());
 		return false;
 	}
 
@@ -872,7 +872,7 @@ FGDKPlatformDLC::FOnDLCNotification& FGDKPlatformDLC::OnNotification()
 
 void FGDKPlatformDLC::PostNotification(FName DLCName, ENotification Notification, bool bSuccess)
 {
-	UE_LOG(LogPlatformDLC, Log, TEXT("PostNotification %s: %s %s"), *DLCName.ToString(), *LexToString(Notification), *LexToString(bSuccess));
+	UE_LOGF(LogPlatformDLC, Log, "PostNotification %ls: %ls %ls", *DLCName.ToString(), *LexToString(Notification), *LexToString(bSuccess));
 	ExecuteOnGameThread( UE_SOURCE_LOCATION, [this, DLCName, Notification, bSuccess]
 	{
 		OnNotificationDelegate.Broadcast(DLCName, Notification, bSuccess);
@@ -964,11 +964,11 @@ void FGDKPlatformDLC::FPackageData::CreateInstallationMonitor(const char* Identi
 			CachedTotalBytes = Progress.totalBytes;
 
 			hResult = XPackageRegisterInstallationProgressChanged(InstallationMonitorHandle, &Context, &FGDKPlatformDLC::OnInstallationProgressChanged, &InstallationProgressToken);
-			UE_CLOG(FAILED(hResult), LogPlatformDLC, Warning, TEXT("Failed to register installation progress callback for %s : 0x%X"), *PackageName, hResult);
+			UE_CLOGF(FAILED(hResult), LogPlatformDLC, Warning, "Failed to register installation progress callback for %ls : 0x%X", *PackageName, hResult);
 		}
 		else
 		{
-			UE_LOG(LogPlatformDLC, Warning, TEXT("Failed to create installation monitor for %s : 0x%X"), *PackageName, hResult);
+			UE_LOGF(LogPlatformDLC, Warning, "Failed to create installation monitor for %ls : 0x%X", *PackageName, hResult);
 		}
 	}
 }
@@ -1020,7 +1020,7 @@ bool FGDKPlatformDLC::Uninstall( FName DLCName )
 		}
 		else
 		{
-			UE_LOG(LogPlatformDLC, Error, TEXT("DLC %s must be unmounted before it can be uninstalled"), *DLCName.ToString());
+			UE_LOGF(LogPlatformDLC, Error, "DLC %ls must be unmounted before it can be uninstalled", *DLCName.ToString());
 			return false;
 		}
 
@@ -1073,13 +1073,13 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 			hResult = XStoreDownloadAndInstallPackagesResultCount( AsyncBlock, &NumPackages );
 			if (FAILED(hResult) || NumPackages == 0)
 			{
-				UE_LOG(LogPlatformDLC, Error, TEXT("failed to get installing packages count for %s : 0x%X"), *DLCName.ToString(), hResult );
+				UE_LOGF(LogPlatformDLC, Error, "failed to get installing packages count for %ls : 0x%X", *DLCName.ToString(), hResult );
 				PostNotification(DLCName, ENotification::Downloaded, false);
 				return;
 			}
 			if (NumPackages > 1) // download will still trigger XPackageRegisterPackageInstalled
 			{
-				UE_LOG(LogPlatformDLC, Error, TEXT("expected to get 1 package being downloaded for %s, but got %d. Installation progress will not be tracked"), *DLCName.ToString(), NumPackages );
+				UE_LOGF(LogPlatformDLC, Error, "expected to get 1 package being downloaded for %ls, but got %d. Installation progress will not be tracked", *DLCName.ToString(), NumPackages );
 				return;
 			}
 
@@ -1087,13 +1087,13 @@ bool FGDKPlatformDLC::Download( FName DLCName )
 			hResult = XStoreDownloadAndInstallPackagesResult( AsyncBlock, 1, &PackageIdentifier );
 			if (FAILED(hResult))
 			{
-				UE_LOG(LogPlatformDLC, Error, TEXT("failed to get installing package identifier for %s : 0x%X"), *DLCName.ToString(), hResult );
+				UE_LOGF(LogPlatformDLC, Error, "failed to get installing package identifier for %ls : 0x%X", *DLCName.ToString(), hResult );
 				PostNotification(DLCName, ENotification::Downloaded, false);
 				return;
 			}
 
 			// the download was successfully started. we must have a valid license for this before we can mount it
-			UE_LOG(LogPlatformDLC, Log, TEXT("Downloading package %s for DLC %s"), UTF8_TO_TCHAR(PackageIdentifier), *DLCName.ToString() );
+			UE_LOGF(LogPlatformDLC, Log, "Downloading package %ls for DLC %ls", UTF8_TO_TCHAR(PackageIdentifier), *DLCName.ToString() );
 			{
 				FScopeLock Lock(&PackageDataLock);
 				Package->OnDownloading(PackageIdentifier);

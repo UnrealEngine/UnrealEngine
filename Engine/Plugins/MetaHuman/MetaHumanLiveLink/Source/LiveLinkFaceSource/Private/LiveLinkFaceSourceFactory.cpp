@@ -20,7 +20,7 @@ FText ULiveLinkFaceSourceFactory::GetSourceTooltip() const
 
 TSharedPtr<ILiveLinkSource> ULiveLinkFaceSourceFactory::CreateSource(const FString& InConnectionString) const
 {
-	UE_LOG(LogLiveLinkFaceSourceFactory, Verbose, TEXT("Creating source using connection string '%s'"), *InConnectionString);
+	UE_LOGF(LogLiveLinkFaceSourceFactory, Verbose, "Creating source using connection string '%ls'", *InConnectionString);
 	return MakeShared<FLiveLinkFaceSource>(InConnectionString);
 }
 

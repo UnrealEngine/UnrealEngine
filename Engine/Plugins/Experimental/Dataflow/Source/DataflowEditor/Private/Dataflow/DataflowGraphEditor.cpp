@@ -523,7 +523,7 @@ EMessageSeverity::Type SDataflowGraphEditor::GetMessageMaxSeverity(const UDatafl
 
 void SDataflowGraphEditor::EvaluateNode()
 {
-	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("SDataflowGraphEditor::EvaluateNode(): Nodes [%s]"),
+	UE_LOGF(LogChaosDataflow, VeryVerbose, "SDataflowGraphEditor::EvaluateNode(): Nodes [%ls]",
 		*FString::JoinBy(GetSelectedNodes().Array(), TEXT(", "), [](const UObject* SelectedNode)
 			{
 				return Cast<UDataflowEdNode>(SelectedNode) && Cast<UDataflowEdNode>(SelectedNode)->GetDataflowNode() ? 
@@ -793,7 +793,7 @@ void SDataflowGraphEditor::OnDragEnter(const FGeometry& MyGeometry, const FDragD
 	//	ActionContext.StepIndex = StepData->StepIndex;
 	//	DataprepDragDropOp->SetHoveredDataprepActionContext(ActionContext);
 	}
-	UE_LOG(SDataflowGraphEditorLog, All, TEXT("SDataflowGraphEditor::OnDragEnter"));
+	UE_LOGF(SDataflowGraphEditorLog, All, "SDataflowGraphEditor::OnDragEnter");
 
 }
 void SDataflowGraphEditor::OnDragLeave(const FDragDropEvent& DragDropEvent)
@@ -802,7 +802,7 @@ void SDataflowGraphEditor::OnDragLeave(const FDragDropEvent& DragDropEvent)
 	{
 		// DataflowDragDropOp->SetHoveredDataprepActionContext(TOptional<FDataprepSchemaActionContext>());
 	}
-	UE_LOG(SDataflowGraphEditorLog, All, TEXT("SDataflowGraphEditor::OnDragLeave"));
+	UE_LOGF(SDataflowGraphEditorLog, All, "SDataflowGraphEditor::OnDragLeave");
 }
 */
 

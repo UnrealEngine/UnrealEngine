@@ -24,14 +24,14 @@ UPackage* UPCGAlembicToPCGAssetExporter::UpdateAsset(const FAssetData& PCGAsset)
 	UPCGDataAsset* Asset = Cast<UPCGDataAsset>(PCGAsset.GetAsset());
 	if (!Asset)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Asset '%s' isn't a PCG data asset or could not be properly loaded."), *PCGAsset.GetObjectPathString());
+		UE_LOGF(LogPCG, Error, "Asset '%ls' isn't a PCG data asset or could not be properly loaded.", *PCGAsset.GetObjectPathString());
 		return nullptr;
 	}
 
 	UPackage* Package = Asset->GetPackage();
 	if (!Package)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Unable to retrieve package from Asset '%s'."), *PCGAsset.GetObjectPathString());
+		UE_LOGF(LogPCG, Error, "Unable to retrieve package from Asset '%ls'.", *PCGAsset.GetObjectPathString());
 		return nullptr;
 	}
 

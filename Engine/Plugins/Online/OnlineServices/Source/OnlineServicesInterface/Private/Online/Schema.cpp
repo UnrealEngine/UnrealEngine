@@ -81,30 +81,30 @@ void LogSchemaDefinition(const FSchemaDefinition& Definition)
 
 		const FString SchemaName = Definition.Id.ToString();
 		const FString ParentSchema = GetParentString(Definition);
-		UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition] SchemaName: [%s]"), *SchemaName);
+		UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition] SchemaName: [%ls]", *SchemaName);
 		UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition][%s] CompatabilityId: [0x%08" INT64_X_FMT "]"), *SchemaName, Definition.CompatibilityId);
 		if (!ParentSchema.IsEmpty())
 		{
-			UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition][%s] Parent: [%s]"), *SchemaName, *ParentSchema);
+			UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition][%ls] Parent: [%ls]", *SchemaName, *ParentSchema);
 		}
-		UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition][%s] Categories: [%s]"), *SchemaName, *GetCategoryString(Definition));
+		UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition][%ls] Categories: [%ls]", *SchemaName, *GetCategoryString(Definition));
 		for (const TPair<FSchemaCategoryId, FSchemaCategoryDefinition>& CategoryPair : Definition.Categories)
 		{
 			const FSchemaCategoryDefinition& Category = CategoryPair.Value;
 			const FString CategoryName = Category.Id.ToString();
 			if (Category.SchemaCompatibilityAttributeId != FSchemaId())
 			{
-				UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition][%s][%s] SchemaCompatibilityAttributeId: [%s]"), *SchemaName, *CategoryName, *Category.SchemaCompatibilityAttributeId.ToString());
+				UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition][%ls][%ls] SchemaCompatibilityAttributeId: [%ls]", *SchemaName, *CategoryName, *Category.SchemaCompatibilityAttributeId.ToString());
 			}
 			if (Category.SchemaCompatibilityServiceAttributeId != FSchemaId())
 			{
-				UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition][%s][%s] SchemaCompatibilityServiceAttributeId: [%s]"), *SchemaName, *CategoryName, *Category.SchemaCompatibilityServiceAttributeId.ToString());
+				UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition][%ls][%ls] SchemaCompatibilityServiceAttributeId: [%ls]", *SchemaName, *CategoryName, *Category.SchemaCompatibilityServiceAttributeId.ToString());
 			}
 
 			for (const TPair<FSchemaAttributeId, FSchemaAttributeDefinition>& AttributeDefinitionPair : Category.SchemaAttributeDefinitions)
 			{
 				const FSchemaAttributeDefinition& AttributeDefinition = AttributeDefinitionPair.Value;
-				UE_LOG(LogOnlineSchema, Verbose, TEXT("[SchemaDefinition][%s][%s][%s] Type: [%s], Flags: [%s], MaxSize: [%d], ServiceAttributeId: [%s]"),
+				UE_LOGF(LogOnlineSchema, Verbose, "[SchemaDefinition][%ls][%ls][%ls] Type: [%ls], Flags: [%ls], MaxSize: [%d], ServiceAttributeId: [%ls]",
 				*SchemaName, *CategoryName, *AttributeDefinition.Id.ToString(), LexToString(AttributeDefinition.Type), *GetFlagsString(AttributeDefinition.Flags), AttributeDefinition.MaxSize, *AttributeDefinition.ServiceAttributeId.ToString());
 			}
 		}
@@ -124,7 +124,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that schema descriptor id has not already been used.
 		if (KnownSchemaServiceAttributeDescriptors.Contains(SchemaServiceAttributeDescriptor.Id))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Duplicate schema service attribute descriptor found: [%s]"), *SchemaServiceAttributeDescriptor.Id.ToString());
+			UE_LOGF(LogOnlineSchema, Error, "Duplicate schema service attribute descriptor found: [%ls]", *SchemaServiceAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 			continue;
 		}
@@ -139,7 +139,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that schema service descriptor id has not already been used.
 		if (KnownSchemaServiceDescriptors.Contains(SchemaServiceDescriptor.Id))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Duplicate schema service descriptor found: [%s]"), *SchemaServiceDescriptor.Id.ToString());
+			UE_LOGF(LogOnlineSchema, Error, "Duplicate schema service descriptor found: [%ls]", *SchemaServiceDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 			continue;
 		}
@@ -151,7 +151,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 			// Check that attribute ids are not reused.
 			if (SeenAttributes.Contains(SchemaServiceAttributeId))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema service attribute %s.%s: Attribute id has already been used."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema service attribute %ls.%ls: Attribute id has already been used.",
 					*SchemaServiceDescriptor.Id.ToString(),
 					*SchemaServiceAttributeId.ToString());
 				ParsedSuccessfully = false;
@@ -162,7 +162,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 			const FSchemaServiceAttributeDescriptor** SchemaServiceAttributeDescriptorPtr = KnownSchemaServiceAttributeDescriptors.Find(SchemaServiceAttributeId);
 			if (!SchemaServiceAttributeDescriptorPtr)
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema service attribute %s.%s: Attribute does not exist."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema service attribute %ls.%ls: Attribute does not exist.",
 					*SchemaServiceDescriptor.Id.ToString(),
 					*SchemaServiceAttributeId.ToString());
 				ParsedSuccessfully = false;
@@ -174,7 +174,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 			// Check that supported type has been set.
 			if (SupportedTypes == ESchemaServiceAttributeSupportedTypeFlags::None)
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema service attribute %s.%s: A valid supported type must be selected."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema service attribute %ls.%ls: A valid supported type must be selected.",
 					*SchemaServiceDescriptor.Id.ToString(),
 					*SchemaServiceAttributeDescriptor.Id.ToString());
 				ParsedSuccessfully = false;
@@ -183,7 +183,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 			// Check that variable length data has a set maximum length.
 			if (EnumHasAnyFlags(SupportedTypes, ESchemaServiceAttributeSupportedTypeFlags::String) && SchemaServiceAttributeDescriptor.MaxSize <= 0)
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema service attribute %s.%s: A valid max size must be set for variable length data."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema service attribute %ls.%ls: A valid max size must be set for variable length data.",
 					*SchemaServiceDescriptor.Id.ToString(),
 					*SchemaServiceAttributeDescriptor.Id.ToString());
 				ParsedSuccessfully = false;
@@ -193,7 +193,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 			const ESchemaServiceAttributeFlags ServiceAttributeFlags = BuildFlagsFromArray(SchemaServiceAttributeDescriptor.Flags);
 			if (!EnumHasAnyFlags(ServiceAttributeFlags, ESchemaServiceAttributeFlags::Public | ESchemaServiceAttributeFlags::Private))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema service attribute %s.%s: Either Public or Private visibility must be set."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema service attribute %ls.%ls: Either Public or Private visibility must be set.",
 					*SchemaServiceDescriptor.Id.ToString(),
 					*SchemaServiceAttributeDescriptor.Id.ToString());
 				ParsedSuccessfully = false;
@@ -210,7 +210,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that schema descriptor id has not already been used.
 		if (KnownSchemaCategoryDescriptors.Contains(SchemaCategoryDescriptor.Id))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Duplicate schema category descriptor found: %s"), *SchemaCategoryDescriptor.Id.ToString());
+			UE_LOGF(LogOnlineSchema, Error, "Duplicate schema category descriptor found: %ls", *SchemaCategoryDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 			continue;
 		}
@@ -220,7 +220,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		if (SchemaCategoryDescriptor.ServiceDescriptorId != FSchemaServiceDescriptorId()
 			&& !KnownSchemaServiceDescriptors.Contains(SchemaCategoryDescriptor.ServiceDescriptorId))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema category %s: Service descriptor id %s not found."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema category %ls: Service descriptor id %ls not found.",
 				*SchemaCategoryDescriptor.Id.ToString(),
 				*SchemaCategoryDescriptor.ServiceDescriptorId.ToString());
 			ParsedSuccessfully = false;
@@ -234,7 +234,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that schema descriptor id has not already been used.
 		if (KnownSchemaDescriptors.Contains(SchemaDescriptor.Id))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Duplicate schema descriptor found: %s"), *SchemaDescriptor.Id.ToString());
+			UE_LOGF(LogOnlineSchema, Error, "Duplicate schema descriptor found: %ls", *SchemaDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 			continue;
 		}
@@ -244,7 +244,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		if (SchemaDescriptor.ParentId == FSchemaId() && SchemaDescriptor.CategoryIds.IsEmpty())
 		{
 			// Error, base type must define at least one category
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema %s: Base schema must define at least one category."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema %ls: Base schema must define at least one category.",
 				*SchemaDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
@@ -253,7 +253,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		if (SchemaDescriptor.ParentId != FSchemaId() && !SchemaDescriptor.CategoryIds.IsEmpty())
 		{
 			// Error child cannot define categories
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema %s: Child schema cannot define categories."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema %ls: Child schema cannot define categories.",
 				*SchemaDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
@@ -263,7 +263,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		{
 			if (SeenCategoryIds.Contains(CategoryId))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema category %s.%s: Category id has already been used."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema category %ls.%ls: Category id has already been used.",
 					*SchemaDescriptor.Id.ToString(),
 					*CategoryId.ToString());
 				ParsedSuccessfully = false;
@@ -273,7 +273,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 
 			if (!KnownSchemaCategoryDescriptors.Contains(CategoryId))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema category %s.%s: Category does not exist."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema category %ls.%ls: Category does not exist.",
 					*SchemaDescriptor.Id.ToString(),
 					*CategoryId.ToString());
 				ParsedSuccessfully = false;
@@ -288,7 +288,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that schema descriptor id has not already been used.
 		if (KnownSchemaAttributeDescriptors.Contains(SchemaAttributeDescriptor.Id))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Duplicate schema attribute descriptor found: %s"), *SchemaAttributeDescriptor.Id.ToString());
+			UE_LOGF(LogOnlineSchema, Error, "Duplicate schema attribute descriptor found: %ls", *SchemaAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 			continue;
 		}
@@ -297,7 +297,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that a type has been set
 		if (SchemaAttributeDescriptor.Type == ESchemaAttributeType::None)
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: A valid type must be set."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: A valid type must be set.",
 				*SchemaAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
@@ -305,7 +305,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that variable length data has a set maximum length.
 		if (SchemaAttributeDescriptor.Type == ESchemaAttributeType::String && SchemaAttributeDescriptor.MaxSize <= 0)
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: A valid max size must be set for variable length data."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: A valid max size must be set for variable length data.",
 				*SchemaAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
@@ -313,7 +313,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that group id is valid.
 		if (SchemaAttributeDescriptor.UpdateGroupId < 0)
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: UpdateGroupId must be set to either 0 or a positive integer value."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: UpdateGroupId must be set to either 0 or a positive integer value.",
 				*SchemaAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
@@ -324,14 +324,14 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		{
 			if (SchemaAttributeDescriptor.Type != ESchemaAttributeType::Int64)
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: SchemaCompatibilityId field may only be set to Int64."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: SchemaCompatibilityId field may only be set to Int64.",
 					*SchemaAttributeDescriptor.Id.ToString());
 				ParsedSuccessfully = false;
 			}
 		
 			if (EnumHasAnyFlags(AttributeFlags, ESchemaAttributeFlags::Private))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: SchemaCompatibilityId attribute may not be private."),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: SchemaCompatibilityId attribute may not be private.",
 					*SchemaAttributeDescriptor.Id.ToString());
 				ParsedSuccessfully = false;
 			}
@@ -340,19 +340,19 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that public or private visibility has been set and is valid.
 		if (EnumHasAllFlags(AttributeFlags, ESchemaAttributeFlags::Public | ESchemaAttributeFlags::Private))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: Public and Private visibility are mutually exclusive."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: Public and Private visibility are mutually exclusive.",
 				*SchemaAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
 		if (!EnumHasAnyFlags(AttributeFlags, ESchemaAttributeFlags::Public | ESchemaAttributeFlags::Private))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: Either Public or Private visibility must be set."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: Either Public or Private visibility must be set.",
 				*SchemaAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
 		if (EnumHasAllFlags(AttributeFlags, ESchemaAttributeFlags::Searchable | ESchemaAttributeFlags::Private))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s: Searchable attributes may not be private."),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls: Searchable attributes may not be private.",
 				*SchemaAttributeDescriptor.Id.ToString());
 			ParsedSuccessfully = false;
 		}
@@ -368,7 +368,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		FCategoryToAttributesMap* FoundSchema = KnownSchemaCategoryAttributes.Find(SchemaCategoryAttributesDescriptor.SchemaId);
 		if (FoundSchema && FoundSchema->Contains(SchemaCategoryAttributesDescriptor.CategoryId))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Duplicate schema additional category attributes descriptor found: %s.%s"),
+			UE_LOGF(LogOnlineSchema, Error, "Duplicate schema additional category attributes descriptor found: %ls.%ls",
 				*SchemaCategoryAttributesDescriptor.SchemaId.ToString(),
 				*SchemaCategoryAttributesDescriptor.CategoryId.ToString());
 			ParsedSuccessfully = false;
@@ -378,7 +378,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that the schema exists
 		if (!KnownSchemaDescriptors.Contains(SchemaCategoryAttributesDescriptor.SchemaId))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid additional category attributes %s.%s: Schema does not exist"),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid additional category attributes %ls.%ls: Schema does not exist",
 				*SchemaCategoryAttributesDescriptor.SchemaId.ToString(),
 				*SchemaCategoryAttributesDescriptor.CategoryId.ToString());
 			ParsedSuccessfully = false;
@@ -388,7 +388,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		// Check that the category exists
 		if (!KnownSchemaCategoryDescriptors.Contains(SchemaCategoryAttributesDescriptor.CategoryId))
 		{
-			UE_LOG(LogOnlineSchema, Error, TEXT("Invalid additional category attributes %s.%s: Category does not exist"),
+			UE_LOGF(LogOnlineSchema, Error, "Invalid additional category attributes %ls.%ls: Category does not exist",
 				*SchemaCategoryAttributesDescriptor.SchemaId.ToString(),
 				*SchemaCategoryAttributesDescriptor.CategoryId.ToString());
 			ParsedSuccessfully = false;
@@ -401,7 +401,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 		{
 			if (SeenAttributeIds.Contains(AttributeId))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid category attributes %s.%s: Attribute %s duplicated"),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid category attributes %ls.%ls: Attribute %ls duplicated",
 					*SchemaCategoryAttributesDescriptor.SchemaId.ToString(),
 					*SchemaCategoryAttributesDescriptor.CategoryId.ToString(),
 					*AttributeId.ToString());
@@ -412,7 +412,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 
 			if (!KnownSchemaAttributeDescriptors.Contains(AttributeId))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Invalid category attributes %s.%s: Attribute %s does not exist"),
+				UE_LOGF(LogOnlineSchema, Error, "Invalid category attributes %ls.%ls: Attribute %ls does not exist",
 					*SchemaCategoryAttributesDescriptor.SchemaId.ToString(),
 					*SchemaCategoryAttributesDescriptor.CategoryId.ToString(),
 					*AttributeId.ToString());
@@ -448,7 +448,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 			// Check for circular dependencies in schema.
 			if (SchemaHierarchy.Contains(TestSchemaDescriptor->Id))
 			{
-				UE_LOG(LogOnlineSchema, Error, TEXT("Circular parent dependency found in schema: %s"), *SchemaDescriptorToVerify.Id.ToString());
+				UE_LOGF(LogOnlineSchema, Error, "Circular parent dependency found in schema: %ls", *SchemaDescriptorToVerify.Id.ToString());
 				ParsedSuccessfully = false;
 				break;
 			}
@@ -463,7 +463,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 				}
 				else
 				{
-					UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema %s: Parent schema %s does not exist."),
+					UE_LOGF(LogOnlineSchema, Error, "Invalid schema %ls: Parent schema %ls does not exist.",
 						*SchemaDescriptorToVerify.Id.ToString(),
 						*TestSchemaDescriptor->ParentId.ToString());
 					ParsedSuccessfully = false;
@@ -500,7 +500,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 				// Verify that the service descriptor is not reused between categories.
 				if (SeenSchemaServiceDescriptorIds.Find(SchemaCategoryDescriptor.ServiceDescriptorId) != nullptr)
 				{
-					UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema category %s.%s: Service descriptor id %s has already been used by another category."),
+					UE_LOGF(LogOnlineSchema, Error, "Invalid schema category %ls.%ls: Service descriptor id %ls has already been used by another category.",
 						*SchemaDescriptorToVerify.Id.ToString(),
 						*SchemaCategoryDescriptor.Id.ToString(),
 						*SchemaCategoryDescriptor.ServiceDescriptorId.ToString());
@@ -530,7 +530,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 					// Check that attribute ids are not reused.
 					if (SeenAttributes.Find(SchemaAttributeId))
 					{
-						UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s.%s.%s: Attribute id has already been used."),
+						UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls.%ls.%ls: Attribute id has already been used.",
 							*SchemaDescriptorToVerify.Id.ToString(),
 							*SchemaCategoryDescriptor.Id.ToString(),
 							*SchemaAttributeId.ToString());
@@ -551,7 +551,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 					// Check that searchable attributes only exist in a base schema.
 					if (EnumHasAllFlags(AttributeFlags, ESchemaAttributeFlags::Searchable) && SchemaHierarchyLayerId != RootSchemaId)
 					{
-						UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s.%s.%s: Searchable fields may only exist in the base schema."),
+						UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls.%ls.%ls: Searchable fields may only exist in the base schema.",
 							*SchemaDescriptorToVerify.Id.ToString(),
 							*SchemaCategoryDescriptor.Id.ToString(),
 							*SchemaAttributeDescriptor.Id.ToString());
@@ -563,7 +563,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 					{
 						if (SchemaHierarchyLayerId != RootSchemaId)
 						{
-							UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s.%s.%s: SchemaCompatibilityId field may only exist in the base schema."),
+							UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls.%ls.%ls: SchemaCompatibilityId field may only exist in the base schema.",
 								*SchemaDescriptorToVerify.Id.ToString(),
 								*SchemaCategoryDescriptor.Id.ToString(),
 								*SchemaAttributeDescriptor.Id.ToString());
@@ -572,7 +572,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 
 						if (SeenSchemaCompatibilityAttributeId != FSchemaId())
 						{
-							UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema attribute %s.%s.%s: SchemaCompatibilityId field has already been used by attribute %s."),
+							UE_LOGF(LogOnlineSchema, Error, "Invalid schema attribute %ls.%ls.%ls: SchemaCompatibilityId field has already been used by attribute %ls.",
 								*SchemaDescriptorToVerify.Id.ToString(),
 								*SchemaCategoryDescriptor.Id.ToString(),
 								*SchemaAttributeDescriptor.Id.ToString(),
@@ -783,7 +783,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 							}
 							else
 							{
-								UE_LOG(LogOnlineSchema, Error, TEXT("Failed to find service attribute to fit schema attribute %s.%s.%s."),
+								UE_LOGF(LogOnlineSchema, Error, "Failed to find service attribute to fit schema attribute %ls.%ls.%ls.",
 									*SchemaDefinition->Id.ToString(),
 									*SchemaCategoryDefinition.Id.ToString(),
 									*SchemaAttributeDefinition.Id.ToString());
@@ -802,7 +802,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 				const uint32 SchemaIdCrc = SchemaNameCrc32(SchemaDefinition->Id);
 				if (SeenSchemaCrcs.Find(SchemaIdCrc) != nullptr)
 				{
-					UE_LOG(LogOnlineSchema, Error, TEXT("Invalid schema %s: CRC collision processing schema name, please rename the schema to avoid collision."),
+					UE_LOGF(LogOnlineSchema, Error, "Invalid schema %ls: CRC collision processing schema name, please rename the schema to avoid collision.",
 						*SchemaDefinition->Id.ToString());
 					ParsedSuccessfully = false;
 				}
@@ -811,7 +811,7 @@ bool FSchemaRegistry::ParseConfig(const FSchemaRegistryDescriptorConfig& Config)
 				const uint64 CompatibilityIdUint = (static_cast<uint64>(SchemaIdCrc) << 32) | SchemaDataCrc;
 				SchemaDefinition->CompatibilityId = *reinterpret_cast<const int64*>(&CompatibilityIdUint);
 
-				UE_LOG(LogOnlineSchema, Verbose, TEXT("Building compatability id: SchemaId: [%s], SchemaIdCrc: [0x%04X], SchemaDataCrc [0x%04X]."),
+				UE_LOGF(LogOnlineSchema, Verbose, "Building compatability id: SchemaId: [%ls], SchemaIdCrc: [0x%04X], SchemaDataCrc [0x%04X].",
 					*SchemaDefinition->Id.ToString(), SchemaIdCrc, SchemaDataCrc);
 			}
 
@@ -868,7 +868,7 @@ FSchemaCategoryInstanceBase::FSchemaCategoryInstanceBase(
 
 	if (!bInitSuccess)
 	{
-		UE_LOG(LogOnlineSchema, Error, TEXT("[FSchemaCategoryInstance] init failed. DerivedSchema[%s], BaseSchema[%s], CategoryId[%s]"),
+		UE_LOGF(LogOnlineSchema, Error, "[FSchemaCategoryInstance] init failed. DerivedSchema[%ls], BaseSchema[%ls], CategoryId[%ls]",
 			*DerivedSchemaId.ToString(),
 			*BaseSchemaId.ToString(),
 			*CategoryId.ToString());
@@ -892,7 +892,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 	const FSchemaCategoryDefinition* SchemaCategoryDefinition = nullptr;
 	if (!GetSerializationSchema(&SchemaDefinition, &SchemaCategoryDefinition))
 	{
-		UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] Serialization schema category definition not found."));
+		UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] Serialization schema category definition not found.");
 		return TOnlineResult<FSchemaCategoryInstancePrepareClientChanges>(Errors::InvalidState());
 	}
 
@@ -925,7 +925,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 		}
 		else
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] Schema change failed: NewDerivedSchema[%s], BaseSchema[%s]"),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] Schema change failed: NewDerivedSchema[%ls], BaseSchema[%ls]",
 				*Params.ClientChanges.SchemaId->ToString(),
 				*BaseSchemaCategoryDefinition->Id.ToString());
 			return TOnlineResult<FSchemaCategoryInstancePrepareClientChanges>(Errors::InvalidParams());
@@ -941,7 +941,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 		const FSchemaAttributeDefinition* AttributeDefinition = SchemaCategoryDefinition->SchemaAttributeDefinitions.Find(UpdatedAttributeId);
 		if (AttributeDefinition == nullptr)
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: Attribute definition does not exist in schema category."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: Attribute definition does not exist in schema category.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*UpdatedAttributeId.ToString());
@@ -951,7 +951,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 		// Schema compatibility id cannot be modified by client code.
 		if (EnumHasAnyFlags(AttributeDefinition->Flags, ESchemaAttributeFlags::SchemaCompatibilityId))
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: It is not valid to set SchemaCompatibilityId in an attribute update"),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: It is not valid to set SchemaCompatibilityId in an attribute update",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*AttributeDefinition->Id.ToString());
@@ -961,7 +961,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 		// Check that type matches.
 		if (AttributeDefinition->Type != UpdatedAttributeValue.GetType())
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: Attribute type %s does not match the expected type %s."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: Attribute type %ls does not match the expected type %ls.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*AttributeDefinition->Id.ToString(),
@@ -973,7 +973,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 		// Check that variable sized data fits within the service attribute.
 		if (AttributeDefinition->Type == ESchemaAttributeType::String && UpdatedAttributeValue.GetString().Len() > AttributeDefinition->MaxSize)
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: Variably sized attribute exceeds maximum defined length. %d > %d."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: Variably sized attribute exceeds maximum defined length. %d > %d.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*AttributeDefinition->Id.ToString(),
@@ -1008,7 +1008,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 			}
 			else
 			{
-				UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: Unable to find service attribute definition for service attribute %s."),
+				UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: Unable to find service attribute definition for service attribute %ls.",
 					*SchemaDefinition->Id.ToString(),
 					*SchemaCategoryDefinition->Id.ToString(),
 					*AttributeDefinition->Id.ToString(),
@@ -1026,7 +1026,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 			// Schema compatibility id cannot be modified by client code.
 			if (EnumHasAnyFlags(AttributeDefinition->Flags, ESchemaAttributeFlags::SchemaCompatibilityId))
 			{
-				UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: It is not valid to set SchemaCompatibilityId in an attribute update"),
+				UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: It is not valid to set SchemaCompatibilityId in an attribute update",
 					*SchemaDefinition->Id.ToString(),
 					*SchemaCategoryDefinition->Id.ToString(),
 					*AttributeDefinition->Id.ToString());
@@ -1046,7 +1046,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 		}
 		else
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: Attribute definition does not exist in schema category."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: Attribute definition does not exist in schema category.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*RemovedAttributeId.ToString());
@@ -1069,7 +1069,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 				}
 				else
 				{
-					UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: Unable to find service attribute definition for service attribute %s."),
+					UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: Unable to find service attribute definition for service attribute %ls.",
 						*SchemaDefinition->Id.ToString(),
 						*SchemaCategoryDefinition->Id.ToString(),
 						*AttributeDefinition->Id.ToString(),
@@ -1082,7 +1082,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareClientChanges> FSchemaCategoryInstan
 		}
 		else
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareClientChanges] %s.%s.%s: Failed to find attribute definition for SchemaCompatibilityId field."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareClientChanges] %ls.%ls.%ls: Failed to find attribute definition for SchemaCompatibilityId field.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->SchemaCompatibilityAttributeId.ToString());
@@ -1166,7 +1166,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> FSchemaCategoryInst
 	const FSchemaCategoryDefinition* SchemaCategoryDefinition = nullptr;
 	if (!GetSerializationSchema(&SchemaDefinition, &SchemaCategoryDefinition))
 	{
-		UE_LOG(LogOnlineSchema, Warning, TEXT("[CommitServiceSnapshot] Serialization schema category definition not found."));
+		UE_LOGF(LogOnlineSchema, Warning, "[CommitServiceSnapshot] Serialization schema category definition not found.");
 		return TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot>(Errors::InvalidState());
 	}
 
@@ -1217,7 +1217,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> FSchemaCategoryInst
 		// Manual setting of schema id is only allowed when it cannot be detected from the service.
 		if (SchemaCompatibilityAttributeData)
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareServiceSnapshot] %s.%s: Unable to handle user schema swap when service defines a schema compatibility id."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareServiceSnapshot] %ls.%ls: Unable to handle user schema swap when service defines a schema compatibility id.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString());
 			return TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot>(Errors::InvalidParams());
@@ -1243,7 +1243,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> FSchemaCategoryInst
 		}
 		else
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareServiceSnapshot] %s.%s: Failed to find valid definition for SchemaId %s."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareServiceSnapshot] %ls.%ls: Failed to find valid definition for SchemaId %ls.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*Params.SchemaId->ToString());
@@ -1287,7 +1287,7 @@ TOnlineResult<FSchemaCategoryInstancePrepareServiceSnapshot> FSchemaCategoryInst
 		}
 		else
 		{
-			UE_LOG(LogOnlineSchema, Warning, TEXT("[PrepareServiceSnapshot] %s.%s.%s: Service attribute definition does not exist in schema category."),
+			UE_LOGF(LogOnlineSchema, Warning, "[PrepareServiceSnapshot] %ls.%ls.%ls: Service attribute definition does not exist in schema category.",
 				*SchemaDefinition->Id.ToString(),
 				*SchemaCategoryDefinition->Id.ToString(),
 				*SchemaServiceAttributeId.ToString());
@@ -1397,7 +1397,7 @@ bool FSchemaCategoryInstanceBase::VerifyBaseAttributeData(
 						}
 						else
 						{
-							UE_LOG(LogOnlineSchema, Warning, TEXT("[VerifyBaseAttributeData] %s.%s.%s: Unable to find service attribute definition for service attribute %s."),
+							UE_LOGF(LogOnlineSchema, Warning, "[VerifyBaseAttributeData] %ls.%ls.%ls: Unable to find service attribute definition for service attribute %ls.",
 								*BaseSchemaCategoryDefinition->Id.ToString(),
 								*BaseSchemaCategoryDefinition->Id.ToString(),
 								*AttributeDefinition->Id.ToString(),
@@ -1415,7 +1415,7 @@ bool FSchemaCategoryInstanceBase::VerifyBaseAttributeData(
 			}
 			else
 			{
-				UE_LOG(LogOnlineSchema, Verbose, TEXT("[VerifyBaseAttributeData] Schema attribute %s.%s.%s set with invalid type %s. Expected type %s"),
+				UE_LOGF(LogOnlineSchema, Verbose, "[VerifyBaseAttributeData] Schema attribute %ls.%ls.%ls set with invalid type %ls. Expected type %ls",
 					*BaseSchemaDefinition->Id.ToString(),
 					*BaseSchemaCategoryDefinition->Id.ToString(),
 					*AttributeDefinition->Id.ToString(),
@@ -1426,7 +1426,7 @@ bool FSchemaCategoryInstanceBase::VerifyBaseAttributeData(
 		}
 		else
 		{
-			UE_LOG(LogOnlineSchema, Verbose, TEXT("[VerifyBaseAttributeData] Attribute %s not found in schema definition %s.%s"),
+			UE_LOGF(LogOnlineSchema, Verbose, "[VerifyBaseAttributeData] Attribute %ls not found in schema definition %ls.%ls",
 				*Id.ToString(),
 				*BaseSchemaDefinition->Id.ToString(),
 				*BaseSchemaCategoryDefinition->Id.ToString());
@@ -1435,7 +1435,7 @@ bool FSchemaCategoryInstanceBase::VerifyBaseAttributeData(
 	}
 	else
 	{
-		UE_LOG(LogOnlineSchema, Verbose, TEXT("[VerifyBaseAttributeData] Unable to set attribute %s. Schema is not valid"),
+		UE_LOGF(LogOnlineSchema, Verbose, "[VerifyBaseAttributeData] Unable to set attribute %ls. Schema is not valid",
 			*Id.ToString());
 		return false;
 	}
@@ -1478,7 +1478,7 @@ bool FSchemaCategoryInstanceBase::InitializeSchemaDefinition(
 	}
 	else
 	{
-		UE_LOG(LogOnlineSchema, Error, TEXT("[InitializeSchemaDefinition] init error: Unable to find definition for schema %s"),
+		UE_LOGF(LogOnlineSchema, Error, "[InitializeSchemaDefinition] init error: Unable to find definition for schema %ls",
 			*SchemaId.ToString());
 		return false;
 	}
@@ -1497,7 +1497,7 @@ bool FSchemaCategoryInstanceBase::InitializeSchemaDefinition(
 	// Enforce parent <-> child relationship if needed.
 	if (OptionalBaseDefinition && !SchemaRegistry->IsSchemaChildOf(NewDefinition->Id, OptionalBaseDefinition->Id))
 	{
-		UE_LOG(LogOnlineSchema, Warning, TEXT("[InitializeSchemaDefinition] Invalid schema definition. New schema %s is not a child of %s."),
+		UE_LOGF(LogOnlineSchema, Warning, "[InitializeSchemaDefinition] Invalid schema definition. New schema %ls is not a child of %ls.",
 			*NewDefinition->Id.ToString(),
 			*OptionalBaseDefinition->Id.ToString());
 		return false;
@@ -1507,7 +1507,7 @@ bool FSchemaCategoryInstanceBase::InitializeSchemaDefinition(
 	const FSchemaCategoryDefinition* SchemaCategoryDefinition = NewDefinition->Categories.Find(CategoryId);
 	if (SchemaCategoryDefinition == nullptr)
 	{
-		UE_LOG(LogOnlineSchema, Error, TEXT("[InitializeSchemaDefinition] init error: Unable to find category %s in schema %s"),
+		UE_LOGF(LogOnlineSchema, Error, "[InitializeSchemaDefinition] init error: Unable to find category %ls in schema %ls",
 			*CategoryId.ToString(),
 			*NewDefinition->Id.ToString());
 		return false;

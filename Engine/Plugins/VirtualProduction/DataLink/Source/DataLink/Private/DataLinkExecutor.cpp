@@ -206,7 +206,7 @@ void FDataLinkExecutor::Next(const UDataLinkNode* InNode)
 		// If the next node is null, it should be the output node
 		if (!ensureAlways(Instance.DataLinkGraph && Instance.DataLinkGraph->GetOutputNode() == InNode))
 		{
-			UE_LOG(LogDataLink, Error, TEXT("[%s] Node ('%s') has no node to go to and it's not an output node!"), GetContextName().GetData(), *InNode->GetName());
+			UE_LOGF(LogDataLink, Error, "[%ls] Node ('%ls') has no node to go to and it's not an output node!", GetContextName().GetData(), *InNode->GetName());
 			BroadcastFailure();
 			return;
 		}
@@ -232,7 +232,7 @@ void FDataLinkExecutor::Fail(const UDataLinkNode* InNode)
 {
 	ValidateNodeExecutionStatus(InNode);
 
-	UE_LOG(LogDataLink, Log, TEXT("[%s] Node ('%s') has failed to execute. Data Link execution finished."), GetContextName().GetData(), *InNode->GetName());
+	UE_LOGF(LogDataLink, Log, "[%ls] Node ('%ls') has failed to execute. Data Link execution finished.", GetContextName().GetData(), *InNode->GetName());
 	BroadcastFailure();
 }
 
@@ -240,7 +240,7 @@ bool FDataLinkExecutor::ValidateRun()
 {
 	if (!Instance.DataLinkGraph)
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%.*s] Invalid Data Link specified!")
+		UE_LOGF(LogDataLink, Error, "[%.*ls] Invalid Data Link specified!"
 			, GetContextName().Len()
 			, GetContextName().GetData());
 		return false;
@@ -255,7 +255,7 @@ bool FDataLinkExecutor::ValidateRun()
 
 	if (Instance.InputData.Num() != InputPinCount)
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%.*s] DataLink Graph '%s' requires %d inputs but %d were provided")
+		UE_LOGF(LogDataLink, Error, "[%.*ls] DataLink Graph '%ls' requires %d inputs but %d were provided"
 			, GetContextName().Len()
 			, GetContextName().GetData()
 			, *Instance.DataLinkGraph->GetName()
@@ -274,7 +274,7 @@ bool FDataLinkExecutor::ValidateRun()
 
 			if (InPinReference.Pin->Struct && InPinReference.Pin->Struct != Instance.InputData[CurrentPinIndex].Data.GetScriptStruct())
 			{
-				UE_LOG(LogDataLink, Error, TEXT("[%.*s] Input pin (%s': input struct '%s', owner '%s') is not compatible with input data view '%s'")
+				UE_LOGF(LogDataLink, Error, "[%.*ls] Input pin (%ls': input struct '%ls', owner '%ls') is not compatible with input data view '%ls'"
 					, GetContextName().Len()
 					, GetContextName().GetData()
 					, *InPinReference.Pin->Name.ToString()
@@ -300,7 +300,7 @@ bool FDataLinkExecutor::ValidateGraphOutputNode()
 	const UDataLinkNode* OutputNode = Instance.DataLinkGraph->GetOutputNode();
 	if (!OutputNode)
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%.*s] Invalid Data Link output node! Graph: %s")
+		UE_LOGF(LogDataLink, Error, "[%.*ls] Invalid Data Link output node! Graph: %ls"
 			, GetContextName().Len()
 			, GetContextName().GetData()
 			, *Instance.DataLinkGraph->GetName());
@@ -315,7 +315,7 @@ bool FDataLinkExecutor::ValidateGraphOutputNode()
 		// Todo: consider possible option in executor arguments to not do any compilation even if the graph is in a bad state and just fail execution 
 		if (UE::DataLink::OnRequestCompilation.IsBound())
 		{
-			UE_LOG(LogDataLink, Warning, TEXT("[%.*s] Output pin name '%s' was not found as a valid pin name in output node '%s' in Data Link Graph '%s'. Recompiling graph...")
+			UE_LOGF(LogDataLink, Warning, "[%.*ls] Output pin name '%ls' was not found as a valid pin name in output node '%ls' in Data Link Graph '%ls'. Recompiling graph..."
 				, GetContextName().Len()
 				, GetContextName().GetData()
 				, *OutputPinName.ToString()
@@ -325,7 +325,7 @@ bool FDataLinkExecutor::ValidateGraphOutputNode()
 			const EGraphCompileStatus Result = UE::DataLink::OnRequestCompilation.Execute(Instance.DataLinkGraph);
 			if (Result != EGraphCompileStatus::UpToDate)
 			{
-				UE_LOG(LogDataLink, Error, TEXT("[%.*s] Graph '%s' failed to compile. Recompile graph manually.")
+				UE_LOGF(LogDataLink, Error, "[%.*ls] Graph '%ls' failed to compile. Recompile graph manually."
 					, GetContextName().Len()
 					, GetContextName().GetData()
 					, *Instance.DataLinkGraph->GetName());
@@ -334,7 +334,7 @@ bool FDataLinkExecutor::ValidateGraphOutputNode()
 		}
 		else
 		{
-			UE_LOG(LogDataLink, Error, TEXT("[%.*s] Output pin name '%s' was not found as a valid pin name in output node '%s' in Data Link Graph '%s'. Recompile Graph manually.")
+			UE_LOGF(LogDataLink, Error, "[%.*ls] Output pin name '%ls' was not found as a valid pin name in output node '%ls' in Data Link Graph '%ls'. Recompile Graph manually."
 				, GetContextName().Len()
 				, GetContextName().GetData()
 				, *OutputPinName.ToString()
@@ -351,7 +351,7 @@ bool FDataLinkExecutor::ValidateInputPins(TConstArrayView<FDataLinkPinReference>
 {
 	if (!ensureAlways(InInputPins.Num() == InInputDataViews.Num()))
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%s] Input Pin count %d does not match Input Data View %d")
+		UE_LOGF(LogDataLink, Error, "[%ls] Input Pin count %d does not match Input Data View %d"
 			, GetContextName().GetData()
 			, InInputPins.Num()
 			, InInputDataViews.Num());
@@ -366,7 +366,7 @@ bool FDataLinkExecutor::ValidateInputPins(TConstArrayView<FDataLinkPinReference>
 		const FConstStructView& InputData = InInputDataViews[InputIndex];
 		if (InputPin->Struct && InputPin->Struct != InputData.GetScriptStruct())
 		{
-			UE_LOG(LogDataLink, Error, TEXT("[%s] Input Data struct '%s' does not match expected input pin '%s' of type '%s'")
+			UE_LOGF(LogDataLink, Error, "[%ls] Input Data struct '%ls' does not match expected input pin '%ls' of type '%ls'"
 				, GetContextName().GetData()
 				, *GetNameSafe(InputData.GetScriptStruct())
 				, *InputPin->Name.ToString()
@@ -546,12 +546,12 @@ bool FDataLinkExecutor::ValidateNodeExecutionStatus(const UDataLinkNode* InNode)
 #if !NO_LOGGING
 	if (UE::DataLink::Private::CVarDataLinkDebugNodeData.GetValueOnGameThread())
 	{
-		UE_LOG(LogDataLink, Log, TEXT("[%.*s] Node %s Finished Execution."
+		UE_LOGF(LogDataLink, Log, "[%.*ls] Node %ls Finished Execution."
 			"\n-------------------------------------------------------------"
-			"\nINPUT PINS:\n%s"
+			"\nINPUT PINS:\n%ls"
 			"\n-------------------------------------------------------------"
-			"\nOUTPUT PINS:\n%s"
-			"\n-------------------------------------------------------------")
+			"\nOUTPUT PINS:\n%ls"
+			"\n-------------------------------------------------------------"
 			, GetContextName().Len(), GetContextName().GetData()
 			, *InNode->GetName()
 			, *NodeInstance->GetInputDataViewer().ToDebugString()

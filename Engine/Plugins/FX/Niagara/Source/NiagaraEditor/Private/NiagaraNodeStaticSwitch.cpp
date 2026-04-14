@@ -612,7 +612,7 @@ void UNiagaraNodeStaticSwitch::UpdateCompilerConstantValue(FTranslator* Translat
 
 			if (UNiagaraScript::LogCompileStaticVars != 0)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Static Switch Value: %d  Name: \"%s\""), SwitchValue, *GetPathName());
+				UE_LOGF(LogNiagaraEditor, Log, "Static Switch Value: %d  Name: \"%ls\"", SwitchValue, *GetPathName());
 			}
 			return;
 		}
@@ -879,7 +879,7 @@ void UNiagaraNodeStaticSwitch::ResolveNumerics(const UEdGraphSchema_Niagara* Sch
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Invalid index on UNiagaraNodeStaticSwitch::ResolveNumerics %s, OptionIdx: %d VarIdx: %d MaxIndex: %d"), *GetPathName(), j, VarIdx, MainInputPins.Num())
+				UE_LOGF(LogNiagaraEditor, Warning, "Invalid index on UNiagaraNodeStaticSwitch::ResolveNumerics %ls, OptionIdx: %d VarIdx: %d MaxIndex: %d", *GetPathName(), j, VarIdx, MainInputPins.Num())
 			}
 		}
 
@@ -1034,7 +1034,7 @@ void UNiagaraNodeStaticSwitch::PostLoad()
 
 			if (IsStaticSwitch.IsSet() && *IsStaticSwitch == false)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Static switch constant \"%s\" in \"%s\" didn't have static switch meta-data conversion set properly. Fixing now."), *InputParameterName.ToString(), *GetPathName())
+				UE_LOGF(LogNiagaraEditor, Log, "Static switch constant \"%ls\" in \"%ls\" didn't have static switch meta-data conversion set properly. Fixing now.", *InputParameterName.ToString(), *GetPathName())
 				NiagaraGraph->SetIsStaticSwitch(Variable, true);
 				MarkNodeRequiresSynchronization(TEXT("Static switch metadata updated"), true);
 			}
@@ -1123,7 +1123,7 @@ void UNiagaraNodeStaticSwitch::BuildParameterMapHistory(FNiagaraParameterMapHist
 
 			if (UNiagaraScript::LogCompileStaticVars != 0)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Static Switch Value: %d  Name: \"%s\"  SwitchInputParameterName:\"%s\""), SelectorValue, *GetPathName(), *InputParameterName.ToString());
+				UE_LOGF(LogNiagaraEditor, Log, "Static Switch Value: %d  Name: \"%ls\"  SwitchInputParameterName:\"%ls\"", SelectorValue, *GetPathName(), *InputParameterName.ToString());
 			}
 		}
 	}

@@ -140,7 +140,7 @@ void FVirtualWinApiHooks::Initialize(bool bInLight)
 	LONG Result = DetourTransactionCommit();
 	if (Result != NO_ERROR)
 	{
-		UE_LOG(LogMemory, Warning, TEXT("Memory trace failed to install hooks. Detours returned 0x%08x"), Result);
+		UE_LOGF(LogMemory, Warning, "Memory trace failed to install hooks. Detours returned 0x%08x", Result);
 	}
 }
 

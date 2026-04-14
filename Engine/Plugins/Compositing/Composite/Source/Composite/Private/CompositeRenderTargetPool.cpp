@@ -139,7 +139,7 @@ void FCompositeRenderTargetPool::ReleaseTarget(TObjectPtr<UTextureRenderTarget2D
 	}
 	else
 	{
-		UE_LOG(LogComposite, Warning, TEXT("Attempting to release a render target that doesn't belong to this pool."));
+		UE_LOGF(LogComposite, Warning, "Attempting to release a render target that doesn't belong to this pool.");
 	}
 }
 
@@ -165,7 +165,7 @@ void FCompositeRenderTargetPool::ReleaseAssigneeTargets(UObject* InAssignee)
 
 void FCompositeRenderTargetPool::EmptyPool(bool bInForceCollectGarbage)
 {
-	UE_LOG(LogComposite, VeryVerbose, TEXT("Empty pool."));
+	UE_LOGF(LogComposite, VeryVerbose, "Empty pool.");
 
 	for (auto DescIt = PooledTargets.CreateIterator(); DescIt; ++DescIt)
 	{
@@ -190,7 +190,7 @@ void FCompositeRenderTargetPool::Empty()
 	constexpr bool bForceCollectGarbage = false;
 	EmptyPool(bForceCollectGarbage);
 
-	UE_LOG(LogComposite, VeryVerbose, TEXT("Empty assigned render target."));
+	UE_LOGF(LogComposite, VeryVerbose, "Empty assigned render target.");
 
 	for (auto TargetIt = AssignedTargets.CreateIterator(); TargetIt; ++TargetIt)
 	{
@@ -284,7 +284,7 @@ void FCompositeRenderTargetPool::Tick(float /*DeltaSeconds*/)
 		{
 			TargetIt.RemoveCurrent();
 
-			UE_LOG(LogComposite, Display, TEXT("Releasing assigned render target with invalid assignee object - possible leak?"));
+			UE_LOGF(LogComposite, Display, "Releasing assigned render target with invalid assignee object - possible leak?");
 		}
 	}
 }

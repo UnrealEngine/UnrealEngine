@@ -316,7 +316,7 @@ void UNiagaraNodeOutput::BuildParameterMapHistory(FNiagaraParameterMapHistoryBui
 					int32 ParamMapIdx = OutHistory.TraceParameterMapOutputPin(Pin->LinkedTo[0]);			
 					if (UNiagaraScript::LogCompileStaticVars > 0)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Build Parameter Map History: %s %s PMapIdx: %d"), *GetClass()->GetName(), *GetNodeTitle(ENodeTitleType::FullTitle).ToString(), ParamMapIdx);
+						UE_LOGF(LogNiagaraEditor, Log, "Build Parameter Map History: %ls %ls PMapIdx: %d", *GetClass()->GetName(), *GetNodeTitle(ENodeTitleType::FullTitle).ToString(), ParamMapIdx);
 					}
 					OutHistory.RegisterParameterMapPin(ParamMapIdx, Pin);
 				}

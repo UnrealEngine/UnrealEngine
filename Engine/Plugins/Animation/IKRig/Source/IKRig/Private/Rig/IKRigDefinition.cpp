@@ -368,7 +368,7 @@ void UIKRigDefinition::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("IK Rig: unable to load old UObject based solver type. Conversion failed for type:  %s"), *Solver->GetName());
+			UE_LOGF(LogTemp, Warning, "IK Rig: unable to load old UObject based solver type. Conversion failed for type:  %ls", *Solver->GetName());
 		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -63,8 +63,8 @@ void FFloatArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(PF_R32_FLOAT));
 
-		UE_LOG(LogFleshDeformerBuffers, Log,
-			TEXT("FFloatArrayBufferWithSRV - '%s' - Buffer size: %d, Array num: %d"),
+		UE_LOGF(LogFleshDeformerBuffers, Log,
+			"FFloatArrayBufferWithSRV - '%ls' - Buffer size: %d, Array num: %d",
 			*BufferName, Array.Num() * sizeof(float), Array.Num());
 	}
     else
@@ -135,8 +135,8 @@ void FHalfArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(PF_R16F));
 
-		UE_LOG(LogFleshDeformerBuffers, Log,
-			TEXT("FHalfArrayBufferWithSRV - '%s' - Buffer size: %d, Array num: %d"),
+		UE_LOGF(LogFleshDeformerBuffers, Log,
+			"FHalfArrayBufferWithSRV - '%ls' - Buffer size: %d, Array num: %d",
 			*BufferName, GetBufferSize(), NumValues);
 	}
     else
@@ -336,8 +336,8 @@ void FIndexArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 				int32 Orig = Array[i];
 				check(Orig == UnpackedInt);
 			}
-			UE_LOG(LogFleshDeformerBuffers, Log,
-				TEXT("FIndexArrayBufferWithSRV - TEST_UNPACKING succeeded for %d values, packed into buffer size %d, %d bits per value."),
+			UE_LOGF(LogFleshDeformerBuffers, Log,
+				"FIndexArrayBufferWithSRV - TEST_UNPACKING succeeded for %d values, packed into buffer size %d, %d bits per value.",
 				NumIndices, BufferSize, (BufferSize / NumIndices));
 		}
 #endif
@@ -351,8 +351,8 @@ void FIndexArrayBufferWithSRV::InitRHI(FRHICommandListBase& RHICmdList)
 				.SetType(FRHIViewDesc::EBufferType::Typed)
 				.SetFormat(Format));
 
-		UE_LOG(LogFleshDeformerBuffers, Log,
-			TEXT("FIndexArrayBufferWithSRV - '%s' - Data stride: %d, Buffer size: %d, Input array size: %d"),
+		UE_LOGF(LogFleshDeformerBuffers, Log,
+			"FIndexArrayBufferWithSRV - '%ls' - Data stride: %d, Buffer size: %d, Input array size: %d",
 			*BufferName, DataStride, BufferSize, NumValues);
 	}
     else

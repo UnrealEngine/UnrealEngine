@@ -50,7 +50,7 @@ namespace Mdl
 				default:
 					break;
 			}
-			UE_LOG(LogMDLImporter, Error, TEXT("Unsupported channel count %d"), Channels);
+			UE_LOGF(LogMDLImporter, Error, "Unsupported channel count %d", Channels);
 			return nullptr;
 		}
 	}
@@ -72,7 +72,7 @@ namespace Mdl
 			    Transaction->access<mi::neuraylib::IMaterial_definition>(TCHAR_TO_ANSI(*MaterialInstanceDbName)));
 			if (MaterialCheck)
 			{
-				UE_LOG(LogMDLImporter, Log, TEXT("Material instance was already created %s"), *MaterialInstanceDbName);
+				UE_LOGF(LogMDLImporter, Log, "Material instance was already created %ls", *MaterialInstanceDbName);
 				// already created
 				return false;
 			}
@@ -124,13 +124,13 @@ namespace Mdl
 			uint64 ErrorCount = Context->get_error_messages_count();
 			if (ErrorCount != 0)
 			{
-				UE_LOG(LogMDLImporter, Error, TEXT("There were errors creating compiled material '%s':"), *MaterialInstanceDbName);
+				UE_LOGF(LogMDLImporter, Error, "There were errors creating compiled material '%ls':", *MaterialInstanceDbName);
 				for (uint64 Index = 0; Index < ErrorCount; Index++)
 				{
 					const mi::neuraylib::IMessage* Message = Context->get_error_message(Index);
 					if (Message)
 					{
-						UE_LOG(LogMDLImporter, Error, TEXT("Error %u: '%s'"), Index, ANSI_TO_TCHAR(Message->get_string()));
+						UE_LOGF(LogMDLImporter, Error, "Error %u: '%ls'", Index, ANSI_TO_TCHAR(Message->get_string()));
 					}
 				}
 				return false;

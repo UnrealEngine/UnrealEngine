@@ -97,7 +97,7 @@ static bool DeserializeResponseToStruct(void* OutStruct, UStruct& TypeInfo, FHtt
 
 	if (!bResult)
 	{
-		UE_LOG(LogLocalizationService, Warning, TEXT("%s"), *(ErrorText.ToString()));
+		UE_LOGF(LogLocalizationService, Warning, "%ls", *(ErrorText.ToString()));
 	}
 
 	return bResult;
@@ -823,7 +823,7 @@ void FOneSkyTranslationExportWorker::Query_HttpRequestComplete(FHttpRequestPtr H
 
 		if (!bResult)
 		{
-			UE_LOG(LogLocalizationService, Warning, TEXT("%s"), *(ErrorText.ToString()));
+			UE_LOGF(LogLocalizationService, Warning, "%ls", *(ErrorText.ToString()));
 			if (Command != nullptr)
 			{
 				Command->ErrorMessages.Add(ErrorText);

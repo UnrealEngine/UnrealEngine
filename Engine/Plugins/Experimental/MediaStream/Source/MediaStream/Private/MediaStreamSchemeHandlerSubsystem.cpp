@@ -13,13 +13,13 @@ UMediaStreamSchemeHandlerSubsystem* UMediaStreamSchemeHandlerSubsystem::Get()
 {
 	if (!UObjectInitialized())
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("UObject system not initialized in UMediaStreamSchemeHandlerSubsystem::Get"));
+		UE_LOGF(LogMediaStream, Error, "UObject system not initialized in UMediaStreamSchemeHandlerSubsystem::Get");
 		return nullptr;
 	}
 
 	if (!GEngine)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid GEngine in UMediaStreamSchemeHandlerSubsystem::Get"));
+		UE_LOGF(LogMediaStream, Error, "Invalid GEngine in UMediaStreamSchemeHandlerSubsystem::Get");
 		return nullptr;
 	}
 
@@ -27,7 +27,7 @@ UMediaStreamSchemeHandlerSubsystem* UMediaStreamSchemeHandlerSubsystem::Get()
 
 	if (!SchemeHandlerSubsystem)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Unable to find Media Source Url Handler Subsystem in UMediaStreamSchemeHandlerSubsystem::Get"));
+		UE_LOGF(LogMediaStream, Error, "Unable to find Media Source Url Handler Subsystem in UMediaStreamSchemeHandlerSubsystem::Get");
 		return nullptr;
 	}
 

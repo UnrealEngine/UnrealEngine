@@ -210,7 +210,7 @@ UMidiFile::ELoadResult UMidiFile::LoadStdMidiFile(
 		}
 		else
 		{
-			UE_LOG(LogMIDI, Error, TEXT("%s MIDI import failed. Midi data is malformed. Check the log for details."), *Filename);
+			UE_LOGF(LogMIDI, Error, "%ls MIDI import failed. Midi data is malformed. Check the log for details.", *Filename);
 		}
 		TheMidiData.Empty();
 		return ELoadResult::Failed;
@@ -492,7 +492,7 @@ void UMidiFile::QuantizeLengthToNearestPerfectSubdivision(const EMidiFileQuantiz
 		// us a zero length file, then warn and don't quantize...
 		if (Direction == EMidiFileQuantizeDirection::Down)
 		{
-			UE_LOG(LogMIDI, Warning, TEXT("QuantizeLengthToNearestPerfectSubdivision: Asked to Quantize file length DOWN, but that would result in a zero length midi file. NOT ALLOWED! Skipping quantization!"));
+			UE_LOGF(LogMIDI, Warning, "QuantizeLengthToNearestPerfectSubdivision: Asked to Quantize file length DOWN, but that would result in a zero length midi file. NOT ALLOWED! Skipping quantization!");
 			return;
 		}
 
@@ -500,7 +500,7 @@ void UMidiFile::QuantizeLengthToNearestPerfectSubdivision(const EMidiFileQuantiz
 		// file that is super weird! Warn the user and skip quantizing...
 		if (Direction == EMidiFileQuantizeDirection::Up)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("This is odd. Asked to quantize MIDI file length UP to the nearest subdivision, but returned length is zero! Skipping."));
+			UE_LOGF(LogMIDI, Error, "This is odd. Asked to quantize MIDI file length UP to the nearest subdivision, but returned length is zero! Skipping.");
 			return;
 		}
 
@@ -523,7 +523,7 @@ void UMidiFile::QuantizeLengthToSubdivision(const EMidiFileQuantizeDirection Dir
 		// us a zero length file, then warn and don't quantize...
 		if (Direction == EMidiFileQuantizeDirection::Down)
 		{
-			UE_LOG(LogMIDI, Warning, TEXT("QuantizeLengthToNearestPerfectSubdivision: Asked to Quantize file length DOWN, but that would result in a zero length midi file. NOT ALLOWED! Skipping quantization!"));
+			UE_LOGF(LogMIDI, Warning, "QuantizeLengthToNearestPerfectSubdivision: Asked to Quantize file length DOWN, but that would result in a zero length midi file. NOT ALLOWED! Skipping quantization!");
 			return;
 		}
 
@@ -531,7 +531,7 @@ void UMidiFile::QuantizeLengthToSubdivision(const EMidiFileQuantizeDirection Dir
 		// file that is super weird! Warn the user and skip quantizing...
 		if (Direction == EMidiFileQuantizeDirection::Up)
 		{
-			UE_LOG(LogMIDI, Error, TEXT("This is odd. Asked to quantize MIDI file length UP to the nearest subdivision, but returned length is zero! Skipping."));
+			UE_LOGF(LogMIDI, Error, "This is odd. Asked to quantize MIDI file length UP to the nearest subdivision, but returned length is zero! Skipping.");
 			return;
 		}
 
@@ -667,13 +667,13 @@ bool FMidiEventReceiver::OnText(int32 Tick, const FString& Str, uint8 Type)
 		// Track name should always appear at tick 0!
 		if (Tick != 0 && !CurrentTrackHasName)
 		{
-			UE_LOG(LogMIDI, Warning, TEXT("MIDI track name (\"%s\") event found at tick %d but none found at tick 0! The first track name event on a midi track should be on tick 0. Shifting it to tick 0."),
+			UE_LOGF(LogMIDI, Warning, "MIDI track name (\"%ls\") event found at tick %d but none found at tick 0! The first track name event on a midi track should be on tick 0. Shifting it to tick 0.",
 				*Str, Tick);
 			Tick = 0;
 		}
 		else if (CurrentTrackHasName && Str != *Track.GetName())
 		{
-			UE_LOG(LogMIDI, Warning, TEXT("2nd Track Name event found on MIDI track %s --> %s at tick %d"),
+			UE_LOGF(LogMIDI, Warning, "2nd Track Name event found on MIDI track %ls --> %ls at tick %d",
 				**Track.GetName(), *Str , Tick);
 		}
 		CurrentTrackHasName = true;
@@ -737,7 +737,7 @@ void FMidiFileData::PostSerialize(const FArchive& Ar)
 {
 	if (Ar.IsLoading() && SongMaps.BarMapIsEmpty() && Tracks.Num() > 0)
 	{
-		UE_LOG(LogMIDI, Warning, TEXT("Empty bar map. Rebuilding."));
+		UE_LOGF(LogMIDI, Warning, "Empty bar map. Rebuilding.");
 		const FMidiEventList& Events = Tracks[0].GetEvents();
 		SongMaps.SetStartBar(1);
 		for (auto& Event : Events)
@@ -772,7 +772,7 @@ bool FMidiFileData::ConformToLengthGivenLastEventTick(int32 NewLastEventTick)
 	if (NewLastEventTick < 0)
 	{
 		NewLastEventTick = 0;
-		UE_LOG(LogMIDI, Warning, TEXT("Asked to comform length such that the last event tick would be less than 0... Not possible! Conforming length to 1 tick, with last event being placed on tick 0!"));
+		UE_LOGF(LogMIDI, Warning, "Asked to comform length such that the last event tick would be less than 0... Not possible! Conforming length to 1 tick, with last event being placed on tick 0!");
 	}
 
 	if (SongMaps.GetSongLengthData().LastTick == NewLastEventTick && SongMaps.GetSongLengthData().LengthTicks != 0)
@@ -949,7 +949,7 @@ bool FMidiFileData::ConformToLengthGivenLastEventTick(int32 NewLastEventTick)
 		if (NumControlEventsRemoved > 0) MidiFileLengthConformSummary.Append(FString::Printf(TEXT("\n\t\t%d Aftertouch / Program / Pitch Wheel / CC event(s)"), NumControlEventsRemoved));
 		MidiFileLengthConformSummary.Append(FString::Printf(TEXT("\n\tat tick %d "), NewLastEventTick));
 	}
-	UE_LOG(LogMIDI, Log, TEXT("%s"), *MidiFileLengthConformSummary);
+	UE_LOGF(LogMIDI, Log, "%ls", *MidiFileLengthConformSummary);
 	
 	return true;
 }

@@ -129,7 +129,7 @@ namespace Chaos::LowLevelTest
 		using namespace UE::Physics;
 
 #if UE_RIGIDPHYSICS_CHECK_ENABLED
-		UE_LOG(LogRigidPhysics, Error, TEXT("Benchmarks with asserts enabled will not give best results"));
+		UE_LOGF(LogRigidPhysics, Error, "Benchmarks with asserts enabled will not give best results");
 #endif
 
 		int32 NumBodies = 3000;

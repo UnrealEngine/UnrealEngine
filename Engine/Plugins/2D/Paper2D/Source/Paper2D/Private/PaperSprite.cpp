@@ -1255,7 +1255,7 @@ void UPaperSprite::FindContours(const FIntPoint& ScanPos, const FIntPoint& ScanS
 							const bool bTestPixelInsideBounds = (CX >= LeftBound && CX <= RightBound && CY >= TopBound && CY <= BottomBound);
 							const bool bTestPixelPasses = bTestPixelInsideBounds && SourceBitmap.GetPixel(CX, CY) != 0;
 
-							//UE_LOG(LogPaper2D, Log, TEXT("Outer P(%d,%d), C(%d,%d) Ph%d %s"),
+							//UE_LOGF(LogPaper2D, Log, "Outer P(%d,%d), C(%d,%d) Ph%d %ls",
 							//	PX, PY, CX, CY, NeighborPhase, bTestPixelPasses ? TEXT("[BORDER]") : TEXT("[]"));
 
 							if (bTestPixelPasses)
@@ -1804,7 +1804,7 @@ void UPaperSprite::Serialize(FArchive& Ar)
 
 	if (SpriteCollisionDomain == ESpriteCollisionMode::Use2DPhysics)
 	{
-		UE_LOG(LogPaper2D, Warning, TEXT("PaperSprite '%s' was using 2D physics which has been removed, it has been switched to 3D physics."), *GetPathName());
+		UE_LOGF(LogPaper2D, Warning, "PaperSprite '%ls' was using 2D physics which has been removed, it has been switched to 3D physics.", *GetPathName());
 		SpriteCollisionDomain = ESpriteCollisionMode::Use3DPhysics;
 	}
 }
@@ -1818,7 +1818,7 @@ void UPaperSprite::PostLoad()
 #if !WITH_EDITORONLY_DATA
 	if (PaperVer < FPaperCustomVersion::LatestVersion)
 	{
-		UE_LOG(LogPaper2D, Warning, TEXT("Stale UPaperSprite asset '%s' with version %d detected in a cooked build (latest version is %d).  Please perform a full recook."), *GetPathName(), PaperVer, (int32)FPaperCustomVersion::LatestVersion);
+		UE_LOGF(LogPaper2D, Warning, "Stale UPaperSprite asset '%ls' with version %d detected in a cooked build (latest version is %d).  Please perform a full recook.", *GetPathName(), PaperVer, (int32)FPaperCustomVersion::LatestVersion);
 	}
 #else
 	if (UTexture2D* EffectiveTexture = GetBakedTexture())

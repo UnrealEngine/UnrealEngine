@@ -109,7 +109,7 @@ void FCameraCalibrationStepsController::CreateSteps()
 
 	if (!Subsystem)
 	{
-		UE_LOG(LogCameraCalibrationEditor, Error, TEXT("Could not find UCameraCalibrationSubsystem"));
+		UE_LOGF(LogCameraCalibrationEditor, Error, "Could not find UCameraCalibrationSubsystem");
 		return;
 	}
 
@@ -413,7 +413,7 @@ void FCameraCalibrationStepsController::InitializeMediaPlayer()
 
 	if (!InternalMediaPlayer.IsValid())
 	{
-		UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to create MediaPlayer"));
+		UE_LOGF(LogCameraCalibrationEditor, Warning, "Failed to create MediaPlayer");
 		Cleanup();
 		return;
 	}

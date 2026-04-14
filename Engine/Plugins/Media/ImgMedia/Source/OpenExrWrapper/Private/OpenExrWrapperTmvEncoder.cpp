@@ -28,7 +28,7 @@ namespace UE::OpenExrWrapper::Encoder
 		const auto& MipInfo = InMipBuffer->GetMipInfoRef();
 		if (MipInfo.NumComponents != MipInfo.Planes.Num())
 		{
-			UE_LOG(LogOpenEXRWrapper, Error, TEXT("Non planar tinting is not supported."));
+			UE_LOGF(LogOpenEXRWrapper, Error, "Non planar tinting is not supported.");
 			return; // non-planar is not supported (but could be if needed, just need to implement it).
 		}
 
@@ -48,7 +48,7 @@ namespace UE::OpenExrWrapper::Encoder
 
 			if (!MipInfo.Planes.IsValidIndex(PlaneIndex))
 			{
-				UE_LOG(LogOpenEXRWrapper, Error, TEXT("Tint: Invalid plane index %d for component %d."), PlaneIndex, ComponentIndex);
+				UE_LOGF(LogOpenEXRWrapper, Error, "Tint: Invalid plane index %d for component %d.", PlaneIndex, ComponentIndex);
 				continue;
 			}
 
@@ -56,7 +56,7 @@ namespace UE::OpenExrWrapper::Encoder
 
 			if (PlaneInfo.BitDepth != 16 || PlaneInfo.Type != ETmvMediaFrameComponentType::Float)
 			{
-				UE_LOG(LogOpenEXRWrapper, Error, TEXT("Tint: Plane %d for component %d is not Float16."), PlaneIndex, ComponentIndex);
+				UE_LOGF(LogOpenEXRWrapper, Error, "Tint: Plane %d for component %d is not Float16.", PlaneIndex, ComponentIndex);
 				continue;
 			}
 
@@ -64,7 +64,7 @@ namespace UE::OpenExrWrapper::Encoder
 
 			if (PlaneBuffer == nullptr)
 			{
-				UE_LOG(LogOpenEXRWrapper, Error, TEXT("Tint: Null plane buffer for component %d."), ComponentIndex);
+				UE_LOGF(LogOpenEXRWrapper, Error, "Tint: Null plane buffer for component %d.", ComponentIndex);
 				continue; 
 			}
 

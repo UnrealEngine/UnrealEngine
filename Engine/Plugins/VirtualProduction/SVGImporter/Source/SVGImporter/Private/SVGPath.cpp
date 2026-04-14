@@ -211,7 +211,7 @@ void FSVGPath::CubicBezierTo(float InX, float InY, float InCx, float InCy, float
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogSVGImporter, Warning, TEXT("Trying to update leave tangent for non-existing previous element in path."));
+		UE_LOGF(LogSVGImporter, Warning, "Trying to update leave tangent for non-existing previous element in path.");
 	}
 }
 

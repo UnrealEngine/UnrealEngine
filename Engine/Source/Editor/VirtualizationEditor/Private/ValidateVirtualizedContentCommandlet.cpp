@@ -42,7 +42,7 @@ public:
 			FinalMessage << LINE_TERMINATOR << TEXT(" \t") << PackagePaths[PackageIndex];
 		}
 
-		UE_LOG(LogVirtualization, Error, TEXT("%s"), FinalMessage.ToString());
+		UE_LOGF(LogVirtualization, Error, "%ls", FinalMessage.ToString());
 	}
 
 private:
@@ -71,16 +71,16 @@ int32 UValidateVirtualizedContentCommandlet::Main(const FString& Params)
 
 	const bool bValidateContent = Switches.Contains(TEXT("ValidateContent"));
 
-	UE_LOG(LogVirtualization, Display, TEXT("Finding packages in the project..."));
+	UE_LOGF(LogVirtualization, Display, "Finding packages in the project...");
 	TArray<FString> PackagePaths = FindPackages(EFindPackageFlags::ExcludeEngineContent);
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d package(s)"), PackagePaths.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d package(s)", PackagePaths.Num());
 
 	TMap<FString, UE::FPackageTrailer> Packages;
 	TSet<FIoHash> Payloads;
 
-	UE_LOG(LogVirtualization, Display, TEXT("Scanning package(s) for virtualized payloads..."));
+	UE_LOGF(LogVirtualization, Display, "Scanning package(s) for virtualized payloads...");
 	FindVirtualizedPayloadsAndTrailers(PackagePaths, Packages, Payloads);
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d virtualized package(s) with %d unique payload(s)"), Packages.Num(), Payloads.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d virtualized package(s) with %d unique payload(s)", Packages.Num(), Payloads.Num());
 
 	UE::FIoHashToPackagesLookup PkgLookupTable(Packages);
 
@@ -96,12 +96,12 @@ int32 UValidateVirtualizedContentCommandlet::Main(const FString& Params)
 
 	if (ErrorCount == 0)
 	{
-		UE_LOG(LogVirtualization, Display, TEXT("All virtualized payloads could be found in persistent storage"));
+		UE_LOGF(LogVirtualization, Display, "All virtualized payloads could be found in persistent storage");
 		return 0;
 	}
 	else
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("%d/%d package(s) had at least one virtualized payload missing from persistent storage"), ErrorCount, Packages.Num());
+		UE_LOGF(LogVirtualization, Error, "%d/%d package(s) had at least one virtualized payload missing from persistent storage", ErrorCount, Packages.Num());
 		return 0;
 	}
 }
@@ -110,15 +110,15 @@ int32 UValidateVirtualizedContentCommandlet::ValidatePayloadsExists(const TMap<F
 {
 	using namespace UE::Virtualization;
 
-	UE_LOG(LogVirtualization, Display, TEXT("Validating payloads existence.."));
+	UE_LOGF(LogVirtualization, Display, "Validating payloads existence..");
 
 	IVirtualizationSystem& System = IVirtualizationSystem::Get();
 
-	UE_LOG(LogVirtualization, Display, TEXT("Querying the state of the virtualized payload(s) in persistent storage..."));
+	UE_LOGF(LogVirtualization, Display, "Querying the state of the virtualized payload(s) in persistent storage...");
 	TArray<EPayloadStatus> PayloadStatuses;
 	if (System.QueryPayloadStatuses(Payloads.Array(), EStorageType::Persistent, PayloadStatuses) != EQueryResult::Success)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to query the statuses of the payload(s)"));
+		UE_LOGF(LogVirtualization, Error, "Failed to query the statuses of the payload(s)");
 		return 1;
 	}
 
@@ -127,7 +127,7 @@ int32 UValidateVirtualizedContentCommandlet::ValidatePayloadsExists(const TMap<F
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ValidatePackages);
 
-		UE_LOG(LogVirtualization, Display, TEXT("Checking for missing payloads..."));
+		UE_LOGF(LogVirtualization, Display, "Checking for missing payloads...");
 
 		for (const TPair<FString, UE::FPackageTrailer>& Package : Packages)
 		{
@@ -142,12 +142,12 @@ int32 UValidateVirtualizedContentCommandlet::ValidatePayloadsExists(const TMap<F
 				if (PayloadStatuses[Index] == EPayloadStatus::FoundPartial)
 				{
 					// TODO: We currently don't have a way to inform the user which persistent backend the payload is not in!
-					UE_LOG(LogVirtualization, Error, TEXT("%s: Payload '%s' could not be found in all persistent backends"), *Package.Key, *LexToString(PayloadId));
+					UE_LOGF(LogVirtualization, Error, "%ls: Payload '%ls' could not be found in all persistent backends", *Package.Key, *LexToString(PayloadId));
 					bFoundErrors = true;
 				}
 				else if (PayloadStatuses[Index] != EPayloadStatus::FoundAll)
 				{
-					UE_LOG(LogVirtualization, Error, TEXT("%s: Payload '%s' could not be found in any persistent backend"), *Package.Key, *LexToString(PayloadId));
+					UE_LOGF(LogVirtualization, Error, "%ls: Payload '%ls' could not be found in any persistent backend", *Package.Key, *LexToString(PayloadId));
 					bFoundErrors = true;
 				}
 			}
@@ -164,7 +164,7 @@ int32 UValidateVirtualizedContentCommandlet::ValidatePayloadsExists(const TMap<F
 
 int32 UValidateVirtualizedContentCommandlet::ValidatePayloadContent(const TMap<FString, UE::FPackageTrailer>& Packages, const TSet<FIoHash>& Payloads, const UE::FIoHashToPackagesLookup& PkgLookupTable)
 {
-	UE_LOG(LogVirtualization, Display, TEXT("Validating payloads existence and content..."));
+	UE_LOGF(LogVirtualization, Display, "Validating payloads existence and content...");
 
 	std::atomic<int32> ErrorCount = 0;
 

@@ -41,9 +41,9 @@ namespace UE::USDListener::Private
 			Indent += TEXT("\t");
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("%sChangeListEntry:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%lsChangeListEntry:", *Indent);
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tInfoChanges:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%ls\tInfoChanges:", *Indent);
 		for (const std::pair<pxr::TfToken, std::pair<pxr::VtValue, pxr::VtValue>>& AttributeChange : Entry.infoChanged)
 		{
 			const FString FieldToken = UTF8_TO_TCHAR(AttributeChange.first.GetString().c_str());
@@ -53,10 +53,10 @@ namespace UE::USDListener::Private
 			std::string OldValueString = pxr::TfStringify(OldValue);
 			std::string NewValueString = pxr::TfStringify(NewValue);
 
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Log,
-				TEXT("%s\t\t'%s': From '%s' to '%s'"),
+				"%ls\t\t'%ls': From '%ls' to '%ls'",
 				*Indent,
 				*FieldToken,
 				UTF8_TO_TCHAR(OldValueString.c_str()),
@@ -64,7 +64,7 @@ namespace UE::USDListener::Private
 			);
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tSubLayerChanges:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%ls\tSubLayerChanges:", *Indent);
 		static_assert(static_cast<int>(pxr::SdfChangeList::SubLayerChangeType::SubLayerAdded) == 0, "Enum values changed!");
 		static_assert(static_cast<int>(pxr::SdfChangeList::SubLayerChangeType::SubLayerRemoved) == 1, "Enum values changed!");
 		static_assert(static_cast<int>(pxr::SdfChangeList::SubLayerChangeType::SubLayerOffset) == 2, "Enum values changed!");
@@ -75,21 +75,21 @@ namespace UE::USDListener::Private
 		};
 		for (const std::pair<std::string, pxr::SdfChangeList::SubLayerChangeType>& SubLayerChange : Entry.subLayerChanges)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Log,
-				TEXT("%s\t\t'%s': change type '%s'"),
+				"%ls\t\t'%ls': change type '%ls'",
 				*Indent,
 				UTF8_TO_TCHAR(SubLayerChange.first.c_str()),
 				SubLayerChangeTypeStr[static_cast<int>(SubLayerChange.second)]
 			);
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tOldPath: '%s'"), *Indent, UTF8_TO_TCHAR(Entry.oldPath.GetString().c_str()));
+		UE_LOGF(LogUsd, Log, "%ls\tOldPath: '%ls'", *Indent, UTF8_TO_TCHAR(Entry.oldPath.GetString().c_str()));
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tOldIdentifier: '%s'"), *Indent, UTF8_TO_TCHAR(Entry.oldIdentifier.c_str()));
+		UE_LOGF(LogUsd, Log, "%ls\tOldIdentifier: '%ls'", *Indent, UTF8_TO_TCHAR(Entry.oldIdentifier.c_str()));
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tFlags:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%ls\tFlags:", *Indent);
 		TArray<FString> FlagsToLog;
 #define TRY_LOG_FLAG(FlagName)           \
 	if (Entry.flags.##FlagName)          \
@@ -125,7 +125,7 @@ namespace UE::USDListener::Private
 #undef TRY_LOG_FLAG
 		for (const FString& Flag : FlagsToLog)
 		{
-			UE_LOG(LogUsd, Log, TEXT("%s\t\t'%s'"), *Indent, *Flag);
+			UE_LOGF(LogUsd, Log, "%ls\t\t'%ls'", *Indent, *Flag);
 		}
 	}
 
@@ -137,15 +137,15 @@ namespace UE::USDListener::Private
 			Indent += TEXT("\t");
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("%sConverted ChangeListEntry:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%lsConverted ChangeListEntry:", *Indent);
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tAttribute changes:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%ls\tAttribute changes:", *Indent);
 		for (const UsdUtils::FAttributeChange& AttributeChange : Entry.FieldChanges)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Log,
-				TEXT("%s\t\tfield '%s' typename '%s': From '%s' to '%s'"),
+				"%ls\t\tfield '%ls' typename '%ls': From '%ls' to '%ls'",
 				*Indent,
 				*AttributeChange.Field,
 				AttributeChange.OldValue.IsEmpty() ? *AttributeChange.NewValue.GetTypeName() : *AttributeChange.OldValue.GetTypeName(),
@@ -154,7 +154,7 @@ namespace UE::USDListener::Private
 			);
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tSubLayerChanges:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%ls\tSubLayerChanges:", *Indent);
 		static_assert(static_cast<int>(UsdUtils::ESubLayerChangeType::SubLayerAdded) == 0, "Enum values changed!");
 		static_assert(static_cast<int>(UsdUtils::ESubLayerChangeType::SubLayerRemoved) == 1, "Enum values changed!");
 		static_assert(static_cast<int>(UsdUtils::ESubLayerChangeType::SubLayerOffset) == 2, "Enum values changed!");
@@ -165,21 +165,21 @@ namespace UE::USDListener::Private
 		};
 		for (const TPair<FString, UsdUtils::ESubLayerChangeType>& SubLayerChange : Entry.SubLayerChanges)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Log,
-				TEXT("%s\t\t'%s': change type '%s'"),
+				"%ls\t\t'%ls': change type '%ls'",
 				*Indent,
 				*SubLayerChange.Key,
 				SubLayerChangeTypeStr[static_cast<int>(SubLayerChange.Value)]
 			);
 		}
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tOldPath: '%s'"), *Indent, *Entry.OldPath);
+		UE_LOGF(LogUsd, Log, "%ls\tOldPath: '%ls'", *Indent, *Entry.OldPath);
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tOldIdentifier: '%s'"), *Indent, *Entry.OldIdentifier);
+		UE_LOGF(LogUsd, Log, "%ls\tOldIdentifier: '%ls'", *Indent, *Entry.OldIdentifier);
 
-		UE_LOG(LogUsd, Log, TEXT("%s\tFlags:"), *Indent);
+		UE_LOGF(LogUsd, Log, "%ls\tFlags:", *Indent);
 		TArray<FString> FlagsToLog;
 #define TRY_LOG_FLAG(FlagName)           \
 	if (Entry.Flags.##FlagName)          \
@@ -215,7 +215,7 @@ namespace UE::USDListener::Private
 #undef TRY_LOG_FLAG
 		for (const FString& Flag : FlagsToLog)
 		{
-			UE_LOG(LogUsd, Log, TEXT("%s\t\t'%s'"), *Indent, *Flag);
+			UE_LOGF(LogUsd, Log, "%ls\t\t'%ls'", *Indent, *Flag);
 		}
 	}
 
@@ -226,7 +226,7 @@ namespace UE::USDListener::Private
 		for (pxr::UsdNotice::ObjectsChanged::PathRange::const_iterator It = PathRange.begin(); It != PathRange.end(); ++It)
 		{
 			const FString FullFieldPath = UTF8_TO_TCHAR(It->GetAsString().c_str());
-			UE_LOG(LogUsd, Log, TEXT("\t\tObject '%s'"), *FullFieldPath);
+			UE_LOGF(LogUsd, Log, "\t\tObject '%ls'", *FullFieldPath);
 
 			const std::vector<const pxr::SdfChangeList::Entry*>& Changes = It.base()->second;
 			for (const pxr::SdfChangeList::Entry* Entry : Changes)
@@ -238,7 +238,7 @@ namespace UE::USDListener::Private
 				}
 				else
 				{
-					UE_LOG(LogUsd, Log, TEXT("\t\t\tNullptr change"));
+					UE_LOGF(LogUsd, Log, "\t\t\tNullptr change");
 				}
 			}
 		}
@@ -248,7 +248,7 @@ namespace UE::USDListener::Private
 	{
 		for (const TPair<FString, TArray<UsdUtils::FSdfChangeListEntry>>& Pair : Changes)
 		{
-			UE_LOG(LogUsd, Log, TEXT("\t\tObject '%s'"), *Pair.Key);
+			UE_LOGF(LogUsd, Log, "\t\tObject '%ls'", *Pair.Key);
 
 			for (const UsdUtils::FSdfChangeListEntry& ChangeListEntry : Pair.Value)
 			{
@@ -262,40 +262,40 @@ namespace UE::USDListener::Private
 	{
 		FScopedUsdAllocs Allocs;
 
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Warning,
-			TEXT("pxr::UsdNotice::ObjectsChanged from sender '%s' (blocked? %d):"),
+			"pxr::UsdNotice::ObjectsChanged from sender '%ls' (blocked? %d):",
 			Sender ? UTF8_TO_TCHAR(Sender->GetRootLayer()->GetIdentifier().c_str()) : TEXT(""),
 			BlockCounter > 0
 		);
 
-		UE_LOG(LogUsd, Log, TEXT("\tInfoChanges:"));
+		UE_LOGF(LogUsd, Log, "\tInfoChanges:");
 		LogObjectsChangedPathRange(Notice.GetChangedInfoOnlyPaths());
 
-		UE_LOG(LogUsd, Log, TEXT("\tResyncChanges:"));
+		UE_LOGF(LogUsd, Log, "\tResyncChanges:");
 		LogObjectsChangedPathRange(Notice.GetResyncedPaths());
 
-		UE_LOG(LogUsd, Log, TEXT("\tResolvedAssetPaths:"));
+		UE_LOGF(LogUsd, Log, "\tResolvedAssetPaths:");
 		LogObjectsChangedPathRange(Notice.GetResolvedAssetPathsResyncedPaths());
 	}
 
 	void LogNotice(const UsdUtils::FObjectChangesByPath& ConvertedInfoChanges, const UsdUtils::FObjectChangesByPath& ConvertedResyncChanges)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("Converted ObjectChange notice:"));
+		UE_LOGF(LogUsd, Warning, "Converted ObjectChange notice:");
 
-		UE_LOG(LogUsd, Log, TEXT("\tConverted InfoChanges:"));
+		UE_LOGF(LogUsd, Log, "\tConverted InfoChanges:");
 		LogConvertedChangesByPath(ConvertedInfoChanges);
-		UE_LOG(LogUsd, Log, TEXT("\tConverted ResyncChanges:"));
+		UE_LOGF(LogUsd, Log, "\tConverted ResyncChanges:");
 		LogConvertedChangesByPath(ConvertedResyncChanges);
 	}
 
 	void LogNotice(const pxr::UsdNotice::StageEditTargetChanged& Notice, const pxr::UsdStageWeakPtr& Sender)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Warning,
-			TEXT("pxr::UsdNotice::StageEditTargetChanged from sender '%s':"),
+			"pxr::UsdNotice::StageEditTargetChanged from sender '%ls':",
 			Sender ? UTF8_TO_TCHAR(Sender->GetRootLayer()->GetIdentifier().c_str()) : TEXT("")
 		);
 	}
@@ -304,18 +304,18 @@ namespace UE::USDListener::Private
 	{
 		FScopedUsdAllocs Allocs;
 
-		UE_LOG(LogUsd, Warning, TEXT("pxr::SdfNotice::LayersDidChange (blocked? %d)"), BlockCounter > 0);
+		UE_LOGF(LogUsd, Warning, "pxr::SdfNotice::LayersDidChange (blocked? %d)", BlockCounter > 0);
 
-		UE_LOG(LogUsd, Log, TEXT("\tSerial number: '%d'"), Notice.GetSerialNumber());
+		UE_LOGF(LogUsd, Log, "\tSerial number: '%d'", Notice.GetSerialNumber());
 
 		std::vector<std::pair<pxr::SdfLayerHandle, pxr::SdfChangeList>> ChangeListVec = Notice.GetChangeListVec();
 		for (const std::pair<pxr::SdfLayerHandle, pxr::SdfChangeList>& Pair : ChangeListVec)
 		{
-			UE_LOG(LogUsd, Log, TEXT("\tLayer: '%s'"), UTF8_TO_TCHAR(Pair.first->GetIdentifier().c_str()));
+			UE_LOGF(LogUsd, Log, "\tLayer: '%ls'", UTF8_TO_TCHAR(Pair.first->GetIdentifier().c_str()));
 
 			for (const std::pair<pxr::SdfPath, pxr::SdfChangeList::Entry>& ObjectPair : Pair.second.GetEntryList())
 			{
-				UE_LOG(LogUsd, Log, TEXT("\t\tObject: '%s'"), UTF8_TO_TCHAR(ObjectPair.first.GetString().c_str()));
+				UE_LOGF(LogUsd, Log, "\t\tObject: '%ls'", UTF8_TO_TCHAR(ObjectPair.first.GetString().c_str()));
 
 				const int32 IndentLevel = 3;
 				LogChangeListEntry(ObjectPair.second, IndentLevel);
@@ -325,22 +325,22 @@ namespace UE::USDListener::Private
 
 	void LogNotice(const pxr::SdfNotice::LayerDirtinessChanged& Notice, int32 BlockCounter)
 	{
-		UE_LOG(LogUsd, Warning, TEXT("pxr::SdfNotice::LayerDirtinessChanged (blocked? %d)"), BlockCounter > 0);
+		UE_LOGF(LogUsd, Warning, "pxr::SdfNotice::LayerDirtinessChanged (blocked? %d)", BlockCounter > 0);
 	}
 
 	void LogNotice(const UsdUtils::FLayerToSdfChangeList& ConvertedLayerToChangeList)
 	{
 		FScopedUsdAllocs Allocs;
 
-		UE_LOG(LogUsd, Warning, TEXT("Converted LayerChanges:"));
+		UE_LOGF(LogUsd, Warning, "Converted LayerChanges:");
 
 		for (const TPair<UE::FSdfLayerWeak, UsdUtils::FSdfChangeList>& ConvertedPair : ConvertedLayerToChangeList)
 		{
-			UE_LOG(LogUsd, Log, TEXT("\tLayer: '%s'"), *ConvertedPair.Key.GetIdentifier());
+			UE_LOGF(LogUsd, Log, "\tLayer: '%ls'", *ConvertedPair.Key.GetIdentifier());
 
 			for (const TPair<UE::FSdfPath, UsdUtils::FSdfChangeListEntry>& EntryPair : ConvertedPair.Value)
 			{
-				UE_LOG(LogUsd, Log, TEXT("\tObject: '%s'"), *EntryPair.Key.GetString());
+				UE_LOGF(LogUsd, Log, "\tObject: '%ls'", *EntryPair.Key.GetString());
 
 				const int32 IndentLevel = 2;
 				LogConvertedChangeListEntry(EntryPair.Value, IndentLevel);

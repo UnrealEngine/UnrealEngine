@@ -561,7 +561,7 @@ void FModifierTaskGraph::ValidateInstanceOutputsForDeterminism(FModifierInstance
 	const MeshPartition::FMeshView& CachedView = ModifierCacheData.MeshViews[Group.GetInstanceInfo(InTask.InstanceIndex).InstanceID];
 	if (!InTask.MeshView.Compare(CachedView))
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Mismatch between cached view and recomputed view for modifier: %s"), *Group.GetModifierOp(InTask.InstanceIndex)->GetOperationName().ToString());
+		UE_LOGF(LogMegaMeshEditor, Warning, "Mismatch between cached view and recomputed view for modifier: %ls", *Group.GetModifierOp(InTask.InstanceIndex)->GetOperationName().ToString());
 	}
 
 	// Throw away the computed data and use the cached data in the writeback step.
@@ -634,7 +634,7 @@ void FModifierTaskGraph::LogDotGraph()
 		}
 	}
 	Builder.Append(TEXT("}\n"));
-	UE_LOG(LogMegaMeshEditor, Log, TEXT("\n\n%s"), *Builder);
+	UE_LOGF(LogMegaMeshEditor, Log, "\n\n%ls", *Builder);
 }
 
 

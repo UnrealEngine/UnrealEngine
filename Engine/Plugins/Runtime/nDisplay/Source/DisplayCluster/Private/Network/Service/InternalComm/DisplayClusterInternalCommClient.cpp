@@ -81,7 +81,7 @@ EDisplayClusterCommResult FDisplayClusterInternalCommClient::GatherServicesHosti
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -90,7 +90,7 @@ EDisplayClusterCommResult FDisplayClusterInternalCommClient::GatherServicesHosti
 		TArray<uint8> ResponseData;
 		if (!Response->GetBinArg(DisplayClusterInternalCommStrings::ArgumentsDefaultCategory, DisplayClusterInternalCommStrings::GatherServicesHostingInfo::ArgClusterHostingInfo, ResponseData))
 		{
-			UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Couldn't extract parameter: %s"), *DisplayClusterInternalCommStrings::GatherServicesHostingInfo::ArgClusterHostingInfo);
+			UE_LOGF(LogDisplayClusterNetwork, Warning, "Couldn't extract parameter: %ls", *DisplayClusterInternalCommStrings::GatherServicesHostingInfo::ArgClusterHostingInfo);
 			return EDisplayClusterCommResult::WrongResponseData;
 		}
 
@@ -135,7 +135,7 @@ EDisplayClusterCommResult FDisplayClusterInternalCommClient::PostFailureNegotiat
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 
@@ -174,7 +174,7 @@ EDisplayClusterCommResult FDisplayClusterInternalCommClient::RequestNodeDrop(con
 
 	if (!Response)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("Network error on '%s'"), *Request->GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "Network error on '%ls'", *Request->GetName());
 		return EDisplayClusterCommResult::NetworkError;
 	}
 

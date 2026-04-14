@@ -79,7 +79,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 			if (!Queries::MergeQueries(FinalQueryDescription, ParentQueryDescription, &ErrorText))
 			{
-				UE_LOG(LogTedsQueryStack, Error, TEXT("Skipping Parent Query %s due to error: %s"),
+				UE_LOGF(LogTedsQueryStack, Error, "Skipping Parent Query %ls due to error: %ls",
 					*ParentQueryDescription.Callback.Name.ToString(), *ErrorText.ToString());
 			}
 		}

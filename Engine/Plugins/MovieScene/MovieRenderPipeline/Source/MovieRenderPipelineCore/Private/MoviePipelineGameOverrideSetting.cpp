@@ -18,14 +18,14 @@ static TAutoConsoleVariable<int32> CVarMoviePipelineVTNaniteAutoLOD(
 void UMoviePipelineGameOverrideSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 {
 	// Store the cvar values and apply the ones from this setting
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Applying Game Override quality settings and cvars."));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Applying Game Override quality settings and cvars.");
 	ApplyCVarSettings(true);
 }
 
 void UMoviePipelineGameOverrideSetting::TeardownForPipelineImpl(UMoviePipeline* InPipeline)
 {
 	// Restore the previous cvar values the user had
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Restoring Game Override quality settings and cvars."));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Restoring Game Override quality settings and cvars.");
 	ApplyCVarSettings(false);
 }
 

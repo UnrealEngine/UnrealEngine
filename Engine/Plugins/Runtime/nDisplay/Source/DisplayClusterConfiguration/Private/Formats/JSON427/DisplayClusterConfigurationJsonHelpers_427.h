@@ -62,7 +62,7 @@ namespace JSON427
 			return DisplayClusterConfigurationStrings::config::scene::camera::CameraStereoOffsetRight;
 
 		default:
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Unexpected camera stereo offset type"));
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Unexpected camera stereo offset type");
 			break;
 		}
 
@@ -103,7 +103,7 @@ namespace JSON427
 			return JSON427::config::node::viewport::overscan::OverscanPercent;
 
 		default:
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Unexpected overscan type"));
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Unexpected overscan type");
 			break;
 		}
 

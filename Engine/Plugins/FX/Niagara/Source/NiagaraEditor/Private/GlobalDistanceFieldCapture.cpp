@@ -30,7 +30,7 @@ void FGlobalDistanceFieldCapture::RequestCommon(UVolumeTexture* VolumeTexture, b
 {
 	if (Singleton != nullptr)
 	{
-		UE_LOG(LogConsoleResponse, Error, TEXT("Cannot capture the global distance field because a capture is already in progress."));
+		UE_LOGF(LogConsoleResponse, Error, "Cannot capture the global distance field because a capture is already in progress.");
 		return;
 	}
 
@@ -115,7 +115,7 @@ void FGlobalDistanceFieldCapture::OnReadbackComplete()
 	FVector Center, Extents;
 	Readback->Bounds.GetCenterAndExtents(Center, Extents);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("GLOBAL DISTANCE FIELD CAPTURE: Texture: %s, Position: (%g, %g, %g), Extents: (%g, %g, %g), Distance Range: (%g, %g)"),
+	UE_LOGF(LogConsoleResponse, Display, "GLOBAL DISTANCE FIELD CAPTURE: Texture: %ls, Position: (%g, %g, %g), Extents: (%g, %g, %g), Distance Range: (%g, %g)",
 		*VolumeTex->GetName(), Center.X, Center.Y, Center.Z, Extents.X, Extents.Y, Extents.Z, MinDist, MaxDist);	
 
 	if (CompletionDelegate.IsBound())

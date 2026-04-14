@@ -79,7 +79,7 @@ const UUserWidget* FPreviewableWidgetVariant::AsUserWidgetCDO() const
 		{
 			if (UUserWidget* UserWidget = AsClass->GetDefaultObject<UUserWidget>())
 			{
-				UE_LOG(LogWidgetPreview, Warning, TEXT("Tried to get the object as a UserWidget (CDO), but it wasn't cached. Ensure you have called Refresh() first."));
+				UE_LOGF(LogWidgetPreview, Warning, "Tried to get the object as a UserWidget (CDO), but it wasn't cached. Ensure you have called Refresh() first.");
 				return UserWidget;
 			}
 		}
@@ -104,7 +104,7 @@ const UWidgetPreview* FPreviewableWidgetVariant::AsWidgetPreview() const
 	{
 		if (UWidgetPreview* WidgetPreview = Cast<UWidgetPreview>(ResolvedObject))
 		{
-			UE_LOG(LogWidgetPreview, Warning, TEXT("Tried to get the object as a WidgetPreview, but it wasn't cached. Ensure you have called Refresh() first."));
+			UE_LOGF(LogWidgetPreview, Warning, "Tried to get the object as a WidgetPreview, but it wasn't cached. Ensure you have called Refresh() first.");
 			return WidgetPreview;
 		}
 	}
@@ -250,7 +250,7 @@ const UUserWidget* UWidgetPreview::GetWidgetCDOForSlot(const FName InSlotName) c
 			return WidgetInSlot->AsUserWidgetCDO();
 		}
 
-		UE_LOG(LogTemp, Warning, TEXT("Slot %s has invalid widget."), *InSlotName.ToString());
+		UE_LOGF(LogTemp, Warning, "Slot %ls has invalid widget.", *InSlotName.ToString());
 	}
 
 	return nullptr;
@@ -350,7 +350,7 @@ void UWidgetPreview::SetWidgetType(const FPreviewableWidgetVariant& InWidget)
 		// Check for self-reference
 		if (WidgetType.ObjectPath == this)
 		{
-			UE_LOG(LogWidgetPreview, Warning, TEXT("Tried to reference self as the widget type. This is not allowed."));
+			UE_LOGF(LogWidgetPreview, Warning, "Tried to reference self as the widget type. This is not allowed.");
 			WidgetType.ObjectPath.Reset();
 		}
 
@@ -437,7 +437,7 @@ void UWidgetPreview::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 		// Check for self-reference and disallow
 		if (WidgetType.ObjectPath == this)
 		{
-			UE_LOG(LogWidgetPreview, Warning, TEXT("Tried to reference self as the widget type. This is not allowed."));
+			UE_LOGF(LogWidgetPreview, Warning, "Tried to reference self as the widget type. This is not allowed.");
 			WidgetType.ObjectPath.Reset();
 		}
 

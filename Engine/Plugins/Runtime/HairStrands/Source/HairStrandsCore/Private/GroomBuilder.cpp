@@ -81,7 +81,7 @@ void ReportSize(const TCHAR* InName, const TArray<T>& In)
 #if 0
 	const uint32 TotalSize = In.GetTypeSize() * In.Num();
 	const uint32 TotalKBytes = TotalSize / 1024;
-	UE_LOG(LogGroomBuilder, Log, TEXT("Size: %10d Kbytes - Num: %8d - Name: %s"), TotalKBytes, In.Num(), InName);
+	UE_LOGF(LogGroomBuilder, Log, "Size: %10d Kbytes - Num: %8d - Name: %ls", TotalKBytes, In.Num(), InName);
 #endif
 }
 
@@ -464,8 +464,8 @@ namespace HairStrandsBuilder
 				// If the limit change, update this encoding
 				static_assert(HAIR_MAX_NUM_POINT_PER_CURVE == 0xFF);
 				static_assert(HAIR_MAX_NUM_POINT_PER_GROUP == 0xFFFFFF);
-				UE_CLOG(PointCount > HAIR_MAX_NUM_POINT_PER_CURVE, LogGroomBuilder, Warning, TEXT("[Groom] Curve point count is greater than the allowed limit (%d/%d)"), PointCount, uint32(HAIR_MAX_NUM_POINT_PER_CURVE));
-				UE_CLOG(IndexOffset > HAIR_MAX_NUM_POINT_PER_GROUP, LogGroomBuilder, Warning, TEXT("[Groom] Curve point offset is greater than the allowed limit (%d/%d)"), IndexOffset, uint32(HAIR_MAX_NUM_POINT_PER_GROUP));
+				UE_CLOGF(PointCount > HAIR_MAX_NUM_POINT_PER_CURVE, LogGroomBuilder, Warning, "[Groom] Curve point count is greater than the allowed limit (%d/%d)", PointCount, uint32(HAIR_MAX_NUM_POINT_PER_CURVE));
+				UE_CLOGF(IndexOffset > HAIR_MAX_NUM_POINT_PER_GROUP, LogGroomBuilder, Warning, "[Groom] Curve point offset is greater than the allowed limit (%d/%d)", IndexOffset, uint32(HAIR_MAX_NUM_POINT_PER_GROUP));
 				FHairStrandsCurveFormat::Type& Curve = OutPackedCurves[CurveIndex];
 				Curve.PointCount  = FMath::Min(uint32(PointCount), HAIR_MAX_NUM_POINT_PER_CURVE);
 				Curve.PointOffset = FMath::Min(uint32(IndexOffset), HAIR_MAX_NUM_POINT_PER_GROUP);
@@ -980,11 +980,11 @@ namespace HairInterpolationBuilder
 
 	inline void PrintInterpolationMetric(const FHairInterpolationMetric& In)
 	{
-		UE_LOG(LogGroomBuilder, Log, TEXT("------------------------------------------------------------------------------------------"));
-		UE_LOG(LogGroomBuilder, Log, TEXT("Total Metric = %f"), In.Metric);
-		UE_LOG(LogGroomBuilder, Log, TEXT("Distance     = %f (%f)"), In.Distance, In.DistanceMetric);
-		UE_LOG(LogGroomBuilder, Log, TEXT("Angle        = %f (%f)"), FMath::RadiansToDegrees(FMath::Acos(In.CosAngle)), In.AngularMetric);
-		UE_LOG(LogGroomBuilder, Log, TEXT("Length       = %f/%f (%f)"), In.RenderLength, In.GuideLength, In.LengthMetric);
+		UE_LOGF(LogGroomBuilder, Log, "------------------------------------------------------------------------------------------");
+		UE_LOGF(LogGroomBuilder, Log, "Total Metric = %f", In.Metric);
+		UE_LOGF(LogGroomBuilder, Log, "Distance     = %f (%f)", In.Distance, In.DistanceMetric);
+		UE_LOGF(LogGroomBuilder, Log, "Angle        = %f (%f)", FMath::RadiansToDegrees(FMath::Acos(In.CosAngle)), In.AngularMetric);
+		UE_LOGF(LogGroomBuilder, Log, "Length       = %f/%f (%f)", In.RenderLength, In.GuideLength, In.LengthMetric);
 	}
 
 	template<typename T>
@@ -1994,7 +1994,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 	#if 0
 	if (!MajorVersion.IsValid() || !MinorVersion.IsValid())
 	{
-		UE_LOG(LogGroomBuilder, Warning, TEXT("No version number attributes found. The groom may be missing attributes even if it imports."));
+		UE_LOGF(LogGroomBuilder, Warning, "No version number attributes found. The groom may be missing attributes even if it imports.");
 	}
 	#endif
 
@@ -2017,7 +2017,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 
 	if (!VertexPositions.IsValid() || !StrandNumVertices.IsValid())
 	{
-		UE_LOG(LogGroomBuilder, Warning, TEXT("Failed to import hair: No vertices or curves data found."));
+		UE_LOGF(LogGroomBuilder, Warning, "Failed to import hair: No vertices or curves data found.");
 		return false;
 	}
 
@@ -2243,7 +2243,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			// Do not display this during build time. 
 			// * This is reported at import time
 			// * This is visible in Groom editor
-			//UE_LOG(LogGroomBuilder, Warning, TEXT("[Groom] Groom contains strands with more than %d control points. Control points beyond that limit will be trimmed"), uint32(HAIR_MAX_NUM_POINT_PER_CURVE));
+			//UE_LOGF(LogGroomBuilder, Warning, "[Groom] Groom contains strands with more than %d control points. Control points beyond that limit will be trimmed", uint32(HAIR_MAX_NUM_POINT_PER_CURVE));
 			Group.Info.Flags |= uint32(EHairGroupInfoFlags::HasTrimmedPoint);
 			SetFlag(EHairStrandsFlags::HasTrimmedPoint);
 		}
@@ -2256,7 +2256,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 				// Do not display this during build time. 
 				// * This is reported at import time
 				// * This is visible in Groom editor
-				//UE_LOG(LogGroomBuilder, Warning, TEXT("[Groom] Group has more than %d curves per group. Curve beyong that limit won't be part of the groom"), uint32(HAIR_MAX_NUM_CURVE_PER_GROUP));
+				//UE_LOGF(LogGroomBuilder, Warning, "[Groom] Group has more than %d curves per group. Curve beyong that limit won't be part of the groom", uint32(HAIR_MAX_NUM_CURVE_PER_GROUP));
 				bCurveCountWarningIssued = true;
 			}
 			Group.Info.Flags |= uint32(EHairGroupInfoFlags::HasTrimmedCurve);
@@ -4632,7 +4632,7 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 				const FVector3f LocalBoundCenter = UnpackR10G10B10F(H.LocalBoundCenter);
 				const FVector3f LocalBoundExtent = UnpackR10G10B10F(H.LocalBoundExtent);
 
-				UE_LOG(LogGroomBuilder, Warning, TEXT("[Cluster] ClusterIndex:%d Center (%f %f %f) \n CurveCount:%d \n PointPerCurve:%d \n MaxLength:%f \n MaxRadius:%f \n UintLocalBoundCenter:%d UintLocalBoundExtent:%d LocalBoundCenter:(%f %f %f) LocalBoundExtent:(%f %f %f)"), \
+				UE_LOGF(LogGroomBuilder, Warning, "[Cluster] ClusterIndex:%d Center (%f %f %f) \n CurveCount:%d \n PointPerCurve:%d \n MaxLength:%f \n MaxRadius:%f \n UintLocalBoundCenter:%d UintLocalBoundExtent:%d LocalBoundCenter:(%f %f %f) LocalBoundExtent:(%f %f %f)", \
 					   ClusterIndex,\
 					   H.Center.X, H.Center.Y, H.Center.Z, \
 					   H.CurveCount, \
@@ -4670,7 +4670,7 @@ void InternalBuildRenderCurveResourceBulkData(const FHairStrandsDatas& In, FRend
 			const FFloat16 MaxLength = *(FFloat16*)&(OriginalBulkBuffer[ByteIndex]); ByteIndex += sizeof(FFloat16);
 			const FFloat16 MaxRadius = *(FFloat16*)&(OriginalBulkBuffer[ByteIndex]); ByteIndex += sizeof(FFloat16);
 
-			UE_LOG(LogGroomBuilder, Warning, TEXT("[WRITE1] Center %f%f%f CurveCount%d PointPerCurve%d MaxLength%f MaxRadius%f."), Center.X, Center.Y, Center.Z, CurveCount, PointPerCurve0, MaxLength.GetFloat(), MaxRadius.GetFloat());
+			UE_LOGF(LogGroomBuilder, Warning, "[WRITE1] Center %f%f%f CurveCount%d PointPerCurve%d MaxLength%f MaxRadius%f.", Center.X, Center.Y, Center.Z, CurveCount, PointPerCurve0, MaxLength.GetFloat(), MaxRadius.GetFloat());
 		}
 		#endif
 

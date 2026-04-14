@@ -206,14 +206,14 @@ void UNiagaraNodeFunctionCall::UpgradeDIFunctionCalls()
 	FString UpgradeNote;
 	if (!UpgradeNote.IsEmpty())
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Upgradeing Niagara Data Interface fuction call node. This may cause unnessessary recompiles. Please resave these assets if this occurs. Or use fx.UpgradeAllNiagaraAssets."));
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Node: %s"), *GetFullName());
+		UE_LOGF(LogNiagaraEditor, Log, "Upgradeing Niagara Data Interface fuction call node. This may cause unnessessary recompiles. Please resave these assets if this occurs. Or use fx.UpgradeAllNiagaraAssets.");
+		UE_LOGF(LogNiagaraEditor, Log, "Node: %ls", *GetFullName());
 		if (InterfaceCDO)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Interface: %s"), *InterfaceCDO->GetFullName());
+			UE_LOGF(LogNiagaraEditor, Log, "Interface: %ls", *InterfaceCDO->GetFullName());
 		}
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Function: %s"), *Signature.GetName());
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Upgrade Note: %s"),* UpgradeNote);
+		UE_LOGF(LogNiagaraEditor, Log, "Function: %ls", *Signature.GetName());
+		UE_LOGF(LogNiagaraEditor, Log, "Upgrade Note: %ls",* UpgradeNote);
 	}
 #endif
 }
@@ -441,7 +441,7 @@ void UNiagaraNodeFunctionCall::AllocateDefaultPins()
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Static switch input %s on function call node %s is invalid"), *Input.GetName().ToString(), *GetPathName());
+				UE_LOGF(LogNiagaraEditor, Warning, "Static switch input %ls on function call node %ls is invalid", *Input.GetName().ToString(), *GetPathName());
 			}
 		}
 

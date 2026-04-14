@@ -270,7 +270,7 @@ void FMediaIOCorePlayerBase::TickTimeManagement()
 				if (!CurrentFrameTime->Rate.IsMultipleOf(VideoFrameRate) && !VideoFrameRate.IsMultipleOf(CurrentFrameTime->Rate))
 				{
 					bWarnedIncompatibleFrameRate = true;
-					UE_LOG(LogMediaIOCore, Warning, TEXT("The video's frame rate is incompatible with engine's frame rate. %s"), *OpenUrl);
+					UE_LOGF(LogMediaIOCore, Warning, "The video's frame rate is incompatible with engine's frame rate. %ls", *OpenUrl);
 				}
 			}
 
@@ -285,7 +285,7 @@ void FMediaIOCorePlayerBase::TickTimeManagement()
 		}
 		else
 		{
-			UE_LOG(LogMediaIOCore, Warning, TEXT("The video '%s' is configured to use timecode but none is available on the engine."), *OpenUrl);
+			UE_LOGF(LogMediaIOCore, Warning, "The video '%ls' is configured to use timecode but none is available on the engine.", *OpenUrl);
 		}
 	}
 	else
@@ -664,13 +664,13 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 		{
 			if (!InSample->GetMutableBuffer())
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("A buffer was not available while performing a gpu texture transfer."));
+				UE_LOGF(LogMediaIOCore, Error, "A buffer was not available while performing a gpu texture transfer.");
 				return;
 			}
 
 			if (!InSample->GetTexture())
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("A texture was not available while performing a gpu texture transfer."));
+				UE_LOGF(LogMediaIOCore, Error, "A texture was not available while performing a gpu texture transfer.");
 				return;
 			}
 
@@ -684,7 +684,7 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 				TextureStride *= 4;
 			}
 
-			UE_LOG(LogMediaIOCore, Verbose, TEXT("Registering buffer %u"), reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
+			UE_LOGF(LogMediaIOCore, Verbose, "Registering buffer %u", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
 			UE::GPUTextureTransfer::FRegisterDMABufferArgs Args;
 			Args.Buffer = InSample->GetMutableBuffer();
 			Args.Width = TextureWidth;
@@ -696,7 +696,7 @@ void FMediaIOCorePlayerBase::RegisterSampleBuffer(const TSharedPtr<FMediaIOCoreT
 	}
 	else
 	{
-		UE_LOG(LogMediaIOCore, VeryVerbose, TEXT("Buffer already registered: %u"), reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
+		UE_LOGF(LogMediaIOCore, VeryVerbose, "Buffer already registered: %u", reinterpret_cast<uintptr_t>(InSample->GetMutableBuffer()));
 	}
 }
 
@@ -737,7 +737,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 		{
 			if (!GPUTextureTransfer)
 			{
-				UE_LOG(LogMediaIOCore, Error, TEXT("Could not register textures for gpu texture transfer, as the GPUTextureTransfer object was null."));
+				UE_LOGF(LogMediaIOCore, Error, "Could not register textures for gpu texture transfer, as the GPUTextureTransfer object was null.");
 				return;
 			}
 
@@ -794,7 +794,7 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 
 				RHITexture = CommandList.CreateTexture(CreateDesc);
 
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("Registering texture %u"), reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
+				UE_LOGF(LogMediaIOCore, Verbose, "Registering texture %u", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
 
 				UE::GPUTextureTransfer::FRegisterDMATextureArgs Args;
 				Args.RHITexture = RHITexture.GetReference();
@@ -828,7 +828,7 @@ void FMediaIOCorePlayerBase::UnregisterTextures()
 			{
 				for (const TRefCountPtr<FRHITexture>& RHITexture : TexturesToUnregister)
 				{
-					UE_LOG(LogMediaIOCore, Verbose, TEXT("Unregistering texture %u"), reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
+					UE_LOGF(LogMediaIOCore, Verbose, "Unregistering texture %u", reinterpret_cast<uintptr_t>(RHITexture->GetNativeResource()));
 					TextureTransfer->UnregisterTexture(RHITexture.GetReference());
 				}
 			}
@@ -875,7 +875,7 @@ void FMediaIOCorePlayerBase::PreGPUTransfer(const TSharedPtr<FMediaIOCoreTexture
 	}
 	else
 	{
-		UE_LOG(LogMediaIOCore, Display, TEXT("Unregistered texture %u encountered while doing a gpu texture transfer."), Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
+		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %u encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
 	}
 }
 
@@ -906,7 +906,7 @@ void FMediaIOCorePlayerBase::PreGPUTransferJITR(const TSharedPtr<FMediaIOCoreTex
 	}
 	else
 	{
-		UE_LOG(LogMediaIOCore, Display, TEXT("Unregistered texture %u encountered while doing a gpu texture transfer."), Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
+		UE_LOGF(LogMediaIOCore, Display, "Unregistered texture %u encountered while doing a gpu texture transfer.", Texture ? reinterpret_cast<uintptr_t>(Texture->GetNativeResource()) : 0);
 	}
 }
 
@@ -921,7 +921,7 @@ void FMediaIOCorePlayerBase::ExecuteGPUTransfer(const TSharedPtr<FMediaIOCoreTex
 				MediaPlayerPtr != nullptr && MediaPlayerPtr->GPUTextureTransfer != nullptr)
 			{
 				void* Buffer = InSample->GetMutableBuffer();
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("Starting Transfer with buffer %u"), reinterpret_cast<uintptr_t>(Buffer));
+				UE_LOGF(LogMediaIOCore, Verbose, "Starting Transfer with buffer %u", reinterpret_cast<uintptr_t>(Buffer));
 				MediaPlayerPtr->GPUTextureTransfer->TransferTexture(Buffer, InSample->GetTexture(), UE::GPUTextureTransfer::ETransferDirection::CPU_TO_GPU);
 				MediaPlayerPtr->GPUTextureTransfer->BeginSync((InSample)->GetMutableBuffer(), UE::GPUTextureTransfer::ETransferDirection::CPU_TO_GPU);
 				MediaPlayerPtr->AddVideoSampleAfterGPUTransfer_RenderThread(InSample.ToSharedRef());
@@ -1170,7 +1170,7 @@ bool FMediaIOCorePlayerBase::JustInTimeSampleRender_RenderThread(FRHICommandList
 	// Make sure the sample is valid
 	if (!JITRProxySample.IsValid())
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("Invalid JITR sample."));
+		UE_LOGF(LogMediaIOCore, Warning, "Invalid JITR sample.");
 		return false;
 	}
 
@@ -1190,7 +1190,7 @@ bool FMediaIOCorePlayerBase::JustInTimeSampleRender_RenderThread(FRHICommandList
 
 	if (!SourceSample)
 	{
-		UE_LOG(LogMediaIOCore, Warning, TEXT("JustInTimeSampleRender couldn't find a sample to render"));
+		UE_LOGF(LogMediaIOCore, Warning, "JustInTimeSampleRender couldn't find a sample to render");
 		return false;
 	}
 
@@ -1372,7 +1372,7 @@ TSharedPtr<FMediaIOCoreTextureSampleBase> FMediaIOCorePlayerBase::PickSampleToRe
 		}
 	}
 
-	UE_LOG(LogMediaIOCore, Warning, TEXT("Timeout waiting for frame #%u to be rendered."), FrameNumber);
+	UE_LOGF(LogMediaIOCore, Warning, "Timeout waiting for frame #%u to be rendered.", FrameNumber);
 	// Just return the most recent sample available in the queue
 	return nullptr;
 }

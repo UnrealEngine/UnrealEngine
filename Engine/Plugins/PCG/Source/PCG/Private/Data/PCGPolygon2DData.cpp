@@ -154,7 +154,7 @@ namespace PCGPolygon2DData
 			default:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' does not exist."), Property);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DProperties value '%d' does not exist.", Property);
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			}
@@ -174,13 +174,13 @@ namespace PCGPolygon2DData
 			case EPCGPolygon2DProperties::LocalRotation:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' is read-only."), Property);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DProperties value '%d' is read-only.", Property);
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			default:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DProperties value '%d' does not exist."), Property);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DProperties value '%d' does not exist.", Property);
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			}
@@ -216,7 +216,7 @@ namespace PCGPolygon2DData
 			default:
 				if (!bQuiet)
 				{
-					UE_LOG(LogPCG, Error, TEXT("EPCGPolygon2DDataProperties value '%d' does not exist."), DataProperty);
+					UE_LOGF(LogPCG, Error, "EPCGPolygon2DDataProperties value '%d' does not exist.", DataProperty);
 				}
 				return TUniquePtr<IPCGAttributeAccessor>();
 			}

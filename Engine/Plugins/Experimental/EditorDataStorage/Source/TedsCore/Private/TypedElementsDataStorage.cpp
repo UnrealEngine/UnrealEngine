@@ -92,7 +92,7 @@ void FEditorDataStorageModule::StartupModule()
 	// Commandlets do not run the same loop as the editor and does not set up tickables to execute each frame.
 	if (!Private::GEnableTEDS || IsRunningCommandlet())
 	{
-		UE_LOG(LogEditorDataStorage, Log, TEXT("TEDS has been disabled."));
+		UE_LOGF(LogEditorDataStorage, Log, "TEDS has been disabled.");
 		return;
 	}
 
@@ -103,7 +103,7 @@ void FEditorDataStorageModule::StartupModule()
 			{
 				using namespace UE::Editor::DataStorage;
 
-				UE_LOG(LogEditorDataStorage, Log, TEXT("Initializing"));
+				UE_LOGF(LogEditorDataStorage, Log, "Initializing");
 				
 				DataStorage = NewObject<UEditorDataStorage>();
 				DataStorage->Initialize();
@@ -171,7 +171,7 @@ void FEditorDataStorageModule::StartupModule()
 				// Initialize the root scope row for the Editor Scope Tree system.
 				DataStorage->GetEnvironment().GetScopeSystem().InitRootScope();
 
-				UE_LOG(LogEditorDataStorage, Log, TEXT("Initialized"));
+				UE_LOGF(LogEditorDataStorage, Log, "Initialized");
 
 				bInitialized = true;
 				
@@ -187,7 +187,7 @@ void FEditorDataStorageModule::ShutdownModule()
 {
 	if (bInitialized)
 	{
-		UE_LOG(LogEditorDataStorage, Log, TEXT("Deinitializing"));
+		UE_LOGF(LogEditorDataStorage, Log, "Deinitializing");
 
 		using namespace UE::Editor::DataStorage;
 		DataStorage->ResetFactories();

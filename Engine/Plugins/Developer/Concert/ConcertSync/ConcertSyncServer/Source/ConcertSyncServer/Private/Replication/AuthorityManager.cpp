@@ -271,7 +271,7 @@ namespace UE::ConcertSyncServer::Replication
 		)
 	{
 		// This log does two things: 1. Identify issues in unit tests / at runtime 2. Warn about possibly malicious attempts when the server runs.
-		UE_CLOG(Request.TakeAuthority.IsEmpty() && Request.ReleaseAuthority.IsEmpty(), LogConcert, Warning, TEXT("Received invalid authority request (TakeAuthority.Num() == 0 and ReleaseAuthority.Num() == 0)"));
+		UE_CLOGF(Request.TakeAuthority.IsEmpty() && Request.ReleaseAuthority.IsEmpty(), LogConcert, Warning, "Received invalid authority request (TakeAuthority.Num() == 0 and ReleaseAuthority.Num() == 0)");
 		
 		const FGuid ClientId = Context.SourceEndpointId;
 		LogNetworkMessage(CVarLogAuthorityRequestsAndResponsesOnServer, Request, [&](){ return GetClientName(*Session, ClientId); });
@@ -299,13 +299,13 @@ namespace UE::ConcertSyncServer::Replication
 			const FConcertReplicatedObjectId ObjectToAuthor{ { StreamId, ObjectPath }, ClientId };
 			if (CanTakeAuthority(ObjectToAuthor))
 			{
-				UE_CLOG(bShouldLog, LogConcert, Log, TEXT("Transferred authority of %s to client %s for their stream %s"), *ObjectPath.ToString(), *ClientId.ToString(EGuidFormats::Short), *StreamId.ToString(EGuidFormats::Short));
+				UE_CLOGF(bShouldLog, LogConcert, Log, "Transferred authority of %ls to client %ls for their stream %ls", *ObjectPath.ToString(), *ClientId.ToString(EGuidFormats::Short), *StreamId.ToString(EGuidFormats::Short));
 				AuthorityData.OwnedObjects.FindOrAdd(StreamId).Add(ObjectPath);
 				bMadeChanges = true;
 			}
 			else
 			{
-				UE_CLOG(bShouldLog, LogConcert, Log, TEXT("Rejected %s request of authority over %s in stream %s"), *ClientId.ToString(EGuidFormats::Short), *ObjectPath.ToString(), *StreamId.ToString(EGuidFormats::Short));
+				UE_CLOGF(bShouldLog, LogConcert, Log, "Rejected %ls request of authority over %ls in stream %ls", *ClientId.ToString(EGuidFormats::Short), *ObjectPath.ToString(), *StreamId.ToString(EGuidFormats::Short));
 				OutRejectedObjects.FindOrAdd(ObjectPath).StreamIds.AddUnique(StreamId);
 			}
 		});

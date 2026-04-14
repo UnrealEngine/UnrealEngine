@@ -221,7 +221,7 @@ uint32 FRigVMStreamSearch::Run()
 	bThreadCompleted = true;
 
 	CSV_EVENT(RigVMFindInBlueprint, TEXT("FRigVMStreamSearch_%d END"), SearchId);
-	UE_LOG(LogRigVMFindInBlueprint, Log, TEXT("Search completed in %0.2f seconds."), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogRigVMFindInBlueprint, Log, "Search completed in %0.2f seconds.", FPlatformTime::Seconds() - StartTime);
 
 	return 0;
 }
@@ -2174,7 +2174,7 @@ void FRigVMFindInBlueprintSearchManager::Initialize()
 		// This message will not appear in commandlets because most commandlets do not care. If a search query is made, further warnings will be produced even in commandlets.
 		if (!IsRunningCommandlet())
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Find-in-Blueprints could not pre-cache all unloaded Blueprints due to the Asset Registry module being unable to initialize because a package is currently being saved. Pre-cache will not be reattempted!"));
+			UE_LOGF(LogBlueprint, Warning, "Find-in-Blueprints could not pre-cache all unloaded Blueprints due to the Asset Registry module being unable to initialize because a package is currently being saved. Pre-cache will not be reattempted!");
 		}
 	}
 
@@ -2311,7 +2311,7 @@ bool FRigVMFindInBlueprintSearchManager::ProcessEncodedValueForUnloadedBlueprint
 		if (TempEncodedString.Len() == 0)
 		{
 			// This asset was saved with an empty tag which is invalid
-			UE_LOG(LogRigVMFindInBlueprint, Warning, TEXT("%s AssetData loaded with %s has an invalid FiB tag!"), *AssetData.GetSoftObjectPath().ToString(), *AssetPath);
+			UE_LOGF(LogRigVMFindInBlueprint, Warning, "%ls AssetData loaded with %ls has an invalid FiB tag!", *AssetData.GetSoftObjectPath().ToString(), *AssetPath);
 
 			return false;
 		}
@@ -2842,7 +2842,7 @@ FRigVMSearchData FRigVMFindInBlueprintSearchManager::GetNextSearchDataForQuery(c
 					}
 					else
 					{
-						UE_LOG(LogRigVMFindInBlueprint, Warning, TEXT("%s has been unexpectedly excluded from indexing and will not be included in the search."), *AssetPath.ToString());
+						UE_LOGF(LogRigVMFindInBlueprint, Warning, "%ls has been unexpectedly excluded from indexing and will not be included in the search.", *AssetPath.ToString());
 					}
 
 					// Keep track of the first dequeued asset path. If we wrap back around, we'll yield to give the indexing thread more time to work.
@@ -2885,7 +2885,7 @@ void FRigVMFindInBlueprintSearchManager::BeginSearchQuery(const FRigVMStreamSear
 {
 	if (AssetRegistryModule == nullptr)
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("Find-in-Blueprints was not fully initialized, possibly due to problems being initialized while saving a package. Please explicitly initialize earlier!"));
+		UE_LOGF(LogBlueprint, Warning, "Find-in-Blueprints was not fully initialized, possibly due to problems being initialized while saving a package. Please explicitly initialize earlier!");
 	}
 
 	// Unblock caching operations from doing a full indexing pass on pending assets
@@ -3015,13 +3015,13 @@ FRigVMSearchData FRigVMFindInBlueprintSearchManager::QuerySingleBlueprint(UBluep
 		{
 			// Warn here, since we make sure to refresh the search data for this Blueprint when doing the search, and we expect that it should have
 			// been indexed. Note that there are some situations in which we never index a Blueprint asset (@see AddOrUpdateBlueprintSearchMetadata).
-			UE_LOG(LogBlueprint, Warning, TEXT("Attempted to query a Blueprint (%s) that was not re-indexed even after rebuilding. No results can be returned."), *InBlueprint->GetPathName());
+			UE_LOGF(LogBlueprint, Warning, "Attempted to query a Blueprint (%ls) that was not re-indexed even after rebuilding. No results can be returned.", *InBlueprint->GetPathName());
 		}
 	}
 	else
 	{
 		// Also warn here as we do not index diff-only packages.
-		UE_LOG(LogBlueprint, Warning, TEXT("Attempted to query an old Blueprint package opened for diffing!"));
+		UE_LOGF(LogBlueprint, Warning, "Attempted to query an old Blueprint package opened for diffing!");
 	}
 	return FRigVMSearchData();
 }
@@ -3498,7 +3498,7 @@ void FRigVMFindInBlueprintSearchManager::ExportOutdatedAssetList()
 		Args.Add(TEXT("OutputPath"), FText::FromString(FullPath));
 		const FText ExportConfirmationText = FText::Format(LOCTEXT("ExportListConfirmationMessage", "Saved list of blueprints with out-of-date metadata to {OutputPath}"), Args);
 
-		UE_LOG(LogRigVMFindInBlueprint, Log, TEXT("%s"), *ExportConfirmationText.ToString());
+		UE_LOGF(LogRigVMFindInBlueprint, Log, "%ls", *ExportConfirmationText.ToString());
 		FMessageDialog::Open(EAppMsgType::Ok, ExportConfirmationText);
 	}
 	else
@@ -3508,7 +3508,7 @@ void FRigVMFindInBlueprintSearchManager::ExportOutdatedAssetList()
 		Args.Add(TEXT("OutputPath"), FText::FromString(FullPath));
 		const FText ExportFailureText = LOCTEXT("ExportListFailureMessage", "Failed to write to {OutputPath}");
 
-		UE_LOG(LogRigVMFindInBlueprint, Log, TEXT("%s"), *ExportFailureText.ToString());
+		UE_LOGF(LogRigVMFindInBlueprint, Log, "%ls", *ExportFailureText.ToString());
 		FMessageDialog::Open(EAppMsgType::Ok, ExportFailureText);
 	}
 
@@ -3984,7 +3984,7 @@ class FFiBDumpIndexCacheToFileExecHelper : public FSelfRegisteringExec
 				DumpFile->Close();
 				delete DumpFile;
 
-				UE_LOG(LogRigVMFindInBlueprint, Log, TEXT("Wrote full index cache to %s"), *FullPath);
+				UE_LOGF(LogRigVMFindInBlueprint, Log, "Wrote full index cache to %ls", *FullPath);
 			}
 			return true;
 		}

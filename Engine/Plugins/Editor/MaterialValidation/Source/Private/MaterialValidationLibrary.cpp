@@ -636,7 +636,7 @@ static void GetMaterialInstanceHierarchy(UMaterial const& InMaterial, TConstArra
 		}
 	}
 
-	UE_LOG(LogMaterialValidation, Display, TEXT("Found %d material instances for %s."), OutPackageNames.Num() - 1, *InMaterial.GetName());
+	UE_LOGF(LogMaterialValidation, Display, "Found %d material instances for %ls.", OutPackageNames.Num() - 1, *InMaterial.GetName());
 }
 
 /**
@@ -763,7 +763,7 @@ static void UpdateValidMaterialInstances(UMaterial const& InMaterial, TConstArra
 		// If this is a new permutation hash then we store it and add to the shader count.
 		if (Hash != OutMaterialDesc.AssetData.PermutationHash && !OutMaterialDesc.PermutationHashes.Contains(Hash))
 		{
-			UE_LOG(LogMaterialValidation, Log, TEXT("Add material instance '%s' to permutaton list."), *PackagePath);
+			UE_LOGF(LogMaterialValidation, Log, "Add material instance '%ls' to permutaton list.", *PackagePath);
 			OutMaterialDesc.PermutationHashes.Add(Hash);
 			OutMaterialDesc.NumShadersTotal += GetNumShaderTypes(*MaterialInstance);
 		}
@@ -946,7 +946,7 @@ void UMaterialValidationLibrary::AddMissingMaterialsToGroup(UMaterialValidationG
 	TArray<FAssetData> AssetDatas;
 	MaterialValidationLibrary::GetAssetsFromSearchPaths(UMaterial::StaticClass(), SearchPaths, ExcludePaths, AssetDatas);
 		
-	UE_LOG(LogMaterialValidation, Display, TEXT("Found %d materials in %d directories."), AssetDatas.Num(), SearchPaths.Num());
+	UE_LOGF(LogMaterialValidation, Display, "Found %d materials in %d directories.", AssetDatas.Num(), SearchPaths.Num());
 
 	// Iterate over UMaterial assets and add them if not found.
 	int32 bNumAdded = 0;
@@ -956,7 +956,7 @@ void UMaterialValidationLibrary::AddMissingMaterialsToGroup(UMaterialValidationG
 
 		if (!InGroup->Materials.Contains(MaterialPath))
 		{
-			UE_LOG(LogMaterialValidation, Log, TEXT("Adding material '%s' to '%s'."), *AssetData.AssetName.ToString(), *InGroup->GetName());
+			UE_LOGF(LogMaterialValidation, Log, "Adding material '%ls' to '%ls'.", *AssetData.AssetName.ToString(), *InGroup->GetName());
 			InGroup->Materials.Add(MaterialPath);
 			bNumAdded++;
 		}
@@ -1010,11 +1010,11 @@ void UMaterialValidationLibrary::RemoveInvalidMaterialsFromGroup(UMaterialValida
 		}
 	}
 
-	UE_LOG(LogMaterialValidation, Display, TEXT("Removing %d materials."), ToRemove.Num());
+	UE_LOGF(LogMaterialValidation, Display, "Removing %d materials.", ToRemove.Num());
 
 	for (FString const& Material : ToRemove)
 	{
-		UE_LOG(LogMaterialValidation, Log, TEXT("Removing material '%s' from '%s'."), *Material, *InGroup->GetName());
+		UE_LOGF(LogMaterialValidation, Log, "Removing material '%ls' from '%ls'.", *Material, *InGroup->GetName());
 		InGroup->Materials.Remove(Material);
 	}
 
@@ -1031,7 +1031,7 @@ void UMaterialValidationLibrary::UpdateMaterialPermutationsInGroup(UMaterialVali
 		return;
 	}
 	
-	UE_LOG(LogMaterialValidation, Display, TEXT("Updating %d materials."), InGroup->Materials.Num());
+	UE_LOGF(LogMaterialValidation, Display, "Updating %d materials.", InGroup->Materials.Num());
 
 	TArray<FString> SearchPaths;
 	TArray<FString> ExcludePaths;

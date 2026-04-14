@@ -14,26 +14,26 @@ FTextureShareDisplayCluster::FTextureShareDisplayCluster()
 FTextureShareDisplayCluster::~FTextureShareDisplayCluster()
 {
 	TextureShareDisplayClusterAPI.Reset();
-	UE_LOG(LogTextureShareDisplayCluster, Log, TEXT("TextureShareDisplayCluster module has been destroyed"));
+	UE_LOGF(LogTextureShareDisplayCluster, Log, "TextureShareDisplayCluster module has been destroyed");
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 void FTextureShareDisplayCluster::StartupModule()
 {
-	UE_LOG(LogTextureShareDisplayCluster, Log, TEXT("TextureShareDisplayCluster module startup"));
+	UE_LOGF(LogTextureShareDisplayCluster, Log, "TextureShareDisplayCluster module startup");
 	if (TextureShareDisplayClusterAPI->StartupModule())
 	{
-		UE_LOG(LogTextureShareDisplayCluster, Log, TEXT("TextureShareDisplayCluster module has started"));
+		UE_LOGF(LogTextureShareDisplayCluster, Log, "TextureShareDisplayCluster module has started");
 	}
 	else
 	{
-		UE_LOG(LogTextureShareDisplayCluster, Log, TEXT("TextureShareDisplayCluster module disabled"));
+		UE_LOGF(LogTextureShareDisplayCluster, Log, "TextureShareDisplayCluster module disabled");
 	}
 }
 
 void FTextureShareDisplayCluster::ShutdownModule()
 {
-	UE_LOG(LogTextureShareDisplayCluster, Log, TEXT("TextureShareDisplayCluster module shutdown"));
+	UE_LOGF(LogTextureShareDisplayCluster, Log, "TextureShareDisplayCluster module shutdown");
 	TextureShareDisplayClusterAPI->ShutdownModule();
 }
 

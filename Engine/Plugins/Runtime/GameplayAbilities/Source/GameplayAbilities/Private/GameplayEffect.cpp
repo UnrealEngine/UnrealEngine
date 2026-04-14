@@ -243,11 +243,11 @@ void UGameplayEffect::PostInitProperties()
 		DataValidationContext.SplitIssues(Warnings, Errors);
 		for (const FText& WarningText : Warnings)
 		{
-			UE_LOG(LogGameplayEffects, Warning, TEXT("%s: %s"), *GetName(), *WarningText.ToString());
+			UE_LOGF(LogGameplayEffects, Warning, "%ls: %ls", *GetName(), *WarningText.ToString());
 		}
 		for (const FText& ErrorText : Errors)
 		{
-			UE_LOG(LogGameplayEffects, Error, TEXT("%s: %s"), *GetName(), *ErrorText.ToString());
+			UE_LOGF(LogGameplayEffects, Error, "%ls: %ls", *GetName(), *ErrorText.ToString());
 		}
 	}
 #endif
@@ -278,19 +278,19 @@ void UGameplayEffect::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) 
 
 bool UGameplayEffect::HasMatchingGameplayTag(FGameplayTag TagToCheck) const
 {
-	UE_LOG(LogGameplayEffects, Warning, TEXT("%hs on %s: The implementation and method name did not match.  Use GetGrantedTags().HasTag() to check against the tags this GameplayEffect will Grant to the Actor."), __func__, *GetName());
+	UE_LOGF(LogGameplayEffects, Warning, "%s on %ls: The implementation and method name did not match.  Use GetGrantedTags().HasTag() to check against the tags this GameplayEffect will Grant to the Actor.", __func__, *GetName());
 	return IGameplayTagAssetInterface::HasMatchingGameplayTag(TagToCheck);
 }
 
 bool UGameplayEffect::HasAllMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const
 {
-	UE_LOG(LogGameplayEffects, Warning, TEXT("%hs on %s: The implementation and method name did not match.  Use GetGrantedTags().HasAll() to check against the tags this GameplayEffect will Grant to the Actor."), __func__, *GetName());
+	UE_LOGF(LogGameplayEffects, Warning, "%s on %ls: The implementation and method name did not match.  Use GetGrantedTags().HasAll() to check against the tags this GameplayEffect will Grant to the Actor.", __func__, *GetName());
 	return IGameplayTagAssetInterface::HasAllMatchingGameplayTags(TagContainer);
 }
 
 bool UGameplayEffect::HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContainer) const
 {
-	UE_LOG(LogGameplayEffects, Warning, TEXT("%hs on %s: The implementation and method name did not match.  Use GetGrantedTags().HasAny() to check against the tags this GameplayEffect will Grant to the Actor."), __func__, *GetName());
+	UE_LOGF(LogGameplayEffects, Warning, "%s on %ls: The implementation and method name did not match.  Use GetGrantedTags().HasAny() to check against the tags this GameplayEffect will Grant to the Actor.", __func__, *GetName());
 	return IGameplayTagAssetInterface::HasAnyMatchingGameplayTags(TagContainer);
 }
 
@@ -464,12 +464,12 @@ void UGameplayEffect::PostCDOCompiledFixupSubobjects()
 		if (!ChildComponent)
 		{
 			// We don't already have the Archetype's Component, so add it here using the exact same name so we link up.
-			UE_LOG(LogGameplayEffects, Verbose, TEXT("%s is manually duplicating Archetype %s because they were not inherited through automatic instancing"), *GetFullNameSafe(this), *GetFullNameSafe(ParentComponent));
+			UE_LOGF(LogGameplayEffects, Verbose, "%ls is manually duplicating Archetype %ls because they were not inherited through automatic instancing", *GetFullNameSafe(this), *GetFullNameSafe(ParentComponent));
 			ChildComponent = DuplicateObject(ParentComponent, this, ParentComponentName);
 		}
 		else
 		{
-			UE_LOG(LogGameplayEffects, Verbose, TEXT("%s is re-adding inherited copy of Archetype %s to components array"), *GetFullNameSafe(this), *GetFullNameSafe(ParentComponent));
+			UE_LOGF(LogGameplayEffects, Verbose, "%ls is re-adding inherited copy of Archetype %ls to components array", *GetFullNameSafe(this), *GetFullNameSafe(ParentComponent));
 		}
 
 		GEComponents.Add(ChildComponent);
@@ -479,7 +479,7 @@ void UGameplayEffect::PostCDOCompiledFixupSubobjects()
 void UGameplayEffect::PostCDOCompiled(const FPostCDOCompiledContext& Context)
 {
 	Super::PostCDOCompiled(Context);
-	UE_LOG(LogGameplayEffects, VeryVerbose, TEXT("%s: Running Upgrade code. Current Version = %d"), *GetName(), int(GetVersion()));
+	UE_LOGF(LogGameplayEffects, VeryVerbose, "%ls: Running Upgrade code. Current Version = %d", *GetName(), int(GetVersion()));
 
 	// Make sure everything is fixed up properly before going through upgrade code
 	PostCDOCompiledFixupSubobjects();
@@ -1002,7 +1002,7 @@ void UGameplayEffect::OnApplied(FActiveGameplayEffectsContainer& ActiveGEContain
 		}
 	}
 
-	UE_LOG(LogGameplayEffects, Verbose, TEXT("Applied: %s"), *GetNameSafe(GESpec.Def));
+	UE_LOGF(LogGameplayEffects, Verbose, "Applied: %ls", *GetNameSafe(GESpec.Def));
 }
 
 int32 UGameplayEffect::GetStackLimitCount() const
@@ -1249,7 +1249,7 @@ bool FGameplayEffectModifierMagnitude::AttemptCalculateMagnitude(const FGameplay
 			break;
 
 			default:
-				UE_LOG(LogGameplayEffects, Error, TEXT("Unknown MagnitudeCalculationType %d in AttemptCalculateMagnitude"), (int32)MagnitudeCalculationType);
+				UE_LOGF(LogGameplayEffects, Error, "Unknown MagnitudeCalculationType %d in AttemptCalculateMagnitude", (int32)MagnitudeCalculationType);
 				OutCalculatedMagnitude = 0.f;
 				break;
 		}
@@ -1718,7 +1718,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			continue;
 		}
 
-		UE_LOG(LogGameplayEffects, Error, TEXT("%s had GrantedAbilities dynamically added to it. This functionality is being deprecated"), *GetNameSafe(InDef));
+		UE_LOGF(LogGameplayEffects, Error, "%ls had GrantedAbilities dynamically added to it. This functionality is being deprecated", *GetNameSafe(InDef));
 		FGameplayAbilitySpecDef& OurCopy = GrantedAbilitySpecs.Emplace_GetRef(AbilitySpecDef);
 
 		if (OurCopy.SourceObject == nullptr)
@@ -2034,7 +2034,7 @@ void FGameplayEffectSpec::CalculateModifierMagnitudes()
 		if (ModDef.ModifierMagnitude.AttemptCalculateMagnitude(*this, ModSpec.EvaluatedMagnitude) == false)
 		{
 			ModSpec.EvaluatedMagnitude = 0.f;
-			UE_LOG(LogGameplayEffects, Warning, TEXT("Modifier on spec: %s was asked to CalculateMagnitude and failed, falling back to 0."), *ToSimpleString());
+			UE_LOGF(LogGameplayEffects, Warning, "Modifier on spec: %ls was asked to CalculateMagnitude and failed, falling back to 0.", *ToSimpleString());
 		}
 	}
 }
@@ -2308,7 +2308,7 @@ float FGameplayEffectSpec::GetSetByCallerMagnitude(FName DataName, bool WarnIfNo
 	}
 	else if (WarnIfNotFound)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FGameplayEffectSpec::GetMagnitude called for Data %s on Def %s when magnitude had not yet been set by caller."), *DataName.ToString(), *Def->GetName());
+		UE_LOGF(LogGameplayEffects, Error, "FGameplayEffectSpec::GetMagnitude called for Data %ls on Def %ls when magnitude had not yet been set by caller.", *DataName.ToString(), *Def->GetName());
 	}
 
 	return Magnitude;
@@ -2330,7 +2330,7 @@ float FGameplayEffectSpec::GetSetByCallerMagnitude(FGameplayTag DataTag, bool Wa
 	}
 	else if (WarnIfNotFound)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FGameplayEffectSpec::GetMagnitude called for Data %s on Def %s when magnitude had not yet been set by caller."), *DataTag.ToString(), *Def->GetName());
+		UE_LOGF(LogGameplayEffects, Error, "FGameplayEffectSpec::GetMagnitude called for Data %ls on Def %ls when magnitude had not yet been set by caller.", *DataTag.ToString(), *Def->GetName());
 	}
 
 	return Magnitude;
@@ -2767,7 +2767,7 @@ void FActiveGameplayEffect::PreReplicatedRemove(const struct FActiveGameplayEffe
 
 	if (Spec.Def == nullptr)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("Received PreReplicatedRemove with no UGameplayEffect def."));
+		UE_LOGF(LogGameplayEffects, Error, "Received PreReplicatedRemove with no UGameplayEffect def.");
 		return;
 	}
 
@@ -2804,14 +2804,14 @@ void FActiveGameplayEffect::PostReplicatedAdd(const struct FActiveGameplayEffect
 
 	if (Spec.Def == nullptr)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FActiveGameplayEffect::PostReplicatedAdd Received ReplicatedGameplayEffect with no UGameplayEffect def. (%s)"), *Spec.GetEffectContext().ToString());
+		UE_LOGF(LogGameplayEffects, Error, "FActiveGameplayEffect::PostReplicatedAdd Received ReplicatedGameplayEffect with no UGameplayEffect def. (%ls)", *Spec.GetEffectContext().ToString());
 		return;
 	}
 
 	if (Spec.Modifiers.Num() != Spec.Def->Modifiers.Num())
 	{
 		// This can happen with older replays, where the replicated Spec.Modifiers size changed in the newer Spec.Def
-		UE_LOG(LogGameplayEffects, Error, TEXT("FActiveGameplayEffect::PostReplicatedAdd: Spec.Modifiers.Num() != Spec.Def->Modifiers.Num(). Spec: %s"), *Spec.ToSimpleString());
+		UE_LOGF(LogGameplayEffects, Error, "FActiveGameplayEffect::PostReplicatedAdd: Spec.Modifiers.Num() != Spec.Def->Modifiers.Num(). Spec: %ls", *Spec.ToSimpleString());
 		Spec.Modifiers.Empty();
 		return;
 	}
@@ -2891,7 +2891,7 @@ void FActiveGameplayEffect::PostReplicatedChange(const struct FActiveGameplayEff
 
 	if (Spec.Def == nullptr)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FActiveGameplayEffect::PostReplicatedChange Received ReplicatedGameplayEffect with no UGameplayEffect def. (%s)"), *Spec.GetEffectContext().ToString());
+		UE_LOGF(LogGameplayEffects, Error, "FActiveGameplayEffect::PostReplicatedChange Received ReplicatedGameplayEffect with no UGameplayEffect def. (%ls)", *Spec.GetEffectContext().ToString());
 		return;
 	}
 
@@ -3035,7 +3035,7 @@ void FActiveGameplayEffectsContainer::DeletePendingActiveGameplayEffect()
 
 		if (CVarFixPendingGameplayEffectHeadNextAtTeardown.GetValueOnAnyThread())
 		{
-			UE_LOG(LogGameplayEffects, Warning, TEXT("Setting PendingNext to null for pointing to self on Pending ActiveGE: %s"), *PendingGameplayEffectHead->GetDebugString());
+			UE_LOGF(LogGameplayEffects, Warning, "Setting PendingNext to null for pointing to self on Pending ActiveGE: %ls", *PendingGameplayEffectHead->GetDebugString());
 			// setting next to null so that we don't call delete on the same memory twice in the code below
 			PendingGameplayEffectHead->PendingNext = nullptr;
 		}
@@ -3188,7 +3188,7 @@ void FActiveGameplayEffectsContainer::PredictivelyExecuteEffectSpec(FGameplayEff
 		{
 			// TODO: check replication policy. Right now we will replicate every execute via a multicast RPC
 
-			UE_LOG(LogGameplayEffects, Log, TEXT("Invoking Execute GameplayCue for %s"), *SpecToUse.ToSimpleString());
+			UE_LOGF(LogGameplayEffects, Log, "Invoking Execute GameplayCue for %ls", *SpecToUse.ToSimpleString());
 
 			UAbilitySystemGlobals::Get().GetGameplayCueManager()->InvokeGameplayCueExecuted_FromSpec(Owner, SpecToUse, PredictionKey);
 		}
@@ -3340,7 +3340,7 @@ void FActiveGameplayEffectsContainer::ExecuteActiveEffectsFrom(FGameplayEffectSp
 	{
 		// TODO: check replication policy. Right now we will replicate every execute via a multicast RPC
 
-		UE_LOG(LogGameplayEffects, Log, TEXT("Invoking Execute GameplayCue for %s"), *SpecToUse.ToSimpleString());
+		UE_LOGF(LogGameplayEffects, Log, "Invoking Execute GameplayCue for %ls", *SpecToUse.ToSimpleString());
 
 		UAbilitySystemGlobals::Get().GetGameplayCueManager()->InvokeGameplayCueExecuted_FromSpec(Owner, SpecToUse, PredictionKey);
 	}
@@ -3404,7 +3404,7 @@ FAggregatorRef& FActiveGameplayEffectsContainer::FindOrCreateAttributeAggregator
 
 	// Create a new aggregator for this attribute.
 	float CurrentBaseValueOfProperty = Owner->GetNumericAttributeBase(Attribute);
-	UE_LOG(LogGameplayEffects, Log, TEXT("Creating new entry in AttributeAggregatorMap for %s. CurrentValue: %.2f"), *Attribute.GetName(), CurrentBaseValueOfProperty);
+	UE_LOGF(LogGameplayEffects, Log, "Creating new entry in AttributeAggregatorMap for %ls. CurrentValue: %.2f", *Attribute.GetName(), CurrentBaseValueOfProperty);
 
 	FAggregator* NewAttributeAggregator = new FAggregator(CurrentBaseValueOfProperty);
 	
@@ -3426,7 +3426,7 @@ void FActiveGameplayEffectsContainer::CleanupAttributeAggregator(const FGameplay
 	FAggregatorRef* RefPtr = AttributeAggregatorMap.Find(Attribute);
 	if (RefPtr)
 	{
-		UE_LOG(LogGameplayEffects, Log, TEXT("Removing entry in AttributeAggregatorMap for %s."), *Attribute.GetName());
+		UE_LOGF(LogGameplayEffects, Log, "Removing entry in AttributeAggregatorMap for %ls.", *Attribute.GetName());
 
 		// No longer interested in OnDirty events for this aggregator, in case other sources call it.
 		RefPtr->Data->OnDirty.RemoveAll(Owner);
@@ -3478,7 +3478,7 @@ void FActiveGameplayEffectsContainer::OnAttributeAggregatorDirty(FAggregator* Ag
 				// Legacy float attribute case requires the base value to be deduced from the final value, as it is not replicated
 				const float FinalValue = Owner->GetNumericAttribute(Attribute);
 				const float BaseValue = Aggregator->ReverseEvaluate(FinalValue, EvaluationParameters);
-				UE_LOG(LogGameplayEffects, Log, TEXT("Reverse Evaluated %s. FinalValue: %.2f  BaseValue: %2.f.  Setting BaseValue.  (Role: %s)"), *Attribute.GetName(), FinalValue, BaseValue, *UEnum::GetValueAsString(Owner->GetOwnerRole()));
+				UE_LOGF(LogGameplayEffects, Log, "Reverse Evaluated %ls. FinalValue: %.2f  BaseValue: %2.f.  Setting BaseValue.  (Role: %ls)", *Attribute.GetName(), FinalValue, BaseValue, *UEnum::GetValueAsString(Owner->GetOwnerRole()));
 
 				Aggregator->SetBaseValue(BaseValue, false);
 			}
@@ -3493,7 +3493,7 @@ void FActiveGameplayEffectsContainer::OnAttributeAggregatorDirty(FAggregator* Ag
 	if (EvaluationParameters.IncludePredictiveMods)
 	{
 		const float OldValue = Owner->GetNumericAttribute(Attribute);
-		UE_LOG(LogGameplayEffects, Log, TEXT("[%s] Aggregator Evaluated %s. OldValue: %.2f  NewValue: %.2f"), *UEnum::GetValueAsString(Owner->GetOwnerRole()), *Attribute.GetName(), OldValue, NewValue);
+		UE_LOGF(LogGameplayEffects, Log, "[%ls] Aggregator Evaluated %ls. OldValue: %.2f  NewValue: %.2f", *UEnum::GetValueAsString(Owner->GetOwnerRole()), *Attribute.GetName(), OldValue, NewValue);
 	}
 
 	InternalUpdateNumericalAttribute(Attribute, NewValue, nullptr, bFromRecursiveCall);
@@ -3597,7 +3597,7 @@ void FActiveGameplayEffectsContainer::OnPredictiveGameplayEffectStackCaughtUp(FA
 			// We can assume that if the StackCount is different from the ClientCachedStackedCount then the application of the new stacks has been rejected.
 			// Otherwise, PostReplicatedChange would have been called first and would have set the new StackCount and its ClientCachedStackCount
 			Owner->RemoveActiveGameplayEffect_AllowClientRemoval(Handle, DeltaStacks);
-			UE_LOG(LogGameplayEffects, Log, TEXT("Removing local predicted stacks [%d] in %hs. Last Client's stack count [%d] and Current stack count [%d]"), DeltaStacks, __func__, LastServerReplicatedStackCount, CurrentStackCount);
+			UE_LOGF(LogGameplayEffects, Log, "Removing local predicted stacks [%d] in %s. Last Client's stack count [%d] and Current stack count [%d]", DeltaStacks, __func__, LastServerReplicatedStackCount, CurrentStackCount);
 		}
 	}
 }
@@ -3627,7 +3627,7 @@ void FActiveGameplayEffectsContainer::UpdateAllAggregatorModMagnitudes(FActiveGa
 
 	if (Spec.Def == nullptr)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("UpdateAllAggregatorModMagnitudes called with no UGameplayEffect def."));
+		UE_LOGF(LogGameplayEffects, Error, "UpdateAllAggregatorModMagnitudes called with no UGameplayEffect def.");
 		return;
 	}
 
@@ -3752,7 +3752,7 @@ void FActiveGameplayEffectsContainer::SetBaseAttributeValueFromReplication(const
 
 			// Now set the new value and go through all of the aggregations...
 			Aggregator->SetBaseValue(ServerBaseValue, bDoNotExecuteCallbacksValue);
-			UE_LOG(LogGameplayEffects, Log, TEXT("SetBaseAttributeValueFromReplication [%s]: %s rewound to state NewBaseValue: %.2f  OldCurrentValue: %.2f"), OwnerIsNetAuthority ? TEXT("Authority") : TEXT("Client"), *Attribute.AttributeName, ServerBaseValue, OldEvaluatedValue);
+			UE_LOGF(LogGameplayEffects, Log, "SetBaseAttributeValueFromReplication [%ls]: %ls rewound to state NewBaseValue: %.2f  OldCurrentValue: %.2f", OwnerIsNetAuthority ? TEXT("Authority") : TEXT("Client"), *Attribute.AttributeName, ServerBaseValue, OldEvaluatedValue);
 		}
 
 		FScopedAggregatorOnDirtyBatch::GlobalFromNetworkUpdate = true;
@@ -3808,7 +3808,7 @@ void FActiveGameplayEffectsContainer::GetGameplayEffectStartTimeAndDuration(FAct
 		}
 	}
 
-	UE_LOG(LogGameplayEffects, Warning, TEXT("GetGameplayEffectStartTimeAndDuration called with invalid Handle: %s"), *Handle.ToString());
+	UE_LOGF(LogGameplayEffects, Warning, "GetGameplayEffectStartTimeAndDuration called with invalid Handle: %ls", *Handle.ToString());
 }
 
 void FActiveGameplayEffectsContainer::RecomputeStartWorldTimes(const float WorldTime, const float ServerWorldTime)
@@ -3836,12 +3836,12 @@ float FActiveGameplayEffectsContainer::GetGameplayEffectMagnitude(FActiveGamepla
 				}
 			}
 			
-			UE_LOG(LogGameplayEffects, Warning, TEXT("GetGameplayEffectMagnitude with Handle: %s did not find Attribute %s in the modifiers."), *Handle.ToString(), *Attribute.GetName());
+			UE_LOGF(LogGameplayEffects, Warning, "GetGameplayEffectMagnitude with Handle: %ls did not find Attribute %ls in the modifiers.", *Handle.ToString(), *Attribute.GetName());
 			return -1.f;
 		}
 	}
 
-	UE_LOG(LogGameplayEffects, Warning, TEXT("GetGameplayEffectMagnitude called with invalid Handle: %s"), *Handle.ToString());
+	UE_LOGF(LogGameplayEffects, Warning, "GetGameplayEffectMagnitude called with invalid Handle: %ls", *Handle.ToString());
 	return -1.f;
 }
 
@@ -3945,7 +3945,7 @@ void FActiveGameplayEffectsContainer::InternalUpdateNumericalAttribute(FGameplay
 		// We should only have one: either cached CurrentModcallbackData, or explicit callback data passed directly in.
 		if (ModData && CurrentModcallbackData)
 		{
-			UE_LOG(LogGameplayEffects, Warning, TEXT("Had passed in ModData and cached CurrentModcallbackData in FActiveGameplayEffectsContainer::InternalUpdateNumericalAttribute. For attribute %s on %s."), *Attribute.GetName(), *Owner->GetFullName() );
+			UE_LOGF(LogGameplayEffects, Warning, "Had passed in ModData and cached CurrentModcallbackData in FActiveGameplayEffectsContainer::InternalUpdateNumericalAttribute. For attribute %ls on %ls.", *Attribute.GetName(), *Owner->GetFullName() );
 		}
 		
 		const FGameplayEffectModCallbackData* DataToShare = ModData ? ModData : CurrentModcallbackData;
@@ -4064,7 +4064,7 @@ float FActiveGameplayEffectsContainer::GetAttributeBaseValue(FGameplayAttribute 
 	}
 	else
 	{
-		UE_LOG(LogGameplayEffects, Warning, TEXT("No Owner for FActiveGameplayEffectsContainer in GetAttributeBaseValue"));
+		UE_LOGF(LogGameplayEffects, Warning, "No Owner for FActiveGameplayEffectsContainer in GetAttributeBaseValue");
 	}
 
 	return BaseValue;
@@ -4135,7 +4135,7 @@ bool FActiveGameplayEffectsContainer::InternalExecuteMod(FGameplayEffectSpec& Sp
 	else
 	{
 		// Our owner doesn't have this attribute, so we can't do anything
-		UE_LOG(LogGameplayEffects, Log, TEXT("%s does not have attribute %s. Skipping modifier"), *Owner->GetPathName(), *ModEvalData.Attribute.GetName());
+		UE_LOGF(LogGameplayEffects, Log, "%ls does not have attribute %ls. Skipping modifier", *Owner->GetPathName(), *ModEvalData.Attribute.GetName());
 	}
 
 	return bExecuted;
@@ -4152,7 +4152,7 @@ void FActiveGameplayEffectsContainer::ApplyModToAttribute(const FGameplayAttribu
 	if (CurrentModcallbackData)
 	{
 		// We expect this to be cleared for us in InternalUpdateNumericalAttribute
-		UE_LOG(LogGameplayEffects, Warning, TEXT("FActiveGameplayEffectsContainer::ApplyModToAttribute CurrentModcallbackData was not consumed For attribute %s on %s."), *Attribute.GetName(), *Owner->GetFullName());
+		UE_LOGF(LogGameplayEffects, Warning, "FActiveGameplayEffectsContainer::ApplyModToAttribute CurrentModcallbackData was not consumed For attribute %ls on %ls.", *Attribute.GetName(), *Owner->GetFullName());
 		CurrentModcallbackData = nullptr;
 	}
 }
@@ -4458,12 +4458,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// We cannot mod ourselves into an instant or infinite duration effect
 		if (FinalDuration <= 0.f)
 		{
-			UE_LOG(LogGameplayEffects, Error, TEXT("ActiveGE %s Duration was modified to %.2f. Clamping to 0.1s duration."), *AppliedActiveGE->GetDebugString(), FinalDuration);
+			UE_LOGF(LogGameplayEffects, Error, "ActiveGE %ls Duration was modified to %.2f. Clamping to 0.1s duration.", *AppliedActiveGE->GetDebugString(), FinalDuration);
 			FinalDuration = 0.1f;
 		}
 		else if (SpecMaxDuration > 0.0f && FinalDuration > SpecMaxDuration)
 		{
-			UE_LOG(LogGameplayEffects, Verbose, TEXT("ActiveGE %s Duration (%.2f) exceeds MaxDuration (%.2f). Clamping to MaxDuration."), *AppliedActiveGE->GetDebugString(), FinalDuration, SpecMaxDuration);
+			UE_LOGF(LogGameplayEffects, Verbose, "ActiveGE %ls Duration (%.2f) exceeds MaxDuration (%.2f). Clamping to MaxDuration.", *AppliedActiveGE->GetDebugString(), FinalDuration, SpecMaxDuration);
 			FinalDuration = SpecMaxDuration;
 		}
 
@@ -4536,7 +4536,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// @note: This should be the number of stacks that would have been removed if the application is rejected but we would have been relying on the FPredictionKey reject delegate.
 			// However the reject delegate is not guaranteed to be called with 'bad' network conditions and we would end up with too many stacks on the client.
 			const int32 StacksAppliedWithinThisApplication = NewStackCount - StartingStackCount;
-			UE_LOG(LogGameplayEffects, Log, TEXT("This Gameplay Effect [%s] has applied [%d] stacks when it had to stack."), *AppliedActiveGE->GetDebugString(), StacksAppliedWithinThisApplication);
+			UE_LOGF(LogGameplayEffects, Log, "This Gameplay Effect [%ls] has applied [%d] stacks when it had to stack.", *AppliedActiveGE->GetDebugString(), StacksAppliedWithinThisApplication);
 		}
 	}
 
@@ -4565,7 +4565,7 @@ void FActiveGameplayEffectsContainer::InternalOnActiveGameplayEffectAdded(FActiv
 
 	if (EffectDef == nullptr)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FActiveGameplayEffectsContainer serialized new GameplayEffect with NULL Def!"));
+		UE_LOGF(LogGameplayEffects, Error, "FActiveGameplayEffectsContainer serialized new GameplayEffect with NULL Def!");
 		return;
 	}
 
@@ -4590,13 +4590,13 @@ void FActiveGameplayEffectsContainer::AddActiveGameplayEffectGrantedTagsAndModif
 {
 	if (Effect.Spec.Def == nullptr)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("AddActiveGameplayEffectGrantedTagsAndModifiers called with null Def!"));
+		UE_LOGF(LogGameplayEffects, Error, "AddActiveGameplayEffectGrantedTagsAndModifiers called with null Def!");
 		return;
 	}
 
 	if (!Owner)
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("AddActiveGameplayEffectGrantedTagsAndModifiers called with null Owner!"));
+		UE_LOGF(LogGameplayEffects, Error, "AddActiveGameplayEffectGrantedTagsAndModifiers called with null Owner!");
 		return;
 	}
 
@@ -4751,7 +4751,7 @@ bool FActiveGameplayEffectsContainer::RemoveActiveGameplayEffect(FActiveGameplay
 		}
 	}
 
-	UE_LOG(LogGameplayEffects, Log, TEXT("RemoveActiveGameplayEffect called with invalid Handle: %s"), *Handle.ToString());
+	UE_LOGF(LogGameplayEffects, Log, "RemoveActiveGameplayEffect called with invalid Handle: %ls", *Handle.ToString());
 	return false;
 }
 
@@ -4806,7 +4806,7 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 			return true;
 		}
 
-		UE_LOG(LogGameplayEffects, Verbose, TEXT("Removing: %s. Auth: %d. NumToRemove: %d"), *Effect.GetDebugString(), IsNetAuthority(), StacksToRemove);
+		UE_LOGF(LogGameplayEffects, Verbose, "Removing: %ls. Auth: %d. NumToRemove: %d", *Effect.GetDebugString(), IsNetAuthority(), StacksToRemove);
 		UE_IFVLOG(
 			AActor * OwnerActor = Owner->GetOwnerActor();
 			UE_VLOG(OwnerActor, LogGameplayEffects, Log, TEXT("Removing: %s. Auth: %d. NumToRemove: %d"), *Effect.GetDebugString(), IsNetAuthority(), StacksToRemove);
@@ -4884,7 +4884,7 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 			// We are locked, so this removal is now pending.
 			PendingRemoves++;
 
-			UE_LOG(LogGameplayEffects, Verbose, TEXT("Begin Pending Remove: %s. Auth: %d"), *Effect.GetDebugString(), IsNetAuthority());
+			UE_LOGF(LogGameplayEffects, Verbose, "Begin Pending Remove: %ls. Auth: %d", *Effect.GetDebugString(), IsNetAuthority());
 		}
 		else
 		{
@@ -4909,7 +4909,7 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 		return ModifiedArray;
 	}
 
-	UE_LOG(LogGameplayEffects, Warning, TEXT("InternalRemoveActiveGameplayEffect called with invalid index: %d"), Idx);
+	UE_LOGF(LogGameplayEffects, Warning, "InternalRemoveActiveGameplayEffect called with invalid index: %d", Idx);
 	return false;
 }
 
@@ -4934,7 +4934,7 @@ void FActiveGameplayEffectsContainer::InternalOnActiveGameplayEffectRemoved(FAct
 	}
 	else
 	{
-		UE_LOG(LogGameplayEffects, Warning, TEXT("InternalOnActiveGameplayEffectRemoved called with no GameplayEffect: %s"), *Effect.Handle.ToString());
+		UE_LOGF(LogGameplayEffects, Warning, "InternalOnActiveGameplayEffectRemoved called with no GameplayEffect: %ls", *Effect.Handle.ToString());
 	}
 
 	Effect.EventSet.OnEffectRemoved.Broadcast(GameplayEffectRemovalInfo);
@@ -5297,7 +5297,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 				constexpr uint32 HighNumberOfConsecutiveUnmappedRefs = 30;
 				ensureMsgf(NumConsecutiveUnmappedReferencesDebug < HighNumberOfConsecutiveUnmappedRefs, TEXT("%hs: bHasMoreUnmappedReferences is preventing GameplayCues from firing"), __func__);
-				UE_CLOG((NumConsecutiveUnmappedReferencesDebug % HighNumberOfConsecutiveUnmappedRefs) == 0, LogAbilitySystem, Error, TEXT("%hs: bHasMoreUnmappedReferences is preventing GameplayCues from firing (%u consecutive misses)"), __func__, NumConsecutiveUnmappedReferencesDebug);
+				UE_CLOGF((NumConsecutiveUnmappedReferencesDebug % HighNumberOfConsecutiveUnmappedRefs) == 0, LogAbilitySystem, Error, "%s: bHasMoreUnmappedReferences is preventing GameplayCues from firing (%u consecutive misses)", __func__, NumConsecutiveUnmappedReferencesDebug);
 			}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
@@ -5477,7 +5477,7 @@ void FActiveGameplayEffectsContainer::CheckDuration(FActiveGameplayEffectHandle 
 
 			if (Effect.DurationHandle.IsValid() == false)
 			{
-				UE_LOG(LogGameplayEffects, Warning, TEXT("Failed to set new timer in ::CheckDuration. Timer trying to be set for: %.2f. Removing GE instead"), NewTimerDuration);
+				UE_LOGF(LogGameplayEffects, Warning, "Failed to set new timer in ::CheckDuration. Timer trying to be set for: %.2f. Removing GE instead", NewTimerDuration);
 				if (!Effect.IsPendingRemove)
 				{
 					InternalRemoveActiveGameplayEffect(ActiveGEIdx, -1, false);
@@ -5905,11 +5905,11 @@ void FActiveGameplayEffectsContainer::DebugCyclicAggregatorBroadcasts(FAggregato
 		{
 			if (Aggregator == TriggeredAggregator)
 			{
-				UE_LOG(LogGameplayEffects, Warning, TEXT(" Attribute %s was the triggered aggregator (%s)"), *Attribute.GetName(), *Owner->GetPathName());
+				UE_LOGF(LogGameplayEffects, Warning, " Attribute %ls was the triggered aggregator (%ls)", *Attribute.GetName(), *Owner->GetPathName());
 			}
 			else if (Aggregator->BroadcastingDirtyCount > 0)
 			{
-				UE_LOG(LogGameplayEffects, Warning, TEXT(" Attribute %s is broadcasting dirty (%s)"), *Attribute.GetName(), *Owner->GetPathName());
+				UE_LOGF(LogGameplayEffects, Warning, " Attribute %ls is broadcasting dirty (%ls)", *Attribute.GetName(), *Owner->GetPathName());
 			}
 			else
 			{
@@ -5921,7 +5921,7 @@ void FActiveGameplayEffectsContainer::DebugCyclicAggregatorBroadcasts(FAggregato
 				UAbilitySystemComponent* ASC = Handle.GetOwningAbilitySystemComponent();
 				if (ASC)
 				{
-					UE_LOG(LogGameplayEffects, Warning, TEXT("  Dependant (%s) GE: %s"), *ASC->GetPathName(), *GetNameSafe(ASC->GetGameplayEffectDefForHandle(Handle)));
+					UE_LOGF(LogGameplayEffects, Warning, "  Dependant (%ls) GE: %ls", *ASC->GetPathName(), *GetNameSafe(ASC->GetGameplayEffectDefForHandle(Handle)));
 				}
 			}
 		}
@@ -6487,7 +6487,7 @@ void FActiveGameplayEffectsContainer::DecrementLock()
 
 			if (Effect.IsPendingRemove)
 			{
-				UE_LOG(LogGameplayEffects, Verbose, TEXT("%s: Finish PendingRemove: %s. Auth: %d"), *GetNameSafe(Owner->GetOwnerActor()), *Effect.GetDebugString(), IsNetAuthority());
+				UE_LOGF(LogGameplayEffects, Verbose, "%ls: Finish PendingRemove: %ls. Auth: %d", *GetNameSafe(Owner->GetOwnerActor()), *Effect.GetDebugString(), IsNetAuthority());
 				
 				GameplayEffects_Internal.RemoveAtSwap(idx, EAllowShrinking::No);
 				ModifiedArray = true;
@@ -6497,7 +6497,7 @@ void FActiveGameplayEffectsContainer::DecrementLock()
 
 		if (!ensure(PendingRemoves == 0))
 		{
-			UE_LOG(LogGameplayEffects, Error, TEXT("~FScopedActiveGameplayEffectLock has %d pending removes after a scope lock removal"), PendingRemoves);
+			UE_LOGF(LogGameplayEffects, Error, "~FScopedActiveGameplayEffectLock has %d pending removes after a scope lock removal", PendingRemoves);
 			PendingRemoves = 0;
 		}
 

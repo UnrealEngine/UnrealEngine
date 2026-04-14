@@ -30,7 +30,7 @@ FMetaHumanVideoBaseLiveLinkSubject::FMetaHumanVideoBaseLiveLinkSubject(ILiveLink
 	RealtimeMonoSolver->SetModels(InSettings->MonocularAnimationPipelineModels);
 	if (!RealtimeMonoSolver->LoadModels())
 	{
-		UE_LOG(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, TEXT("Failed to load realtime model"));
+		UE_LOGF(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, "Failed to load realtime model");
 	}
 
 	Pipeline.AddNode(VideoSource);
@@ -111,7 +111,7 @@ void FMetaHumanVideoBaseLiveLinkSubject::SetRotation(EMetaHumanVideoRotation InR
 			break;
 
 		default:
-			UE_LOG(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, TEXT("Unsupported rotation"));
+			UE_LOGF(LogMetaHumanVideoBaseLiveLinkSourceProcessing, Warning, "Unsupported rotation");
 			break;
 	};
 

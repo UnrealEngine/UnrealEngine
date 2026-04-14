@@ -46,7 +46,7 @@ void FTransformCollectionAttributeDataflowNode::Evaluate(UE::Dataflow::FContext&
 		}
 		else
 		{
-			UE_LOG(LogChaosDataflow, Warning, TEXT("Could not find Vector3f Attribute \"%s\" in Group \"%s\""), *AttributeName, *GroupName);
+			UE_LOGF(LogChaosDataflow, Warning, "Could not find Vector3f Attribute \"%ls\" in Group \"%ls\"", *AttributeName, *GroupName);
 		}
 		SetValue(Context, MoveTemp(CollectionValue), &Collection);
 

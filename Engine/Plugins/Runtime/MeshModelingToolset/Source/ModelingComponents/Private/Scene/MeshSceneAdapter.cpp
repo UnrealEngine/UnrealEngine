@@ -1696,7 +1696,7 @@ void FMeshSceneAdapter::Build(const FMeshSceneAdapterBuildOptions& BuildOptions)
 
 		if (BuildOptions.bPrintDebugMessages)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("[FMeshSceneAdapter] decomposed %d source meshes into %d unique meshes containing %d triangles"), DecomposedSourceMeshCount.load(), DecomposedMeshesCount.load(), AddedTrisCount)
+			UE_LOGF(LogGeometry, Warning, "[FMeshSceneAdapter] decomposed %d source meshes into %d unique meshes containing %d triangles", DecomposedSourceMeshCount.load(), DecomposedMeshesCount.load(), AddedTrisCount)
 		}
 
 	}
@@ -2244,7 +2244,7 @@ void FMeshSceneAdapter::Build_FullDecompose(const FMeshSceneAdapterBuildOptions&
 
 	if (BuildOptions.bPrintDebugMessages)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("[FMeshSceneAdapter] decomposed %d source meshes used in %d instances (of %d total source meshes with %ld unique triangles), into %d new part meshes used in %d new instances containing %ld unique triangles. Scene has %ld total unique and %ld total instanced. Skipped %d decompositions. Skipped %d tiny components (%d instances, %d total triangles). %d 1-triangle meshes."), 
+		UE_LOGF(LogGeometry, Warning, "[FMeshSceneAdapter] decomposed %d source meshes used in %d instances (of %d total source meshes with %ld unique triangles), into %d new part meshes used in %d new instances containing %ld unique triangles. Scene has %ld total unique and %ld total instanced. Skipped %d decompositions. Skipped %d tiny components (%d instances, %d total triangles). %d 1-triangle meshes.", 
 			   DecomposedSourceMeshCount.load(), SourceInstancesCount.load(), NumInitialSources, NumSourceUniqueTris, 
 			   NewUniqueMeshesCount.load(), NewInstancesCount.load(), AddedUniqueTrisCount, 
 			   NumFinalUniqueTris.load(), InstancedTrisCount,
@@ -2265,7 +2265,7 @@ void FMeshSceneAdapter::Build_FullDecompose(const FMeshSceneAdapterBuildOptions&
 			{
 				NewSubmeshesStats += FString::Printf(TEXT(" (%d,%d)"), V.X, V.Y);
 			}
-			UE_LOG(LogTemp, Warning, TEXT("  %s : SourceTris %d Inst %d ResultTris %d Inst %d | UniqueScales %d Components %d | KeptTris %d NewUniqueTris %d | (Tri,Inst) %s"),
+			UE_LOGF(LogTemp, Warning, "  %ls : SourceTris %d Inst %d ResultTris %d Inst %d | UniqueScales %d Components %d | KeptTris %d NewUniqueTris %d | (Tri,Inst) %ls",
 				   *Stat.AssetName, Stat.SourceTriangles, Stat.SourceInstances, Stat.TotalNumUniqueTris, (Stat.NewInstances + Stat.SourceInstances),
 				   Stat.UniqueInstanceScales, Stat.SourceComponents,
 				   Stat.InstancedSubmeshTris, Stat.NewUniqueTris, *NewSubmeshesStats);
@@ -2400,7 +2400,7 @@ void FMeshSceneAdapter::BuildSpatialEvaluationCache()
 		{
 			if (ensure(MeshInstance->MeshSpatial == SpatialWrapper) == false)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("FMeshSceneAdapter::BuildSpatialEvaluationCache: broken MeshSpatial link found!"));
+				UE_LOGF(LogGeometry, Warning, "FMeshSceneAdapter::BuildSpatialEvaluationCache: broken MeshSpatial link found!");
 			}
 		}
 	});
@@ -2667,7 +2667,7 @@ void FMeshSceneAdapter::GenerateBaseClosingMesh(double BaseHeight, double Extrud
 	bool bOK = FinalHullSolver.Solve(WorldHullPoints);
 	if (bOK == false)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[FMeshSceneAdapter::GenerateBaseClosingMesh] failed to solve convex hull"));
+		UE_LOGF(LogTemp, Warning, "[FMeshSceneAdapter::GenerateBaseClosingMesh] failed to solve convex hull");
 		return;
 	}
 	FPolygon2d ConvexHullPoly;
@@ -2677,7 +2677,7 @@ void FMeshSceneAdapter::GenerateBaseClosingMesh(double BaseHeight, double Extrud
 	}
 	if (ConvexHullPoly.VertexCount() < 2)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("[FMeshSceneAdapter::GenerateBaseClosingMesh] convex hull is degenerate"));
+		UE_LOGF(LogTemp, Warning, "[FMeshSceneAdapter::GenerateBaseClosingMesh] convex hull is degenerate");
 		return;
 	}
 

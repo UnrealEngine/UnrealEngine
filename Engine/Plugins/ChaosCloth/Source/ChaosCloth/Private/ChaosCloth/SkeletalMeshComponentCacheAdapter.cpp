@@ -79,8 +79,8 @@ namespace Chaos
 				if (MeshComp->GetClothingSimulationInstances().Num() > 1)
 				{
 					static bool bErroredOnce = false;
-					UE_CLOG(!bErroredOnce, LogChaosCloth, Error,
-						TEXT("SkeletalMeshComponent [%s] has more than one clothing simulation running, but cloth caching can only deal with a single one."), *MeshComp->GetName());
+					UE_CLOGF(!bErroredOnce, LogChaosCloth, Error,
+						"SkeletalMeshComponent [%ls] has more than one clothing simulation running, but cloth caching can only deal with a single one.", *MeshComp->GetName());
 					bErroredOnce = true;
 				}
 

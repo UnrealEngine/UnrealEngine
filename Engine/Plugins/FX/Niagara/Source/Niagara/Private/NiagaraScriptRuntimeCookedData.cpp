@@ -29,9 +29,9 @@ bool FNiagaraScriptRuntimeCookedData::ValidateWithScript(UNiagaraScript& InScrip
 			((Binding.DestOffset + ParameterSize) > ScriptExecutionParameterSize))
 		{
 #if WITH_EDITOR && IS_MONOLITHIC
-			UE_LOG(LogNiagara, Warning, TEXT("Mismatch between binding between RapidIterationParamters and script CookedExecutionParameters for script %s"), *InScript.GetPathName());
+			UE_LOGF(LogNiagara, Warning, "Mismatch between binding between RapidIterationParamters and script CookedExecutionParameters for script %ls", *InScript.GetPathName());
 #else
-			UE_LOG(LogNiagara, Error, TEXT("Mismatch between binding between RapidIterationParamters and script CookedExecutionParameters for script %s"), *InScript.GetPathName());
+			UE_LOGF(LogNiagara, Error, "Mismatch between binding between RapidIterationParamters and script CookedExecutionParameters for script %ls", *InScript.GetPathName());
 #endif
 			return false;
 		}

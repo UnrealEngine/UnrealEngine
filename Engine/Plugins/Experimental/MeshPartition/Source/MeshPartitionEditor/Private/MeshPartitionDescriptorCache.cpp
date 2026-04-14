@@ -46,7 +46,7 @@ FCachedDescriptors::FCachedDescriptors(const AMeshPartition* InMeshPartition, TC
 	const UMeshPartitionDefinition* MeshPartitionDefinition = InMeshPartition->GetMeshPartitionDefinition();
 	if (MeshPartitionDefinition == nullptr)
 	{
-		UE_LOG(LogCore, Warning, TEXT("No MeshPartition Definition provided for %s (%.6s), using default settings."), *InMeshPartition->GetName(), *InMeshPartition->GetActorGuid().ToString());
+		UE_LOGF(LogCore, Warning, "No MeshPartition Definition provided for %ls (%.6ls), using default settings.", *InMeshPartition->GetName(), *InMeshPartition->GetActorGuid().ToString());
 		MeshPartitionDefinition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
 	}
 
@@ -207,7 +207,7 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 		if ((Descriptors == nullptr) || (Descriptors->Get<0>().Num() <= 0))
 		{
 			// no descriptors found.. this mesh partition will be empty
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("MeshPartition '%s' (GUID '%s') does not have any modifiers in the world, the MeshPartition will be empty"),
+			UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition '%ls' (GUID '%ls') does not have any modifiers in the world, the MeshPartition will be empty",
 				*FSoftObjectPath(MeshPartition).ToString(),
 				*MeshPartitionGuid.ToString());
 			continue;
@@ -232,7 +232,7 @@ void FModifierDescriptorCache::UpdateCacheForAllMeshPartitionsInWorld(UWorld* In
 		}
 	}
 	
-	UE_LOG(LogCore, Verbose, TEXT("UpdateCacheForAllMeshPartitionsInWorld (%d Modifiers, %d Compiled Sections)"), Modifiers, CompiledSections);
+	UE_LOGF(LogCore, Verbose, "UpdateCacheForAllMeshPartitionsInWorld (%d Modifiers, %d Compiled Sections)", Modifiers, CompiledSections);
 
 	if (OutAllMeshPartitionGuidsInWorld != nullptr)
 	{
@@ -422,7 +422,7 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 	UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
 	if (WorldPartition == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("World '%s' is not World Partitioned, and does not support MeshPartition operations"), *FSoftObjectPath(InWorld).ToString());
+		UE_LOGF(LogMegaMeshEditor, Warning, "World '%ls' is not World Partitioned, and does not support MeshPartition operations", *FSoftObjectPath(InWorld).ToString());
 		return WorldDescriptors;
 	}
 
@@ -455,7 +455,7 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 			// ignore old descriptors that don't have megamesh GUID populated (these should not exist, outside of old test levels)
 			if (!Descriptor.Info.MegaMeshGUID.IsValid())
 			{
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT("Encountered Compiled Section descriptor without a valid GUID"));
+				UE_LOGF(LogMegaMeshEditor, Warning, "Encountered Compiled Section descriptor without a valid GUID");
 				return;
 			}
 
@@ -477,7 +477,7 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 			// however if we still have modifiers referencing this mesh partition, then the user needs to remove/fix those
 			if (Descriptors->GetAllModifiers().Num() > 0)
 			{
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT("Could not find mesh partition actor with GUID '%s', referenced by %d modifiers"), *MeshPartitionGUID.ToString(), Descriptors->GetAllModifiers().Num());
+				UE_LOGF(LogMegaMeshEditor, Warning, "Could not find mesh partition actor with GUID '%ls', referenced by %d modifiers", *MeshPartitionGUID.ToString(), Descriptors->GetAllModifiers().Num());
 			}
 		}
 		else
@@ -487,7 +487,7 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 			const UMeshPartitionDefinition* MeshPartitionDefinition = MeshPartitionActor->GetMeshPartitionDefinition();
 			if (MeshPartitionDefinition == nullptr)
 			{
-				UE_LOG(LogCore, Warning, TEXT("No MegaMesh Definition provided for %s (%.6s), using default settings."), *MeshPartitionActor->GetName(), *MeshPartitionGUID.ToString());
+				UE_LOGF(LogCore, Warning, "No MegaMesh Definition provided for %ls (%.6ls), using default settings.", *MeshPartitionActor->GetName(), *MeshPartitionGUID.ToString());
 				MeshPartitionDefinition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
 			}
 
@@ -498,7 +498,7 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 			{
 				// no modifiers found.. this megamesh will be empty
 				FSoftObjectPath MeshPartitionActorPath(MeshPartitionActor);
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT("Mesh Partition '%s' (GUID %s) does not have any base modifiers in the world, the mesh partition will be empty"), *MeshPartitionActorPath.ToString(), *MeshPartitionGUID.ToString());
+				UE_LOGF(LogMegaMeshEditor, Warning, "Mesh Partition '%ls' (GUID %ls) does not have any base modifiers in the world, the mesh partition will be empty", *MeshPartitionActorPath.ToString(), *MeshPartitionGUID.ToString());
 			}
 
 			// iterate all build variants and build the section grouping for each
@@ -513,7 +513,7 @@ TSharedPtr<FWorldCachedDescriptors> FModifierDescriptorCache::GetDescriptorsForA
 		}
 	}
 	
-	UE_LOG(LogCore, Verbose, TEXT("GetDescriptorsForAllMeshPartitionsInWorld (%d Modifiers, %d Compiled Sections, %d Variants, %d Groups)"), WorldDescriptors->TotalModifiers, WorldDescriptors->TotalCompiledSections, WorldDescriptors->TotalBuildVariants, WorldDescriptors->TotalSectionGroups);
+	UE_LOGF(LogCore, Verbose, "GetDescriptorsForAllMeshPartitionsInWorld (%d Modifiers, %d Compiled Sections, %d Variants, %d Groups)", WorldDescriptors->TotalModifiers, WorldDescriptors->TotalCompiledSections, WorldDescriptors->TotalBuildVariants, WorldDescriptors->TotalSectionGroups);
 
 	return WorldDescriptors;
 }

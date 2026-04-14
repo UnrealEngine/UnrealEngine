@@ -26,14 +26,14 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 	CVPixelBufferRef PixelBuffer = InTextureSample->ImageBufferRef;
 	if (!PixelBuffer)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: No CVPixelBuffer available"));
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: No CVPixelBuffer available");
 		return;
 	}
 
 	const CVReturn LockResult = CVPixelBufferLockBaseAddress(PixelBuffer, kCVPixelBufferLock_ReadOnly);
 	if (LockResult != kCVReturnSuccess)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: CVPixelBufferLockBaseAddress failed (%d)"), static_cast<int32>(LockResult));
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: CVPixelBufferLockBaseAddress failed (%d)", static_cast<int32>(LockResult));
 		return;
 	}
 
@@ -45,7 +45,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 	const size_t PlaneCount = CVPixelBufferGetPlaneCount(PixelBuffer);
 	if (PlaneCount < 2)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: Expected 2 planes (NV12), got %d"), static_cast<int32>(PlaneCount));
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: Expected 2 planes (NV12), got %d", static_cast<int32>(PlaneCount));
 		return;
 	}
 
@@ -61,7 +61,7 @@ void RtspMedia::PopulateCpuBuffer(FElectraTextureSample* InTextureSample, const 
 
 	if (!YBaseAddress || !CbCrBaseAddress)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("PopulateCpuBuffer: CVPixelBufferGetBaseAddressOfPlane returned null (Y=%p, CbCr=%p)"), YBaseAddress, CbCrBaseAddress);
+		UE_LOGF(LogRtspMedia, Warning, "PopulateCpuBuffer: CVPixelBufferGetBaseAddressOfPlane returned null (Y=%p, CbCr=%p)", YBaseAddress, CbCrBaseAddress);
 		return;
 	}
 

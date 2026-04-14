@@ -446,7 +446,7 @@ namespace Metasound
 			{
 				if (bMessageDataTypeError)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Failed to send data. Data type [TypeName:%s] cannot be parsed from literal [Literal:%s]."), *GetMetasoundDataTypeString<TDataType>(), *LexToString(InLiteral));
+					UE_LOGF(LogMetaSound, Error, "Failed to send data. Data type [TypeName:%ls] cannot be parsed from literal [Literal:%ls].", *GetMetasoundDataTypeString<TDataType>(), *LexToString(InLiteral));
 					bMessageDataTypeError = false;
 				}
 				return false;

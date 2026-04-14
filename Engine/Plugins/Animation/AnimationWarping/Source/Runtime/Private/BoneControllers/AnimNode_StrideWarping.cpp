@@ -90,13 +90,13 @@ void FAnimNode_StrideWarping::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 		// If we aren't using graph driven warping, we need to validate the input variables are valid
 		if (StrideDirection.ContainsNaN())
 		{
-			UE_LOG(LogAnimation, Error, TEXT("Invalid stride direction in FAnimNode_StrideWarping"));
+			UE_LOGF(LogAnimation, Error, "Invalid stride direction in FAnimNode_StrideWarping");
 			return;
 		}
 
 		if (!FMath::IsFinite(StrideScale))
 		{
-			UE_LOG(LogAnimation, Error, TEXT("Invalid stride scale in FAnimNode_StrideWarping"));
+			UE_LOGF(LogAnimation, Error, "Invalid stride scale in FAnimNode_StrideWarping");
 			return;
 		}
 	}

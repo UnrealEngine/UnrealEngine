@@ -455,7 +455,7 @@ namespace UE::UMGWidgetPreview::Private
 			if (Object == nullptr)
 			{
 				// Log an invalid object but don't try to save it
-				UE_LOG(LogWidgetPreview, Log, TEXT("Invalid preview to save: %s"), (Object != nullptr) ? *Object->GetFullName() : TEXT("Null Object"));
+				UE_LOGF(LogWidgetPreview, Log, "Invalid preview to save: %ls", (Object != nullptr) ? *Object->GetFullName() : TEXT("Null Object"));
 			}
 			else
 			{

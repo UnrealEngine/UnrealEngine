@@ -19,21 +19,21 @@ namespace UE::UAF
 
 		if (!ReferencePose)
 		{
-			UE_LOG(LogRigLogicUAF, Error, TEXT("Reference pose invalid."));
+			UE_LOGF(LogRigLogicUAF, Error, "Reference pose invalid.");
 			return;
 		}
 
 		USkeletalMesh* SkeletalMesh = const_cast<USkeletalMesh*>(ReferencePose->SkeletalMesh.Get());
 		if (!SkeletalMesh)
 		{
-			UE_LOG(LogRigLogicUAF, Error, TEXT("No skeletal mesh assigned to reference pose."));
+			UE_LOGF(LogRigLogicUAF, Error, "No skeletal mesh assigned to reference pose.");
 			return;
 		}
 
 		const USkeleton* Skeleton = SkeletalMesh->GetSkeleton();
 		if (!Skeleton)
 		{
-			UE_LOG(LogRigLogicUAF, Error, TEXT("No skeleton assigned to the skeletal mesh."));
+			UE_LOGF(LogRigLogicUAF, Error, "No skeleton assigned to the skeletal mesh.");
 			return;
 		}
 
@@ -55,7 +55,7 @@ namespace UE::UAF
 
 		if (!SharedRigRuntimeContext.IsValid())
 		{
-			UE_LOG(LogRigLogicUAF, Warning, TEXT("No DNA asset assigned to the skeletal mesh."));
+			UE_LOGF(LogRigLogicUAF, Warning, "No DNA asset assigned to the skeletal mesh.");
 			return;
 		}
 
@@ -99,7 +99,7 @@ namespace UE::UAF
 				}
 				else
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Could not find bone in skeleton for RigLogic joint with index %i."), RigLogicJointIndex);
+					UE_LOGF(LogTemp, Warning, "Could not find bone in skeleton for RigLogic joint with index %i.", RigLogicJointIndex);
 				}
 			}
 		}

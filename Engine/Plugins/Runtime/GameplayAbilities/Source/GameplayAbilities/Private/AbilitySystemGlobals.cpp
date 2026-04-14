@@ -349,12 +349,12 @@ void UAbilitySystemGlobals::PerformDeveloperSettingsUpgrade()
 
 	if (bUpgraded)
 	{
-		UE_LOG(LogAbilitySystem, Warning, TEXT("AbilitySystemGlobals' Tags did not agree with GameplayAbilitiesDeveloperSettings.  Updating GameplayAbilitiesDeveloperSettings Config to use Tags from AbilitySystemGlobals"));
+		UE_LOGF(LogAbilitySystem, Warning, "AbilitySystemGlobals' Tags did not agree with GameplayAbilitiesDeveloperSettings.  Updating GameplayAbilitiesDeveloperSettings Config to use Tags from AbilitySystemGlobals");
 
 		bool bSuccess = DeveloperSettings->TryUpdateDefaultConfigFile();
 		if (!bSuccess)
 		{
-			UE_LOG(LogAbilitySystem, Warning, TEXT("AbilitySystemGlobals config file (DefaultGame.ini) couldn't be saved. Make sure the file is writable to update it."));
+			UE_LOGF(LogAbilitySystem, Warning, "AbilitySystemGlobals config file (DefaultGame.ini) couldn't be saved. Make sure the file is writable to update it.");
 		}
 	}
 
@@ -762,7 +762,7 @@ void FNetSerializeScriptStructCache::InitForType(UScriptStruct* InScriptStruct)
 	{
 		if (It->IsChildOf(InScriptStruct) && IsValid(*It))
 		{
-			UE_LOG(LogAbilitySystem, Verbose, TEXT("FNetSerializeScriptStructCache::InitForType: found struct type %s"),
+			UE_LOGF(LogAbilitySystem, Verbose, "FNetSerializeScriptStructCache::InitForType: found struct type %ls",
 				*It->GetName());
 			ScriptStructs.Add(*It);
 		}

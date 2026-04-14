@@ -60,7 +60,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 
 	if (CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform) != ECanCreateModelDataStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create the model data with id %s (Filetype: %s)"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create the model data with id %ls (Filetype: %ls)", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 		return {};
 	}
 	//Note: here the model should be optimized and the related mlmodelc binary blob saved instead of source model
@@ -78,7 +78,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeCoreML::CreateModelData(const F
 	TArray64<uint8> Result;
 	if (!ModelData.Store(Result))
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Model data serialization failed"));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Model data serialization failed");
 		return {};
 	}
 
@@ -118,7 +118,7 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeCoreMLCpuGpu::CreateModelCPU(const TOb
 	check(ModelData != nullptr);
 	if (CanCreateModelCPU(ModelData) != ECanCreateModelCPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create a CPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a CPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
 
@@ -132,7 +132,7 @@ TSharedPtr<UE::NNE::IModelGPU> UNNERuntimeCoreMLCpuGpu::CreateModelGPU(const TOb
 	check(ModelData != nullptr);
 	if (CanCreateModelGPU(ModelData) != ECanCreateModelGPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create a GPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a GPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelGPU>();
 	}
 
@@ -146,7 +146,7 @@ TSharedPtr<UE::NNE::IModelNPU> UNNERuntimeCoreMLCpuGpuNpu::CreateModelNPU(const 
 	check(ModelData != nullptr);
 	if (CanCreateModelNPU(ModelData) != ECanCreateModelNPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot create a NPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot create a NPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelNPU>();
 	}
 

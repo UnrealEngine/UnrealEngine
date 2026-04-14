@@ -239,8 +239,8 @@ void FAvaLevelViewportBoundingBoxVisualizer::SetOptimizationRenderNothing(double
 
 		const int32 TaskTimeInMicroseconds = FMath::RoundToInt(InTaskTimeTaken * 1000000.0);
 
-		UE_LOG(AvaViewportLog, Warning,
-			TEXT("Bounding boxes are taking a critical amount of time to calculate (%iÎ¼s) - automatically hidden all bounding boxes."),
+		UE_LOGF(AvaViewportLog, Warning,
+			"Bounding boxes are taking a critical amount of time to calculate (%iÎ¼s) - automatically hidden all bounding boxes.",
 			TaskTimeInMicroseconds);
 	}
 }
@@ -253,8 +253,8 @@ void FAvaLevelViewportBoundingBoxVisualizer::SetOptimizationRenderSelectedActors
 
 		const int32 TaskTimeInMicroseconds = FMath::RoundToInt(InTaskTimeTaken * 1000000.0);
 
-		UE_LOG(AvaViewportLog, Warning,
-			TEXT("Bounding boxes are taking a large amount of time to calculate (%iÎ¼s) - automatically hidden child actor and selection bounding boxes."),
+		UE_LOGF(AvaViewportLog, Warning,
+			"Bounding boxes are taking a large amount of time to calculate (%iÎ¼s) - automatically hidden child actor and selection bounding boxes.",
 			TaskTimeInMicroseconds);
 	}
 }
@@ -267,8 +267,8 @@ void FAvaLevelViewportBoundingBoxVisualizer::SetOptimizationRenderSelectedActors
 
 		const int32 TaskTimeInMicroseconds = FMath::RoundToInt(InTaskTimeTaken * 1000000.0);
 
-		UE_LOG(AvaViewportLog, Warning,
-			TEXT("Bounding boxes are taking a significant amount of time to calculate (%iÎ¼s) - automatically hidden selection bounding boxes."),
+		UE_LOGF(AvaViewportLog, Warning,
+			"Bounding boxes are taking a significant amount of time to calculate (%iÎ¼s) - automatically hidden selection bounding boxes.",
 			TaskTimeInMicroseconds);
 	}
 }
@@ -279,7 +279,7 @@ void FAvaLevelViewportBoundingBoxVisualizer::SetOptimizationRenderSelectionBound
 	{
 		OptimizationState = EAvaViewportBoundingBoxOptimizationState::RenderSelectionBounds;
 
-		UE_LOG(AvaViewportLog, Log,
-			TEXT("All bounding boxes visible."));
+		UE_LOGF(AvaViewportLog, Log,
+			"All bounding boxes visible.");
 	}
 }

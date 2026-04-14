@@ -37,7 +37,7 @@ namespace WaveformAnalysis
 
 			if (!SoundWave->GetImportedSoundWaveData(ImportedRawPCMData, BufferSampleRate, ImportedNumChannels) || BufferSampleRate == 0)
 			{
-				UE_LOG(LogWaveformEditor, Warning, TEXT("Soundwave loudness analyzation failed, could not import raw PCM data."));
+				UE_LOGF(LogWaveformEditor, Warning, "Soundwave loudness analyzation failed, could not import raw PCM data.");
 
 				return false;
 			}

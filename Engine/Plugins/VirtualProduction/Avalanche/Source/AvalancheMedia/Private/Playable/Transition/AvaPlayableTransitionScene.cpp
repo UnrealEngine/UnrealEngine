@@ -127,7 +127,7 @@ void FAvaPlayableTransitionScene::OnFlagsChanged()
 		// Do some error checking.
 		if (PlayableTransition->IsEnterPlayable(Playable))
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Playable Transition \"%s\" Error: An \"enter\" playable is being discarded."), *PlayableTransition->GetFullName());
+			UE_LOGF(LogAvaPlayable, Error, "Playable Transition \"%ls\" Error: An \"enter\" playable is being discarded.", *PlayableTransition->GetFullName());
 		}
 		PlayableTransition->MarkPlayableAsDiscard(Playable);
 	}

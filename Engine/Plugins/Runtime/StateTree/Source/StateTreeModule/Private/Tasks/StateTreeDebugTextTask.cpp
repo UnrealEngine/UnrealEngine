@@ -98,7 +98,7 @@ void FStateTreeDebugTextTask::PostLoad(FStateTreeDataView InstanceDataView)
 		}
 		else
 		{
-			UE_LOG(LogStateTree, Error, TEXT("FStateTreeDebugTextTask::PostLoad: Invalid or unexpected instance data type."));
+			UE_LOGF(LogStateTree, Error, "FStateTreeDebugTextTask::PostLoad: Invalid or unexpected instance data type.");
 		}
 	}
 }

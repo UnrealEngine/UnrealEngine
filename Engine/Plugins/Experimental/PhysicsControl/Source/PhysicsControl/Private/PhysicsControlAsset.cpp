@@ -16,34 +16,34 @@ UPhysicsControlAsset::UPhysicsControlAsset()
 //======================================================================================================================
 void UPhysicsControlAsset::ShowCompiledData() const
 {
-	UE_LOG(LogTemp, Log, TEXT("Character setup data:"));
+	UE_LOGF(LogTemp, Log, "Character setup data:");
 	for (const FPhysicsControlLimbSetupData& LimbSetupData : CharacterSetupData.LimbSetupData)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Limb %s"), *LimbSetupData.LimbName.ToString());
-		UE_LOG(LogTemp, Log, TEXT("  Start bone %s"), *LimbSetupData.StartBone.ToString());
-		UE_LOG(LogTemp, Log, TEXT("  Include parent bone %d"), LimbSetupData.bIncludeParentBone);
-		UE_LOG(LogTemp, Log, TEXT("  Create world space controls %d"), LimbSetupData.bCreateWorldSpaceControls);
-		UE_LOG(LogTemp, Log, TEXT("  Create parent space controls %d"), LimbSetupData.bCreateParentSpaceControls);
-		UE_LOG(LogTemp, Log, TEXT("  Create body modifiers %d"), LimbSetupData.bCreateBodyModifiers);
+		UE_LOGF(LogTemp, Log, "Limb %ls", *LimbSetupData.LimbName.ToString());
+		UE_LOGF(LogTemp, Log, "  Start bone %ls", *LimbSetupData.StartBone.ToString());
+		UE_LOGF(LogTemp, Log, "  Include parent bone %d", LimbSetupData.bIncludeParentBone);
+		UE_LOGF(LogTemp, Log, "  Create world space controls %d", LimbSetupData.bCreateWorldSpaceControls);
+		UE_LOGF(LogTemp, Log, "  Create parent space controls %d", LimbSetupData.bCreateParentSpaceControls);
+		UE_LOGF(LogTemp, Log, "  Create body modifiers %d", LimbSetupData.bCreateBodyModifiers);
 	}
-	UE_LOG(LogTemp, Log, TEXT("Additional controls and modifiers:"));
-	UE_LOG(LogTemp, Log, TEXT("  Additional controls:"));
+	UE_LOGF(LogTemp, Log, "Additional controls and modifiers:");
+	UE_LOGF(LogTemp, Log, "  Additional controls:");
 	for (TMap<FName, FPhysicsControlCreationData>::ElementType ControlPair : AdditionalControlsAndModifiers.Controls)
 	{
-		UE_LOG(LogTemp, Log, TEXT("    %s:"), *ControlPair.Key.ToString());
-		UE_LOG(LogTemp, Log, TEXT("      Parent bone %s:"), *ControlPair.Value.Control.ParentBoneName.ToString());
-		UE_LOG(LogTemp, Log, TEXT("      Child bone %s:"), *ControlPair.Value.Control.ParentBoneName.ToString());
+		UE_LOGF(LogTemp, Log, "    %ls:", *ControlPair.Key.ToString());
+		UE_LOGF(LogTemp, Log, "      Parent bone %ls:", *ControlPair.Value.Control.ParentBoneName.ToString());
+		UE_LOGF(LogTemp, Log, "      Child bone %ls:", *ControlPair.Value.Control.ParentBoneName.ToString());
 	}
-	UE_LOG(LogTemp, Log, TEXT("  Additional modifiers:"));
+	UE_LOGF(LogTemp, Log, "  Additional modifiers:");
 	for (TMap<FName, FPhysicsBodyModifierCreationData>::ElementType ModifierPair : AdditionalControlsAndModifiers.Modifiers)
 	{
-		UE_LOG(LogTemp, Log, TEXT("    %s:"), *ModifierPair.Key.ToString());
-		UE_LOG(LogTemp, Log, TEXT("      Bone %s:"), *ModifierPair.Value.Modifier.BoneName.ToString());
+		UE_LOGF(LogTemp, Log, "    %ls:", *ModifierPair.Key.ToString());
+		UE_LOGF(LogTemp, Log, "      Bone %ls:", *ModifierPair.Value.Modifier.BoneName.ToString());
 	}
-	UE_LOG(LogTemp, Log, TEXT("Profiles:"));
+	UE_LOGF(LogTemp, Log, "Profiles:");
 	for (TMap<FName, FPhysicsControlControlAndModifierUpdates>::ElementType ProfilePair : Profiles)
 	{
-		UE_LOG(LogTemp, Log, TEXT("  %s:"), *ProfilePair.Key.ToString());
+		UE_LOGF(LogTemp, Log, "  %ls:", *ProfilePair.Key.ToString());
 	}
 
 }

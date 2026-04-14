@@ -811,7 +811,7 @@ void UFastGeoWorldSubsystem::PushAsyncCreateRenderStateJob(UFastGeoContainer* Fa
 	if (!bHasWarnedAboutSSAM && !FSimpleStreamableAssetManager::IsEnabled())
 	{
 		bHasWarnedAboutSSAM = true;
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("FSimpleStreamableAssetManager must be enabled for FastGeo. Set s.StreamableAssets.UseSimpleStreamableAssetManager=1"));
+		UE_LOGF(LogFastGeoStreaming, Warning, "FSimpleStreamableAssetManager must be enabled for FastGeo. Set s.StreamableAssets.UseSimpleStreamableAssetManager=1");
 	}
 
 	GetOrCreateJobQueue()->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::CreateRenderState });

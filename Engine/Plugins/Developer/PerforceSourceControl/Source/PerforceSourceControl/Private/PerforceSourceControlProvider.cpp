@@ -682,13 +682,13 @@ void FPerforceSourceControlProvider::OutputCommandMessages(const FPerforceSource
 		{
 			for (const FText& Error : InCommand.ResultInfo.ErrorMessages)
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Command: %s, Error: %s"), *InCommand.Operation->GetName().ToString(), *Error.ToString());
+				UE_LOGF(LogSourceControl, Error, "Command: %ls, Error: %ls", *InCommand.Operation->GetName().ToString(), *Error.ToString());
 			}
 		}
 
 		for (const FText& Info : InCommand.ResultInfo.InfoMessages)
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("Command: %s, Info: %s"), *InCommand.Operation->GetName().ToString(), *Info.ToString());
+			UE_LOGF(LogSourceControl, Log, "Command: %ls, Info: %ls", *InCommand.Operation->GetName().ToString(), *Info.ToString());
 		}
 	}
 }
@@ -764,8 +764,8 @@ void FPerforceSourceControlProvider::Tick()
 		
 		if (ElapsedSinceLastComm > IdleConnectionDisconnectSeconds)
 		{
-			UE_LOG(LogSourceControl, Display,
-				TEXT("Persistent perforce connection has not been used in %0.f seconds. Dropping connection"),
+			UE_LOGF(LogSourceControl, Display,
+				"Persistent perforce connection has not been used in %0.f seconds. Dropping connection",
 				ElapsedSinceLastComm);
 
 			Close();
@@ -916,7 +916,7 @@ ECommandResult::Type FPerforceSourceControlProvider::SwitchWorkspace(FStringView
 {
 	if (!CommandQueue.IsEmpty())
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("Waiting on pending commands before switching workspace"));
+		UE_LOGF(LogSourceControl, Log, "Waiting on pending commands before switching workspace");
 
 		// Run the busy loop while we wait for any current commands to be cleared.
 		while (!CommandQueue.IsEmpty())
@@ -980,7 +980,7 @@ ECommandResult::Type FPerforceSourceControlProvider::SwitchWorkspace(FStringView
 		P4Settings.SetWorkspace(WorkspaceName);
 	}
 
-	UE_LOG(LogSourceControl, Log, TEXT("Switched workspaces from '%s' to '%s'"), *OldWorkspaceName, *WorkspaceName);
+	UE_LOGF(LogSourceControl, Log, "Switched workspaces from '%ls' to '%ls'", *OldWorkspaceName, *WorkspaceName);
 
 	return ECommandResult::Succeeded;
 }

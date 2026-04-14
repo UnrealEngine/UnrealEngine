@@ -444,22 +444,22 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 
 	auto PrintHeader = [](FString HeaderText, bool bWithStatHeadings=true)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("|----------------------------------------------------------|"));
-		UE_LOG(LogNiagara, Log, TEXT("| %s |"), *HeaderText);
-		UE_LOG(LogNiagara, Log, TEXT("|----------------------------------------------------------|"));
+		UE_LOGF(LogNiagara, Log, "|----------------------------------------------------------|");
+		UE_LOGF(LogNiagara, Log, "| %ls |", *HeaderText);
+		UE_LOGF(LogNiagara, Log, "|----------------------------------------------------------|");
 	};
 
-	UE_LOG(LogNiagara, Log, TEXT("|================================================================|"));
-	UE_LOG(LogNiagara, Log, TEXT("| Niagara Performance Report |"));
-	UE_LOG(LogNiagara, Log, TEXT("| Stats for each system are gathered in short tests of %u frames. |"), GPerfTestFrames);
-	UE_LOG(LogNiagara, Log, TEXT("| Total Tests: %u |"), TotalTests);
-	UE_LOG(LogNiagara, Log, TEXT("|================================================================|"));
+	UE_LOGF(LogNiagara, Log, "|================================================================|");
+	UE_LOGF(LogNiagara, Log, "| Niagara Performance Report |");
+	UE_LOGF(LogNiagara, Log, "| Stats for each system are gathered in short tests of %u frames. |", GPerfTestFrames);
+	UE_LOGF(LogNiagara, Log, "| Total Tests: %u |", TotalTests);
+	UE_LOGF(LogNiagara, Log, "|================================================================|");
 
 	if(BadPerfSystems.Num() > 0)
 	{
 		auto PrintBadTest = [](FStatTestInfo& TestInfo, FNiagaraPerfBaselineStats& Baseline)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("| Test %u | Start Time: %g | End Time: %g "), TestInfo.TestIndex, TestInfo.StartTime, TestInfo.EndTime); 
+			UE_LOGF(LogNiagara, Log, "| Test %u | Start Time: %g | End Time: %g ", TestInfo.TestIndex, TestInfo.StartTime, TestInfo.EndTime); 
 			
 			FNiagaraPerfBaselineStats TestBaselineStats(TestInfo.AccumulatedStats,false);
 			FNiagaraPerfBaselineStats Ratio;
@@ -482,11 +482,11 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 				const uint32 FinalizeTime = uint32(FPlatformTime::ToMilliseconds64(GT.AccumulatedStats.FinalizeCycles) * 1000.0);
 				const uint32 EndOfFrameTime = uint32(FPlatformTime::ToMilliseconds64(GT.AccumulatedStats.EndOfFrameCycles) * 1000.0);
 				
-				UE_LOG(LogNiagara, Log, TEXT("| Game Thread | Num: %4u | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |"), GT.AccumulatedStats.NumInstances, (uint32)GT.GetPerInstanceAvg(), (uint32)GT.GetPerInstanceMax(GTMaxIndex), Ratio.PerInstanceAvg_GT, Ratio.PerInstanceMax_GT);
-				UE_LOG(LogNiagara, Log, TEXT("| | Tick            | Total: %5u | Avg: %5u |"), TickGameThreadTime, TickGameThreadTime / GT.AccumulatedStats.NumInstances);
-				UE_LOG(LogNiagara, Log, TEXT("| | Tick Concurrent | Total: %5u | Avg: %5u |"), TickConcurrentTime, TickConcurrentTime / GT.AccumulatedStats.NumInstances);
-				UE_LOG(LogNiagara, Log, TEXT("| | Finalize        | Total: %5u | Avg: %5u |"), FinalizeTime, FinalizeTime / GT.AccumulatedStats.NumInstances);
-				UE_LOG(LogNiagara, Log, TEXT("| | EOF Update      | Total: %5u | Avg: %5u |"), EndOfFrameTime, EndOfFrameTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| Game Thread | Num: %4u | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |", GT.AccumulatedStats.NumInstances, (uint32)GT.GetPerInstanceAvg(), (uint32)GT.GetPerInstanceMax(GTMaxIndex), Ratio.PerInstanceAvg_GT, Ratio.PerInstanceMax_GT);
+				UE_LOGF(LogNiagara, Log, "| | Tick            | Total: %5u | Avg: %5u |", TickGameThreadTime, TickGameThreadTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | Tick Concurrent | Total: %5u | Avg: %5u |", TickConcurrentTime, TickConcurrentTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | Finalize        | Total: %5u | Avg: %5u |", FinalizeTime, FinalizeTime / GT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | EOF Update      | Total: %5u | Avg: %5u |", EndOfFrameTime, EndOfFrameTime / GT.AccumulatedStats.NumInstances);
 			}
 			FAccumulatedParticlePerfStats_RT& RT = TestInfo.AccumulatedStats.GetRenderThreadStats();
 			if (RT.AccumulatedStats.NumInstances)
@@ -503,26 +503,26 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 				const uint32 RTMax = uint32(RT.GetPerInstanceMax(RTMaxIndex));
 				const uint32 RenderUpdateTime = uint32(FPlatformTime::ToMilliseconds64(RT.AccumulatedStats.RenderUpdateCycles) * 1000.0);
 				const uint32 GDMETime = uint32(FPlatformTime::ToMilliseconds64(RT.AccumulatedStats.GetDynamicMeshElementsCycles) * 1000.0);
-				UE_LOG(LogNiagara, Log, TEXT("| Render Thread | Num: %4u | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |"), RT.AccumulatedStats.NumInstances, RTAvg, RTMax, Ratio.PerInstanceAvg_RT, Ratio.PerInstanceMax_RT);
-				UE_LOG(LogNiagara, Log, TEXT("| | Update | Total: %5u | Avg: %5u |"), RenderUpdateTime, RenderUpdateTime / RT.AccumulatedStats.NumInstances);
-				UE_LOG(LogNiagara, Log, TEXT("| | GDME   | Total: %5u | Avg: %5u |"), GDMETime, GDMETime / RT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| Render Thread | Num: %4u | Avg: %6u | Max: %6u | AvgRatio: %g | Max Ratio: %g |", RT.AccumulatedStats.NumInstances, RTAvg, RTMax, Ratio.PerInstanceAvg_RT, Ratio.PerInstanceMax_RT);
+				UE_LOGF(LogNiagara, Log, "| | Update | Total: %5u | Avg: %5u |", RenderUpdateTime, RenderUpdateTime / RT.AccumulatedStats.NumInstances);
+				UE_LOGF(LogNiagara, Log, "| | GDME   | Total: %5u | Avg: %5u |", GDMETime, GDMETime / RT.AccumulatedStats.NumInstances);
 			}
 		};
 		PrintHeader(TEXT("Systems with bad performance relative to their baseline."));
 		for (FBaselineReportItem& Item : BadPerfSystems)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("|================================================================|"));
-			UE_LOG(LogNiagara, Log, TEXT("| System: %s | Total Bad Tests: %u"), *Item.System->GetName(), Item.Stats->BadTestHistory.Num());
+			UE_LOGF(LogNiagara, Log, "|================================================================|");
+			UE_LOGF(LogNiagara, Log, "| System: %ls | Total Bad Tests: %u", *Item.System->GetName(), Item.Stats->BadTestHistory.Num());
 			FNiagaraPerfBaselineStats& Baseline = Item.System->GetEffectType()->GetPerfBaselineStats();
 			UNiagaraBaselineController* Controller = Item.System->GetEffectType()->GetPerfBaselineController();
-			UE_LOG(LogNiagara, Log, TEXT("| Baseline: %s | GT Avg: %5u | GT Max: %5u | RT Avg: %5u | RT Max: %5u |"), *Controller->GetSystem()->GetName(), (uint32)Baseline.PerInstanceAvg_GT, (uint32)Baseline.PerInstanceMax_GT, (uint32)Baseline.PerInstanceAvg_RT, (uint32)Baseline.PerInstanceMax_RT);
-			UE_LOG(LogNiagara, Log, TEXT("|----------------------------------------------------------------|"));
+			UE_LOGF(LogNiagara, Log, "| Baseline: %ls | GT Avg: %5u | GT Max: %5u | RT Avg: %5u | RT Max: %5u |", *Controller->GetSystem()->GetName(), (uint32)Baseline.PerInstanceAvg_GT, (uint32)Baseline.PerInstanceMax_GT, (uint32)Baseline.PerInstanceAvg_RT, (uint32)Baseline.PerInstanceMax_RT);
+			UE_LOGF(LogNiagara, Log, "|----------------------------------------------------------------|");
 			for(auto& Test : Item.Stats->BadTestHistory)
 			{
 				PrintBadTest(Test, Baseline);
-				UE_LOG(LogNiagara, Log, TEXT("|----------------------------------------------------------------|"));
+				UE_LOGF(LogNiagara, Log, "|----------------------------------------------------------------|");
 			}
-			UE_LOG(LogNiagara, Log, TEXT("|================================================================|"));
+			UE_LOGF(LogNiagara, Log, "|================================================================|");
 		}
 	}
 	
@@ -531,7 +531,7 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 		PrintHeader(TEXT("Systems without valid baseline data."));
 		for (FBaselineReportItem& Item : InvalidBaselineSystems)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("| System: %s | FXType: %s |"), *Item.System->GetName(), *Item.System->GetEffectType()->GetName());
+			UE_LOGF(LogNiagara, Log, "| System: %ls | FXType: %ls |", *Item.System->GetName(), *Item.System->GetEffectType()->GetName());
 		}
 	}
 
@@ -540,10 +540,10 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToLog()
 		PrintHeader(TEXT("Systems without an Effect Type."));
 		for (FBaselineReportItem& Item : NoFXTypeSystems)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("| System: %s |"), *Item.System->GetName());
+			UE_LOGF(LogNiagara, Log, "| System: %ls |", *Item.System->GetName());
 		}
 	}
-	UE_LOG(LogNiagara, Log, TEXT("|================================================================|"));
+	UE_LOGF(LogNiagara, Log, "|================================================================|");
 }
 
 // void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToFile()
@@ -583,7 +583,7 @@ void FParticlePerfStatsListener_NiagaraPerformanceReporter::ReportToScreen()
 						FString Message = FString::Printf(TEXT("| %s | Test %u | Niagara Perf Warning! See Niagara Performance Report for details. |"), *System->GetName(), TotalTests);
 
 						GEngine->AddOnScreenDebugMessage((int32)System->GetUniqueID(), 5.0f, TextColor.ToFColor(false), Message);
-						UE_LOG(LogNiagara, Warning, TEXT("%s"), *Message);
+						UE_LOGF(LogNiagara, Warning, "%ls", *Message);
 						
 						bHasBadPerfReports = true;
 					}

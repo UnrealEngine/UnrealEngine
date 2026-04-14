@@ -57,7 +57,7 @@ void FLiveLinkPrestonMDRSource::InitializeSettings(ULiveLinkSourceSettings* Sett
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkPrestonMDRSource, Warning, TEXT("Preston MDR Source coming from Preset is outdated. Consider recreating a Preston MDR Source. Configure it and resave as preset"));
+		UE_LOGF(LogLiveLinkPrestonMDRSource, Warning, "Preston MDR Source coming from Preset is outdated. Consider recreating a Preston MDR Source. Configure it and resave as preset");
 	}
 }
 
@@ -117,7 +117,7 @@ void FLiveLinkPrestonMDRSource::OnSettingsChanged(ULiveLinkSourceSettings* Setti
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkPrestonMDRSource, Warning, TEXT("Preston MDR Source coming from Preset is outdated. Consider recreating a Preston MDR Source. Configure it and resave as preset"));
+			UE_LOGF(LogLiveLinkPrestonMDRSource, Warning, "Preston MDR Source coming from Preset is outdated. Consider recreating a Preston MDR Source. Configure it and resave as preset");
 		}
 	}
 }
@@ -166,7 +166,7 @@ bool FLiveLinkPrestonMDRSource::ShutdownMessageThreadAndSocket()
 	{
 		if (!Socket->Close())
 		{
-			UE_LOG(LogLiveLinkPrestonMDRSource, Warning, TEXT("Preston MDR Source socket failed to close."));
+			UE_LOGF(LogLiveLinkPrestonMDRSource, Warning, "Preston MDR Source socket failed to close.");
 		}
 
 		SocketSubsystem->DestroySocket(Socket);
@@ -252,26 +252,26 @@ void FLiveLinkPrestonMDRSource::OpenConnection()
 	if (!FIPv4Address::Parse(ConnectionSettings.IPAddress, IPAddr))
 	{
 		SourceStatus = EPrestonSourceStatus::ConnectionFailed;
-		UE_LOG(LogLiveLinkPrestonMDRSource, Error, TEXT("Ill-formed IP Address"));
+		UE_LOGF(LogLiveLinkPrestonMDRSource, Error, "Ill-formed IP Address");
 		return;
 	}
 
 	FIPv4Endpoint Endpoint = FIPv4Endpoint(IPAddr, ConnectionSettings.PortNumber);
 	TSharedRef<FInternetAddr> Addr = Endpoint.ToInternetAddr();
 
-	UE_LOG(LogLiveLinkPrestonMDRSource, VeryVerbose, TEXT("Connecting to the MDR server at %s"), *Endpoint.ToString());
+	UE_LOGF(LogLiveLinkPrestonMDRSource, VeryVerbose, "Connecting to the MDR server at %ls", *Endpoint.ToString());
 
 	if (!Socket->Connect(*Addr))
 	{
 		SourceStatus = EPrestonSourceStatus::ConnectionFailed;
-		UE_LOG(LogLiveLinkPrestonMDRSource, Error, TEXT("Could not connect to the MDR server at %s"), *Endpoint.ToString());
+		UE_LOGF(LogLiveLinkPrestonMDRSource, Error, "Could not connect to the MDR server at %ls", *Endpoint.ToString());
 		return;
 	}
 
 	if (Socket->GetConnectionState() == ESocketConnectionState::SCS_ConnectionError)
 	{
 		SourceStatus = EPrestonSourceStatus::ConnectionFailed;
-		UE_LOG(LogLiveLinkPrestonMDRSource, Error, TEXT("Could not connect to the MDR server at %s"), *Endpoint.ToString());
+		UE_LOGF(LogLiveLinkPrestonMDRSource, Error, "Could not connect to the MDR server at %ls", *Endpoint.ToString());
 		return;
 	}
 
@@ -295,7 +295,7 @@ void FLiveLinkPrestonMDRSource::OnConnectionLost()
 		SourceStatus = EPrestonSourceStatus::ConnectionLost;
 	}
 
-	UE_LOG(LogLiveLinkPrestonMDRSource, Error, TEXT("Connection to the MDR device was lost"));	
+	UE_LOGF(LogLiveLinkPrestonMDRSource, Error, "Connection to the MDR device was lost");	
 }
 
 void FLiveLinkPrestonMDRSource::OnConnectionFailed()
@@ -305,7 +305,7 @@ void FLiveLinkPrestonMDRSource::OnConnectionFailed()
 		SourceStatus = EPrestonSourceStatus::ConnectionFailed;
 	}
 
-	UE_LOG(LogLiveLinkPrestonMDRSource, Error, TEXT("Could not connect to the MDR server at %s:%d"), *ConnectionSettings.IPAddress, ConnectionSettings.PortNumber);
+	UE_LOGF(LogLiveLinkPrestonMDRSource, Error, "Could not connect to the MDR server at %ls:%d", *ConnectionSettings.IPAddress, ConnectionSettings.PortNumber);
 }
 
 void FLiveLinkPrestonMDRSource::OnStatusChanged(FMDR3Status InStatus)

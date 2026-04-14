@@ -365,7 +365,7 @@ void FSkinWeightProfilesData::SetDynamicDefaultSkinWeightProfile(USkeletalMesh* 
 	{
 		if (!bEmittedOverrideWarning)
 		{
-			UE_LOG(LogSkeletalMesh, Error, TEXT("[%s] Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile."), *Mesh->GetName());
+			UE_LOGF(LogSkeletalMesh, Error, "[%ls] Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile.", *Mesh->GetName());
 			bEmittedOverrideWarning = true;
 		}
 		return;
@@ -487,7 +487,7 @@ void FSkinWeightProfilesData::ClearDynamicDefaultSkinWeightProfile(USkeletalMesh
 {
 	if (bStaticOverridden)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("[%s] Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot clear the skin weight profile."), *Mesh->GetName());		
+		UE_LOGF(LogSkeletalMesh, Error, "[%ls] Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot clear the skin weight profile.", *Mesh->GetName());		
 		return;
 	}
 
@@ -532,7 +532,7 @@ FSkinWeightVertexBuffer* FSkinWeightProfilesData::GetOverrideBuffer(const FSkinW
 	{	
 		if (!bEmittedOverrideWarning && bStaticOverridden && ProfileStack != DefaultProfileStack)
 		{
-			UE_LOG(LogSkeletalMesh, Error, TEXT("Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile."));
+			UE_LOGF(LogSkeletalMesh, Error, "Skeletal Mesh has overridden the default Skin Weights buffer during serialization, cannot set any other skin weight profile.");
 			bEmittedOverrideWarning = true;
 		}	
 

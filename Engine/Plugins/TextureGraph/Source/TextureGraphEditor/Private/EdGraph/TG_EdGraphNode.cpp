@@ -186,7 +186,7 @@ void UTG_EdGraphNode::AllocateDefaultPins()
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("UTG_EdGraphNode::AllocateDefaultPins Unimplemented type: %s"), *Pin->GetArgumentCPPTypeName().ToString())
+				UE_LOGF(LogTemp, Warning, "UTG_EdGraphNode::AllocateDefaultPins Unimplemented type: %ls", *Pin->GetArgumentCPPTypeName().ToString())
 				continue;
 			}
 

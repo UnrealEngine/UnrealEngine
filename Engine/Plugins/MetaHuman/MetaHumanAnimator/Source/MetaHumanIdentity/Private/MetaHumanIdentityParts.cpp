@@ -716,13 +716,13 @@ EIdentityErrorCode UMetaHumanIdentityFace::Conform(EConformType InConformType)
 
 			if (FractionLandmarksInBrowRegion < (1.0f - MaximumInvalidBrowAnnotations / 100.0f) && ! bSkipDiagnostics)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("%f%% of tracked brow landmarks were not projected onto the face mesh, which is above the allowed threshold of %f%%; please consider editing the brow landmarks to correct this."), 
+				UE_LOGF(LogMetaHumanIdentity, Warning, "%f%% of tracked brow landmarks were not projected onto the face mesh, which is above the allowed threshold of %f%%; please consider editing the brow landmarks to correct this.", 
 					100.0f - FractionLandmarksInBrowRegion * 100.0f, MaximumInvalidBrowAnnotations);
 				return EIdentityErrorCode::BrowsProjectionWarning;
 			}
 		}
 
-		UE_LOG(LogMetaHumanIdentity, Display, TEXT("Conforming took %lf seconds"), ConformDuration);
+		UE_LOGF(LogMetaHumanIdentity, Display, "Conforming took %lf seconds", ConformDuration);
 
 		return EIdentityErrorCode::None;
 	}
@@ -1119,7 +1119,7 @@ static TArray<uint8> GetBulkDataPayload(const UE::Serialization::FEditorBulkData
 
 		if (PayloadFuture.Get().GetSize() > TNumericLimits<int32>::Max()) // Blocking call. Max that can be stored in a TArray
 		{
-			UE_LOG(LogMetaHumanIdentity, Fatal, TEXT("Payload size too large"));
+			UE_LOGF(LogMetaHumanIdentity, Fatal, "Payload size too large");
 			return PayloadData;
 		}
 
@@ -1529,7 +1529,7 @@ void UMetaHumanIdentityFace::ApplyDNAToRigComponent(TSharedPtr<class IDNAReader>
 		RigComponent->GetSkeletalMeshAsset()->PostEditChange();
 
 		Timer.Stop();
-		UE_LOG(LogMetaHumanIdentity, Display, TEXT("Apply DNA To Rig took %lf seconds"), ApplyDNADuration);
+		UE_LOGF(LogMetaHumanIdentity, Display, "Apply DNA To Rig took %lf seconds", ApplyDNADuration);
 	}
 }
 
@@ -1572,7 +1572,7 @@ bool UMetaHumanIdentityFace::GetPredictiveSolversTaskConfig(FPredictiveSolversTa
 
 	if (!DNAReader.IsValid())
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Face Skeletal Mesh doesn't have DNA asset attached."));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Face Skeletal Mesh doesn't have DNA asset attached.");
 		return false;
 	}
 
@@ -1591,7 +1591,7 @@ bool UMetaHumanIdentityFace::RunPredictiveSolverTraining()
 {
 	if (!IModularFeatures::Get().IsModularFeatureAvailable(IPredictiveSolverInterface::GetModularFeatureName()))
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to prepare Identity for Performance. Please make sure Depth Processing plugin is enabled. (Available on Fab)"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to prepare Identity for Performance. Please make sure Depth Processing plugin is enabled. (Available on Fab)");
 		return false;
 	}
 
@@ -1808,7 +1808,7 @@ void UMetaHumanIdentityFace::CopyMeshVerticesFromExistingMesh(UCaptureData* Capt
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Mismatch in number of vertices when setting mesh for neutral pose. %d vertices provided but %d are expected"), NewMesh.VertexCount(), ConformalMeshRef.VertexCount());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Mismatch in number of vertices when setting mesh for neutral pose. %d vertices provided but %d are expected", NewMesh.VertexCount(), ConformalMeshRef.VertexCount());
 			}
 		}
 	}
@@ -2412,7 +2412,7 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 					{
 						const FString DepthImagePath = FramePathResolver->ResolvePath(FootageFrame->FrameNumber);
 
-						UE_LOG(LogMetaHumanIdentity, Log, TEXT("Resolved promoted frame (%d) to depth path %s"), FootageFrame->FrameNumber, *DepthImagePath);
+						UE_LOGF(LogMetaHumanIdentity, Log, "Resolved promoted frame (%d) to depth path %ls", FootageFrame->FrameNumber, *DepthImagePath);
 
 						TArray<uint8> ImageData;
 
@@ -2450,12 +2450,12 @@ bool UMetaHumanIdentityFace::SetConformerDepthInputData(const UMetaHumanIdentity
 						}
 						else
 						{				
-							UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Could not resolve depth frame path for promoted frame (%s) during MetaHuman Identity Solve"), *DepthImagePath);
+							UE_LOGF(LogMetaHumanIdentity, Warning, "Could not resolve depth frame path for promoted frame (%ls) during MetaHuman Identity Solve", *DepthImagePath);
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Could not resolve depth frame path for promoted frame number (%d) during MetaHuman Identity Solve"), FootageFrame->FrameNumber);
+						UE_LOGF(LogMetaHumanIdentity, Warning, "Could not resolve depth frame path for promoted frame number (%d) during MetaHuman Identity Solve", FootageFrame->FrameNumber);
 					}
 				}
 			}
@@ -2476,7 +2476,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 		bool bCreatedFolder = PlatformFile.CreateDirectory(*DebuggingFolderBase);
 		if (!bCreatedFolder)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to create folder to save debugging data during mesh fitting"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to create folder to save debugging data during mesh fitting");
 			return false;
 		}
 	}
@@ -2486,7 +2486,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 		bool bCreatedFolder = PlatformFile.CreateDirectory(*DebuggingFolder);
 		if (!bCreatedFolder)
 		{
-			UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to create folder to save debugging data during mesh fitting"));
+			UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to create folder to save debugging data during mesh fitting");
 			return false;
 		}
 	}
@@ -2500,7 +2500,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 			bool bCreatedFolder = PlatformFile.CreateDirectory(*ImageFolder);
 			if (!bCreatedFolder)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (images) during mesh fitting"));
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (images) during mesh fitting");
 				return false;
 			}
 		}
@@ -2523,7 +2523,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 				bool bGetImageNames = FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(ImageSequence, ImagesPath, ImageNames);
 				if (!bGetImageNames)
 				{
-					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (images) during mesh fitting"));
+					UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (images) during mesh fitting");
 					return false;
 				}
 				int32 FrameNumber = 0;
@@ -2542,7 +2542,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 						bool bCopied = PlatformFile.CopyFile(*ImageFileDest, *ImageFileSrc);
 						if (!bCopied)
 						{
-							UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (images) during mesh fitting"));
+							UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (images) during mesh fitting");
 							return false;
 						}
 					}
@@ -2556,7 +2556,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 			bool bCreatedFolder = PlatformFile.CreateDirectory(*DepthMapFolder);
 			if (!bCreatedFolder)
 			{
-				UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (depth-maps) during mesh fitting"));
+				UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (depth-maps) during mesh fitting");
 				return false;
 			}
 		}
@@ -2572,7 +2572,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 				bool bGetDepthNames = FImageSequenceUtils::GetImageSequencePathAndFilesFromAsset(DepthSequence, DepthMapPath, DepthMapNames);
 				if (!bGetDepthNames)
 				{
-					UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (depth maps) during mesh fitting"));
+					UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (depth maps) during mesh fitting");
 					return false;
 				}
 
@@ -2593,7 +2593,7 @@ bool UMetaHumanIdentityFace::SaveDebuggingData(UMetaHumanIdentityPose* InPose, U
 						bool bCopied = PlatformFile.CopyFile(*DepthMapFileDest, *DepthMapFileSrc);
 						if (!bCopied)
 						{
-							UE_LOG(LogMetaHumanIdentity, Warning, TEXT("Failed to save debugging data (depth-maps) during mesh fitting"));
+							UE_LOGF(LogMetaHumanIdentity, Warning, "Failed to save debugging data (depth-maps) during mesh fitting");
 							return false;
 						}
 					}
@@ -2675,7 +2675,7 @@ EIdentityErrorCode UMetaHumanIdentityFace::RunMeshConformer(UMetaHumanIdentityPo
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to fit the mesh"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Unable to fit the mesh");
 		bIsConformed = false;
 	}
 

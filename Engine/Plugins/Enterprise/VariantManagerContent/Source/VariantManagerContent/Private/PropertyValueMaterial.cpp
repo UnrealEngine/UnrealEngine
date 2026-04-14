@@ -134,7 +134,7 @@ TArray<uint8> UPropertyValueMaterial::GetDataFromResolvedObject() const
 	UMeshComponent* ContainerObject = (UMeshComponent*) ParentContainerAddress;
 	if (!ContainerObject)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("UPropertyValueMaterial '%s' does not have a UMeshComponent as parent address!"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "UPropertyValueMaterial '%ls' does not have a UMeshComponent as parent address!", *GetFullDisplayString());
 		return CurrentData;
 	}
 
@@ -190,7 +190,7 @@ void UPropertyValueMaterial::ApplyDataToResolvedObject()
 
 	if (!ContainerObject)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("UPropertyValueMaterial '%s' does not have a UMeshComponent as parent address!"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "UPropertyValueMaterial '%ls' does not have a UMeshComponent as parent address!", *GetFullDisplayString());
 		return;
 	}
 
@@ -198,7 +198,7 @@ void UPropertyValueMaterial::ApplyDataToResolvedObject()
 	UMaterialInterface* Mat = *((UMaterialInterface**)GetRecordedData().GetData());
 	if ( !Mat )
 	{
-		UE_LOG( LogVariantContent, Error, TEXT( "Failed to apply recorded data from UPropertyValueMaterial '%s'!" ), *GetFullDisplayString() );
+		UE_LOGF( LogVariantContent, Error, "Failed to apply recorded data from UPropertyValueMaterial '%ls'!", *GetFullDisplayString() );
 		return;
 	}
 
@@ -249,7 +249,7 @@ const TArray<uint8>& UPropertyValueMaterial::GetDefaultValue()
 
 							if (!ContainerObject->GetMaterialSlotNames().IsValidIndex(MatIndex))
 							{
-								UE_LOG(LogVariantContent, Warning, TEXT("Tried to fetch non-existent material with index %d for object '%s'! Setting default as nullptr instead"), MatIndex, *Object->GetName());
+								UE_LOGF(LogVariantContent, Warning, "Tried to fetch non-existent material with index %d for object '%ls'! Setting default as nullptr instead", MatIndex, *Object->GetName());
 							}
 
 							// This might be nullptr if index is invalid but that's exactly what we want anyway

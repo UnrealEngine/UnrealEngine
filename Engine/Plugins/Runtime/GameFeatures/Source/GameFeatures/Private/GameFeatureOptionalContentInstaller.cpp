@@ -76,7 +76,7 @@ void UGameFeatureOptionalContentInstaller::UninstallContent()
 {
 	for (const FString& GFP : RelevantGFPs)
 	{
-		UE_LOG(LogGameFeatures, Log, TEXT("Uninstalling Optional bundles for %s"), *GFP);
+		UE_LOGF(LogGameFeatures, Log, "Uninstalling Optional bundles for %ls", *GFP);
 		ReleaseContent(GFP, EInstallBundleReleaseRequestFlags::RemoveFilesIfPossible);
 	}
 	RelevantGFPs.Empty();
@@ -158,7 +158,7 @@ bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginNa
 
 	for (const FName& Bundle : Bundles)
 	{
-		UE_LOG(LogGameFeatures, Verbose, TEXT("Requesting update for %s"), *Bundle.ToString());
+		UE_LOGF(LogGameFeatures, Verbose, "Requesting update for %ls", *Bundle.ToString());
 	}
 	EInstallBundleRequestFlags InstallFlags = EInstallBundleRequestFlags::AsyncMount | EInstallBundleRequestFlags::ExplicitUpdateList;
 	if (bIsPredownload)
@@ -240,7 +240,7 @@ void UGameFeatureOptionalContentInstaller::OnContentInstalled(FInstallBundleRequ
 
 	GFPInstall.BundlesEnqueued.Remove(InResult.BundleName);
 
-	UE_LOG(LogGameFeatures, Verbose, TEXT("Finished install for %s"), *InResult.BundleName.ToString());
+	UE_LOGF(LogGameFeatures, Verbose, "Finished install for %ls", *InResult.BundleName.ToString());
 	if (InResult.Result != EInstallBundleResult::OK)
 	{
 		if (InResult.OptionalErrorCode.IsEmpty())
@@ -341,7 +341,7 @@ void UGameFeatureOptionalContentInstaller::ReleaseContent(const FString& PluginN
 
 	for (const FName& Bundle : BundlesWithNoInUsePlugin)
 	{
-		UE_LOG(LogGameFeatures, Log, TEXT("Requesting Release for %s. No plugin is actively using it."), *Bundle.ToString());
+		UE_LOGF(LogGameFeatures, Log, "Requesting Release for %ls. No plugin is actively using it.", *Bundle.ToString());
 	}
 	Flags |= EInstallBundleReleaseRequestFlags::ExplicitRemoveList;
 
@@ -374,7 +374,7 @@ void UGameFeatureOptionalContentInstaller::OnEnabled()
 		}
 		else
 		{
-			UE_LOG(LogGameFeatures, Error, TEXT("Failed to get all mounted bundles. Optional content installer enabled before budnle manager was initialized."));
+			UE_LOGF(LogGameFeatures, Error, "Failed to get all mounted bundles. Optional content installer enabled before budnle manager was initialized.");
 		}
 	}
 

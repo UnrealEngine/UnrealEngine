@@ -1275,7 +1275,7 @@ private:
 		AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, InSpawnParams);
 		if (!IsValid(Actor))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateBooleanModifierActor: Failed to create BooleanModifier actor"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateBooleanModifierActor: Failed to create BooleanModifier actor");
 			return nullptr;
 		}
 
@@ -1293,13 +1293,13 @@ private:
 	{
 		if (!IsValid(ModifierActor))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateBooleanModifier: Actor is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateBooleanModifier: Actor is null or invalid");
 			return nullptr;
 		}
 
 		if (!IsValid(MeshPartition))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateBooleanModifier: MeshPartition is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateBooleanModifier: MeshPartition is null or invalid");
 			return nullptr;
 		}
 
@@ -1311,7 +1311,7 @@ private:
 		);
 		if (!Modifier)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateBooleanModifier: Failed to create UBooleanModifier object"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateBooleanModifier: Failed to create UBooleanModifier object");
 			return nullptr;
 		}
 
@@ -1326,8 +1326,8 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Warning,
-				TEXT("CreateBooleanModifier: Actor has no root component, component will not be attached"));
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"CreateBooleanModifier: Actor has no root component, component will not be attached");
 		}
 
 		Modifier->RegisterComponent();

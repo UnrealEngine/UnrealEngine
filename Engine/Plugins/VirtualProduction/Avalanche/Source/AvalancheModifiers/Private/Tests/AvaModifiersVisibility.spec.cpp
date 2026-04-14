@@ -26,7 +26,7 @@ BEGIN_DEFINE_SPEC(AvalancheModifiersVisibility, "Avalanche.Modifiers.Visibility"
 	{
 		if (!AssertionResult)
 		{
-			UE_LOG(LogAvaModifiersTest, Warning, TEXT("Something whent wrong for child actor index: %d"), ForLoopIndex);
+			UE_LOGF(LogAvaModifiersTest, Warning, "Something whent wrong for child actor index: %d", ForLoopIndex);
 		}
 	}
 

@@ -54,8 +54,8 @@ void FWorldConditionResultInvalidationHandle::InvalidateResult() const
 	}
 	else
 	{
-		UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: Trying to access freed state memory while calling InvalidateResult(). "
-			"Make sure you are calling Deactivate() on your world condition query, and that you unregister any delegates on world conditions."));
+		UE_LOGF(LogWorldCondition, Warning, "World Condition: Trying to access freed state memory while calling InvalidateResult(). "
+			"Make sure you are calling Deactivate() on your world condition query, and that you unregister any delegates on world conditions.");
 	}
 }
 
@@ -76,8 +76,8 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 			if (IsValid(Owner))
 			{
 				// We can call Deactivate(), but we don't know the context data, so some uninitialization can potentially be incomplete.
-				UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: State %p owned by %s is still active on destructor, "
-					"calling Deactivate() without context data, might leak memory or resources."),
+				UE_LOGF(LogWorldCondition, Warning, "World Condition: State %p owned by %ls is still active on destructor, "
+					"calling Deactivate() without context data, might leak memory or resources.",
 					this,
 					*GetFullNameSafe(Owner));
 
@@ -88,8 +88,8 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 			else
 			{
 				// The owner is not valid, so we cannot call Deactivate(), the best we can do is to clean up the memory properly, as the shared definition is valid. 
-				UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: State %p owned by %s is still active on destructor, "
-					"failed to call Deactivate() due to invalid owner, calling Free(), might leak memory or resources."),
+				UE_LOGF(LogWorldCondition, Warning, "World Condition: State %p owned by %ls is still active on destructor, "
+					"failed to call Deactivate() due to invalid owner, calling Free(), might leak memory or resources.",
 					this,
 					*GetFullNameSafe(Owner));
 
@@ -106,7 +106,7 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 	if (Memory.IsValid())
 	{
 		// Something went very wrong, this should never happen.
-		UE_LOG(LogWorldCondition, Error, TEXT("World Condition: State %p has still allocated memory in destructor, might leak memory."), Memory.Get());
+		UE_LOGF(LogWorldCondition, Error, "World Condition: State %p has still allocated memory in destructor, might leak memory.", Memory.Get());
 		Memory = nullptr;
 	}
 }
@@ -138,7 +138,7 @@ void FWorldConditionQueryState::InitializeInternal(const UObject* InOwner, const
 
 	if (!Definition->IsLinked())
 	{
-		UE_LOG(LogWorldCondition, Error, TEXT("World Condition: Trying to initialize query state with invalid definition for %s."), *GetNameSafe(Owner));
+		UE_LOGF(LogWorldCondition, Error, "World Condition: Trying to initialize query state with invalid definition for %ls.", *GetNameSafe(Owner));
 		return;
 	}
 	
@@ -340,7 +340,7 @@ void FWorldConditionQuerySharedDefinition::PostSerialize(const FArchive& Ar)
 					}
 				}
 
-				UE_LOG(LogWorldCondition, Error, TEXT("World Condition: Failed to link query for property '%s' in '%s'")
+				UE_LOGF(LogWorldCondition, Error, "World Condition: Failed to link query for property '%ls' in '%ls'"
 					, *PropertyPath
 					, *GetPathNameSafe(SerializedObject));
 			});
@@ -378,7 +378,7 @@ bool FWorldConditionQuerySharedDefinition::Link(const UObject* Outer)
 	const UWorldConditionSchema* Schema = SchemaClass.GetDefaultObject();
 	if (!Schema)
 	{
-		UE_LOG(LogWorldCondition, Error, TEXT("World Condition: invalid schema class %s in a query definition for %s.")
+		UE_LOGF(LogWorldCondition, Error, "World Condition: invalid schema class %ls in a query definition for %ls."
 			, *GetPathNameSafe(*SchemaClass)
 			, *GetPathNameSafe(Outer));
 		return false;
@@ -402,7 +402,7 @@ bool FWorldConditionQuerySharedDefinition::Link(const UObject* Outer)
 		FWorldConditionBase* Condition = Conditions[Index].GetPtr<FWorldConditionBase>();
 		if (!Condition)
 		{
-			UE_LOG(LogWorldCondition, Error, TEXT("World Condition: Encountered empty condition in a query definition for %s. This may be caused by the query using a struct from a plugin that is not loaded, or the condition type is removed."),
+			UE_LOGF(LogWorldCondition, Error, "World Condition: Encountered empty condition in a query definition for %ls. This may be caused by the query using a struct from a plugin that is not loaded, or the condition type is removed.",
 				*GetNameSafe(Outer));
 			return false;
 		}
@@ -568,7 +568,7 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EIni
 
 	if (!::IsValid(SchemaClass))
 	{
-		UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: Failed to initialize query for %s due to missing schema."), *GetFullNameSafe(Outer));
+		UE_LOGF(LogWorldCondition, Warning, "World Condition: Failed to initialize query for %ls due to missing schema.", *GetFullNameSafe(Outer));
 		return false;
 	}
 
@@ -593,7 +593,7 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const EIni
 			}
 			else
 			{
-				UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: Query for %s contains condition of type %s that is not allowed by schema %s."),
+				UE_LOGF(LogWorldCondition, Warning, "World Condition: Query for %ls contains condition of type %ls that is not allowed by schema %ls.",
 					*GetFullNameSafe(Outer), *GetNameSafe(EditableCondition.Condition.GetScriptStruct()), *GetNameSafe(Schema));
 			}
 		}

@@ -45,7 +45,7 @@ void UMoviePipelinePrimaryConfig::InitializeTransientSettings()
 	{
 		if (!ExistingSetting)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Null setting found in config: %s - Did you disable a plugin that contained this setting?"), *GetNameSafe(this));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Null setting found in config: %ls - Did you disable a plugin that contained this setting?", *GetNameSafe(this));
 			continue;
 		}
 
@@ -223,7 +223,7 @@ TArray<UMoviePipelineSetting*> UMoviePipelinePrimaryConfig::GetAllSettings(const
 	{
 		if (!Setting)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Null setting found in config: %s - Did you disable a plugin that contained this setting?"), *GetNameSafe(this));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Null setting found in config: %ls - Did you disable a plugin that contained this setting?", *GetNameSafe(this));
 			continue;
 		}
 

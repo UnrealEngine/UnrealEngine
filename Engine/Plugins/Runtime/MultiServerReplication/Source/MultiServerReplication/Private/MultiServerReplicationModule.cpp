@@ -107,9 +107,8 @@ void FMultiServerReplicationModule::SetupProxy()
 	switch (OverrideState)
 	{
 	case ENetDriverOverrideState::ConflictDetected:
-		UE_LOG(LogMultiServerReplication, Error,
-			TEXT("Conflict detected: -NetDriverOverrides specifies a different driver for GameNetDriver, but net.proxy.Enabled cvar is set to true. ")
-			TEXT("The command line argument takes precedence. Disabling proxy mode and using the command line override."));
+		UE_LOGF(LogMultiServerReplication, Error,
+			"Conflict detected: -NetDriverOverrides specifies a different driver for GameNetDriver, but net.proxy.Enabled cvar is set to true. " "The command line argument takes precedence. Disabling proxy mode and using the command line override.");
 
 		bProxyEnabled = false;
 		return;

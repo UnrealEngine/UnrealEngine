@@ -228,7 +228,7 @@ namespace Audio
 			{
 				if (!AudioCapture.StartStream())
 				{
-					UE_LOG(LogAudioCaptureCore, Error, TEXT("FAudioCaptureSynth::OpenDefaultStream: Failed to start audio capture stream."));
+					UE_LOGF(LogAudioCaptureCore, Error, "FAudioCaptureSynth::OpenDefaultStream: Failed to start audio capture stream.");
 					AudioCapture.CloseStream();
 					bSuccess = false;
 				}

@@ -24,7 +24,7 @@ UTexture2D* CreateCheckerTexture(const FColor& Color1, const FColor& Color2, con
 	UTexture2D* CheckerTexture = UTexture2D::CreateTransient(TextureSize, TextureSize, Format);
 	check(CheckerTexture != nullptr);
 
-	UE_LOG(LogImageWidgets, Verbose, TEXT("Creating background checker texture '%s' with Color1=%s, Color2=%s, and Size=%d."),
+	UE_LOGF(LogImageWidgets, Verbose, "Creating background checker texture '%ls' with Color1=%ls, Color2=%ls, and Size=%d.",
 	       *CheckerTexture->GetName(), *Color1.ToHex(), *Color2.ToHex(), CheckerSize);
 
 	// TODO Revisit setting the LODGroup, and figure out if there is a better way to do this.
@@ -86,7 +86,7 @@ void DestroyCheckerTexture(TStrongObjectPtr<UTexture2D>& CheckerTexture)
 {
 	if (CheckerTexture)
 	{
-		UE_LOG(LogImageWidgets, Verbose, TEXT("Destroying background checker texture '%s'."), *CheckerTexture->GetName());
+		UE_LOGF(LogImageWidgets, Verbose, "Destroying background checker texture '%ls'.", *CheckerTexture->GetName());
 
 		if (CheckerTexture->GetResource())
 		{

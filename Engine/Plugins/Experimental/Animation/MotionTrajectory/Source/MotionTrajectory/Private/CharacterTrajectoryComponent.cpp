@@ -33,7 +33,7 @@ void UCharacterTrajectoryComponent::InitializeComponent()
 	}
 	else
 	{
-		UE_LOG(LogMotionTrajectory, Error, TEXT("UCharacterTrajectoryComponent requires its owner to be ACharacter"));
+		UE_LOGF(LogMotionTrajectory, Error, "UCharacterTrajectoryComponent requires its owner to be ACharacter");
 	}
 }
 
@@ -45,7 +45,7 @@ void UCharacterTrajectoryComponent::UninitializeComponent()
 	}
 	else
 	{
-		UE_LOG(LogMotionTrajectory, Error, TEXT("UCharacterTrajectoryComponent requires its owner to be ACharacter"));
+		UE_LOGF(LogMotionTrajectory, Error, "UCharacterTrajectoryComponent requires its owner to be ACharacter");
 	}
 
 	Super::UninitializeComponent();
@@ -74,7 +74,7 @@ void UCharacterTrajectoryComponent::BeginPlay()
 	}
 	else
 	{
-		UE_LOG(LogMotionTrajectory, Error, TEXT("UCharacterTrajectoryComponent requires its owner to be ACharacter"));
+		UE_LOGF(LogMotionTrajectory, Error, "UCharacterTrajectoryComponent requires its owner to be ACharacter");
 	}
 }
 

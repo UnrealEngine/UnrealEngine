@@ -52,7 +52,7 @@ void UMediaPlayerTimeSynchronizationSource::PostEditChangeProperty(FPropertyChan
 			if (SynchronizableMediaSource == nullptr || !SynchronizableMediaSource->bUseTimeSynchronization)
 			{
 				// Warn the user that the MediaSource they just added isn't set for using time synchronization
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("MediaSource %s doesn't have the option to use time synchronization enabled."), *MediaSource->GetName());
+				UE_LOGF(LogMediaFrameworkUtilities, Warning, "MediaSource %ls doesn't have the option to use time synchronization enabled.", *MediaSource->GetName());
 			}
 		}
 	}
@@ -183,21 +183,21 @@ bool UMediaPlayerTimeSynchronizationSource::Open(const FTimeSynchronizationOpenD
 			UTimeSynchronizableMediaSource* SynchronizableMediaSource = TimeSynchronizationSource::GetTimeSynchronizableMediaSource(MediaSource);
 			if (bUseForSynchronization && (SynchronizableMediaSource == nullptr || !SynchronizableMediaSource->bUseTimeSynchronization))
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("MediaSource '%s' doesn't support timecode synchronization"), *MediaSource->GetName());
+				UE_LOGF(LogMediaFrameworkUtilities, Error, "MediaSource '%ls' doesn't support timecode synchronization", *MediaSource->GetName());
 			}
 			else
 			{
 				bResult = MediaPlayer->OpenSource(MediaSource);
 				if (!bResult)
 				{
-					UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("Player could not be started."));
+					UE_LOGF(LogMediaFrameworkUtilities, Error, "Player could not be started.");
 				}
 				else
 				{
 					const auto& Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
 					if (!Player.IsValid())
 					{
-						UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("Current player is invalid."));
+						UE_LOGF(LogMediaFrameworkUtilities, Error, "Current player is invalid.");
 						MediaPlayer->Close();
 					}
 				}

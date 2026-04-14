@@ -161,18 +161,18 @@ bool FAvaPlaybackUtils::ReloadPackages(const TArray<UPackage*>& InExistingPackag
 		{
 			if (FLinkerLoad::RemoveKnownMissingPackage(Package->GetFName()))
 			{
-				UE_LOG(LogAvaMedia, Verbose, TEXT("Package \"%s\" was removed from known missing."), *Package->GetName());
+				UE_LOGF(LogAvaMedia, Verbose, "Package \"%ls\" was removed from known missing.", *Package->GetName());
 				bRunGC = true;
 			}
 			if (Package->HasAnyPackageFlags(PKG_NewlyCreated))
 			{
-				UE_LOG(LogAvaMedia, Verbose, TEXT("Clearing Newly Created flag on Package \"%s\"."), *Package->GetName());
+				UE_LOGF(LogAvaMedia, Verbose, "Clearing Newly Created flag on Package \"%ls\".", *Package->GetName());
 				Package->ClearPackageFlags(PKG_NewlyCreated);
 			}
 		}
 		if (bRunGC)
 		{
-			UE_LOG(LogAvaMedia, Log, TEXT("Some packages where removed from known missing, garbage collecting ..."));
+			UE_LOGF(LogAvaMedia, Log, "Some packages where removed from known missing, garbage collecting ...");
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 		}
 	}
@@ -185,7 +185,7 @@ bool FAvaPlaybackUtils::ReloadPackages(const TArray<UPackage*>& InExistingPackag
 	
 	if (!ErrorMessage.IsEmpty())
 	{
-		UE_LOG(LogAvaMedia, Error, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogAvaMedia, Error, "%ls", *ErrorMessage.ToString());
 		return false;
 	}
 	return true;

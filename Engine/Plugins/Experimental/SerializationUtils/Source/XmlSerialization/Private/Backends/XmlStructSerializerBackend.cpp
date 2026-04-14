@@ -238,7 +238,7 @@ void FXmlStructSerializerBackend::WriteProperty(const FStructSerializerState& In
 	else
 	{
 		const FString ValueType = InState.ValueType != nullptr ? InState.ValueType->GetFName().ToString() : TEXT("unknown");
-		UE_LOG(LogXmlSerialization, Verbose, TEXT("FXmlStructSerializerBackend: Property %s cannot be serialized, because its type (%s) is not supported")
+		UE_LOGF(LogXmlSerialization, Verbose, "FXmlStructSerializerBackend: Property %ls cannot be serialized, because its type (%ls) is not supported"
 			, *InState.ValueProperty->GetFName().ToString()
 			, *ValueType);
 	}

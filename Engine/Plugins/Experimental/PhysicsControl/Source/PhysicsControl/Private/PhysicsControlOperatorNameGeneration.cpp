@@ -52,14 +52,14 @@ template<typename TOperatorFunctorType> void CreateAdditionalBodyModifiers(
 		const FPhysicsBodyModifierCreationData& Specifier = CreationPair.Value;
 		if (Name.IsNone())
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("CreateAdditionalBodyModifiers: Failed to make body modifier for %s"), 
+			UE_LOGF(LogPhysicsControl, Warning,
+				"CreateAdditionalBodyModifiers: Failed to make body modifier for %ls", 
 				*Specifier.Modifier.BoneName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Verbose,
-				TEXT("Made modifier %s for %s"),
+			UE_LOGF(LogPhysicsControl, Verbose,
+				"Made modifier %ls for %ls",
 				*Name.ToString(),
 				*Specifier.Modifier.BoneName.ToString());
 
@@ -80,14 +80,14 @@ template<typename TOperatorFunctorType> void CreateAdditionalControls(
 		const FPhysicsControlCreationData& Specifier = CreationPair.Value;
 		if (Name.IsNone())
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("CreateAdditionalControls: Failed to make control between %s and %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"CreateAdditionalControls: Failed to make control between %ls and %ls",
 				*Specifier.Control.ParentBoneName.ToString(), *Specifier.Control.ChildBoneName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Verbose,
-				TEXT("Made control %s between %s and %s"),
+			UE_LOGF(LogPhysicsControl, Verbose,
+				"Made control %ls between %ls and %ls",
 				*Name.ToString(),
 				*Specifier.Control.ParentBoneName.ToString(),
 				*Specifier.Control.ChildBoneName.ToString());
@@ -127,7 +127,7 @@ template<typename TFunctor> void CreateControlsFromLimbBones(
 			ParentBoneName, ChildBoneName, NameRecords.GetControlNamesInSet(TEXT("All")), TEXT(""));
 		if (ControlName.IsNone())
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("Unable to find a suitable Control name for bones %s and %s"),
+			UE_LOGF(LogPhysicsControl, Warning, "Unable to find a suitable Control name for bones %ls and %ls",
 				*ParentBoneName.ToString(), *ChildBoneName.ToString());
 			return;
 		}
@@ -143,8 +143,8 @@ template<typename TFunctor> void CreateControlsFromLimbBones(
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("Failed to create control for %s"), *ChildBoneName.ToString());
+			UE_LOGF(LogPhysicsControl, Warning,
+				"Failed to create control for %ls", *ChildBoneName.ToString());
 		}
 	}
 }
@@ -163,7 +163,7 @@ template<typename TFunctor> void CreateBodyModifiersFromLimbBones(
 			BoneName, NameRecords.GetBodyModifierNamesInSet(TEXT("All")), TEXT(""));
 		if (BodyModifierName.IsNone())
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("Unable to find a suitable Body Modifier name for bone %s"),
+			UE_LOGF(LogPhysicsControl, Warning, "Unable to find a suitable Body Modifier name for bone %ls",
 				*BoneName.ToString());
 			return;
 		}
@@ -176,8 +176,8 @@ template<typename TFunctor> void CreateBodyModifiersFromLimbBones(
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("Failed to create body modifier %s"), *BodyModifierName.ToString());
+			UE_LOGF(LogPhysicsControl, Warning,
+				"Failed to create body modifier %ls", *BodyModifierName.ToString());
 		}
 	}
 }
@@ -243,8 +243,8 @@ void CreateAdditionalSets_Implementation(
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("CreateAdditionalSets: Failed to find control with name %s to add to set %s"),
+				UE_LOGF(LogPhysicsControl, Warning,
+					"CreateAdditionalSets: Failed to find control with name %ls to add to set %ls",
 					*Name.ToString(), *Set.SetName.ToString());
 			}
 		}
@@ -262,8 +262,8 @@ void CreateAdditionalSets_Implementation(
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("CreateAdditionalSets: Failed to find body modifier with name %s to add to set %s"),
+				UE_LOGF(LogPhysicsControl, Warning,
+					"CreateAdditionalSets: Failed to find body modifier with name %ls to add to set %ls",
 					*Name.ToString(), *Set.SetName.ToString());
 			}
 		}
@@ -281,7 +281,7 @@ TMap<FName, FPhysicsControlLimbBones> GetLimbBones(
 
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("Physics asset missing"));
+		UE_LOGF(LogPhysicsControl, Warning, "Physics asset missing");
 		return Result;
 	}
 

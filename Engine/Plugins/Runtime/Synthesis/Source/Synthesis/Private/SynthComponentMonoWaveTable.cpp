@@ -785,18 +785,18 @@ bool USynthComponentMonoWaveTable::SetCurveValue(int32 TableIndex, int32 Keyfram
 	// Check input
 	if (!CachedPreset)
 	{
-		UE_LOG(LogSynthesis, Warning, TEXT("Trying to edit a Wave Table curve value when there is no Wave Table Preset Asset, returning false"));
+		UE_LOGF(LogSynthesis, Warning, "Trying to edit a Wave Table curve value when there is no Wave Table Preset Asset, returning false");
 		return false;
 	}
 	else if (TableIndex >= CachedPreset->WaveTable.Num())
 	{
-		UE_LOG(LogSynthesis, Warning, TEXT("Table index: %i is out of bounds! (Number of Curves: %i), returning false")
+		UE_LOGF(LogSynthesis, Warning, "Table index: %i is out of bounds! (Number of Curves: %i), returning false"
 		, TableIndex, CachedPreset->WaveTable.Num());
 		return false;
 	}
 	else if (KeyframeIndex >= CachedPreset->WaveTable[TableIndex].EditorCurveData.GetNumKeys())
 	{
-		UE_LOG(LogSynthesis, Warning, TEXT("Frame index: %i is out of bounds (Number of KeyFrames: %i), returning false")
+		UE_LOGF(LogSynthesis, Warning, "Frame index: %i is out of bounds (Number of KeyFrames: %i), returning false"
 		, KeyframeIndex, CachedPreset->WaveTable[TableIndex].EditorCurveData.GetNumKeys());
 		return false;
 	}
@@ -817,12 +817,12 @@ bool USynthComponentMonoWaveTable::SetCurveInterpolationType(CurveInterpolationT
 	// Check input
 	if (!CachedPreset)
 	{
-		UE_LOG(LogSynthesis, Warning, TEXT("Trying to edit a Wave Table interpolation type when there is no Wave Table Preset Asset, returning false"));
+		UE_LOGF(LogSynthesis, Warning, "Trying to edit a Wave Table interpolation type when there is no Wave Table Preset Asset, returning false");
 		return false;
 	}
 	else if (TableIndex >= CachedPreset->WaveTable.Num())
 	{
-		UE_LOG(LogSynthesis, Warning, TEXT("Table index: %i is out of bounds! (Number of Curves: %i), returning false")
+		UE_LOGF(LogSynthesis, Warning, "Table index: %i is out of bounds! (Number of Curves: %i), returning false"
 			, TableIndex, CachedPreset->WaveTable.Num());
 		return false;
 	}
@@ -873,12 +873,12 @@ bool USynthComponentMonoWaveTable::SetCurveTangent(int32 TableIndex, float InNew
 	// Check input
 	if (!CachedPreset)
 	{
-		UE_LOG(LogSynthesis, Warning, TEXT("Trying to edit a Wave Table curve tangent value when there is no Wave Table Preset Asset, returning false"));
+		UE_LOGF(LogSynthesis, Warning, "Trying to edit a Wave Table curve tangent value when there is no Wave Table Preset Asset, returning false");
 		return false;
 	}
 	else if (TableIndex >= CachedPreset->WaveTable.Num())
 	{
-		UE_LOG(LogSynthesis, Warning, TEXT("Table index: %i is out of bounds! (Number of Curves: %i), returning false")
+		UE_LOGF(LogSynthesis, Warning, "Table index: %i is out of bounds! (Number of Curves: %i), returning false"
 			, TableIndex, CachedPreset->WaveTable.Num());
 		return false;
 	}
@@ -940,13 +940,13 @@ float USynthComponentMonoWaveTable::GetCurveTangent(int32 TableIndex)
 	if (!CachedPreset)
 	{
 		// no asset
-		UE_LOG(LogSynthesis, Warning, TEXT("Trying to get Wave Table Tangent values when there is no Wave Table Curve Asset, returning 0.0"));
+		UE_LOGF(LogSynthesis, Warning, "Trying to get Wave Table Tangent values when there is no Wave Table Curve Asset, returning 0.0");
 		return 0.0f;
 	}
 	else if (CachedPreset->WaveTable.Num() <= TableIndex || CachedPreset->CurveBiDirTangents.Num() <= TableIndex || TableIndex <= -1.0f)
 	{
 		// Index out of range
-		UE_LOG(LogSynthesis, Warning, TEXT("Table index: %i is out of bounds! (Number of Curves: %i), returning 0.0")
+		UE_LOGF(LogSynthesis, Warning, "Table index: %i is out of bounds! (Number of Curves: %i), returning 0.0"
 			, TableIndex, CachedPreset->WaveTable.Num());
 		return 0.0f;
 	}
@@ -971,13 +971,13 @@ TArray<float> USynthComponentMonoWaveTable::GetKeyFrameValuesForTable(float Tabl
 	if (!CachedPreset)
 	{
 		// no asset
-		UE_LOG(LogSynthesis, Warning, TEXT("Trying to get Wave Table curve values when there is no Wave Table Curve Asset, returning empty TArray"));
+		UE_LOGF(LogSynthesis, Warning, "Trying to get Wave Table curve values when there is no Wave Table Curve Asset, returning empty TArray");
 		return Values;
 	}
 	else if (CachedPreset->WaveTable.Num() <= TableIndex || TableIndex < 0.0f)
 	{
 		// Index out of range
-		UE_LOG(LogSynthesis, Warning, TEXT("Table index: %f is out of bounds! (Number of Curves: %i), returning empty TArray")
+		UE_LOGF(LogSynthesis, Warning, "Table index: %f is out of bounds! (Number of Curves: %i), returning empty TArray"
 		, TableIndex, CachedPreset->WaveTable.Num());
 		return Values;
 	}

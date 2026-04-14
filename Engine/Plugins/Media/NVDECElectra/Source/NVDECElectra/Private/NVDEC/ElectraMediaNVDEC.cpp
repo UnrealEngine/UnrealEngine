@@ -775,7 +775,7 @@ public:
 					(Height && (Height < decCaps.nMinHeight || Height > decCaps.nMaxHeight)) ||
 					((Width >> 4) * (Height >> 4) > decCaps.nMaxMBCount))
 				{
-					UE_LOG(LogNVDECElectraDecoder, VeryVerbose, TEXT("NVDEC does not support decoding of \"%s\" at %u*%u on your GPU"), *ci.RFC6381, Width, Height);
+					UE_LOGF(LogNVDECElectraDecoder, VeryVerbose, "NVDEC does not support decoding of \"%ls\" at %u*%u on your GPU", *ci.RFC6381, Width, Height);
 					return 0;
 				}
 				// Vendor GPU accelerated decoding to return a large confidence score that should cause this to be used.
@@ -783,7 +783,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogNVDECElectraDecoder, VeryVerbose, TEXT("NVDEC does not support decoding of \"%s\" on your GPU"), *ci.RFC6381);
+				UE_LOGF(LogNVDECElectraDecoder, VeryVerbose, "NVDEC does not support decoding of \"%ls\" on your GPU", *ci.RFC6381);
 			}
 		}
 		return 0;
@@ -800,7 +800,7 @@ public:
 		{
 			return nullptr;
 		}
-		UE_LOG(LogNVDECElectraDecoder, Verbose, TEXT("Created an NVDEC decoder."));
+		UE_LOGF(LogNVDECElectraDecoder, Verbose, "Created an NVDEC decoder.");
 		return MakeShared<FVideoDecoderNVDECElectra, ESPMode::ThreadSafe>(CudaContext, InCodecFormat, InOptions);
 	}
 
@@ -841,7 +841,7 @@ void FElectraMediaNVDECDecoder::Startup()
 	// Check minimum driver version.
 	if (!IsRHIDeviceNVIDIA())
 	{
-		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("RHI device is not from NVIDIA, cannot use NVDEC acceleration."));
+		UE_LOGF(LogNVDECElectraDecoder, Log, "RHI device is not from NVIDIA, cannot use NVDEC acceleration.");
 		return;
 	}
 	const TCHAR* const MinimumDriverVersion = TEXT("531.61");
@@ -849,18 +849,18 @@ void FElectraMediaNVDECDecoder::Startup()
 
 	if (FDriverVersion(GRHIAdapterUserDriverVersion) < FDriverVersion(FString(MinimumDriverVersion)))
 	{
-		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("Driver version %s is older than minimum required %s. Cannot use NVDEC acceleration, please update your drivers."), *GRHIAdapterUserDriverVersion, MinimumDriverVersion);
+		UE_LOGF(LogNVDECElectraDecoder, Log, "Driver version %ls is older than minimum required %ls. Cannot use NVDEC acceleration, please update your drivers.", *GRHIAdapterUserDriverVersion, MinimumDriverVersion);
 		return;
 	}
 	void* DllHandle = FPlatformProcess::GetDllHandle(DllName);
 	if (!DllHandle)
 	{
-		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("Failed to get NVDEC DLL handle from %s. Cannot use NVDEC acceleration"), DllName);
+		UE_LOGF(LogNVDECElectraDecoder, Log, "Failed to get NVDEC DLL handle from %ls. Cannot use NVDEC acceleration", DllName);
 		return;
 	}
 	if (!INVDECMethods::Initialize(DllHandle))
 	{
-		UE_LOG(LogNVDECElectraDecoder, Warning, TEXT("Failed to get all required NVDEC method pointers. Cannot use NVDEC acceleration"));
+		UE_LOGF(LogNVDECElectraDecoder, Warning, "Failed to get all required NVDEC method pointers. Cannot use NVDEC acceleration");
 		FPlatformProcess::FreeDllHandle(DllHandle);
 		return;
 	}
@@ -884,7 +884,7 @@ void FElectraMediaNVDECDecoder::Startup()
 	}
 	else
 	{
-		UE_LOG(LogNVDECElectraDecoder, Log, TEXT("CUDA is not available, cannot use NVDEC acceleration"));
+		UE_LOGF(LogNVDECElectraDecoder, Log, "CUDA is not available, cannot use NVDEC acceleration");
 	}
 #endif
 }

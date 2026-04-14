@@ -30,7 +30,7 @@ void FDatasmithVREDSceneProcessor::AddExtraLightNodesRecursive(TSharedPtr<FDatas
 	{
 		// Take a deep copy from ExtraInfo
 		Node->Light = TSharedPtr<FDatasmithFBXSceneLight>(new FDatasmithFBXSceneLight(**ExtraInfo));
-		UE_LOG(LogDatasmithVREDImport, Log, TEXT("Adding extra info to light '%s'"), *Node->Name);
+		UE_LOGF(LogDatasmithVREDImport, Log, "Adding extra info to light '%ls'", *Node->Name);
 	}
 
 	for (TSharedPtr<FDatasmithFBXSceneNode> Child : Node->Children)

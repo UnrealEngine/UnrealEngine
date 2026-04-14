@@ -63,13 +63,13 @@ void FHybridSearchIndex::EnsureInitialized(int32 EmbeddingDimension)
 			VectorIndex = DeserializeCodebook(Type, CodebookData, EmbeddingDimension);
 			if (VectorIndex)
 			{
-				UE_LOG(LogSemanticSearch, Log, TEXT("Loaded codebook from %s"), *CodebookPath);
+				UE_LOGF(LogSemanticSearch, Log, "Loaded codebook from %ls", *CodebookPath);
 			}
 		}
 
 		if (!VectorIndex)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("No valid codebook at %s, creating untrained index"), *CodebookPath);
+			UE_LOGF(LogSemanticSearch, Warning, "No valid codebook at %ls, creating untrained index", *CodebookPath);
 			VectorIndex = CreateVectorIndex(Type, EmbeddingDimension, Settings);
 		}
 	}
@@ -469,7 +469,7 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 
 		if (SavedType != CurrentType)
 		{
-			UE_LOG(LogSemanticSearch, Warning, TEXT("Saved index type (%d) does not match current settings (%d), discarding"),
+			UE_LOGF(LogSemanticSearch, Warning, "Saved index type (%d) does not match current settings (%d), discarding",
 				IndexType, static_cast<uint8>(CurrentType));
 			return false;
 		}
@@ -487,8 +487,8 @@ bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHa
 					FIoHash CurrentCodebookHash = static_cast<IQuantizedVectorIndex*>(TempIndex.Get())->GetCodebookHash();
 					if (SavedCodebookHash != CurrentCodebookHash)
 					{
-						UE_LOG(LogSemanticSearch, Warning,
-							TEXT("Saved index codebook hash does not match current codebook, discarding saved index"));
+						UE_LOGF(LogSemanticSearch, Warning,
+							"Saved index codebook hash does not match current codebook, discarding saved index");
 						return false;
 					}
 				}

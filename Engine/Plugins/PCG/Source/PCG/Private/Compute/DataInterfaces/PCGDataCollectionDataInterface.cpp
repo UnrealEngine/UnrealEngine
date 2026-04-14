@@ -568,7 +568,7 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 
 	if (!GetPinDescription())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("UPCGDataCollectionDataProvider: missing kernel pin data description. Kernel='%s', output pin label='%s'"),
+		UE_LOGF(LogPCG, Warning, "UPCGDataCollectionDataProvider: missing kernel pin data description. Kernel='%ls', output pin label='%ls'",
 			GetProducerKernel() ? *GetProducerKernel()->GetName() : TEXT("MISSING"),
 			*GetOutputPinLabel().ToString());
 
@@ -619,7 +619,7 @@ void UPCGDataCollectionDataProvider::ReleaseTransientResources(const TCHAR* InRe
 	if (DataAdaptor)
 	{
 #ifdef PCG_DATA_USAGE_LOGGING
-		UE_LOG(LogPCG, Warning, TEXT("%s: Releasing resources due to %s"), *GetName(), InReason ? InReason : TEXT("NOREASON"));
+		UE_LOGF(LogPCG, Warning, "%ls: Releasing resources due to %ls", *GetName(), InReason ? InReason : TEXT("NOREASON"));
 #endif
 
 		DataAdaptor.Reset();
@@ -697,19 +697,19 @@ bool FPCGDataCollectionDataProviderProxy::IsValid(FValidationData const& InValid
 
 	if (!bIsBufferSizeValid)
 	{
-		UE_LOG(LogPCG, Error, TEXT("FPCGDataCollectionDataProviderProxy invalid due to invalid buffer size."));
+		UE_LOGF(LogPCG, Error, "FPCGDataCollectionDataProviderProxy invalid due to invalid buffer size.");
 		return false;
 	}
 
 	if (!PinDesc)
 	{
-		UE_LOG(LogPCG, Error, TEXT("FPCGDataCollectionDataProviderProxy invalid due to missing pin data description."));
+		UE_LOGF(LogPCG, Error, "FPCGDataCollectionDataProviderProxy invalid due to missing pin data description.");
 		return false;
 	}
 
 	if (bProducedByCPU && !DataAdaptor.IsValid())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGDataProviderDataCollectionProxy invalid due to null DataAdaptor (and bRequiresUpload=true)."));
+		UE_LOGF(LogPCG, Warning, "FPCGDataProviderDataCollectionProxy invalid due to null DataAdaptor (and bRequiresUpload=true).");
 		return false;
 	}
 
@@ -802,7 +802,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 				UPCGDataCollectionDataProvider* DataProvider = DataProviderWeakPtr.Get();
 				if (!DataProvider)
 				{
-					UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGDataCollectionDataProvider object to pass back buffer handle."));
+					UE_LOGF(LogPCG, Error, "Could not resolve UPCGDataCollectionDataProvider object to pass back buffer handle.");
 					return;
 				}
 

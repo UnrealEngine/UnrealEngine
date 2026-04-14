@@ -98,7 +98,7 @@ void USceneStateTemplateData::ResolveBindings(const UClass* InOwnerClass)
 	// Resolves property paths used by bindings a store property pointers
 	if (!BindingCollection.ResolvePaths())
 	{
-		UE_LOG(LogSceneState, Warning, TEXT("Failed to resolve bindings. Try compiling the template data again."));
+		UE_LOGF(LogSceneState, Warning, "Failed to resolve bindings. Try compiling the template data again.");
 	}
 }
 

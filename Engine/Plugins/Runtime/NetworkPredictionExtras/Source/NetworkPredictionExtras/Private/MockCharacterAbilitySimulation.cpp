@@ -248,7 +248,7 @@ void FMockCharacterAbilitySimulation::SimulationTick(const FNetSimTimeStep& Time
 		// Invoke a cue to telegraph where the blink will land. This is making the assumption the handler wouldn't either want to or be able to derive the blink destination from the current state alone
 		// The randomValue being calculated here is purposefully to cause mis prediction of the cue, so that we can demonstrate rollback -> resimulate can do the correction seemlessly
 
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("Invoking FMockCharacterAbilityBlinkActivateCue from sim"));
+		UE_LOGF(LogNetworkPrediction, Warning, "Invoking FMockCharacterAbilityBlinkActivateCue from sim");
 		//Output.CueDispatch.Invoke<FMockCharacterAbilityBlinkActivateCue>(GetBlinkDestination(), FMath::Rand() % 255);
 	}
 
@@ -290,7 +290,7 @@ void FMockCharacterAbilitySimulation::SimulationTick(const FNetSimTimeStep& Time
 				// Invoke a NetCue for the blink. This is essentially capturing the start/end location so that all receivers of the event
 				// get the exact coordinates (maybe overkill in practice but key is that we have data that we want to pass out via an event)
 
-				//UE_LOG(LogNetworkPrediction, Warning, TEXT("Invoking FMockCharacterAbilityBlinkCue from sim. %s - %s (LocalSync.Location: %s) "), *Input.Sync->Location.ToString(), *DestLocation.ToString(), *LocalSync.Location.ToString());
+				//UE_LOGF(LogNetworkPrediction, Warning, "Invoking FMockCharacterAbilityBlinkCue from sim. %ls - %ls (LocalSync.Location: %ls) ", *Input.Sync->Location.ToString(), *DestLocation.ToString(), *LocalSync.Location.ToString());
 				//UE_VLOG(OwningActor, LogNetworkPrediction, Log, TEXT("Invoking FMockCharacterAbilityBlinkCue from sim. %s - %s (LocalSync.Location: %s) "), *Input.Sync->Location.ToString(), *DestLocation.ToString(), *LocalSync.Location.ToString());
 
 				/*

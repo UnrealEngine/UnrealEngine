@@ -44,7 +44,7 @@ bool FOnlineServicesEOSGS::PreInit()
 	FString ErrorStr;
 	if (!SocketSubsystem->Init(ErrorStr))
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] Unable to initialize Socket Subsystem. Error=[%s]"), __FUNCTION__, *ErrorStr);
+		UE_LOGF(LogOnlineServices, Warning, "[%s] Unable to initialize Socket Subsystem. Error=[%ls]", __FUNCTION__, *ErrorStr);
 		return false;
 	}
 #endif

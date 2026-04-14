@@ -31,7 +31,7 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 {
 	if (bCEFGPUAcceleration)
 	{
-		UE_LOG(LogCEFBrowser, Log, TEXT("CEF GPU acceleration enabled"));
+		UE_LOGF(LogCEFBrowser, Log, "CEF GPU acceleration enabled");
 		CommandLine->AppendSwitch("enable-gpu");
 		CommandLine->AppendSwitch("enable-gpu-compositing");
 
@@ -50,7 +50,7 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 	}
 	else
 	{
-		UE_LOG(LogCEFBrowser, Log, TEXT("CEF GPU acceleration disabled"));
+		UE_LOGF(LogCEFBrowser, Log, "CEF GPU acceleration disabled");
 		CommandLine->AppendSwitch("disable-gpu");
 		CommandLine->AppendSwitch("disable-gpu-compositing");
 	}
@@ -144,7 +144,7 @@ bool FCEFBrowserApp::TickMessagePump(float DeltaTime, bool bForce)
 		++NumFrames;
 		if (NumFrames % 100 == 0 || SecondsFrameRate > 5.0f)
 		{
-			UE_LOG(LogCEFBrowser, Log, TEXT("CefDoMessageLoopWork call Frame Rate %0.2f"), NumFrames / std::max(SecondsFrameRate, 0.01f));
+			UE_LOGF(LogCEFBrowser, Log, "CefDoMessageLoopWork call Frame Rate %0.2f", NumFrames / std::max(SecondsFrameRate, 0.01f));
 			SecondsFrameRate = 0;
 			NumFrames = 0;
 		}
@@ -155,7 +155,7 @@ bool FCEFBrowserApp::TickMessagePump(float DeltaTime, bool bForce)
 		CefDoMessageLoopWork();
 #ifdef DEBUG_CEFMESSAGELOOP_FRAMERATE
 		double AfterSec = FPlatformTime::Seconds();
-		UE_LOG(LogCEFBrowser, Verbose, TEXT("FCEFBrowserApp::TickMessagePump %u ms %u ms %s"), static_cast<uint32_t>((BeforeSec - LastTickTime) * 1000), static_cast<uint32_t>((AfterSec - BeforeSec) * 1000), bForce ? TEXT("FORCED") : TEXT(""));
+		UE_LOGF(LogCEFBrowser, Verbose, "FCEFBrowserApp::TickMessagePump %u ms %u ms %ls", static_cast<uint32_t>((BeforeSec - LastTickTime) * 1000), static_cast<uint32_t>((AfterSec - BeforeSec) * 1000), bForce ? TEXT("FORCED") : TEXT(""));
 		LastTickTime = BeforeSec;
 #endif
 		return true;

@@ -303,7 +303,7 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 				const URendererSettings* RenderSettings = GetDefault<URendererSettings>();
 				if (RenderSettings->bDefaultFeatureAutoExposure != false)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!"));
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!");
 					View->FinalPostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
 				}
 			}
@@ -339,12 +339,12 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineImagePassBase::CalculateViewFa
 			bool bMethodWasUnsupported = false;
 			if (View->AntiAliasingMethod == AAM_TemporalAA && !SupportsGen4TAA(View->GetShaderPlatform()))
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("TAA was requested but this hardware does not support it."));
+				UE_LOGF(LogMovieRenderPipeline, Error, "TAA was requested but this hardware does not support it.");
 				bMethodWasUnsupported = true;
 			}
 			else if (View->AntiAliasingMethod == AAM_TSR && !SupportsTSR(View->GetShaderPlatform()))
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("TSR was requested but this hardware does not support it."));
+				UE_LOGF(LogMovieRenderPipeline, Error, "TSR was requested but this hardware does not support it.");
 				bMethodWasUnsupported = true;
 			}
 
@@ -559,10 +559,10 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 		// Current overscan is different from originally cached value, indicating overscan changed since start of frame, so output a warning message
 		if (CameraInfo.ViewInfo.GetOverscan() != CachedOverscan && InOutSampleState.OutputState.IsFirstTemporalSample())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogMovieRenderPipeline,
 				Warning,
-				TEXT("Overscan on camera %s changed since start of frame %d in shot %s, scaling resolution by cached overscan value of %f instead to keep frame resolution consistent"),
+				"Overscan on camera %ls changed since start of frame %d in shot %ls, scaling resolution by cached overscan value of %f instead to keep frame resolution consistent",
 				*InOutSampleState.OutputState.CameraName,
 				InOutSampleState.OutputState.ShotOutputFrameNumber,
 				*InOutSampleState.OutputState.ShotName,
@@ -926,7 +926,7 @@ TSharedPtr<FAccumulatorPool::FAccumulatorInstance, ESPMode::ThreadSafe> FAccumul
 			
 				AvailableIndex = Accumulators.Num();
 				Accumulators.Add(NewAccumulatorInstance);
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Allocated a Accumulator for Pool %s, New Pool Count: %d"), *GetPoolName().ToString(), Accumulators.Num());
+				UE_LOGF(LogMovieRenderPipeline, Log, "Allocated a Accumulator for Pool %ls, New Pool Count: %d", *GetPoolName().ToString(), Accumulators.Num());
 			}
 		}
 	}
@@ -1074,10 +1074,10 @@ namespace MoviePipeline
 			int64 ExpectedTotalSize = SizeX * SizeY * ByteDepth * NumChannels;
 			int64 ActualTotalSize = SamplePixelData->GetRawDataSizeInBytes();
 
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("AccumulateSample_RenderThread: Data is not well formed."));
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Image dimension: %lldx%lld, %lld, %lld"), SizeX, SizeY, ByteDepth, NumChannels);
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Expected size: %lld"), ExpectedTotalSize);
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Actual size:   %lld"), ActualTotalSize);
+			UE_LOGF(LogMovieRenderPipeline, Log, "AccumulateSample_RenderThread: Data is not well formed.");
+			UE_LOGF(LogMovieRenderPipeline, Log, "Image dimension: %lldx%lld, %lld, %lld", SizeX, SizeY, ByteDepth, NumChannels);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Expected size: %lld", ExpectedTotalSize);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Actual size:   %lld", ActualTotalSize);
 		}
 
 		check(bIsWellFormed);
@@ -1188,7 +1188,7 @@ namespace MoviePipeline
 					}
 					else
 					{
-						UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+						UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 						return;
 					}
 				}
@@ -1207,7 +1207,7 @@ namespace MoviePipeline
 					}
 					else
 					{
-						UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+						UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 						return;
 					}
 
@@ -1229,7 +1229,7 @@ namespace MoviePipeline
 				const float ElapsedConvertMs = float((ResizeConvertEndTime - ResizeConvertBeginTime) * 1000.0f);
 				const float ElapsedResizeMs = float((FPlatformTime::Seconds() - ResizeConvertEndTime) * 1000.0f);
 
-				UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Resize Convert Time: %8.2fms Resize Time: %8.2fms"), ElapsedConvertMs, ElapsedResizeMs);
+				UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Resize Convert Time: %8.2fms Resize Time: %8.2fms", ElapsedConvertMs, ElapsedResizeMs);
 
 				SamplePixelData = MakeUnique<TImagePixelData<FLinearColor>>(FIntPoint(TargetSize.X, TargetSize.Y), MoveTemp(NewPixelData), NewPayload);
 
@@ -1251,7 +1251,7 @@ namespace MoviePipeline
 			const double AccumulateEndTime = FPlatformTime::Seconds();
 			const float ElapsedMs = float((AccumulateEndTime - AccumulateBeginTime) * 1000.0f);
 
-			UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Accumulation time: %8.2fms"), ElapsedMs);
+			UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Accumulation time: %8.2fms", ElapsedMs);
 			
 		}
 

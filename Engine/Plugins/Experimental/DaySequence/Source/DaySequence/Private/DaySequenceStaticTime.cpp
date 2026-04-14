@@ -239,8 +239,8 @@ namespace UE::DaySequence
 			}
 
 #if !NO_LOGGING
-			UE_LOG(LogDaySequence, VeryVerbose, TEXT("BlendDelta: %f | BlendDir: %d | BlendWinding: %d | BlendOffset: %f | StartTime: %f | InitialTime: %f | TargetTime: %f"), BlendDelta, BlendDirection, Channel.LastBlendWinding, BlendOffset, StartTime, InitialTime, TargetTime);
-			UE_LOG(LogDaySequence, VeryVerbose, TEXT("AccumTime: %f | AccumWeight: %f"), AccumulatedTime, AccumulatedWeight);
+			UE_LOGF(LogDaySequence, VeryVerbose, "BlendDelta: %f | BlendDir: %d | BlendWinding: %d | BlendOffset: %f | StartTime: %f | InitialTime: %f | TargetTime: %f", BlendDelta, BlendDirection, Channel.LastBlendWinding, BlendOffset, StartTime, InitialTime, TargetTime);
+			UE_LOGF(LogDaySequence, VeryVerbose, "AccumTime: %f | AccumWeight: %f", AccumulatedTime, AccumulatedWeight);
 #endif
 		}
 		else

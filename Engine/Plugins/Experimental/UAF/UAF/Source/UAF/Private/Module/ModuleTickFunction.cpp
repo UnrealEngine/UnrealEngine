@@ -312,7 +312,7 @@ void FModuleEventTickFunction::RunTaskOnGameThread(TUniqueFunction<void(void)>&&
 {
 	if (!InFunction)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("ModuleEventTickFunction::RunTaskOnGameThread: Could not run task - InFunction is not valid."));
+		UE_LOGF(LogAnimation, Warning, "ModuleEventTickFunction::RunTaskOnGameThread: Could not run task - InFunction is not valid.");
 		return;
 	}
 

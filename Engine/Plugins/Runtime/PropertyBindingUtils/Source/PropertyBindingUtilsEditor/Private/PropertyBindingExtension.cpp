@@ -1186,7 +1186,7 @@ bool IsPropertyBindable(const FProperty& Property)
 	const bool bIsUserEditable = Property.HasAnyPropertyFlags(CPF_Edit);
 	if (!bIsUserEditable)
 	{
-		UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("Property %s is not bindable because it's not user-settable in the editor"),
+		UE_LOGF(LogPropertyBindingUtils, Verbose, "Property %ls is not bindable because it's not user-settable in the editor",
 			*Property.GetName());
 		return false;
 	}
@@ -1195,7 +1195,7 @@ bool IsPropertyBindable(const FProperty& Property)
 	const bool bPrivateButBlueprintAccessible = Property.GetBoolMetaData(FBlueprintMetadata::MD_AllowPrivateAccess);
 	if (!bPrivateOrProtected && !bPrivateButBlueprintAccessible)
 	{
-		UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("Property %s is not bindable because it's either private or protected and not private-accessible to blueprints"),
+		UE_LOGF(LogPropertyBindingUtils, Verbose, "Property %ls is not bindable because it's either private or protected and not private-accessible to blueprints",
 			*Property.GetName());
 		return false;
 	}

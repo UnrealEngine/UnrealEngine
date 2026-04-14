@@ -482,13 +482,13 @@ bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFo
 			const TArray<TSharedPtr<FJsonValue>>* AttributeOrderJsonArray;
 			if (!JsonObject->TryGetArrayField(TEXT("order"), AttributeOrderJsonArray))
 			{
-				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Attribute order is missing."));
+				UE_LOGF(LogMetaHumanCoreTechLib, Error, "Attribute order is missing.");
 				return false;
 			}
 			const TSharedPtr<FJsonObject>* AttributesJson;
 			if (!JsonObject->TryGetObjectField(TEXT("attributes"), AttributesJson))
 			{
-				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Attributes are missing from json file."));
+				UE_LOGF(LogMetaHumanCoreTechLib, Error, "Attributes are missing from json file.");
 				return false;
 			}
 			for (int32 Idx = 0; Idx < AttributeOrderJsonArray->Num(); ++Idx)
@@ -496,7 +496,7 @@ bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFo
 				FString AttributeName;
 				if (!(*AttributeOrderJsonArray)[Idx]->TryGetString(AttributeName))
 				{
-					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute names."));
+					UE_LOGF(LogMetaHumanCoreTechLib, Error, "Expected attribute names.");
 					return false;
 				}
 				AttributeNames.Push(AttributeName);
@@ -506,13 +506,13 @@ bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFo
 				const TSharedPtr<FJsonObject>* AttributeJson;
 				if (!(*AttributesJson)->TryGetObjectField(AttributeName, AttributeJson))
 				{
-					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Attribute order is missing."));
+					UE_LOGF(LogMetaHumanCoreTechLib, Error, "Attribute order is missing.");
 					return false;
 				}
 				const TArray<TSharedPtr<FJsonValue>>* AttributeValueNamesJsonArray;
 				if (!(*AttributeJson)->TryGetArrayField(TEXT("names"), AttributeValueNamesJsonArray))
 				{
-					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute value names."));
+					UE_LOGF(LogMetaHumanCoreTechLib, Error, "Expected attribute value names.");
 					return false;
 				}
 				for (int32 NameIdx = 0; NameIdx < AttributeValueNamesJsonArray->Num(); ++NameIdx)
@@ -520,7 +520,7 @@ bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFo
 					FString AttributeValueName;
 					if (!(*AttributeValueNamesJsonArray)[NameIdx]->TryGetString(AttributeValueName))
 					{
-						UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute value name."));
+						UE_LOGF(LogMetaHumanCoreTechLib, Error, "Expected attribute value name.");
 						return false;
 					}
 					AttributeValueNames.Last().Push(AttributeValueName);
@@ -528,12 +528,12 @@ bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFo
 				const TArray<TSharedPtr<FJsonValue>>* AttributeValuesJsonArray;
 				if (!(*AttributeJson)->TryGetArrayField(TEXT("values"), AttributeValuesJsonArray))
 				{
-					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute values."));
+					UE_LOGF(LogMetaHumanCoreTechLib, Error, "Expected attribute values.");
 					return false;
 				}
 				if (AttributeValuesJsonArray->Num() != NumTextures)
 				{
-					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Invalid number of attribute values: %d, expected %d."), AttributeValuesJsonArray->Num(), NumTextures);
+					UE_LOGF(LogMetaHumanCoreTechLib, Error, "Invalid number of attribute values: %d, expected %d.", AttributeValuesJsonArray->Num(), NumTextures);
 					return false;
 				}
 				for (int32 ValueIdx = 0; ValueIdx < AttributeValuesJsonArray->Num(); ++ValueIdx)
@@ -541,12 +541,12 @@ bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFo
 					int32 Value;
 					if (!(*AttributeValuesJsonArray)[ValueIdx]->TryGetNumber(Value))
 					{
-						UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Expected attribute value."));
+						UE_LOGF(LogMetaHumanCoreTechLib, Error, "Expected attribute value.");
 						return false;
 					}
 					if (Value < 0 || Value >= AttributeValueNames.Last().Num())
 					{
-						UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Invalid attribute value: %d not in range [0, %d) for %s"), Value, AttributeValueNames.Last().Num(), *AttributeNames.Last());
+						UE_LOGF(LogMetaHumanCoreTechLib, Error, "Invalid attribute value: %d not in range [0, %d) for %ls", Value, AttributeValueNames.Last().Num(), *AttributeNames.Last());
 						return false;
 					}
 					AttributeValues.Last().Push(Value);
@@ -555,7 +555,7 @@ bool FMetaHumanFaceTextureAttributeMap::Init(const FString& InTextureSynthesisFo
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Cannot parse json file %s"), *JsonFilePath);
+			UE_LOGF(LogMetaHumanCoreTechLib, Error, "Cannot parse json file %ls", *JsonFilePath);
 			return false;
 		}
 	}

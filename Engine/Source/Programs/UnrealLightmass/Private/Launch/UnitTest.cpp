@@ -118,10 +118,10 @@ public:
 	{
 		for (int32 i = 0; i < 10 && !bStop; i++)
 		{
-			UE_LOG(LogLightmass, Display, TEXT("Thread counter %d"), i);
+			UE_LOGF(LogLightmass, Display, "Thread counter %d", i);
 			FPlatformProcess::Sleep(1.0f);
 		}
-		UE_LOG(LogLightmass, Display, TEXT("Thread done!!"));
+		UE_LOGF(LogLightmass, Display, "Thread done!!");
 
 		return 0;
 	}
@@ -139,12 +139,12 @@ public:
 
 void TestLightmass()
 {
-	UE_LOG(LogLightmass, Display, TEXT("\n\n"));
-	UE_LOG(LogLightmass, Display, TEXT("==============================================================================================="));
-	UE_LOG(LogLightmass, Display, TEXT("Running \"unit test\". This will take several seconds, and will end with an assertion."));
-	UE_LOG(LogLightmass, Display, TEXT("This is on purpose, as it's testing the callstack gathering..."));
-	UE_LOG(LogLightmass, Display, TEXT("==============================================================================================="));
-	UE_LOG(LogLightmass, Display, TEXT("\n\n"));
+	UE_LOGF(LogLightmass, Display, "\n\n");
+	UE_LOGF(LogLightmass, Display, "===============================================================================================");
+	UE_LOGF(LogLightmass, Display, "Running \"unit test\". This will take several seconds, and will end with an assertion.");
+	UE_LOGF(LogLightmass, Display, "This is on purpose, as it's testing the callstack gathering...");
+	UE_LOGF(LogLightmass, Display, "===============================================================================================");
+	UE_LOGF(LogLightmass, Display, "\n\n");
 
 	void* Buf = FMemory::Malloc(1024);
 
@@ -180,17 +180,17 @@ void TestLightmass()
 	checkf(((PTRINT)(&AlignTest.V) & 15) == 0, TEXT("Vector unaligned"));
 
 	FGuid Guid(1, 2, 3, 4);
-	UE_LOG(LogLightmass, Display, TEXT("Guid is %s"), *Guid.ToString());
+	UE_LOGF(LogLightmass, Display, "Guid is %ls", *Guid.ToString());
 
 	TMap<FString, int32> TestMap;
 	TestMap.Add(FString(TEXT("Five")), 5);
 	TestMap.Add(TEXT("Ten"), 10);
 
-	UE_LOG(LogLightmass, Display, TEXT("Map[Five] = %d, Map[Ten] = %d"), TestMap.FindRef(TEXT("Five")), TestMap.FindRef(FString(TEXT("Ten"))));
+	UE_LOGF(LogLightmass, Display, "Map[Five] = %d, Map[Ten] = %d", TestMap.FindRef(TEXT("Five")), TestMap.FindRef(FString(TEXT("Ten"))));
 
 	FMatrix44f TestMatrix(FVector3f(0, 0, 0.1f), FVector3f(0, 1.0f, 0), FVector3f(0.9f, 0, 0), FVector3f(0, 0, 0));
 
-	UE_LOG(LogLightmass, Display, TEXT("Mat=\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]"), 
+	UE_LOGF(LogLightmass, Display, "Mat=\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]", 
 		TestMatrix.M[0][0], TestMatrix.M[0][1], TestMatrix.M[0][2], TestMatrix.M[0][3], 
 		TestMatrix.M[1][0], TestMatrix.M[1][1], TestMatrix.M[1][2], TestMatrix.M[1][3], 
 		TestMatrix.M[2][0], TestMatrix.M[2][1], TestMatrix.M[2][2], TestMatrix.M[2][3], 
@@ -199,7 +199,7 @@ void TestLightmass()
 
 	TestMatrix = TestMatrix.GetTransposed();
 
-	UE_LOG(LogLightmass, Display, TEXT("Transposed Mat=\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]"), 
+	UE_LOGF(LogLightmass, Display, "Transposed Mat=\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]", 
 		TestMatrix.M[0][0], TestMatrix.M[0][1], TestMatrix.M[0][2], TestMatrix.M[0][3], 
 		TestMatrix.M[1][0], TestMatrix.M[1][1], TestMatrix.M[1][2], TestMatrix.M[1][3], 
 		TestMatrix.M[2][0], TestMatrix.M[2][1], TestMatrix.M[2][2], TestMatrix.M[2][3], 
@@ -208,14 +208,14 @@ void TestLightmass()
 
 	TestMatrix = TestMatrix.GetTransposed().InverseFast();
 
-	UE_LOG(LogLightmass, Display, TEXT("Inverted Mat=\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]"), 
+	UE_LOGF(LogLightmass, Display, "Inverted Mat=\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]\n  [%0.2f, %0.2f, %0.2f, %0.2f]", 
 		TestMatrix.M[0][0], TestMatrix.M[0][1], TestMatrix.M[0][2], TestMatrix.M[0][3], 
 		TestMatrix.M[1][0], TestMatrix.M[1][1], TestMatrix.M[1][2], TestMatrix.M[1][3], 
 		TestMatrix.M[2][0], TestMatrix.M[2][1], TestMatrix.M[2][2], TestMatrix.M[2][3], 
 		TestMatrix.M[3][0], TestMatrix.M[3][1], TestMatrix.M[3][2], TestMatrix.M[3][3]
 		);
 
-	UE_LOG(LogLightmass, Display, TEXT("sizeof FDirectionalLight = %d, FLight = %d, FDirectionalLightData = %d"), sizeof(FDirectionalLight), sizeof(FLight), sizeof(FDirectionalLightData));
+	UE_LOGF(LogLightmass, Display, "sizeof FDirectionalLight = %d, FLight = %d, FDirectionalLightData = %d", sizeof(FDirectionalLight), sizeof(FLight), sizeof(FDirectionalLightData));
 
 	TOctree<float, FTestOctreeSemantics> TestOctree(FVector4f(0), 10.0f);
 	TestOctree.AddElement(5);
@@ -232,16 +232,16 @@ void TestLightmass()
 
 	TestkDOP.Build(TestTriangles);
 	
-	UE_LOG(LogLightmass, Display, TEXT("\nStarting a thread"));
+	UE_LOGF(LogLightmass, Display, "\nStarting a thread");
 	FTestRunnable* TestRunnable = new FTestRunnable;
 	// create a thread with the test runnable, and let it auto-delete itself
 	FRunnableThread* TestThread = FRunnableThread::Create(TestRunnable, TEXT("TestRunnable"));
 
 
 	double Start = FPlatformTime::Seconds();
-	UE_LOG(LogLightmass, Display, TEXT("\nWaiting 4 seconds"));
+	UE_LOGF(LogLightmass, Display, "\nWaiting 4 seconds");
 	FPlatformProcess::Sleep(4.0f);
-	UE_LOG(LogLightmass, Display, TEXT("%.2f seconds have passed, killing thread"), FPlatformTime::Seconds() - Start);
+	UE_LOGF(LogLightmass, Display, "%.2f seconds have passed, killing thread", FPlatformTime::Seconds() - Start);
 	
 	// wait for thread to end
 	double KillStart = FPlatformTime::Seconds();
@@ -251,10 +251,10 @@ void TestLightmass()
 	delete TestThread;
 	delete TestRunnable;
 	
-	UE_LOG(LogLightmass, Display, TEXT("It took %.2f seconds to kill the thread [should be < 1 second]"), FPlatformTime::Seconds() - KillStart);
+	UE_LOGF(LogLightmass, Display, "It took %.2f seconds to kill the thread [should be < 1 second]", FPlatformTime::Seconds() - KillStart);
 
 
-	UE_LOG(LogLightmass, Display, TEXT("\n\n"));
+	UE_LOGF(LogLightmass, Display, "\n\n");
 
 	checkf(5 == 2, TEXT("And boom goes the dynamite\n"));
 }

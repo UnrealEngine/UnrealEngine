@@ -534,7 +534,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 		{
 			if (Child->Update())
 			{
-				UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed by: '%s'"), *Child->GetDisplayName().ToString());
+				UE_LOGF(LogRewindDebugger, Verbose, "List changed by: '%ls'", *Child->GetDisplayName().ToString());
 				bChanged = true;
 			}
 		}
@@ -547,7 +547,7 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 			{
 				if (Creator.Track->Update())
 				{
-					UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed by: '%s'"), *Creator.Track->GetDisplayName().ToString());
+					UE_LOGF(LogRewindDebugger, Verbose, "List changed by: '%ls'", *Creator.Track->GetDisplayName().ToString());
 					bChanged = true;
 				}
 			}

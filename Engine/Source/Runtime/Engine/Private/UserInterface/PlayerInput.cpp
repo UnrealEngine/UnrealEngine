@@ -660,7 +660,7 @@ bool UPlayerInput::InputGesture(const FInputKeyEventArgs& Params)
 	KeyState.Value.Y = KeyState.RawValue.Y = KeyState.RawValueAccumulator.Y = Params.AmountDepressed2D.Y;
 	KeyState.EventAccumulator[Params.Event].Add(++EventCount);
 
-	UE_LOG(LogPlayerInput, VeryVerbose, TEXT("[%hs] Frame: %llu %s (outer: %s) received gesture: Key: %s Value: %s Event:  %s"),
+	UE_LOGF(LogPlayerInput, VeryVerbose, "[%s] Frame: %llu %ls (outer: %ls) received gesture: Key: %ls Value: %ls Event:  %ls",
 		__func__,
 		GFrameCounter,
 		*GetNameSafe(this),

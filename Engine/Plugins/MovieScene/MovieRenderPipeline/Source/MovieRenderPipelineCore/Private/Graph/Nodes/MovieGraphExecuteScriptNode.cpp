@@ -44,7 +44,7 @@ UMovieGraphScriptBase* UMovieGraphExecuteScriptNode::AllocateScriptInstance() co
 #if WITH_EDITORONLY_DATA
 		NewInstanceType = EditorOnlyScript.TryLoadClass<UMovieGraphScriptBase>();
 #else
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Trying to use an editor-only script in a non-editor build. Script will not execute."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Trying to use an editor-only script in a non-editor build. Script will not execute.");
 #endif
 	}
 	else if (Mode == EMovieGraphExecuteScriptMode::EditorAndRuntime)

@@ -46,8 +46,8 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 	CustomizableObject->Compile(Params);
 	
 	const double CurrentTime = FPlatformTime::Seconds();
-	UE_LOG( LogMutable, Display,
-		TEXT("Synchronously Compiled %s %s in %f seconds"),
+	UE_LOGF( LogMutable, Display,
+		"Synchronously Compiled %ls %ls in %f seconds",
 		*GetPathNameSafe(CustomizableObject), 
 		bCompilationSuccess ? TEXT("successfully") : TEXT("unsuccessfully"),
 		CurrentTime - StartTime

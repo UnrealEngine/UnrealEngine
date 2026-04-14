@@ -30,7 +30,7 @@ void UMIDIDeviceManager::StartupMIDIDeviceManager()
 		else
 		{
 			const FString ErrorText = MIDIDeviceInternal::ParsePmError(PMError);
-			UE_LOG(LogMIDIDevice, Error, TEXT( "Unable to open initialize the MIDI device manager (PortMidi error: %s).  You won't be use MIDI features in this session." ), *ErrorText);
+			UE_LOGF(LogMIDIDevice, Error, "Unable to open initialize the MIDI device manager (PortMidi error: %ls).  You won't be use MIDI features in this session.", *ErrorText);
 		}
 	}
 }
@@ -111,7 +111,7 @@ void UMIDIDeviceManager::ReinitializeDeviceManager()
 				MIDIDeviceController->MarkAsGarbage();
 				MIDIDeviceController = nullptr;
 
-				UE_LOG(LogMIDIDevice, Warning, TEXT("MIDI Device Controller re-initialization failed."));
+				UE_LOGF(LogMIDIDevice, Warning, "MIDI Device Controller re-initialization failed.");
 			}
 		}
 	}
@@ -144,13 +144,13 @@ void UMIDIDeviceManager::FindMIDIDevicesInternal(TArray<FFoundMIDIDevice>& OutMI
 			}
 			else
 			{
-				UE_LOG(LogMIDIDevice, Error, TEXT("Unable to query information about MIDI device (PortMidi device ID: %i).  This device won't be available for input or output."), PMDeviceID);
+				UE_LOGF(LogMIDIDevice, Error, "Unable to query information about MIDI device (PortMidi device ID: %i).  This device won't be available for input or output.", PMDeviceID);
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Warning, TEXT("Find MIDI Devices cannot be used because the MIDI device manager failed to initialize.  Check earlier in the log to see why."));
+		UE_LOGF(LogMIDIDevice, Warning, "Find MIDI Devices cannot be used because the MIDI device manager failed to initialize.  Check earlier in the log to see why.");
 	}
 }
 
@@ -219,13 +219,13 @@ void UMIDIDeviceManager::FindAllMIDIDeviceInfoInternal(TArray<FMIDIDeviceInfo>& 
 			}
 			else
 			{
-				UE_LOG(LogMIDIDevice, Error, TEXT("Unable to query information about MIDI device (PortMidi device ID: %i).  This device won't be available for input or output."), PMDeviceID);
+				UE_LOGF(LogMIDIDevice, Error, "Unable to query information about MIDI device (PortMidi device ID: %i).  This device won't be available for input or output.", PMDeviceID);
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Warning, TEXT("Find MIDI Devices cannot be used because the MIDI device manager failed to initialize.  Check earlier in the log to see why."));
+		UE_LOGF(LogMIDIDevice, Warning, "Find MIDI Devices cannot be used because the MIDI device manager failed to initialize.  Check earlier in the log to see why.");
 	}
 }
 
@@ -256,7 +256,7 @@ void UMIDIDeviceManager::GetMIDIInputDeviceIDByName(const FString DeviceName, in
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Warning, TEXT("MIDI device manager not initialized"));
+		UE_LOGF(LogMIDIDevice, Warning, "MIDI device manager not initialized");
 	}
 }
 
@@ -268,7 +268,7 @@ void UMIDIDeviceManager::GetDefaultMIDIInputDeviceID(int32& DeviceID)
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Warning, TEXT("MIDI device manager not initialized"));
+		UE_LOGF(LogMIDIDevice, Warning, "MIDI device manager not initialized");
 	}
 }
 
@@ -288,7 +288,7 @@ void UMIDIDeviceManager::GetMIDIOutputDeviceIDByName(const FString DeviceName, i
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Warning, TEXT("MIDI device manager not initialized"));
+		UE_LOGF(LogMIDIDevice, Warning, "MIDI device manager not initialized");
 	}
 }
 
@@ -300,7 +300,7 @@ void UMIDIDeviceManager::GetDefaultMIDIOutputDeviceID(int32& DeviceID)
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Warning, TEXT("MIDI device manager not initialized"));
+		UE_LOGF(LogMIDIDevice, Warning, "MIDI device manager not initialized");
 	}
 }
 
@@ -322,12 +322,12 @@ UMIDIDeviceController* UMIDIDeviceManager::CreateMIDIDeviceController(const int3
 			NewMIDIDeviceController->MarkAsGarbage();
 			NewMIDIDeviceController = nullptr;
 
-			UE_LOG(LogMIDIDevice, Warning, TEXT("Create MIDI Device Controller wasn't able to create the controller successfully. Returning a null reference."));
+			UE_LOGF(LogMIDIDevice, Warning, "Create MIDI Device Controller wasn't able to create the controller successfully. Returning a null reference.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMIDIDevice, Warning, TEXT("Create MIDI Device Controller isn't able to create a controller because the MIDI Device Manager failed to initialize. Look earlier in the log to see why it failed to startup.  Returning a null reference."));
+		UE_LOGF(LogMIDIDevice, Warning, "Create MIDI Device Controller isn't able to create a controller because the MIDI Device Manager failed to initialize. Look earlier in the log to see why it failed to startup.  Returning a null reference.");
 	}
 
 	return NewMIDIDeviceController;
@@ -349,7 +349,7 @@ UMIDIDeviceInputController* UMIDIDeviceManager::CreateMIDIDeviceInputController(
 		NewMIDIDeviceController->MarkAsGarbage();
 		NewMIDIDeviceController = nullptr;
 
-		UE_LOG(LogMIDIDevice, Warning, TEXT("Create MIDI Device Controller wasn't able to create the controller successfully. Returning a null reference."));
+		UE_LOGF(LogMIDIDevice, Warning, "Create MIDI Device Controller wasn't able to create the controller successfully. Returning a null reference.");
 	}
 
 	return NewMIDIDeviceController;
@@ -373,7 +373,7 @@ UMIDIDeviceOutputController* UMIDIDeviceManager::CreateMIDIDeviceOutputControlle
 		NewMIDIDeviceController->MarkAsGarbage();
 		NewMIDIDeviceController = nullptr;
 
-		UE_LOG(LogMIDIDevice, Warning, TEXT("Create MIDI Device Controller wasn't able to create the controller successfully. Returning a null reference."));
+		UE_LOGF(LogMIDIDevice, Warning, "Create MIDI Device Controller wasn't able to create the controller successfully. Returning a null reference.");
 	}
 
 	return NewMIDIDeviceController;

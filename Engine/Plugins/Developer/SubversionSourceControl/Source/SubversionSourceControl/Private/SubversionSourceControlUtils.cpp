@@ -25,7 +25,7 @@ FSVNScopedTempFile::FSVNScopedTempFile(const FText& InText)
 	Filename = FPaths::CreateTempFilename(*FPaths::ProjectLogDir(), TEXT("SVN-Temp"), TEXT(".txt"));
 	if (!FFileHelper::SaveStringToFile(InText.ToString(), *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to write to temp file: %s"), *Filename);
+		UE_LOGF(LogSourceControl, Error, "Failed to write to temp file: %ls", *Filename);
 	}
 }
 
@@ -34,7 +34,7 @@ FSVNScopedTempFile::FSVNScopedTempFile(const FString& InText)
 	Filename = FPaths::CreateTempFilename( *FPaths::ProjectLogDir(), TEXT("SVN-Temp"), TEXT( ".txt" ) );
 	if (!FFileHelper::SaveStringToFile(InText, *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to write to temp file: %s"), *Filename);
+		UE_LOGF(LogSourceControl, Error, "Failed to write to temp file: %ls", *Filename);
 	}
 }
 
@@ -44,7 +44,7 @@ FSVNScopedTempFile::~FSVNScopedTempFile()
 	{
 		if(!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*Filename))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Failed to delete temp file: %s"), *Filename);
+			UE_LOGF(LogSourceControl, Error, "Failed to delete temp file: %ls", *Filename);
 		}
 	}
 }
@@ -76,11 +76,11 @@ static FString DetectSubversionPath()
 
 		if (FPaths::FileExists(SVNPath))
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("Using user-supplied path %s for svn operations"), *FPaths::ConvertRelativePathToFull(SVNPath));
+			UE_LOGF(LogSourceControl, Log, "Using user-supplied path %ls for svn operations", *FPaths::ConvertRelativePathToFull(SVNPath));
 			return SVNPath;
 		}
 		
-		UE_LOG(LogSourceControl, Log, TEXT("Specified svn executable (%s) does not exist. Falling back to default behaviour."), *SVNPath);
+		UE_LOGF(LogSourceControl, Log, "Specified svn executable (%ls) does not exist. Falling back to default behaviour.", *SVNPath);
 	}
 
 	const bool bLaunchDetached = false;
@@ -156,11 +156,11 @@ static FString DetectSubversionPath()
 
 	if (!bPathIsValid)
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("Unable to detect system-level svn binary."));
+		UE_LOGF(LogSourceControl, Log, "Unable to detect system-level svn binary.");
 		SVNPath = DefaultPath;
 	}
 
-	UE_LOG(LogSourceControl, Log, TEXT("Using path %s for svn operations"), *FPaths::ConvertRelativePathToFull(SVNPath));
+	UE_LOGF(LogSourceControl, Log, "Using path %ls for svn operations", *FPaths::ConvertRelativePathToFull(SVNPath));
 	return SVNPath;
 }
 
@@ -193,7 +193,7 @@ static bool RunCommandInternal(const FString& InCommand, const TArray<FString>& 
 	}
 
 	// note: dont mirror passwords to the output log
-	UE_LOG(LogSourceControl, Log, TEXT("Attempting \"svn %s --password ********\""), *FullCommand);
+	UE_LOGF(LogSourceControl, Log, "Attempting \"svn %ls --password ********\"", *FullCommand);
 
 	if (Password.Len() > 0)
 	{
@@ -822,7 +822,7 @@ bool CheckFilename(const FString& InString)
 		InString.Contains(TEXT("*")) ||
 		InString.Contains(TEXT("?")))
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("Filename '%s' with wildcards is not supported by Subversion"), *InString);
+		UE_LOGF(LogSourceControl, Warning, "Filename '%ls' with wildcards is not supported by Subversion", *InString);
 		return false;
 	}
 

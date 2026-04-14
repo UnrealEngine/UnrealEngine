@@ -56,7 +56,7 @@ public:
 		// connect to the host PC
 		if (!Connect())
 		{
-			UE_LOG( LogWindows, Error, TEXT("Failed to connect to a WinRemoteConsoleDevice socket: %d"), WSAGetLastError());
+			UE_LOGF( LogWindows, Error, "Failed to connect to a WinRemoteConsoleDevice socket: %d", WSAGetLastError());
 			return 1;
 		}
 
@@ -196,7 +196,7 @@ FPlaceholder_WindowsRemoteConsoleOutputDevice::FPlaceholder_WindowsRemoteConsole
 		}
 	}
 
-	UE_CLOG( Thread == nullptr, LogWindows, Error, TEXT("Failed to create WinRemoteConsoleDevice"));
+	UE_CLOGF( Thread == nullptr, LogWindows, Error, "Failed to create WinRemoteConsoleDevice");
 }
 
 

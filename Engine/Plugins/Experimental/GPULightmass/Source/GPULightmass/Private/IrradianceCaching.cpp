@@ -64,7 +64,7 @@ FIrradianceCache::FIrradianceCache(FRHICommandList& RHICmdList, int32 Quality, f
 		}
 	}
 
-	UE_LOG(LogGPULightmass, Log, TEXT("Irradiance cache initialized with %.2fMB"), IrradianceCacheTotalBytes / 1024.0f / 1024.0f);
+	UE_LOGF(LogGPULightmass, Log, "Irradiance cache initialized with %.2fMB", IrradianceCacheTotalBytes / 1024.0f / 1024.0f);
 
 	FIrradianceCachingParameters IrradianceCachingParameters;
 	IrradianceCachingParameters.IrradianceCacheRecords = IrradianceCacheRecordsUAV;

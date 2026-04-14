@@ -119,7 +119,7 @@ bool FDisplayClusterProjectionCameraPolicy::GetProjectionMatrix(IDisplayClusterV
 	const float ClampedCameraFOVDegrees = FMath::Clamp(ScaledCameraFOVDegrees, 1.f, 178.f);
 	if (ClampedCameraFOVDegrees != ScaledCameraFOVDegrees && !IsEditorOperationMode(InViewport))
 	{
-		UE_LOG(LogDisplayClusterProjectionCamera, Warning, TEXT("CameraFOV clamped: '%f' -> '%f'. (FieldOfView='%f', FOVMultiplier='%f'"), ScaledCameraFOVDegrees, ClampedCameraFOVDegrees, CameraFOVDegrees, CameraSettings.FOVMultiplier);
+		UE_LOGF(LogDisplayClusterProjectionCamera, Warning, "CameraFOV clamped: '%f' -> '%f'. (FieldOfView='%f', FOVMultiplier='%f'", ScaledCameraFOVDegrees, ClampedCameraFOVDegrees, CameraFOVDegrees, CameraSettings.FOVMultiplier);
 	}
 
 	// Support inner camera custom frustum
@@ -192,7 +192,7 @@ void FDisplayClusterProjectionCameraPolicy::SetCamera(UCameraComponent* NewCamer
 
 	if (NewCamera)
 	{
-		UE_LOG(LogDisplayClusterProjectionCamera, Verbose, TEXT("New camera set: %s"), *NewCamera->GetFullName());
+		UE_LOGF(LogDisplayClusterProjectionCamera, Verbose, "New camera set: %ls", *NewCamera->GetFullName());
 
 		CameraRef.SetSceneComponent(NewCamera);
 	}
@@ -202,7 +202,7 @@ void FDisplayClusterProjectionCameraPolicy::SetCamera(UCameraComponent* NewCamer
 		{
 			if (!IsEditorOperationMode(nullptr))
 			{
-				UE_LOG(LogDisplayClusterProjectionCamera, Warning, TEXT("Trying to set nullptr camera pointer"));
+				UE_LOGF(LogDisplayClusterProjectionCamera, Warning, "Trying to set nullptr camera pointer");
 			}
 		}
 

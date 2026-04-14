@@ -44,11 +44,11 @@ void FChaosVDExtensionsManager::RegisterExtension(const TSharedRef<FChaosVDExten
 
 		ExtensionRegisteredEvent.Broadcast(InExtension);
 
-		UE_LOG(LogChaosVDEditor, Log, TEXT("[%s] Registering CVD Extension [%s] ..."), ANSI_TO_TCHAR(__FUNCTION__), *ExtensionType.ToString());
+		UE_LOGF(LogChaosVDEditor, Log, "[%ls] Registering CVD Extension [%ls] ...", ANSI_TO_TCHAR(__FUNCTION__), *ExtensionType.ToString());
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] CVD Extension [%s] already registered (or another extension is using the same id). Skipping ..."), ANSI_TO_TCHAR(__FUNCTION__), *ExtensionType.ToString());
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] CVD Extension [%ls] already registered (or another extension is using the same id). Skipping ...", ANSI_TO_TCHAR(__FUNCTION__), *ExtensionType.ToString());
 	}
 }
 
@@ -59,5 +59,5 @@ void FChaosVDExtensionsManager::UnRegisterExtension(const TSharedRef<FChaosVDExt
 	
 	ExtensionRegisteredEvent.Broadcast(InExtension);
 
-	UE_LOG(LogChaosVDEditor, Log, TEXT("[%s] UnRegistering CVD Extension [%s] ..."), ANSI_TO_TCHAR(__FUNCTION__), *ExtensionType.ToString());
+	UE_LOGF(LogChaosVDEditor, Log, "[%ls] UnRegistering CVD Extension [%ls] ...", ANSI_TO_TCHAR(__FUNCTION__), *ExtensionType.ToString());
 }

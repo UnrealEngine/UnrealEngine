@@ -128,11 +128,11 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 {
 	EUpdateStartResult Result = EUpdateStartResult::None;
 
-	UE_LOG(LogHotfixManager, Log, TEXT("Starting update check using context \"%s\""), *ContextDefinition.Name);
+	UE_LOGF(LogHotfixManager, Log, "Starting update check using context \"%ls\"", *ContextDefinition.Name);
 
 	if (!ChecksEnabled() || !ContextDefinition.bEnabled)
 	{
-		UE_LOG(LogHotfixManager, Display, TEXT("Update checks disabled!"));
+		UE_LOGF(LogHotfixManager, Display, "Update checks disabled!");
 		bInitialUpdateFinished = true;
 
 		if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
@@ -206,7 +206,7 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 					.CacheExpiration = CacheTimer - TimeSinceCheck });
 			}
 
-			UE_LOG(LogHotfixManager, Display, TEXT("Returning cached update result %d. Cache timeout in %.2f/%.2f seconds."), (int32)LastResult, CacheTimer - TimeSinceCheck, CacheTimer);
+			UE_LOGF(LogHotfixManager, Display, "Returning cached update result %d. Cache timeout in %.2f/%.2f seconds.", (int32)LastResult, CacheTimer - TimeSinceCheck, CacheTimer);
 			auto StartDelegate = [this, LastResult]()
 			{
 				CheckComplete(LastResult, false);
@@ -219,7 +219,7 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 	}
 	else
 	{
-		UE_LOG(LogHotfixManager, Display, TEXT("Update already in progress"));
+		UE_LOGF(LogHotfixManager, Display, "Update already in progress");
 	}
 
 	return Result;
@@ -227,7 +227,7 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 
 void UUpdateManager::CheckComplete(EUpdateCompletionStatus Result, bool bUpdateTimestamp)
 {
-	UE_LOG(LogHotfixManager, Display, TEXT("CheckComplete %s"), UpdateCompletionEnum ? *UpdateCompletionEnum->GetNameStringByValue((int64)Result) : TEXT("Invalid"));
+	UE_LOGF(LogHotfixManager, Display, "CheckComplete %ls", UpdateCompletionEnum ? *UpdateCompletionEnum->GetNameStringByValue((int64)Result) : TEXT("Invalid"));
 
 	UGameInstance* GameInstance = GetGameInstance();
 	bool bIsServer = GameInstance ? GameInstance->IsDedicatedServerInstance() : false;
@@ -237,7 +237,7 @@ void UUpdateManager::CheckComplete(EUpdateCompletionStatus Result, bool bUpdateT
 	if (DbgVal >= 0 && DbgVal <= (int32)EUpdateCompletionStatus::UpdateFailure_NotLoggedIn)
 	{
 		Result = (EUpdateCompletionStatus)DbgVal;
-		UE_LOG(LogHotfixManager, Display, TEXT("CheckComplete OVERRIDE! %s"), UpdateCompletionEnum ? *UpdateCompletionEnum->GetNameStringByValue((int64)Result) : TEXT("Invalid"));
+		UE_LOGF(LogHotfixManager, Display, "CheckComplete OVERRIDE! %ls", UpdateCompletionEnum ? *UpdateCompletionEnum->GetNameStringByValue((int64)Result) : TEXT("Invalid"));
 	}
 #endif
 
@@ -255,7 +255,7 @@ void UUpdateManager::CheckComplete(EUpdateCompletionStatus Result, bool bUpdateT
 
 	auto CompletionDelegate = [this, Result, bUpdateTimestamp]()
 	{
-		UE_LOG(LogHotfixManager, Display, TEXT("External CheckComplete %s"), UpdateCompletionEnum ? *UpdateCompletionEnum->GetNameStringByValue((int64)Result) : TEXT("Invalid"));
+		UE_LOGF(LogHotfixManager, Display, "External CheckComplete %ls", UpdateCompletionEnum ? *UpdateCompletionEnum->GetNameStringByValue((int64)Result) : TEXT("Invalid"));
 		if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
 		{
 			StrongStatsCollector->OnCheckComplete(Result);
@@ -454,13 +454,13 @@ void UUpdateManager::OnHotfixProgress(uint32 NumDownloaded, uint32 TotalFiles, u
 
 void UUpdateManager::OnHotfixProcessedFile(const FString& FriendlyName, const FString& CachedName)
 {
-	UE_LOG(LogHotfixManager, VeryVerbose, TEXT("OnHotfixProcessedFile %s"), *FriendlyName);
+	UE_LOGF(LogHotfixManager, VeryVerbose, "OnHotfixProcessedFile %ls", *FriendlyName);
 	OnUpdateHotfixProcessedFile().Broadcast(FriendlyName, CachedName);
 }
 
 void UUpdateManager::OnHotfixCheckComplete(EHotfixResult Result)
 {
-	UE_LOG(LogHotfixManager, Display, TEXT("OnHotfixCheckComplete %d"), (int32)Result);
+	UE_LOGF(LogHotfixManager, Display, "OnHotfixCheckComplete %d", (int32)Result);
 
 	if (auto HotfixManager = GetHotfixManager<UOnlineHotfixManager>())
 	{
@@ -506,11 +506,11 @@ void UUpdateManager::StartHotfixAvailabilityCheck()
 
 void UUpdateManager::HotfixAvailabilityCheckComplete(EHotfixResult Result)
 {
-	UE_LOG(LogHotfixManager, Display, TEXT("HotfixAvailabilityCheckComplete %d"), (int32)Result);
+	UE_LOGF(LogHotfixManager, Display, "HotfixAvailabilityCheckComplete %d", (int32)Result);
 
 	auto CompletionDelegate = [this, Result]()
 	{
-		UE_LOG(LogHotfixManager, Display, TEXT("External HotfixAvailabilityCheckComplete %d"), (int32)Result);
+		UE_LOGF(LogHotfixManager, Display, "External HotfixAvailabilityCheckComplete %d", (int32)Result);
 		if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
 		{
 			StrongStatsCollector->OnCheckStep_HotfixCheckComplete(Result);
@@ -622,7 +622,7 @@ void UUpdateManager::SetUpdateState(EUpdateState NewState)
 		}
 #endif
 
-		UE_LOG(LogHotfixManager, Display, TEXT("Update State %s -> %s"), *OldStateStr, *NewStateStr);
+		UE_LOGF(LogHotfixManager, Display, "Update State %ls -> %ls", *OldStateStr, *NewStateStr);
 		CurrentUpdateState = NewState;
 		OnUpdateStatusChanged().Broadcast(NewState);
 	}
@@ -634,12 +634,12 @@ bool UUpdateManager::Tick(float InDeltaTime)
 	if (CurrentUpdateState == EUpdateState::WaitingOnInitialLoad)
 	{
 		WorstNumFilesPendingLoadViewed = FMath::Max(GetNumAsyncPackages(), WorstNumFilesPendingLoadViewed);
-		//UE_LOG(LogInit, Log, TEXT("Load progress %f (%d %d)"), GetLoadProgress(), GetNumAsyncPackages(), WorstNumFilesPendingLoadViewed);
+		//UE_LOGF(LogInit, Log, "Load progress %f (%d %d)", GetLoadProgress(), GetNumAsyncPackages(), WorstNumFilesPendingLoadViewed);
 
 		if (!IsAsyncLoading())
 		{
 			const double LoadTime = FPlatformTime::Seconds() - LoadStartTime;
-			UE_LOG(LogHotfixManager, Log, TEXT("Finished initial load/hotfix phase in %fs"), LoadTime);
+			UE_LOGF(LogHotfixManager, Log, "Finished initial load/hotfix phase in %fs", LoadTime);
 			ACCUM_LOADTIME(TEXT("FinishedInitialLoadHotfix"), LoadTime);
 
 			InitialPreloadComplete();
@@ -749,7 +749,7 @@ const FUpdateContextDefinition& UUpdateManager::GetContextDefinition(const FStri
 		return *Definiton;
 	}
 
-	UE_LOG(LogHotfixManager, Warning, TEXT("Failed to find update context \"%s\". Using \"Unknown\" definition."), *ContextName);
+	UE_LOGF(LogHotfixManager, Warning, "Failed to find update context \"%ls\". Using \"Unknown\" definition.", *ContextName);
 	return UpdateContextDefinitionUnknown;
 }
 

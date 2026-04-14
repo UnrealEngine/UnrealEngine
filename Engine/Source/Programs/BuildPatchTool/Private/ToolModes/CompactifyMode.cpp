@@ -69,13 +69,13 @@ private:
 		if (!(PARSE_SWITCH(CloudDir)
 		   && PARSE_SWITCH(DataAgeThreshold)))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("CloudDir and DataAgeThreshold are required parameters"));
+			UE_LOGF(LogBuildPatchTool, Error, "CloudDir and DataAgeThreshold are required parameters");
 			return false;
 		}
 
 		if (CloudDir.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("CloudDir argument can't be empty"));
+			UE_LOGF(LogBuildPatchTool, Error, "CloudDir argument can't be empty");
 			return false;
 		}
 
@@ -84,7 +84,7 @@ private:
 		// Check required numeric values
 		if (!DataAgeThreshold.IsNumeric() || TCString<TCHAR>::Atod(*DataAgeThreshold) < 0.0)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("An error occurred processing numeric token from commandline -DataAgeThreshold=%s"), *DataAgeThreshold);
+			UE_LOGF(LogBuildPatchTool, Error, "An error occurred processing numeric token from commandline -DataAgeThreshold=%ls", *DataAgeThreshold);
 			return false;
 		}
 
@@ -99,11 +99,11 @@ private:
 
 	void LogConfig() const
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for CompactifyMode------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   CloudDir: %s"), *CloudDir);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   DataAgeThreshold: %s"), *DataAgeThreshold);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   DeletedChunkLogFile: %s"), *DeletedChunkLogFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   bPreview: %s"), bPreview ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for CompactifyMode------");
+		UE_LOGF(LogBuildPatchTool, Log, "   CloudDir: %ls", *CloudDir);
+		UE_LOGF(LogBuildPatchTool, Log, "   DataAgeThreshold: %ls", *DataAgeThreshold);
+		UE_LOGF(LogBuildPatchTool, Log, "   DeletedChunkLogFile: %ls", *DeletedChunkLogFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   bPreview: %ls", bPreview ? TEXT("true") : TEXT("false"));
 	}
 
 private:

@@ -87,7 +87,7 @@ bool FSteamSocketsSubsystem::Init(FString& Error)
 	{
 		if (!GConfig->GetBool(TEXT("OnlineSubsystemSteam"), TEXT("bAllowP2PPacketRelay"), bUseRelays, GEngineIni))
 		{
-			UE_CLOG(bIsDedicated, LogSockets, Warning, TEXT("SteamSockets: Missing config value for bAllowP2PPacketRelay, will be unable to determine ping functionality"));
+			UE_CLOGF(bIsDedicated, LogSockets, Warning, "SteamSockets: Missing config value for bAllowP2PPacketRelay, will be unable to determine ping functionality");
 		}
 	}
 
@@ -96,7 +96,7 @@ bool FSteamSocketsSubsystem::Init(FString& Error)
 	bool bOverrideRelays = false;
 	if (FParse::Bool(FCommandLine::Get(), TEXT("SteamSocketsRelays"), bOverrideRelays))
 	{
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Set relay setting to %d"), bOverrideRelays);
+		UE_LOGF(LogSockets, Log, "SteamSockets: Set relay setting to %d", bOverrideRelays);
 		bUseRelays = bOverrideRelays;
 	}
 #endif
@@ -155,7 +155,7 @@ bool FSteamSocketsSubsystem::Init(FString& Error)
 		}
 
 		// We do not care about the return of this function the first time it runs.
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Initializing Network Relay"));
+		UE_LOGF(LogSockets, Log, "SteamSockets: Initializing Network Relay");
 		SteamNetworkingUtils()->InitRelayNetworkAccess();
 	}
 
@@ -191,7 +191,7 @@ bool FSteamSocketsSubsystem::Init(FString& Error)
 
 void FSteamSocketsSubsystem::Shutdown()
 {
-	UE_LOG(LogSockets, Log, TEXT("SteamSockets: Cleaning up"));
+	UE_LOGF(LogSockets, Log, "SteamSockets: Cleaning up");
 
 	// Clear our delegate handles
 	FOnlineSubsystemSteam* OnlineSteamSubsystem = static_cast<FOnlineSubsystemSteam*>(IOnlineSubsystem::Get(STEAM_SUBSYSTEM));
@@ -234,7 +234,7 @@ class FSocket* FSteamSocketsSubsystem::CreateSocket(const FName& SocketType, con
 	}
 	else if (ProtocolType != FNetworkProtocolTypes::SteamSocketsP2P && ProtocolType != FNetworkProtocolTypes::SteamSocketsIP)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Attempted to create a socket with a protocol outside of the steam network!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Attempted to create a socket with a protocol outside of the steam network!");
 		return nullptr;
 	}
 
@@ -246,7 +246,7 @@ void FSteamSocketsSubsystem::DestroySocket(FSocket* Socket)
 	if (Socket != nullptr)
 	{
 		FSteamSocket* SteamSocket = static_cast<FSteamSocket*>(Socket);
-		UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Destroy socket called on %u"), SteamSocket->InternalHandle);
+		UE_LOGF(LogSockets, Verbose, "SteamSockets: Destroy socket called on %u", SteamSocket->InternalHandle);
 
 		// Save the internal handle because it will be invalid soon.
 		FSteamSocketInformation* SocketInfo = GetSocketInfo(SteamSocket->InternalHandle);
@@ -386,7 +386,7 @@ TSharedPtr<FInternetAddr> FSteamSocketsSubsystem::GetAddressFromString(const FSt
 bool FSteamSocketsSubsystem::GetHostName(FString& HostName)
 {
 	// We have no way of looking up addresses on this platform.
-	UE_LOG(LogSockets, Warning, TEXT("GetHostName is not supported on SteamSockets"));
+	UE_LOGF(LogSockets, Warning, "GetHostName is not supported on SteamSockets");
 	return false;
 }
 
@@ -481,15 +481,15 @@ void FSteamSocketsSubsystem::DumpSocketInformationMap() const
 #if !UE_BUILD_SHIPPING
 	if (SocketInformationMap.Num() < 1)
 	{
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Socket Information Map is empty!"));
+		UE_LOGF(LogSockets, Log, "SteamSockets: Socket Information Map is empty!");
 		return;
 	}
 
-	UE_LOG(LogSockets, Log, TEXT("SteamSockets: Printing Socket Information Map:\n"));
+	UE_LOGF(LogSockets, Log, "SteamSockets: Printing Socket Information Map:\n");
 	for (SocketHandleInfoMap::TConstIterator It(SocketInformationMap); It; ++It)
 	{
 		const FSteamSocketInformation& SocketInfo = It.Value();
-		UE_LOG(LogSockets, Log, TEXT("# %s"), *SocketInfo.ToString());
+		UE_LOGF(LogSockets, Log, "# %ls", *SocketInfo.ToString());
 	}
 #endif
 }
@@ -521,15 +521,15 @@ bool FSteamSocketsSubsystem::Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, F
 	if (FParse::Command(&Cmd, TEXT("PrintPendingSteamSocketInfo")))
 	{
 		bIsHandled = true;
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Printing Pending Socket Info"));
+		UE_LOGF(LogSockets, Log, "SteamSockets: Printing Pending Socket Info");
 		for (auto& Pending : PendingListenerArray)
 		{
-			UE_LOG(LogSockets, Log, TEXT("# %s"), *Pending.ToString());
+			UE_LOGF(LogSockets, Log, "# %ls", *Pending.ToString());
 		}
 	}
 	else if (FParse::Command(&Cmd, TEXT("ClearSteamSocketInfo")))
 	{
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Clearing all socket information!"));
+		UE_LOGF(LogSockets, Log, "SteamSockets: Clearing all socket information!");
 		bIsHandled = true;
 		CleanSocketInformation(true);
 	}
@@ -537,7 +537,7 @@ bool FSteamSocketsSubsystem::Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, F
 	{
 		bIsHandled = true;
 		bShouldTestPeek = !bShouldTestPeek;
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Set Peek Messaging to %d"), bShouldTestPeek);
+		UE_LOGF(LogSockets, Log, "SteamSockets: Set Peek Messaging to %d", bShouldTestPeek);
 	}
 #endif
 
@@ -561,7 +561,7 @@ void FSteamSocketsSubsystem::FSteamSocketInformation::MarkForDeletion()
 	USteamSocketsNetDriver* NetDriverObj = NetDriver.Get();
 	if (Socket != nullptr && NetDriverObj)
 	{
-		UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Handle %u marked for deletion. Has parent? %d NetDriver definition: %s"), 
+		UE_LOGF(LogSockets, Verbose, "SteamSockets: Handle %u marked for deletion. Has parent? %d NetDriver definition: %ls", 
 			Socket->InternalHandle, (Parent != nullptr), *NetDriverObj->GetDescription());
 	}
 }
@@ -585,7 +585,7 @@ FSteamSocketsSubsystem::FSteamSocketInformation* FSteamSocketsSubsystem::GetSock
 {
 	if (InternalSocketHandle == k_HSteamNetConnection_Invalid)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Cannot get information on an invalid socket handle, returning null"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Cannot get information on an invalid socket handle, returning null");
 		return nullptr;
 	}
 
@@ -618,7 +618,7 @@ void FSteamSocketsSubsystem::AddSocket(const FInternetAddr& ForAddr, FSteamSocke
 {
 	if (NewSocket == nullptr || ForAddr.IsValid() == false)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Attempted to track invalid socket data!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Attempted to track invalid socket data!");
 		return;
 	}
 
@@ -626,7 +626,7 @@ void FSteamSocketsSubsystem::AddSocket(const FInternetAddr& ForAddr, FSteamSocke
 	// Do not attempt to add socket data for sockets that have invalid handles.
 	if (NewSocket->InternalHandle == k_HSteamListenSocket_Invalid || NewSocket->InternalHandle == k_HSteamNetConnection_Invalid)
 	{
-		UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Dropped socket tracking for socket with invalid handle."));
+		UE_LOGF(LogSockets, Verbose, "SteamSockets: Dropped socket tracking for socket with invalid handle.");
 		return;
 	}
 	STEAM_SDK_IGNORE_REDUNDANCY_END
@@ -634,12 +634,12 @@ void FSteamSocketsSubsystem::AddSocket(const FInternetAddr& ForAddr, FSteamSocke
 	FSteamSocketInformation NewSocketInfo(ForAddr.Clone(), NewSocket, ParentSocket);
 	if (SocketInformationMap.Find(NewSocket->InternalHandle) == nullptr)
 	{
-		UE_LOG(LogSockets, Log, TEXT("SteamSockets: Now tracking socket %u for addr %s, has parent? %d"), NewSocket->InternalHandle, *ForAddr.ToString(true), (ParentSocket != nullptr));
+		UE_LOGF(LogSockets, Log, "SteamSockets: Now tracking socket %u for addr %ls, has parent? %d", NewSocket->InternalHandle, *ForAddr.ToString(true), (ParentSocket != nullptr));
 		SocketInformationMap.Add(NewSocket->InternalHandle, NewSocketInfo);
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: A socket with the address %s already exists, will not add another!"), *ForAddr.ToString(true));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: A socket with the address %ls already exists, will not add another!", *ForAddr.ToString(true));
 	}
 }
 
@@ -647,19 +647,19 @@ void FSteamSocketsSubsystem::RemoveSocketsForListener(FSteamSocket* ListenerSock
 {
 	if (ListenerSocket == nullptr)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Attempted to free sockets attached to an invalid listener!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Attempted to free sockets attached to an invalid listener!");
 		return;
 	}
 
 	// When a listen socket closes in the SteamAPI, all sockets that were created from that listener are ungracefully closed.
 	// However this does not free any memory, nor does it alert any other object. As such, we have to process this destruction here.
-	UE_LOG(LogSockets, Log, TEXT("SteamSockets: Closing all sockets attached to listener %u"), ListenerSocket->InternalHandle);
+	UE_LOGF(LogSockets, Log, "SteamSockets: Closing all sockets attached to listener %u", ListenerSocket->InternalHandle);
 	for (SocketHandleInfoMap::TIterator It(SocketInformationMap); It; ++It)
 	{
 		FSteamSocketInformation& SocketInfo = It.Value();
 		if (SocketInfo.Parent == ListenerSocket)
 		{
-			UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Removed socket %u"), SocketInfo.Socket->InternalHandle);
+			UE_LOGF(LogSockets, Verbose, "SteamSockets: Removed socket %u", SocketInfo.Socket->InternalHandle);
 			// A loop later will clean out these connections, shutting them down properly.
 			// This is to prevent acting on deletion events from the API.
 			SocketInfo.Parent = nullptr;
@@ -676,7 +676,7 @@ void FSteamSocketsSubsystem::QueueRemoval(SteamSocketHandles RemoveHandle)
 	if (SocketInfo != nullptr)
 	{
 		FString Address = (SocketInfo->Addr.IsValid()) ? SocketInfo->Addr->ToString(true) : TEXT("INVALID");
-		UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Marked socket %u with address %s for removal (pending)"), RemoveHandle, *Address);
+		UE_LOGF(LogSockets, Verbose, "SteamSockets: Marked socket %u with address %ls for removal (pending)", RemoveHandle, *Address);
 		SocketInfo->MarkForDeletion();
 	}
 }
@@ -685,7 +685,7 @@ void FSteamSocketsSubsystem::LinkNetDriver(FSocket* Socket, USteamSocketsNetDriv
 {
 	if (Socket == nullptr || NewNetDriver == nullptr)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Attempted to create an invalid socket/netdriver pairing!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Attempted to create an invalid socket/netdriver pairing!");
 		return;
 	}
 
@@ -694,7 +694,7 @@ void FSteamSocketsSubsystem::LinkNetDriver(FSocket* Socket, USteamSocketsNetDriv
 	STEAM_SDK_IGNORE_REDUNDANCY_START
 	if (SteamSocket->InternalHandle == k_HSteamListenSocket_Invalid || SteamSocket->InternalHandle == k_HSteamNetConnection_Invalid)
 	{
-		UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Dropped netdriver link with socket that has invalid handle."));
+		UE_LOGF(LogSockets, Verbose, "SteamSockets: Dropped netdriver link with socket that has invalid handle.");
 		return;
 	}
 	STEAM_SDK_IGNORE_REDUNDANCY_END
@@ -712,7 +712,7 @@ void FSteamSocketsSubsystem::AddDelayedListener(FSteamSocket* ListenSocket, USte
 	// Ignore any invalid data.
 	if (ListenSocket == nullptr || NewNetDriver == nullptr)
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Add delayed listener cannot listen to invalid data!"));
+		UE_LOGF(LogSockets, Warning, "SteamSockets: Add delayed listener cannot listen to invalid data!");
 		return;
 	}
 
@@ -772,7 +772,7 @@ void FSteamSocketsSubsystem::OnServerLoginComplete(bool bWasSuccessful)
 		// Toggle off the netdriver's tick throttle.
 		SteamNetDriver->bIsDelayedNetworkAccess = false;
 
-		UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Processed delayed listener: %s"), *DelayedListener.ToString());
+		UE_LOGF(LogSockets, Verbose, "SteamSockets: Processed delayed listener: %ls", *DelayedListener.ToString());
 	}
 
 	PendingListenerArray.Empty();
@@ -799,7 +799,7 @@ TSharedPtr<FInternetAddr> FSteamSocketsSubsystem::GetIdentityAddress()
 		}
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("SteamSockets: Unable to process current user's steam id!"));
+			UE_LOGF(LogSockets, Warning, "SteamSockets: Unable to process current user's steam id!");
 		}
 	}
 
@@ -876,7 +876,7 @@ void FSteamSocketsSubsystem::SteamSocketEventHandler(struct SteamNetConnectionSt
 		if (SocketInfo != nullptr && SocketInfo->Socket != nullptr && !SocketInfo->Socket->bIsListenSocket)
 		{
 			// Print out information about the disconnection.
-			UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Connection %u has disconnected. Old state: %s Reason: %s"), Message->m_hConn,
+			UE_LOGF(LogSockets, Verbose, "SteamSockets: Connection %u has disconnected. Old state: %ls Reason: %ls", Message->m_hConn,
 				*ConnectionStateToString(Message->m_eOldState), *ConnectionStateToString(Message->m_info.m_eState));
 
 			// Let the netdriver know of the disconnection

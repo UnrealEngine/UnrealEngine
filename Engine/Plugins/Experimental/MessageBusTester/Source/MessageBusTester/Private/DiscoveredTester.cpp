@@ -37,7 +37,7 @@ void FDiscoveredTester::UpdateConnectionState()
 		if ((FPlatformTime::Seconds() - LastUnreliableKeepAliveMessageTime > GetDefault<UMessageBusTesterSettings>()->TimeoutInterval)
 			&& (FPlatformTime::Seconds() - LastReliableKeepAliveMessageTime > GetDefault<UMessageBusTesterSettings>()->TimeoutInterval))
 		{
-			UE_LOG(LogMessageBusTester, Log, TEXT("Tester lost, %s"), *Descriptor.FriendlyName.ToString());
+			UE_LOGF(LogMessageBusTester, Log, "Tester lost, %ls", *Descriptor.FriendlyName.ToString());
 			UE::DiscoveredTester::Private::Get().GetLogger().Log(Descriptor.FriendlyName, FString::Printf(TEXT("Tester lost connection for missed keepalive")), EMessageSeverity::Warning);
 			ConnectionState = EDiscoveredTesterConnectionState::Lost;
 		}
@@ -47,7 +47,7 @@ void FDiscoveredTester::UpdateConnectionState()
 		if ((FPlatformTime::Seconds() - LastUnreliableKeepAliveMessageTime <= GetDefault<UMessageBusTesterSettings>()->TimeoutInterval)
 			|| (FPlatformTime::Seconds() - LastReliableKeepAliveMessageTime <= GetDefault<UMessageBusTesterSettings>()->TimeoutInterval))
 		{
-			UE_LOG(LogMessageBusTester, Log, TEXT("Tester back alive, %s"), *Descriptor.FriendlyName.ToString());
+			UE_LOGF(LogMessageBusTester, Log, "Tester back alive, %ls", *Descriptor.FriendlyName.ToString());
 			UE::DiscoveredTester::Private::Get().GetLogger().Log(Descriptor.FriendlyName, FString::Printf(TEXT("Tester recovered")), EMessageSeverity::Info);
 			ConnectionState = EDiscoveredTesterConnectionState::Connected;
 		}
@@ -107,7 +107,7 @@ void FDiscoveredTester::NotifyKeepAliveReceived(bool bIsReliable)
 		KeepAliveStatistics.AverageReliableKeepAliveInterval = AverageReliableKeepAliveIntervalWindow.GetAverage();
 		LastReliableKeepAliveMessageTime = ReceptionTime;
 		
-		UE_LOG(LogMessageBusTester, Verbose, TEXT("Received Reliable KeepAlive from '%s' after %0.2f"), *Descriptor.FriendlyName.ToString(), KeepAliveStatistics.LastReliableKeepAliveReceptionInterval);
+		UE_LOGF(LogMessageBusTester, Verbose, "Received Reliable KeepAlive from '%ls' after %0.2f", *Descriptor.FriendlyName.ToString(), KeepAliveStatistics.LastReliableKeepAliveReceptionInterval);
 	}
 	else
 	{
@@ -118,7 +118,7 @@ void FDiscoveredTester::NotifyKeepAliveReceived(bool bIsReliable)
 		KeepAliveStatistics.AverageUnreliableKeepAliveInterval = AverageUnreliableKeepAliveIntervalWindow.GetAverage();
 		LastUnreliableKeepAliveMessageTime = ReceptionTime;
 
-		UE_LOG(LogMessageBusTester, Verbose, TEXT("Received Unreliable KeepAlive from '%s' after %0.2f"), *Descriptor.FriendlyName.ToString(), KeepAliveStatistics.LastUnreliableKeepAliveReceptionInterval);
+		UE_LOGF(LogMessageBusTester, Verbose, "Received Unreliable KeepAlive from '%ls' after %0.2f", *Descriptor.FriendlyName.ToString(), KeepAliveStatistics.LastUnreliableKeepAliveReceptionInterval);
 	}
 }
 

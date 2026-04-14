@@ -556,7 +556,7 @@ void FDataprepEditor::TakeSnapshot()
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDataprepEditor::TakeSnapshot);
 
 	uint64 StartTime = FPlatformTime::Cycles64();
-	UE_LOG( LogDataprepEditor, Verbose, TEXT("Taking snapshot...") );
+	UE_LOGF( LogDataprepEditor, Verbose, "Taking snapshot..." );
 
 	FScopedSlowTask SlowTask( 100.0f, LOCTEXT("SaveSnapshot_Title", "Creating snapshot of world content ...") );
 	SlowTask.MakeDialog(false);
@@ -647,7 +647,7 @@ void FDataprepEditor::TakeSnapshot()
 
 								FSoftObjectPath AssetPath( AssetObject );
 								const FString AssetPathString = AssetPath.GetAssetPathString();
-								UE_LOG( LogDataprepEditor, Verbose, TEXT("Saving asset %s"), *AssetPathString );
+								UE_LOGF( LogDataprepEditor, Verbose, "Saving asset %ls", *AssetPathString );
 
 								bool bLocalIsValid = false;
 
@@ -696,14 +696,14 @@ void FDataprepEditor::TakeSnapshot()
 				// Wait the result of the async task
 				if(!AsyncTasks[Index].Get())
 				{
-					UE_LOG( LogDataprepEditor, Log, TEXT("Failed to save %s"), *AssetPathString );
+					UE_LOGF( LogDataprepEditor, Log, "Failed to save %ls", *AssetPathString );
 
 					bGlobalIsValid = false;
 					break;
 				}
 				else
 				{
-					UE_LOG( LogDataprepEditor, Verbose, TEXT("Asset %s successfully saved"), *AssetPathString );
+					UE_LOGF( LogDataprepEditor, Verbose, "Asset %ls successfully saved", *AssetPathString );
 				}
 			}
 		}
@@ -716,7 +716,7 @@ void FDataprepEditor::TakeSnapshot()
 	{
 		FText Message = LOCTEXT("SaveSnapshot_World", "Snapshot : caching level ...");
 		SlowTask.EnterProgressFrame( 50.0f, Message );
-		UE_LOG( LogDataprepEditor, Verbose, TEXT("Saving preview world") );
+		UE_LOGF( LogDataprepEditor, Verbose, "Saving preview world" );
 
 		FScopedSlowTask SlowSaveAssetTask( (float)PreviewWorld->GetCurrentLevel()->Actors.Num(), Message );
 		SlowSaveAssetTask.MakeDialog(false);
@@ -737,11 +737,11 @@ void FDataprepEditor::TakeSnapshot()
 
 		if(ContentSnapshot.bIsValid)
 		{
-			UE_LOG( LogDataprepEditor, Verbose, TEXT("Level successfully saved") );
+			UE_LOGF( LogDataprepEditor, Verbose, "Level successfully saved" );
 		}
 		else
 		{
-			UE_LOG( LogDataprepEditor, Warning, TEXT("Failed to save level") );
+			UE_LOGF( LogDataprepEditor, Warning, "Failed to save level" );
 		}
 	}
 
@@ -762,7 +762,7 @@ void FDataprepEditor::TakeSnapshot()
 
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-	UE_LOG( LogDataprepEditor, Verbose, TEXT("Snapshot taken in [%d min %.3f s]"), ElapsedMin, ElapsedSeconds );
+	UE_LOGF( LogDataprepEditor, Verbose, "Snapshot taken in [%d min %.3f s]", ElapsedMin, ElapsedSeconds );
 }
 
 void FDataprepEditor::RestoreFromSnapshot(bool bUpdateViewport)
@@ -770,7 +770,7 @@ void FDataprepEditor::RestoreFromSnapshot(bool bUpdateViewport)
 	// Snapshot is not usable, rebuild the world from the producers
 	if ( !ContentSnapshot.bIsValid )
 	{
-		UE_LOG( LogDataprepEditor, Log, TEXT("Snapshot is invalid. Running the producers...") );
+		UE_LOGF( LogDataprepEditor, Log, "Snapshot is invalid. Running the producers..." );
 		OnBuildWorld();
 		return;
 	}
@@ -787,7 +787,7 @@ void FDataprepEditor::RestoreFromSnapshot(bool bUpdateViewport)
 	SlowTask.MakeDialog(false);
 
 	uint64 StartTime = FPlatformTime::Cycles64();
-	UE_LOG( LogDataprepEditor, Verbose, TEXT("Restoring snapshot...") );
+	UE_LOGF( LogDataprepEditor, Verbose, "Restoring snapshot..." );
 
 	TMap<FString, UPackage*> PackagesCreated;
 	PackagesCreated.Reserve(ContentSnapshot.DataEntries.Num());
@@ -812,7 +812,7 @@ void FDataprepEditor::RestoreFromSnapshot(bool bUpdateViewport)
 			const FString AssetName = ObjectPath.GetAssetName();
 
 			SubSlowTask.EnterProgressFrame( 1.0f, FText::Format( LOCTEXT("RestoreFromSnapshot_OneAsset", "Restoring asset {0}"), FText::FromString( ObjectPath.GetAssetName() ) ) );
-			UE_LOG( LogDataprepEditor, Verbose, TEXT("Loading asset %s"), *ObjectPath.GetAssetPathString() );
+			UE_LOGF( LogDataprepEditor, Verbose, "Loading asset %ls", *ObjectPath.GetAssetPathString() );
 
 			if(PackagesCreated.Find(PackageToLoadPath) == nullptr)
 			{
@@ -836,13 +836,13 @@ void FDataprepEditor::RestoreFromSnapshot(bool bUpdateViewport)
 				}
 				else
 				{
-					UE_LOG( LogDataprepEditor, Error, TEXT("Failed to restore asset %s"), *ObjectPath.GetAssetPathString() );
+					UE_LOGF( LogDataprepEditor, Error, "Failed to restore asset %ls", *ObjectPath.GetAssetPathString() );
 				}
 			}
 
 			Assets.Add( Asset );
 
-			UE_LOG( LogDataprepEditor, Verbose, TEXT("Asset %s loaded"), *ObjectPath.GetAssetPathString() );
+			UE_LOGF( LogDataprepEditor, Verbose, "Asset %ls loaded", *ObjectPath.GetAssetPathString() );
 		}
 
 		FDataprepCoreUtils::PurgeObjects( MoveTemp( ObjectsToDelete ) );
@@ -902,7 +902,7 @@ void FDataprepEditor::RestoreFromSnapshot(bool bUpdateViewport)
 		// Restore GWorld
 		GWorld = PrevGWorld;
 	}
-	UE_LOG( LogDataprepEditor, Verbose, TEXT("Level loaded") );
+	UE_LOGF( LogDataprepEditor, Verbose, "Level loaded" );
 
 	// Restore RF_Public on each asset
 	for(int32 Index = 0; Index < Assets.Num(); ++Index)
@@ -926,7 +926,7 @@ void FDataprepEditor::RestoreFromSnapshot(bool bUpdateViewport)
 
 	int ElapsedMin = int(ElapsedSeconds / 60.0);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-	UE_LOG( LogDataprepEditor, Verbose, TEXT("Preview world restored in [%d min %.3f s]"), ElapsedMin, ElapsedSeconds );
+	UE_LOGF( LogDataprepEditor, Verbose, "Preview world restored in [%d min %.3f s]", ElapsedMin, ElapsedSeconds );
 
 	// Update preview panels to reflect restored content
 	UpdatePreviewPanels( bUpdateViewport );

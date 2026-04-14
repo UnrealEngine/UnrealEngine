@@ -355,17 +355,17 @@ public:
 	{
 		FGameplayTag NewTag = Original;
 		TranslateTag(NewTag, (AActor*)0xAAAA, Parameters);
-		UE_LOG(LogGameplayCueTranslator, Display, TEXT("\nTranslated Tag: %s"), *NewTag.ToString());
+		UE_LOGF(LogGameplayCueTranslator, Display, "\nTranslated Tag: %ls", *NewTag.ToString());
 	}
 	{
 		FGameplayTag NewTag = Original;
 		TranslateTag(NewTag, (AActor*)0xBBBB, Parameters);
-		UE_LOG(LogGameplayCueTranslator, Display, TEXT("\nTranslated Tag: %s"), *NewTag.ToString());
+		UE_LOGF(LogGameplayCueTranslator, Display, "\nTranslated Tag: %ls", *NewTag.ToString());
 	}
 	{
 		FGameplayTag NewTag = Original;
 		TranslateTag(NewTag, (AActor*)0xCCCC, Parameters);
-		UE_LOG(LogGameplayCueTranslator, Display, TEXT("\nTranslated Tag: %s"), *NewTag.ToString());
+		UE_LOGF(LogGameplayCueTranslator, Display, "\nTranslated Tag: %ls", *NewTag.ToString());
 	}
 
 	*/

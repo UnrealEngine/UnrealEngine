@@ -108,27 +108,27 @@ void FAVResult::Log() const
 	{
 		if (IsFatal())
 		{
-			UE_LOG(LogAVCodecs, Fatal, TEXT("%s"), *ToString());
+			UE_LOGF(LogAVCodecs, Fatal, "%ls", *ToString());
 		}
 		else if (IsError())
 		{
-			UE_LOG(LogAVCodecs, Error, TEXT("%s"), *ToString());
+			UE_LOGF(LogAVCodecs, Error, "%ls", *ToString());
 		}
 		else if (IsWarning())
 		{
-			UE_LOG(LogAVCodecs, Warning, TEXT("%s"), *ToString());
+			UE_LOGF(LogAVCodecs, Warning, "%ls", *ToString());
 		}
 		else if (IsPending())
 		{
-			UE_LOG(LogAVCodecs, Verbose, TEXT("%s"), *ToString());
+			UE_LOGF(LogAVCodecs, Verbose, "%ls", *ToString());
 		}
 		else if (IsSuccess())
 		{
-			UE_LOG(LogAVCodecs, Verbose, TEXT("%s"), *ToString());
+			UE_LOGF(LogAVCodecs, Verbose, "%ls", *ToString());
 		}
 		else
 		{
-			UE_LOG(LogAVCodecs, Log, TEXT("%s"), *ToString());
+			UE_LOGF(LogAVCodecs, Log, "%ls", *ToString());
 		}
 	}
 	else

@@ -294,7 +294,7 @@ AsyncJobArgResultPtr JobArg_Blob::Bind(JobArgBindInfo JobBindInfo)
 
 		FString TransformName = CurrentJob->GetTransform()->GetName();
 
-		//UE_LOG(LogJob, Log, TEXT("[%s] Binding BlobObj arg: %s => %s [Tile: %s]"), *transformName, *BlobObj->Name(), *BindInfo.TargetName, *blobToBind->Name());
+		//UE_LOGF(LogJob, Log, "[%ls] Binding BlobObj arg: %ls => %ls [Tile: %ls]", *transformName, *BlobObj->Name(), *BindInfo.TargetName, *blobToBind->Name());
 	
 		BindInfo.bIsCombined = !bArgCanHandleTiles;
 		return BlobToBind->Bind(transform.get(), BindInfo)

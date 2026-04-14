@@ -340,7 +340,7 @@ bool FPlasticSourceControlState::CanCheckIn() const
 
 	if (!IsUnknown())
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT("%s CanCheckIn=%d"), *LocalFilename, bCanCheckIn);
+		UE_LOGF(LogSourceControl, Verbose, "%ls CanCheckIn=%d", *LocalFilename, bCanCheckIn);
 	}
 
 	return bCanCheckIn;
@@ -360,7 +360,7 @@ bool FPlasticSourceControlState::CanCheckout() const
 
 	if (!IsUnknown())
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT("%s CanCheckout=%d"), *LocalFilename, bCanCheckout);
+		UE_LOGF(LogSourceControl, Verbose, "%ls CanCheckout=%d", *LocalFilename, bCanCheckout);
 	}
 
 	return bCanCheckout;
@@ -373,7 +373,7 @@ bool FPlasticSourceControlState::IsCheckedOut() const
 
 	if (bIsCheckedOut)
 	{
-		UE_LOG(LogSourceControl, Verbose, TEXT("%s IsCheckedOut"), *LocalFilename);
+		UE_LOGF(LogSourceControl, Verbose, "%ls IsCheckedOut", *LocalFilename);
 	}
 
 	if (GetDefault<UPlasticSourceControlProjectSettings>()->bPromptForCheckoutOnChange)
@@ -430,7 +430,7 @@ bool FPlasticSourceControlState::IsCheckedOutOther(FString* Who) const
 
 	if (bIsLockedByOther)
 	{
-		UE_LOG(LogSourceControl, VeryVerbose, TEXT("%s IsCheckedOutOther by '%s' (%s)"), *LocalFilename, *LockedBy, *LockedWhere);
+		UE_LOGF(LogSourceControl, VeryVerbose, "%ls IsCheckedOutOther by '%ls' (%ls)", *LocalFilename, *LockedBy, *LockedWhere);
 	}
 
 	return bIsLockedByOther;
@@ -469,7 +469,7 @@ bool FPlasticSourceControlState::IsCurrent() const
 
 	if (bIsCurrent)
 	{
-		UE_LOG(LogSourceControl, VeryVerbose, TEXT("%s IsCurrent"), *LocalFilename);
+		UE_LOGF(LogSourceControl, VeryVerbose, "%ls IsCurrent", *LocalFilename);
 	}
 
 	return bIsCurrent;
@@ -482,7 +482,7 @@ bool FPlasticSourceControlState::IsSourceControlled() const
 								  && WorkspaceState != EWorkspaceState::Ignored;
 								  // WorkspaceState != EWorkspaceState::Unknown
 
-	if (!bIsSourceControlled && !IsUnknown()) UE_LOG(LogSourceControl, Verbose, TEXT("%s NOT SourceControlled"), *LocalFilename);
+	if (!bIsSourceControlled && !IsUnknown()) UE_LOGF(LogSourceControl, Verbose, "%ls NOT SourceControlled", *LocalFilename);
 
 	return bIsSourceControlled;
 }
@@ -492,7 +492,7 @@ bool FPlasticSourceControlState::IsAdded() const
 	const bool bIsAdded =	WorkspaceState == EWorkspaceState::Added
 						 || WorkspaceState == EWorkspaceState::Copied;
 
-	if (bIsAdded) UE_LOG(LogSourceControl, Verbose, TEXT("%s IsAdded"), *LocalFilename);
+	if (bIsAdded) UE_LOGF(LogSourceControl, Verbose, "%ls IsAdded", *LocalFilename);
 
 	return bIsAdded;
 }
@@ -502,14 +502,14 @@ bool FPlasticSourceControlState::IsDeleted() const
 	const bool bIsDeleted =	WorkspaceState == EWorkspaceState::Deleted
 						 || WorkspaceState == EWorkspaceState::LocallyDeleted;
 
-	if (bIsDeleted) UE_LOG(LogSourceControl, Verbose, TEXT("%s IsDeleted"), *LocalFilename);
+	if (bIsDeleted) UE_LOGF(LogSourceControl, Verbose, "%ls IsDeleted", *LocalFilename);
 
 	return bIsDeleted;
 }
 
 bool FPlasticSourceControlState::IsIgnored() const
 {
-	if (WorkspaceState == EWorkspaceState::Ignored) UE_LOG(LogSourceControl, Verbose, TEXT("%s IsIgnored"), *LocalFilename);
+	if (WorkspaceState == EWorkspaceState::Ignored) UE_LOGF(LogSourceControl, Verbose, "%ls IsIgnored", *LocalFilename);
 
 	return WorkspaceState == EWorkspaceState::Ignored;
 }
@@ -523,7 +523,7 @@ bool FPlasticSourceControlState::CanEdit() const
 						|| WorkspaceState == EWorkspaceState::Copied
 						|| WorkspaceState == EWorkspaceState::Replaced;
 
-	UE_LOG(LogSourceControl, Verbose, TEXT("%s CanEdit=%d"), *LocalFilename, bCanEdit);
+	UE_LOGF(LogSourceControl, Verbose, "%ls CanEdit=%d", *LocalFilename, bCanEdit);
 
 	return bCanEdit;
 }
@@ -560,7 +560,7 @@ bool FPlasticSourceControlState::IsModified() const
 							|| WorkspaceState == EWorkspaceState::Changed
 							|| WorkspaceState == EWorkspaceState::Conflicted;
 
-	UE_LOG(LogSourceControl, Verbose, TEXT("%s IsModified=%d"), *LocalFilename, bIsModified);
+	UE_LOGF(LogSourceControl, Verbose, "%ls IsModified=%d", *LocalFilename, bIsModified);
 
 	return bIsModified;
 }
@@ -568,14 +568,14 @@ bool FPlasticSourceControlState::IsModified() const
 
 bool FPlasticSourceControlState::CanAdd() const
 {
-	if (!IsUnknown()) UE_LOG(LogSourceControl, Verbose, TEXT("%s CanAdd=%d"), *LocalFilename, WorkspaceState == EWorkspaceState::Private);
+	if (!IsUnknown()) UE_LOGF(LogSourceControl, Verbose, "%ls CanAdd=%d", *LocalFilename, WorkspaceState == EWorkspaceState::Private);
 
 	return WorkspaceState == EWorkspaceState::Private;
 }
 
 bool FPlasticSourceControlState::IsConflicted() const
 {
-	if (WorkspaceState == EWorkspaceState::Conflicted) UE_LOG(LogSourceControl, Verbose, TEXT("%s IsConflicted"), *LocalFilename);
+	if (WorkspaceState == EWorkspaceState::Conflicted) UE_LOGF(LogSourceControl, Verbose, "%ls IsConflicted", *LocalFilename);
 
 	return WorkspaceState == EWorkspaceState::Conflicted;
 }

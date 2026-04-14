@@ -45,7 +45,7 @@ namespace Metasound
 				{
 					if ((NewIter->ID != nullptr) && (NewIter->ID != CurrentIter->ID))
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Cannot bind to FGraphOperator because vertex %s has mismatched data"), *(NewIter->VertexName.ToString()));
+						UE_LOGF(LogMetaSound, Warning, "Cannot bind to FGraphOperator because vertex %ls has mismatched data", *(NewIter->VertexName.ToString()));
 						return false;
 					}
 					else
@@ -56,7 +56,7 @@ namespace Metasound
 				}
 				else if (*NewIter < *CurrentIter)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Cannot bind to FGraphOperator because vertex %s does not exist in current vertex data"), *(NewIter->VertexName.ToString()));
+					UE_LOGF(LogMetaSound, Warning, "Cannot bind to FGraphOperator because vertex %ls does not exist in current vertex data", *(NewIter->VertexName.ToString()));
 					return false;
 				}
 				else 
@@ -68,7 +68,7 @@ namespace Metasound
 
 			if (NewIter)
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Cannot bind to FGraphOperator because vertex %s does not exist in current vertex data"), *(NewIter->VertexName.ToString()));
+				UE_LOGF(LogMetaSound, Warning, "Cannot bind to FGraphOperator because vertex %ls does not exist in current vertex data", *(NewIter->VertexName.ToString()));
 				return false;
 			}
 
@@ -152,7 +152,7 @@ namespace Metasound
 	{
 		if (!MetasoundGraphPrivate::IsSupportedVertexData(VertexData.GetInputs(), InInputVertexData))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("FGraphOperator does not support rebinding with new data"));
+			UE_LOGF(LogMetaSound, Error, "FGraphOperator does not support rebinding with new data");
 		}
 
 		InInputVertexData = VertexData.GetInputs();

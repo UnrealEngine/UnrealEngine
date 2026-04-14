@@ -64,7 +64,7 @@ int64 FSQLiteResultSet::GetBigInt(const TCHAR* Column) const
 	int64 Value = 0;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving big int value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving big int value for column [%ls]", Column);
 	}
 	return Value;
 }
@@ -74,7 +74,7 @@ float FSQLiteResultSet::GetFloat(const TCHAR* Column) const
 	float Value = 0.0f;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving float value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving float value for column [%ls]", Column);
 	}
 	return Value;
 }
@@ -84,7 +84,7 @@ int32 FSQLiteResultSet::GetInt(const TCHAR* Column) const
 	int32 Value = 0;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving int value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving int value for column [%ls]", Column);
 	}
 	return Value;
 }
@@ -94,7 +94,7 @@ FString FSQLiteResultSet::GetString(const TCHAR* Column) const
 	FString Value;
 	if (!PreparedStatement.GetColumnValueByName(Column, Value))
 	{
-		//UE_LOG(LogDataBase, Log, TEXT("SQLITE: Failure retrieving string value for column [%s]"), Column);
+		//UE_LOGF(LogDataBase, Log, "SQLITE: Failure retrieving string value for column [%ls]", Column);
 	}
 	return Value;
 }

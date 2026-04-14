@@ -276,8 +276,8 @@ void FPCGStaticMeshDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilde
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error,
-			TEXT("PCGStaticMeshDataInterface used by PCG Graph but does not have SRV access on this platform. Mesh: '%s'."),
+		UE_LOGF(LogPCG, Error,
+			"PCGStaticMeshDataInterface used by PCG Graph but does not have SRV access on this platform. Mesh: '%ls'.",
 			*MeshName.ToString());
 	}
 }

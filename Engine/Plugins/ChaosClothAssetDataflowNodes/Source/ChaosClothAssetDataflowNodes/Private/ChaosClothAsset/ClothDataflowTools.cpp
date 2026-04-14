@@ -542,7 +542,7 @@ namespace UE::Chaos::ClothAsset
 		NotificationInfo.ExpireDuration = 5.0f;
 		FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 
-		UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("%s"), *Text.ToString());
+		UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "%ls", *Text.ToString());
 	}
 
 	bool FClothDataflowTools::MakeCollectionName(FString& InOutString)
@@ -627,7 +627,7 @@ namespace UE::Chaos::ClothAsset
 		{
 			for (const FText& Message : WarningMessages)
 			{
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "%ls", *Message.ToString());
 			}
 			return false;
 		}
@@ -765,8 +765,8 @@ namespace UE::Chaos::ClothAsset
 		const int32 OutTriangleCount = TriangleToVertexIndex.Num();
 		bHasDegenerateTriangles = (TriangleCount != OutTriangleCount);
 
-		UE_CLOG(bHasDegenerateTriangles, LogChaosClothAssetDataflowNodes, Display,
-			TEXT("USD import found and removed %d degenerated triangles out of %d source triangles."), TriangleCount - OutTriangleCount, TriangleCount);
+		UE_CLOGF(bHasDegenerateTriangles, LogChaosClothAssetDataflowNodes, Display,
+			"USD import found and removed %d degenerated triangles out of %d source triangles.", TriangleCount - OutTriangleCount, TriangleCount);
 
 		// Reconstruct vertices
 		TArray<FVector2f> OutRestPositions2D;
@@ -869,8 +869,8 @@ namespace UE::Chaos::ClothAsset
 		TriangleToVertexIndex = MoveTemp(OutTriangleToVertexIndex);
 		OriginalTriangles = MoveTemp(OutOriginalTriangles);
 
-		UE_CLOG(bHasDuplicatedTriangles, LogChaosClothAssetDataflowNodes, Display,
-			TEXT("USD import found and removed %d duplicated triangles out of %d source triangles."), TriangleCount - TriangleToVertexIndex.Num(), TriangleCount);
+		UE_CLOGF(bHasDuplicatedTriangles, LogChaosClothAssetDataflowNodes, Display,
+			"USD import found and removed %d duplicated triangles out of %d source triangles.", TriangleCount - TriangleToVertexIndex.Num(), TriangleCount);
 
 		return bHasDuplicatedTriangles;
 	}
@@ -964,8 +964,8 @@ namespace UE::Chaos::ClothAsset
 			}
 		}
 
-		UE_CLOG(bHasDuplicateStitches, LogChaosClothAssetDataflowNodes, Display,
-			TEXT("USD import found and removed %d duplicated stitches out of %d source stitches."), NumStitches - OutNumStitches, NumStitches);
+		UE_CLOGF(bHasDuplicateStitches, LogChaosClothAssetDataflowNodes, Display,
+			"USD import found and removed %d duplicated stitches out of %d source stitches.", NumStitches - OutNumStitches, NumStitches);
 
 		SeamStitches = MoveTemp(OutSeamStitches);
 

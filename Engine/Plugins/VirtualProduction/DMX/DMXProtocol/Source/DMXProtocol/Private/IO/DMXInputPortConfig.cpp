@@ -86,7 +86,7 @@ void FDMXInputPortConfig::MakeValid()
 			// Mind, while it makes sense for output ports to specify no protocol to internally loopback,  
 			// there is no reason to have an input port but no use for it. To the opposite, it may cause
 			// undesired behaviour as in 3rd party interference. Hence this is logged as a warning. 
-			UE_LOG(LogDMXProtocol, Warning, TEXT("No valid DMX Protocol specified for Input Port %s. The Port cannot be used."), *PortName);
+			UE_LOGF(LogDMXProtocol, Warning, "No valid DMX Protocol specified for Input Port %ls. The Port cannot be used.", *PortName);
 			return;
 		}
 	}

@@ -57,7 +57,7 @@ bool FAvaMask2DMaterialParameters::StoreFromMaterial(const UMaterialInterface* I
 
 	auto LogMissingParameter = [InMaterial](const FMaterialParameterInfo& InParameter)
 		{
-			UE_LOG(LogAvaMask, Warning, TEXT("Could not find parameter '%s' in material '%s'"), *InParameter.ToString(), *InMaterial->GetFullName());;
+			UE_LOGF(LogAvaMask, Warning, "Could not find parameter '%ls' in material '%ls'", *InParameter.ToString(), *InMaterial->GetFullName());;
 		};
 
 	// Mask Textures

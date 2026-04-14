@@ -101,7 +101,7 @@ void FMockNetworkSimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 
 	if (Input.Cmd->InputValue > 0.f)
 	{
-		UE_LOG(LogMockNetworkSim, Warning, TEXT("[%d] Output.Sync->Total: %f. Input.Cmd->InputValue: %f... %d"), TimeStep.Frame, Output.Sync->Total, Input.Cmd->InputValue, TimeStep.StepMS);
+		UE_LOGF(LogMockNetworkSim, Warning, "[%d] Output.Sync->Total: %f. Input.Cmd->InputValue: %f... %d", TimeStep.Frame, Output.Sync->Total, Input.Cmd->InputValue, TimeStep.StepMS);
 	}
 
 	// Dev hack to force mispredict
@@ -109,7 +109,7 @@ void FMockNetworkSimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 	{
 		const float Fudge = FMath::FRand() * 100.f;
 		Output.Sync->Total += Fudge;
-		UE_LOG(LogMockNetworkSim, Warning, TEXT("ForcingMispredict via CVar. Fudge=%.2f. NewTotal: %.2f"), Fudge, Output.Sync->Total);
+		UE_LOGF(LogMockNetworkSim, Warning, "ForcingMispredict via CVar. Fudge=%.2f. NewTotal: %.2f", Fudge, Output.Sync->Total);
 		
 		ForceMispredict = false;
 	}
@@ -188,7 +188,7 @@ void UMockNetworkSimulationComponent::TickComponent(float DeltaTime, enum ELevel
 
 void UMockNetworkSimulationComponent::HandleCue(const FMockCue& MockCue, const FNetSimCueSystemParamemters& SystemParameters)
 {
-	UE_LOG(LogMockNetworkSim, Display, TEXT("MockCue Handled! Value: %d"), MockCue.RandomData);
+	UE_LOGF(LogMockNetworkSim, Display, "MockCue Handled! Value: %d", MockCue.RandomData);
 }
 
 // --------------------------------------------------------------------------------------------------------------

@@ -290,7 +290,7 @@ namespace UE::MLDeformer::TrainingDataProcessor
 		const FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetConfig);
 		if (SaveObjectPath.IsEmpty())
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("User canceled the save dialog."));
+			UE_LOGF(LogMLDeformer, Warning, "User canceled the save dialog.");
 			return FReply::Handled();
 		}
 
@@ -323,14 +323,14 @@ namespace UE::MLDeformer::TrainingDataProcessor
 			// Update the animation sequence inside our training data processor settings UObject to point to the newly created one.
 			// That will also refresh the UI to show our newly created anim sequence when returning from this dialog.
 			StrongSettings->OutputAnimSequence = NewAnimSequence;
-			UE_LOG(LogMLDeformer, Display, TEXT("Successfully created AnimSequence asset at: %s"), *SaveObjectPath);
+			UE_LOGF(LogMLDeformer, Display, "Successfully created AnimSequence asset at: %ls", *SaveObjectPath);
 		}
 		else
 		{
 			FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok,
 			                     LOCTEXT("AnimCreationErrorMessage", "Failed to create new Anim Sequence. Please check the log for more details."),
 			                     MessageTitle);
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to create the anim instance asset at: %s"), *SaveObjectPath);
+			UE_LOGF(LogMLDeformer, Error, "Failed to create the anim instance asset at: %ls", *SaveObjectPath);
 		}
 
 		return FReply::Handled();

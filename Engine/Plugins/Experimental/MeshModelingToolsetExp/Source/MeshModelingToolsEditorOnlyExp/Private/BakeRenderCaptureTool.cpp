@@ -1369,7 +1369,7 @@ void UBakeRenderCaptureTool::RecordAnalytics() const
 	{
 		for (const FAnalyticsEventAttribute& Attr : Attributes)
 		{
-			UE_LOG(LogGeometry, Log, TEXT("[%s] %s = %s"), *GetAnalyticsEventName(), *Attr.GetName(), *Attr.GetValue());
+			UE_LOGF(LogGeometry, Log, "[%ls] %ls = %ls", *GetAnalyticsEventName(), *Attr.GetName(), *Attr.GetValue());
 		}
 	}
 }

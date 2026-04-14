@@ -230,7 +230,7 @@ int32 FNiagaraDataChannelData::ConsumePublishRequests(UNiagaraDataChannelHandler
 		if(PublishSourceTG > FinalWriteTG)
 		{
 			static UEnum* TGEnum = StaticEnum<ETickingGroup>();
-			UE_LOG(LogNiagara, Warning, TEXT("Data Channel %s is being written to in Tick Group %s which is after it's final write tick group %s. This may cause incorrect read / write ordering and missed data.")
+			UE_LOGF(LogNiagara, Warning, "Data Channel %ls is being written to in Tick Group %ls which is after it's final write tick group %ls. This may cause incorrect read / write ordering and missed data."
 			, *DataChannel->GetAsset()->GetName()
 			, *TGEnum->GetDisplayNameTextByValue((int32)PublishSourceTG).ToString()
 			, *TGEnum->GetDisplayNameTextByValue((int32)FinalWriteTG).ToString());

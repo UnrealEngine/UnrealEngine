@@ -50,7 +50,7 @@ private:
 		static bool bWarned = false;
 		if (!bWarned)
 		{
-			UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("mDNS/DNS-SD is not supported on this platform."));
+			UE_LOGF(LogNetworkServiceDiscovery, Warning, "mDNS/DNS-SD is not supported on this platform.");
 			bWarned = true;
 		}
 	}

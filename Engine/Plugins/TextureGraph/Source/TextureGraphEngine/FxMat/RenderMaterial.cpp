@@ -51,7 +51,7 @@ AsyncTransformResultPtr RenderMaterial::Exec(const TransformArgs& Args)
 	Tex* TexObj = TargetBuffer->GetTexture().get();
 	check(TexObj);
 	
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Rendering material: %s [Target: %s, Blob: 0x%p, RT: 0x%p]"), *Name, *TargetBlob->Name(), TargetBlob.get(), TexObj->GetRenderTarget());
+	UE_LOGF(LogDevice, VeryVerbose, "Rendering material: %ls [Target: %ls, Blob: 0x%p, RT: 0x%p]", *Name, *TargetBlob->Name(), TargetBlob.get(), TexObj->GetRenderTarget());
 
 	FTextureRenderTarget2DResource* RTRes = (FTextureRenderTarget2DResource*)TexObj->GetRenderTarget()->GetRenderTargetResource();
 	check(RTRes != nullptr);

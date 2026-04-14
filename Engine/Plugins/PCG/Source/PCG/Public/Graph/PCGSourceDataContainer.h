@@ -142,7 +142,7 @@ FConstSharedStruct FPCGSourceDataStorageValue::GetAs() const
 	{
 		const FString RequestedType = T::StaticStruct()->GetName();
 		const FString StoredType = Data.GetScriptStruct()->GetName();
-		UE_LOG(LogPCG, Error, TEXT("FPCGSourceDataStorageValue type mismatch: requested '%s', stored '%s'"), *RequestedType, *StoredType);
+		UE_LOGF(LogPCG, Error, "FPCGSourceDataStorageValue type mismatch: requested '%ls', stored '%ls'", *RequestedType, *StoredType);
 		return {};
 	}
 #endif // WITH_EDITOR
@@ -157,7 +157,7 @@ FSharedStruct FPCGSourceDataStorageValue::GetAsMutable()
 	{
 		const FString RequestedType = T::StaticStruct()->GetName();
 		const FString StoredType = Data.GetScriptStruct()->GetName();
-		UE_LOG(LogPCG, Error, TEXT("FPCGSourceDataStorageValue type mismatch: requested '%s', stored '%s'"), *RequestedType, *StoredType);
+		UE_LOGF(LogPCG, Error, "FPCGSourceDataStorageValue type mismatch: requested '%ls', stored '%ls'", *RequestedType, *StoredType);
 		return {};
 	}
 #endif // WITH_EDITOR

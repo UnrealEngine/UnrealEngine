@@ -409,7 +409,7 @@ void USceneStateBlueprint::RenameVariableReferenceInPath(FPropertyBindingPath& I
 
 		Segment.SetName(InNewVariableName);
 
-		UE_LOG(LogSceneStateBlueprint, Log, TEXT("Renamed blueprint variable binding segment '%s' to '%s'. (OldPath: %s ---> New Path: %s)")
+		UE_LOGF(LogSceneStateBlueprint, Log, "Renamed blueprint variable binding segment '%ls' to '%ls'. (OldPath: %ls ---> New Path: %ls)"
 			, *InOldVariableName.ToString()
 			, *InNewVariableName.ToString()
 			, *OldPath
@@ -478,7 +478,7 @@ void USceneStateBlueprint::UpdateParametersBindings(FPropertyBindingPath& InPath
 			const FString OldPath = InPath.ToString();
 			Segment.SetName(Property->Name);
 
-			UE_LOG(LogSceneStateBlueprint, Log, TEXT("Renamed parameter variable binding segment '%s' to '%s'. (OldPath: %s ---> New Path: %s)")
+			UE_LOGF(LogSceneStateBlueprint, Log, "Renamed parameter variable binding segment '%ls' to '%ls'. (OldPath: %ls ---> New Path: %ls)"
 				, *SegmentName.ToString()
 				, *Property->Name.ToString()
 				, *OldPath

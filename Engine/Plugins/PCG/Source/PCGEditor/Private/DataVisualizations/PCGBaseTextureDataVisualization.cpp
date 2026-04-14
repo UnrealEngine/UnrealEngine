@@ -37,7 +37,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 
 		if (!WeakData.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
+			UE_LOGF(LogPCG, Error, "Failed to setup data viewport, the data was lost or invalid.");
 			return;
 		}
 
@@ -61,7 +61,7 @@ FPCGSetupSceneFunc FPCGBaseTextureDataVisualization::GetViewportSetupFunc(const 
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Texture data uses an unsupported resource type for data viewport visualization."));
+			UE_LOGF(LogPCG, Error, "Texture data uses an unsupported resource type for data viewport visualization.");
 			return;
 		}
 

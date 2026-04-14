@@ -172,7 +172,7 @@ namespace
 		else if (!bNotifiedOfClippingPlaneError)
 		{
 			bNotifiedOfClippingPlaneError = true;
-			UE_LOG(ColorCorrectRegions, Error, TEXT("Couldn't find a correct near clipping plane in View Frustrum"));
+			UE_LOGF(ColorCorrectRegions, Error, "Couldn't find a correct near clipping plane in View Frustrum");
 		}
 
 		if (Points.Num() == 0)

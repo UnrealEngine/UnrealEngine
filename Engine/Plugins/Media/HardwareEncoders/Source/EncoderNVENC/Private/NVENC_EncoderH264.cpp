@@ -224,7 +224,7 @@ namespace AVEncoder
 	{
 		if (!NVENC.GetIsAvailable())
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("NVENC not avaliable"));
+			UE_LOGF(LogEncoderNVENC, Error, "NVENC not avaliable");
 			return false;
 		}
 
@@ -243,14 +243,14 @@ namespace AVEncoder
 				break;
 			case AVEncoder::EVideoFrameFormat::Undefined:
 			default:
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Frame format %s is not supported by NVENC_Encoder on this platform."), *ToString(FrameFormat));
+				UE_LOGF(LogEncoderNVENC, Error, "Frame format %ls is not supported by NVENC_Encoder on this platform.", *ToString(FrameFormat));
 				return false;
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!EncoderDevice)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("NVENC needs encoder device."));
+			UE_LOGF(LogEncoderNVENC, Error, "NVENC needs encoder device.");
 			return false;
 		}
 
@@ -346,7 +346,7 @@ namespace AVEncoder
 			NVENCSTATUS Result = NVENC.nvEncInitializeEncoder(NVEncoder, &EncoderInitParams);
 			if (Result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to initialize NvEnc encoder (%s)."), *NVENC.GetErrorString(NVEncoder, Result));
+				UE_LOGF(LogEncoderNVENC, Error, "Unable to initialize NvEnc encoder (%ls).", *NVENC.GetErrorString(NVEncoder, Result));
 				return false;
 			}
 			else
@@ -378,7 +378,7 @@ namespace AVEncoder
 					OpenEncodeSessionExParams.deviceType = NV_ENC_DEVICE_TYPE_CUDA;
 					break;
 				default:
-					UE_LOG(LogEncoderNVENC, Error, TEXT("FrameFormat %s unavailable."), *ToString(Encoder.FrameFormat));
+					UE_LOGF(LogEncoderNVENC, Error, "FrameFormat %ls unavailable.", *ToString(Encoder.FrameFormat));
 					return false;
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -386,7 +386,7 @@ namespace AVEncoder
 			auto const result = NVENC.nvEncOpenEncodeSessionEx(&OpenEncodeSessionExParams, &NVEncoder);
 			if (result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to open NvEnc encoding session (%s)."), *NVENC.GetErrorString(NVEncoder, result));
+				UE_LOGF(LogEncoderNVENC, Error, "Unable to open NvEnc encoding session (%ls).", *NVENC.GetErrorString(NVEncoder, result));
 				NVEncoder = nullptr;
 				return false;
 			}
@@ -424,7 +424,7 @@ namespace AVEncoder
 		auto const result = NVENC.nvEncGetEncodePresetConfigEx(NVEncoder, EncoderInitParams.encodeGUID, EncoderInitParams.presetGUID, EncoderInitParams.tuningInfo, &PresetConfig);
 		if (result != NV_ENC_SUCCESS)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to get NvEnc preset config (%s)."), *NVENC.GetErrorString(NVEncoder, result));
+			UE_LOGF(LogEncoderNVENC, Error, "Unable to get NvEnc preset config (%ls).", *NVENC.GetErrorString(NVEncoder, result));
 			return false;
 		}
 
@@ -455,13 +455,13 @@ namespace AVEncoder
 			EncoderConfig.encodeCodecConfig.h264Config.intraRefreshPeriod = IntraRefreshPeriodFrames;
 			EncoderConfig.encodeCodecConfig.h264Config.intraRefreshCnt = IntraRefreshCountFrames;
 
-			UE_LOG(LogEncoderNVENC, Log, TEXT("NVENC intra refresh enabled."));
-			UE_LOG(LogEncoderNVENC, Log, TEXT("NVENC intra refresh period set to = %d"), IntraRefreshPeriodFrames);
-			UE_LOG(LogEncoderNVENC, Log, TEXT("NVENC intra refresh count = %d"), IntraRefreshCountFrames);
+			UE_LOGF(LogEncoderNVENC, Log, "NVENC intra refresh enabled.");
+			UE_LOGF(LogEncoderNVENC, Log, "NVENC intra refresh period set to = %d", IntraRefreshPeriodFrames);
+			UE_LOGF(LogEncoderNVENC, Log, "NVENC intra refresh count = %d", IntraRefreshCountFrames);
 		}
 		else if (bIntraRefreshEnabled && !bIntraRefreshSupported)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("NVENC intra refresh capability is not supported on this device, cannot use this feature"));
+			UE_LOGF(LogEncoderNVENC, Error, "NVENC intra refresh capability is not supported on this device, cannot use this feature");
 		}
 
 		/*
@@ -524,7 +524,7 @@ namespace AVEncoder
 
 			auto const result = NVENC.nvEncReconfigureEncoder(NVEncoder, &ReconfigureParams);
 			if (result != NV_ENC_SUCCESS)
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to update NVENC encoder configuration (%s)"), *NVENC.GetErrorString(NVEncoder, result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to update NVENC encoder configuration (%ls)", *NVENC.GetErrorString(NVEncoder, result));
 
 			NeedsReconfigure = false;
 
@@ -603,7 +603,7 @@ namespace AVEncoder
 		checkf(Buffer, TEXT("Cannot encode null buffer."));
 		if (Buffer == nullptr)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Cannot proceed with encoding in NVENC - buffer was nullptr."));
+			UE_LOGF(LogEncoderNVENC, Error, "Cannot proceed with encoding in NVENC - buffer was nullptr.");
 			return;
 		}
 
@@ -618,7 +618,7 @@ namespace AVEncoder
 
 		if (Buffer && !RegisterInputTexture(Buffer))
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to register texture in NVENC"));
+			UE_LOGF(LogEncoderNVENC, Error, "Unable to register texture in NVENC");
 			DestroyBuffer(Buffer);
 			return;
 		}
@@ -673,7 +673,7 @@ namespace AVEncoder
 		else
 		{
 			// Something went wrong
-			UE_LOG(LogEncoderNVENC, Error, TEXT("nvEncEncodePicture returned %s"), *NVENC.GetErrorString(NVEncoder, Result));
+			UE_LOGF(LogEncoderNVENC, Error, "nvEncEncodePicture returned %ls", *NVENC.GetErrorString(NVEncoder, Result));
 
 			if (Buffer)
 			{
@@ -701,7 +701,7 @@ namespace AVEncoder
 
 		if (!Buffer)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Cannot encode null buffer."));
+			UE_LOGF(LogEncoderNVENC, Error, "Cannot encode null buffer.");
 			return;
 		}
 
@@ -757,16 +757,16 @@ namespace AVEncoder
 
 		if (NVEncoder)
 		{
-			UE_LOG(LogEncoderNVENC, Log, TEXT("Attempting to destroy NVENC encoder."));
+			UE_LOGF(LogEncoderNVENC, Log, "Attempting to destroy NVENC encoder.");
 
 			auto const result = NVENC.nvEncDestroyEncoder(NVEncoder);
 			if (result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to destroy NVENC encoder (%s)."), *NVENC.GetErrorString(NVEncoder, result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to destroy NVENC encoder (%ls).", *NVENC.GetErrorString(NVEncoder, result));
 			}
 			else
 			{
-				UE_LOG(LogEncoderNVENC, Log, TEXT("Successfully destroyed NVENC encoder."));
+				UE_LOGF(LogEncoderNVENC, Log, "Successfully destroyed NVENC encoder.");
 			}
 			NVEncoder = nullptr;
 		}
@@ -792,7 +792,7 @@ namespace AVEncoder
 
 				if (Buffer->PictureType & NV_ENC_PIC_TYPE_IDR)
 				{
-					UE_LOG(LogEncoderNVENC, Verbose, TEXT("Generated IDR Frame"));
+					UE_LOGF(LogEncoderNVENC, Verbose, "Generated IDR Frame");
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					Packet.IsKeyFrame = true;
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -837,13 +837,13 @@ namespace AVEncoder
 
 			if (!UnlockOutputBuffer(Buffer))
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to unlock output buffer."));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to unlock output buffer.");
 				DestroyBuffer(Buffer);
 			}
 		}
 		else
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to lock output buffer."));
+			UE_LOGF(LogEncoderNVENC, Error, "Failed to lock output buffer.");
 			DestroyBuffer(Buffer);
 		}
 	}
@@ -856,7 +856,7 @@ namespace AVEncoder
 		auto const result = NVENC.nvEncGetEncodeCaps(NVEncoder, CodecGUID, &CapsParam, &CapsValue);
 		if (result != NV_ENC_SUCCESS)
 		{
-			UE_LOG(LogEncoderNVENC, Warning, TEXT("Failed to query for NVENC capability %d (%s)."), CapsToQuery, *NVENC.GetErrorString(NVEncoder, result));
+			UE_LOGF(LogEncoderNVENC, Warning, "Failed to query for NVENC capability %d (%ls).", CapsToQuery, *NVENC.GetErrorString(NVEncoder, result));
 			return 0;
 		}
 		return CapsValue;
@@ -903,7 +903,7 @@ namespace AVEncoder
 			auto const result = NVENC.nvEncCreateBitstreamBuffer(NVEncoder, &CreateParam);
 			if (result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to create NVENC output buffer (%s)."), *NVENC.GetErrorString(NVEncoder, result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to create NVENC output buffer (%ls).", *NVENC.GetErrorString(NVEncoder, result));
 				DestroyBuffer(Buffer);
 				return nullptr;
 			}
@@ -938,7 +938,7 @@ namespace AVEncoder
 			auto const result = NVENC.nvEncDestroyBitstreamBuffer(NVEncoder, InBuffer->OutputBitstream);
 			if (result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Warning, TEXT("Failed to destroy NVENC output buffer (%s)."), *NVENC.GetErrorString(NVEncoder, result));
+				UE_LOGF(LogEncoderNVENC, Warning, "Failed to destroy NVENC output buffer (%ls).", *NVENC.GetErrorString(NVEncoder, result));
 			}
 			InBuffer->OutputBitstream = nullptr;
 		}
@@ -974,7 +974,7 @@ namespace AVEncoder
 				InBuffer->BufferFormat = NV_ENC_BUFFER_FORMAT_ARGB;
 				break;
 			default:
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Invalid input texture format for NVENC (%d)"), Desc.Format);
+				UE_LOGF(LogEncoderNVENC, Error, "Invalid input texture format for NVENC (%d)", Desc.Format);
 				return;
 		}
 
@@ -1048,7 +1048,7 @@ namespace AVEncoder
 					TextureToCompress = InBuffer->SourceFrame->GetD3D11().EncoderTexture;
 					break;
 				case EVideoFrameFormat::D3D12_R8G8B8A8_UNORM:
-					UE_LOG(LogEncoderNVENC, Error, TEXT("NVENC got passed a DX12 texture which it does not support, make sure it has been shared with a DX11 context and pass that texture instead."));
+					UE_LOGF(LogEncoderNVENC, Error, "NVENC got passed a DX12 texture which it does not support, make sure it has been shared with a DX11 context and pass that texture instead.");
 					return false; // NVENC cant encode a D3D12 texture directly this should be converted to D3D11
 #endif
 				case EVideoFrameFormat::CUDA_R8G8B8A8_UNORM:
@@ -1062,7 +1062,7 @@ namespace AVEncoder
 
 			if (!TextureToCompress)
 			{
-				UE_LOG(LogEncoderNVENC, Fatal, TEXT("Got passed a null texture to encode."));
+				UE_LOGF(LogEncoderNVENC, Fatal, "Got passed a null texture to encode.");
 				return false;
 			}
 
@@ -1094,14 +1094,14 @@ namespace AVEncoder
 			NVENCSTATUS Result = NVENC.nvEncRegisterResource(NVEncoder, &RegisterParam);
 			if (Result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to register input texture with NVENC (%s)"), *NVENC.GetErrorString(NVEncoder, Result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to register input texture with NVENC (%ls)", *NVENC.GetErrorString(NVEncoder, Result));
 				return false;
 			}
 			InBuffer->RegisteredInput = RegisterParam.registeredResource;
 
 			if (!MapInputTexture(InBuffer))
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Could not map input texture, cannot proceed with encoding this buffer."));
+				UE_LOGF(LogEncoderNVENC, Error, "Could not map input texture, cannot proceed with encoding this buffer.");
 				return false;
 			}
 		}
@@ -1119,7 +1119,7 @@ namespace AVEncoder
 
 		if (!UnmapInputTexture(InBuffer))
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to unmap input texture."));
+			UE_LOGF(LogEncoderNVENC, Error, "Failed to unmap input texture.");
 		}
 
 		if (InBuffer->RegisteredInput)
@@ -1127,7 +1127,7 @@ namespace AVEncoder
 			NVENCSTATUS Result = NVENC.nvEncUnregisterResource(NVEncoder, InBuffer->RegisteredInput);
 			if (Result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to unregister input texture with NVENC (%s)"), *NVENC.GetErrorString(NVEncoder, Result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to unregister input texture with NVENC (%ls)", *NVENC.GetErrorString(NVEncoder, Result));
 				InBuffer->InputTexture = nullptr;
 				InBuffer->RegisteredInput = nullptr;
 				return false;
@@ -1153,7 +1153,7 @@ namespace AVEncoder
 			NVENCSTATUS Result = NVENC.nvEncMapInputResource(NVEncoder, &MapInputResource);
 			if (Result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to map input texture buffer (%s)"), *NVENC.GetErrorString(NVEncoder, Result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to map input texture buffer (%ls)", *NVENC.GetErrorString(NVEncoder, Result));
 				return false;
 			}
 			InBuffer->MappedInput = MapInputResource.mappedResource;
@@ -1175,7 +1175,7 @@ namespace AVEncoder
 			NVENCSTATUS Result = NVENC.nvEncUnmapInputResource(NVEncoder, InBuffer->MappedInput);
 			if (Result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to unmap input texture buffer (%s)"), *NVENC.GetErrorString(NVEncoder, Result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to unmap input texture buffer (%ls)", *NVENC.GetErrorString(NVEncoder, Result));
 				InBuffer->MappedInput = nullptr;
 				return false;
 			}
@@ -1210,7 +1210,7 @@ namespace AVEncoder
 
 			if (Result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to lock output bitstream for NVENC encoder (%s)."), *NVENC.GetErrorString(NVEncoder, Result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to lock output bitstream for NVENC encoder (%ls).", *NVENC.GetErrorString(NVEncoder, Result));
 				return false;
 			}
 			else
@@ -1248,7 +1248,7 @@ namespace AVEncoder
 
 			if (Result != NV_ENC_SUCCESS)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to unlock output bitstream for NVENC encoder (%s)."), *NVENC.GetErrorString(NVEncoder, Result));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to unlock output bitstream for NVENC encoder (%ls).", *NVENC.GetErrorString(NVEncoder, Result));
 				return false;
 			}
 			else
@@ -1270,7 +1270,7 @@ namespace AVEncoder
 		HRESULT Result = CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)DXGIFactory1.GetInitReference());
 		if (Result != S_OK)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to create DX factory for NVENC."));
+			UE_LOGF(LogEncoderNVENC, Error, "Failed to create DX factory for NVENC.");
 			return false;
 		}
 
@@ -1278,7 +1278,7 @@ namespace AVEncoder
 		{
 			if ((Result = DXGIFactory1->EnumAdapters(GpuIndex, Adapter.GetInitReference())) != S_OK)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to enum GPU #%d for NVENC."), GpuIndex);
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to enum GPU #%d for NVENC.", GpuIndex);
 				return false;
 			}
 
@@ -1293,16 +1293,16 @@ namespace AVEncoder
 					 OutEncoderDeviceContext.GetInitReference()))
 				!= S_OK)
 			{
-				UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to create D3D11 device for NVENC."));
+				UE_LOGF(LogEncoderNVENC, Error, "Failed to create D3D11 device for NVENC.");
 			}
 			else
 			{
-				UE_LOG(LogEncoderNVENC, Log, TEXT("Created D3D11 device for NVENC on '%s'."), AdapterDesc.Description);
+				UE_LOGF(LogEncoderNVENC, Log, "Created D3D11 device for NVENC on '%ls'.", AdapterDesc.Description);
 				return true;
 			}
 		}
 
-		UE_LOG(LogEncoderNVENC, Error, TEXT("No compatible devices found for NVENC."));
+		UE_LOGF(LogEncoderNVENC, Error, "No compatible devices found for NVENC.");
 		return false;
 	}
 #endif
@@ -1318,10 +1318,10 @@ namespace AVEncoder
 		OpenEncodeSessionExParams.apiVersion = NVENCAPI_VERSION;
 
 		NVENCSTATUS NvResult = NVENC.nvEncOpenEncodeSessionEx(&OpenEncodeSessionExParams, &EncoderSession);
-		// UE_LOG(LogEncoderNVENC, Error, TEXT("NVENC.nvEncOpenEncodeSessionEx(&OpenEncodeSessionExParams, &EncoderSession); -> %d"), NvResult);
+		// UE_LOGF(LogEncoderNVENC, Error, "NVENC.nvEncOpenEncodeSessionEx(&OpenEncodeSessionExParams, &EncoderSession); -> %d", NvResult);
 		if (NvResult != NV_ENC_SUCCESS)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to open NvEnc encoding session (status: %d)."), NvResult);
+			UE_LOGF(LogEncoderNVENC, Error, "Unable to open NvEnc encoding session (status: %d).", NvResult);
 			EncoderSession = nullptr;
 		}
 		return EncoderSession;
@@ -1338,10 +1338,10 @@ namespace AVEncoder
 		OpenEncodeSessionExParams.apiVersion = NVENCAPI_VERSION;
 
 		NVENCSTATUS NvResult = NVENC.nvEncOpenEncodeSessionEx(&OpenEncodeSessionExParams, &EncoderSession);
-		//	UE_LOG(LogEncoderNVENC, Error, TEXT("NVENC.nvEncOpenEncodeSessionEx(&OpenEncodeSessionExParams, &EncoderSession); -> %d"), NvResult);
+		//	UE_LOGF(LogEncoderNVENC, Error, "NVENC.nvEncOpenEncodeSessionEx(&OpenEncodeSessionExParams, &EncoderSession); -> %d", NvResult);
 		if (NvResult != NV_ENC_SUCCESS)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to open NvEnc encoding session (status: %d)."), NvResult);
+			UE_LOGF(LogEncoderNVENC, Error, "Unable to open NvEnc encoding session (status: %d).", NvResult);
 			EncoderSession = nullptr;
 		}
 		return EncoderSession;
@@ -1356,7 +1356,7 @@ namespace AVEncoder
 
 		if (Result != NV_ENC_SUCCESS)
 		{
-			UE_LOG(LogEncoderNVENC, Warning, TEXT("Failed to query for NVENC capability %d (error %d)."), InCapsToQuery, Result);
+			UE_LOGF(LogEncoderNVENC, Warning, "Failed to query for NVENC capability %d (error %d).", InCapsToQuery, Result);
 			return 0;
 		}
 		return CapsValue;
@@ -1373,7 +1373,7 @@ namespace AVEncoder
 
 		if (Result != NV_ENC_SUCCESS)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to query profiles supported by NvEnc (error: %d)."), Result);
+			UE_LOGF(LogEncoderNVENC, Error, "Unable to query profiles supported by NvEnc (error: %d).", Result);
 			return false;
 		}
 		for (uint32 Index = 0; Index < NumProfileGUIDs; ++Index)
@@ -1412,7 +1412,7 @@ namespace AVEncoder
 		NVENCSTATUS Result = NVENC.nvEncGetInputFormats(InEncoder, NV_ENC_CODEC_H264_GUID, InputFormats, MaxInputFmtCount, &InputFmtCount);
 		if (Result != NV_ENC_SUCCESS)
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Unable to query input formats supported by NvEnc (error: %d)."), Result);
+			UE_LOGF(LogEncoderNVENC, Error, "Unable to query input formats supported by NvEnc (error: %d).", Result);
 			return false;
 		}
 
@@ -1503,7 +1503,7 @@ namespace AVEncoder
 		}
 		else
 		{
-			UE_LOG(LogEncoderNVENC, Error, TEXT("Failed to query min/max h264 level supported by NvEnc (reported min/max=%d/%d)."), LevelMin, LevelMax);
+			UE_LOGF(LogEncoderNVENC, Error, "Failed to query min/max h264 level supported by NvEnc (reported min/max=%d/%d).", LevelMin, LevelMax);
 			bSuccess = false;
 		}
 

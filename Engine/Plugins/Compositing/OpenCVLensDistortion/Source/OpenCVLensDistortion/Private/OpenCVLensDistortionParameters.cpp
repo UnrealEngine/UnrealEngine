@@ -92,7 +92,7 @@ UTexture2D* FOpenCVLensDistortionParameters::CreateUndistortUVDisplacementMap(co
 
 	return Result;
 #else
-	UE_LOG(LogOpenCVLensDistortion, Error, TEXT("Can't create undistortion displacement Map. OpenCV isn't enabled."));
+	UE_LOGF(LogOpenCVLensDistortion, Error, "Can't create undistortion displacement Map. OpenCV isn't enabled.");
 	return nullptr;
 #endif
 }

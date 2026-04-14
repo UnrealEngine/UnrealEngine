@@ -408,23 +408,23 @@ bool FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(
 
 	if (UE_LOG_ACTIVE(LogChaosClothAsset, VeryVerbose))
 	{
-		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("--------- Calculate Remapped Bone Indices ---------"));
+		UE_LOGF(LogChaosClothAsset, VeryVerbose, "--------- Calculate Remapped Bone Indices ---------");
 		const TArray<FMeshBoneInfo>& MeshBoneInfos1 = RefSkeleton1.GetRefBoneInfo();
 		const FString BoneNames1 = FString::JoinBy(MeshBoneInfos1, TEXT(", "), [](const FMeshBoneInfo& MeshBoneInfo) { return MeshBoneInfo.Name.ToString(); });
-		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Skeleton 1: %s\n  %s"), *SkeletalMeshPathName1.GetAssetPathString(), *BoneNames1);
+		UE_LOGF(LogChaosClothAsset, VeryVerbose, "Skeleton 1: %ls\n  %ls", *SkeletalMeshPathName1.GetAssetPathString(), *BoneNames1);
 
 		const TArray<FMeshBoneInfo>& MeshBoneInfos2 = RefSkeleton2.GetRefBoneInfo();
 		const FString BoneNames2 = FString::JoinBy(MeshBoneInfos2, TEXT(", "), [](const FMeshBoneInfo& MeshBoneInfo) { return MeshBoneInfo.Name.ToString(); });
-		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Skeleton 2: %s\n  %s"), *SkeletalMeshPathName2.GetAssetPathString(), *BoneNames2);
+		UE_LOGF(LogChaosClothAsset, VeryVerbose, "Skeleton 2: %ls\n  %ls", *SkeletalMeshPathName2.GetAssetPathString(), *BoneNames2);
 
-		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Out Skeleton: %s"), *OutMergedSkeletalMeshPath.GetAssetPathString());
+		UE_LOGF(LogChaosClothAsset, VeryVerbose, "Out Skeleton: %ls", *OutMergedSkeletalMeshPath.GetAssetPathString());
 
 		const FString RemapIndices1 = FString::JoinBy(OutBoneIndicesRemapCloth1, TEXT(", "), [](const int32 Index) { return FString::FromInt(Index); });
-		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Remap Indices 1:\n  %s"), *RemapIndices1);
+		UE_LOGF(LogChaosClothAsset, VeryVerbose, "Remap Indices 1:\n  %ls", *RemapIndices1);
 
 		const FString RemapIndices2 = FString::JoinBy(OutBoneIndicesRemapCloth2, TEXT(", "), [](const int32 Index) { return FString::FromInt(Index); });
-		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("Remap Indices 2:\n  %s"), *RemapIndices2);
-		UE_LOG(LogChaosClothAsset, VeryVerbose, TEXT("---------------------------------------------------"));
+		UE_LOGF(LogChaosClothAsset, VeryVerbose, "Remap Indices 2:\n  %ls", *RemapIndices2);
+		UE_LOGF(LogChaosClothAsset, VeryVerbose, "---------------------------------------------------");
 	}
 
 	return true;

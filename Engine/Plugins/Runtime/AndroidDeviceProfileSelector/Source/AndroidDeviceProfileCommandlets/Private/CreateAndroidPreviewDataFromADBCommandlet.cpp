@@ -131,7 +131,7 @@ int32 UCreateAndroidPreviewDataFromADBCommandlet::Main(const FString& RawCommand
 				if (!AlreadyExported.Find(DeviceName))
 				{
 					FString ExportPath = ParamDeviceSpecsFolder / (DeviceName + TEXT(".json"));
-					UE_LOG(LogCreateAndroidPreviewDataFromADB, Log, TEXT("Found new device '%s' Exporting to %s"), *DeviceName, *ExportPath);
+					UE_LOGF(LogCreateAndroidPreviewDataFromADB, Log, "Found new device '%ls' Exporting to %ls", *DeviceName, *ExportPath);
 					DeviceDetection->ExportDeviceProfile(ExportPath, DeviceTuple.Key);
 					AlreadyExported.Add(DeviceName);
 

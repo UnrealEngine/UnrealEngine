@@ -139,13 +139,13 @@ void FVirtualScoutingOpenXRExtension::PostCreateInstance(XrInstance InInstance)
 
 			if (XR_ENSURE(PfnXrCreateDebugUtilsMessengerEXT(Instance, &DebugMessengerCreateInfo, &Messenger)))
 			{
-				UE_LOG(LogVirtualScoutingOpenXRDebug, Log, TEXT("XR_EXT_debug_utils messenger ACTIVE"));
+				UE_LOGF(LogVirtualScoutingOpenXRDebug, Log, "XR_EXT_debug_utils messenger ACTIVE");
 				return;
 			}
 		}
 	}
 
-	UE_LOG(LogVirtualScoutingOpenXRDebug, Log, TEXT("XR_EXT_debug_utils messenger DISABLED"));
+	UE_LOGF(LogVirtualScoutingOpenXRDebug, Log, "XR_EXT_debug_utils messenger DISABLED");
 }
 
 
@@ -224,7 +224,7 @@ TOptional<FName> FVirtualScoutingOpenXRExtension::TryGetHmdDeviceType()
 		return FName("SteamVR");
 	}
 
-	UE_LOG(LogVirtualScoutingOpenXR, Error, TEXT("Unsupported interaction profile: '%S'"), PathBuf);
+	UE_LOGF(LogVirtualScoutingOpenXR, Error, "Unsupported interaction profile: '%s'", PathBuf);
 	return FName();
 }
 

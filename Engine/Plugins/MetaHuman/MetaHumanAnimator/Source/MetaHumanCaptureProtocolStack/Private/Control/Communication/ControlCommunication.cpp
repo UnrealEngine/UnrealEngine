@@ -74,7 +74,7 @@ void FControlCommunication::OnProcessSentPacket(FControlPacket InMessage)
     TProtocolResult<void> SerializeResult = FControlPacket::Serialize(InMessage, Writer);
     if (SerializeResult.IsError())
     {
-        UE_LOG(LogCPSControlCommunication, Error, TEXT("Invalid message: %s"), *(SerializeResult.ClaimError().GetMessage()));
+        UE_LOGF(LogCPSControlCommunication, Error, "Invalid message: %ls", *(SerializeResult.ClaimError().GetMessage()));
         return;
     }
 }

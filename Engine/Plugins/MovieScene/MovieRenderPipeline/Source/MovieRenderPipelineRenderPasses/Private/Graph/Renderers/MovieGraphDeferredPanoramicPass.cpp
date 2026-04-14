@@ -85,7 +85,7 @@ namespace UE::MovieGraph::Rendering
 
 				if (!TargetBlender)
 				{
-					// UE_LOG(LogMovieRenderPipeline, Log, TEXT("Starting a new Output Frame in the Panoramic Blender for frame: %d"), DataPayload->SampleState.OutputState.OutputFrameNumber);
+					// UE_LOGF(LogMovieRenderPipeline, Log, "Starting a new Output Frame in the Panoramic Blender for frame: %d", DataPayload->SampleState.OutputState.OutputFrameNumber);
 
 					// If we didn't find a blender already working on this frame, we'll try to re-use a previously allocated blender.
 					for (TUniquePtr<FPoolEntry>& Item : PendingData)
@@ -478,7 +478,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 
 	if (!bHasPrintedRenderingInfo)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Set-up Deferred Panoramic Renderer: %s Layer: %s OutputRes: [%d, %d] PaneRes: [%d, %d] PaneCount: [%d, %d] bPageToSystemMemory: %d bAutoExposurePass: %d"),
+		UE_LOGF(LogMovieRenderPipeline, Log, "Set-up Deferred Panoramic Renderer: %ls Layer: %ls OutputRes: [%d, %d] PaneRes: [%d, %d] PaneCount: [%d, %d] bPageToSystemMemory: %d bAutoExposurePass: %d",
 			*RenderDataIdentifier.RendererName, *RenderDataIdentifier.LayerName,
 			DesiredOutputResolution.X, DesiredOutputResolution.Y,
 			PaneResolution.X, PaneResolution.Y, ParentNodeThisFrame->NumHorizontalSteps, ParentNodeThisFrame->NumVerticalSteps,
@@ -553,7 +553,7 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 				{
 					if (!bHasPrintedWarnings)
 					{
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off."));
+						UE_LOGF(LogMovieRenderPipeline, Warning, "Panoramic Renders do not support TAA/TSR without enabling bAllocateHistoryPerPane! Forcing AntiAliasing off.");
 						bHasPrintedWarnings = true;
 					}
 

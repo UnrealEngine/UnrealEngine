@@ -277,7 +277,7 @@ bool FChaosNetInstantMovementEffectsQueue::NetSerialize(FArchive& Ar, UPackageMa
 				}
 				else
 				{
-					UE_LOG(LogMover, Error, TEXT("FInstantMovementEffectsQueue::NetSerialize: Failed to serialize effect"));
+					UE_LOGF(LogMover, Error, "FInstantMovementEffectsQueue::NetSerialize: Failed to serialize effect");
 					Ar.SetError();
 					bOutSuccess = false;
 					return false;
@@ -285,7 +285,7 @@ bool FChaosNetInstantMovementEffectsQueue::NetSerialize(FArchive& Ar, UPackageMa
 			}
 			else
 			{
-				UE_LOG(LogMover, Error, TEXT("FInstantMovementEffectsQueue::NetSerialize: ScriptStruct not derived from FInstantMovementEffect attempted to serialize."));
+				UE_LOGF(LogMover, Error, "FInstantMovementEffectsQueue::NetSerialize: ScriptStruct not derived from FInstantMovementEffect attempted to serialize.");
 				Ar.SetError();
 				bOutSuccess = false;
 				return false;
@@ -293,7 +293,7 @@ bool FChaosNetInstantMovementEffectsQueue::NetSerialize(FArchive& Ar, UPackageMa
 		}
 		else if (ScriptStruct.IsError())
 		{
-			UE_LOG(LogMover, Error, TEXT("FInstantMovementEffectsQueue::NetSerialize: Invalid ScriptStruct serialized."));
+			UE_LOGF(LogMover, Error, "FInstantMovementEffectsQueue::NetSerialize: Invalid ScriptStruct serialized.");
 			Ar.SetError();
 			bOutSuccess = false;
 			return false;
@@ -492,7 +492,7 @@ bool FChaosNetLayeredMovesQueue::NetSerialize(FArchive& Ar, UPackageMap* Map, bo
 				}
 				else
 				{
-					UE_LOG(LogMover, Error, TEXT("FChaosNetLayeredMovesQueue::NetSerialize: Failed to serialize move"));
+					UE_LOGF(LogMover, Error, "FChaosNetLayeredMovesQueue::NetSerialize: Failed to serialize move");
 					Ar.SetError();
 					bOutSuccess = false;
 					return false;
@@ -500,7 +500,7 @@ bool FChaosNetLayeredMovesQueue::NetSerialize(FArchive& Ar, UPackageMap* Map, bo
 			}
 			else
 			{
-				UE_LOG(LogMover, Error, TEXT("FChaosNetLayeredMovesQueue::NetSerialize: ScriptStruct not derived from FLayeredMoveBase attempted to serialize."));
+				UE_LOGF(LogMover, Error, "FChaosNetLayeredMovesQueue::NetSerialize: ScriptStruct not derived from FLayeredMoveBase attempted to serialize.");
 				Ar.SetError();
 				bOutSuccess = false;
 				return false;
@@ -508,7 +508,7 @@ bool FChaosNetLayeredMovesQueue::NetSerialize(FArchive& Ar, UPackageMap* Map, bo
 		}
 		else if (ScriptStruct.IsError())
 		{
-			UE_LOG(LogMover, Error, TEXT("FChaosNetLayeredMovesQueue::NetSerialize: Invalid ScriptStruct serialized."));
+			UE_LOGF(LogMover, Error, "FChaosNetLayeredMovesQueue::NetSerialize: Invalid ScriptStruct serialized.");
 			Ar.SetError();
 			bOutSuccess = false;
 			return false;

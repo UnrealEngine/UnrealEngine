@@ -27,7 +27,7 @@ void UStateTreeEditorSchema::Validate(TNotNull<UStateTree*> StateTree)
 	// Clear evaluators if not allowed.
 	if (Schema->AllowEvaluators() == false && TreeData->Evaluators.Num() > 0)
 	{
-		UE_LOG(LogStateTreeEditor, Warning, TEXT("%s: Resetting Evaluators due to current schema restrictions."), *StateTree->GetName());
+		UE_LOGF(LogStateTreeEditor, Warning, "%ls: Resetting Evaluators due to current schema restrictions.", *StateTree->GetName());
 		TreeData->Evaluators.Reset();
 	}
 
@@ -40,14 +40,14 @@ void UStateTreeEditorSchema::Validate(TNotNull<UStateTree*> StateTree)
 			// Clear enter conditions if not allowed.
 			if (Schema->AllowEnterConditions() == false && State.EnterConditions.Num() > 0)
 			{
-				UE_LOG(LogStateTreeEditor, Warning, TEXT("%s: Resetting Enter Conditions in state %s due to current schema restrictions."), *StateTree->GetName(), *State.GetName());
+				UE_LOGF(LogStateTreeEditor, Warning, "%ls: Resetting Enter Conditions in state %ls due to current schema restrictions.", *StateTree->GetName(), *State.GetName());
 				State.EnterConditions.Reset();
 			}
 
 			// Clear Utility if not allowed
 			if (Schema->AllowUtilityConsiderations() == false && State.Considerations.Num() > 0)
 			{
-				UE_LOG(LogStateTreeEditor, Warning, TEXT("%s: Resetting Utility Considerations in state %s due to current schema restrictions."), *StateTree->GetName(), *State.GetName());
+				UE_LOGF(LogStateTreeEditor, Warning, "%ls: Resetting Utility Considerations in state %ls due to current schema restrictions.", *StateTree->GetName(), *State.GetName());
 				State.Considerations.Reset();
 			}
 
@@ -57,7 +57,7 @@ void UStateTreeEditorSchema::Validate(TNotNull<UStateTree*> StateTree)
 				if (State.Tasks.Num() > 0)
 				{
 					State.Tasks.Reset();
-					UE_LOG(LogStateTreeEditor, Warning, TEXT("%s: Resetting Tasks in state %s due to current schema restrictions."), *StateTree->GetName(), *State.GetName());
+					UE_LOGF(LogStateTreeEditor, Warning, "%ls: Resetting Tasks in state %ls due to current schema restrictions.", *StateTree->GetName(), *State.GetName());
 				}
 
 				// Task name is the same as state name.
@@ -71,7 +71,7 @@ void UStateTreeEditorSchema::Validate(TNotNull<UStateTree*> StateTree)
 				if (State.SingleTask.GetNode().IsValid())
 				{
 					State.SingleTask.Reset();
-					UE_LOG(LogStateTreeEditor, Warning, TEXT("%s: Resetting Single Task in state %s due to current schema restrictions."), *StateTree->GetName(), *State.GetName());
+					UE_LOGF(LogStateTreeEditor, Warning, "%ls: Resetting Single Task in state %ls due to current schema restrictions.", *StateTree->GetName(), *State.GetName());
 				}
 			}
 

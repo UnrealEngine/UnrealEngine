@@ -620,7 +620,7 @@ TSharedRef<SWidget> FMovieSceneBindingPropertyInfoDetailCustomization::OnGetChan
 
 void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
-	UE_LOG(LogLevelSequenceEditor, Log, TEXT("LevelSequenceEditor subsystem initialized."));
+	UE_LOGF(LogLevelSequenceEditor, Log, "LevelSequenceEditor subsystem initialized.");
 
 	ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
 	OnSequencerCreatedHandle = SequencerModule.RegisterOnSequencerCreated(FOnSequencerCreated::FDelegate::CreateUObject(this, &ULevelSequenceEditorSubsystem::OnSequencerCreated));
@@ -661,7 +661,7 @@ void ULevelSequenceEditorSubsystem::Initialize(FSubsystemCollectionBase& Collect
 
 void ULevelSequenceEditorSubsystem::Deinitialize()
 {
-	UE_LOG(LogLevelSequenceEditor, Log, TEXT("LevelSequenceEditor subsystem deinitialized."));
+	UE_LOGF(LogLevelSequenceEditor, Log, "LevelSequenceEditor subsystem deinitialized.");
 
 	ISequencerModule* SequencerModulePtr = FModuleManager::Get().GetModulePtr<ISequencerModule>("Sequencer");
 	if (SequencerModulePtr)
@@ -680,7 +680,7 @@ void ULevelSequenceEditorSubsystem::Deinitialize()
 
 void ULevelSequenceEditorSubsystem::OnSequencerCreated(TSharedRef<ISequencer> InSequencer)
 {
-	UE_LOG(LogLevelSequenceEditor, VeryVerbose, TEXT("ULevelSequenceEditorSubsystem::OnSequencerCreated"));
+	UE_LOGF(LogLevelSequenceEditor, VeryVerbose, "ULevelSequenceEditorSubsystem::OnSequencerCreated");
 
 	Sequencers.Add(TWeakPtr<ISequencer>(InSequencer));
 	InSequencer->OnCloseEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::OnSequencerClosed);
@@ -915,13 +915,13 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::AddSpawnableFromInstance(
 
 	if (FocusedSequence != Sequence)
 	{
-		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromInstance requires that the requested sequence %s be open in the editor"), *GetNameSafe(Sequence));
+		UE_LOGF(LogLevelSequenceEditor, Error, "AddSpawnableFromInstance requires that the requested sequence %ls be open in the editor", *GetNameSafe(Sequence));
 		return FMovieSceneBindingProxy();
 	}
 
 	if (!ObjectToSpawn)
 	{
-		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromInstance requires a valid ObjectToSpawn"));
+		UE_LOGF(LogLevelSequenceEditor, Error, "AddSpawnableFromInstance requires a valid ObjectToSpawn");
 		return FMovieSceneBindingProxy();
 	}
 
@@ -950,13 +950,13 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::AddSpawnableFromClass(UMo
 
 	if (FocusedSequence != Sequence)
 	{
-		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromClass requires that the requested sequence %s be open in the editor"), *GetNameSafe(Sequence));
+		UE_LOGF(LogLevelSequenceEditor, Error, "AddSpawnableFromClass requires that the requested sequence %ls be open in the editor", *GetNameSafe(Sequence));
 		return FMovieSceneBindingProxy();
 	}
 
 	if (!ClassToSpawn)
 	{
-		UE_LOG(LogLevelSequenceEditor, Error, TEXT("AddSpawnableFromClass requires a valid ClassToSpawn"));
+		UE_LOGF(LogLevelSequenceEditor, Error, "AddSpawnableFromClass requires a valid ClassToSpawn");
 		return FMovieSceneBindingProxy();
 	}
 
@@ -1261,7 +1261,7 @@ bool ULevelSequenceEditorSubsystem::PasteFolders(const FString& InTextToImport, 
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOG(LogLevelSequenceEditor, Error, TEXT("%s"), *PasteError.Text.Get().ToString());
+			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
 		}
 		return false;
 	}
@@ -1289,7 +1289,7 @@ bool ULevelSequenceEditorSubsystem::PasteSections(const FString& InTextToImport,
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOG(LogLevelSequenceEditor, Error, TEXT("%s"), *PasteError.Text.Get().ToString());
+			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
 		}
 		return false;
 	}
@@ -1317,7 +1317,7 @@ bool ULevelSequenceEditorSubsystem::PasteTracks(const FString& InTextToImport, F
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOG(LogLevelSequenceEditor, Error, TEXT("%s"), *PasteError.Text.Get().ToString());
+			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
 		}
 		return false;
 	}
@@ -1357,7 +1357,7 @@ bool ULevelSequenceEditorSubsystem::PasteBindings(const FString& InTextToImport,
 	{
 		for (FNotificationInfo PasteError : PasteErrors)
 		{
-			UE_LOG(LogLevelSequenceEditor, Error, TEXT("%s"), *PasteError.Text.Get().ToString());
+			UE_LOGF(LogLevelSequenceEditor, Error, "%ls", *PasteError.Text.Get().ToString());
 		}
 		return false;
 	}

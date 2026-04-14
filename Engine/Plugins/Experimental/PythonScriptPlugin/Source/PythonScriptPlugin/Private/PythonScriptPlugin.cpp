@@ -108,13 +108,13 @@ bool IsPythonEnabled()
 {
 	if (FParse::Param(FCommandLine::Get(), TEXT("ForceEnablePython")))
 	{
-		UE_LOG(LogPython, Log, TEXT("Python enabled via command-line flag '-ForceEnablePython'"));
+		UE_LOGF(LogPython, Log, "Python enabled via command-line flag '-ForceEnablePython'");
 		return true;
 	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("DisablePython")))
 	{
-		UE_LOG(LogPython, Log, TEXT("Python disabled via command-line flag '-DisablePython'"));
+		UE_LOGF(LogPython, Log, "Python disabled via command-line flag '-DisablePython'");
 		return false;
 	}
 
@@ -141,7 +141,7 @@ bool IsPythonEnabled()
 				CleanCommandletName(DisablePythonForCommandlet);
 				if (DisablePythonForCommandlet == RunningCommandletName)
 				{
-					UE_LOG(LogPython, Log, TEXT("Python disabled via config setting 'DisablePythonForCommandlet'"));
+					UE_LOGF(LogPython, Log, "Python disabled via config setting 'DisablePythonForCommandlet'");
 					return false;
 				}
 			}
@@ -150,18 +150,18 @@ bool IsPythonEnabled()
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("EnablePython")))
 	{
-		UE_LOG(LogPython, Log, TEXT("Python enabled via command-line flag '-EnablePython'"));
+		UE_LOGF(LogPython, Log, "Python enabled via command-line flag '-EnablePython'");
 		return true;
 	}
 
 	switch (GetDefault<UPythonScriptPluginUserSettings>()->EnablePythonOverride)
 	{
 		case EPythonEnabledOverrideState::Enable:
-			UE_LOG(LogPython, Log, TEXT("Python enabled via PythonScriptPluginUserSettings"));
+			UE_LOGF(LogPython, Log, "Python enabled via PythonScriptPluginUserSettings");
 			return true;
 
 		case EPythonEnabledOverrideState::Disable:
-			UE_LOG(LogPython, Log, TEXT("Python disabled via PythonScriptPluginUserSettings"));
+			UE_LOGF(LogPython, Log, "Python disabled via PythonScriptPluginUserSettings");
 			return false;
 
 		default:
@@ -170,11 +170,11 @@ bool IsPythonEnabled()
 
 	if (UE::Python::Private::bIsEnabledByDefault)
 	{
-		UE_LOG(LogPython, Log, TEXT("Python enabled via CVar 'Engine.Python.IsEnabledByDefault'"));
+		UE_LOGF(LogPython, Log, "Python enabled via CVar 'Engine.Python.IsEnabledByDefault'");
 		return true;
 	}
 
-	UE_LOG(LogPython, Log, TEXT("Python disabled via CVar 'Engine.Python.IsEnabledByDefault'"));
+	UE_LOGF(LogPython, Log, "Python disabled via CVar 'Engine.Python.IsEnabledByDefault'");
 	return false;
 }
 
@@ -362,7 +362,7 @@ bool FPythonCommandExecutor::Exec(const TCHAR* Input)
 {
 	IConsoleManager::Get().AddConsoleHistoryEntry(TEXT("Python"), Input);
 
-	UE_LOG(LogPython, Log, TEXT("%s"), Input);
+	UE_LOGF(LogPython, Log, "%ls", Input);
 
 	PythonScriptPlugin->ExecPythonCommand(Input);
 
@@ -441,7 +441,7 @@ bool FPythonREPLCommandExecutor::Exec(const TCHAR* Input)
 {
 	IConsoleManager::Get().AddConsoleHistoryEntry(TEXT("PythonREPL"), Input);
 
-	UE_LOG(LogPython, Log, TEXT("%s"), Input);
+	UE_LOGF(LogPython, Log, "%ls", Input);
 
 	FPythonCommandEx PythonCommand;
 	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
@@ -736,11 +736,11 @@ bool FPythonScriptPlugin::ForceEnablePythonAtRuntime(const FString& Location)
 		// Promote the log to a warning if called when Python is disabled by default, or was explicitly disabled by the user
 		if (!UE::Python::Private::bIsEnabledByDefault || GetDefault<UPythonScriptPluginUserSettings>()->EnablePythonOverride == EPythonEnabledOverrideState::Disable)
 		{
-			UE_LOG(LogPython, Warning, TEXT("Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %s"), *Location);
+			UE_LOGF(LogPython, Warning, "Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %ls", *Location);
 		}
 		else
 		{
-			UE_LOG(LogPython, Log, TEXT("Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %s"), *Location);
+			UE_LOGF(LogPython, Log, "Python enabled via IPythonScriptPlugin::ForceEnablePythonAtRuntime: %ls", *Location);
 		}
 		bIsForceEnabledAtRuntime = true;
 
@@ -769,11 +769,11 @@ void FPythonScriptPlugin::ForceDisablePythonAtRuntime(UE::FSourceLocation Locati
 		const FString CallerLocation = UE::SourceLocation::Full(Location).ToString();
 		if (!UE::Python::Private::bIsEnabledByDefault || !UE::Python::Private::bIsPythonLifeCycleDynamic)
 		{
-			UE_LOG(LogPython, Warning, TEXT("Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %s"), *CallerLocation);
+			UE_LOGF(LogPython, Warning, "Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %ls", *CallerLocation);
 		}
 		else
 		{
-			UE_LOG(LogPython, Log, TEXT("Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %s"), *CallerLocation);
+			UE_LOGF(LogPython, Log, "Python disabled via IPythonScriptPlugin::DisablePythonAtRuntime: %ls", *CallerLocation);
 		}
 
 		ShutdownPython();
@@ -806,7 +806,7 @@ bool FPythonScriptPlugin::ExecPythonCommandEx(FPythonCommandEx& InOutPythonComma
 		InOutPythonCommand.CommandResult =
 			TEXT("Attempt to execute python command before PythonScriptPlugin is initialized. Ensure your call is after OnPythonInitialized.");
 
-		UE_LOG(LogPython, Warning, TEXT("%s"), *InOutPythonCommand.CommandResult);
+		UE_LOGF(LogPython, Warning, "%ls", *InOutPythonCommand.CommandResult);
 		return false;
 	}
 
@@ -1010,7 +1010,7 @@ void FPythonScriptPlugin::ConfigureAndInitializePython()
 	if (!InitializePython())
 	{
 		bIsEnabled = false;
-		UE_LOG(LogPython, Error, TEXT("Python could not be initialized and was disabled."))
+		UE_LOGF(LogPython, Error, "Python could not be initialized and was disabled.")
 		if (!FApp::IsUnattended() && !IsRunningCommandlet() && !GIsRunningUnattendedScript)
 		{
 			FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::EndOfEngineInit, &UE::Python::Private::ShowPythonDisabledNotification);
@@ -1121,7 +1121,7 @@ bool FPythonScriptPlugin::InitializePython()
 	// Initialize the Python interpreter
 	{
 		static_assert(PY_MAJOR_VERSION >= 3, "Unreal Engine Python integration doesn't support versions prior to Python 3.x");
-		UE_LOG(LogPython, Log, TEXT("Using Python %d.%d.%d"), PY_MAJOR_VERSION, PY_MINOR_VERSION, PY_MICRO_VERSION);
+		UE_LOGF(LogPython, Log, "Using Python %d.%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION, PY_MICRO_VERSION);
 
 		FScopedEncodingGuard EncodingGuard;
 
@@ -1142,7 +1142,7 @@ bool FPythonScriptPlugin::InitializePython()
 			!ensure(!PyStatus_Exception(Status)))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("Py_PreInitialize failed! Error: '%hs'. Python will be disabled."), Status.err_msg)
+			UE_LOGF(LogPython, Error, "Py_PreInitialize failed! Error: '%s'. Python will be disabled.", Status.err_msg)
 			return false;
 		}
 
@@ -1171,7 +1171,7 @@ bool FPythonScriptPlugin::InitializePython()
 			!ensure(!PyStatus_Exception(Status)))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("Py_InitializeFromConfig failed! Error: '%hs'. Python will be disabled."), Status.err_msg)
+			UE_LOGF(LogPython, Error, "Py_InitializeFromConfig failed! Error: '%s'. Python will be disabled.", Status.err_msg)
 			return false;
 		}
 #else
@@ -1200,7 +1200,7 @@ bool FPythonScriptPlugin::InitializePython()
 		if (!ensure(PySys_SetObject("argv", PyArgvList.Get()) == 0))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("PySys_SetObject(\"argv\") failed! Python will be disabled."))
+			UE_LOGF(LogPython, Error, "PySys_SetObject(\"argv\") failed! Python will be disabled.")
 			return false;
 		}
 #else
@@ -1236,7 +1236,7 @@ bool FPythonScriptPlugin::InitializePython()
 		if (!ensure(PyMainModule))
 		{
 			PyUtil::LogPythonError();
-			UE_LOG(LogPython, Error, TEXT("Failed to initialize '__main__'! This typically means the Python SDK is missing or could not be loaded"))
+			UE_LOGF(LogPython, Error, "Failed to initialize '__main__'! This typically means the Python SDK is missing or could not be loaded")
 			return false;
 		}
 		PyDefaultGlobalDict = FPyObjectPtr::NewReference(PyModule_GetDict(PyMainModule));
@@ -1612,7 +1612,7 @@ void FPythonScriptPlugin::RunStartupScripts()
 
 	auto RunTimedStartupScript = [this, &InitTotalTime](const FString& StartupScript, const FText& StartupScriptInfoText, const bool bRunAsFile)
 	{
-		FScopedDurationTimeCustomLogger TimeLogger(*StartupScriptInfoText.ToString(), InitTotalTime, [](const TCHAR* Msg) { UE_LOG(LogPython, Display, TEXT("%s"), Msg) });
+		FScopedDurationTimeCustomLogger TimeLogger(*StartupScriptInfoText.ToString(), InitTotalTime, [](const TCHAR* Msg) { UE_LOGF(LogPython, Display, "%ls", Msg) });
 		if (bRunAsFile)
 		{
 			// Execute these files in the "public" scope, as if their contents had been run directly in the console
@@ -1907,7 +1907,7 @@ bool FPythonScriptPlugin::RunFile(const TCHAR* InFile, const TCHAR* InArgs, FPyt
 	if (!bLoaded)
 	{
 		InOutPythonCommand.CommandResult = FString::Printf(TEXT("Could not load Python file '%s' (resolved from '%s')"), *ResolvedFilePath, InFile);
-		UE_LOG(LogPython, Error, TEXT("%s"), *InOutPythonCommand.CommandResult);
+		UE_LOGF(LogPython, Error, "%ls", *InOutPythonCommand.CommandResult);
 		return false;
 	}
 

@@ -3529,7 +3529,7 @@ static FAutoConsoleCommand CVarSimulateConnectionIdChanged(
 			const IOnlineSubsystem* const Subsystem = IOnlineSubsystem::Get(GDK_SUBSYSTEM);
 			if (Subsystem == nullptr)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Couldn't get GDK subsystem"));
+				UE_LOGF(LogConsoleResponse, Display, "Couldn't get GDK subsystem");
 				return;
 			}
 
@@ -3547,7 +3547,7 @@ static FAutoConsoleCommand CVarSimulateSubscriptionLost(
 			const IOnlineSubsystem* const Subsystem = IOnlineSubsystem::Get(GDK_SUBSYSTEM);
 			if (Subsystem == nullptr)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Couldn't get GDK subsystem"));
+				UE_LOGF(LogConsoleResponse, Display, "Couldn't get GDK subsystem");
 				return;
 			}
 

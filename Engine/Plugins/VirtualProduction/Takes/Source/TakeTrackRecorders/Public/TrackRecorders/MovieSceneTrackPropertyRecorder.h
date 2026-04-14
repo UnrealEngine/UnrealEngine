@@ -250,7 +250,7 @@ public:
 			UMovieSceneTrack* MovieSceneTrack = CastChecked<UMovieSceneTrack>(InSection->GetOuter());
 			UMovieScene* MovieScene = CastChecked<UMovieScene>(MovieSceneTrack->GetOuter());
 
-			UE_LOG(LogTakesCore, Log, TEXT("Removed unused track (%s) for (%s)"), *MovieSceneTrack->GetTrackName().ToString(), *InObjectToRecord->GetName());
+			UE_LOGF(LogTakesCore, Log, "Removed unused track (%ls) for (%ls)", *MovieSceneTrack->GetTrackName().ToString(), *InObjectToRecord->GetName());
 
 			MovieSceneTrack->RemoveSection(*InSection);
 			MovieScene->RemoveTrack(*MovieSceneTrack);

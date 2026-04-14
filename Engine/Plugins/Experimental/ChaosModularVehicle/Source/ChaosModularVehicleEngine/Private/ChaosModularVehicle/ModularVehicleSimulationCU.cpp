@@ -40,14 +40,14 @@ FAutoConsoleVariableRef CVarChaosModularVehiclesDisableAnim(TEXT("p.ModularVehic
 
 void FModularVehicleSimulation::Initialize(TUniquePtr<Chaos::FSimModuleTree>& InSimModuleTree)
 {
-	UE_LOG(LogModularVehicleSim, Log, TEXT("FModularVehicleSimulation::Initialize"));
+	UE_LOGF(LogModularVehicleSim, Log, "FModularVehicleSimulation::Initialize");
 
 	SimModuleTree = MoveTemp(InSimModuleTree);
 }
 
 void FModularVehicleSimulation::Terminate()
 {
-	UE_LOG(LogModularVehicleSim, Log, TEXT("FModularVehicleSimulation::Terminate"));
+	UE_LOGF(LogModularVehicleSim, Log, "FModularVehicleSimulation::Terminate");
 
 	RootParticle = nullptr;
 	SimModuleTree.Reset(nullptr);
@@ -208,7 +208,7 @@ void FModularVehicleSimulation::CacheRootParticle(IPhysicsProxyBase* Proxy)
 
 		default:
 		{
-			UE_LOG(LogModularVehicleSim, Error, TEXT("Unsupported Particle type"));
+			UE_LOGF(LogModularVehicleSim, Error, "Unsupported Particle type");
 		}
 		break;
 	}
@@ -718,14 +718,14 @@ void FModularVehicleSimulation::ActionTreeUpdates()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (bModularVehicle_DumpModuleTreeStructure_Enabled)
 		{
-			UE_LOG(LogModularVehicleSim, Warning, TEXT("SimTreeModules:"));
+			UE_LOGF(LogModularVehicleSim, Warning, "SimTreeModules:");
 			for (int I = 0; I < SimModuleTree->GetNumNodes(); I++)
 			{
 				if (Chaos::ISimulationModuleBase* Module = SimModuleTree->GetNode(I).SimModule)
 				{
 					FString String;
 					Module->GetDebugString(String);
-					UE_LOG(LogModularVehicleSim, Warning, TEXT("..%s"), *String);
+					UE_LOGF(LogModularVehicleSim, Warning, "..%ls", *String);
 				}
 			}
 		}

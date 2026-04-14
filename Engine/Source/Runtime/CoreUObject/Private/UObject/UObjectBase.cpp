@@ -1299,7 +1299,7 @@ static bool CheckLiveObjectsInModules(TConstArrayView<FName> InModuleNames)
 	{
 #if !UE_BUILD_SHIPPING
 		FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(ObjectsToRemoveStillLive, EPrintStaleReferencesOptions::Log);
-		UE_LOG(LogUObjectBase, Fatal, TEXT("CheckLiveObjectsInModules: all marked objects need to be removed after GC"));
+		UE_LOGF(LogUObjectBase, Fatal, "CheckLiveObjectsInModules: all marked objects need to be removed after GC");
 #endif // !UE_BUILD_SHIPPING
 		return true;
 	}

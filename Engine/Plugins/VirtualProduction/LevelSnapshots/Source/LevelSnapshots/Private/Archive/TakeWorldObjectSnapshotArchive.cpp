@@ -29,7 +29,7 @@ UE::LevelSnapshots::Private::FTakeWorldObjectSnapshotArchive::FTakeWorldObjectSn
 	, Archetype(InOriginalObject->GetArchetype())
 {
 #if UE_BUILD_DEBUG
-	UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("FTakeWorldObjectSnapshotArchive: %s (%s)"), *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
+	UE_LOGF(LogLevelSnapshots, VeryVerbose, "FTakeWorldObjectSnapshotArchive: %ls (%ls)", *InOriginalObject->GetPathName(), *InOriginalObject->GetClass()->GetPathName());
 #endif
 }
 

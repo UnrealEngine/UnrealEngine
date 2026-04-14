@@ -175,7 +175,7 @@ namespace UE::NearestNeighborModel
 							if (!EditorModel->IsReadyForTraining())
 							{
 								Result = EOpFlag::Error;
-								UE_LOG(LogNearestNeighborModel, Error, TEXT("Model is not ready for training. Please check if training data is not empty or reload MLDeformer editor."));
+								UE_LOGF(LogNearestNeighborModel, Error, "Model is not ready for training. Please check if training data is not empty or reload MLDeformer editor.");
 							}
 							else
 							{

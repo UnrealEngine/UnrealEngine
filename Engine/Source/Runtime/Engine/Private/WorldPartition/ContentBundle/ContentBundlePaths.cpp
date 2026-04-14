@@ -82,7 +82,7 @@ FString ContentBundlePaths::GetRelativeLevelFolder(const FContentBundleBase& Con
 	const UWorld* InjectedWorld = ContentBundle.GetInjectedWorld();
 	FString WorldPackageName = InjectedWorld->GetPackage()->GetName();
 
-	UE_CLOG(!FPackageName::IsValidPath(WorldPackageName), LogContentBundle, Warning, TEXT("Invalid world package name '%s' (maybe not yet mounted), Content Bundle won't work as expected"), *WorldPackageName);
+	UE_CLOGF(!FPackageName::IsValidPath(WorldPackageName), LogContentBundle, Warning, "Invalid world package name '%ls' (maybe not yet mounted), Content Bundle won't work as expected", *WorldPackageName);
 
 	FString PackageRoot, PackagePath, PackageName;
 	FPackageName::SplitPackageName(WorldPackageName, &PackageRoot, &PackagePath, &PackageName);

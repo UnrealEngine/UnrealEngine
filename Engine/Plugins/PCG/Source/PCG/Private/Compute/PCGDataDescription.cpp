@@ -113,7 +113,7 @@ bool FPCGKernelAttributeKey::UpdateIdentifierFromSelector()
 	// For now, only support default metadata domain, and mark the identifier invalid if it is anything else.
 	if (Name.GetSelection() != EPCGAttributePropertySelection::Attribute)
 	{
-		UE_LOG(LogPCG, Error, TEXT("While updating FPCGKernelAttributeKey with %s, the selector was not targeting an attribute. Discarded."), *Name.ToString());
+		UE_LOGF(LogPCG, Error, "While updating FPCGKernelAttributeKey with %ls, the selector was not targeting an attribute. Discarded.", *Name.ToString());
 		Identifier.MetadataDomain = PCGMetadataDomainID::Invalid;
 		return true;
 	}
@@ -121,8 +121,8 @@ bool FPCGKernelAttributeKey::UpdateIdentifierFromSelector()
 	const FName DomainName = Name.GetDomainName();
 	if (DomainName != NAME_None)// && DomainName != PCGDataConstants::DataDomainName)
 	{
-		//UE_LOG(LogPCG, Error, TEXT("While updating FPCGKernelAttributeKey with %s, the selector was targeting a domain that is not the @Data domain which is unsupported at the moment. Discarded."), *Name.ToString());
-		UE_LOG(LogPCG, Error, TEXT("While updating FPCGKernelAttributeKey with %s, the selector was targeting a domain which is unsupported at the moment. Discarded."), *Name.ToString());
+		//UE_LOGF(LogPCG, Error, "While updating FPCGKernelAttributeKey with %ls, the selector was targeting a domain that is not the @Data domain which is unsupported at the moment. Discarded.", *Name.ToString());
+		UE_LOGF(LogPCG, Error, "While updating FPCGKernelAttributeKey with %ls, the selector was targeting a domain which is unsupported at the moment. Discarded.", *Name.ToString());
 		Identifier.MetadataDomain = PCGMetadataDomainID::Invalid;
 		return true;
 	}
@@ -222,7 +222,7 @@ void FPCGKernelAttributeTable::DebugLog() const
 
 	for (const FPCGKernelAttributeKey& Attribute : AttributeTable)
 	{
-		UE_LOG(LogPCG, Display, TEXT("\tName: %s\t\tID: %d\t\tType: %s"),
+		UE_LOGF(LogPCG, Display, "\tName: %ls\t\tID: %d\t\tType: %ls",
 			*Attribute.GetIdentifier().ToString(),
 			GetAttributeId(Attribute),
 			*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(Attribute.GetType())).ToString());
@@ -619,7 +619,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 				FPCGAttributePropertySelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector(AttributeIdentifier.Name);
 				InData->SetDomainFromDomainID(AttributeIdentifier.MetadataDomain, Selector);
 
-				UE_LOG(LogPCG, Warning, TEXT("Skipping attribute '%s'. '%s' type attributes are not supported on GPU."),
+				UE_LOGF(LogPCG, Warning, "Skipping attribute '%ls'. '%ls' type attributes are not supported on GPU.",
 					*Selector.ToString(),
 					*EnumClass->GetNameStringByValue(static_cast<int64>(AttributeTypes[CustomAttributeIndex])));
 
@@ -630,7 +630,7 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDa
 			if (CustomAttributeIndex >= PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS)
 			{
 				// TODO: Would be nice to include the pin label for debug purposes
-				UE_LOG(LogPCG, Warning, TEXT("Attempted to exceed max number of custom attributes (%d). Additional attributes will be ignored."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
+				UE_LOGF(LogPCG, Warning, "Attempted to exceed max number of custom attributes (%d). Additional attributes will be ignored.", PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 				break;
 			}
 

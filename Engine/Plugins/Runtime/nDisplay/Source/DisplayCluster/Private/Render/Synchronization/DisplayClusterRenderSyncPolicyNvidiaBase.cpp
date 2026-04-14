@@ -117,12 +117,12 @@ FDisplayClusterRenderSyncPolicyNvidiaBase::FDisplayClusterRenderSyncPolicyNvidia
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NvAPI_Initialize() failed, error 0x%x"), NvApiResult);
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NvAPI_Initialize() failed, error 0x%x", NvApiResult);
 	}
 #endif // WITH_NVAPI
 
-	UE_LOG(LogDisplayClusterRenderSync, Log,
-		TEXT("NVIDIA sync configuration: PreInitAlignment=%d, PostBarrierJoinSleep=%f, PrePresentAlignmentLimit=%d, FrameCompletionLimit=%d, PostPresentAlignment=%d"),
+	UE_LOGF(LogDisplayClusterRenderSync, Log,
+		"NVIDIA sync configuration: PreInitAlignment=%d, PostBarrierJoinSleep=%f, PrePresentAlignmentLimit=%d, FrameCompletionLimit=%d, PostPresentAlignment=%d",
 		bCfgPreInitAlignment ? 1 : 0,
 		CfgPostBarrierJoinSleep,
 		CfgPrePresentAlignmentLimit,

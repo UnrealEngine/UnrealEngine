@@ -962,7 +962,7 @@ namespace UE::Dataflow
 				int32 NumPointsToRender = Points.Num();
 				if (UE::Dataflow::Private::DataflowPointRenderLimit > -1 && NumPointsToRender > UE::Dataflow::Private::DataflowPointRenderLimit)
 				{
-					UE_LOG(LogChaosDataflow, Warning, TEXT("Limited the number of points rendered from %d to %d; to see all points, adjust CVAR: p.Dataflow.PointRenderLimit"),
+					UE_LOGF(LogChaosDataflow, Warning, "Limited the number of points rendered from %d to %d; to see all points, adjust CVAR: p.Dataflow.PointRenderLimit",
 						NumPointsToRender, UE::Dataflow::Private::DataflowPointRenderLimit);
 					NumPointsToRender = UE::Dataflow::Private::DataflowPointRenderLimit;
 				}

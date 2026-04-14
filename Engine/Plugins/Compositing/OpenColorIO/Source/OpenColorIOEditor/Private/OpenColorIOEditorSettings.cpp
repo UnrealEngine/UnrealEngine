@@ -50,7 +50,7 @@ void UOpenColorIOLevelViewportSettings::PostInitProperties()
 
 			GConfig->EmptySection(SectionName, *GEditorPerProjectIni);
 
-			UE_LOG(LogOpenColorIOEditor, Warning, TEXT("Migrated EditorPerProjectUserSettings OpenColorIO settings to plugin-specific config file: %s."), *GetClass()->GetConfigName());
+			UE_LOGF(LogOpenColorIOEditor, Warning, "Migrated EditorPerProjectUserSettings OpenColorIO settings to plugin-specific config file: %ls.", *GetClass()->GetConfigName());
 		}
 	}
 

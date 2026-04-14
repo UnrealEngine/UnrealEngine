@@ -71,13 +71,13 @@ namespace UE::MetaHuman
 
 		if (InImageSize.X <= 0 || InImageSize.Y <= 0)
 		{
-			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("Error in setting viewport camera. Invalid image size"));
+			UE_LOGF(LogMetaHumanCoreTechLib, Warning, "Error in setting viewport camera. Invalid image size");
 			return MetaShapeCamera;
 		}
 		
 		if (InViewInfo.FOV <= 0)
 		{
-			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("Error in setting viewport camera. Invalid FOV"));
+			UE_LOGF(LogMetaHumanCoreTechLib, Warning, "Error in setting viewport camera. Invalid FOV");
 			return MetaShapeCamera;
 		}
 
@@ -240,7 +240,7 @@ namespace UE::MetaHuman
 		{
 			if (InConformTargetMesh.HeadVertices.IsEmpty() || InConformTargetMesh.HeadVertexIndices.IsEmpty())
 			{
-				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Conform failed. Target params must contain vertices and vertex indices"));
+				UE_LOGF(LogMetaHumanCoreTechLib, Error, "Conform failed. Target params must contain vertices and vertex indices");
 				return false;	
 			}
 		}
@@ -249,7 +249,7 @@ namespace UE::MetaHuman
 		{
 			if (InConformTargetMesh.BodyVertices.IsEmpty() || InConformTargetMesh.BodyVertexIndices.IsEmpty())
 			{
-				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Conform failed. Target params must contain vertices and vertex indices"));
+				UE_LOGF(LogMetaHumanCoreTechLib, Error, "Conform failed. Target params must contain vertices and vertex indices");
 				return false;	
 			}
 		}
@@ -304,7 +304,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	TArray<uint8> PCAModelBuffer;
 	if (!FFileHelper::LoadFileToArray(PCAModelBuffer, *BodyPCAModelPath))
 	{
-		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to load MHC body model"));
+		UE_LOGF(LogMetaHumanCoreTechLib, Error, "failed to load MHC body model");
 		return false;
 	}
 	TSharedPtr<IDNAReader> PCAModelReader = ReadDNAFromBuffer(&PCAModelBuffer, EDNADataLayer::All);
@@ -313,7 +313,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 	TArray<uint8> CombinedDNABuffer;
 	if (!FFileHelper::LoadFileToArray(CombinedDNABuffer, *CombinedBodyArchetypeFilename))
 	{
-		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to load MHC body model"));
+		UE_LOGF(LogMetaHumanCoreTechLib, Error, "failed to load MHC body model");
 		return false;
 	}
 	TSharedPtr<IDNAReader> CombinedBodyArchetypeReader = ReadDNAFromBuffer(&CombinedDNABuffer, EDNADataLayer::All);
@@ -355,7 +355,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 
 	if (!MHCBodyAPI)
 	{
-		UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC body API"));
+		UE_LOGF(LogMetaHumanCoreTechLib, Error, "failed to initialize MHC body API");
 		return false;
 	}
 
@@ -394,12 +394,12 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to initialize MHC legacy body type %s"), *BodyTypeName);
+					UE_LOGF(LogMetaHumanCoreTechLib, Error, "failed to initialize MHC legacy body type %ls", *BodyTypeName);
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Failed to load MHC legacy body type %s dna file. Please make sure the file exists."), *BodyTypeName);
+				UE_LOGF(LogMetaHumanCoreTechLib, Error, "Failed to load MHC legacy body type %ls dna file. Please make sure the file exists.", *BodyTypeName);
 			}
 		}
 	}
@@ -411,7 +411,7 @@ bool FMetaHumanCharacterBodyIdentity::Init(const FString& InModelPath, const FSt
 
 	return true;
 #else
-	UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("body shape editor API only works with EditorOnly Data "));
+	UE_LOGF(LogMetaHumanCoreTechLib, Error, "body shape editor API only works with EditorOnly Data ");
 	return false;
 #endif
 }
@@ -931,7 +931,7 @@ void FMetaHumanCharacterBodyIdentity::FState::SetMetaHumanBodyType(EMetaHumanBod
 		{
 			FString BodyTypeName;
 			UEnum::GetValueAsString(InMetaHumanBodyType).Split("::", nullptr, &BodyTypeName);
-			UE_LOG(LogMetaHumanCoreTechLib, Warning, TEXT("failed to find legacy dna body type %s"), *BodyTypeName);
+			UE_LOGF(LogMetaHumanCoreTechLib, Warning, "failed to find legacy dna body type %ls", *BodyTypeName);
 		}
 	}
 	else if (InMetaHumanBodyType == EMetaHumanBodyType::BlendableBody && bFitFromLegacy)

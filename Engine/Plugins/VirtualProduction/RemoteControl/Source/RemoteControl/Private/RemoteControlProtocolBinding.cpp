@@ -196,7 +196,7 @@ namespace UE::RemoteControl::Private
 		{
 			if (RemoteControlTypeUtilities::IsSupportedMappingType(InProperty))
 			{
-				UE_LOG(LogRemoteControl, Error, TEXT("Property type %s is supported for mapping, but unhandled in EntityInterpolation::WriteProperty"), *InProperty->GetClass()->GetName());
+				UE_LOGF(LogRemoteControl, Error, "Property type %ls is supported for mapping, but unhandled in EntityInterpolation::WriteProperty", *InProperty->GetClass()->GetName());
 			}
 		}
 #endif
@@ -268,21 +268,21 @@ namespace UE::RemoteControl::Private
 		// Maps
 		else if (FMapProperty* MapProperty = CastField<FMapProperty>(InProperty))
 		{
-			UE_LOG(LogRemoteControl, Warning, TEXT("MapProperty not supported"));
+			UE_LOGF(LogRemoteControl, Warning, "MapProperty not supported");
 			return false;
 		}
 
 		// Sets
 		else if (FSetProperty* SetProperty = CastField<FSetProperty>(InProperty))
 		{
-			UE_LOG(LogRemoteControl, Warning, TEXT("SetProperty not supported"));
+			UE_LOGF(LogRemoteControl, Warning, "SetProperty not supported");
 			return false;
 		}
 
 			// Static arrays
 		else if (InProperty->ArrayDim > 1)
 		{
-			UE_LOG(LogRemoteControl, Warning, TEXT("Static arrays not supported"));
+			UE_LOGF(LogRemoteControl, Warning, "Static arrays not supported");
 			return false;
 		}
 
@@ -515,7 +515,7 @@ bool FRemoteControlProtocolEntity::ApplyProtocolValueToProperty(const double InP
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (Mappings.Num() <= 1)
 	{
-		UE_LOG(LogRemoteControl, Warning, TEXT("Binding doesn't container any range mappings."));
+		UE_LOGF(LogRemoteControl, Warning, "Binding doesn't container any range mappings.");
 		return true;
 	}
 
@@ -533,7 +533,7 @@ bool FRemoteControlProtocolEntity::ApplyProtocolValueToProperty(const double InP
 
 	if(!RemoteControlProperty->IsBound())
 	{
-		UE_LOG(LogRemoteControl, Warning, TEXT("Entity isn't bound to any objects."));
+		UE_LOGF(LogRemoteControl, Warning, "Entity isn't bound to any objects.");
 		return true;
 	}
 
@@ -550,7 +550,7 @@ bool FRemoteControlProtocolEntity::ApplyProtocolValueToProperty(const double InP
 
 	if (!RemoteControlTypeUtilities::IsSupportedMappingType(Property))
 	{
-		UE_LOG(LogRemoteControl, Warning, TEXT("Property type %s is unsupported for mapping."), *Property->GetClass()->GetName());
+		UE_LOGF(LogRemoteControl, Warning, "Property type %ls is unsupported for mapping.", *Property->GetClass()->GetName());
 		return true;
 	}
 

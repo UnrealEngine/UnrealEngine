@@ -192,7 +192,7 @@ void ADisplayClusterLightCardActor::Tick(float DeltaSeconds)
 	{
 		// @todo Using WP with MU can trigger this in -game if an actor was added prior to converting to an MU session, and that actor was deleted.
 		// It looks like the actor isn't being destroyed properly on the clients.
-		UE_LOG(LogDisplayClusterGame, Error, TEXT("Light Card Actor is missing components."));
+		UE_LOGF(LogDisplayClusterGame, Error, "Light Card Actor is missing components.");
 		return;
 	}
 	
@@ -706,13 +706,13 @@ void ADisplayClusterLightCardActor::SetWeakRootActorOwner(ADisplayClusterRootAct
 			Info.ExpireDuration = 10.0f;
 
 			FSlateNotificationManager::Get().AddNotification(Info);
-			UE_LOG(LogDisplayClusterGame, Error, TEXT("%s"), *ErrorMessage.ToString());
+			UE_LOGF(LogDisplayClusterGame, Error, "%ls", *ErrorMessage.ToString());
 
 			bHadRootActorMismatch = true;
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterGame, Verbose, TEXT("%s"), *ErrorMessage.ToString());
+			UE_LOGF(LogDisplayClusterGame, Verbose, "%ls", *ErrorMessage.ToString());
 		}
 #endif
 	}

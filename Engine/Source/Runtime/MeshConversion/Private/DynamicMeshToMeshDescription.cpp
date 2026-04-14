@@ -1401,7 +1401,7 @@ void FDynamicMeshToMeshDescription::ConvertTriangleAttributes(const FDynamicMesh
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("FDynamicMeshToMeshDescription::ConvertTriangleAttributes - could not create attribute named %s"), *AttrName.ToString());
+				UE_LOGF(LogTemp, Warning, "FDynamicMeshToMeshDescription::ConvertTriangleAttributes - could not create attribute named %ls", *AttrName.ToString());
 			}
 		}
 	}

@@ -35,7 +35,7 @@ public:
 
 		Singleton = this;
 
-		UE_LOG(LogPhysicsCore, Log, TEXT("APEX is deprecated. Destruction in future will be supported using Chaos Destruction."));
+		UE_LOGF(LogPhysicsCore, Log, "APEX is deprecated. Destruction in future will be supported using Chaos Destruction.");
 	}
 
 	virtual void OnInitPhys(FPhysScene* PhysScene)

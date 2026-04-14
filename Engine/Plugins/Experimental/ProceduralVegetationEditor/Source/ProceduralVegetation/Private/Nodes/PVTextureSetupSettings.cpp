@@ -110,7 +110,7 @@ void UPVTextureSetupSettings::BakeTextures()
 		bTexturesBaked = true;
 	}
 #else
-	UE_LOG(LogTemp, Display, TEXT("Baking Textures is not supported"));
+	UE_LOGF(LogTemp, Display, "Baking Textures is not supported");
 #endif
 }
 

@@ -195,28 +195,28 @@ void FRazerChromaDeviceModule::StartupModule()
 
 #if RAZER_CHROMA_SUPPORT
 
-	UE_LOG(LogRazerChroma, Log, TEXT("[%hs] Razer Chroma module starting..."), __func__);
+	UE_LOGF(LogRazerChroma, Log, "[%s] Razer Chroma module starting...", __func__);
 
 	const URazerChromaDevicesDeveloperSettings* Settings = GetDefault<URazerChromaDevicesDeveloperSettings>();
 
 	// Let us hotfix this stuff on or off in case it causes some issues
 	if (!Settings->IsRazerChromaEnabled())
 	{
-		UE_LOG(LogRazerChroma, Log, TEXT("[%hs] URazerChromaDevicesDeveloperSettings::IsRazerChromaEnabled is false, Razer Chroma will not be available."), __func__);
+		UE_LOGF(LogRazerChroma, Log, "[%s] URazerChromaDevicesDeveloperSettings::IsRazerChromaEnabled is false, Razer Chroma will not be available.", __func__);
 		return;
 	}
 	
 	RazerChromaEditorDLLHandle = UE::RazerChroma::GetChromaEditorDLL();
 	if (RazerChromaEditorDLLHandle == nullptr)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load DLL '%s'. Razer Chroma will not be available."), __func__, *UE::RazerChroma::GetRazerChromaDLLName());
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load DLL '%ls'. Razer Chroma will not be available.", __func__, *UE::RazerChroma::GetRazerChromaDLLName());
 		return;
 	}
 	
 	bLoadedDynamicAPISuccessfully = FRazerChromaEditorDynamicAPI::LoadAPI(RazerChromaEditorDLLHandle);
 	if (!bLoadedDynamicAPISuccessfully)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to load the Razer Chroma Editor Dynamic Library! Razer Chroma will not be available."), __func__);
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to load the Razer Chroma Editor Dynamic Library! Razer Chroma will not be available.", __func__);
 		return;
 	}
 
@@ -230,13 +230,13 @@ void FRazerChromaDeviceModule::StartupModule()
 	if (bLoadedDynamicAPISuccessfully)
 	{
 		IModularFeatures::Get().RegisterModularFeature(UE::RazerChroma::FeatureName, this);
-		UE_LOG(LogRazerChroma, Log, TEXT("[%hs] Razer Chroma module has successfully started!"), __func__);
+		UE_LOGF(LogRazerChroma, Log, "[%s] Razer Chroma module has successfully started!", __func__);
 
 		// If there is a default animation set, then we can set it here
 		if (const URazerChromaAnimationAsset* NewIdleAnimation = Settings->GetIdleAnimation())
 		{
 			URazerChromaFunctionLibrary::SetIdleAnimation(NewIdleAnimation);
-			UE_LOG(LogRazerChroma, Log, TEXT("[%hs] Set default Idle Animation to %s"), __func__, *NewIdleAnimation->GetAnimationName());
+			UE_LOGF(LogRazerChroma, Log, "[%s] Set default Idle Animation to %ls", __func__, *NewIdleAnimation->GetAnimationName());
 		}
 	}
 
@@ -244,7 +244,7 @@ void FRazerChromaDeviceModule::StartupModule()
 	// (i.e. you don't have any razer products) We don't want to error here, as that would be expected. 
 	if (Res == RZRESULT_DLL_NOT_FOUND)
 	{
-		UE_LOG(LogRazerChroma, Log, TEXT("[%hs] Failed to Init Razer Chroma Editor API. The Razer Synapse client is likely not installed on this machine. Error code %d (%s)"),
+		UE_LOGF(LogRazerChroma, Log, "[%s] Failed to Init Razer Chroma Editor API. The Razer Synapse client is likely not installed on this machine. Error code %d (%ls)",
 			__func__,
 			Res,
 			*FRazerChromaDeviceModule::RazerErrorToString(Res));
@@ -252,7 +252,7 @@ void FRazerChromaDeviceModule::StartupModule()
 	// If we failed for any other reason then it is not expected and we should log an error
 	else if (Res != RZRESULT_SUCCESS)
 	{
-		UE_LOG(LogRazerChroma, Error, TEXT("[%hs] Failed to Init Razer Chroma Editor API. Error code %d (%s)"),
+		UE_LOGF(LogRazerChroma, Error, "[%s] Failed to Init Razer Chroma Editor API. Error code %d (%ls)",
 			__func__,
 			Res,
 			*FRazerChromaDeviceModule::RazerErrorToString(Res));
@@ -260,7 +260,7 @@ void FRazerChromaDeviceModule::StartupModule()
 
 #else
 	
-	UE_LOG(LogRazerChroma, Log, TEXT("[%hs] RAZER_CHROMA_SUPPORT=0    No Razer Chroma Animation functionality will be available."), __func__);
+	UE_LOGF(LogRazerChroma, Log, "[%s] RAZER_CHROMA_SUPPORT=0    No Razer Chroma Animation functionality will be available.", __func__);
 
 #endif	// #if RAZER_CHROMA_SUPPORT
 }
@@ -297,9 +297,9 @@ TSharedPtr<IInputDevice> FRazerChromaDeviceModule::CreateInputDevice(const TShar
 	}
 	else
 	{
-		UE_LOG(LogRazerChroma, 
+		UE_LOGF(LogRazerChroma, 
 			Log, 
-			TEXT("[%hs] URazerChromaDevicesDeveloperSettings::ShouldCreateRazerInputDevice is false, we will not create the Razer Chroma input device. Device Properties will not work."), 
+			"[%s] URazerChromaDevicesDeveloperSettings::ShouldCreateRazerInputDevice is false, we will not create the Razer Chroma input device. Device Properties will not work.", 
 			__func__);
 	}
 #endif // RAZER_CHROMA_SUPPORT
@@ -338,9 +338,9 @@ void FRazerChromaDeviceModule::CleanupSDK()
 	// Doing all of the above _should_ reset the state of Razer peripherals to the user's
 	// default settings and make sure that the application is correctly removed from Razer Synapse...
 
-	UE_LOG(LogRazerChroma,
+	UE_LOGF(LogRazerChroma,
 		Log,
-		TEXT("[%hs] Razer Chroma Editor library cleaned up."),
+		"[%s] Razer Chroma Editor library cleaned up.",
 		__func__);
 }
 
@@ -361,7 +361,7 @@ void FRazerChromaDeviceModule::ForceReinitalize()
 
 	// And re-init
 	const RZRESULT Res = UE::RazerChroma::InitChromaSDK();
-	UE_CLOG(Res != RZRESULT_SUCCESS, LogRazerChroma, Error, TEXT("[%hs] Failed to Init Razer Chroma Editor API. Error code %d"), __func__, Res);
+	UE_CLOGF(Res != RZRESULT_SUCCESS, LogRazerChroma, Error, "[%s] Failed to Init Razer Chroma Editor API. Error code %d", __func__, Res);
 
 	// Ensure that we keep track of if we have loaded the API successfully or not for later.
 	bLoadedDynamicAPISuccessfully &= (Res == RZRESULT_SUCCESS);

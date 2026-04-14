@@ -504,11 +504,11 @@ struct FRHICommandCopyResourceDX11 final : public FRHICommand<FRHICommandCopyRes
 										else if (Result == ((HRESULT)WAIT_TIMEOUT))
 										{
 											// If key 1 cannot be acquired, the resource has already been shutdown or consumed by another reader
-											UE_LOG(LogElectraSamples, Warning, TEXT("AcquireSync timed out, DecoderOutput has likely been shut down already!"));
+											UE_LOGF(LogElectraSamples, Warning, "AcquireSync timed out, DecoderOutput has likely been shut down already!");
 										}
 										else
 										{
-											UE_LOG(LogElectraSamples, Warning, TEXT("AcquireSync failed with 0x%08x!"), Result);
+											UE_LOGF(LogElectraSamples, Warning, "AcquireSync failed with 0x%08x!", Result);
 										}
 									}
 								}
@@ -542,7 +542,7 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 	// Is this YCoCg data?
 	if (SampleFormat == EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4)
 	{
-		UE_LOG(LogElectraSamples, Error, TEXT("EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4 special conversion code not yet implemented!"));
+		UE_LOGF(LogElectraSamples, Error, "EMediaTextureSampleFormat::YCoCg_DXT5_Alpha_BC4 special conversion code not yet implemented!");
 		return false;
 	}
 

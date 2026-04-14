@@ -47,7 +47,7 @@ static void Command_ShowBinks()
 			const double DurationSeconds = It->GetDuration().GetTotalSeconds();
 			const double PlaybackCompletion = (DurationSeconds > 0.0) ? It->GetTime().GetTotalSeconds() / DurationSeconds : 0.0;
 
-			UE_LOG(LogBinkMoviePlayer, Display, TEXT("[%s] URL: %s, DrawStyle: %s, State: %s, PlaybackPercentage: %d%%"), *It->GetName(), *It->GetUrl(), DrawStyleStr, StateStr, static_cast<int>(PlaybackCompletion * 100.f));
+			UE_LOGF(LogBinkMoviePlayer, Display, "[%ls] URL: %ls, DrawStyle: %ls, State: %ls, PlaybackPercentage: %d%%", *It->GetName(), *It->GetUrl(), DrawStyleStr, StateStr, static_cast<int>(PlaybackCompletion * 100.f));
 		}
 	}
 }
@@ -291,19 +291,19 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 {
 	if (!BinkInitialize())
 	{
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: failed to initialize bink!"));
+		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: failed to initialize bink!");
 		return false;
 	}
 
 	if (Url.IsEmpty())
 	{
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed! Url is empty."));
+		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! Url is empty.");
 		return false;
 	}
 
 	if (IsPlaying()) 
 	{
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed! Already playing."));
+		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! Already playing.");
 		return false;
 	}
 
@@ -319,7 +319,7 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 	FPaths::NormalizeFilename(MoviePath);
 
 	if (!IAndroidPlatformFile::GetPlatformPhysical().FileExists(*MoviePath)) {
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed! File doesn't exist. URL :%s File :%s"), *Url, *MoviePath);
+		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! File doesn't exist. URL :%ls File :%ls", *Url, *MoviePath);
 		return false;
 	}
 
@@ -348,7 +348,7 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 
 	if(!bnk) 
 	{
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed! BinkHLOpen failed. URL: %s Error: %s"), *Url, UTF8_TO_TCHAR(BinkGetError()));
+		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed! BinkHLOpen failed. URL: %ls Error: %ls", *Url, UTF8_TO_TCHAR(BinkGetError()));
 		return false;
 	}
 
@@ -358,7 +358,7 @@ bool UBinkMediaPlayer::Open(const FString& Url)
 
 	if (!bink_textures)
 	{
-		UE_LOG(LogBinkMoviePlayer, Error, TEXT("UBinkMediaPlayer::Open: Failed to create CPU decode buffers. URL: %s"), *Url);
+		UE_LOGF(LogBinkMoviePlayer, Error, "UBinkMediaPlayer::Open: Failed to create CPU decode buffers. URL: %ls", *Url);
 		BinkCloseOnRenderThread(bnk, bink_textures);
 		return false;
 	}

@@ -441,7 +441,7 @@ void UMediaProfile::ApplyTimecodeProvider()
 		bool bResult = GEngine->SetTimecodeProvider(TimecodeProvider);
 		if (!bResult && TimecodeProvider)
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The Timecode Provider '%s' could not be initialized."), *TimecodeProvider->GetName());
+			UE_LOGF(LogMediaFrameworkUtilities, Warning, "The Timecode Provider '%ls' could not be initialized.", *TimecodeProvider->GetName());
 		}
 	}
 }
@@ -457,7 +457,7 @@ void UMediaProfile::ApplyCustomTimeStep()
 		bool bResult = GEngine->SetCustomTimeStep(CustomTimeStep);
 		if (!bResult && CustomTimeStep)
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("The Custom Time Step '%s' could not be initialized."), *CustomTimeStep->GetName());
+			UE_LOGF(LogMediaFrameworkUtilities, Warning, "The Custom Time Step '%ls' could not be initialized.", *CustomTimeStep->GetName());
 		}
 	}
 }
@@ -470,7 +470,7 @@ void UMediaProfile::Apply()
 
 	if (GEngine == nullptr)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("The MediaProfile '%s' could not be applied. The Engine is not initialized."), *GetName());
+		UE_LOGF(LogMediaFrameworkUtilities, Error, "The MediaProfile '%ls' could not be applied. The Engine is not initialized.", *GetName());
 		return;
 	}
 
@@ -514,7 +514,7 @@ void UMediaProfile::Reset()
 {
 	if (GEngine == nullptr)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("The MediaProfile '%s' could not be reset. The Engine is not initialized."), *GetName());
+		UE_LOGF(LogMediaFrameworkUtilities, Error, "The MediaProfile '%ls' could not be reset. The Engine is not initialized.", *GetName());
 		return;
 	}
 
@@ -561,7 +561,7 @@ void UMediaProfile::ResetTimecodeProvider()
 
 	if (!GEngine)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Cannot reset TimecodeProvider: GEngine is null."));
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "Cannot reset TimecodeProvider: GEngine is null.");
 		return; // keep state so caller can retry later
 	}
 
@@ -583,7 +583,7 @@ void UMediaProfile::ResetTimecodeProvider()
 		// If previous is invalid, reset to null before attempting to apply
 		if (PreviousTimecodeProvider && !IsValid(PreviousTimecodeProvider))
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Previous TimecodeProvider is no longer valid. Resetting to null."));
+			UE_LOGF(LogMediaFrameworkUtilities, Warning, "Previous TimecodeProvider is no longer valid. Resetting to null.");
 			PreviousTimecodeProvider = nullptr;
 		}
 
@@ -593,14 +593,14 @@ void UMediaProfile::ResetTimecodeProvider()
 		{
 			if (PreviousTimecodeProvider && IsValid(PreviousTimecodeProvider))
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning,
-					TEXT("The TimecodeProvider '%s' could not be initialized."),
+				UE_LOGF(LogMediaFrameworkUtilities, Warning,
+					"The TimecodeProvider '%ls' could not be initialized.",
 					*PreviousTimecodeProvider->GetName());
 			}
 			else
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning,
-					TEXT("Could not clear the TimecodeProvider."));
+				UE_LOGF(LogMediaFrameworkUtilities, Warning,
+					"Could not clear the TimecodeProvider.");
 			}
 		}
 	}
@@ -609,13 +609,13 @@ void UMediaProfile::ResetTimecodeProvider()
 		// Clarify whether it changed externally or our applied instance is gone
 		if (!bAppliedValid && AppliedTimecodeProvider)
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning,
-				TEXT("Previously applied TimecodeProvider is no longer valid. Not restoring."));
+			UE_LOGF(LogMediaFrameworkUtilities, Warning,
+				"Previously applied TimecodeProvider is no longer valid. Not restoring.");
 		}
 		else
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning,
-				TEXT("TimecodeProvider changed externally (current: '%s', previously applied: '%s'). Not restoring."),
+			UE_LOGF(LogMediaFrameworkUtilities, Warning,
+				"TimecodeProvider changed externally (current: '%ls', previously applied: '%ls'). Not restoring.",
 				*GetNameSafe(CurrentProvider), *GetNameSafe(AppliedTimecodeProvider));
 		}
 	}
@@ -642,7 +642,7 @@ void UMediaProfile::ResetCustomTimeStep()
 
 	if (!GEngine)
 	{
-		UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("Cannot reset CustomTimeStep: GEngine is null."));
+		UE_LOGF(LogMediaFrameworkUtilities, Warning, "Cannot reset CustomTimeStep: GEngine is null.");
 		return; // keep state so we can retry later
 	}
 
@@ -663,8 +663,8 @@ void UMediaProfile::ResetCustomTimeStep()
 		// If previous is invalid, reset to null to avoid passing a dead object
 		if (PreviousCustomTimeStep && !IsValid(PreviousCustomTimeStep))
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning,
-				TEXT("Previous Custom Time Step is no longer valid. Resetting to null."));
+			UE_LOGF(LogMediaFrameworkUtilities, Warning,
+				"Previous Custom Time Step is no longer valid. Resetting to null.");
 			PreviousCustomTimeStep = nullptr;
 		}
 
@@ -674,14 +674,14 @@ void UMediaProfile::ResetCustomTimeStep()
 		{
 			if (PreviousCustomTimeStep && IsValid(PreviousCustomTimeStep))
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning,
-					TEXT("The Custom Time Step '%s' could not be initialized."),
+				UE_LOGF(LogMediaFrameworkUtilities, Warning,
+					"The Custom Time Step '%ls' could not be initialized.",
 					*PreviousCustomTimeStep->GetName());
 			}
 			else
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Warning,
-					TEXT("Could not clear the Custom Time Step."));
+				UE_LOGF(LogMediaFrameworkUtilities, Warning,
+					"Could not clear the Custom Time Step.");
 			}
 		}
 	}
@@ -690,13 +690,13 @@ void UMediaProfile::ResetCustomTimeStep()
 		// Clarify why we’re not restoring
 		if (!bAppliedValid && AppliedCustomTimeStep)
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning,
-				TEXT("Previously applied Custom Time Step is no longer valid. Not restoring."));
+			UE_LOGF(LogMediaFrameworkUtilities, Warning,
+				"Previously applied Custom Time Step is no longer valid. Not restoring.");
 		}
 		else
 		{
-			UE_LOG(LogMediaFrameworkUtilities, Warning,
-				TEXT("Custom Time Step changed externally (current: '%s', previously applied: '%s'). Not restoring."),
+			UE_LOGF(LogMediaFrameworkUtilities, Warning,
+				"Custom Time Step changed externally (current: '%ls', previously applied: '%ls'). Not restoring.",
 				*GetNameSafe(CurrentCTS), *GetNameSafe(AppliedCustomTimeStep));
 		}
 	}

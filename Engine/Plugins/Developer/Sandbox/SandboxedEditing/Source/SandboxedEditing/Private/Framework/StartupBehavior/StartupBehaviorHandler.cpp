@@ -31,7 +31,7 @@ FStartupBehaviorHandler::FStartupBehaviorHandler(const TSharedRef<FSandboxSystem
 	// Track sandbox loads for last used tracking
 	LoadSandboxHandle = SandboxModel->OnLoadSandbox().AddRaw(this, &FStartupBehaviorHandler::OnSandboxLoaded);
 
-	UE_LOG(LogSandboxedEditing, Verbose, TEXT("StartupBehaviorHandler initialized"));
+	UE_LOGF(LogSandboxedEditing, Verbose, "StartupBehaviorHandler initialized");
 }
 
 FStartupBehaviorHandler::~FStartupBehaviorHandler()
@@ -53,17 +53,17 @@ FStartupBehaviorHandler::~FStartupBehaviorHandler()
 		SandboxModel->OnLoadSandbox().Remove(LoadSandboxHandle);
 	}
 
-	UE_LOG(LogSandboxedEditing, Verbose, TEXT("StartupBehaviorHandler destroyed"));
+	UE_LOGF(LogSandboxedEditing, Verbose, "StartupBehaviorHandler destroyed");
 }
 
 void FStartupBehaviorHandler::OnEditorInitialized(double Duration)
 {
-	UE_LOG(LogSandboxedEditing, Log, TEXT("Editor initialized in %.2f seconds, checking sandbox startup behavior"), Duration);
+	UE_LOGF(LogSandboxedEditing, Log, "Editor initialized in %.2f seconds, checking sandbox startup behavior", Duration);
 
 	// Check if another plugin already started a sandbox
 	if (SandboxModel->HasActiveSandbox())
 	{
-		UE_LOG(LogSandboxedEditing, Log, TEXT("Sandbox already active (%s), skipping startup behavior"),
+		UE_LOGF(LogSandboxedEditing, Log, "Sandbox already active (%ls), skipping startup behavior",
 			*SandboxModel->GetActiveSandboxName());
 		return;
 	}
@@ -103,7 +103,7 @@ bool FStartupBehaviorHandler::TryGetStartupBehaviorFromCommandLine(ESandboxStart
 	}
 	else
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("Unknown value for -SANDBOXSTARTUP: %s"), *BehaviorString);
+		UE_LOGF(LogSandboxedEditing, Warning, "Unknown value for -SANDBOXSTARTUP: %ls", *BehaviorString);
 		return false;
 	}
 }
@@ -123,7 +123,7 @@ void FStartupBehaviorHandler::ExecuteStartupBehavior()
 	const USandboxedEditingSettings* Settings = USandboxedEditingSettings::Get();
 	if (!Settings)
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("Failed to get SandboxedEditingSettings"));
+		UE_LOGF(LogSandboxedEditing, Warning, "Failed to get SandboxedEditingSettings");
 		return;
 	}
 
@@ -131,7 +131,7 @@ void FStartupBehaviorHandler::ExecuteStartupBehavior()
 	ESandboxStartupBehavior Behavior = Settings->StartupBehavior;
 	if (TryGetStartupBehaviorFromCommandLine(Behavior))
 	{
-		UE_LOG(LogSandboxedEditing, Log, TEXT("Using command line override for startup behavior: %d"), static_cast<int32>(Behavior));
+		UE_LOGF(LogSandboxedEditing, Log, "Using command line override for startup behavior: %d", static_cast<int32>(Behavior));
 	}
 
 	switch (Behavior)
@@ -153,24 +153,24 @@ void FStartupBehaviorHandler::ExecuteStartupBehavior()
 		break;
 
 	default:
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("Unknown startup behavior: %d"), static_cast<int32>(Behavior));
+		UE_LOGF(LogSandboxedEditing, Warning, "Unknown startup behavior: %d", static_cast<int32>(Behavior));
 		break;
 	}
 }
 
 void FStartupBehaviorHandler::HandleDoNothing()
 {
-	UE_LOG(LogSandboxedEditing, Verbose, TEXT("Startup behavior: Do Nothing"));
+	UE_LOGF(LogSandboxedEditing, Verbose, "Startup behavior: Do Nothing");
 	// Nothing to do - this is the default
 }
 
 void FStartupBehaviorHandler::HandlePromptToJoin()
 {
-	UE_LOG(LogSandboxedEditing, Log, TEXT("Startup behavior: Prompt to Join"));
+	UE_LOGF(LogSandboxedEditing, Log, "Startup behavior: Prompt to Join");
 
 	if (!FSlateApplication::IsInitialized())
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("Slate not initialized, cannot show prompt"));
+		UE_LOGF(LogSandboxedEditing, Warning, "Slate not initialized, cannot show prompt");
 		return;
 	}
 
@@ -204,7 +204,7 @@ void FStartupBehaviorHandler::HandlePromptToJoin()
 					CurrentNotification->ExpireAndFadeout();
 					CurrentNotification.Reset();
 				}
-				UE_LOG(LogSandboxedEditing, Log, TEXT("User chose to skip sandbox on startup"));
+				UE_LOGF(LogSandboxedEditing, Log, "User chose to skip sandbox on startup");
 			}),
 			SNotificationItem::CS_None
 		)
@@ -215,7 +215,7 @@ void FStartupBehaviorHandler::HandlePromptToJoin()
 
 void FStartupBehaviorHandler::HandleCreateNewSandbox()
 {
-	UE_LOG(LogSandboxedEditing, Log, TEXT("Startup behavior: Create New Sandbox"));
+	UE_LOGF(LogSandboxedEditing, Log, "Startup behavior: Create New Sandbox");
 
 	// Dismiss any active notification
 	if (CurrentNotification.IsValid())
@@ -235,7 +235,7 @@ void FStartupBehaviorHandler::HandleCreateNewSandbox()
 	FString NameTemplate;
 	if (TryGetNameTemplateFromCommandLine(NameTemplate))
 	{
-		UE_LOG(LogSandboxedEditing, Log, TEXT("Using command line override for name template: %s"), *NameTemplate);
+		UE_LOGF(LogSandboxedEditing, Log, "Using command line override for name template: %ls", *NameTemplate);
 	}
 	else
 	{
@@ -251,7 +251,7 @@ void FStartupBehaviorHandler::HandleCreateNewSandbox()
 
 	// Generate unique name (auto-increment if needed)
 	FString UniqueName = GenerateUniqueSandboxName(ResolvedBaseName);
-	UE_LOG(LogSandboxedEditing, Log, TEXT("Creating new sandbox with name: %s"), *UniqueName);
+	UE_LOGF(LogSandboxedEditing, Log, "Creating new sandbox with name: %ls", *UniqueName);
 
 	// Create the sandbox
 	FCreateSandboxArgs Args;
@@ -269,7 +269,7 @@ void FStartupBehaviorHandler::HandleCreateNewSandbox()
 	{
 		FText ErrorReason;
 		SandboxModel->CanCreateNewSandbox(UniqueName, &ErrorReason);
-		UE_LOG(LogSandboxedEditing, Error, TEXT("Failed to create sandbox '%s': %s"),
+		UE_LOGF(LogSandboxedEditing, Error, "Failed to create sandbox '%ls': %ls",
 			*UniqueName, *ErrorReason.ToString());
 		ShowErrorNotification(FText::Format(
 			LOCTEXT("Error.CreateFailed", "Failed to create sandbox: {0}"),
@@ -279,7 +279,7 @@ void FStartupBehaviorHandler::HandleCreateNewSandbox()
 
 void FStartupBehaviorHandler::HandleJoinPreviousSandbox()
 {
-	UE_LOG(LogSandboxedEditing, Log, TEXT("Startup behavior: Join Previous Sandbox"));
+	UE_LOGF(LogSandboxedEditing, Log, "Startup behavior: Join Previous Sandbox");
 
 	// Dismiss any active notification
 	if (CurrentNotification.IsValid())
@@ -298,7 +298,7 @@ void FStartupBehaviorHandler::HandleJoinPreviousSandbox()
 	// Check if we have a last used sandbox path
 	if (Settings->LastUsedSandboxPath.IsEmpty())
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("No previous sandbox found, creating new sandbox instead"));
+		UE_LOGF(LogSandboxedEditing, Warning, "No previous sandbox found, creating new sandbox instead");
 		HandleCreateNewSandbox();
 		return;
 	}
@@ -307,7 +307,7 @@ void FStartupBehaviorHandler::HandleJoinPreviousSandbox()
 	const TOptional<FSandboxInfo> InfoOptional = SandboxModel->GetSandboxInfo(Settings->LastUsedSandboxPath);
 	if (!InfoOptional.IsSet())
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("Previous sandbox no longer exists at path: %s, creating new sandbox instead"),
+		UE_LOGF(LogSandboxedEditing, Warning, "Previous sandbox no longer exists at path: %ls, creating new sandbox instead",
 			*Settings->LastUsedSandboxPath);
 
 		// Clear stale path
@@ -321,7 +321,7 @@ void FStartupBehaviorHandler::HandleJoinPreviousSandbox()
 	}
 
 	const FSandboxInfo& Info = InfoOptional.GetValue();
-	UE_LOG(LogSandboxedEditing, Log, TEXT("Loading previous sandbox: %s (path: %s)"),
+	UE_LOGF(LogSandboxedEditing, Log, "Loading previous sandbox: %ls (path: %ls)",
 		*Info.Name, *Info.SandboxRoot);
 
 	// Load the sandbox
@@ -333,7 +333,7 @@ void FStartupBehaviorHandler::HandleJoinPreviousSandbox()
 	}
 	else
 	{
-		UE_LOG(LogSandboxedEditing, Error, TEXT("Failed to load previous sandbox: %s, creating new sandbox instead"), *Info.Name);
+		UE_LOGF(LogSandboxedEditing, Error, "Failed to load previous sandbox: %ls, creating new sandbox instead", *Info.Name);
 
 		// Fallback to creating a new sandbox
 		HandleCreateNewSandbox();
@@ -344,14 +344,14 @@ FString FStartupBehaviorHandler::ResolveNamingTokens(const FString& Template)
 {
 	if (Template.IsEmpty())
 	{
-		UE_LOG(LogSandboxedEditing, Verbose, TEXT("Empty template, using fallback"));
+		UE_LOGF(LogSandboxedEditing, Verbose, "Empty template, using fallback");
 		return FallbackToTimestamp();
 	}
 
 	// Check if GEngine is available
 	if (GEngine == nullptr)
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("GEngine not available, using fallback naming"));
+		UE_LOGF(LogSandboxedEditing, Warning, "GEngine not available, using fallback naming");
 		return FallbackToTimestamp();
 	}
 
@@ -361,7 +361,7 @@ FString FStartupBehaviorHandler::ResolveNamingTokens(const FString& Template)
 
 	if (Subsystem == nullptr)
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("NamingTokens subsystem not available, using fallback naming"));
+		UE_LOGF(LogSandboxedEditing, Warning, "NamingTokens subsystem not available, using fallback naming");
 		return FallbackToTimestamp();
 	}
 
@@ -371,11 +371,11 @@ FString FStartupBehaviorHandler::ResolveNamingTokens(const FString& Template)
 
 	if (EvaluatedName.IsEmpty())
 	{
-		UE_LOG(LogSandboxedEditing, Warning, TEXT("Token evaluation resulted in empty string, using fallback"));
+		UE_LOGF(LogSandboxedEditing, Warning, "Token evaluation resulted in empty string, using fallback");
 		return FallbackToTimestamp();
 	}
 
-	UE_LOG(LogSandboxedEditing, Verbose, TEXT("Resolved naming tokens: '%s' -> '%s'"),
+	UE_LOGF(LogSandboxedEditing, Verbose, "Resolved naming tokens: '%ls' -> '%ls'",
 		*Template, *EvaluatedName);
 
 	return EvaluatedName;
@@ -388,7 +388,7 @@ FString FStartupBehaviorHandler::FallbackToTimestamp()
 		Now.GetYear(), Now.GetMonth(), Now.GetDay(),
 		Now.GetHour(), Now.GetMinute());
 
-	UE_LOG(LogSandboxedEditing, Verbose, TEXT("Using fallback timestamp name: %s"), *Fallback);
+	UE_LOGF(LogSandboxedEditing, Verbose, "Using fallback timestamp name: %ls", *Fallback);
 	return Fallback;
 }
 
@@ -402,7 +402,7 @@ FString FStartupBehaviorHandler::GenerateUniqueSandboxName(const FString& BaseNa
 		return BaseName;
 	}
 
-	UE_LOG(LogSandboxedEditing, Log, TEXT("Base name '%s' already exists, trying auto-increment"), *BaseName);
+	UE_LOGF(LogSandboxedEditing, Log, "Base name '%ls' already exists, trying auto-increment", *BaseName);
 
 	// Try with suffixes: BaseName_1, BaseName_2, etc.
 	for (int32 Suffix = 1; Suffix < 1000; ++Suffix)
@@ -410,7 +410,7 @@ FString FStartupBehaviorHandler::GenerateUniqueSandboxName(const FString& BaseNa
 		FString Candidate = FString::Printf(TEXT("%s_%d"), *BaseName, Suffix);
 		if (SandboxModel->CanCreateNewSandbox(Candidate, &ErrorReason))
 		{
-			UE_LOG(LogSandboxedEditing, Log, TEXT("Found unique name with suffix: %s"), *Candidate);
+			UE_LOGF(LogSandboxedEditing, Log, "Found unique name with suffix: %ls", *Candidate);
 			return Candidate;
 		}
 	}
@@ -418,8 +418,8 @@ FString FStartupBehaviorHandler::GenerateUniqueSandboxName(const FString& BaseNa
 	// Fallback to GUID for extreme edge case
 	FString Unique = FString::Printf(TEXT("%s_%s"), *BaseName,
 		*FGuid::NewGuid().ToString(EGuidFormats::Short));
-	UE_LOG(LogSandboxedEditing, Warning,
-		TEXT("Generated GUID-based name after 1000 iterations: %s"), *Unique);
+	UE_LOGF(LogSandboxedEditing, Warning,
+		"Generated GUID-based name after 1000 iterations: %ls", *Unique);
 	return Unique;
 }
 
@@ -483,7 +483,7 @@ void FStartupBehaviorHandler::OnSandboxLoaded()
 	{
 		Settings->LastUsedSandboxPath = CurrentPath;
 		Settings->SaveConfig();
-		UE_LOG(LogSandboxedEditing, Verbose, TEXT("Updated last used sandbox path: %s"), *CurrentPath);
+		UE_LOGF(LogSandboxedEditing, Verbose, "Updated last used sandbox path: %ls", *CurrentPath);
 	}
 }
 

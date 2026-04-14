@@ -131,7 +131,7 @@ void FHttpLogModel::ProcesEvent(FHttpRequestStarted&& Event)
 	}
 	else
 	{
-		UE_LOG(LogHttpInsights, Warning, TEXT("Request already pending"));
+		UE_LOGF(LogHttpInsights, Warning, "Request already pending");
 	}
 }
 
@@ -150,7 +150,7 @@ void FHttpLogModel::ProcesEvent(FHttpChunkRangeAdded&& Event)
 	}
 	else
 	{
-		UE_LOG(LogHttpInsights, Warning, TEXT("Failed to append chunk range info to pending request"));
+		UE_LOGF(LogHttpInsights, Warning, "Failed to append chunk range info to pending request");
 	}
 }
 
@@ -181,7 +181,7 @@ void FHttpLogModel::ProcesEvent(FHttpRequestCompleted&& Event)
 	}
 	else
 	{
-		UE_LOG(LogHttpInsights, Warning, TEXT("Unknown completed request"));
+		UE_LOGF(LogHttpInsights, Warning, "Unknown completed request");
 	}
 }
 

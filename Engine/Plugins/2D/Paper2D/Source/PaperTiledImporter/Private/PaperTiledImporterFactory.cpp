@@ -163,7 +163,7 @@ UObject* UPaperTiledImporterFactory::FactoryCreateText(UClass* InClass, UObject*
 	{
 		if (GlobalInfo.FileVersion != 1)
 		{
-			UE_LOG(LogPaperTiledImporter, Warning, TEXT("JSON exported from Tiled in file '%s' has an unknown version %d (expected version 1).  Parsing will continue but some things may not import correctly"), *NameForErrors, GlobalInfo.FileVersion);
+			UE_LOGF(LogPaperTiledImporter, Warning, "JSON exported from Tiled in file '%ls' has an unknown version %d (expected version 1).  Parsing will continue but some things may not import correctly", *NameForErrors, GlobalInfo.FileVersion);
 		}
 
 		// Parse the global properties
@@ -186,7 +186,7 @@ UObject* UPaperTiledImporterFactory::FactoryCreateText(UClass* InClass, UObject*
 		}
 		else
 		{
-			UE_LOG(LogPaperTiledImporter, Warning, TEXT("JSON exported from Tiled in file '%s' has no tile sets."), *NameForErrors);
+			UE_LOGF(LogPaperTiledImporter, Warning, "JSON exported from Tiled in file '%ls' has no tile sets.", *NameForErrors);
 			bLoadedSuccessfully = false;
 		}
 
@@ -203,7 +203,7 @@ UObject* UPaperTiledImporterFactory::FactoryCreateText(UClass* InClass, UObject*
 		}
 		else
 		{
-			UE_LOG(LogPaperTiledImporter, Warning, TEXT("JSON exported from Tiled in file '%s' has no layers."), *NameForErrors);
+			UE_LOGF(LogPaperTiledImporter, Warning, "JSON exported from Tiled in file '%ls' has no layers.", *NameForErrors);
 			bLoadedSuccessfully = false;
 		}
 
@@ -310,7 +310,7 @@ TSharedPtr<FJsonObject> UPaperTiledImporterFactory::ParseJSON(const FString& Fil
 			if (!bSilent)
 			{
 				//@TODO: PAPER2D: How to correctly surface import errors to the user?
-				UE_LOG(LogPaperTiledImporter, Warning, TEXT("Failed to parse tile map JSON file '%s'.  Error: '%s'"), *NameForErrors, *Reader->GetErrorMessage());
+				UE_LOGF(LogPaperTiledImporter, Warning, "Failed to parse tile map JSON file '%ls'.  Error: '%ls'", *NameForErrors, *Reader->GetErrorMessage());
 			}
 			return nullptr;
 		}
@@ -319,7 +319,7 @@ TSharedPtr<FJsonObject> UPaperTiledImporterFactory::ParseJSON(const FString& Fil
 	{
 		if (!bSilent)
 		{
-			UE_LOG(LogPaperTiledImporter, Warning, TEXT("Tile map JSON file '%s' was empty.  This tile map cannot be imported."), *NameForErrors);
+			UE_LOGF(LogPaperTiledImporter, Warning, "Tile map JSON file '%ls' was empty.  This tile map cannot be imported.", *NameForErrors);
 		}
 		return nullptr;
 	}
@@ -1135,10 +1135,10 @@ void FTiledObject::AddToSpriteGeometryCollection(const FVector2D& Offset, const 
 		}
 			break;
 		case ETiledObjectType::PlacedTile:
-			UE_LOG(LogPaperTiledImporter, Warning, TEXT("Ignoring Tiled Object of type PlacedTile"));
+			UE_LOGF(LogPaperTiledImporter, Warning, "Ignoring Tiled Object of type PlacedTile");
 			break;
 		case ETiledObjectType::Polyline:
-			UE_LOG(LogPaperTiledImporter, Warning, TEXT("Ignoring Tiled Object of type Polyline"));
+			UE_LOGF(LogPaperTiledImporter, Warning, "Ignoring Tiled Object of type Polyline");
 			break;
 		default:
 			ensureMsgf(false, TEXT("Unknown enumerant in ETiledObjectType"));
@@ -1232,7 +1232,7 @@ bool UPaperTiledImporterFactory::ConvertTileSets(FTileMapFromTiled& GlobalInfo, 
 			}
 			else
 			{
-				UE_LOG(LogPaperTiledImporter, Warning, TEXT("Failed to import tile set image '%s' referenced from tile set '%s'."), *TileSetData.ImagePath, *TileSetData.Name);
+				UE_LOGF(LogPaperTiledImporter, Warning, "Failed to import tile set image '%ls' referenced from tile set '%ls'.", *TileSetData.ImagePath, *TileSetData.Name);
 				bLoadedSuccessfully = false;
 			}
 
@@ -1245,7 +1245,7 @@ bool UPaperTiledImporterFactory::ConvertTileSets(FTileMapFromTiled& GlobalInfo, 
 			const uint8 NoTerrainMembershipIndex = 0xFF;
 			if (TileSetData.TerrainTypes.Num() > MaxTerrainTypes)
 			{
-				UE_LOG(LogPaperTiledImporter, Warning, TEXT("Tile set '%s' contains more than %d terrain types, ones above this will be ignored."), *TileSetData.Name, MaxTerrainTypes);
+				UE_LOGF(LogPaperTiledImporter, Warning, "Tile set '%ls' contains more than %d terrain types, ones above this will be ignored.", *TileSetData.Name, MaxTerrainTypes);
 			}
 			const int32 NumTerrainsToCopy = FMath::Min<int32>(TileSetData.TerrainTypes.Num(), MaxTerrainTypes);
 			for (int32 TerrainIndex = 0; TerrainIndex < NumTerrainsToCopy; ++TerrainIndex)

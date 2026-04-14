@@ -30,7 +30,7 @@ bool UDMXMVRRootNode::InitializeFromGeneralSceneDescriptionXml(const TSharedRef<
 	FXmlNode* RootNode = GeneralSceneDescriptionXml->GetRootNode();
 	if (!RootNode)
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot parse MVR file. Root node is invalid."));
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot parse MVR file. Root node is invalid.");
 		return false;
 	}
 
@@ -39,7 +39,7 @@ bool UDMXMVRRootNode::InitializeFromGeneralSceneDescriptionXml(const TSharedRef<
 	int32 VerMajor;
 	if (!LexTryParseString<int32>(VerMajor, *VerMajorString))
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Invalid MVR GeneralSceneDescription.xml. Major Version is not set."));
+		UE_LOGF(LogDMXRuntime, Warning, "Invalid MVR GeneralSceneDescription.xml. Major Version is not set.");
 		return false;
 	}
 
@@ -48,7 +48,7 @@ bool UDMXMVRRootNode::InitializeFromGeneralSceneDescriptionXml(const TSharedRef<
 	int32 VerMinor;
 	if (!LexTryParseString<int32>(VerMinor, *VerMinorString))
 	{
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Invalid MVR GeneralSceneDescription.xml. Minor Version is not set."));
+		UE_LOGF(LogDMXRuntime, Warning, "Invalid MVR GeneralSceneDescription.xml. Minor Version is not set.");
 		return false;
 	}
 

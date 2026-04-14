@@ -159,7 +159,7 @@ namespace NiagaraComponentPrivate
 						return FString();
 					}();
 
-				UE_LOG(LogNiagara, Log, TEXT("=========================== Begin Niagara Dump ==========================="));
+				UE_LOGF(LogNiagara, Log, "=========================== Begin Niagara Dump ===========================");
 				for (TObjectIterator<UNiagaraComponent> It; It; ++It)
 				{
 					UNiagaraComponent* Component = *It;
@@ -186,18 +186,18 @@ namespace NiagaraComponentPrivate
 
 					if (Component->PoolingMethod == ENCPoolMethod::FreeInPool)
 					{
-						UE_LOG(LogNiagara, Log, TEXT("Component '%s' Asset '%s' Free In Component Pool"), *GetNameSafe(Component), *GetNameSafe(NiagaraSystem));
+						UE_LOGF(LogNiagara, Log, "Component '%ls' Asset '%ls' Free In Component Pool", *GetNameSafe(Component), *GetNameSafe(NiagaraSystem));
 					}
 					else
 					{
-						UE_LOG(LogNiagara, Log, TEXT("Component '%s' Asset '%s' Actor '%s' is %s"), *GetNameSafe(Component), *GetNameSafe(NiagaraSystem), *GetNameSafe(Component->GetTypedOuter<AActor>()), Component->IsActive() ? TEXT("Active") : TEXT("Inactive"));
+						UE_LOGF(LogNiagara, Log, "Component '%ls' Asset '%ls' Actor '%ls' is %ls", *GetNameSafe(Component), *GetNameSafe(NiagaraSystem), *GetNameSafe(Component->GetTypedOuter<AActor>()), Component->IsActive() ? TEXT("Active") : TEXT("Inactive"));
 						if (FNiagaraSystemInstanceControllerPtr SystemInstanceController = Component->GetSystemInstanceController())
 						{
 							SystemInstanceController->DebugDump(bFullDump);
 						}
 					}
 				}
-				UE_LOG(LogNiagara, Log, TEXT("=========================== End Niagara Dump ==========================="));
+				UE_LOGF(LogNiagara, Log, "=========================== End Niagara Dump ===========================");
 			}
 		)
 	);
@@ -827,7 +827,7 @@ void UNiagaraComponent::ReleaseToPool()
 		// Only emit this warning if pooling is enabled. If it's not, all components will have PoolingMethod none.
 		if (UNiagaraComponentPool::Enabled() && FNiagaraUtilities::LogVerboseWarnings())
 		{	
-			UE_LOG(LogNiagara, Warning, TEXT("ReleaseToPool called but PoolingMethod is (%s) when it should be ENCPoolMethod::ManualRelease. Asset=%s Component=%s"), *StaticEnum<ENCPoolMethod>()->GetNameStringByValue(int64(PoolingMethod)), *GetPathNameSafe(Asset), *GetPathName());
+			UE_LOGF(LogNiagara, Warning, "ReleaseToPool called but PoolingMethod is (%ls) when it should be ENCPoolMethod::ManualRelease. Asset=%ls Component=%ls", *StaticEnum<ENCPoolMethod>()->GetNameStringByValue(int64(PoolingMethod)), *GetPathNameSafe(Asset), *GetPathName());
 		}
 		return;
 	}
@@ -1264,7 +1264,7 @@ bool UNiagaraComponent::InitializeSystem()
 
 		if (GIsAutomationTesting && GetAsset() != nullptr)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("UNiagaraComponent> System %s initialized."), *GetAsset()->GetPathName());
+			UE_LOGF(LogNiagara, Log, "UNiagaraComponent> System %ls initialized.", *GetAsset()->GetPathName());
 		}
 		return true;
 	}
@@ -1313,7 +1313,7 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 		DestroyInstance();
 		if (NiagaraComponentPrivate::GWarnNullAsset && !HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject | RF_ClassDefaultObject))
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to activate Niagara Component due to missing or invalid asset! (%s)"), *GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Failed to activate Niagara Component due to missing or invalid asset! (%ls)", *GetFullName());
 		}
 		return;
 	}
@@ -1595,7 +1595,7 @@ void UNiagaraComponent::DeactivateInternal(bool bIsScalabilityCull /* = false */
 		SCOPE_CYCLE_COUNTER(STAT_NiagaraComponentDeactivate);
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
 
-		//UE_LOG(LogNiagara, Log, TEXT("Deactivate: %p - %s - %s"), this, *Asset->GetName(), bIsScalabilityCull ? TEXT("Scalability") : TEXT(""));
+		//UE_LOGF(LogNiagara, Log, "Deactivate: %p - %ls - %ls", this, *Asset->GetName(), bIsScalabilityCull ? TEXT("Scalability") : TEXT(""));
 
 		// Don't deactivate in solo mode as we are not ticked by the world but rather the component
 		// Deactivating will cause the system to never Complete
@@ -1651,9 +1651,9 @@ void UNiagaraComponent::DeactivateImmediateInternal(bool bIsScalabilityCull)
 
 	Super::Deactivate();
 
-	//UE_LOG(LogNiagara, Log, TEXT("DeactivateImmediate: %p - %s - %s"), this, *Asset->GetName(), bIsScalabilityCull ? TEXT("Scalability") : TEXT(""));
+	//UE_LOGF(LogNiagara, Log, "DeactivateImmediate: %p - %ls - %ls", this, *Asset->GetName(), bIsScalabilityCull ? TEXT("Scalability") : TEXT(""));
 
-	//UE_LOG(LogNiagara, Log, TEXT("Deactivate %s"), *GetName());
+	//UE_LOGF(LogNiagara, Log, "Deactivate %ls", *GetName());
 
 	//Unregister with the scalability manager if this is a genuine deactivation from outside.
 	//The scalability manager itself can call this function when culling systems.
@@ -1742,7 +1742,7 @@ void UNiagaraComponent::PostSystemTick_GameThread()
 	{
 		// return early when we're in the middle of another object's postload phase, as ticking data interfaces and renderers might lead to failed assertions
 #if WITH_EDITOR || DO_CHECK
-		UE_LOG(LogNiagara, Warning, TEXT("Niagara component %s PostSystemTick_GameThread was called during PostLoad. This should not happen, as it can lead to dangling RT pointers."), *GetPathName());
+		UE_LOGF(LogNiagara, Warning, "Niagara component %ls PostSystemTick_GameThread was called during PostLoad. This should not happen, as it can lead to dangling RT pointers.", *GetPathName());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 #endif
 		return;
@@ -1824,7 +1824,7 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 	}
 #endif
 
-	//UE_LOG(LogNiagara, Log, TEXT("OnSystemComplete: %p - %s"), SystemInstance.Get(), *Asset->GetName());
+	//UE_LOGF(LogNiagara, Log, "OnSystemComplete: %p - %ls", SystemInstance.Get(), *Asset->GetName());
 	SetComponentTickEnabled(false);
 	SetActiveFlag(false);
 
@@ -1851,7 +1851,7 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 		bIsFullyComplete = true;
 		DestroyCullProxy();
 
-		//UE_LOG(LogNiagara, Log, TEXT("OnSystemFinished.Broadcast(this);: { %p -  %p - %s"), this, SystemInstance.Get(), *Asset->GetName());
+		//UE_LOGF(LogNiagara, Log, "OnSystemFinished.Broadcast(this);: { %p -  %p - %ls", this, SystemInstance.Get(), *Asset->GetName());
 #if WITH_EDITOR
 		// When in the editor do not invoke the system finished delegate if we are reconstrucing blueprint instances as they can have side effects.
 		// For example the finished delegate could destroy the actor, attach / remove components / etc
@@ -1860,7 +1860,7 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 		{
 			OnSystemFinished.Broadcast(this);
 		}
-		//UE_LOG(LogNiagara, Log, TEXT("OnSystemFinished.Broadcast(this);: } %p - %s"), SystemInstance.Get(), *Asset->GetName());
+		//UE_LOGF(LogNiagara, Log, "OnSystemFinished.Broadcast(this);: } %p - %ls", SystemInstance.Get(), *Asset->GetName());
 
 		if (PoolingMethod == ENCPoolMethod::AutoRelease)//Don't release back to the pool if we're completing due to scalability culling.
 		{
@@ -1879,9 +1879,9 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 		}
 		else if (bAutoDestroy)
 		{
-			//UE_LOG(LogNiagara, Log, TEXT("OnSystemComplete DestroyComponent();: { %p - %s"), SystemInstance.Get(), *Asset->GetName());
+			//UE_LOGF(LogNiagara, Log, "OnSystemComplete DestroyComponent();: { %p - %ls", SystemInstance.Get(), *Asset->GetName());
 			DestroyComponent();
-			//UE_LOG(LogNiagara, Log, TEXT("OnSystemComplete DestroyComponent();: } %p - %s"), SystemInstance.Get(), *Asset->GetName());
+			//UE_LOGF(LogNiagara, Log, "OnSystemComplete DestroyComponent();: } %p - %ls", SystemInstance.Get(), *Asset->GetName());
 		}
 		else
 		{
@@ -1914,7 +1914,7 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 						if (NiagaraComponentPrivate::GWarnAsleepCullReaction == 1 && GetAsset())
 						{
 							//If we're completing naturally, i.e. we're a burst/non-looping system then we shouldn't be using a mode reactivates the effect.
-							UE_LOG(LogNiagara, Warning, TEXT("Niagara Effect has completed naturally but has an effect type with the \"Asleep\" cull reaction. If an effect like this is culled before it can complete then it could leak into the scalability manager and be reactivated incorrectly. Please verify this is using the correct EffectType.\nComponent:%s\nSystem:%s")
+							UE_LOGF(LogNiagara, Warning, "Niagara Effect has completed naturally but has an effect type with the \"Asleep\" cull reaction. If an effect like this is culled before it can complete then it could leak into the scalability manager and be reactivated incorrectly. Please verify this is using the correct EffectType.\nComponent:%ls\nSystem:%ls"
 								, *GetFullName(), *GetFullNameSafe(GetAsset()));
 						}
 					}
@@ -1927,14 +1927,14 @@ void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 
 	if (GIsAutomationTesting && GetAsset() != nullptr)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("UNiagaraComponent> System %s completed."), *GetAsset()->GetPathName());
+		UE_LOGF(LogNiagara, Log, "UNiagaraComponent> System %ls completed.", *GetAsset()->GetPathName());
 	}
 }
 
 void UNiagaraComponent::DestroyInstance()
 {
-	//UE_LOG(LogNiagara, Log, TEXT("UNiagaraComponent::DestroyInstance: %p - %p  %s\n"), this, SystemInstance.Get(), *GetAsset()->GetFullName());
-	//UE_LOG(LogNiagara, Log, TEXT("DestroyInstance: %p - %s"), this, *Asset->GetName());
+	//UE_LOGF(LogNiagara, Log, "UNiagaraComponent::DestroyInstance: %p - %p  %ls\n", this, SystemInstance.Get(), *GetAsset()->GetFullName());
+	//UE_LOGF(LogNiagara, Log, "DestroyInstance: %p - %ls", this, *Asset->GetName());
 
 	SetActiveFlag(false);
 	UnregisterWithScalabilityManager();
@@ -2088,7 +2088,7 @@ bool UNiagaraComponent::IsReadyForOwnerToAutoDestroy() const
 
 void UNiagaraComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 {
-	//UE_LOG(LogNiagara, Log, TEXT("OnComponentDestroyed %p %p"), this, SystemInstanceController.Get());
+	//UE_LOGF(LogNiagara, Log, "OnComponentDestroyed %p %p", this, SystemInstanceController.Get());
 	//DestroyInstance();//Can't do this here as we can call this from inside the system instance currently during completion 
 
 	if (PoolingMethod != ENCPoolMethod::None)
@@ -2097,7 +2097,7 @@ void UNiagaraComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 		{
 			if (FNiagaraUtilities::LogVerboseWarnings())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("UNiagaraComponent::OnComponentDestroyed: Component (%p - %s) Asset (%s) is still pooled (%d) while destroying!"), this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
+				UE_LOGF(LogNiagara, Warning, "UNiagaraComponent::OnComponentDestroyed: Component (%p - %ls) Asset (%ls) is still pooled (%d) while destroying!", this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
 			}
 			if (FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World))
 			{
@@ -2111,7 +2111,7 @@ void UNiagaraComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 		{
 			if (FNiagaraUtilities::LogVerboseWarnings())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("UNiagaraComponent::OnComponentDestroyed: Component (%p - %s) Asset (%s) is still pooled (%d) while destroying and world it nullptr!"), this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
+				UE_LOGF(LogNiagara, Warning, "UNiagaraComponent::OnComponentDestroyed: Component (%p - %ls) Asset (%ls) is still pooled (%d) while destroying and world it nullptr!", this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
 			}
 		}
 
@@ -2182,7 +2182,7 @@ void UNiagaraComponent::OnUnregister()
 
 	if (SystemInstanceController)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("UNiagaraComponent::OnUnregister: %p  %s\n"), SystemInstanceController.Get(), *GetAsset()->GetFullName());
+		//UE_LOGF(LogNiagara, Log, "UNiagaraComponent::OnUnregister: %p  %ls\n", SystemInstanceController.Get(), *GetAsset()->GetFullName());
 
 		SystemInstanceController->Deactivate(true);
 
@@ -2212,7 +2212,7 @@ void UNiagaraComponent::ApplyWorldOffset(const FVector& InOffset, bool bWorldShi
 
 void UNiagaraComponent::BeginDestroy()
 {
-	//UE_LOG(LogNiagara, Log, TEXT("UNiagaraComponent::BeginDestroy(): %p - %d - %s\n"), this, ScalabilityManagerHandle, *GetAsset()->GetFullName());
+	//UE_LOGF(LogNiagara, Log, "UNiagaraComponent::BeginDestroy(): %p - %d - %ls\n", this, ScalabilityManagerHandle, *GetAsset()->GetFullName());
 
 	if (PoolingMethod != ENCPoolMethod::None)
 	{
@@ -2220,7 +2220,7 @@ void UNiagaraComponent::BeginDestroy()
 		{
 			if (FNiagaraUtilities::LogVerboseWarnings())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("UNiagaraComponent::BeginDestroy: Component (%p - %s) Asset (%s) is still pooled (%d) while destroying!"), this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
+				UE_LOGF(LogNiagara, Warning, "UNiagaraComponent::BeginDestroy: Component (%p - %ls) Asset (%ls) is still pooled (%d) while destroying!", this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
 			}
 
 			if (FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World))
@@ -2235,7 +2235,7 @@ void UNiagaraComponent::BeginDestroy()
 		{
 			if (FNiagaraUtilities::LogVerboseWarnings())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("UNiagaraComponent::BeginDestroy: Component (%p - %s) Asset (%s) is still pooled (%d) while destroying and world is nullptr!"), this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
+				UE_LOGF(LogNiagara, Warning, "UNiagaraComponent::BeginDestroy: Component (%p - %ls) Asset (%ls) is still pooled (%d) while destroying and world is nullptr!", this, *GetFullNameSafe(this), *GetFullNameSafe(Asset), int(PoolingMethod));
 			}
 		}
 
@@ -2510,7 +2510,7 @@ FPrimitiveSceneProxy* UNiagaraComponent::CreateSceneProxy()
 			EPSOPrecachePriority PSOPrecachePriority = ReadinessSettings.PSOPrecacheSettings.GetPriorityBoost();
 			if (CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
 			{
-				UE_LOG(LogNiagara, Verbose, TEXT("Skipping CreateSceneProxy for UNiagaraComponent %s (UNiagaraSystem PSOs are still compiling)"), *GetFullName());
+				UE_LOGF(LogNiagara, Verbose, "Skipping CreateSceneProxy for UNiagaraComponent %ls (UNiagaraSystem PSOs are still compiling)", *GetFullName());
 				return nullptr;
 			}
 		}
@@ -2788,7 +2788,7 @@ void UNiagaraComponent::SetVariableVec3(FName InVariableName, FVector InValue)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (!FitsIntoFloat(InValue))
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Setting variable %s on asset %s with value (%f, %f, %f), which does not fit into a FVector3f without losing precision! Consider using a position type instead if the input is a location."), *InVariableName.ToString(), *GetPathName(), InValue.X, InValue.Y, InValue.Z);
+		UE_LOGF(LogNiagara, Warning, "Setting variable %ls on asset %ls with value (%f, %f, %f), which does not fit into a FVector3f without losing precision! Consider using a position type instead if the input is a location.", *InVariableName.ToString(), *GetPathName(), InValue.X, InValue.Y, InValue.Z);
 	}
 #endif
 	FVector3f AsFloat(InValue);
@@ -3382,11 +3382,11 @@ void UNiagaraComponent::PostLoad()
 					FName UserKeyName = VarBase.GetName();
 					if (KeyName != UserKeyName)
 					{
-						UE_LOG(LogNiagara, Log, TEXT("InstanceParameterOverrides for %s has non-user keys in it! %s. Updating in PostLoad to User key."), *GetPathName(), *KeyName.ToString());
+						UE_LOGF(LogNiagara, Log, "InstanceParameterOverrides for %ls has non-user keys in it! %ls. Updating in PostLoad to User key.", *GetPathName(), *KeyName.ToString());
 						const FNiagaraVariant* FoundVar = InstanceParameterOverrides.Find(VarBase);
 						if (FoundVar != nullptr)
 						{
-							UE_LOG(LogNiagara, Warning, TEXT("InstanceParameterOverrides for %s has values for both keys in it! %s and %s. PostLoad keeping User version."), *GetPathName(), *KeyName.ToString(), *UserKeyName.ToString());
+							UE_LOGF(LogNiagara, Warning, "InstanceParameterOverrides for %ls has values for both keys in it! %ls and %ls. PostLoad keeping User version.", *GetPathName(), *KeyName.ToString(), *UserKeyName.ToString());
 						}
 						else
 						{
@@ -3424,11 +3424,11 @@ void UNiagaraComponent::PostLoad()
 					FName UserKeyName = VarBase.GetName();
 					if (KeyName != UserKeyName)
 					{
-						UE_LOG(LogNiagara, Log, TEXT("TemplateParameterOverrides for %s has non-user keys in it! %s. Updating in PostLoad to User key."), *GetPathName(), *KeyName.ToString());
+						UE_LOGF(LogNiagara, Log, "TemplateParameterOverrides for %ls has non-user keys in it! %ls. Updating in PostLoad to User key.", *GetPathName(), *KeyName.ToString());
 						const FNiagaraVariant* FoundVar = TemplateParameterOverrides.Find(VarBase);
 						if (FoundVar != nullptr)
 						{
-							UE_LOG(LogNiagara, Warning, TEXT("TemplateParameterOverrides for %s has values for both keys in it! %s and %s.  PostLoad keeping User version."), *GetPathName(), *KeyName.ToString(), *UserKeyName.ToString());
+							UE_LOGF(LogNiagara, Warning, "TemplateParameterOverrides for %ls has values for both keys in it! %ls and %ls.  PostLoad keeping User version.", *GetPathName(), *KeyName.ToString(), *UserKeyName.ToString());
 						}
 						else
 						{
@@ -3935,7 +3935,7 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 		if (!AssetDataInterface || !OverrideDataInterface)
 		{
 			const FNiagaraVariableBase* DIVariable = AssetExposedParameters.FindVariableFromDataInterfaceIndex(i);
-			UE_LOG(LogNiagara, Error, TEXT("null data interface found for Variable(%s) System(%s) will not run."), DIVariable ? *DIVariable->GetName().ToString() : TEXT("Unknown"), *GetNameSafe(Asset));
+			UE_LOGF(LogNiagara, Error, "null data interface found for Variable(%ls) System(%ls) will not run.", DIVariable ? *DIVariable->GetName().ToString() : TEXT("Unknown"), *GetNameSafe(Asset));
 			continue;
 		}
 
@@ -4001,11 +4001,11 @@ void FixInvalidDataInterfaceOverrides(TMap<FNiagaraVariableBase, FNiagaraVariant
 			UNiagaraDataInterface* DataInterface = Value.GetDataInterface();
 			if (DataInterface == nullptr)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Replaced null user parameter data interface with it's default.  Component: %s Override Source: %s Parameter Name: %s."), *OwningComponent->GetPathName(), *OverrideSource, *Variable.GetName().ToString());
+				UE_LOGF(LogNiagara, Warning, "Replaced null user parameter data interface with it's default.  Component: %ls Override Source: %ls Parameter Name: %ls.", *OwningComponent->GetPathName(), *OverrideSource, *Variable.GetName().ToString());
 			}
 			else if (DataInterface->GetClass() != Variable.GetType().GetClass())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Replaced invalid class '%s' user parameter data interface '%s' with it's default.  Component: %s Override Source: %s Parameter Name: %s."), *DataInterface->GetClass()->GetName(), *Variable.GetType().GetClass()->GetName(), *OwningComponent->GetPathName(), *OverrideSource, *Variable.GetName().ToString());
+				UE_LOGF(LogNiagara, Warning, "Replaced invalid class '%ls' user parameter data interface '%ls' with it's default.  Component: %ls Override Source: %ls Parameter Name: %ls.", *DataInterface->GetClass()->GetName(), *Variable.GetType().GetClass()->GetName(), *OwningComponent->GetPathName(), *OverrideSource, *Variable.GetName().ToString());
 				DataInterface = nullptr;
 			}
 			if (DataInterface == nullptr)
@@ -4074,11 +4074,11 @@ void UNiagaraComponent::FixInvalidUserParameterOverrideData()
 			UNiagaraDataInterface* DataInterface = OverrideParameters.GetDataInterface(ExistingVar);
 			if (DataInterface == nullptr)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("ParameterStore has null data interface '%s' for variable '%s' asset '%s', making a default."), *ExistingVar.GetType().GetClass()->GetName(), *ExistingVar.GetName().ToString(), *GetNameSafe(Asset));
+				UE_LOGF(LogNiagara, Log, "ParameterStore has null data interface '%ls' for variable '%ls' asset '%ls', making a default.", *ExistingVar.GetType().GetClass()->GetName(), *ExistingVar.GetName().ToString(), *GetNameSafe(Asset));
 			}
 			else if (DataInterface->GetClass() != ExistingVar.GetType().GetClass())
 			{
-				UE_LOG(LogNiagara, Log, TEXT("ParameterStore has invalid type '%s' data interface '%s' for variable '%s' asset '%s', making a default."), *DataInterface->GetClass()->GetName(), *ExistingVar.GetType().GetClass()->GetName(), *ExistingVar.GetName().ToString(), *GetNameSafe(Asset));
+				UE_LOGF(LogNiagara, Log, "ParameterStore has invalid type '%ls' data interface '%ls' for variable '%ls' asset '%ls', making a default.", *DataInterface->GetClass()->GetName(), *ExistingVar.GetType().GetClass()->GetName(), *ExistingVar.GetName().ToString(), *GetNameSafe(Asset));
 				DataInterface = nullptr;
 			}
 
@@ -4334,7 +4334,7 @@ void UNiagaraComponent::SetOverrideParameterStoreValue(const FNiagaraVariableBas
 			// Rather than crashing make a default and log a warning for investigation (see UE-314893).
 			UClass* DataInterfaceClass = InKey.GetType().GetClass();
 			check(DataInterfaceClass);
-			UE_LOG(LogNiagara, Log, TEXT("SetOverrideParameterStoreValue has null data interface '%s' for variable '%s' asset '%s', making a default."), *DataInterfaceClass->GetName(), *InKey.GetName().ToString(), *GetNameSafe(Asset));
+			UE_LOGF(LogNiagara, Log, "SetOverrideParameterStoreValue has null data interface '%ls' for variable '%ls' asset '%ls', making a default.", *DataInterfaceClass->GetName(), *InKey.GetName().ToString(), *GetNameSafe(Asset));
 
 			const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(this, RF_Transactional);
 			OriginalDI = NewObject<UNiagaraDataInterface>(this, DataInterfaceClass, NAME_None, DataInterfaceObjectFlags);
@@ -4628,7 +4628,7 @@ void UNiagaraComponent::SetAsset(UNiagaraSystem* InAsset, bool bResetExistingOve
 	{
 		if ( PoolingMethod != ENCPoolMethod::None )
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("SetAsset called on pooled component '%s' Before '%s' New '%s', pleased fix calling code to not do this."), *GetFullNameSafe(this), *GetFullNameSafe(Asset), * GetFullNameSafe(InAsset));
+			UE_LOGF(LogNiagara, Warning, "SetAsset called on pooled component '%ls' Before '%ls' New '%ls', pleased fix calling code to not do this.", *GetFullNameSafe(this), *GetFullNameSafe(Asset), * GetFullNameSafe(InAsset));
 		}
 	}
 
@@ -4803,7 +4803,7 @@ bool UNiagaraComponent::CheckPSOCacheIsReadyToRun()
 			EPSOPrecachePriority PSOPrecachePriorityBoost = ReadinessSettings.PSOPrecacheSettings.GetPriorityBoost();
 			if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && CheckPSOPrecachingAndBoostPriority(PSOPrecachePriorityBoost))
 			{
-				UE_LOG(LogNiagara, Verbose, TEXT("Skipping Niagara Activation for UNiagaraComponent %s (%s) (UNiagaraSystem PSOs are still compiling)"), *GetFullName(), *GetFullNameSafe(Asset));
+				UE_LOGF(LogNiagara, Verbose, "Skipping Niagara Activation for UNiagaraComponent %ls (%ls) (UNiagaraSystem PSOs are still compiling)", *GetFullName(), *GetFullNameSafe(Asset));
 				return false;
 			}
 		}
@@ -4812,7 +4812,7 @@ bool UNiagaraComponent::CheckPSOCacheIsReadyToRun()
 		{
 			if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && CheckEmitterPSOStillRunning())
 			{
-				UE_LOG(LogNiagara, Verbose, TEXT("Skipping Niagara Activation for UNiagaraComponent %s (%s) (PSOs are still compiling for critical emitters)"), *GetFullName(), *GetFullNameSafe(Asset));
+				UE_LOGF(LogNiagara, Verbose, "Skipping Niagara Activation for UNiagaraComponent %ls (%ls) (PSOs are still compiling for critical emitters)", *GetFullName(), *GetFullNameSafe(Asset));
 				return false;
 			}
 		}

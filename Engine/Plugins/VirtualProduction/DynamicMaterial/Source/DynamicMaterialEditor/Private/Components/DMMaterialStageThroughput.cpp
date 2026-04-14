@@ -778,7 +778,7 @@ int32 UDMMaterialStageThroughput::ResolveInputChannel(const TSharedRef<FDMMateri
 		
 		if (OutExpressions.IsEmpty())
 		{
-			UE_LOG(LogDynamicMaterialEditor, Error, TEXT("No expressions generated!"));
+			UE_LOGF(LogDynamicMaterialEditor, Error, "No expressions generated!");
 
 			UMaterialExpressionScalarParameter* NewExpression = InBuildState->GetBuildUtils().CreateExpression<UMaterialExpressionScalarParameter>(
 				UE_DM_NodeComment_Default

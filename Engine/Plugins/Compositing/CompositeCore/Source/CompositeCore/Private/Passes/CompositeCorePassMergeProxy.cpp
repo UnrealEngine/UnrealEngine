@@ -136,7 +136,7 @@ namespace UE
 				Inputs[0].Texture.ViewRect.Height()
 			);
 
-			UE_LOG(LogCompositeCore, VeryVerbose, TEXT("CompositeCore.Merge: %s"), ParentName);
+			UE_LOGF(LogCompositeCore, VeryVerbose, "CompositeCore.Merge: %ls", ParentName);
 
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 			const FSceneViewFamily* Family = InView.Family;

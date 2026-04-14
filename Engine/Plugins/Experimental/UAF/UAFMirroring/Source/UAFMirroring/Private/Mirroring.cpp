@@ -168,19 +168,19 @@ namespace UE::UAF
 		
 		if (InMirrorDataTable.MirrorAxis == EAxis::None)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("UAF::MirrorPose - No mirror axis provided."));
+			UE_LOGF(LogAnimation, Warning, "UAF::MirrorPose - No mirror axis provided.");
 			return;
 		}
 
 		if (SourceLODBoneNum == 0)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("UAF::MirrorPose - Attempting to mirror an empty pose."));
+			UE_LOGF(LogAnimation, Warning, "UAF::MirrorPose - Attempting to mirror an empty pose.");
 			return;
 		}
 
 		if (InOutLODPose.IsAdditive())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("UAF::MirrorPose - Attempting to mirror an additive pose."));
+			UE_LOGF(LogAnimation, Warning, "UAF::MirrorPose - Attempting to mirror an additive pose.");
 			return;
 		}
 		
@@ -218,19 +218,19 @@ namespace UE::UAF
 		
 		if (InMirrorAxis == EAxis::None )
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("UAF::MirrorPose - No mirror axis provided."));
+			UE_LOGF(LogAnimation, Warning, "UAF::MirrorPose - No mirror axis provided.");
 			return;
 		}
 
 		if (SourceLODBoneNum == 0)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("UAF::MirrorPose - Attempting to mirror an empty pose."));
+			UE_LOGF(LogAnimation, Warning, "UAF::MirrorPose - Attempting to mirror an empty pose.");
 			return;
 		}
 
 		if (InOutLODPose.IsAdditive())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("UAF::MirrorPose - Attempting to mirror an additive pose."));
+			UE_LOGF(LogAnimation, Warning, "UAF::MirrorPose - Attempting to mirror an additive pose.");
 			return;
 		}
 		

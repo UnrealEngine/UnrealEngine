@@ -106,7 +106,7 @@ void FTileDataLayer::Evict()
 
 	if (OldNum > AllUncompressedTiles.Num() && EndTime - StartTime > 1.0)
 	{
-		UE_LOG(LogGPULightmass, Log, TEXT("CPU tile management: evicted %d tiles in %s, released %.2fMB"), OldNum - AllUncompressedTiles.Num(), *FPlatformTime::PrettyTime(EndTime - StartTime), EvictedMemorySize / 1024.0f / 1024.0f);
+		UE_LOGF(LogGPULightmass, Log, "CPU tile management: evicted %d tiles in %ls, released %.2fMB", OldNum - AllUncompressedTiles.Num(), *FPlatformTime::PrettyTime(EndTime - StartTime), EvictedMemorySize / 1024.0f / 1024.0f);
 	}
 }
 

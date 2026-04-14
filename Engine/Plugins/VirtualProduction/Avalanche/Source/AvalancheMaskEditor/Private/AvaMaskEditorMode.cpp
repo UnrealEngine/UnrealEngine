@@ -419,11 +419,11 @@ UAvaMask2DBaseModifier* UAvaMaskEditorMode::FindOrAddMaskModifier(AActor* InActo
 		{
 			if (InsertOp.FailReason)
 			{
-				UE_LOG(LogAvaMaskEditor, Error, TEXT("Error inserting Mask modifier: %s"), *InsertOp.FailReason->ToString());
+				UE_LOGF(LogAvaMaskEditor, Error, "Error inserting Mask modifier: %ls", *InsertOp.FailReason->ToString());
 			}
 			else
 			{
-				UE_LOG(LogAvaMaskEditor, Error, TEXT("Error inserting Mask modifier."));
+				UE_LOGF(LogAvaMaskEditor, Error, "Error inserting Mask modifier.");
 			}
 		}
 		else

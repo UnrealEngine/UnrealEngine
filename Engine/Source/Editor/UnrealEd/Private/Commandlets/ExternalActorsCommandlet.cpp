@@ -29,13 +29,13 @@ UExternalActorsCommandlet::UExternalActorsCommandlet(const FObjectInitializer& O
 UWorld* UExternalActorsCommandlet::LoadWorld(const FString& LevelToLoad)
 {
 	SET_WARN_COLOR(COLOR_WHITE);
-	UE_LOG(LogExternalActorsCommandlet, Log, TEXT("Loading level %s."), *LevelToLoad);
+	UE_LOGF(LogExternalActorsCommandlet, Log, "Loading level %ls.", *LevelToLoad);
 	CLEAR_WARN_COLOR();
 
 	UPackage* MapPackage = LoadPackage(nullptr, *LevelToLoad, LOAD_None);
 	if (!MapPackage)
 	{
-		UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Error loading %s."), *LevelToLoad);
+		UE_LOGF(LogExternalActorsCommandlet, Error, "Error loading %ls.", *LevelToLoad);
 		return nullptr;
 	}
 
@@ -54,13 +54,13 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 	{
 		if (bRepair)
 		{
-			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Bad parameters: -repair cannot be used with -disable"));
+			UE_LOGF(LogExternalActorsCommandlet, Error, "Bad parameters: -repair cannot be used with -disable");
 			return 1;
 		}
 
 		if (bEnable)
 		{
-			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Bad parameters: -enable cannot be used with -disable"));
+			UE_LOGF(LogExternalActorsCommandlet, Error, "Bad parameters: -enable cannot be used with -disable");
 			return 1;
 		}
 
@@ -68,7 +68,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 	}
 	else if (bForce || bReport || bListMaps || DumpCSVFile.Len())
 	{
-		UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Bad parameters: -force, -report, -listmaps and -dumpcsv can only be used along with -disable"));
+		UE_LOGF(LogExternalActorsCommandlet, Error, "Bad parameters: -force, -report, -listmaps and -dumpcsv can only be used along with -disable");
 		return 1;
 	}
 
@@ -76,7 +76,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 
-		UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Waiting for asset registry..."));
+		UE_LOGF(LogExternalActorsCommandlet, Display, "Waiting for asset registry...");
 		AssetRegistryModule.Get().SearchAllAssets(true);
 
 		TArray<FAssetData> WorldAssets;
@@ -117,11 +117,11 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 						.DateModified = DateModified
 					});
 
-					UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Level '%s' is a potential candidate to have external actors disabled (%d)."), *WorldAsset.GetSoftObjectPath().ToString(), WorldExternalActors.Num());
+					UE_LOGF(LogExternalActorsCommandlet, Display, "Level '%ls' is a potential candidate to have external actors disabled (%d).", *WorldAsset.GetSoftObjectPath().ToString(), WorldExternalActors.Num());
 				}
 				else
 				{
-					UE_LOG(LogExternalActorsCommandlet, Verbose, TEXT("Level '%s' is not a potential candidate to have external actors disabled (%d)."), *WorldAsset.GetSoftObjectPath().ToString(), WorldExternalActors.Num());
+					UE_LOGF(LogExternalActorsCommandlet, Verbose, "Level '%ls' is not a potential candidate to have external actors disabled (%d).", *WorldAsset.GetSoftObjectPath().ToString(), WorldExternalActors.Num());
 				}
 			}
 		}
@@ -131,7 +131,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 			FArchive* LogFile = IFileManager::Get().CreateFileWriter(*DumpCSVFile);
 			if (!LogFile)
 			{
-				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot create csv file '%s'"), *DumpCSVFile);
+				UE_LOGF(LogExternalActorsCommandlet, Error, "Cannot create csv file '%ls'", *DumpCSVFile);
 				return 1;
 			}
 
@@ -159,7 +159,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 	{
 		if (!FFileHelper::LoadFileToStringArray(MapList, *MapListFile))
 		{
-			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Invalid map list filename"));
+			UE_LOGF(LogExternalActorsCommandlet, Error, "Invalid map list filename");
 			return 1;
 		}
 	}
@@ -167,7 +167,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 	{
 		if (Tokens.Num() < 1)
 		{
-			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Missing map name"));
+			UE_LOGF(LogExternalActorsCommandlet, Error, "Missing map name");
 			return 1;
 		}
 
@@ -180,7 +180,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		FString FullMapName;
 		if (!FPackageName::SearchForPackageOnDisk(MapName, &FullMapName))
 		{
-			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Unknown level '%s'"), *MapName);
+			UE_LOGF(LogExternalActorsCommandlet, Error, "Unknown level '%ls'", *MapName);
 			Result = 0;
 			continue;
 		}
@@ -189,7 +189,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		UWorld* MainWorld = LoadWorld(FullMapName);
 		if (!MainWorld)
 		{
-			UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Unknown world '%s'"), *FullMapName);
+			UE_LOGF(LogExternalActorsCommandlet, Error, "Unknown world '%ls'", *FullMapName);
 			Result = 0;
 			continue;
 		}
@@ -201,7 +201,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		{
 			if (!MainWorld->PersistentLevel->IsUsingExternalActors())
 			{
-				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for level '%s' (already disabled)"), *FullMapName);
+				UE_LOGF(LogExternalActorsCommandlet, Error, "Cannot disable external actors for level '%ls' (already disabled)", *FullMapName);
 				Result = 0;
 				continue;
 			}
@@ -220,7 +220,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 					}
 					else
 					{
-						UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' with streaming enabled"), *FullMapName);
+						UE_LOGF(LogExternalActorsCommandlet, Error, "Cannot disable external actors for partitioned level '%ls' with streaming enabled", *FullMapName);
 						NumErrors++;
 					}
 				}
@@ -229,18 +229,18 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 				{
 					if (DataLayerManager->GetDataLayerInstances().Num())
 					{
-						UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot disable external actors for partitioned level '%s' with data layers"), *FullMapName);
+						UE_LOGF(LogExternalActorsCommandlet, Error, "Cannot disable external actors for partitioned level '%ls' with data layers", *FullMapName);
 						NumErrors++;
 					}
 				}
 
 				if (!NumErrors)
 				{
-					UE_LOG(LogExternalActorsCommandlet, Display, TEXT("External actors for partitioned level '%s' can be disabled"), *FullMapName);
+					UE_LOGF(LogExternalActorsCommandlet, Display, "External actors for partitioned level '%ls' can be disabled", *FullMapName);
 				}
 				else if (bForce)
 				{
-					UE_LOG(LogExternalActorsCommandlet, Display, TEXT("External actors for partitioned level '%s' will be forcibly disabled"), *FullMapName);
+					UE_LOGF(LogExternalActorsCommandlet, Display, "External actors for partitioned level '%ls' will be forcibly disabled", *FullMapName);
 				}
 				else
 				{
@@ -263,7 +263,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 					if (!UWorldPartition::RemoveWorldPartition(WorldPartition->GetWorld()->GetWorldSettings()))
 					{
 						WorldPartition->Uninitialize();
-						UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Error disabling external actors for partitioned level '%s'"), *FullMapName);
+						UE_LOGF(LogExternalActorsCommandlet, Error, "Error disabling external actors for partitioned level '%ls'", *FullMapName);
 						Result = 0;
 						continue;
 					}
@@ -308,7 +308,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		{
 			if (MainWorld->PersistentLevel->IsUsingExternalActors())
 			{
-				UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Cannot enable external actors for level '%s' (already enabled)"), *FullMapName);
+				UE_LOGF(LogExternalActorsCommandlet, Error, "Cannot enable external actors for level '%ls' (already enabled)", *FullMapName);
 				Result = 0;
 				continue;
 			}
@@ -379,7 +379,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 
 							if (!MainPackageActor)
 							{
-								UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Missing main actor for file '%s'"), *Filename);
+								UE_LOGF(LogExternalActorsCommandlet, Error, "Missing main actor for file '%ls'", *Filename);
 
 								if (bRepair)
 								{
@@ -402,9 +402,9 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 							{
 								if (AActor** ExistingActor = ActorGuids.Find(MainPackageActor->GetActorGuid()))
 								{
-									UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Duplicated actor guid '%s' for file'%s':"), *MainPackageActor->GetActorGuid().ToString(), *Filename);
-									UE_LOG(LogExternalActorsCommandlet, Error, TEXT("\tActor 1: %s (ignore)"), *(*ExistingActor)->GetName())
-									UE_LOG(LogExternalActorsCommandlet, Error, TEXT("\tActor 2: %s (keep)"), *MainPackageActor->GetName());									
+									UE_LOGF(LogExternalActorsCommandlet, Error, "Duplicated actor guid '%ls' for file'%ls':", *MainPackageActor->GetActorGuid().ToString(), *Filename);
+									UE_LOGF(LogExternalActorsCommandlet, Error, "\tActor 1: %ls (ignore)", *(*ExistingActor)->GetName())
+									UE_LOGF(LogExternalActorsCommandlet, Error, "\tActor 2: %ls (keep)", *MainPackageActor->GetName());									
 
 									if (bRepair)
 									{
@@ -421,9 +421,9 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 
 									if (MainPackageActor->GetPackage()->GetName() != ActorPackageName)
 									{
-										UE_LOG(LogExternalActorsCommandlet, Warning, TEXT("Mismatched actor filename for actor '%s':"), *MainPackageActor->GetName());
-										UE_LOG(LogExternalActorsCommandlet, Warning, TEXT("\t Current filename: %s"), *MainPackageActor->GetPackage()->GetName());
-										UE_LOG(LogExternalActorsCommandlet, Warning, TEXT("\tExpected filename: %s"), *ActorPackageName);										
+										UE_LOGF(LogExternalActorsCommandlet, Warning, "Mismatched actor filename for actor '%ls':", *MainPackageActor->GetName());
+										UE_LOGF(LogExternalActorsCommandlet, Warning, "\t Current filename: %ls", *MainPackageActor->GetPackage()->GetName());
+										UE_LOGF(LogExternalActorsCommandlet, Warning, "\tExpected filename: %ls", *ActorPackageName);										
 									}
 
 									ActorGuids.Add(MainPackageActor->GetActorGuid(), MainPackageActor);
@@ -432,7 +432,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 						}
 						else
 						{
-							UE_LOG(LogExternalActorsCommandlet, Error, TEXT("Invalid actor file '%s'"), *Filename);
+							UE_LOGF(LogExternalActorsCommandlet, Error, "Invalid actor file '%ls'", *Filename);
 
 							if (bRepair)
 							{
@@ -454,7 +454,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		for (UPackage* PackageToSave : PackagesToSave)
 		{
 			const FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToSave);
-			UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Saving package '%s'"), *PackageFileName);
+			UE_LOGF(LogExternalActorsCommandlet, Display, "Saving package '%ls'", *PackageFileName);
 
 			bool bCanSavePackage = true;
 			if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*PackageFileName))
@@ -479,7 +479,7 @@ int32 UExternalActorsCommandlet::Main(const FString& Params)
 		for (const FString& PackageToDelete : PackagesToDelete)
 		{
 			const FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToDelete);
-			UE_LOG(LogExternalActorsCommandlet, Display, TEXT("Deleting package '%s'"), *PackageFileName);
+			UE_LOGF(LogExternalActorsCommandlet, Display, "Deleting package '%ls'", *PackageFileName);
 
 			PackageHelper.Delete(*PackageToDelete);
 		}

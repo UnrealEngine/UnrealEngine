@@ -42,14 +42,14 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 	int Version;
 	if (!JsonObj->TryGetNumberField(TEXT("version"), Version))
 	{
-		UE_LOG(LogHarmonixJsonImporter, Warning, TEXT("Failed to read version number importing Fusion Patch."));
+		UE_LOGF(LogHarmonixJsonImporter, Warning, "Failed to read version number importing Fusion Patch.");
 		return false;
 	}
 
 	static const int kMinVersion = 1;
 	if (Version < kMinVersion)
 	{
-		UE_LOG(LogHarmonixJsonImporter, Warning, TEXT("Bad version number importing Fusion Patch! \"version\" = %d, must be >= %d)"), Version, kMinVersion);
+		UE_LOGF(LogHarmonixJsonImporter, Warning, "Bad version number importing Fusion Patch! \"version\" = %d, must be >= %d)", Version, kMinVersion);
 	};
 	
 	// import patch settings and keyzones first
@@ -60,7 +60,7 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 		TSharedPtr<FJsonObject> PresetObject = nullptr;
 		if (!TryGetObject(ArrayValue, PresetObject))
 		{
-			UE_LOG(LogFusionPatchJsonImporter, Warning, TEXT("Unable to parse Preset in json"));
+			UE_LOGF(LogFusionPatchJsonImporter, Warning, "Unable to parse Preset in json");
 			continue;
 		}
 
@@ -71,13 +71,13 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 			TSharedPtr<FJsonObject> PresetJson = nullptr;
 			if (!TryGetObject(Value, PresetJson))
 			{
-				UE_LOG(LogFusionPatchJsonImporter, Warning, TEXT("Unable to parse preset in json"));
+				UE_LOGF(LogFusionPatchJsonImporter, Warning, "Unable to parse preset in json");
 				continue;
 			}
 			
 			if (!FSettingsJsonImporter::TryParseJson(PresetJson, PatchSettingsImport))
 			{
-				UE_LOG(LogFusionPatchJsonImporter, Warning, TEXT("Unable to parse preset in json"));
+				UE_LOGF(LogFusionPatchJsonImporter, Warning, "Unable to parse preset in json");
 				continue;
 			}
 			// we only support one "preset" and that's the settings
@@ -117,13 +117,13 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 
 		if (!FSettingsJsonImporter::TryParseJson(KeyzoneValue, Settings))
 		{
-			UE_LOG(LogFusionPatchJsonImporter, Warning, TEXT("Unable to parse keyzone json"));
+			UE_LOGF(LogFusionPatchJsonImporter, Warning, "Unable to parse keyzone json");
 			continue;
 		}
 
 		if (Settings.SamplePath.EndsWith(TEXT(".mogg")))
 		{
-			UE_LOG(LogFusionPatchJsonImporter, Warning, TEXT("Found mogg keyzone (%s). Will look for a .wav in the same folder."), *Settings.SamplePath);
+			UE_LOGF(LogFusionPatchJsonImporter, Warning, "Found mogg keyzone (%ls). Will look for a .wav in the same folder.", *Settings.SamplePath);
 			Settings.SamplePath = Settings.SamplePath.Replace(TEXT(".mogg"), TEXT(".wav"));
 		}
 
@@ -132,7 +132,7 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 		if (!FPaths::FileExists(ImportPath))
 		{
 			OutErrors.Add(FString::Printf(TEXT("Keyzone Idx = %d: Sample Path is invalid: %s"), KeyzoneIdx, *ImportPath));
-			UE_LOG(LogFusionPatchJsonImporter, Error, TEXT("Failed to import FusionPatch. Sample Path is invalid: %s"), *ImportPath);
+			UE_LOGF(LogFusionPatchJsonImporter, Error, "Failed to import FusionPatch. Sample Path is invalid: %ls", *ImportPath);
 			AllFilesExist = false;
 			continue;
 		}
@@ -148,7 +148,7 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 	if (!AllFilesExist)
 	{
 		OutErrors.Add(FString::Printf(TEXT("Not all sample paths point to valid files on disk")));
-		UE_LOG(LogFusionPatchJsonImporter, Error, TEXT("Failed to import FusionPatch. Not all sample paths point to valid files on disk"));
+		UE_LOGF(LogFusionPatchJsonImporter, Error, "Failed to import FusionPatch. Not all sample paths point to valid files on disk");
 		return false;
 	}
 
@@ -182,7 +182,7 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 			FString SamplePath = KeyzonesImported[KeyzoneIdx].SamplePath;
 			FString AssetName = ImportedAssets[KeyzoneIdx]->GetName();
 			OutErrors.Add(FString::Printf(TEXT("Imported asset (Name: %s) failed to map asset (%s) to keyzone: %d"), *AssetName, *SamplePath, KeyzoneIdx));
-			UE_LOG(LogFusionPatchJsonImporter, Error, TEXT("Failed to import FusionPatch. Imported asset (Name: %s) failed to map asset (%s) to keyzone: %d"), *AssetName, *SamplePath, KeyzoneIdx);
+			UE_LOGF(LogFusionPatchJsonImporter, Error, "Failed to import FusionPatch. Imported asset (Name: %ls) failed to map asset (%ls) to keyzone: %d", *AssetName, *SamplePath, KeyzoneIdx);
 			continue;
 		}
 
@@ -191,7 +191,7 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 			FString SamplePath = KeyzonesImported[KeyzoneIdx].SamplePath;
 			FString AssetName = AudioSampleFiles[KeyzoneIdx];
 			OutErrors.Add(FString::Printf(TEXT("Imported asset (Name: %s) failed to map file (%s) to keyzone: %d"), *AssetName, *SamplePath, KeyzoneIdx));
-			UE_LOG(LogFusionPatchJsonImporter, Error, TEXT("Failed to import FusionPatch. Imported asset (Name: %s) failed to map asset (%s) to keyzone: %d"), *AssetName, *SamplePath, KeyzoneIdx);
+			UE_LOGF(LogFusionPatchJsonImporter, Error, "Failed to import FusionPatch. Imported asset (Name: %ls) failed to map asset (%ls) to keyzone: %d", *AssetName, *SamplePath, KeyzoneIdx);
 			continue;
 		}
 
@@ -201,7 +201,7 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 			{
 				USoundWave* SoundWave = Cast<USoundWave>(Asset);
 				FString Filename = SoundWave->AssetImportData->GetFirstFilename();
-				UE_LOG(LogFusionPatchJsonImporter, Log, TEXT("Comparing filenames: %s == %s"), *AudioSampleFile, *Filename);
+				UE_LOGF(LogFusionPatchJsonImporter, Log, "Comparing filenames: %ls == %ls", *AudioSampleFile, *Filename);
 				return FPaths::IsSamePath(Filename, AudioSampleFile);
 			});
 
@@ -228,7 +228,7 @@ bool FFusionPatchJsonImporter::TryParseJson(TSharedPtr<FJsonObject> JsonObj, UFu
 			FString SamplePath = KeyzonesImported[KeyzoneIdx].SamplePath;
             FString AssetName = AudioSampleFiles[KeyzoneIdx];
 			OutErrors.Add(FString::Printf(TEXT("Imported asset (Name: %s) failed to map file (%s) to keyzone: %d"), *AssetName, *SamplePath, KeyzoneIdx));
-			UE_LOG(LogFusionPatchJsonImporter, Error, TEXT("Failed to import FusionPatch. Imported asset (Name: %s) failed to map asset (%s) to keyzone: %d"), *AssetName, *SamplePath, KeyzoneIdx);
+			UE_LOGF(LogFusionPatchJsonImporter, Error, "Failed to import FusionPatch. Imported asset (Name: %ls) failed to map asset (%ls) to keyzone: %d", *AssetName, *SamplePath, KeyzoneIdx);
 		}
 	}
 

@@ -442,13 +442,13 @@ int32 FStateTreePropertyBindingCompiler::AddSourceStruct(const FStateTreeBindabl
 	const FStateTreeBindableStructDesc* ExistingStruct = SourceStructs.FindByPredicate([&SourceStruct](const FStateTreeBindableStructDesc& Struct) { return (Struct.ID == SourceStruct.ID); });
 	if (ExistingStruct)
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s already exists as %s using ID '%s'"),
+		UE_LOGF(LogStateTree, Error, "%ls already exists as %ls using ID '%ls'",
 			*SourceStruct.ToString(), *ExistingStruct->ToString(), *ExistingStruct->ID.ToString());
 	}
 
 	if (SourceStruct.Struct && !SourceStruct.Struct->IsChildOf<FStateTreeNodeBase>())
 	{
-		UE_CLOG(!SourceStruct.DataHandle.IsValid(), LogStateTree, Error, TEXT("%s does not have a valid data handle."), *SourceStruct.ToString())
+		UE_CLOGF(!SourceStruct.DataHandle.IsValid(), LogStateTree, Error, "%ls does not have a valid data handle.", *SourceStruct.ToString())
 	}
 	
 	SourceStructs.Add(SourceStruct);

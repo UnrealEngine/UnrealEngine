@@ -63,7 +63,7 @@ namespace UE::PixelStreaming
 					}
 					else
 					{
-						UE_LOG(LogPixelStreaming, Error, TEXT("Expected custom message definition to be in the received protocol."));
+						UE_LOGF(LogPixelStreaming, Error, "Expected custom message definition to be in the received protocol.");
 					}
 				}
 			}

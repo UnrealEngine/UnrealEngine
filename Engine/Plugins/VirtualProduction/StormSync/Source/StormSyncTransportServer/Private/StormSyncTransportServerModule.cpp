@@ -81,14 +81,14 @@ void FStormSyncTransportServerModule::StartServerEndpoint(const FString& InEndpo
 		ServerEndpoint = CreateServerLocalEndpoint(TEXT("Server"));
 		if (!ServerEndpoint.IsValid())
 		{
-			UE_LOG(LogStormSyncServer, Error, TEXT("FStormSyncTransportServerModule::StartServerEndpoint - Failed to create Server Local Endpoint"));
+			UE_LOGF(LogStormSyncServer, Error, "FStormSyncTransportServerModule::StartServerEndpoint - Failed to create Server Local Endpoint");
 			return;
 		}
 	}
 	
 	if (IsRunning())
 	{
-		UE_LOG(LogStormSyncServer, Warning, TEXT("FStormSyncTransportServerModule::StartServerEndpoint - Server endpoint TCP listener already running"));
+		UE_LOGF(LogStormSyncServer, Warning, "FStormSyncTransportServerModule::StartServerEndpoint - Server endpoint TCP listener already running");
 		return;
 	}
 	
@@ -218,7 +218,7 @@ void FStormSyncTransportServerModule::RegisterConsoleCommands()
 		FConsoleCommandWithArgsDelegate::CreateLambda([this](const TArray<FString>& Args)
 		{
 			const FString AddressId = GetServerEndpointMessageAddressId();
-			UE_LOG(LogStormSyncServer, Display, TEXT("StormSync.Server.Debug - EndpointId: %s"), *AddressId);
+			UE_LOGF(LogStormSyncServer, Display, "StormSync.Server.Debug - EndpointId: %ls", *AddressId);
 		}),
 		ECVF_Default
 	));
@@ -249,7 +249,7 @@ void FStormSyncTransportServerModule::UnregisterConsoleCommands()
 
 void FStormSyncTransportServerModule::OnPostEngineInit()
 {
-	UE_LOG(LogStormSyncServer, Verbose, TEXT("FStormSyncTransportServerModule::OnPostEngineInit - Publish ping messages for discover manager and server endpoint ..."));
+	UE_LOGF(LogStormSyncServer, Verbose, "FStormSyncTransportServerModule::OnPostEngineInit - Publish ping messages for discover manager and server endpoint ...");
 
 	bEngineInitComplete = true;
 	
@@ -297,7 +297,7 @@ void FStormSyncTransportServerModule::ExecuteStopServer(const TArray<FString>& I
 	}
 	else
 	{
-		UE_LOG(LogStormSyncServer, Warning, TEXT("FStormSyncTransportServerModule::ExecuteStopServer - Server endpoint already inactive"));
+		UE_LOGF(LogStormSyncServer, Warning, "FStormSyncTransportServerModule::ExecuteStopServer - Server endpoint already inactive");
 	}
 }
 
@@ -306,7 +306,7 @@ void FStormSyncTransportServerModule::ExecuteServerStatus(const TArray<FString>&
 	FText StatusText;
 	GetServerStatus(StatusText);
 
-	UE_LOG(LogStormSyncServer, Display, TEXT("FStormSyncTransportServerModule::ExecuteServerStatus - %s"), *StatusText.ToString());
+	UE_LOGF(LogStormSyncServer, Display, "FStormSyncTransportServerModule::ExecuteServerStatus - %ls", *StatusText.ToString());
 }
 
 IMPLEMENT_MODULE(FStormSyncTransportServerModule, StormSyncTransportServer)

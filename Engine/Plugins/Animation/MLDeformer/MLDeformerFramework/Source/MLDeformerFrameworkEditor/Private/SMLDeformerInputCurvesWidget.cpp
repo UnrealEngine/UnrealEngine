@@ -271,7 +271,7 @@ namespace UE::MLDeformer
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
 		if (!FJsonSerializer::Serialize(JsonObject, Writer))
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to serialize JSON on Copy action in the Input Curves widget."));
+			UE_LOGF(LogMLDeformer, Error, "Failed to serialize JSON on Copy action in the Input Curves widget.");
 			return;
 		}
 		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
@@ -288,7 +288,7 @@ namespace UE::MLDeformer
 			TArray<FString> Names;
 			if (!JsonObject->TryGetStringArrayField(TEXT("Names"), Names))
 			{
-				UE_LOG(LogMLDeformer, Error, TEXT("Failed to get curve names during paste operation."));
+				UE_LOGF(LogMLDeformer, Error, "Failed to get curve names during paste operation.");
 			}
 				
 			FScopedTransaction Transaction(TEXT("SMLDeformerInputCurvesWidget"), LOCTEXT("PasteInputCurvesText", "Paste Input Curves"), EditorModel->GetModel());
@@ -370,7 +370,7 @@ namespace UE::MLDeformer
 		}
 		else
 		{
-			UE_LOG(LogMLDeformer, Warning, TEXT("No skeletal mesh is available to pick curves from"));
+			UE_LOGF(LogMLDeformer, Warning, "No skeletal mesh is available to pick curves from");
 		}
 	}
 
@@ -461,7 +461,7 @@ namespace UE::MLDeformer
 		FProperty* Property = Model->GetClass()->FindPropertyByName(PropertyName);
 		if (Property == nullptr)
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to find property '%s' in class '%s'"), *PropertyName.ToString(), *Model->GetName());
+			UE_LOGF(LogMLDeformer, Error, "Failed to find property '%ls' in class '%ls'", *PropertyName.ToString(), *Model->GetName());
 			return false;
 		}
 

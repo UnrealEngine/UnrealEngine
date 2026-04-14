@@ -297,7 +297,7 @@ void UDatasmithConsumer::PostLoad()
 
 		if(bMarkDirty)
 		{
-			UE_LOG(LogDatasmithImport, Warning, TEXT("%s is from an old version and has been updated. Please save asset to complete update."), *GetOuter()->GetName());
+			UE_LOGF(LogDatasmithImport, Warning, "%ls is from an old version and has been updated. Please save asset to complete update.", *GetOuter()->GetName());
 		}
 	}
 }
@@ -1571,7 +1571,7 @@ namespace DatasmithConsumerUtils
 			{
 				if (Actor != nullptr && Actor->IsA<ARectLight>())
 				{
-					UE_LOG(LogDatasmithImport, Warning, TEXT("Import of RectLight is not yet supported"));
+					UE_LOGF(LogDatasmithImport, Warning, "Import of RectLight is not yet supported");
 				}
 				return false;
 			}
@@ -1902,7 +1902,7 @@ namespace DatasmithConsumerUtils
 
 			if (!bFoundMatch)
 			{
-				UE_LOG(LogDatasmithImport, Error, TEXT("Cannot find remapping for moved actor ID %s, any soft references pointing to it will be broken!"), *Actor->GetPathName());
+				UE_LOGF(LogDatasmithImport, Error, "Cannot find remapping for moved actor ID %ls, any soft references pointing to it will be broken!", *Actor->GetPathName());
 			}
 		}
 

@@ -79,7 +79,7 @@ bool FIntLogNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	int32 Input = InPipelineData->GetData<int32>(Pins[0]);
 
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT("   Results [%s] [%i] Value [%i]"), *Name, InPipelineData->GetFrameNumber(), Input);
+	UE_LOGF(LogMetaHumanPipeline, Display, "   Results [%ls] [%i] Value [%i]", *Name, InPipelineData->GetFrameNumber(), Input);
 
 	return true;
 }
@@ -158,7 +158,7 @@ bool FFltLogNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 {
 	float Input = InPipelineData->GetData<float>(Pins[0]);
 
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT("   Results [%s] [%i] Value [%f]"), *Name, InPipelineData->GetFrameNumber(), Input);
+	UE_LOGF(LogMetaHumanPipeline, Display, "   Results [%ls] [%i] Value [%f]", *Name, InPipelineData->GetFrameNumber(), Input);
 
 	return true;
 }
@@ -257,7 +257,7 @@ bool FMixLogNode::Process(const TSharedPtr<FPipelineData>& InPipelineData)
 	int32 Input1 = InPipelineData->GetData<int32>(Pins[0]);
 	float Input2 = InPipelineData->GetData<float>(Pins[1]);
 
-	UE_LOG(LogMetaHumanPipeline, Display, TEXT("   Results [%s] [%i] Value [%i] [%f]"), *Name, InPipelineData->GetFrameNumber(), Input1, Input2);
+	UE_LOGF(LogMetaHumanPipeline, Display, "   Results [%ls] [%i] Value [%i] [%f]", *Name, InPipelineData->GetFrameNumber(), Input1, Input2);
 
 	return true;
 }

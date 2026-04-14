@@ -152,7 +152,7 @@ bool FMassEntityTemplateBuildContext::SetTraitBeingProcessed(const UMassEntityTr
 		return true;
 	}
 
-	UE_LOG(LogMass, Warning, TEXT("Attempting to add %s to FMassEntityTemplateBuildContext while this or another instance of the trait class has already been added.")
+	UE_LOGF(LogMass, Warning, "Attempting to add %ls to FMassEntityTemplateBuildContext while this or another instance of the trait class has already been added."
 		, *GetNameSafe(Trait));
 
 	IgnoredTraits.Add(Trait);
@@ -199,8 +199,8 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 				if (UE::Mass::Debug::bReportDuplicatedFragmentsAsWarnings)
 				{
 					// we report this only if it wasn't added twice by the same trait, the one we're processing right now
-					UE_CLOG(SourceTrait != TraitData.Trait
-						, LogMass, Warning, TEXT("%s: Fragment %s already added by %s. Check the entity config for conflicting traits")
+					UE_CLOGF(SourceTrait != TraitData.Trait
+						, LogMass, Warning, "%ls: Fragment %ls already added by %ls. Check the entity config for conflicting traits"
 						, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeAdded), *SourceTrait->GetName());
 					++WarningCount;
 				}
@@ -233,7 +233,7 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 		{
 			if (TypesAlreadyAdded.Contains(TypeRequired) == false)
 			{
-				UE_LOG(LogMass, Error, TEXT("%s: Missing required element of type %s")
+				UE_LOGF(LogMass, Error, "%ls: Missing required element of type %ls"
 					, *GetNameSafe(TraitData.Trait), *GetNameSafe(TypeRequired));
 				++ErrorCount;
 				IF_MESSAGES(

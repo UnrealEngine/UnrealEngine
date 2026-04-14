@@ -21,7 +21,7 @@ FDisplayClusterProjectionVIOSOLibrary::~FDisplayClusterProjectionVIOSOLibrary()
 	DLLFunc = (DLLFunc##Proc)FPlatformProcess::GetDllExport((HMODULE)VIOSO_DLL_Handler, TEXT(#DLLFunc));\
 	if(DLLFunc==nullptr)\
 		{\
-			UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Couldn't initialize VIOSO API func '%s'."), TEXT(#DLLFunc));\
+			UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Couldn't initialize VIOSO API func '%ls'.", TEXT(#DLLFunc));\
 			return false;\
 		}
 
@@ -74,17 +74,17 @@ FDisplayClusterProjectionVIOSOLibrary::FDisplayClusterProjectionVIOSOLibrary()
 			int32 VersionMajor, VersionMinor, VersionMaintenance, VersionBuild;
 			if (VWB_getVersion && VWB_getVersion(&VersionMajor, &VersionMinor, &VersionMaintenance, &VersionBuild) == VWB_ERROR_NONE)
 			{
-				UE_LOG(LogDisplayClusterProjectionVIOSO, Log, TEXT("VIOSO API(%d,%d,%d,%d) was initialized from file '%s'."), VersionMajor, VersionMinor, VersionMaintenance, VersionBuild , *DllPath);
+				UE_LOGF(LogDisplayClusterProjectionVIOSO, Log, "VIOSO API(%d,%d,%d,%d) was initialized from file '%ls'.", VersionMajor, VersionMinor, VersionMaintenance, VersionBuild , *DllPath);
 
 				return;
 			}
 		}
 		
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("VIOSO API could not be initialized. Maybe wrong DLL-file '%s'."), *DllPath);
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "VIOSO API could not be initialized. Maybe wrong DLL-file '%ls'.", *DllPath);
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Could not find VIOSO API '%s' file."), *DllPath);
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Could not find VIOSO API '%ls' file.", *DllPath);
 	}
 
 	ReleaseDLL();
@@ -92,7 +92,7 @@ FDisplayClusterProjectionVIOSOLibrary::FDisplayClusterProjectionVIOSOLibrary()
 
 FDisplayClusterProjectionVIOSOLibrary::~FDisplayClusterProjectionVIOSOLibrary()
 {
-	UE_LOG(LogDisplayClusterProjectionVIOSO, Log, TEXT("VIOSO API released."));
+	UE_LOGF(LogDisplayClusterProjectionVIOSO, Log, "VIOSO API released.");
 	ReleaseDLL();
 }
 

@@ -2345,7 +2345,7 @@ int32 UAnimLayers::DuplicateAnimLayer(ISequencer* SequencerPtr, int32 Index)
 		{
 			if (ExistingAnimLayer->AnimLayerItems.Num() == 0)
 			{
-				UE_LOG(LogControlRig, Error, TEXT("Anim Layers: Can not duplicate empty layer"));
+				UE_LOGF(LogControlRig, Error, "Anim Layers: Can not duplicate empty layer");
 				return INDEX_NONE;
 			}
 			TRangeBound<FFrameNumber> OpenBound;

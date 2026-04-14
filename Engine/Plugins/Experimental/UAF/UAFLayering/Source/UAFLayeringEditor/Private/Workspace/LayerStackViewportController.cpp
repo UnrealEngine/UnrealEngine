@@ -18,14 +18,14 @@ namespace UE::UAF::LayeringEditor
 		const TObjectPtr<const UUAFLayerStack> LayerStack = Cast<UUAFLayerStack>(InViewportContext.OutlinerObject);
 		if (!LayerStack)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Workspace Preview: OutlinerObject was null or not of the expected type: [%s]"), *GetNameSafe(UUAFLayerStack::StaticClass()));
+			UE_LOGF(LogAnimation, Warning, "Workspace Preview: OutlinerObject was null or not of the expected type: [%ls]", *GetNameSafe(UUAFLayerStack::StaticClass()));
 			return;
 		}
 		
 		const TObjectPtr<const UUAFSystem> System = LoadObject<UUAFSystem>(GetTransientPackage(), TEXT("/UAFAnimGraph/Internal/S_SingleGraph.S_SingleGraph"));
 		if (!System)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Workspace Preview: Failed to load template system asset"));
+			UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to load template system asset");
 			return;
 		}
 		
@@ -80,7 +80,7 @@ namespace UE::UAF::LayeringEditor
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Workspace Preview: Failed to create a valid SkeletalMeshComponent"));
+					UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to create a valid SkeletalMeshComponent");
 				}
 
 				// Create UAFComponent for actor
@@ -96,17 +96,17 @@ namespace UE::UAF::LayeringEditor
 					const bool bSet = UAFComponent->SetVariable<const TObjectPtr<const UObject>>(FAnimNextVariableReference::FromName("Graph", System), LayerStack);
 					if (!bSet)
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Workspace Preview: Could not set %s as the graph asset in %s"), *GetNameSafe(LayerStack), *GetNameSafe(System));
+						UE_LOGF(LogAnimation, Warning, "Workspace Preview: Could not set %ls as the graph asset in %ls", *GetNameSafe(LayerStack), *GetNameSafe(System));
 					}
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Workspace Preview: Failed to create a valid UAFComponent"));
+					UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to create a valid UAFComponent");
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Workspace Preview: Failed to spawn preview actor"));
+				UE_LOGF(LogAnimation, Warning, "Workspace Preview: Failed to spawn preview actor");
 			}
 		}
 	}

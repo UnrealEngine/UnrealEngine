@@ -139,7 +139,7 @@ void FDisplayClusterRenderSyncService::InitializeBarriers()
 	const UDisplayClusterConfigurationData* const Config = GDisplayCluster->GetPrivateConfigMgr()->GetConfig();
 	if (!Config)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - No configuartion data, can't initialize barriers"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - No configuartion data, can't initialize barriers", *GetName());
 		return;
 	}
 
@@ -271,20 +271,20 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterRenderSyncService::Proc
 	// Check the pointer
 	if (!Request.IsValid())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Invalid request data (nullptr)"), *GetName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Invalid request data (nullptr)", *GetName());
 		return nullptr;
 	}
 
 	// Cache session info
 	SetSessionInfoCache(SessionInfo);
 
-	UE_LOG(LogDisplayClusterNetwork, Verbose, TEXT("%s - Processing packet: %s"), *GetName(), *Request->ToLogString());
+	UE_LOGF(LogDisplayClusterNetwork, Verbose, "%ls - Processing packet: %ls", *GetName(), *Request->ToLogString());
 
 	// Check protocol and type
 	if (!Request->GetProtocol().Equals(DisplayClusterRenderSyncStrings::ProtocolName, ESearchCase::IgnoreCase) ||
 		!Request->GetType().Equals(DisplayClusterRenderSyncStrings::TypeRequest, ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - Unsupported packet type: %s"), *GetName(), *Request->ToLogString());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - Unsupported packet type: %ls", *GetName(), *Request->ToLogString());
 		return nullptr;
 	}
 
@@ -302,7 +302,7 @@ TSharedPtr<FDisplayClusterPacketInternal> FDisplayClusterRenderSyncService::Proc
 	}
 
 	// Being here means that we have no appropriate dispatch logic for this packet
-	UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - No dispatcher found for packet '%s'"), *GetName(), *Request->GetName());
+	UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - No dispatcher found for packet '%ls'", *GetName(), *Request->GetName());
 
 	return nullptr;
 }

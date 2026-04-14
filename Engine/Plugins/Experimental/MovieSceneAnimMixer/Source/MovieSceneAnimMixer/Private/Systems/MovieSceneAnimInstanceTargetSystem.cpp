@@ -480,10 +480,8 @@ namespace UE::MovieScene
 			{
 				// Control rig also uses FAnimCustomInstanceHelper::BindToSkeletalMeshComponent to create an anim instance that it can use.
 				// If there is an existing animation blueprint specified on the skeletal mesh, that can cause this to fail when both the anim mixer and control rig try to bind to it.
-				UE_LOG(LogMovieSceneAnimMixer, Warning,
-				       TEXT(
-					       "Unable to bind anim mixer custom instance to skeletal mesh: %s on actor: %s. This is usually caused by a conflict with a control rig track. Currently it is unsupported to use the Sequenccer Anim Mixer with a Custom Anim Instance target and control rig tracks, if the actor has an animation blueprint assigned. Please remove one to resolve this issue."
-				       ), *SkeletalMeshComponent->GetName(), *SkeletalMeshComponent->GetOwner()->GetName())
+				UE_LOGF(LogMovieSceneAnimMixer, Warning,
+				       "Unable to bind anim mixer custom instance to skeletal mesh: %ls on actor: %ls. This is usually caused by a conflict with a control rig track. Currently it is unsupported to use the Sequenccer Anim Mixer with a Custom Anim Instance target and control rig tracks, if the actor has an animation blueprint assigned. Please remove one to resolve this issue.", *SkeletalMeshComponent->GetName(), *SkeletalMeshComponent->GetOwner()->GetName())
 				
 				// Don't print to the log every frame.
 				AnimInstanceTarget->SetHasFiredWarningForTarget(true);

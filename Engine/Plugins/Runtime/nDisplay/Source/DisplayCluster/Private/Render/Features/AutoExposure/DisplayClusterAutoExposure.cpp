@@ -95,7 +95,7 @@ namespace UE::DisplayClusterRender::Features::AutoExposure::Math
 
 #if ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG_MATH
 		// Debug: log auto-exposure adaptation per frame.
-		UE_LOG(LogDisplayClusterViewport, Log, TEXT("[%d] AutoExposure %.3f -> %.3f = %.3f (S=%.3f, M=%.3f, T=%.4f)"),
+		UE_LOGF(LogDisplayClusterViewport, Log, "[%d] AutoExposure %.3f -> %.3f = %.3f (S=%.3f, M=%.3f, T=%.4f)",
 			GFrameNumber, LogOldExposure, LogTargetExposure, LogAdaptedExposure, AdaptionSpeed, M, FrameTime);
 #endif /** ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG_MATH */
 
@@ -574,7 +574,7 @@ void FDisplayClusterAutoExposure::ReleaseAutoExposureState()
 	if (AutoExposureState.IsValid())
 	{
 #if ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG
-		UE_LOG(LogDisplayClusterViewport, Log, TEXT("Delete AutoExposureState."));
+		UE_LOGF(LogDisplayClusterViewport, Log, "Delete AutoExposureState.");
 #endif /*ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG*/
 
 		using namespace UE::DisplayClusterRender::Features::AutoExposure;
@@ -605,7 +605,7 @@ bool FDisplayClusterAutoExposure::EnsureAutoExposureStateUsable()
 			AutoExposureState = FAutoExposureState::Create(AutoExposureStateName);
 
 #if ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG
-			UE_LOG(LogDisplayClusterViewport, Log, TEXT("Create AutoExposureState."));
+			UE_LOGF(LogDisplayClusterViewport, Log, "Create AutoExposureState.");
 #endif /*ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG*/
 		}
 
@@ -757,7 +757,7 @@ void FDisplayClusterAutoExposure::ComputeAutoExposure()
 		TargetBrightness = ComputeDestBrightness(MeteringViewports);
 
 #if ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG
-		UE_LOG(LogDisplayClusterViewport, Log, TEXT("[%d] AutoExposure %.5f, Data %s."),
+		UE_LOGF(LogDisplayClusterViewport, Log, "[%d] AutoExposure %.5f, Data %ls.",
 			GFrameNumber,
 			TargetBrightness.IsSet() ? *TargetBrightness : 0.0f,
 			*ToString(PerNodeAutoExposureData));
@@ -837,7 +837,7 @@ void FDisplayClusterAutoExposure::ApplyAutoExposureSettings(
 void FDisplayClusterAutoExposure::Release()
 {
 #if ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG
-	UE_LOG(LogDisplayClusterViewport, Log, TEXT("FDisplayClusterAutoExposure: Release internal data."));
+	UE_LOGF(LogDisplayClusterViewport, Log, "FDisplayClusterAutoExposure: Release internal data.");
 #endif /*ENABLE_DISPLAYCLUSTER_AUTOEXPOSURE_LOG*/
 
 	PrevFrameBrightnessCache.Reset();

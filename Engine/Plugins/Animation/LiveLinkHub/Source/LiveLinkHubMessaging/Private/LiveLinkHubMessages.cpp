@@ -56,7 +56,7 @@ void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
 
 		if (Cast<ULiveLinkHubCustomTimeStep>(CurrentCustomTimeStep))
 		{
-			UE_LOG(LogLiveLinkHubMessages, Display, TEXT("CustomTimeStep reset event"));
+			UE_LOGF(LogLiveLinkHubMessages, Display, "CustomTimeStep reset event");
 
 			// We only issue a timestep reset if we are a LiveLinkHubCustomTimeStep.  This way we don't reset any custom time step that the user
 			// may have set in the editor.
@@ -65,7 +65,7 @@ void FLiveLinkHubCustomTimeStepSettings::AssignCustomTimeStepToEngine() const
 		return;
 	}
 	
-	UE_LOG(LogLiveLinkHubMessages, Display, TEXT("CustomTimeStep change event %s - %s"), *SubjectName.ToString(), *CustomTimeStepRate.ToPrettyText().ToString());
+	UE_LOGF(LogLiveLinkHubMessages, Display, "CustomTimeStep change event %ls - %ls", *SubjectName.ToString(), *CustomTimeStepRate.ToPrettyText().ToString());
 
 	ILiveLinkClient* LiveLinkClient = &ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
@@ -98,7 +98,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 
 	ILiveLinkClient* LiveLinkClient = &ModularFeatures.GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
-	UE_LOG(LogLiveLinkHubMessages, Display, TEXT("Time code change event %s - %s"), *UEnum::GetValueAsName(Source).ToString(), *SubjectName.ToString());
+	UE_LOGF(LogLiveLinkHubMessages, Display, "Time code change event %ls - %ls", *UEnum::GetValueAsName(Source).ToString(), *SubjectName.ToString());
 	if (Source == ELiveLinkHubTimecodeSource::SystemTimeEditor)
 	{
 		// If we are using system time, construct a new system time code provider with the target framerate.
@@ -107,7 +107,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		NewTimecodeProvider->FrameRate = DesiredFrameRate;
 		NewTimecodeProvider->FrameDelay = FrameDelay;
 		GEngine->SetTimecodeProvider(NewTimecodeProvider);
-		UE_LOG(LogLiveLinkHubMessages, Display, TEXT("System Time Timecode provider set."));
+		UE_LOGF(LogLiveLinkHubMessages, Display, "System Time Timecode provider set.");
 	}
 	else if (Source == ELiveLinkHubTimecodeSource::UseSubjectName)
 	{
@@ -124,7 +124,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		{
 			// Create a mock subject key in order to match a subject when it comes online.
 			LiveLinkProvider->SetTargetSubjectKey(FLiveLinkSubjectKey{ FGuid{}, SubjectName });
-			UE_LOG(LogLiveLinkHubMessages, Warning, TEXT("Assigned tiemcode provider with invalid subject %s."), *SubjectName.ToString());
+			UE_LOGF(LogLiveLinkHubMessages, Warning, "Assigned tiemcode provider with invalid subject %ls.", *SubjectName.ToString());
 		}
 
 		LiveLinkProvider->OverrideFrameRate = DesiredFrameRate;
@@ -132,7 +132,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		LiveLinkProvider->BufferSize = BufferSize;
 		LiveLinkProvider->Evaluation = OverrideEvaluationType ? *OverrideEvaluationType : EvaluationType;
 		GEngine->SetTimecodeProvider(LiveLinkProvider);
-		UE_LOG(LogLiveLinkHubMessages, Display, TEXT("Live Link Timecode provider assigned to %s."), *SubjectName.ToString());
+		UE_LOGF(LogLiveLinkHubMessages, Display, "Live Link Timecode provider assigned to %ls.", *SubjectName.ToString());
 	}
 	else
 	{

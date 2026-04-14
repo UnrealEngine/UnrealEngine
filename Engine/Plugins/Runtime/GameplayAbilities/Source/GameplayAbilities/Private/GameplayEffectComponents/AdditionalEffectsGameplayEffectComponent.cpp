@@ -85,14 +85,14 @@ void UAdditionalEffectsGameplayEffectComponent::OnActiveGameplayEffectRemoved(co
 	const FActiveGameplayEffect* ActiveGE = RemovalInfo.ActiveEffect;
 	if (!ensure(ActiveGE))
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("FGameplayEffectRemovalInfo::ActiveEffect was not populated in OnActiveGameplayEffectRemoved"));
+		UE_LOGF(LogGameplayEffects, Error, "FGameplayEffectRemovalInfo::ActiveEffect was not populated in OnActiveGameplayEffectRemoved");
 		return;
 	}
 
 	UAbilitySystemComponent* ASC = ActiveGEContainer->Owner;
 	if (!ensure(IsValid(ASC)))
 	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("ActiveGEContainer was invalid in OnActiveGameplayEffectRemoved"));
+		UE_LOGF(LogGameplayEffects, Error, "ActiveGEContainer was invalid in OnActiveGameplayEffectRemoved");
 		return;
 	}
 

@@ -216,7 +216,7 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 			UPCGRawBufferDataProvider* DataProvider = DataProviderWeakPtr.Get();
 			if (!DataProvider)
 			{
-				UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGRawBufferDataProvider pointer to pass back buffer handle."));
+				UE_LOGF(LogPCG, Error, "Could not resolve UPCGRawBufferDataProvider pointer to pass back buffer handle.");
 				return;
 			}
 
@@ -269,7 +269,7 @@ bool FPCGRawBufferDataProviderProxy::IsValid(FValidationData const& InValidation
 {
 	if ((SizeBytes % sizeof(uint32)) != 0)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGRawBufferDataProviderProxy not valid due to invalid size: %d bytes."), SizeBytes);
+		UE_LOGF(LogPCG, Warning, "FPCGRawBufferDataProviderProxy not valid due to invalid size: %d bytes.", SizeBytes);
 		return false;
 	}
 

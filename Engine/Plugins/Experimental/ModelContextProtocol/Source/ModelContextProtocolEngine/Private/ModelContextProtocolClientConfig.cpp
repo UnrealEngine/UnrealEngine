@@ -54,7 +54,7 @@ namespace UE::ModelContextProtocol::Private
 			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ExistingContent);
 			if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
 			{
-				UE_LOG(LogModelContextProtocol, Warning, TEXT("Existing file contains malformed JSON, overwriting: %s"), *FilePath);
+				UE_LOGF(LogModelContextProtocol, Warning, "Existing file contains malformed JSON, overwriting: %ls", *FilePath);
 				RootObject.Reset();
 			}
 		}
@@ -93,7 +93,7 @@ namespace UE::ModelContextProtocol::Private
 			TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&OutputString);
 		if (!FJsonSerializer::Serialize(RootObject.ToSharedRef(), Writer) || OutputString.IsEmpty())
 		{
-			UE_LOG(LogModelContextProtocol, Warning, TEXT("Failed to serialize JSON for: %s"), *FilePath);
+			UE_LOGF(LogModelContextProtocol, Warning, "Failed to serialize JSON for: %ls", *FilePath);
 			return false;
 		}
 
@@ -101,17 +101,17 @@ namespace UE::ModelContextProtocol::Private
 		const FString Directory = FPaths::GetPath(FilePath);
 		if (!FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*Directory))
 		{
-			UE_LOG(LogModelContextProtocol, Warning, TEXT("Failed to create directory: %s"), *Directory);
+			UE_LOGF(LogModelContextProtocol, Warning, "Failed to create directory: %ls", *Directory);
 			return false;
 		}
 
 		if (FFileHelper::SaveStringToFile(OutputString, *FilePath))
 		{
-			UE_LOG(LogModelContextProtocol, Display, TEXT("MCP client configuration written to: %s"), *FilePath);
+			UE_LOGF(LogModelContextProtocol, Display, "MCP client configuration written to: %ls", *FilePath);
 			return true;
 		}
 
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("Failed to write MCP client configuration to: %s"), *FilePath);
+		UE_LOGF(LogModelContextProtocol, Warning, "Failed to write MCP client configuration to: %ls", *FilePath);
 		return false;
 	}
 
@@ -119,7 +119,7 @@ namespace UE::ModelContextProtocol::Private
 	{
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*FilePath))
 		{
-			UE_LOG(LogModelContextProtocol, Error, TEXT("Codex configuration already exists at: %s. TOML format does not support safe upsert — edit manually to add [mcp_servers.%s]."), *FilePath, ServerEntryName);
+			UE_LOGF(LogModelContextProtocol, Error, "Codex configuration already exists at: %ls. TOML format does not support safe upsert — edit manually to add [mcp_servers.%ls].", *FilePath, ServerEntryName);
 			return false;
 		}
 
@@ -127,7 +127,7 @@ namespace UE::ModelContextProtocol::Private
 		const FString Directory = FPaths::GetPath(FilePath);
 		if (!FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(*Directory))
 		{
-			UE_LOG(LogModelContextProtocol, Warning, TEXT("Failed to create directory: %s"), *Directory);
+			UE_LOGF(LogModelContextProtocol, Warning, "Failed to create directory: %ls", *Directory);
 			return false;
 		}
 
@@ -137,11 +137,11 @@ namespace UE::ModelContextProtocol::Private
 
 		if (FFileHelper::SaveStringToFile(TomlContent, *FilePath))
 		{
-			UE_LOG(LogModelContextProtocol, Display, TEXT("MCP client configuration written to: %s"), *FilePath);
+			UE_LOGF(LogModelContextProtocol, Display, "MCP client configuration written to: %ls", *FilePath);
 			return true;
 		}
 
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("Failed to write MCP client configuration to: %s"), *FilePath);
+		UE_LOGF(LogModelContextProtocol, Warning, "Failed to write MCP client configuration to: %ls", *FilePath);
 		return false;
 	}
 }
@@ -151,7 +151,7 @@ bool UE::ModelContextProtocol::WriteClientConfiguration(EModelContextProtocolCli
 	const Private::FClientConfigDescriptor Descriptor = Private::GetClientConfigDescriptor(Client);
 	if (Descriptor.RelativeFilePath.IsEmpty())
 	{
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("Unknown MCP client type"));
+		UE_LOGF(LogModelContextProtocol, Warning, "Unknown MCP client type");
 		return false;
 	}
 

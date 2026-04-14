@@ -46,7 +46,7 @@ bool FModelInstanceRDG::LoadModel(TConstArrayView<uint8> ModelData, FNNERuntimeR
 
 		if (FormatTensorDesc.Type != ENNERuntimeRDGDataTensorType::Empty && FormatTensorDesc.DataType == ENNETensorDataType::None)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Tensor %s has invalid format: Data type None is reserved for empty tensors."), *SymbolicTensor.GetName());
+			UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Tensor %ls has invalid format: Data type None is reserved for empty tensors.", *SymbolicTensor.GetName());
 			return false;
 		}
 
@@ -75,7 +75,7 @@ bool FModelInstanceRDG::LoadModel(TConstArrayView<uint8> ModelData, FNNERuntimeR
 			WeightTensorIndices.Emplace(Idx);
 			if (!SymbolicTensor.GetShape().IsConcrete())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Weight tensor %s should have a concrete shape"), *SymbolicTensor.GetName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Weight tensor %ls should have a concrete shape", *SymbolicTensor.GetName());
 				return false;
 			}
 
@@ -84,7 +84,7 @@ bool FModelInstanceRDG::LoadModel(TConstArrayView<uint8> ModelData, FNNERuntimeR
 
 			if (WeightRDG.GetDataSize() != FormatTensorDesc.DataSize)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Weight %s has incorrect size. Expected %d bytes, got %d"), *SymbolicTensor.GetName(), FormatTensorDesc.DataSize, WeightRDG.GetDataSize());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Weight %ls has incorrect size. Expected %d bytes, got %d", *SymbolicTensor.GetName(), FormatTensorDesc.DataSize, WeightRDG.GetDataSize());
 				return false;
 			}
 
@@ -134,7 +134,7 @@ FModelInstanceRDG::ESetInputTensorShapesStatus FModelInstanceRDG::SetInputTensor
 	InputTensorShapes.Reset(InInputShapes.Num());
 	if (InInputShapes.Num() != InputSymbolicTensors.Num())
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Number of input shapes does not match number of input tensors"));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Number of input shapes does not match number of input tensors");
 		return ESetInputTensorShapesStatus::Fail;
 	}
 	for (int32 i = 0; i < InInputShapes.Num(); ++i)
@@ -142,7 +142,7 @@ FModelInstanceRDG::ESetInputTensorShapesStatus FModelInstanceRDG::SetInputTensor
 		const NNE::FTensorDesc SymbolicDesc = InputSymbolicTensors[i];
 		if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Input shape does not match input tensor %s of index %d"), *SymbolicDesc.GetName(), i);
+			UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Input shape does not match input tensor %ls of index %d", *SymbolicDesc.GetName(), i);
 			return ESetInputTensorShapesStatus::Fail;
 		}
 	}
@@ -258,21 +258,21 @@ FModelInstanceRDG::EEnqueueRDGStatus FModelInstanceRDG::EnqueueRDG(FRDGBuilder& 
 	// Verify the model inputs were prepared
 	if (InputTensorShapes.Num() == 0)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Error, TEXT("Input shapes are not set, please call SetInputTensorShapes."));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Error, "Input shapes are not set, please call SetInputTensorShapes.");
 		return EEnqueueRDGStatus::Fail;
 	}
 
 	Res = SetTensors(RDGBuilder, InputTensorRDGs, InInputBindings);
 	if (Res != -1)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Invalid buffer for input tensor binding at index %d"), Res);
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Invalid buffer for input tensor binding at index %d", Res);
 		return EEnqueueRDGStatus::Fail;
 	}
 
 	Res = SetTensors(RDGBuilder, OutputTensorRDGs, InOutputBindings);
 	if (Res != -1)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Invalid buffer for output tensor binding at index %d"), Res);
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Invalid buffer for output tensor binding at index %d", Res);
 		return EEnqueueRDGStatus::Fail;
 	}
 
@@ -320,12 +320,12 @@ int32 FModelInstanceRDG::SetTensors(FRDGBuilder& GraphBuilder, FTensorRDGArray& 
 		const NNE::FTensorBindingRDG& Binding = InBindings[Idx];
 		if (Binding.Buffer == nullptr)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("nullptr buffer encountered."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "nullptr buffer encountered.");
 			return Idx;
 		}
 		if (Binding.Buffer->GetSize() % NNERUNTIMERDGHLSL_BUFFER_LENGTH_ALIGNMENT != 0)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Buffer has size %i which is not a multiple of %i"), Binding.Buffer->GetSize(), NNERUNTIMERDGHLSL_BUFFER_LENGTH_ALIGNMENT);
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Buffer has size %i which is not a multiple of %i", Binding.Buffer->GetSize(), NNERUNTIMERDGHLSL_BUFFER_LENGTH_ALIGNMENT);
 			return Idx;
 		}
 		TensorRDG.SetBuffer(Binding.Buffer);

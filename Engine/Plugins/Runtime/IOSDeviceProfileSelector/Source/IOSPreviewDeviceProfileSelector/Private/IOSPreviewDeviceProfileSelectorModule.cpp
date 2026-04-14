@@ -171,13 +171,13 @@ bool FIOSPreviewDeviceProfileSelectorModule::IsJsonCompatible(const FString& Jso
 	{
 		if (DeviceSpecs.IOSProperties.Version > IOS_DEVICE_PROPERTIES_VERSION)
 		{
-			UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s was saved with a newer version than this Engine Version supports(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."),
+			UE_LOGF(LogIOSDPSelector, Log, "Json %ls was saved with a newer version than this Engine Version supports(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json.",
 			*JsonLocation, DeviceSpecs.IOSProperties.Version, IOS_DEVICE_PROPERTIES_VERSION);
 			return false;
 		}
 		else if (DeviceSpecs.DevicePlatform != EPIEPreviewDeviceType::IOS)
 		{
-			UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s was saved with a different DevicePlatform than IOS. "), *JsonLocation);
+			UE_LOGF(LogIOSDPSelector, Log, "Json %ls was saved with a different DevicePlatform than IOS. ", *JsonLocation);
 			return false;
 		}
 	}
@@ -246,7 +246,7 @@ void FIOSPreviewDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString
 		if(DeviceSpecs.IOSProperties.Version < IOS_DEVICE_PROPERTIES_VERSION)
 		{
 			MakeOutdatedDeviceSpecCompatible(DeviceSpecs);
-			UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s is using an Outdated Json Version(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json."), 
+			UE_LOGF(LogIOSDPSelector, Log, "Json %ls is using an Outdated Json Version(Found v%d, Expected v%d), please update your Json by connecting the same device that generated this Json and call Generate Preview Json.", 
 			*JsonLocation, DeviceSpecs.IOSProperties.Version, IOS_DEVICE_PROPERTIES_VERSION);
 		}
 
@@ -255,7 +255,7 @@ void FIOSPreviewDeviceProfileSelectorModule::GetDeviceParametersFromJson(FString
 	}
 	else
 	{
-		UE_LOG(LogIOSDPSelector, Log, TEXT("Json %s failed to load"), *JsonLocation);
+		UE_LOGF(LogIOSDPSelector, Log, "Json %ls failed to load", *JsonLocation);
 		return;
 	}
 }

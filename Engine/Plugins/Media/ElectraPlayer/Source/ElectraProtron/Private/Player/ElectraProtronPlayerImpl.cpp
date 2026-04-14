@@ -346,7 +346,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		*/
 		if (!Tkhd->IsEnabled())
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u is flagged as disabled, ignoring this track."), TrackID);
+			UE_LOGF(LogElectraProtron, Warning, "Track #%u is flagged as disabled, ignoring this track.", TrackID);
 			continue;
 		}
 
@@ -354,7 +354,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		int64 TrackDuration = Tkhd->GetDuration();
 		if (TrackDuration == TNumericLimits<int64>::Max())
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u has indefinite duration, ignoring this track."), TrackID);
+			UE_LOGF(LogElectraProtron, Warning, "Track #%u has indefinite duration, ignoring this track.", TrackID);
 			continue;
 		}
 
@@ -364,7 +364,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			Tracks[i]->FragmentInfo = MakeShared<MP4Boxes::FMP4Track::FFragmentInfo, ESPMode::ThreadSafe>();
 			if (!Tracks[i]->FragmentInfo->Prepare(ThisTrakBox, MvexBox, ParsedRootBoxes))
 			{
-				UE_LOG(LogElectraProtron, Warning, TEXT("Fragmented track #%u could not be prepared, ignoring this track."), TrackID);
+				UE_LOGF(LogElectraProtron, Warning, "Fragmented track #%u could not be prepared, ignoring this track.", TrackID);
 				continue;
 			}
 
@@ -388,12 +388,12 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		FString Msg;
 		if (!ElectraDecodersUtil::MP4::GetTrackFormatInfo(Msg, CodecInfo, DrmFormat, DecoderInformation, ThisTrakBox, TrackID, true))
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("%s"), *Msg);
+			UE_LOGF(LogElectraProtron, Warning, "%ls", *Msg);
 			continue;
 		}
 		if (DrmFormat.IsEncrypted())
 		{
-			UE_LOG(LogElectraProtron, Verbose, TEXT("Encrypted tracks are not handled right now, ignoring track #%u."), TrackID);
+			UE_LOGF(LogElectraProtron, Verbose, "Encrypted tracks are not handled right now, ignoring track #%u.", TrackID);
 			continue;
 		}
 
@@ -418,12 +418,12 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			}
 			else
 			{
-				UE_LOG(LogElectraProtron, Warning, TEXT("No decoder to handle sample type \"%s\" of track #%u, ignoring this track."), *CodecInfo.RFC6381, TrackID);
+				UE_LOGF(LogElectraProtron, Warning, "No decoder to handle sample type \"%ls\" of track #%u, ignoring this track.", *CodecInfo.RFC6381, TrackID);
 			}
 		}
 		else if (CodecInfo.Type == Electra::FCodecTypeFormat::EType::Subtitle)
 		{
-			UE_LOG(LogElectraProtron, Verbose, TEXT("Subtitles in track #%u are not handled right now, ignoring this track."), TrackID);
+			UE_LOGF(LogElectraProtron, Verbose, "Subtitles in track #%u are not handled right now, ignoring this track.", TrackID);
 		}
 	}
 
@@ -433,7 +433,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 
 	if (MvhdDur > LongestTrackDuration)
 	{
-		UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the longest track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)LongestTrackDuration);
+		UE_LOGF(LogElectraProtron, Warning, "Movie duration in `mvhd` box (%lld) is larger than the longest track (%lld) in the file, adjusting movie duration down.", (long long int)MvhdDur, (long long int)LongestTrackDuration);
 		MovieDuration.SetFromND(LongestTrackDuration, MovieDuration.GetDenominator());
 		Duration = MovieDuration.GetAsTimespan();
 		MvhdDur = LongestTrackDuration;
@@ -445,7 +445,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 		// Check that the movie duration is not larger than the shortest supported track.
 		if (ShortestSupportedTrackDuration < TNumericLimits<int64>::Max() && MvhdDur > ShortestSupportedTrackDuration)
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("Movie duration in `mvhd` box (%lld) is larger than the shortest supported track (%lld) in the file, adjusting movie duration down."), (long long int)MvhdDur, (long long int)ShortestSupportedTrackDuration);
+			UE_LOGF(LogElectraProtron, Warning, "Movie duration in `mvhd` box (%lld) is larger than the shortest supported track (%lld) in the file, adjusting movie duration down.", (long long int)MvhdDur, (long long int)ShortestSupportedTrackDuration);
 			MovieDuration.SetFromND(ShortestSupportedTrackDuration, MovieDuration.GetDenominator());
 			Duration = MovieDuration.GetAsTimespan();
 		}
@@ -473,13 +473,13 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 					{
 						if (References.Num() > 1)
 						{
-							UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u contains more than one `tmcd` reference box. Using first reference only."), Tracks[TrkNum]->TrackID);
+							UE_LOGF(LogElectraProtron, Warning, "Track #%u contains more than one `tmcd` reference box. Using first reference only.", Tracks[TrkNum]->TrackID);
 						}
 						if (References[0].TrackIDs.Num())
 						{
 							if (References[0].TrackIDs.Num() > 1)
 							{
-								UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u references more than one timecode track. Using first reference only."), Tracks[TrkNum]->TrackID);
+								UE_LOGF(LogElectraProtron, Warning, "Track #%u references more than one timecode track. Using first reference only.", Tracks[TrkNum]->TrackID);
 							}
 							// Whether the reference is actually valid or not, a track makes an explicit reference
 							// and so we must not assign unreferenced timecode tracks later.
@@ -498,7 +498,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 								}
 								else
 								{
-									UE_LOG(LogElectraProtron, Warning, TEXT("Track #%u references a non-existing timecode track #%u. Ignoring."), Tracks[TrkNum]->TrackID, RefTkId);
+									UE_LOGF(LogElectraProtron, Warning, "Track #%u references a non-existing timecode track #%u. Ignoring.", Tracks[TrkNum]->TrackID, RefTkId);
 									Tracks[TrkNum]->ReferencedTimecodeTrack.Reset();
 								}
 							}
@@ -533,7 +533,7 @@ void FElectraProtronPlayer::FImpl::InternalOpen(const FString& InFilename)
 			}
 			else
 			{
-				UE_LOG(LogElectraProtron, Warning, TEXT("There are %d timecode tracks that are not referenced by any other track. Ignoring all of them."), NumTimecodeTracks);
+				UE_LOGF(LogElectraProtron, Warning, "There are %d timecode tracks that are not referenced by any other track. Ignoring all of them.", NumTimecodeTracks);
 			}
 		}
 	}
@@ -1119,12 +1119,12 @@ bool FElectraProtronPlayer::FImpl::SetPlaybackTimeRange(const TRange<FTimespan>&
 		TRange<FTimespan> r(InTimeRange);
 		if (r.GetLowerBoundValue() < FTimespan::Zero())
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("Clamping start of playback range to zero as it was set negative."));
+			UE_LOGF(LogElectraProtron, Warning, "Clamping start of playback range to zero as it was set negative.");
 			r.SetLowerBoundValue(FTimespan::Zero());
 		}
 		if (r.GetUpperBoundValue() > Duration)
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("Clamping end of playback range to movie duration as it was set larger."));
+			UE_LOGF(LogElectraProtron, Warning, "Clamping end of playback range to movie duration as it was set larger.");
 			r.SetUpperBoundValue(Duration);
 		}
 		CurrentPlaybackRange = MoveTemp(r);

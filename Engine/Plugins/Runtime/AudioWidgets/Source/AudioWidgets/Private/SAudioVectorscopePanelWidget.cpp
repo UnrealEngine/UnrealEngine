@@ -268,7 +268,7 @@ void SAudioVectorscopePanelWidget::CreateDisplayPersistenceKnob()
 		}
 		else
 		{
-			UE_LOG(LogAudioWidgets, Warning, TEXT("Unmatched vectorscope widget transaction."));
+			UE_LOGF(LogAudioWidgets, Warning, "Unmatched vectorscope widget transaction.");
 		}
 	};
 
@@ -338,7 +338,7 @@ void SAudioVectorscopePanelWidget::CreateScaleKnob()
 		}
 		else
 		{
-			UE_LOG(LogAudioWidgets, Warning, TEXT("Unmatched vectorscope widget transaction."));
+			UE_LOGF(LogAudioWidgets, Warning, "Unmatched vectorscope widget transaction.");
 		}
 	};
 

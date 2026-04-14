@@ -47,7 +47,7 @@ public:
 		{
 			constexpr bool bDetailedLog = true;
 
-			UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s: sending packet - %s"),
+			UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls: sending packet - %ls",
 				LogHeader.IsEmpty() ? *SocketOps.GetConnectionName() : *LogHeader,
 				*Packet->ToLogString(bDetailedLog));
 
@@ -74,7 +74,7 @@ public:
 		{
 			constexpr bool bDetailedLog = true;
 
-			UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s: received packet - %s"),
+			UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls: received packet - %ls",
 				LogHeader.IsEmpty() ? *SocketOps.GetConnectionName() : *LogHeader,
 				*StaticCastSharedPtr<IDisplayClusterPacket>(Packet)->ToLogString(bDetailedLog));
 

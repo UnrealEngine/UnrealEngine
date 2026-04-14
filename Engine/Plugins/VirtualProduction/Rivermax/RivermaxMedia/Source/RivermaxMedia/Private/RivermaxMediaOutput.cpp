@@ -140,11 +140,11 @@ void URivermaxMediaOutput::ExportSDP(const FString& InPath)
 
 	if (bSaved)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Saved SDP successfully to: %s"), *InPath);
+		UE_LOGF(LogTemp, Log, "Saved SDP successfully to: %ls", *InPath);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to save SDP file: %s"), *InPath);
+		UE_LOGF(LogTemp, Error, "Failed to save SDP file: %ls", *InPath);
 	}
 }
 

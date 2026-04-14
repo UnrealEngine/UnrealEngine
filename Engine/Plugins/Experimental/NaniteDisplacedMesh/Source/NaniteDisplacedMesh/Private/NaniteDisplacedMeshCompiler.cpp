@@ -69,7 +69,7 @@ void FNaniteDisplacedMeshCompilingManager::OnPostReachabilityAnalysis()
 			UNaniteDisplacedMesh* NaniteDisplacedMesh = Iterator->GetEvenIfUnreachable();
 			if (NaniteDisplacedMesh && NaniteDisplacedMesh->IsUnreachable())
 			{
-				UE_LOG(LogNaniteDisplacedMesh, Verbose, TEXT("Cancelling nanite displaced mesh %s compilation because it's being garbage collected"), *NaniteDisplacedMesh->GetName());
+				UE_LOGF(LogNaniteDisplacedMesh, Verbose, "Cancelling nanite displaced mesh %ls compilation because it's being garbage collected", *NaniteDisplacedMesh->GetName());
 
 				if (NaniteDisplacedMesh->TryCancelAsyncTasks())
 				{

@@ -318,7 +318,7 @@ void UScriptableToolsEditorMode::RebuildScriptableToolSet()
 							}
 							else
 							{
-								UE_LOG(LogTemp, Warning, TEXT("FAILED TO SET ACTIVE TOOL TYPE!"));
+								UE_LOGF(LogTemp, Warning, "FAILED TO SET ACTIVE TOOL TYPE!");
 							}
 						}
 					}),

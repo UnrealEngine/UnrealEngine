@@ -24,13 +24,13 @@ static bool ParseTimeParameter(double& OutTime, const FString& Value, const TCHA
 {
 	if (!Value.IsNumeric())
 	{
-		UE_LOG(LogMemoryCommandParser, Error, TEXT("Time%s value (%s) is not a valid number."), TimeName, *Value);
+		UE_LOGF(LogMemoryCommandParser, Error, "Time%ls value (%ls) is not a valid number.", TimeName, *Value);
 		return false;
 	}
 	OutTime = FCString::Atod(*Value);
 	if (OutTime < 0.0)
 	{
-		UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%.2f) for Time%s."), OutTime, TimeName);
+		UE_LOGF(LogMemoryCommandParser, Error, "Cannot pass a negative value (%.2f) for Time%ls.", OutTime, TimeName);
 		return false;
 	}
 	return true;
@@ -40,14 +40,14 @@ static bool ParseTimeParameter(double& OutTime, const FString& Value, const TCHA
 
 bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice& Ar)
 {
-	UE_LOG(LogMemoryCommandParser, Log, TEXT("Validating parameters necessary to execute chosen rule..."));
+	UE_LOGF(LogMemoryCommandParser, Log, "Validating parameters necessary to execute chosen rule...");
 	const bool UseEscape = true;
 	while (Cmd && Cmd[0] != TEXT('\0'))
 	{
 		FString Token;
 		if (FParse::Token(Cmd, Token, UseEscape))
 		{
-			UE_LOG(LogMemoryCommandParser, Log, TEXT("Reading Parameter %s"), *Token);
+			UE_LOGF(LogMemoryCommandParser, Log, "Reading Parameter %ls", *Token);
 
 			static constexpr TCHAR RuleToken[] = TEXT("-Rule=");
 			static constexpr TCHAR OutputToken[] = TEXT("-Output=");
@@ -68,16 +68,16 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 				Token.TrimQuotesInline();
 				if (Token.IsEmpty())
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Exporter stopped because no Rule was provided! Please, specify one. Ex: -Rule=AaBCf"));
+					UE_LOGF(LogMemoryCommandParser, Error, "Exporter stopped because no Rule was provided! Please, specify one. Ex: -Rule=AaBCf");
 					return false;
 				}
 				const EQueryRule* RuleEnumPtr = QueryRuleMap().Find(Token);
 				if (RuleEnumPtr == nullptr)
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Exporter stopped because Rule (%s) is not valid!"), *Token);
+					UE_LOGF(LogMemoryCommandParser, Error, "Exporter stopped because Rule (%ls) is not valid!", *Token);
 					TArray<FString> RuleNames;
 					QueryRuleMap().GetKeys(RuleNames);
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Available rules: %s"), *FString::Join(RuleNames, TEXT(", ")));
+					UE_LOGF(LogMemoryCommandParser, Error, "Available rules: %ls", *FString::Join(RuleNames, TEXT(", ")));
 					return false;
 				}
 				RuleName = Token;
@@ -170,7 +170,7 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 				MaxResults = FCString::Atoi(*Token);
 				if (MaxResults < 0)
 				{
-					UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot pass a negative value (%d) for MaxResults!"), MaxResults);
+					UE_LOGF(LogMemoryCommandParser, Error, "Cannot pass a negative value (%d) for MaxResults!", MaxResults);
 					return false;
 				}
 			}
@@ -181,12 +181,12 @@ bool FMemoryExportCommandParser::ParseParameters(const TCHAR* Cmd, FOutputDevice
 			}
 			else
 			{
-				UE_LOG(LogMemoryCommandParser, Warning, TEXT("Skipped unknown parameter: %s"), *Token);
+				UE_LOGF(LogMemoryCommandParser, Warning, "Skipped unknown parameter: %ls", *Token);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMemoryCommandParser, Error, TEXT("Failed parsing command parameters at: %s"), Cmd);
+			UE_LOGF(LogMemoryCommandParser, Error, "Failed parsing command parameters at: %ls", Cmd);
 			return false;
 		}
 	}
@@ -199,14 +199,14 @@ bool FMemoryExportCommandParser::ValidateParameters(const FMemoryExporter& Expor
 {
 	if (RuleName.IsEmpty())
 	{
-		UE_LOG(LogMemoryCommandParser, Error, TEXT("Rule must be specified. Ex: -Rule=AaBCf"));
+		UE_LOGF(LogMemoryCommandParser, Error, "Rule must be specified. Ex: -Rule=AaBCf");
 		return false;
 	}
 
 	// All rules need OutputPath
 	if (OutputPath.IsEmpty())
 	{
-		UE_LOG(LogMemoryCommandParser, Error, TEXT("Missing required parameter: -Output=\"path/to/file.csv\""));
+		UE_LOGF(LogMemoryCommandParser, Error, "Missing required parameter: -Output=\"path/to/file.csv\"");
 		return false;
 	}
 
@@ -282,21 +282,21 @@ bool FMemoryExportCommandParser::ValidateTimeParameters(
 	{
 		if (BookmarkX.IsEmpty() && TimeX < 0.0)
 		{
-			UE_LOG(LogMemoryCommandParser, Error,
-				TEXT("Time%s must be specified using either -Bookmark%s=\"<a bookmark name>\" or -Time%s=<a real positive number in seconds> parameters!"),
+			UE_LOGF(LogMemoryCommandParser, Error,
+				"Time%ls must be specified using either -Bookmark%ls=\"<a bookmark name>\" or -Time%ls=<a real positive number in seconds> parameters!",
 				TimeName, TimeName, TimeName);
 			return false;
 		}
 		if (!BookmarkX.IsEmpty() && TimeX >= 0.0)
 		{
-			UE_LOG(LogMemoryCommandParser, Error, TEXT("Cannot specify both -Bookmark%s= and -Time%s= parameters! Choose one."),
+			UE_LOGF(LogMemoryCommandParser, Error, "Cannot specify both -Bookmark%ls= and -Time%ls= parameters! Choose one.",
 				TimeName, TimeName);
 			return false;
 		}
 		// Only when a bookmark has been provided, then lookup the Timestamp
 		if (!BookmarkX.IsEmpty() && !Exporter.FindBookmarkByName(BookmarkX, TimeX))
 		{
-			UE_LOG(LogMemoryCommandParser, Error, TEXT("Bookmark '%s' not found! Please re-run trace with valid bookmark name."), *BookmarkX);
+			UE_LOGF(LogMemoryCommandParser, Error, "Bookmark '%ls' not found! Please re-run trace with valid bookmark name.", *BookmarkX);
 			return false;
 		}
 	}

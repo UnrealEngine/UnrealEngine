@@ -788,7 +788,7 @@ void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) cons
 		}
 		else
 		{
-			UE_LOG(LogMaterial, Fatal, TEXT("Tried to access cooked shader map ID from unknown thread"));
+			UE_LOGF(LogMaterial, Fatal, "Tried to access cooked shader map ID from unknown thread");
 		}
 	}
 	else
@@ -825,11 +825,11 @@ void FMaterial::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) cons
 
 		if (Args.TargetPlatform != nullptr)
 		{
-			UE_LOG(LogMaterial, Error, TEXT("FMaterial::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own."));
+			UE_LOGF(LogMaterial, Error, "FMaterial::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own.");
 		}
 		OutId.LayoutParams.InitializeForCurrent();
 
-		UE_LOG(LogMaterial, Error, TEXT("Tried to access an uncooked shader map ID in a cooked application"));
+		UE_LOGF(LogMaterial, Error, "Tried to access an uncooked shader map ID in a cooked application");
 #endif
 	}
 }
@@ -1477,7 +1477,7 @@ void FMaterial::LegacySerialize(FArchive& Ar)
 
 #if !WITH_EDITOR
 		FGuid Id_DEPRECATED;
-		UE_LOG(LogMaterial, Error, TEXT("Attempted to serialize legacy material data at runtime, this content should be re-saved and re-cooked"));
+		UE_LOGF(LogMaterial, Error, "Attempted to serialize legacy material data at runtime, this content should be re-saved and re-cooked");
 #endif	
 		Ar << Id_DEPRECATED;
 
@@ -1507,7 +1507,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("This platform requires cooked packages, and shaders were not cooked into this material %s."), *GetFriendlyName());
+		UE_LOGF(LogShaders, Fatal, "This platform requires cooked packages, and shaders were not cooked into this material %ls.", *GetFriendlyName());
 	}
 
 	if (bCooked)
@@ -1549,7 +1549,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 						}
 						else
 						{
-							UE_LOG(LogMaterial, Log, TEXT("Material resource (in %s hierarchy) has no usage flags and will have an empty ShaderMap."),
+							UE_LOGF(LogMaterial, Log, "Material resource (in %ls hierarchy) has no usage flags and will have an empty ShaderMap.",
 								*GetFriendlyName());
 							bShouldWarn = false;
 						}
@@ -1559,12 +1559,12 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 
 				if (bShouldWarn)
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("Cooking a material resource (in %s hierarchy) that doesn't have a valid ShaderMap! %s"),
+					UE_LOGF(LogMaterial, Warning, "Cooking a material resource (in %ls hierarchy) that doesn't have a valid ShaderMap! %ls",
 						*GetFriendlyName(), *InvalidShadermapReason);
 				}
 			}
 #else
-			UE_LOG(LogMaterial, Fatal, TEXT("Internal error: cooking outside the editor is not possible."));
+			UE_LOGF(LogMaterial, Fatal, "Internal error: cooking outside the editor is not possible.");
 			// unreachable
 #endif
 		}
@@ -1589,7 +1589,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 			}
 			else
 			{
-				UE_LOG(LogMaterial, Error, TEXT("Loading a material resource %s with an invalid ShaderMap!"), *GetFriendlyName());
+				UE_LOGF(LogMaterial, Error, "Loading a material resource %ls with an invalid ShaderMap!", *GetFriendlyName());
 			}
 		}
 	}
@@ -1754,7 +1754,7 @@ bool FMaterialResource::GetAllowDevelopmentShaderCompile()const
 
 void FMaterial::ReleaseShaderMap()
 {
-	UE_CLOG(IsOwnerBeginDestroyed(), LogMaterial, Error, TEXT("ReleaseShaderMap called on FMaterial %s, owner is BeginDestroyed"), *GetDebugName());
+	UE_CLOGF(IsOwnerBeginDestroyed(), LogMaterial, Error, "ReleaseShaderMap called on FMaterial %ls, owner is BeginDestroyed", *GetDebugName());
 
 	if (GameThreadShaderMap)
 	{
@@ -2567,7 +2567,7 @@ uint32 FMaterial::AddRef() const
 {
 	const int32 Refs = NumDebugRefs.Increment();
 	UE_CLOG(Refs <= 0, LogMaterial, Fatal, TEXT("FMaterial::AddRef, Invalid NumDebugRefs %d"), Refs);
-	UE_CLOG(Refs > 5000, LogMaterial, Warning, TEXT("FMaterial::AddRef, Suspicious NumDebugRefs %d"), Refs);
+	UE_CLOGF(Refs > 5000, LogMaterial, Warning, "FMaterial::AddRef, Suspicious NumDebugRefs %d", Refs);
 	return uint32(Refs);
 }
 
@@ -2575,7 +2575,7 @@ uint32 FMaterial::Release() const
 {
 	const int32 Refs = NumDebugRefs.Decrement();
 	UE_CLOG(Refs < 0, LogMaterial, Fatal, TEXT("FMaterial::Release, Invalid NumDebugRefs %d"), Refs);
-	UE_CLOG(Refs > 5000, LogMaterial, Warning, TEXT("FMaterial::Release, Suspicious NumDebugRefs %d"), Refs);
+	UE_CLOGF(Refs > 5000, LogMaterial, Warning, "FMaterial::Release, Suspicious NumDebugRefs %d", Refs);
 	return uint32(Refs);
 }
 #endif // UE_CHECK_FMATERIAL_LIFETIME
@@ -2678,7 +2678,7 @@ FMaterial::~FMaterial()
 
 #if UE_CHECK_FMATERIAL_LIFETIME
 	const uint32 NumRemainingRefs = GetRefCount();
-	UE_CLOG(NumRemainingRefs > 0u, LogMaterial, Fatal, TEXT("%s Leaked %d refs"), *GetDebugName(), NumRemainingRefs);
+	UE_CLOGF(NumRemainingRefs > 0u, LogMaterial, Fatal, "%ls Leaked %d refs", *GetDebugName(), NumRemainingRefs);
 #endif // UE_CHECK_FMATERIAL_LIFETIME
 
 #if WITH_EDITOR
@@ -2755,7 +2755,7 @@ void FMaterial::SetupMaterialEnvironment(
 		case BLEND_Modulate: SET_SHADER_DEFINE_AND_COMPILE_ARGUMENT(OutEnvironment, MATERIALBLENDING_MODULATE, true); break;
 
 		default: 
-			UE_LOG(LogMaterial, Warning, TEXT("Unknown material blend mode: %u  Setting to BLEND_Opaque"),(int32)GetBlendMode());
+			UE_LOGF(LogMaterial, Warning, "Unknown material blend mode: %u  Setting to BLEND_Opaque",(int32)GetBlendMode());
 			SET_SHADER_DEFINE(OutEnvironment, MATERIALBLENDING_SOLID, 1);
 		}
 	}
@@ -2818,7 +2818,7 @@ void FMaterial::SetupMaterialEnvironment(
 			break;
 		}
 		default:
-			UE_LOG(LogMaterial, Error, TEXT("%s: Unkown Substrate material blend mode could not be converted to Starta. (Asset: %s) Setting to BLEND_Opaque"), *GetFriendlyName(), *GetAssetName());
+			UE_LOGF(LogMaterial, Error, "%ls: Unkown Substrate material blend mode could not be converted to Starta. (Asset: %ls) Setting to BLEND_Opaque", *GetFriendlyName(), *GetAssetName());
 			SET_SHADER_DEFINE(OutEnvironment, MATERIALBLENDING_SOLID, 1);
 		}
 	}
@@ -2854,7 +2854,7 @@ void FMaterial::SetupMaterialEnvironment(
 	case RM_None:						SET_SHADER_DEFINE(OutEnvironment, REFRACTION_USE_NONE,							1); break;
 	case RM_IndexOfRefractionFromF0:	SET_SHADER_DEFINE(OutEnvironment, REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0,	1); break;
 	default: 
-		UE_LOG(LogMaterial, Warning, TEXT("Unknown material refraction mode: %u  Setting to RM_IndexOfRefraction"),(int32)GetRefractionMode());
+		UE_LOGF(LogMaterial, Warning, "Unknown material refraction mode: %u  Setting to RM_IndexOfRefraction",(int32)GetRefractionMode());
 		SET_SHADER_DEFINE(OutEnvironment, REFRACTION_USE_INDEX_OF_REFRACTION, 1);
 	}
 
@@ -2904,7 +2904,7 @@ void FMaterial::SetupMaterialEnvironment(
 		case MD_PostProcess:			SET_SHADER_DEFINE(OutEnvironment, MATERIAL_DOMAIN_POSTPROCESS,		1); break;
 		case MD_UI:						SET_SHADER_DEFINE(OutEnvironment, MATERIAL_DOMAIN_UI,				1); break;
 		default:
-			UE_LOG(LogMaterial, Warning, TEXT("Unknown material domain: %u  Setting to MD_Surface"),(int32)GetMaterialDomain());
+			UE_LOGF(LogMaterial, Warning, "Unknown material domain: %u  Setting to MD_Surface",(int32)GetMaterialDomain());
 			SET_SHADER_DEFINE(OutEnvironment, MATERIAL_DOMAIN_SURFACE, 1);
 	};
 
@@ -2920,7 +2920,7 @@ void FMaterial::SetupMaterialEnvironment(
 		case TLM_SurfacePerPixelLighting: SET_SHADER_DEFINE(OutEnvironment, TRANSLUCENCY_LIGHTING_SURFACE_FORWARDSHADING, 1); break;
 
 		default: 
-			UE_LOG(LogMaterial, Warning, TEXT("Unknown lighting mode: %u"),(int32)GetTranslucencyLightingMode());
+			UE_LOGF(LogMaterial, Warning, "Unknown lighting mode: %u",(int32)GetTranslucencyLightingMode());
 			SET_SHADER_DEFINE(OutEnvironment, TRANSLUCENCY_LIGHTING_VOLUMETRIC_NONDIRECTIONAL, 1); break;
 		};
 	}
@@ -2987,7 +2987,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterial::CacheShaders);
 #endif
-	UE_CLOG(!ShaderMapId.IsValid(), LogMaterial, Warning, TEXT("Invalid shader map ID caching shaders for '%s', will use default material."), *GetFriendlyName());
+	UE_CLOGF(!ShaderMapId.IsValid(), LogMaterial, Warning, "Invalid shader map ID caching shaders for '%ls', will use default material.", *GetFriendlyName());
 #if WITH_EDITOR
 	DebugGroupName = GetUniqueAssetName(ShaderMapId) / LexToString(GetQualityLevel());
 
@@ -3147,7 +3147,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 				}
 
 				//assert if the default material's shader map was not found, since it will cause problems later
-				UE_LOG(LogMaterial, Fatal,TEXT("Failed to find shader map for default material %s(%s)! Please make sure cooking was successful (%s inline shaders, %s GTSM)"),
+				UE_LOGF(LogMaterial, Fatal,"Failed to find shader map for default material %ls(%ls)! Please make sure cooking was successful (%ls inline shaders, %ls GTSM)",
 					*GetFriendlyName(),
 					*Instance,
 					bContainsInlineShaders ? TEXT("Contains") : TEXT("No"),
@@ -3156,7 +3156,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 			}
 			else
 			{
-				UE_LOG(LogMaterial, Log, TEXT("Can't compile %s with cooked content, will use default material instead"), *GetFriendlyName());
+				UE_LOGF(LogMaterial, Log, "Can't compile %ls with cooked content, will use default material instead", *GetFriendlyName());
 			}
 
 			// Reset the shader map so the default material will be used.
@@ -3179,7 +3179,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 				}
 #if WITH_EDITOR
 				FString ShaderPlatformName = FGenericDataDrivenShaderPlatformInfo::GetName(GetShaderPlatform()).ToString();
-				UE_LOG(LogMaterial, Display, TEXT("%s cached shadermap for %s in %s, %s, %s, %s (DDC key hash: %s), compiling. %s"),
+				UE_LOGF(LogMaterial, Display, "%ls cached shadermap for %ls in %ls, %ls, %ls, %ls (DDC key hash: %ls), compiling. %ls",
 					ShaderMapCondition,
 					*GetAssetName(),
 					*ShaderPlatformName,
@@ -3190,7 +3190,7 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 					IsSpecialEngineMaterial() ? TEXT("Is special engine material.") : TEXT("")
 				);
 #else
-				UE_LOG(LogMaterial, Display, TEXT("%s cached shader map for material %s, compiling. %s"),
+				UE_LOGF(LogMaterial, Display, "%ls cached shader map for material %ls, compiling. %ls",
 					ShaderMapCondition,
 					*GetAssetName(),
 					IsSpecialEngineMaterial() ? TEXT("Is special engine material.") : TEXT("")
@@ -3218,17 +3218,17 @@ bool FMaterial::CacheShaders(const FMaterialShaderMapId& ShaderMapId, EMaterialS
 					for (int32 ErrorIndex = 0; ErrorIndex < CompileErrors.Num(); ErrorIndex++)
 					{
 						// Always log material errors in an unsuppressed category
-						UE_LOG(LogMaterial, Warning, TEXT("	%s"), *CompileErrors[ErrorIndex]);
+						UE_LOGF(LogMaterial, Warning, "	%ls", *CompileErrors[ErrorIndex]);
 					}
 
 					// Assert if the default material could not be compiled, since there will be nothing for other failed materials to fall back on.
 					if (AreShaderErrorsFatal())
 					{
-						UE_LOG(LogMaterial, Fatal, TEXT("Failed to compile default material %s!"), *GetFriendlyName());
+						UE_LOGF(LogMaterial, Fatal, "Failed to compile default material %ls!", *GetFriendlyName());
 					}
 					else
 					{
-						UE_LOG(LogMaterial, Error, TEXT("Failed to compile default material %s!"), *GetFriendlyName());
+						UE_LOGF(LogMaterial, Error, "Failed to compile default material %ls!", *GetFriendlyName());
 					}
 				}
 #endif // WITH_EDITOR
@@ -3410,10 +3410,10 @@ void FMaterial::CacheGivenTypes(const TArray<const FVertexFactoryType*>& VFTypes
 {
 	if (CompileErrors.Num())
 	{
-		UE_LOG(LogMaterial, Warning, TEXT("Material failed to compile."));
+		UE_LOGF(LogMaterial, Warning, "Material failed to compile.");
 		for (const FString& CompileError : CompileErrors)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s"), *CompileError);
+			UE_LOGF(LogMaterial, Warning, "%ls", *CompileError);
 		}
 
 		return;
@@ -3421,7 +3421,7 @@ void FMaterial::CacheGivenTypes(const TArray<const FVertexFactoryType*>& VFTypes
 
 	if (bGameThreadShaderMapIsComplete.load(std::memory_order_relaxed))
 	{
-		UE_LOG(LogMaterial, Verbose, TEXT("Cache given types for a material resource %s with a complete ShaderMap"), *GetFriendlyName());
+		UE_LOGF(LogMaterial, Verbose, "Cache given types for a material resource %ls with a complete ShaderMap", *GetFriendlyName());
 		return;
 	}
 
@@ -3601,7 +3601,7 @@ bool FMaterial::Translate_New(const FMaterialShaderMapId& InShaderMapId,
 	FMaterialCompilationOutput& OutCompilationOutput,
 	TRefCountPtr<FSharedShaderCompilerEnvironment>& OutMaterialEnvironment)
 {
-	UE_LOG(LogMaterial, Display, TEXT("Translating material '%s' with the new experimental material translator."), *GetMaterialInterface()->GetFullName());
+	UE_LOGF(LogMaterial, Display, "Translating material '%ls' with the new experimental material translator.", *GetMaterialInterface()->GetFullName());
 
 	// Clear existing Material Errors.
 	CompileErrors.Empty();
@@ -3889,13 +3889,8 @@ TShaderRef<FShader> FMaterial::GetShader(FMeshMaterialShaderType* ShaderType, FV
 
 				// Assert with detailed information if the shader wasn't found for rendering.  
 				// This is usually the result of an incorrect ShouldCache function.
-				UE_LOG(LogMaterial, Error,
-					TEXT("Couldn't find Shader (%s, %d) for Material Resource %s!\n")
-					TEXT("		RenderMeshShaderMap %d, RenderThreadShaderMap %d\n")
-					TEXT("		GameMeshShaderMap %d, GameThreadShaderMap %d, bShaderWasFoundInGameShaderMap %d\n")
-					TEXT("		With VF=%s, Platform=%s\n")
-					TEXT("		ShouldCache: Mat=%u, VF=%u, Shader=%u \n")
-					TEXT("		MaterialUsageDesc: %s"),
+				UE_LOGF(LogMaterial, Error,
+					"Couldn't find Shader (%ls, %d) for Material Resource %ls!\n" "		RenderMeshShaderMap %d, RenderThreadShaderMap %d\n" "		GameMeshShaderMap %d, GameThreadShaderMap %d, bShaderWasFoundInGameShaderMap %d\n" "		With VF=%ls, Platform=%ls\n" "		ShouldCache: Mat=%u, VF=%u, Shader=%u \n" "		MaterialUsageDesc: %ls",
 					ShaderType->GetName(), PermutationId, *GetFriendlyName(),
 					MeshShaderMap != nullptr, RenderingThreadShaderMap != nullptr,
 					CachedGameMeshShaderMap != nullptr, CachedGameThreadShaderMap != nullptr, bShaderWasFoundInGameShaderMap,
@@ -3912,11 +3907,11 @@ TShaderRef<FShader> FMaterial::GetShader(FMeshMaterialShaderType* ShaderType, FV
 					for (const auto& ShaderPair : List)
 					{
 						FString TypeName = ShaderPair.Value.GetType()->GetName();
-						UE_LOG(LogMaterial, Error, TEXT("ShaderType found in MaterialMap: %s"), *TypeName);
+						UE_LOGF(LogMaterial, Error, "ShaderType found in MaterialMap: %ls", *TypeName);
 					}
 				}
 
-				UE_LOG(LogMaterial, Fatal, TEXT("Fatal Error Material not found"));
+				UE_LOGF(LogMaterial, Fatal, "Fatal Error Material not found");
 			};
 			noinline_lambda();
 		}
@@ -4291,8 +4286,8 @@ FShaderPipelineRef FMaterial::GetShaderPipeline(class FShaderPipelineType* Shade
 
 				const FMaterialCompilationOutput& CompilationOutput = RenderingThreadShaderMap->GetCompilationOutput();
 
-				UE_LOG(LogMaterial, Error,
-					TEXT("Couldn't find ShaderPipeline %s for Material Resource %s!"), ShaderPipelineType->GetName(), *GetFriendlyName());
+				UE_LOGF(LogMaterial, Error,
+					"Couldn't find ShaderPipeline %ls for Material Resource %ls!", ShaderPipelineType->GetName(), *GetFriendlyName());
 
 				for (auto* ShaderType : ShaderPipelineType->GetStages())
 				{
@@ -4301,7 +4296,7 @@ FShaderPipelineRef FMaterial::GetShaderPipeline(class FShaderPipelineType* Shade
 
 					if (!Shader)
 					{
-						UE_LOG(LogMaterial, Error, TEXT("Missing %s shader %s!"), GetShaderFrequencyString(ShaderType->GetFrequency(), false), ShaderType->GetName());
+						UE_LOGF(LogMaterial, Error, "Missing %ls shader %ls!", GetShaderFrequencyString(ShaderType->GetFrequency(), false), ShaderType->GetName());
 					}
 					else if (ShaderType->GetMeshMaterialShaderType())
 					{
@@ -4309,7 +4304,7 @@ FShaderPipelineRef FMaterial::GetShaderPipeline(class FShaderPipelineType* Shade
 						bool bVFShouldCache = FMeshMaterialShaderType::ShouldCompileVertexFactoryPermutation(GetShaderPlatform(), ShaderParams, VertexFactoryType, ShaderType, ShaderPermutation);
 						bool bShaderShouldCache = ShaderType->GetMeshMaterialShaderType()->ShouldCompilePermutation(GetShaderPlatform(), ShaderParams, VertexFactoryType, kUniqueShaderPermutationId, ShaderPermutation);
 
-						UE_LOG(LogMaterial, Error, TEXT("%s %s ShouldCache: Mat=%u, VF=%u, Shader=%u"),
+						UE_LOGF(LogMaterial, Error, "%ls %ls ShouldCache: Mat=%u, VF=%u, Shader=%u",
 							GetShaderFrequencyString(ShaderType->GetFrequency(), false), ShaderType->GetName(), bMaterialShouldCache, bVFShouldCache, bShaderShouldCache);
 					}
 					else if (ShaderType->GetMaterialShaderType())
@@ -4317,7 +4312,7 @@ FShaderPipelineRef FMaterial::GetShaderPipeline(class FShaderPipelineType* Shade
 						bool bMaterialShouldCache = ShouldCache(ShaderType->GetMaterialShaderType(), VertexFactoryType);
 						bool bShaderShouldCache = ShaderType->GetMaterialShaderType()->ShouldCompilePermutation(GetShaderPlatform(), ShaderParams, kUniqueShaderPermutationId, ShaderPermutation);
 
-						UE_LOG(LogMaterial, Error, TEXT("%s %s ShouldCache: Mat=%u, NO VF, Shader=%u"),
+						UE_LOGF(LogMaterial, Error, "%ls %ls ShouldCache: Mat=%u, NO VF, Shader=%u",
 							GetShaderFrequencyString(ShaderType->GetFrequency(), false), ShaderType->GetName(), bMaterialShouldCache, bShaderShouldCache);
 					}
 				}
@@ -4326,9 +4321,8 @@ FShaderPipelineRef FMaterial::GetShaderPipeline(class FShaderPipelineType* Shade
 
 				// Assert with detailed information if the shader wasn't found for rendering.  
 				// This is usually the result of an incorrect ShouldCache function.
-				UE_LOG(LogMaterial, Fatal,
-					TEXT("		With VF=%s, Platform=%s\n")
-					TEXT("		MaterialUsageDesc: %s"),
+				UE_LOGF(LogMaterial, Fatal,
+					"		With VF=%ls, Platform=%ls\n" "		MaterialUsageDesc: %ls",
 					VertexFactoryType->GetName(), *LegacyShaderPlatformToShaderFormat(GetShaderPlatform()).ToString(),
 					*MaterialUsage
 					);
@@ -4838,7 +4832,7 @@ bool FMaterial::GetMaterialExpressionSource(FString& OutSource)
 	}
 	return false;
 #else
-	UE_LOG(LogMaterial, Fatal,TEXT("Not supported."));
+	UE_LOGF(LogMaterial, Fatal,"Not supported.");
 	return false;
 #endif
 }
@@ -4862,7 +4856,7 @@ void FMaterial::GetPreshaderStats(uint32& TotalParameters, uint32& TotalOps) con
 		}
 	}
 #else
-	UE_LOG(LogMaterial, Fatal,TEXT("GetPreshaderStats is only supported for WITH_EDITOR builds."));
+	UE_LOGF(LogMaterial, Fatal,"GetPreshaderStats is only supported for WITH_EDITOR builds.");
 #endif
 }
 
@@ -5178,8 +5172,8 @@ FMaterialUpdateContext::~FMaterialUpdateContext()
 
 	if (UpdatedMaterials.Num() > 0)
 	{
-		UE_LOG(LogMaterial, Verbose,
-			   TEXT("%.2f seconds spent updating %d materials, %d interfaces, %d instances, %d with static permutations."),
+		UE_LOGF(LogMaterial, Verbose,
+			   "%.2f seconds spent updating %d materials, %d interfaces, %d instances, %d with static permutations.",
 			   (float)(EndTime - StartTime),
 			   UpdatedMaterials.Num(),
 			   UpdatedMaterialInterfaces.Num(),
@@ -5682,7 +5676,7 @@ FArchive& FMaterialResourceProxyReader::operator<<(class FName& Name)
 	}
 	else
 	{
-		UE_LOG(LogMaterial, Fatal, TEXT("FMaterialResourceProxyReader: deserialized an invalid FName, NameIdx=%d, Names.Num()=%d (Offset=%lld, InnerArchive.Tell()=%lld, OffsetToFirstResource=%lld)"), 
+		UE_LOGF(LogMaterial, Fatal, "FMaterialResourceProxyReader: deserialized an invalid FName, NameIdx=%d, Names.Num()=%d (Offset=%lld, InnerArchive.Tell()=%lld, OffsetToFirstResource=%lld)", 
 			NameIdx, Names.Num(), Tell(), InnerArchive.Tell(), OffsetToFirstResource);
 	}
 	return *this;

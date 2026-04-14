@@ -182,7 +182,7 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
 	const FString UE_JOIN(__FinalLogMsg__, Identifier) = FString::Printf(LogFormat, ##__VA_ARGS__);						\
 	if (!UE_JOIN(__LoggedMessages__, Identifier).Contains(UE_JOIN(__FinalLogMsg__, Identifier)))						\
 	{																													\
-		UE_LOG(LogCategory, LogVerbosity, TEXT("%s"), *UE_JOIN(__FinalLogMsg__, Identifier));							\
+		UE_LOGF(LogCategory, LogVerbosity, "%ls", *UE_JOIN(__FinalLogMsg__, Identifier));							\
 		UE_JOIN(__LoggedMessages__, Identifier).Add(UE_JOIN(__FinalLogMsg__, Identifier));								\
 	}																													\
 

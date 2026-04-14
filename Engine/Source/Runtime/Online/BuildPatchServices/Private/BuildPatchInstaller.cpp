@@ -158,73 +158,73 @@ namespace InstallerHelpers
 		using namespace BuildPatchServices;
 		static FCriticalSection DoNotInterleaveLogs;
 		FScopeLock ScopeLock(&DoNotInterleaveLogs);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: InstallerId: %s"), *InstallerId.ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumFilesInBuild: %u"), BuildStats.NumFilesInBuild);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumFilesOutdated: %u"), BuildStats.NumFilesOutdated);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumFilesToRemove: %u"), BuildStats.NumFilesToRemove);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumChunksRequired: %u"), BuildStats.NumChunksRequired);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ChunksQueuedForDownload: %u"), BuildStats.ChunksQueuedForDownload);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ChunksLocallyAvailable: %u"), BuildStats.ChunksLocallyAvailable);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ChunksInChunkDbs: %u"), BuildStats.ChunksInChunkDbs);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumChunksDownloaded: %u"), BuildStats.NumChunksDownloaded);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumChunksRecycled: %u"), BuildStats.NumChunksRecycled);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumChunksReadFromChunkDbs: %u"), BuildStats.NumChunksReadFromChunkDbs);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumFailedDownloads: %u"), BuildStats.NumFailedDownloads);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumBadDownloads: %u"), BuildStats.NumBadDownloads);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumAbortedDownloads: %u"), BuildStats.NumAbortedDownloads);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumRecycleFailures: %u"), BuildStats.NumRecycleFailures);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumDriveStoreLostChunks: %u"), BuildStats.NumDriveStoreLostChunks);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumDriveStoreChunkLoads: %u"), BuildStats.NumDriveStoreChunkLoads);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumDriveStoreLoadFailures: %u"), BuildStats.NumDriveStoreLoadFailures);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumChunkDbChunksFailed: %u"), BuildStats.NumChunkDbChunksFailed);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalDownloadedData: %llu"), BuildStats.TotalDownloadedData);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ActiveRequestCountPeak : %u"), BuildStats.ActiveRequestCountPeak);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageDownloadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.AverageDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakDownloadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.PeakDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalReadData: %s"), *FText::AsNumber(BuildStats.TotalReadData).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageDiskReadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.AverageDiskReadSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDiskReadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDiskReadSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakDiskReadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.PeakDiskReadSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDiskReadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDiskReadSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalWrittenData: %s"), *FText::AsNumber(BuildStats.TotalWrittenData).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageDiskWriteSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.AverageDiskWriteSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDiskWriteSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDiskWriteSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakDiskWriteSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.PeakDiskWriteSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDiskWriteSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDiskWriteSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumFilesConstructed: %u"), BuildStats.NumFilesConstructed);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: InitializeTime: %s"), *FPlatformTime::PrettyTime(BuildStats.InitializeTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TheoreticalDownloadTime: %s"), *FPlatformTime::PrettyTime(BuildStats.TheoreticalDownloadTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ConstructTime: %s"), *FPlatformTime::PrettyTime(BuildStats.ConstructTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalDecryptTime: %s"), *FPlatformTime::PrettyTime(BuildStats.TotalDecryptTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: UninstallActionTime: %s"), *FPlatformTime::PrettyTime(BuildStats.UninstallActionTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: MoveFromStageTime: %s"), *FPlatformTime::PrettyTime(BuildStats.MoveFromStageTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: FileAttributesTime: %s"), *FPlatformTime::PrettyTime(BuildStats.FileAttributesTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: VerifyTime: %s"), *FPlatformTime::PrettyTime(BuildStats.VerifyTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: CleanUpTime: %s"), *FPlatformTime::PrettyTime(BuildStats.CleanUpTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PrereqTime: %s"), *FPlatformTime::PrettyTime(BuildStats.PrereqTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessPausedTime: %s"), *FPlatformTime::PrettyTime(BuildStats.ProcessPausedTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessActiveTime: %s"), *FPlatformTime::PrettyTime(BuildStats.ProcessActiveTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessExecuteTime: %s"), *FPlatformTime::PrettyTime(BuildStats.ProcessExecuteTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessSuccess: %s"), BuildStats.ProcessSuccess ? TEXT("TRUE") : TEXT("FALSE"));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ErrorCode: %s"), *BuildStats.ErrorCode);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: FailureReasonText: %s"), *BuildStats.FailureReasonText.BuildSourceString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: FailureType: %s"), LexToString(BuildStats.FailureType));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumInstallRetries: %u"), BuildStats.NumInstallRetries);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: MaxDiskSpaceNeededWhenDeletingChunkDbsIfRequested: %s"), *FText::AsNumber(BuildStats.MaxDiskSpaceNeededWhenDeletingChunkDbsIfRequested).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: InstallerId: %ls", *InstallerId.ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumFilesInBuild: %u", BuildStats.NumFilesInBuild);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumFilesOutdated: %u", BuildStats.NumFilesOutdated);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumFilesToRemove: %u", BuildStats.NumFilesToRemove);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumChunksRequired: %u", BuildStats.NumChunksRequired);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ChunksQueuedForDownload: %u", BuildStats.ChunksQueuedForDownload);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ChunksLocallyAvailable: %u", BuildStats.ChunksLocallyAvailable);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ChunksInChunkDbs: %u", BuildStats.ChunksInChunkDbs);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumChunksDownloaded: %u", BuildStats.NumChunksDownloaded);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumChunksRecycled: %u", BuildStats.NumChunksRecycled);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumChunksReadFromChunkDbs: %u", BuildStats.NumChunksReadFromChunkDbs);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumFailedDownloads: %u", BuildStats.NumFailedDownloads);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumBadDownloads: %u", BuildStats.NumBadDownloads);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumAbortedDownloads: %u", BuildStats.NumAbortedDownloads);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumRecycleFailures: %u", BuildStats.NumRecycleFailures);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumDriveStoreLostChunks: %u", BuildStats.NumDriveStoreLostChunks);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumDriveStoreChunkLoads: %u", BuildStats.NumDriveStoreChunkLoads);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumDriveStoreLoadFailures: %u", BuildStats.NumDriveStoreLoadFailures);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumChunkDbChunksFailed: %u", BuildStats.NumChunkDbChunksFailed);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: TotalDownloadedData: %llu", BuildStats.TotalDownloadedData);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ActiveRequestCountPeak : %u", BuildStats.ActiveRequestCountPeak);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: AverageDownloadSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.AverageDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: PeakDownloadSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.PeakDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: TotalReadData: %ls", *FText::AsNumber(BuildStats.TotalReadData).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: AverageDiskReadSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.AverageDiskReadSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDiskReadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDiskReadSpeed, EMemoryUnitStandard::IEC).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: PeakDiskReadSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.PeakDiskReadSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDiskReadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDiskReadSpeed, EMemoryUnitStandard::IEC).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: TotalWrittenData: %ls", *FText::AsNumber(BuildStats.TotalWrittenData).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: AverageDiskWriteSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.AverageDiskWriteSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDiskWriteSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDiskWriteSpeed, EMemoryUnitStandard::IEC).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: PeakDiskWriteSpeed: %ls bytes (%ls, %ls) /sec", *FText::AsNumber(BuildStats.PeakDiskWriteSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDiskWriteSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDiskWriteSpeed, EMemoryUnitStandard::IEC).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumFilesConstructed: %u", BuildStats.NumFilesConstructed);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: InitializeTime: %ls", *FPlatformTime::PrettyTime(BuildStats.InitializeTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: TheoreticalDownloadTime: %ls", *FPlatformTime::PrettyTime(BuildStats.TheoreticalDownloadTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ConstructTime: %ls", *FPlatformTime::PrettyTime(BuildStats.ConstructTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: TotalDecryptTime: %ls", *FPlatformTime::PrettyTime(BuildStats.TotalDecryptTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: UninstallActionTime: %ls", *FPlatformTime::PrettyTime(BuildStats.UninstallActionTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: MoveFromStageTime: %ls", *FPlatformTime::PrettyTime(BuildStats.MoveFromStageTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: FileAttributesTime: %ls", *FPlatformTime::PrettyTime(BuildStats.FileAttributesTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: VerifyTime: %ls", *FPlatformTime::PrettyTime(BuildStats.VerifyTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: CleanUpTime: %ls", *FPlatformTime::PrettyTime(BuildStats.CleanUpTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: PrereqTime: %ls", *FPlatformTime::PrettyTime(BuildStats.PrereqTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessPausedTime: %ls", *FPlatformTime::PrettyTime(BuildStats.ProcessPausedTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessActiveTime: %ls", *FPlatformTime::PrettyTime(BuildStats.ProcessActiveTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessExecuteTime: %ls", *FPlatformTime::PrettyTime(BuildStats.ProcessExecuteTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessSuccess: %ls", BuildStats.ProcessSuccess ? TEXT("TRUE") : TEXT("FALSE"));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ErrorCode: %ls", *BuildStats.ErrorCode);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: FailureReasonText: %ls", *BuildStats.FailureReasonText.BuildSourceString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: FailureType: %ls", LexToString(BuildStats.FailureType));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: NumInstallRetries: %u", BuildStats.NumInstallRetries);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: MaxDiskSpaceNeededWhenDeletingChunkDbsIfRequested: %ls", *FText::AsNumber(BuildStats.MaxDiskSpaceNeededWhenDeletingChunkDbsIfRequested).ToString());
 		check(BuildStats.NumInstallRetries == BuildStats.RetryFailureTypes.Num() && BuildStats.NumInstallRetries == BuildStats.RetryErrorCodes.Num());
 		for (uint32 RetryIdx = 0; RetryIdx < BuildStats.NumInstallRetries; ++RetryIdx)
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: RetryFailureType %u: %s"), RetryIdx, LexToString(BuildStats.RetryFailureTypes[RetryIdx]));
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: RetryErrorCodes %u: %s"), RetryIdx, *BuildStats.RetryErrorCodes[RetryIdx]);
+			UE_LOGF(LogBuildPatchServices, Log, "Build Stat: RetryFailureType %u: %ls", RetryIdx, LexToString(BuildStats.RetryFailureTypes[RetryIdx]));
+			UE_LOGF(LogBuildPatchServices, Log, "Build Stat: RetryErrorCodes %u: %ls", RetryIdx, *BuildStats.RetryErrorCodes[RetryIdx]);
 		}
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: FinalProgressValue: %f"), BuildStats.FinalProgress);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: OverallRequestSuccessRate: %f"), BuildStats.OverallRequestSuccessRate);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ExcellentDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.ExcellentDownloadHealthTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: GoodDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.GoodDownloadHealthTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: OkDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.OkDownloadHealthTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PoorDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.PoorDownloadHealthTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: DisconnectedDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.DisconnectedDownloadHealthTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: DriveStorePeakBytes: %u"), BuildStats.DriveStorePeakBytes);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: MemoryStoreSizePeakBytes: %s"), *FText::AsNumber(BuildStats.MemoryStoreSizePeakBytes).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: MemoryStoreSizeLimitBytes: %s"), *FText::AsNumber(BuildStats.MemoryStoreSizeLimitBytes).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessRequiredDiskSpace: %s"), *FText::AsNumber(BuildStats.ProcessRequiredDiskSpace).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessAvailableDiskSpace: %s"), *FText::AsNumber(BuildStats.ProcessAvailableDiskSpace).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: FinalProgressValue: %f", BuildStats.FinalProgress);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: OverallRequestSuccessRate: %f", BuildStats.OverallRequestSuccessRate);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ExcellentDownloadHealthTime: %ls", *FPlatformTime::PrettyTime(BuildStats.ExcellentDownloadHealthTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: GoodDownloadHealthTime: %ls", *FPlatformTime::PrettyTime(BuildStats.GoodDownloadHealthTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: OkDownloadHealthTime: %ls", *FPlatformTime::PrettyTime(BuildStats.OkDownloadHealthTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: PoorDownloadHealthTime: %ls", *FPlatformTime::PrettyTime(BuildStats.PoorDownloadHealthTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: DisconnectedDownloadHealthTime: %ls", *FPlatformTime::PrettyTime(BuildStats.DisconnectedDownloadHealthTime));
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: DriveStorePeakBytes: %u", BuildStats.DriveStorePeakBytes);
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: MemoryStoreSizePeakBytes: %ls", *FText::AsNumber(BuildStats.MemoryStoreSizePeakBytes).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: MemoryStoreSizeLimitBytes: %ls", *FText::AsNumber(BuildStats.MemoryStoreSizeLimitBytes).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessRequiredDiskSpace: %ls", *FText::AsNumber(BuildStats.ProcessRequiredDiskSpace).ToString());
+		UE_LOGF(LogBuildPatchServices, Log, "Build Stat: ProcessAvailableDiskSpace: %ls", *FText::AsNumber(BuildStats.ProcessAvailableDiskSpace).ToString());
 	}
 
 	const TCHAR* GetActionTypeLog(const FInstallerAction& InstallerAction)
@@ -272,68 +272,68 @@ namespace InstallerHelpers
 		using namespace BuildPatchServices;
 		static FCriticalSection DoNotInterleaveLogs;
 		FScopeLock ScopeLock(&DoNotInterleaveLogs);
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: InstallerId: %s"), *InstallerId.ToString());
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: InstallerId: %ls", *InstallerId.ToString());
 		for (const FInstallerAction& InstallerAction : InstallerConfiguration.InstallerActions)
 		{
 			FBuildPatchAppManifestPtr CurrentManifest = StaticCastSharedPtr<FBuildPatchAppManifest>(InstallerAction.TryGetCurrentManifest());
 			FBuildPatchAppManifestPtr InstallManifest = StaticCastSharedPtr<FBuildPatchAppManifest>(InstallerAction.TryGetInstallManifest());
-			UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: ActionType: %s"), GetActionTypeLog(InstallerAction));
-			UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: CurrentManifest: %s"), *GetManifestLog(CurrentManifest));
-			UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: InstallManifest: %s"), *GetManifestLog(InstallManifest));
+			UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: ActionType: %ls", GetActionTypeLog(InstallerAction));
+			UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: CurrentManifest: %ls", *GetManifestLog(CurrentManifest));
+			UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: InstallManifest: %ls", *GetManifestLog(InstallManifest));
 			TSet<FGuid> NecessarySecrets = InstallManifest.IsValid() ? InstallManifest->GetNecessaryEncryptionSecretIds() : TSet<FGuid>();
 			for (const FGuid& NecessarySecret : NecessarySecrets)
 			{
-				UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: InstallManifest: NecessarySecret: %s"), *LexToString(NecessarySecret));
+				UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: InstallManifest: NecessarySecret: %ls", *LexToString(NecessarySecret));
 			}
 			for (const FString& Tag : InstallerAction.GetInstallTags())
 			{
-				UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: InstallTags: %s"), *Tag);
+				UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: InstallTags: %ls", *Tag);
 			}
 			TSet<FString> ValidTags;
 			InstallerAction.GetInstallOrCurrentManifest()->GetFileTagList(ValidTags);
 			for (const FString& Tag : ValidTags)
 			{
-				UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: ValidTags: %s"), *Tag);
+				UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: ValidTags: %ls", *Tag);
 			}
 			if (!InstallerAction.GetInstallSubdirectory().IsEmpty())
 			{
-				UE_LOG(LogBuildPatchServices, Log, TEXT("Build Config: InstallSubdirectory: %s"), *InstallerAction.GetInstallSubdirectory());
+				UE_LOGF(LogBuildPatchServices, Log, "Build Config: InstallSubdirectory: %ls", *InstallerAction.GetInstallSubdirectory());
 			}
 			if (!InstallerAction.GetCloudSubdirectory().IsEmpty())
 			{
-				UE_LOG(LogBuildPatchServices, Log, TEXT("Build Config: CloudSubdirectory: %s"), *InstallerAction.GetCloudSubdirectory());
+				UE_LOGF(LogBuildPatchServices, Log, "Build Config: CloudSubdirectory: %ls", *InstallerAction.GetCloudSubdirectory());
 			}
 		}
 
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: InstallDirectory: %s"), *InstallerConfiguration.InstallDirectory);
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: StagingDirectory: %s"), *InstallerConfiguration.StagingDirectory);
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: BackupDirectory: %s"), *InstallerConfiguration.BackupDirectory);
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: InstallDirectory: %ls", *InstallerConfiguration.InstallDirectory);
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: StagingDirectory: %ls", *InstallerConfiguration.StagingDirectory);
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: BackupDirectory: %ls", *InstallerConfiguration.BackupDirectory);
 
 		for (const FString& DatabaseFile : InstallerConfiguration.ChunkDatabaseFiles)
 		{
-			UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: ChunkDatabaseFile: %s"), *DatabaseFile);
+			UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: ChunkDatabaseFile: %ls", *DatabaseFile);
 		}
 
 		for (const FString& CloudDirectory : InstallerConfiguration.CloudDirectories)
 		{
-			UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: CloudDirectories: %s"), *CloudDirectory);
+			UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: CloudDirectories: %ls", *CloudDirectory);
 		}
 
 		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : InstallerConfiguration.EncryptionSecrets)
 		{
-			UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+			UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 		}
 
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: InstallMode: %s"), LexToString(InstallerConfiguration.InstallMode));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: VerifyMode: %s"), LexToString(InstallerConfiguration.VerifyMode));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: DeltaPolicy: %s"), LexToString(InstallerConfiguration.DeltaPolicy));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bRunRequiredPrereqs: %s"), *LexToString(InstallerConfiguration.bRunRequiredPrereqs));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bAllowConcurrentExecution: %s"), *LexToString(InstallerConfiguration.bAllowConcurrentExecution));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: DownloadRateLimitBps: %llu"), InstallerConfiguration.DownloadRateLimitBps);
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bRejectSymlinks: %s"), *LexToString(InstallerConfiguration.bRejectSymlinks));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bConstructFilesInMemory: %s"), *LexToString(InstallerConfiguration.bConstructFilesInMemory));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bInstallToMemory: %s"), *LexToString(InstallerConfiguration.bInstallToMemory));
-		UE_LOG(LogBPSInstallerConfig, Log, TEXT("Build Config: bSkipInitialDiskSizeCheck: %s"), *LexToString(InstallerConfiguration.bSkipInitialDiskSizeCheck));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: InstallMode: %ls", LexToString(InstallerConfiguration.InstallMode));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: VerifyMode: %ls", LexToString(InstallerConfiguration.VerifyMode));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: DeltaPolicy: %ls", LexToString(InstallerConfiguration.DeltaPolicy));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: bRunRequiredPrereqs: %ls", *LexToString(InstallerConfiguration.bRunRequiredPrereqs));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: bAllowConcurrentExecution: %ls", *LexToString(InstallerConfiguration.bAllowConcurrentExecution));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: DownloadRateLimitBps: %llu", InstallerConfiguration.DownloadRateLimitBps);
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: bRejectSymlinks: %ls", *LexToString(InstallerConfiguration.bRejectSymlinks));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: bConstructFilesInMemory: %ls", *LexToString(InstallerConfiguration.bConstructFilesInMemory));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: bInstallToMemory: %ls", *LexToString(InstallerConfiguration.bInstallToMemory));
+		UE_LOGF(LogBPSInstallerConfig, Log, "Build Config: bSkipInitialDiskSizeCheck: %ls", *LexToString(InstallerConfiguration.bSkipInitialDiskSizeCheck));
 	}
 
 	TSet<FGuid> GetMultipleReferencedChunks(IBuildManifestSet* ManifestSet)
@@ -386,7 +386,7 @@ namespace InstallerHelpers
 		{
 			FString Prefix = InstallErrorPrefixes::ErrorTypeStrings[static_cast<int32>(EBuildPatchInstallError::BuildVerifyFail)];
 			FString Suffix = InstallerHelpers::GetVerifyErrorCode(VerifyResult);
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Build verification error encountered: %s: %d"), *(Prefix + Suffix), Count);
+			UE_LOGF(LogBuildPatchServices, Log, "Build verification error encountered: %ls: %d", *(Prefix + Suffix), Count);
 		}
 	}
 
@@ -762,7 +762,7 @@ namespace BuildPatchServices
 
 		if (InDownloadRateLimitBps != DownloadRateLimitBps)
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Build Config: InstallerId: %s: SetDownloadRateLimit: %llu"), *SessionId.ToString(), InDownloadRateLimitBps);
+			UE_LOGF(LogBuildPatchServices, Log, "Build Config: InstallerId: %ls: SetDownloadRateLimit: %llu", *SessionId.ToString(), InDownloadRateLimitBps);
 			DownloadRateLimitBps = InDownloadRateLimitBps;
 
 			if (DownloadRateUpdatedFn)
@@ -827,7 +827,7 @@ namespace BuildPatchServices
 			TSet<FString> InvalidTags = InstallerAction.GetInstallTags().Difference(ValidTags);
 			if (InvalidTags.Num() > 0)
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Invalid InstallTags provided: %s"), *FString::Join(InvalidTags, TEXT(",")));
+				UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Invalid InstallTags provided: %ls", *FString::Join(InvalidTags, TEXT(",")));
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidInstallTags, 0,
 					NSLOCTEXT("BuildPatchInstallError", "InvalidInstallTags", "This installation could not continue due to a configuration issue. Please contact support."));
 				bInstallerInitSuccess = false;
@@ -851,7 +851,7 @@ namespace BuildPatchServices
 		}
 		if (bHasVerifyOnly && bHasOtherActionType)
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Verify only actions must not be mixed with others."));
+			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Verify only actions must not be mixed with others.");
 			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::VerifyOnlyActionMixedWithOtherActions, 0,
 				NSLOCTEXT("BuildPatchInstallError", "VerifyOnlyActionMixed", "This installation could not continue due to a configuration issue. Please contact support."));
 			bInstallerInitSuccess = false;
@@ -859,19 +859,19 @@ namespace BuildPatchServices
 
 		if (!bHasVerifyOnly && !Configuration.CloudDirectories.Num())
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud directories are missing."));
+			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Cloud directories are missing.");
 			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories, 0,
 				NSLOCTEXT("BuildPatchInstallError", "EmptyCloudDirectories", "This installation could not continue due to a configuration issue. Please contact support."));
 			bInstallerInitSuccess = false;
 
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Cloud Directories is empty."));
+			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Cloud Directories is empty.");
 			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::EmptyCloudDirectories);
 			return false;
 		}
 
 		if (Configuration.bInstallToMemory && Configuration.bConstructFilesInMemory)
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Can't construct in memory and install to memory."));
+			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Can't construct in memory and install to memory.");
 			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidMemoryConstructionConfig, 0,
 				NSLOCTEXT("BuildPatchInstallError", "InvalidMemoryConstructionConfig", "This installation could not continue due to a configuration issue. Please contact support."));
 			bInstallerInitSuccess = false;
@@ -884,7 +884,7 @@ namespace BuildPatchServices
 			{
 				if (!InstallerAction.IsInstall())
 				{
-					UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Installation to memory only supports installs (e.g. no updates/repairs)."));
+					UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Installation to memory only supports installs (e.g. no updates/repairs).");
 					InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidInstallToMemory, 0,
 						NSLOCTEXT("BuildPatchInstallError", "InvalidInstallToMemory", "This installation could not continue due to a configuration issue. Please contact support."));
 					bInstallerInitSuccess = false;
@@ -896,7 +896,7 @@ namespace BuildPatchServices
 		// Check that we were provided with a bound delegate.
 		if (!CompleteDelegate.IsBound())
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Installer configuration: Completion delegate not provided."));
+			UE_LOGF(LogBuildPatchServices, Error, "Installer configuration: Completion delegate not provided.");
 			InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingCompleteDelegate);
 			bInstallerInitSuccess = false;
 		}
@@ -907,7 +907,7 @@ namespace BuildPatchServices
 			IFileManager::Get().MakeDirectory(*Configuration.InstallDirectory, true);
 			if (!IFileManager::Get().DirectoryExists(*Configuration.InstallDirectory))
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Inability to create InstallDirectory %s."), *Configuration.InstallDirectory);
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Inability to create InstallDirectory %ls.", *Configuration.InstallDirectory);
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingInstallDirectory, 0,
 					FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingInstallDirectory", "The installation directory could not be created.\n{0}"), FText::FromString(Configuration.InstallDirectory)));
 				bInstallerInitSuccess = false;
@@ -917,7 +917,7 @@ namespace BuildPatchServices
 			IFileManager::Get().MakeDirectory(*Configuration.StagingDirectory, true);
 			if (!IFileManager::Get().DirectoryExists(*Configuration.StagingDirectory))
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Inability to create StagingDirectory %s."), *Configuration.StagingDirectory);
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Inability to create StagingDirectory %ls.", *Configuration.StagingDirectory);
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingStageDirectory, 0,
 					FText::Format(NSLOCTEXT("BuildPatchInstallError", "MissingStageDirectory", "The following directory could not be created.\n{0}"), FText::FromString(Configuration.StagingDirectory)));
 				bInstallerInitSuccess = false;
@@ -938,7 +938,7 @@ namespace BuildPatchServices
 			}
 			if (bMissingPrereqPath)
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: PrereqOnly install selected for manifest with no prereq."));
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: PrereqOnly install selected for manifest with no prereq.");
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingPrereqForPrereqOnlyInstall, 0,
 					NSLOCTEXT("BuildPatchInstallError", "MissingPrereqForPrereqOnlyInstall", "This installation could not continue due to a prerequisite configuration issue. Please contact support."));
 				bInstallerInitSuccess = false;
@@ -973,7 +973,7 @@ namespace BuildPatchServices
 			{
 				TArray<FString> InvalidSecretsIds;
 				Algo::Transform(InvalidSecrets, InvalidSecretsIds, [](const FGuid& Id) { return Id.ToString(); });
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Installation cannot complete, invalid encryption secret(s) provided for id(s) %s"), *FString::Join(InvalidSecretsIds, TEXT(", ")));
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Installation cannot complete, invalid encryption secret(s) provided for id(s) %ls", *FString::Join(InvalidSecretsIds, TEXT(", ")));
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidEncryptionKeyForNonPreload, 0,
 					NSLOCTEXT("BuildPatchInstallError", "InvalidEncryptionKeyForNonPreload", "This installation could not continue as the required decryption data is not valid. Please contact support."));
 				bInstallerInitSuccess = false;
@@ -983,7 +983,7 @@ namespace BuildPatchServices
 			{
 				TArray<FString> AvailableSecretsIds;
 				Algo::Transform(AvailableSecrets, AvailableSecretsIds, [](const FGuid& Id) { return Id.ToString(); });
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Installation cannot complete without all necessary encryption secrets. Available %d of %d: %s"), AvailableSecretsIds.Num(), NecessarySecrets.Num(), *FString::Join(AvailableSecretsIds, TEXT(", ")));
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Installation cannot complete without all necessary encryption secrets. Available %d of %d: %ls", AvailableSecretsIds.Num(), NecessarySecrets.Num(), *FString::Join(AvailableSecretsIds, TEXT(", ")));
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::MissingEncryptionKeyForNonPreload, 0,
 					NSLOCTEXT("BuildPatchInstallError", "MissingEncryptionKeyForNonPreload", "This installation could not continue as the required decryption data is missing. Please contact support."));
 				bInstallerInitSuccess = false;
@@ -1024,7 +1024,7 @@ namespace BuildPatchServices
 				// The OptimiseDelta class handles policy, so if we get a nullptr back, that is a hard error.
 				if (!OptimisedDeltaResult.IsValid())
 				{
-					UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Destination manifest could not be obtained."));
+					UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Destination manifest could not be obtained.");
 					InstallerError->SetError(EBuildPatchInstallError::DownloadError, *OptimisedDeltaResult.GetError());
 					bInstallerInitSuccess = false;
 					break;
@@ -1038,7 +1038,7 @@ namespace BuildPatchServices
 			}
 			else
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup is aborted."));
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup is aborted.");
 				InstallerError->SetError(EBuildPatchInstallError::UserCanceled, UserCancelErrorCodes::UserRequested);
 				bInstallerInitSuccess = false;
 				break;
@@ -1091,7 +1091,7 @@ namespace BuildPatchServices
 			const FString InstallConstructionFile = FPaths::ConvertRelativePathToFull(Configuration.InstallDirectory, ExpectedFile);
 			if (!InstallConstructionFile.StartsWith(InstallDirectoryWithSlash))
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Installer setup: Filepath in manifest escaped install directory. %s -> %s"), *ExpectedFile, *InstallConstructionFile);
+				UE_LOGF(LogBuildPatchServices, Error, "Installer setup: Filepath in manifest escaped install directory. %ls -> %ls", *ExpectedFile, *InstallConstructionFile);
 				InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::InvalidDataInManifest);
 				bInstallerInitSuccess = false;
 			}
@@ -1209,12 +1209,12 @@ namespace BuildPatchServices
 						CleanUpTimer.Start();
 						if (Configuration.InstallMode == EInstallMode::StageFiles || bAreResultsEncrypted)
 						{
-							UE_LOG(LogBuildPatchServices, Log, TEXT("Deleting litter from staging area."));
+							UE_LOGF(LogBuildPatchServices, Log, "Deleting litter from staging area.");
 							IFileManager::Get().DeleteDirectory(*DataStagingDir, false, true);
 						}
 						else
 						{
-							UE_LOG(LogBuildPatchServices, Log, TEXT("Deleting staging area."));
+							UE_LOGF(LogBuildPatchServices, Log, "Deleting staging area.");
 							IFileManager::Get().DeleteDirectory(*Configuration.StagingDirectory, false, true);
 							if (!bWillRetry)
 							{
@@ -1230,7 +1230,7 @@ namespace BuildPatchServices
 					{
 						if (bProcessSuccess || bCanRetry)
 						{
-							UE_LOG(LogBuildPatchServices, Log, TEXT("Reset MM."));
+							UE_LOGF(LogBuildPatchServices, Log, "Reset MM.");
 							IFileManager::Get().Delete(*PreviousMoveMarker, false, true);
 						}
 					}
@@ -1502,14 +1502,14 @@ namespace BuildPatchServices
 		if (!GConfig->GetInt(TEXT("HTTP"), TEXT("HttpMaxConnectionsPerServer"), (int32&)MaxLibCurlConnections, GEngineIni))
 		{
 			MaxDownloadCount = 16;
-			UE_LOG(LogBuildPatchServices, Warning, TEXT("HttpMaxConnectionsPerServer=0 is not set in the Engine.ini [HTTP] section. Simultaneous downloads will be limited to %d"), MaxDownloadCount);
+			UE_LOGF(LogBuildPatchServices, Warning, "HttpMaxConnectionsPerServer=0 is not set in the Engine.ini [HTTP] section. Simultaneous downloads will be limited to %d", MaxDownloadCount);
 		}
 		else
 		{
 			if (0 != MaxLibCurlConnections)
 			{
 				MaxDownloadCount = MaxLibCurlConnections;
-				UE_LOG(LogBuildPatchServices, Warning, TEXT("HttpMaxConnectionsPerServer is set to a non-zero value in the Engine.ini [HTTP] section. Simultaneous downloads will be limited to %d"), MaxDownloadCount);
+				UE_LOGF(LogBuildPatchServices, Warning, "HttpMaxConnectionsPerServer is set to a non-zero value in the Engine.ini [HTTP] section. Simultaneous downloads will be limited to %d", MaxDownloadCount);
 			}
 		}
 
@@ -1673,7 +1673,7 @@ namespace BuildPatchServices
 		// Installation is not ran for VerifyOnly actions. This mode is read-only.
 		if (ManifestSet->IsExclusivelyVerifying())
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Skipping installation for VerifyOnly action"));
+			UE_LOGF(LogBuildPatchServices, Log, "Skipping installation for VerifyOnly action");
 			// Set weights for verify only
 			BuildProgress.SetStateWeight(EBuildPatchState::Downloading, 0.0f);
 			BuildProgress.SetStateWeight(EBuildPatchState::Installing, 0.0f);
@@ -1691,7 +1691,7 @@ namespace BuildPatchServices
 			InitializeTimer.Stop();
 			return true;
 		}
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Starting Installation"));
+		UE_LOGF(LogBuildPatchServices, Log, "Starting Installation");
 
 		// Get the list of required files, by the tags
 		TaggedFiles.Empty();
@@ -1717,7 +1717,7 @@ namespace BuildPatchServices
 		const bool bHasCorruptFiles = CorruptFiles.Num() > 0;
 
 		GenerateFilesToConstruct(FilesToConstruct, ManifestSet.Get(), CorruptFiles, TaggedFiles, OutdatedFiles, bIsPrereqOnly);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Requiring %d files"), FilesToConstruct.Num());
+		UE_LOGF(LogBuildPatchServices, Log, "Requiring %d files", FilesToConstruct.Num());
 
 		// Check if we should skip out of this process due to existing installation,
 		// that will mean we start with the verification stage
@@ -1725,7 +1725,7 @@ namespace BuildPatchServices
 			!bHasCorruptFiles && 
 			(bIsPrereqOnly || CheckForExternallyInstalledFiles(FilesToConstruct)))
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Detected previous staging completed, or existing files in target directory"));
+			UE_LOGF(LogBuildPatchServices, Log, "Detected previous staging completed, or existing files in target directory");
 			// Add required files to the verifier as 'touched' since we do not know their state.
 			Verifier->AddTouchedFiles(FilesToConstruct);
 			// Set weights for verify only
@@ -1759,7 +1759,7 @@ namespace BuildPatchServices
 
 				if (StagedConstructionFilePathLen >= FPlatformMisc::GetMaxPathLength())
 				{
-					UE_LOG(LogBuildPatchServices, Error, TEXT("Staged filenames (length %d) will exceed maximum path length when saved to %s"), BuildPatchConstants::SHAToBase32StringLength, *InstallStagingDir);
+					UE_LOGF(LogBuildPatchServices, Error, "Staged filenames (length %d) will exceed maximum path length when saved to %ls", BuildPatchConstants::SHAToBase32StringLength, *InstallStagingDir);
 					InstallerError->SetError(EBuildPatchInstallError::PathLengthExceeded, PathLengthErrorCodes::StagingDirectory);
 					return false;
 				}
@@ -1770,7 +1770,7 @@ namespace BuildPatchServices
 
 				if (InstallConstructionFile.Len() >= FPlatformMisc::GetMaxPathLength())
 				{
-					UE_LOG(LogBuildPatchServices, Error, TEXT("Could not create new file due to exceeding maximum path length %s"), *InstallConstructionFile);
+					UE_LOGF(LogBuildPatchServices, Error, "Could not create new file due to exceeding maximum path length %ls", *InstallConstructionFile);
 					InstallerError->SetError(EBuildPatchInstallError::PathLengthExceeded, PathLengthErrorCodes::InstallDirectory);
 					return false;
 				}
@@ -1781,7 +1781,7 @@ namespace BuildPatchServices
 
 					if (StagedConstructionFile.Len() >= FPlatformMisc::GetMaxPathLength())
 					{
-						UE_LOG(LogBuildPatchServices, Error, TEXT("Could not create new file due to exceeding maximum path length %s"), *StagedConstructionFile);
+						UE_LOGF(LogBuildPatchServices, Error, "Could not create new file due to exceeding maximum path length %ls", *StagedConstructionFile);
 						InstallerError->SetError(EBuildPatchInstallError::PathLengthExceeded, PathLengthErrorCodes::StagingDirectory);
 						return false;
 					}
@@ -1991,7 +1991,7 @@ namespace BuildPatchServices
 				BuildStats.ChunksQueuedForDownload = CloudChunks.Num();
 				BuildStats.ChunksLocallyAvailable = InstallChunks.Num();
 				BuildStats.ChunksInChunkDbs = ChunkDbChunks.Num();
-				UE_LOG(LogBPSInstallerConfig, Display, TEXT("Chunk Locations: Cloud %d (%s bytes) Install %d (%s bytes) ChunkDb %d (%s bytes)"), 
+				UE_LOGF(LogBPSInstallerConfig, Display, "Chunk Locations: Cloud %d (%ls bytes) Install %d (%ls bytes) ChunkDb %d (%ls bytes)", 
 					BuildStats.ChunksQueuedForDownload, *FText::AsNumber(CloudBytes).ToString(), 
 					BuildStats.ChunksLocallyAvailable, *FText::AsNumber(InstallBytes).ToString(),
 					BuildStats.ChunksInChunkDbs, *FText::AsNumber(ChunkDbBytes).ToString());
@@ -2012,7 +2012,7 @@ namespace BuildPatchServices
 			// If this is a repair operation, start off with install and download complete
 			if (bExclusivelyRepairing)
 			{
-				UE_LOG(LogBuildPatchServices, Log, TEXT("Performing a repair operation"));
+				UE_LOGF(LogBuildPatchServices, Log, "Performing a repair operation");
 				BuildProgress.SetStateProgress(EBuildPatchState::Downloading, 1.0f);
 				BuildProgress.SetStateProgress(EBuildPatchState::Installing, 1.0f);
 				BuildProgress.SetStateProgress(EBuildPatchState::MovingToInstall, 1.0f);
@@ -2060,7 +2060,7 @@ namespace BuildPatchServices
 				InstallerAnalytics->RecordConstructionError({}, INDEX_NONE, TEXT("Serialised Verify Fail"));
 			}
 
-			UE_LOG(LogBuildPatchServices, Log, TEXT("File construction complete"));
+			UE_LOGF(LogBuildPatchServices, Log, "File construction complete");
 
 			if (Configuration.bInstallToMemory)
 			{
@@ -2091,7 +2091,7 @@ namespace BuildPatchServices
 		// Process some final stats.
 		SetFinalInstallStats();
 
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Staged install complete"));
+		UE_LOGF(LogBuildPatchServices, Log, "Staged install complete");
 		const bool bReturnInstallationSuccess = !InstallerError->HasError();
 
 		// Ensure all progress complete
@@ -2113,7 +2113,7 @@ namespace BuildPatchServices
 		InstallerError->ResetError(true /*bPreserveCancelled*/);
 
 		// Reset build progress
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Starting Preload"));
+		UE_LOGF(LogBuildPatchServices, Log, "Starting Preload");
 
 		// Set weights for preload only
 		BuildProgress.SetStateWeight(EBuildPatchState::Resuming, 0.0f);
@@ -2240,7 +2240,7 @@ namespace BuildPatchServices
 				const TOptional<FileConstructorHelpers::FDiskSpaceInfo> DiskSpaceInfo = FileConstructorHelpers::GetRemainingDiskSpace(Configuration.InstallDirectory, RequiredDiskSpace);
 				if (!DiskSpaceInfo.IsSet() || !DiskSpaceInfo->bHaveSufficientFreeSpace)
 				{
-					UE_LOG(LogBuildPatchServices, Display, TEXT("Preload: Initial Disk Sizes: Required: %s Available: %s"), *FormatNumber(RequiredDiskSpace), DiskSpaceInfo.IsSet() ? *FormatNumber(DiskSpaceInfo->AvailableDiskSpace) : TEXT("<failed>"));
+					UE_LOGF(LogBuildPatchServices, Display, "Preload: Initial Disk Sizes: Required: %ls Available: %ls", *FormatNumber(RequiredDiskSpace), DiskSpaceInfo.IsSet() ? *FormatNumber(DiskSpaceInfo->AvailableDiskSpace) : TEXT("<failed>"));
 					InstallerError->SetError(
 						EBuildPatchInstallError::OutOfDiskSpace,
 						PreExistingChunkDbs.Num() > 0 ? DiskSpaceErrorCodes::DuringInstallation : DiskSpaceErrorCodes::InitialSpaceCheck,
@@ -2367,7 +2367,7 @@ namespace BuildPatchServices
 			}
 		}
 
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Preload complete"));
+		UE_LOGF(LogBuildPatchServices, Log, "Preload complete");
 		const bool bReturnPreloadSuccess = !InstallerError->HasError();
 
 		// Ensure all progress complete
@@ -2496,7 +2496,7 @@ namespace BuildPatchServices
 
 			bool bDeleteSuccess = IFileManager::Get().DeleteDirectory(*FolderToDelete, false, true);
 			const uint32 LastError = FPlatformMisc::GetLastError();
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Deleted Empty Folder (%u,%u) %s"), bDeleteSuccess ? 1 : 0, LastError, *FolderToDelete);
+			UE_LOGF(LogBuildPatchServices, Log, "Deleted Empty Folder (%u,%u) %ls", bDeleteSuccess ? 1 : 0, LastError, *FolderToDelete);
 			HandledFolders.Add(FolderToDelete);
 		}
 
@@ -2536,13 +2536,13 @@ namespace BuildPatchServices
 			ErrorCode = FPlatformMisc::GetLastError();
 			if (!bDeleteSuccess && (--DeleteRetries) >= 0)
 			{
-				UE_LOG(LogBuildPatchServices, Warning, TEXT("Failed to delete file %s (%d), retying after 0.5 sec.."), *FullFilename, ErrorCode);
+				UE_LOGF(LogBuildPatchServices, Warning, "Failed to delete file %ls (%d), retying after 0.5 sec..", *FullFilename, ErrorCode);
 				FPlatformProcess::Sleep(0.5f);
 			}
 		}
 		if (!bDeleteSuccess)
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to delete file %s (%d), installer will exit."), *FullFilename, ErrorCode);
+			UE_LOGF(LogBuildPatchServices, Error, "Failed to delete file %ls (%d), installer will exit.", *FullFilename, ErrorCode);
 		}
 		return bDeleteSuccess;
 	}
@@ -2562,14 +2562,14 @@ namespace BuildPatchServices
 				if (!bDeleteDirSuccess)
 				{
 					const uint32 ErrorCode = FPlatformMisc::GetLastError();
-					UE_LOG(LogBuildPatchServices, Warning, TEXT("Failed to delete directory %s (%d), trying move anyway.."), *ToFullFilename, ErrorCode);
+					UE_LOGF(LogBuildPatchServices, Warning, "Failed to delete directory %ls (%d), trying move anyway..", *ToFullFilename, ErrorCode);
 				}
 			}
 			bRelocateSuccess = FileSystem->MoveFile(*ToFullFilename, *FromFullFilename);
 			RenameErrorCode = FPlatformMisc::GetLastError();
 			if (!bRelocateSuccess)
 			{
-				UE_LOG(LogBuildPatchServices, Warning, TEXT("Failed to move file %s (%d), trying copy.."), *FromFullFilename, RenameErrorCode);
+				UE_LOGF(LogBuildPatchServices, Warning, "Failed to move file %ls (%d), trying copy..", *FromFullFilename, RenameErrorCode);
 				bRelocateSuccess = FileSystem->CopyFile(*ToFullFilename, *FromFullFilename);
 				CopyErrorCode = FPlatformMisc::GetLastError();
 				if (bRelocateSuccess)
@@ -2578,14 +2578,14 @@ namespace BuildPatchServices
 				}
 				else if ((--RelocateRetries) >= 0)
 				{
-					UE_LOG(LogBuildPatchServices, Warning, TEXT("Failed to copy too (%d), retying after 0.5 sec.."), CopyErrorCode);
+					UE_LOGF(LogBuildPatchServices, Warning, "Failed to copy too (%d), retying after 0.5 sec..", CopyErrorCode);
 					FPlatformProcess::Sleep(0.5f);
 				}
 			}
 		}
 		if (!bRelocateSuccess)
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to relocated file %s (%d-%d), installer will exit."), *FromFullFilename, RenameErrorCode, CopyErrorCode);
+			UE_LOGF(LogBuildPatchServices, Error, "Failed to relocated file %ls (%d-%d), installer will exit.", *FromFullFilename, RenameErrorCode, CopyErrorCode);
 		}
 		return bRelocateSuccess;
 	}
@@ -2601,13 +2601,13 @@ namespace BuildPatchServices
 			CopyErrorCode = FPlatformMisc::GetLastError();
 			if (!bRelocateSuccess && (--RelocateRetries) >= 0)
 			{
-				UE_LOG(LogBuildPatchServices, Warning, TEXT("Failed to copy file %s (%d), retying after 0.5 sec.."), *FromFullFilename, CopyErrorCode);
+				UE_LOGF(LogBuildPatchServices, Warning, "Failed to copy file %ls (%d), retying after 0.5 sec..", *FromFullFilename, CopyErrorCode);
 				FPlatformProcess::Sleep(0.5f);
 			}
 		}
 		if (!bRelocateSuccess)
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to copy file %s (%d), installer will exit."), *FromFullFilename, CopyErrorCode);
+			UE_LOGF(LogBuildPatchServices, Error, "Failed to copy file %ls (%d), installer will exit.", *FromFullFilename, CopyErrorCode);
 		}
 		return bRelocateSuccess;
 	}
@@ -2622,7 +2622,7 @@ namespace BuildPatchServices
 
 		if (bSkipThisStep)
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Skipping custom uninstall action"));
+			UE_LOGF(LogBuildPatchServices, Log, "Skipping custom uninstall action");
 			BuildProgress.SetStateProgress(EBuildPatchState::RunningCustomUninstallAction, 1.0f);
 			return true;
 		}
@@ -2646,13 +2646,13 @@ namespace BuildPatchServices
 			|| bAreResultsEncrypted
 			|| Configuration.bInstallToMemory)
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Skipping backup and stage relocation"));
+			UE_LOGF(LogBuildPatchServices, Log, "Skipping backup and stage relocation");
 			BuildProgress.SetStateProgress(EBuildPatchState::MovingToInstall, 1.0f);
 		}
 		else
 		{
 			MoveFromStageTimer.Start();
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Running backup and stage relocation"));
+			UE_LOGF(LogBuildPatchServices, Log, "Running backup and stage relocation");
 			// If there's no error, move all complete files
 			bRunBackupAndMoveSuccess = InstallerError->HasError() == false;
 			if (bRunBackupAndMoveSuccess)
@@ -2718,7 +2718,7 @@ namespace BuildPatchServices
 
 				if (NumOperationsFloat > 0.0f)
 				{
-					UE_LOG(LogBuildPatchServices, Log, TEXT("Create MM"));
+					UE_LOGF(LogBuildPatchServices, Log, "Create MM");
 					TUniquePtr<FArchive> MoveMarkerFile = FileSystem->CreateFileWriter(*PreviousMoveMarker, EWriteFlags::EvenIfReadOnly);
 				}
 
@@ -2794,7 +2794,7 @@ namespace BuildPatchServices
 						}
 						else
 						{
-							UE_LOG(LogBuildPatchServices, Error, TEXT("Unable to find a manifest for a file %s"), **FileToRelocate);
+							UE_LOGF(LogBuildPatchServices, Error, "Unable to find a manifest for a file %ls", **FileToRelocate);
 						}
 					}
 					else
@@ -2874,7 +2874,7 @@ namespace BuildPatchServices
 					BuildProgress.SetStateProgress(EBuildPatchState::MovingToInstall, 1.0f);
 				}
 			}
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Relocation complete %d"), bRunBackupAndMoveSuccess ? 1 : 0);
+			UE_LOGF(LogBuildPatchServices, Log, "Relocation complete %d", bRunBackupAndMoveSuccess ? 1 : 0);
 			MoveFromStageTimer.Stop();
 		}
 		return bRunBackupAndMoveSuccess;
@@ -2915,7 +2915,7 @@ namespace BuildPatchServices
 		// If we are storing encrypted data, we can't verify. This will be done by a later 'unlocking' stage.
 		if (bAreResultsEncrypted)
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Verify stage skipping due to preloading encrypted data."));
+			UE_LOGF(LogBuildPatchServices, Log, "Verify stage skipping due to preloading encrypted data.");
 			BuildProgress.SetStateProgress(EBuildPatchState::BuildVerification, 1.0f);
 			return true;
 		}
@@ -2932,7 +2932,7 @@ namespace BuildPatchServices
 		BuildProgress.SetStateProgress(EBuildPatchState::BuildVerification, 0.0f);
 
 		// Verify the installation
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Verifying install"));
+		UE_LOGF(LogBuildPatchServices, Log, "Verifying install");
 		CorruptFiles.Empty();
 
 		// Verify the build
@@ -2942,12 +2942,12 @@ namespace BuildPatchServices
 		{
 			if (VerifyResult == EVerifyResult::Aborted)
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("User aborted verification"));
+				UE_LOGF(LogBuildPatchServices, Error, "User aborted verification");
 				InstallerError->SetError(EBuildPatchInstallError::UserCanceled, UserCancelErrorCodes::UserRequested);
 			}
 			else
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Build verification failed on %u file(s)"), CorruptFiles.Num());
+				UE_LOGF(LogBuildPatchServices, Error, "Build verification failed on %u file(s)", CorruptFiles.Num());
 				InstallerError->SetError(EBuildPatchInstallError::BuildVerifyFail, InstallerHelpers::GetVerifyErrorCode(VerifyResult));
 			}
 		}
@@ -2976,7 +2976,7 @@ namespace BuildPatchServices
 					const FFileManifest* FileManifest = ManifestSet->GetNewFileManifest(CorruptFile);
 					if (FileManifest == nullptr)
 					{
-						UE_LOG(LogBuildPatchServices, Error, TEXT("Can't get manifest for file %s"), *CorruptFile);
+						UE_LOGF(LogBuildPatchServices, Error, "Can't get manifest for file %ls", *CorruptFile);
 						continue;
 					}
 
@@ -2992,7 +2992,7 @@ namespace BuildPatchServices
 				if (!FileSystem->DeleteFile(*StagingPathToUse))
 				{
 					uint32 ErrorCode = FPlatformMisc::GetLastError();
-					UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to delete corrupted file %s with error code %d"), *StagingPathToUse, ErrorCode);
+					UE_LOGF(LogBuildPatchServices, Error, "Failed to delete corrupted file %ls with error code %d", *StagingPathToUse, ErrorCode);
 					InstallerError->SetError(EBuildPatchInstallError::BuildVerifyFail, VerifyErrorCodes::DeleteCorruptedFileFailed, ErrorCode);
 					bVerifySuccessful = false;
 				}
@@ -3011,7 +3011,7 @@ namespace BuildPatchServices
 			}
 		}
 
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Verify stage complete %d"), bVerifySuccessful ? 1 : 0);
+		UE_LOGF(LogBuildPatchServices, Log, "Verify stage complete %d", bVerifySuccessful ? 1 : 0);
 
 		VerifyTimer.Stop();
 		if (bShouldLock)
@@ -3075,7 +3075,7 @@ namespace BuildPatchServices
 		bool bBackupSuccess = true;
 		if (bNeedBackup)
 		{
-			UE_LOG(LogBuildPatchServices, Log, TEXT("Backing up %s"), *Filename);
+			UE_LOGF(LogBuildPatchServices, Log, "Backing up %ls", *Filename);
 			bBackupSuccess = IFileManager::Get().Move(*BackupFilename, *InstalledFilename, true, true, true);
 		}
 		return bBackupSuccess;

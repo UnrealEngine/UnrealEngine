@@ -815,19 +815,19 @@ private:
 	{
 		if (PackageInfo.PackageUpdateType == EConcertPackageUpdateType::Added)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("The newly added package '%s' was too large (%s) to be synchronized on other Multi-User clients. It is recommended to save the package, leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session."), *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Warning, "The newly added package '%ls' was too large (%ls) to be synchronized on other Multi-User clients. It is recommended to save the package, leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session.", *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 		else if (PackageInfo.PackageUpdateType == EConcertPackageUpdateType::Saved)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("The saved package '%s' was too large (%s) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session."), *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Warning, "The saved package '%ls' was too large (%ls) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session.", *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 		else if (PackageInfo.PackageUpdateType == EConcertPackageUpdateType::Renamed)
 		{
-			UE_LOG(LogConcert, Warning, TEXT("The renamed package '%s' was too large (%s) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session."), *PackageInfo.NewPackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Warning, "The renamed package '%ls' was too large (%ls) to be synchronized on other Multi-User clients. It is recommended to leave and persist the session, submit the file to the revision control, sync all clients to this submit and create a new session.", *PackageInfo.NewPackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 		else // Other events are not expected to trigger a 'too large' error, but log it if something unexpected slips in.
 		{
-			UE_LOG(LogConcert, Error, TEXT("A package event on package '%s' was unexpectedly ignored because the package was too large (%s)."), *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
+			UE_LOGF(LogConcert, Error, "A package event on package '%ls' was unexpectedly ignored because the package was too large (%ls).", *PackageInfo.PackageName.ToString(), *FText::AsMemory(PackageSize).ToString());
 		}
 	}
 
@@ -959,7 +959,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogConcert, Display, TEXT("Source control validation task was bypassed."));
+			UE_LOGF(LogConcert, Display, "Source control validation task was bypassed.");
 		}
 		OutTasks.Emplace(MakeUnique<FConcertClientConnectionDirtyPackagesValidationTask>(InClient.GetConfiguration()));
 	}

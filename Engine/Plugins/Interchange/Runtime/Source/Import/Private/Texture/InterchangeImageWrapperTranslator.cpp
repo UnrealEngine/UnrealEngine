@@ -161,7 +161,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeImageWrapperTranslator::Get
 
 	if (!FFileHelper::LoadFileToArray(SourceDataBuffer, *Filename))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Failed to import Texture, cannot load file content into an array. [%s]"), *Filename);
+		UE_LOGF(LogInterchangeImport, Error, "Failed to import Texture, cannot load file content into an array. [%ls]", *Filename);
 		return TOptional<UE::Interchange::FImportImage>();
 	}
 

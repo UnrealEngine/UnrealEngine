@@ -140,7 +140,7 @@ namespace UE::MultiUserClient::Replication
 				FindOperationByClient(ClientId)->bHasCompletedAuthority.store(true, std::memory_order_release);
 				
 				const bool bIsFailure = Response.ErrorCode == EAuthoritySubmissionResponseErrorCode::Timeout || (Response.Response && !Response.Response->RejectedObjects.IsEmpty());
-				UE_CLOG(bIsFailure, LogConcert, Warning, TEXT("Remote authority change to client %s failed"), *ClientId.ToString());
+				UE_CLOGF(bIsFailure, LogConcert, Warning, "Remote authority change to client %ls failed", *ClientId.ToString());
 				FinishIfDone();
 			}
 

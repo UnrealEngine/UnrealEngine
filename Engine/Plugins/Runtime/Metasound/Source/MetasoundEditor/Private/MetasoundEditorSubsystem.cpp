@@ -249,7 +249,7 @@ UMetaSoundFrontendMemberMetadata* UMetaSoundEditorSubsystem::FindOrCreateGraphIn
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Failed to find graph input node for input '%s' with builder '%s'."), *InputName.ToString(), *InBuilder->GetName());
+			UE_LOGF(LogMetaSound, Display, "Failed to find graph input node for input '%ls' with builder '%ls'.", *InputName.ToString(), *InBuilder->GetName());
 		}
 	}
 
@@ -446,7 +446,7 @@ UMetaSoundEditorBuilderListener* UMetaSoundEditorSubsystem::AddBuilderDelegateLi
 		return Listener;
 	}
 
-	UE_LOG(LogMetaSound, Warning, TEXT("Add Builder Delegate Listener called with invalid builder, listener will not be created."));
+	UE_LOGF(LogMetaSound, Warning, "Add Builder Delegate Listener called with invalid builder, listener will not be created.");
 	OutResult = EMetaSoundBuilderResult::Failed;
 	return nullptr;
 }

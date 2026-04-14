@@ -74,7 +74,7 @@ void UDisplayClusterNetConnection::SetClientLoginState(const EClientLoginState::
 
 		if (!FDisplayClusterNetDriverHelper::GetRequiredArguments(ClientURL, ClusterIdString, PrimaryNodeId, PrimaryNodePortString, ClusterNodesNumString))
 		{
-			UE_LOG(LogDisplayClusterNetDriver, Verbose, TEXT("Cluster connection Join has failed: URI arguments are invalid"));
+			UE_LOGF(LogDisplayClusterNetDriver, Verbose, "Cluster connection Join has failed: URI arguments are invalid");
 			return;
 		}
 
@@ -92,11 +92,11 @@ void UDisplayClusterNetConnection::SetClientLoginState(const EClientLoginState::
 		{
 			bNodeIsPrimary = true;
 
-			UE_LOG(LogDisplayClusterNetDriver, Verbose, TEXT("Cluster connection joined: Client [%u]; Primary node [%s]; RemoteAddr: %s:%i"), ClientId, *NodeName, *NodeAddress, NodePort);
+			UE_LOGF(LogDisplayClusterNetDriver, Verbose, "Cluster connection joined: Client [%u]; Primary node [%ls]; RemoteAddr: %ls:%i", ClientId, *NodeName, *NodeAddress, NodePort);
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterNetDriver, Verbose, TEXT("Cluster connection joined: Client [%u]; Node [%s]; RemoteAddr: %s"), ClientId, *NodeName, *NodeAddress);
+			UE_LOGF(LogDisplayClusterNetDriver, Verbose, "Cluster connection joined: Client [%u]; Node [%ls]; RemoteAddr: %ls", ClientId, *NodeName, *NodeAddress);
 		}
 
 		DisplayClusterNetDriver->AddNodeConnection(this);
@@ -122,14 +122,14 @@ void UDisplayClusterNetConnection::ReceivedPacket(FBitReader& Reader, bool bIsRe
 		Super::ReceivedPacket(Reader, bIsReinjectedPacket, false);
 		InPackets.Add(InPacketId, Reader);
 
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Packet %i received and accumulated"), InPacketId);
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Packet %i received and accumulated", InPacketId);
 	}
 	else
 	{
 		// This is server or client that is not ready to replication
 		Super::ReceivedPacket(Reader, bIsReinjectedPacket, bDispatchPacket);
 
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Packet %i received and processed"), InPacketId);
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Packet %i received and processed", InPacketId);
 	}
 }
 
@@ -139,13 +139,13 @@ void UDisplayClusterNetConnection::ProcessPacket(int32 PacketId)
 
 	if (DisplayClusterNetDriver == nullptr)
 	{
-		UE_LOG(LogDisplayClusterNetDriver, Error, TEXT("ProcessPacket: Can't cast NetDriver to DisplayClusterNetDriver"));
+		UE_LOGF(LogDisplayClusterNetDriver, Error, "ProcessPacket: Can't cast NetDriver to DisplayClusterNetDriver");
 		return;
 	}
 
 	if (!InPackets.Contains(PacketId))
 	{
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Packet %i skipped!"), PacketId);
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Packet %i skipped!", PacketId);
 
 		return;
 	}
@@ -160,7 +160,7 @@ void UDisplayClusterNetConnection::ProcessPacket(int32 PacketId)
 			break;
 		}
 
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Packet %i processed"), CurrentPacketId);
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Packet %i processed", CurrentPacketId);
 
 		bool bSkipAck = false;
 		bool bHasBunchErrors = false;

@@ -107,7 +107,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogSteamController, Log, TEXT("SteamController is not available"));		
+			UE_LOGF(LogSteamController, Log, "SteamController is not available");		
 		}
 	}
 

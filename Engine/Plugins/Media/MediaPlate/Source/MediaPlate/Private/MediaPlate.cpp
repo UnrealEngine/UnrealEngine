@@ -140,7 +140,7 @@ void AMediaPlate::PostLoad()
 	{
 		if (UE::MediaPlate::Private::HasDeprecatedOverlayCompositeMaterial(*this))
 		{
-			UE_LOG(LogMediaPlate, Display, TEXT("Deprecated overlay material technique automatically replaced with holdout composite."));
+			UE_LOGF(LogMediaPlate, Display, "Deprecated overlay material technique automatically replaced with holdout composite.");
 
 			StaticMeshComponent->SetOverlayMaterial(nullptr);
 
@@ -326,7 +326,7 @@ UMaterialInterface* AMediaPlate::CreateMaterialInstanceConstant(UMaterialInterfa
 
 	if (NumTextures == 0)
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("Material \"%s\" doesn't have any texture parameters that start with \"%s\"."), *MaterialName, *MediaTextureNameString);
+		UE_LOGF(LogMediaPlate, Warning, "Material \"%ls\" doesn't have any texture parameters that start with \"%ls\".", *MaterialName, *MediaTextureNameString);
 	}
 	
 	MediaPlateComponent->SetNumberOfTextures(FMath::Max(NumTextures, 1));
@@ -465,7 +465,7 @@ void AMediaPlate::SetMIDParameters(UMaterialInstanceDynamic* InMaterial)
 
 	if (NumTextures == 0)
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("Material \"%s\" doesn't have any texture parameters that start with \"%s\"."), *InMaterial->GetName(), *MediaTextureString);
+		UE_LOGF(LogMediaPlate, Warning, "Material \"%ls\" doesn't have any texture parameters that start with \"%ls\".", *InMaterial->GetName(), *MediaTextureString);
 	}
 	
 	MediaPlateComponent->SetNumberOfTextures(FMath::Max(NumTextures, 1));

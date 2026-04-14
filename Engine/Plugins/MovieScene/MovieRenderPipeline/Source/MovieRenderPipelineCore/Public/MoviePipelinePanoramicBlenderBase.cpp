@@ -288,7 +288,7 @@ void FMoviePipelinePanoramicBlenderBase::BlendSample_AnyThread(TUniquePtr<FImage
 					if (!Item->bActive)
 					{
 						FoundPool = Item.Get();
-						//UE_LOG(LogTemp, Log, TEXT("Reused pool entry, size: %d,%d newSize: %d oldSize:%d"), 
+						//UE_LOGF(LogTemp, Log, "Reused pool entry, size: %d,%d newSize: %d oldSize:%d", 
 						//	Resolution.X, Resolution.Y, Resolution.X*Resolution.Y, Item->Data.Max());
 						break;
 					}
@@ -299,7 +299,7 @@ void FMoviePipelinePanoramicBlenderBase::BlendSample_AnyThread(TUniquePtr<FImage
 					TUniquePtr<FPoolEntry> NewPoolEntry = MakeUnique<FPoolEntry>();
 					FoundPool = NewPoolEntry.Get();
 					TempBufferPool.Add(MoveTemp(NewPoolEntry));
-					// UE_LOG(LogTemp, Log, TEXT("Allocated new pool entry, size: %d,%d NewPoolCount: %d"), Resolution.X, Resolution.Y, TempBufferPool.Num());
+					// UE_LOGF(LogTemp, Log, "Allocated new pool entry, size: %d,%d NewPoolCount: %d", Resolution.X, Resolution.Y, TempBufferPool.Num());
 				}
 
 				// Now that we've either found a pool for reuse we'll initialize enough of it that other threads

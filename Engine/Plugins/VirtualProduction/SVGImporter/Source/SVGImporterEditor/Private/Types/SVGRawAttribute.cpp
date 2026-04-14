@@ -14,7 +14,7 @@ TSharedRef<FSVGRawAttribute> FSVGRawAttribute::NewSVGAttribute(const TSharedPtr<
 
 void FSVGRawAttribute::PrintDebugInfo() const
 {
-	UE_LOG(SVGImporterEditorLog, Log, TEXT("\t Attribute name: %s, value: %s"), *Name.ToString(), *Value);
+	UE_LOGF(SVGImporterEditorLog, Log, "\t Attribute name: %ls, value: %ls", *Name.ToString(), *Value);
 }
 
 float FSVGRawAttribute::AsFloat() const

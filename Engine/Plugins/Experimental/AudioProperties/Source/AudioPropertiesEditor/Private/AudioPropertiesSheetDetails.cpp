@@ -410,7 +410,7 @@ void FAudioPropertiesSheetAssetTreeNodeBuilder::OnUseSelected()
 		}
 		else
 		{
-			UE_LOG(LogAudioPropertiesEditor, Log, TEXT("Trying to select invalid Audio Properties Sheet parent from content browser"))
+			UE_LOGF(LogAudioPropertiesEditor, Log, "Trying to select invalid Audio Properties Sheet parent from content browser")
 		}
 		
 	}

@@ -130,7 +130,7 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 	// Sampling of virtual textures is not supported outside of runtime generation at this time, because the RuntimeGenScheduler is responsible for priming the virtual textures.
 	if (!Source || !Source->GetExecutionState().IsManagedByRuntimeGenSystem())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Virtual texture data interface on pin '%s' failed to initialize. Virtual texture sampling is only supported for runtime generation."),
+		UE_LOGF(LogPCG, Error, "Virtual texture data interface on pin '%ls' failed to initialize. Virtual texture sampling is only supported for runtime generation.",
 			*GetDownstreamInputPinLabelAliases()[0].ToString());
 		return;
 	}
@@ -141,7 +141,7 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 
 		if (!ensure(VirtualTextureData))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Virtual texture data interface on pin '%s' receieved unsupported data type: '%s'"),
+			UE_LOGF(LogPCG, Error, "Virtual texture data interface on pin '%ls' receieved unsupported data type: '%ls'",
 				*GetDownstreamInputPinLabelAliases()[0].ToString(),
 				TaggedData.Data ? *TaggedData.Data->GetName() : TEXT("NULL"));
 			continue;
@@ -153,7 +153,7 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Texture data interface on pin '%s' received too many textures to bind. Only the first %d textures will be bound."),
+			UE_LOGF(LogPCG, Warning, "Texture data interface on pin '%ls' received too many textures to bind. Only the first %d textures will be bound.",
 				*GetDownstreamInputPinLabelAliases()[0].ToString(),
 				PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS);
 			break;

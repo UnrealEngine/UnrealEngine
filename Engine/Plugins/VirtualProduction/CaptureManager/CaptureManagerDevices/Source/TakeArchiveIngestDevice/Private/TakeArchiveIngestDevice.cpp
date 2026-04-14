@@ -83,7 +83,7 @@ void UTakeArchiveIngestDevice::RunConvertAndUploadTake(const UIngestCapability_P
 
 			if (!This.IsValid())
 			{
-				UE_LOG(LogTakeArchiveIngestDevice, Warning, TEXT("Failed to ingest take, the device has been destroyed"));
+				UE_LOGF(LogTakeArchiveIngestDevice, Warning, "Failed to ingest take, the device has been destroyed");
 				return;
 			}
 
@@ -230,13 +230,13 @@ TOptional<FTakeMetadata> UTakeArchiveIngestDevice::ReadTake(const FString& InCur
 								OriginName
 							});
 
-		UE_LOG(LogTakeArchiveIngestDevice, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogTakeArchiveIngestDevice, Warning, "%ls", *Message);
 
-		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking backwards compatible take metadata formats"));
+		UE_LOGF(LogTakeArchiveIngestDevice, Display, "Checking backwards compatible take metadata formats");
 
 		TArray<FText> ValidationFailures;
 
-		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking directory (%s) for pre UE 5.6 LiveLink take metadata format"), *CurrentDirectory);
+		UE_LOGF(LogTakeArchiveIngestDevice, Display, "Checking directory (%ls) for pre UE 5.6 LiveLink take metadata format", *CurrentDirectory);
 		TOptional<FTakeMetadata> ParseOldMetadataResult = LiveLinkMetadata::ParseOldLiveLinkTakeMetadata(CurrentDirectory, ValidationFailures);
 
 		if (ParseOldMetadataResult.IsSet())
@@ -244,7 +244,7 @@ TOptional<FTakeMetadata> UTakeArchiveIngestDevice::ReadTake(const FString& InCur
 			return ParseOldMetadataResult.GetValue();
 		}
 
-		UE_LOG(LogTakeArchiveIngestDevice, Display, TEXT("Checking directory (%s) for pre UE 5.6 StereoCamera take metadata format"), *CurrentDirectory);
+		UE_LOGF(LogTakeArchiveIngestDevice, Display, "Checking directory (%ls) for pre UE 5.6 StereoCamera take metadata format", *CurrentDirectory);
 		ParseOldMetadataResult = StereoCameraMetadata::ParseOldStereoCameraMetadata(CurrentDirectory, ValidationFailures);
 
 		if (ParseOldMetadataResult.IsSet())
@@ -252,7 +252,7 @@ TOptional<FTakeMetadata> UTakeArchiveIngestDevice::ReadTake(const FString& InCur
 			return ParseOldMetadataResult.GetValue();
 		}
 
-		UE_LOG(LogTakeArchiveIngestDevice, Error, TEXT("Failed to parse take metadata file: %s"), *CurrentDirectory);
+		UE_LOGF(LogTakeArchiveIngestDevice, Error, "Failed to parse take metadata file: %ls", *CurrentDirectory);
 
 		return {};
 	}

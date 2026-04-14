@@ -34,7 +34,7 @@ FDMXProtocolArtNetReceiver::FDMXProtocolArtNetReceiver(const TSharedPtr<FDMXProt
 	FString ReceiverThreadName = FString(TEXT("ArtNetReceiver_")) + InEndpointInternetAddr->ToString(true);
 	Thread = FRunnableThread::Create(this, *ReceiverThreadName, 0, TPri_TimeCritical, FPlatformAffinity::GetPoolThreadMask());
 
-	UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Created Art-Net Receiver at %s"), *EndpointInternetAddr->ToString(false));
+	UE_LOGF(LogDMXProtocol, VeryVerbose, "Created Art-Net Receiver at %ls", *EndpointInternetAddr->ToString(false));
 }
 
 FDMXProtocolArtNetReceiver::~FDMXProtocolArtNetReceiver()
@@ -51,7 +51,7 @@ FDMXProtocolArtNetReceiver::~FDMXProtocolArtNetReceiver()
 		SocketSubsystem->DestroySocket(Socket);
 	}
 
-	UE_LOG(LogDMXProtocol, VeryVerbose, TEXT("Destroyed Art-Net Receiver at %s"), *EndpointInternetAddr->ToString(false));
+	UE_LOGF(LogDMXProtocol, VeryVerbose, "Destroyed Art-Net Receiver at %ls", *EndpointInternetAddr->ToString(false));
 }
 
 TSharedPtr<FDMXProtocolArtNetReceiver> FDMXProtocolArtNetReceiver::TryCreate(const TSharedPtr<FDMXProtocolArtNet, ESPMode::ThreadSafe>& ArtNetProtocol, const FString& IPAddress)
@@ -59,7 +59,7 @@ TSharedPtr<FDMXProtocolArtNetReceiver> FDMXProtocolArtNetReceiver::TryCreate(con
 	TSharedPtr<FInternetAddr> EndpointInternetAddr = FDMXProtocolUtils::CreateInternetAddr(IPAddress, ARTNET_PORT);
 	if (!EndpointInternetAddr.IsValid())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create Art-Net receiver: Invalid IP address: %s"), *IPAddress);
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create Art-Net receiver: Invalid IP address: %ls", *IPAddress);
 		return nullptr;
 	}
 
@@ -72,7 +72,7 @@ TSharedPtr<FDMXProtocolArtNetReceiver> FDMXProtocolArtNetReceiver::TryCreate(con
 
 	if (!NewListeningSocket)
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot create Art-Net receiver: Error create ListeningSocket for: %s"), *IPAddress);
+		UE_LOGF(LogDMXProtocol, Warning, "Cannot create Art-Net receiver: Error create ListeningSocket for: %ls", *IPAddress);
 		return nullptr;
 	}
 

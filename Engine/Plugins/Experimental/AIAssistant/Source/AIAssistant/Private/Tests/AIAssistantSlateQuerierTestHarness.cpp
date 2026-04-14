@@ -47,7 +47,7 @@ void UE::AIAssistant::SlateQuerier::FSlateTestHarness::LogWidgetPath()
 		const FArrangedWidget* ArrangedWidget = &WidgetPath.Widgets[WidgetIndex];
 		TSharedPtr<SWidget> ThisWidget = ArrangedWidget->Widget.ToSharedPtr();
 		FName WidgetTypeName = ThisWidget->GetType();
-		UE_LOG(LogAIAssistant, Display, TEXT("Widget %d: %s: %p"),
+		UE_LOGF(LogAIAssistant, Display, "Widget %d: %ls: %p",
 			   WidgetIndex, *(WidgetTypeName.ToString()), ThisWidget.Get());
 	}
 }

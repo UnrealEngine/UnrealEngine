@@ -207,7 +207,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 			statusCode Status = AlUniverse::initialize();
 			if (Status != sSuccess && Status != sAlreadyCreated)
 			{
-				UE_LOG(LogWireInterface, Error, TEXT("Cannot initialize OpenModel SDK. Import is aborted."));
+				UE_LOGF(LogWireInterface, Error, "Cannot initialize OpenModel SDK. Import is aborted.");
 				return false;
 			}
 
@@ -220,7 +220,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 			}
 			else
 			{
-				UE_LOG(LogWireInterface, Error, TEXT("Cannot load %s with the selected OpenModel SDK."), InSceneFullName);
+				UE_LOGF(LogWireInterface, Error, "Cannot load %ls with the selected OpenModel SDK.", InSceneFullName);
 				return false;
 			}
 		}
@@ -272,19 +272,19 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 	// Wire file parsing
 	bool FWireTranslatorImpl::Load(TSharedPtr<IDatasmithScene> InScene)
 	{
-		UE_LOG(LogWireInterface, Display, TEXT("CAD translation [%s]."), *SceneFullPath);
-		UE_LOG(LogWireInterface, Display, TEXT(" - File version:         Alias %s"), *SceneVersion);
-		UE_LOG(LogWireInterface, Display, TEXT(" - Parsing Library:      Alias %s"), *AliasSdkVersion);
-		UE_LOG(LogWireInterface, Display, TEXT(" - Tessellation Library: %s"), WireSettings.bUseCADKernel ? TEXT("CADKernel") : TEXT("TechSoft"));
+		UE_LOGF(LogWireInterface, Display, "CAD translation [%ls].", *SceneFullPath);
+		UE_LOGF(LogWireInterface, Display, " - File version:         Alias %ls", *SceneVersion);
+		UE_LOGF(LogWireInterface, Display, " - Parsing Library:      Alias %ls", *AliasSdkVersion);
+		UE_LOGF(LogWireInterface, Display, " - Tessellation Library: %ls", WireSettings.bUseCADKernel ? TEXT("CADKernel") : TEXT("TechSoft"));
 
-		UE_LOG(LogWireInterface, Display, TEXT(" - Translation parameters:"));
-		UE_LOG(LogWireInterface, Display, TEXT("     - Merge By Group:      %s"), WireSettings.bMergeGeometryByGroup ? TEXT("True") : TEXT("False"));
-		UE_LOG(LogWireInterface, Display, TEXT("     - Layer As actor:      %s"), WireSettings.bUseLayerAsActor ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogWireInterface, Display, " - Translation parameters:");
+		UE_LOGF(LogWireInterface, Display, "     - Merge By Group:      %ls", WireSettings.bMergeGeometryByGroup ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogWireInterface, Display, "     - Layer As actor:      %ls", WireSettings.bUseLayerAsActor ? TEXT("True") : TEXT("False"));
 
-		UE_LOG(LogWireInterface, Display, TEXT(" - Tessellation parameters:"));
-		UE_LOG(LogWireInterface, Display, TEXT("     - ChordTolerance:      %lf"), WireSettings.ChordTolerance);
-		UE_LOG(LogWireInterface, Display, TEXT("     - MaxEdgeLength:       %lf"), WireSettings.MaxEdgeLength);
-		UE_LOG(LogWireInterface, Display, TEXT("     - MaxNormalAngle:      %lf"), WireSettings.NormalTolerance);
+		UE_LOGF(LogWireInterface, Display, " - Tessellation parameters:");
+		UE_LOGF(LogWireInterface, Display, "     - ChordTolerance:      %lf", WireSettings.ChordTolerance);
+		UE_LOGF(LogWireInterface, Display, "     - MaxEdgeLength:       %lf", WireSettings.MaxEdgeLength);
+		UE_LOGF(LogWireInterface, Display, "     - MaxNormalAngle:      %lf", WireSettings.NormalTolerance);
 
 		FString StitchingTechnique;
 		switch (WireSettings.StitchingTechnique)
@@ -299,18 +299,18 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 			StitchingTechnique = TEXT("None");
 			break;
 		}
-		UE_LOG(LogWireInterface, Display, TEXT("     - StitchingTechnique:  %s"), *StitchingTechnique);
-		UE_LOG(LogWireInterface, Display, TEXT("     - GeometricTolerance:  %lf"), WireSettings.GetGeometricTolerance());
-		UE_LOG(LogWireInterface, Display, TEXT("     - Stitching Tolerance: %lf"), WireSettings.GetStitchingTolerance());
+		UE_LOGF(LogWireInterface, Display, "     - StitchingTechnique:  %ls", *StitchingTechnique);
+		UE_LOGF(LogWireInterface, Display, "     - GeometricTolerance:  %lf", WireSettings.GetGeometricTolerance());
+		UE_LOGF(LogWireInterface, Display, "     - Stitching Tolerance: %lf", WireSettings.GetStitchingTolerance());
 
 		// #wire_import: TODO - Revisit stitching extension when using CADKernel
 		//if (WireSettings.bUseCADKernel)
 		//{
-		//	UE_LOG(LogWireInterface, Display, TEXT("     - Stitching Options:"));
-		//	UE_LOG(LogWireInterface, Display, TEXT("         - ForceSew:              %s"), CADLibrary::FImportParameters::bGStitchingForceSew ? TEXT("True") : TEXT("False"));
-		//	UE_LOG(LogWireInterface, Display, TEXT("         - RemoveThinFaces:       %s"), CADLibrary::FImportParameters::bGStitchingRemoveThinFaces ? TEXT("True") : TEXT("False"));
-		//	UE_LOG(LogWireInterface, Display, TEXT("         - RemoveDuplicatedFaces: %s"), CADLibrary::FImportParameters::bGStitchingRemoveDuplicatedFaces ? TEXT("True") : TEXT("False"));
-		//	UE_LOG(LogWireInterface, Display, TEXT("         - ForceFactor:           %f"), CADLibrary::FImportParameters::GStitchingForceFactor);
+		//	UE_LOGF(LogWireInterface, Display, "     - Stitching Options:");
+		//	UE_LOGF(LogWireInterface, Display, "         - ForceSew:              %ls", CADLibrary::FImportParameters::bGStitchingForceSew ? TEXT("True") : TEXT("False"));
+		//	UE_LOGF(LogWireInterface, Display, "         - RemoveThinFaces:       %ls", CADLibrary::FImportParameters::bGStitchingRemoveThinFaces ? TEXT("True") : TEXT("False"));
+		//	UE_LOGF(LogWireInterface, Display, "         - RemoveDuplicatedFaces: %ls", CADLibrary::FImportParameters::bGStitchingRemoveDuplicatedFaces ? TEXT("True") : TEXT("False"));
+		//	UE_LOGF(LogWireInterface, Display, "         - ForceFactor:           %f", CADLibrary::FImportParameters::GStitchingForceFactor);
 		//}
 
 		DatasmithScene = InScene;
@@ -345,7 +345,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 		statusCode Status = AlUniverse::initialize();
 		if (Status != sSuccess && Status != sAlreadyCreated)
 		{
-			UE_LOG(LogWireInterface, Error, TEXT("Cannot initialize OpenModel SDK. Import is aborted."));
+			UE_LOGF(LogWireInterface, Error, "Cannot initialize OpenModel SDK. Import is aborted.");
 			return false;
 		}
 
@@ -1150,7 +1150,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 
 		const TCHAR* StaticMeshLabel = MeshElement->GetLabel();
 		const TCHAR* StaticMeshName = MeshElement->GetName();
-		UE_LOG(LogWireInterface, Warning, TEXT("Failed to generate the mesh of \"%s\" (%s) StaticMesh."), StaticMeshLabel, StaticMeshName);
+		UE_LOGF(LogWireInterface, Warning, "Failed to generate the mesh of \"%ls\" (%ls) StaticMesh.", StaticMeshLabel, StaticMeshName);
 
 		return TOptional<FMeshDescription>();
 	}
@@ -1237,7 +1237,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 
 		const TCHAR* StaticMeshLabel = MeshElement->GetLabel();
 		const TCHAR* StaticMeshName = MeshElement->GetName();
-		UE_LOG(LogWireInterface, Warning, TEXT("Failed to generate the mesh of \"%s\" (%s) StaticMesh."), StaticMeshLabel, StaticMeshName);
+		UE_LOGF(LogWireInterface, Warning, "Failed to generate the mesh of \"%ls\" (%ls) StaticMesh.", StaticMeshLabel, StaticMeshName);
 
 		return TOptional<FMeshDescription>();
 	}
@@ -2260,7 +2260,7 @@ namespace UE_DATASMITHWIRETRANSLATOR_NAMESPACE
 		const float ScaleX = OBox.Extents.X < MinSize ? 20.f / OBox.Extents.X : OBox.Extents.X > MaxSize ? MaxSize / OBox.Extents.X : 10.f;
 		const float ScaleY = OBox.Extents.Y < MinSize ? 20.f / OBox.Extents.Y : OBox.Extents.Y > MaxSize ? MaxSize / OBox.Extents.Y : 10.f;
 		const float ScaleZ = OBox.Extents.Z < MinSize ? 20.f / OBox.Extents.Z : OBox.Extents.Z > MaxSize ? MaxSize / OBox.Extents.Z : 10.f;
-		UE_LOG(LogWireInterface, Warning, TEXT("Scaling factor: %.3f %.3f %.3f"), ScaleX, ScaleY, ScaleZ);
+		UE_LOGF(LogWireInterface, Warning, "Scaling factor: %.3f %.3f %.3f", ScaleX, ScaleY, ScaleZ);
 		const FVector3f AxisX = OBox.AxisX();
 		const FVector3f AxisY = OBox.AxisY();
 		const FVector3f AxisZ = OBox.AxisZ();

@@ -1563,17 +1563,17 @@ void FD3D12DynamicRHI::Init()
 									{
 									case NVAPI_D3D12_RAYTRACING_VALIDATION_MESSAGE_SEVERITY_ERROR:
 									{
-										UE_LOG(LogD3D12RHI, Error, TEXT("Ray Tracing Validation message: [%hs] %hs\n%hs"), MessageCode, Message, MessageDetails);
+										UE_LOGF(LogD3D12RHI, Error, "Ray Tracing Validation message: [%s] %s\n%s", MessageCode, Message, MessageDetails);
 										break;
 									}
 									case NVAPI_D3D12_RAYTRACING_VALIDATION_MESSAGE_SEVERITY_WARNING:
 									{
-										UE_LOG(LogD3D12RHI, Warning, TEXT("Ray Tracing Validation message: [%hs] %hs\n%hs"), MessageCode, Message, MessageDetails);
+										UE_LOGF(LogD3D12RHI, Warning, "Ray Tracing Validation message: [%s] %s\n%s", MessageCode, Message, MessageDetails);
 										break;
 									}
 									default:
 									{
-										UE_LOG(LogD3D12RHI, Warning, TEXT("Ray Tracing Validation message: [%hs] %hs\n%hs"), MessageCode, Message, MessageDetails);
+										UE_LOGF(LogD3D12RHI, Warning, "Ray Tracing Validation message: [%s] %s\n%s", MessageCode, Message, MessageDetails);
 										break;
 									}
 									}
@@ -1590,7 +1590,7 @@ void FD3D12DynamicRHI::Init()
 							checkf(NvStatusCb == NVAPI_OK, TEXT("NvAPI Raytracing Validation Enabled, but NvAPI_D3D12_RegisterRaytracingValidationMessageCallback failed with %d."), (uint32)NvStatusCb);
 							if (NvStatusCb == NVAPI_OK)
 							{
-								UE_LOG(LogD3D12RHI, Log, TEXT("NvAPI Raytracing Validation Enabled (-validateRayTracing)"));
+								UE_LOGF(LogD3D12RHI, Log, "NvAPI Raytracing Validation Enabled (-validateRayTracing)");
 							}
 						}
 						else if (NvStatusVal == NVAPI_ACCESS_DENIED)
@@ -1617,7 +1617,7 @@ void FD3D12DynamicRHI::Init()
 				{
 					bSkipSERSupportCheck = true;
 					GRHIGlobals.SupportsShaderExecutionReordering = false;
-					UE_LOG(LogD3D12RHI, Log, TEXT("Skipping NvAPI Shader Execution Reordering support as Pix is attached to the process."));
+					UE_LOGF(LogD3D12RHI, Log, "Skipping NvAPI Shader Execution Reordering support as Pix is attached to the process.");
 				}
 #endif
 				if (!bSkipSERSupportCheck)
@@ -1708,11 +1708,11 @@ void FD3D12DynamicRHI::Init()
 
 				if (GRHIGlobals.RayTracing.SupportsLinearSweptSpheres)
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("LSS support is enabled."));
+					UE_LOGF(LogD3D12RHI, Log, "LSS support is enabled.");
 				}
 				else
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("LSS not supported on this device."));
+					UE_LOGF(LogD3D12RHI, Log, "LSS not supported on this device.");
 				}
 			}
 		}

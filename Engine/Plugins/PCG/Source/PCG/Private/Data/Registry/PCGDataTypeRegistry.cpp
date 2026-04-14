@@ -731,7 +731,7 @@ namespace PCGDataTypeRegistry
 			const FPCGDataTypeIdentifier& CurrId = InContainer[i].template Get<0>();
 			if (!ensure(!InId.IsSameType(CurrId)))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Try to register a type '%s' that is already registered"), *InId.ToString());
+				UE_LOGF(LogPCG, Error, "Try to register a type '%ls' that is already registered", *InId.ToString());
 				return;
 			}
 

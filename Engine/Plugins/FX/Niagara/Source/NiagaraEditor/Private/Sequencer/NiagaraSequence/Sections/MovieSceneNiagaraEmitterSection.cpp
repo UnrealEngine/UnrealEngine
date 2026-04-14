@@ -311,7 +311,7 @@ void UMovieSceneNiagaraEmitterSection::UpdateSectionFromTimeRangeModule(const FF
 		if (ModuleLength < 0)
 		{
 			// TODO: Add ui support for this issue rather than a log error.
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Invalid length in niagara editor timeline.  Bound Module: %s Bound Input: %s"),
+			UE_LOGF(LogNiagaraEditor, Error, "Invalid length in niagara editor timeline.  Bound Module: %ls Bound Input: %ls",
 				LengthBinder.GetFunctionCallNode() != nullptr ? *LengthBinder.GetFunctionCallNode()->GetFunctionName() : TEXT("Unknown"),
 				*LengthBinder.GetInputName().ToString());
 			ModuleLength = 0;
@@ -323,7 +323,7 @@ void UMovieSceneNiagaraEmitterSection::UpdateSectionFromTimeRangeModule(const FF
 		{
 			// The frame value has overflowed and is negative so clamp to the max frame.
 			// TODO: Add ui support for this issue rather than a log error.
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Invalid length in niagara editor timeline.  Bound Module: %s Bound Input: %s"),
+			UE_LOGF(LogNiagaraEditor, Error, "Invalid length in niagara editor timeline.  Bound Module: %ls Bound Input: %ls",
 				LengthBinder.GetFunctionCallNode() != nullptr ? *LengthBinder.GetFunctionCallNode()->GetFunctionName() : TEXT("Unknown"),
 				*LengthBinder.GetInputName().ToString());
 			EndFrame.Value = TNumericLimits<int32>::Max();

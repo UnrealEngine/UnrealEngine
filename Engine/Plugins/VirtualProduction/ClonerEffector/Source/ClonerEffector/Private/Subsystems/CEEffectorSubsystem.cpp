@@ -98,7 +98,7 @@ bool UCEEffectorSubsystem::RegisterChannelEffector(UCEEffectorComponent* InEffec
 	if (EffectorIndex == INDEX_NONE)
 	{
 		EffectorIndex = EffectorsWeak.Add(InEffector);
-		UE_LOG(LogCEEffector, Verbose, TEXT("%s effector registered in channel %i"), *InEffector->GetOwner()->GetActorNameOrLabel(), EffectorIndex);
+		UE_LOGF(LogCEEffector, Verbose, "%ls effector registered in channel %i", *InEffector->GetOwner()->GetActorNameOrLabel(), EffectorIndex);
 	}
 
 	if (InEffector->GetChannelData().Identifier != EffectorIndex)
@@ -122,7 +122,7 @@ bool UCEEffectorSubsystem::UnregisterChannelEffector(UCEEffectorComponent* InEff
 
 	if (bUnregistered)
 	{
-		UE_LOG(LogCEEffector, Verbose, TEXT("%s effector unregistered from channel"), *InEffector->GetOwner()->GetActorNameOrLabel());
+		UE_LOGF(LogCEEffector, Verbose, "%ls effector unregistered from channel", *InEffector->GetOwner()->GetActorNameOrLabel());
 
 		const int32 OldIdentifier = InEffector->GetChannelData().Identifier;
 		InEffector->GetChannelData().Identifier = INDEX_NONE;
@@ -369,7 +369,7 @@ void UCEEffectorSubsystem::UpdateEffectorChannel(const UWorld* InWorld)
 
 	if (!ChannelWriter)
 	{
-		UE_LOG(LogCEEffector, Warning, TEXT("Effector data channel writer is invalid"));
+		UE_LOGF(LogCEEffector, Warning, "Effector data channel writer is invalid");
 		return;
 	}
 

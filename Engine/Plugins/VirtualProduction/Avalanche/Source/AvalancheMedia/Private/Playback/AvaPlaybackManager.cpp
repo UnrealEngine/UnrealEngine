@@ -91,7 +91,7 @@ namespace UE::AvaPlaybackManager::Private
 						MissingDependencies.AddUnique(Dependency);
 					}
 					
-					UE_LOG(LogAvaPlaybackManager, Verbose, TEXT("Package \"%s\" doesn't exist (dependency of \"%s\")."),
+					UE_LOGF(LogAvaPlaybackManager, Verbose, "Package \"%ls\" doesn't exist (dependency of \"%ls\").",
 						*Dependency.ToString(), *InPackageName.ToString());
 
 					return false;
@@ -110,7 +110,7 @@ namespace UE::AvaPlaybackManager::Private
 						AllDependencies.Add(Dependency);
 						if (!CheckDependencies(InAssetRegistry, Dependency, InRecursion + 1))
 						{
-							UE_LOG(LogAvaPlaybackManager, Verbose, TEXT("Package \"%s\" (dependency of \"%s\") has missing dependencies."),
+							UE_LOGF(LogAvaPlaybackManager, Verbose, "Package \"%ls\" (dependency of \"%ls\") has missing dependencies.",
 								*Dependency.ToString(), *InPackageName.ToString());
 							return false;
 						}
@@ -121,7 +121,7 @@ namespace UE::AvaPlaybackManager::Private
 			{
 				if (MaxRecursion != 0)
 				{
-					UE_LOG(LogAvaPlaybackManager, Warning, TEXT("Reached maximum recursion (%d) while evaluating dependencies on package \"%s\"."),
+					UE_LOGF(LogAvaPlaybackManager, Warning, "Reached maximum recursion (%d) while evaluating dependencies on package \"%ls\".",
 						InRecursion, *InPackageName.ToString());
 				}
 			}
@@ -375,7 +375,7 @@ UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath
 		LoadedAsset = InAssetPath.TryLoad();
 		if (!LoadedAsset)
 		{
-			UE_LOG(LogAvaPlaybackManager, Error, TEXT("Failed to load asset \"%s\""), *InAssetPath.ToString());
+			UE_LOGF(LogAvaPlaybackManager, Error, "Failed to load asset \"%ls\"", *InAssetPath.ToString());
 			return nullptr;
 		}
 	}
@@ -394,8 +394,8 @@ UAvaPlaybackGraph* FAvaPlaybackManager::LoadPlaybackObject(const FSoftObjectPath
 		return AvaPlayback;
 	}
 
-	UE_LOG(LogAvaPlaybackManager, Error,
-		TEXT("Asset \"%s\" is not a supported Motion Design playback asset (\"%s\")."),
+	UE_LOGF(LogAvaPlaybackManager, Error,
+		"Asset \"%ls\" is not a supported Motion Design playback asset (\"%ls\").",
 		*InAssetPath.ToString(), *LoadedAsset->GetClass()->GetFullName());
 	
 	return nullptr;
@@ -565,8 +565,8 @@ void FAvaPlaybackManager::OnPackageModified(const FName& InPackageName, EAvaPlay
 				AssetEntry.Value->ForAllPlaybackInstances([this, SourcePackageFName](FAvaPlaybackInstance& InPlaybackInstance)
 				{
 					OnPlaybackInstanceInvalidated.Broadcast(InPlaybackInstance);
-					UE_LOG(LogAvaPlaybackManager, Log,
-						TEXT("Package \"%s\" being touched caused asset \"%s\" to be invalidated."),
+					UE_LOGF(LogAvaPlaybackManager, Log,
+						"Package \"%ls\" being touched caused asset \"%ls\" to be invalidated.",
 						*SourcePackageFName.ToString(), *InPlaybackInstance.SourcePath.ToString());
 
 					// Disconnect from the cache so it doesn't get recycled.
@@ -624,12 +624,12 @@ void FAvaPlaybackManager::OnPackageModified(const FName& InPackageName, EAvaPlay
 			// Check if the package was deleted, if not, reload it.
 			if (FAvaPlaybackUtils::IsPackageDeleted(ExistingPackage) || ShouldForcePurgePackage(InFlags))
 			{
-				UE_LOG(LogAvaPlaybackManager, Log, TEXT("Loaded package \"%s\" being deleted on an external process requires a purge."), *InPackageName.ToString());
+				UE_LOGF(LogAvaPlaybackManager, Log, "Loaded package \"%ls\" being deleted on an external process requires a purge.", *InPackageName.ToString());
 				FAvaPlaybackUtils::PurgePackages({ExistingPackage});
 			}
 			else
 			{
-				UE_LOG(LogAvaPlaybackManager, Log, TEXT("Loaded package \"%s\" being touched on an external process requires a reload."), *InPackageName.ToString());
+				UE_LOGF(LogAvaPlaybackManager, Log, "Loaded package \"%ls\" being touched on an external process requires a reload.", *InPackageName.ToString());
 				FAvaPlaybackUtils::ReloadPackages({ExistingPackage});
 			}
 		}
@@ -695,7 +695,7 @@ bool FAvaPlaybackManager::HandleStatCommand(const TArray<FString>& InArgs)
 		}
 		if (!bFound)
 		{
-			UE_LOG(LogAvaPlaybackManager, Warning, TEXT("No Active Motion Design Game Instances found to apply the stat '%s' command on."), *InArgs[0]);
+			UE_LOGF(LogAvaPlaybackManager, Warning, "No Active Motion Design Game Instances found to apply the stat '%ls' command on.", *InArgs[0]);
 		}
 	}
 	
@@ -743,8 +743,8 @@ void FAvaPlaybackManager::OnPackageSaved(const FString& InPackageFileName, UPack
 
 void FAvaPlaybackManager::OnAvaSyncPackageModified(IAvaMediaSyncProvider* InAvaMediaSyncProvider, const FName& InPackageName)
 {
-	UE_LOG(LogAvaPlaybackManager, Verbose,
-		TEXT("A sync operation has touched the package \"%s\" on disk. Playback manager notified."),
+	UE_LOGF(LogAvaPlaybackManager, Verbose,
+		"A sync operation has touched the package \"%ls\" on disk. Playback manager notified.",
 		*InPackageName.ToString());
 
 	OnPackageModified(InPackageName);
@@ -879,8 +879,8 @@ bool FAvaPlaybackInstance::UpdateStatus()
 			// Reporting possible edge case:
 			if (Status != NewStatus)
 			{
-				UE_LOG(LogAvaPlaybackManager, Verbose,
-					TEXT("%s Playback Instance {%s} Status Changed: %s -> %s because Playable \"%s\" (%s) was not found in PLAYING instance."),
+				UE_LOGF(LogAvaPlaybackManager, Verbose,
+					"%ls Playback Instance {%ls} Status Changed: %ls -> %ls because Playable \"%ls\" (%ls) was not found in PLAYING instance.",
 					*GetBriefFrameInfo(), *GetPrettyPlaybackInstanceInfo(this), *StaticEnumToString(Status), *StaticEnumToString(NewStatus),
 					*SourcePath.GetAssetName(), *ChannelName);
 			}
@@ -912,8 +912,8 @@ bool FAvaPlaybackInstance::UpdateStatus()
 			// Reporting possible edge case:
 			if (Status != NewStatus)
 			{
-				UE_LOG(LogAvaPlaybackManager, Verbose,
-					TEXT("%s Playback Instance {%s} Status Changed: %s -> %s because Playable \"%s\" (%s) was not found in instance."),
+				UE_LOGF(LogAvaPlaybackManager, Verbose,
+					"%ls Playback Instance {%ls} Status Changed: %ls -> %ls because Playable \"%ls\" (%ls) was not found in instance.",
 					*GetBriefFrameInfo(), *GetPrettyPlaybackInstanceInfo(this), *StaticEnumToString(Status), *StaticEnumToString(NewStatus),
 					*SourcePath.GetAssetName(), *ChannelName);
 			}

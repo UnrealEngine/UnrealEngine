@@ -81,13 +81,13 @@ namespace UE::Chaos::ClothAsset::Private
 				const FName VisitedAssetPackageName(VisitedAsset->GetPackage()->GetName());
 				const TArray<UObject*> AssetDependencies = GetAssetDependencies(VisitedAsset);
 
-				UE_CLOG(AssetDependencies.Num(), LogChaosClothAssetDataflowNodes, Verbose, TEXT("Dependencies for Object %s - %s:"), *VisitedAsset->GetName(), *VisitedAssetPackageName.ToString());
+				UE_CLOGF(AssetDependencies.Num(), LogChaosClothAssetDataflowNodes, Verbose, "Dependencies for Object %ls - %ls:", *VisitedAsset->GetName(), *VisitedAssetPackageName.ToString());
 				for (UObject* const AssetDependency : AssetDependencies)
 				{
 					if (!ImportedAssets.Contains(AssetDependency))
 					{
 						// Add the dependency
-						UE_LOG(LogChaosClothAssetDataflowNodes, Verbose, TEXT("Found %s"), *AssetDependency->GetPackage()->GetName());
+						UE_LOGF(LogChaosClothAssetDataflowNodes, Verbose, "Found %ls", *AssetDependency->GetPackage()->GetName());
 						ImportedAssets.Emplace(AssetDependency);
 
 						// Visit this asset too

@@ -209,10 +209,10 @@ namespace NiagaraDebugLocal
 			{
 				if ( Args.Num() == 0 )
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.Hud - CommandList"));
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.Hud - CommandList");
 					for ( const auto& Command : GDebugConsoleCommands )
 					{
-						UE_LOG(LogNiagara, Log, TEXT(" \"%s\" %s"), Command.Get<0>(), Command.Get<1>());
+						UE_LOGF(LogNiagara, Log, " \"%ls\" %ls", Command.Get<0>(), Command.Get<1>());
 					}
 					return;
 				}
@@ -232,7 +232,7 @@ namespace NiagaraDebugLocal
 
 					if ( !bFound )
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Command '%s' not found"), *Arg);
+						UE_LOGF(LogNiagara, Warning, "Command '%ls' not found", *Arg);
 					}
 				}
 			}
@@ -254,14 +254,14 @@ namespace NiagaraDebugLocal
 
 				if ( Args.Num() == 0 )
 				{
-					UE_LOG(LogNiagara, Log, TEXT("fx.Niagara.Debug.SpawnSystem <AssetPath>"));
+					UE_LOGF(LogNiagara, Log, "fx.Niagara.Debug.SpawnSystem <AssetPath>");
 					return;
 				}
 
 				UNiagaraSystem* NiagaraSystem = LoadObject<UNiagaraSystem>(nullptr, *Args[0]);
 				if (NiagaraSystem == nullptr)
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Failed to load NiagaraSystem '%s'"), *Args[0]);
+					UE_LOGF(LogNiagara, Warning, "Failed to load NiagaraSystem '%ls'", *Args[0]);
 					return;
 				}
 
@@ -2866,7 +2866,7 @@ void FNiagaraDebugHud::DrawValidation(class FNiagaraWorldManager* WorldManager, 
 
 			if (Settings.bValidationEnabled && Settings.bValidationLogErrors)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Validation Errors - %s"), ErrorString.ToString());
+				UE_LOGF(LogNiagara, Warning, "Validation Errors - %ls", ErrorString.ToString());
 			}
 		}
 	}

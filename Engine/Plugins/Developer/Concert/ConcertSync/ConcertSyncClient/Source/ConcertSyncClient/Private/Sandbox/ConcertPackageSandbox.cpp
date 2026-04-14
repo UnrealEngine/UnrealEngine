@@ -35,7 +35,7 @@ static bool CreateNewSandbox(
 	const FNewSandboxResult Result = InSandboxManager.CreateNewSandbox(Args);
 	
 	const bool bIsSuccess = Result.HasValue();
-	UE_CLOG(!bIsSuccess, LogConcert, Error, TEXT("Failed to create sandbox. Reason: %s"), *LexToString(Result.GetError().Reason));
+	UE_CLOGF(!bIsSuccess, LogConcert, Error, "Failed to create sandbox. Reason: %ls", *LexToString(Result.GetError().Reason));
 	return bIsSuccess;
 }
 	
@@ -52,7 +52,7 @@ static bool LoadSandbox(
 	const FLoadSandboxResult Result = InSandboxManager.LoadNamedSandbox(Args);
 	
 	const bool bIsSuccess = Result.HasValue();
-	UE_CLOG(!bIsSuccess, LogConcert, Error, TEXT("Failed to load sandbox. Reason: %s"), *LexToString(Result.GetError().Reason));
+	UE_CLOGF(!bIsSuccess, LogConcert, Error, "Failed to load sandbox. Reason: %ls", *LexToString(Result.GetError().Reason));
 	return bIsSuccess;
 }
 }

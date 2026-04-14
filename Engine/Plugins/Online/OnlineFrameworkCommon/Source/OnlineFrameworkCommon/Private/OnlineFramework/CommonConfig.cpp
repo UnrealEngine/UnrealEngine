@@ -90,7 +90,7 @@ FCommonConfig::FCommonConfig(const UObject* ContextObject)
 				else
 				{
 					// This should not happen unless there are edge cases during shutdown. We should consider using an invalid state here.
-					UE_LOG(LogOnlineFrameworkCommon, Warning, TEXT("[FCommonFrameworkContext] PIE world without a world context"));
+					UE_LOGF(LogOnlineFrameworkCommon, Warning, "[FCommonFrameworkContext] PIE world without a world context");
 					ContextType = ECommonConfigContextType::Editor;
 				}
 			}
@@ -105,7 +105,7 @@ FCommonConfig::FCommonConfig(const UObject* ContextObject)
 			// Assume context objects without worlds should use the global editor config. This may not be correct, as there could be edge cases where
 			// a context object that was part of a PIE world no longer has a world during shutdown. If this becomes an issue, we may need to introduce
 			// an invalid context type that prevents it from being used.
-			UE_LOG(LogOnlineFrameworkCommon, Warning, TEXT("[FCommonFrameworkContext] Editor context without a world"));
+			UE_LOGF(LogOnlineFrameworkCommon, Warning, "[FCommonFrameworkContext] Editor context without a world");
 			ContextType = ECommonConfigContextType::Editor;
 		}
 	}

@@ -41,7 +41,7 @@ bool UCEClonerEffectorExtension::LinkEffector(AActor* InEffectorActor)
 
 	OnEffectorsChanged();
 
-	UE_LOG(LogCECloner, Verbose, TEXT("%s : Effector %s linked to Cloner"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
+	UE_LOGF(LogCECloner, Verbose, "%ls : Effector %ls linked to Cloner", *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
 
 	return true;
 }
@@ -57,7 +57,7 @@ bool UCEClonerEffectorExtension::UnlinkEffector(AActor* InEffectorActor)
 	{
 		OnEffectorsChanged();
 
-		UE_LOG(LogCECloner, Verbose, TEXT("%s : Effector %s unlinked from Cloner"), *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
+		UE_LOGF(LogCECloner, Verbose, "%ls : Effector %ls unlinked from Cloner", *GetClonerComponent()->GetOwner()->GetActorNameOrLabel(), *InEffectorActor->GetActorNameOrLabel());
 	}
 
 	return true;

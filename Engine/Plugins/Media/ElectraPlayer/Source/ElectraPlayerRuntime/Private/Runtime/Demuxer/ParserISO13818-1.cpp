@@ -552,7 +552,7 @@ IParserISO13818_1::EParseState FParserISO13818_1::ParseNextPacket(IPlayerSession
 			// Duplicate packet?
 			if (bHasPayload && Current.ExpectedCC >= 0 && Current.CurrentPIDCC >= 0 && Current.CurrentPIDCC == Current.ContinuityCounter)
 			{
-				UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Dropping duplicate packet with `continuity_counter` %d in PID %u"), Current.ContinuityCounter, PID);
+				UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Dropping duplicate packet with `continuity_counter` %d in PID %u", Current.ContinuityCounter, PID);
 			}
 			else
 			{
@@ -574,7 +574,7 @@ IParserISO13818_1::EParseState FParserISO13818_1::ParseNextPacket(IPlayerSession
 						}
 						else if (!PIDStream.IsValid())
 						{
-							UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Dropping packet for PID %u"), PID);
+							UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Dropping packet for PID %u", PID);
 						}
 						if (PIDStream.IsValid())
 						{
@@ -674,7 +674,7 @@ IParserISO13818_1::EParseState FParserISO13818_1::Parse(IPlayerSessionServices* 
 			}
 			else
 			{
-				UE_LOG(LogElectraMPEGTSParser, Log, TEXT("Received new program, but user did not handle it."));
+				UE_LOGF(LogElectraMPEGTSParser, Log, "Received new program, but user did not handle it.");
 			}
 			ParseState = EParseState::Continue;
 			break;
@@ -769,28 +769,28 @@ void FParserISO13818_1::ActivateUserStreamSelection()
 							}
 							else
 							{
-								UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("PID %d not present in stream map."), sel.SelectedStreamPIDs[i]);
+								UE_LOGF(LogElectraMPEGTSParser, Warning, "PID %d not present in stream map.", sel.SelectedStreamPIDs[i]);
 							}
 						}
 						else
 						{
-							UE_LOG(LogElectraMPEGTSParser, Log, TEXT("User selected PES PID %d which does not exist in the selected program."), sel.SelectedStreamPIDs[i]);
+							UE_LOGF(LogElectraMPEGTSParser, Log, "User selected PES PID %d which does not exist in the selected program.", sel.SelectedStreamPIDs[i]);
 						}
 					}
 					else
 					{
-						UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Invalid PID %d specified in program stream selection."), sel.SelectedStreamPIDs[i]);
+						UE_LOGF(LogElectraMPEGTSParser, Warning, "Invalid PID %d specified in program stream selection.", sel.SelectedStreamPIDs[i]);
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogElectraMPEGTSParser, Log, TEXT("User selected program %d which does not exist in the PAT."), sel.ProgramNumber);
+				UE_LOGF(LogElectraMPEGTSParser, Log, "User selected program %d which does not exist in the PAT.", sel.ProgramNumber);
 			}
 		}
 		else
 		{
-			UE_LOG(LogElectraMPEGTSParser, Log, TEXT("Not enabling any PES stream since user requested no program."));
+			UE_LOGF(LogElectraMPEGTSParser, Log, "Not enabling any PES stream since user requested no program.");
 		}
 		PendingUserProgramSelection.Reset();
 	}
@@ -861,7 +861,7 @@ void FParserISO13818_1::FPIDStream::ExtractValidSections(TArray<TSharedPtrTS<TAr
 			// CRC bad?
 			if (crc)
 			{
-				UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Mismatching `CRC_32` in section, ignoring section!"));
+				UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Mismatching `CRC_32` in section, ignoring section!");
 				bIsGood = false;
 			}
 		}
@@ -899,7 +899,7 @@ void FParserISO13818_1::FPIDStream::ExtractValidPESPackets(TArray<TSharedPtrTS<F
 			// First check if this is actually a PES packet
 			if (AccumulationBuffer[0] != 0 || AccumulationBuffer[1] != 0 || AccumulationBuffer[2] != 1)
 			{
-				UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Supposed PES packet does not start with 0x00 0x00 0x01, ignoring!"));
+				UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Supposed PES packet does not start with 0x00 0x00 0x01, ignoring!");
 				GatheringSection.Reset();
 				AccumulationBuffer.Empty();
 				return;
@@ -910,7 +910,7 @@ void FParserISO13818_1::FPIDStream::ExtractValidPESPackets(TArray<TSharedPtrTS<F
 			// A size of 0 is only permitted with video streams
 			if (GatheringSection.TotalSize == 0 && ((AccumulationBuffer[3] & 0xf0) != 0xe0))
 			{
-				UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("PES packet size given as 0 for a non-video stream type 0x(%02x), ignoring!"), AccumulationBuffer[3]);
+				UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "PES packet size given as 0 for a non-video stream type 0x(%02x), ignoring!", AccumulationBuffer[3]);
 				GatheringSection.Reset();
 				AccumulationBuffer.Empty();
 				return;
@@ -921,7 +921,7 @@ void FParserISO13818_1::FPIDStream::ExtractValidPESPackets(TArray<TSharedPtrTS<F
 		{
 			if (InNumBytesAddedNow < 0)
 			{
-				UE_LOG(LogElectraMPEGTSParser, Verbose, TEXT("PES packet with given size of %d on PID %d is incomplete at end of stream, ignoring!"), GatheringSection.TotalSize, PID);
+				UE_LOGF(LogElectraMPEGTSParser, Verbose, "PES packet with given size of %d on PID %d is incomplete at end of stream, ignoring!", GatheringSection.TotalSize, PID);
 			}
 			return;
 		}
@@ -986,13 +986,13 @@ bool FParserISO13818_1::FPIDStream::ProcessPayload(TArray<FPayload>& OutPayloadR
 		// Validate the continuity counter.
 		if (InCurrent.ExpectedCC >= 0 && InCurrent.ExpectedCC != InCurrent.ContinuityCounter)
 		{
-			UE_LOG(LogElectraMPEGTSParser, Verbose, TEXT("Mismatching `continuity_counter` in packet, dropping."));
+			UE_LOGF(LogElectraMPEGTSParser, Verbose, "Mismatching `continuity_counter` in packet, dropping.");
 			GatheringSection.Reset();
 			return false;
 		}
 		if (InCurrent.bErrorIndicator)
 		{
-			UE_LOG(LogElectraMPEGTSParser, Verbose, TEXT("`transport_error_indicator` set in PSI packet, dropping."));
+			UE_LOGF(LogElectraMPEGTSParser, Verbose, "`transport_error_indicator` set in PSI packet, dropping.");
 			GatheringSection.Reset();
 			return false;
 		}
@@ -1007,7 +1007,7 @@ bool FParserISO13818_1::FPIDStream::ProcessPayload(TArray<FPayload>& OutPayloadR
 			uint32 pointer_field = InOutBR.GetBits(8);
 			if (pointer_field > InOutBR.GetRemainingByteLength())
 			{
-				UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Section `pointer_field` points outside the packet, ignoring section!"));
+				UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Section `pointer_field` points outside the packet, ignoring section!");
 				GatheringSection.Reset();
 				return false;
 			}
@@ -1049,14 +1049,14 @@ bool FParserISO13818_1::FPIDStream::ProcessPayload(TArray<FPayload>& OutPayloadR
 		// Validate the continuity counter.
 		if (InCurrent.ExpectedCC >= 0 && InCurrent.ExpectedCC != InCurrent.ContinuityCounter)
 		{
-			UE_LOG(LogElectraMPEGTSParser, Verbose, TEXT("Mismatching `continuity_counter` in packet, dropping."));
+			UE_LOGF(LogElectraMPEGTSParser, Verbose, "Mismatching `continuity_counter` in packet, dropping.");
 			GatheringSection.Reset();
 			AccumulationBuffer.Empty();
 			return false;
 		}
 		if (InCurrent.bErrorIndicator)
 		{
-			UE_LOG(LogElectraMPEGTSParser, Verbose, TEXT("`transport_error_indicator` set in PES packet, dropping."));
+			UE_LOGF(LogElectraMPEGTSParser, Verbose, "`transport_error_indicator` set in PES packet, dropping.");
 			GatheringSection.Reset();
 			AccumulationBuffer.Empty();
 			return false;
@@ -1119,7 +1119,7 @@ FParserISO13818_1::ETableResult FParserISO13818_1::HandlePSITable(const FPayload
 	uint8 table_id = (uint8) br.GetBits(8);
 	if (table_id == 0xff)
 	{
-		UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Section `table_id` is set to fobidden value, ignoring section!"));
+		UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Section `table_id` is set to fobidden value, ignoring section!");
 		return ETableResult::Continue;
 	}
 
@@ -1128,13 +1128,13 @@ FParserISO13818_1::ETableResult FParserISO13818_1::HandlePSITable(const FPayload
 	uint32 section_syntax_indicator = br.GetBits(1);
 	if (bCheckSSI && section_syntax_indicator == 0)
 	{
-		UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Section has `section_syntax_indicator` set to 0 for table_id %u, ignoring section!"), table_id);
+		UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Section has `section_syntax_indicator` set to 0 for table_id %u, ignoring section!", table_id);
 		return ETableResult::Continue;
 	}
 	uint32 Zero = br.GetBits(1);
 	if ((table_id == 0 || table_id == 1 || table_id == 2 || table_id == 3) && Zero != 0)
 	{
-		UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Section has `0` set to 1 for table_id %u, ignoring section!"), table_id);
+		UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Section has `0` set to 1 for table_id %u, ignoring section!", table_id);
 		return ETableResult::Continue;
 	}
 
@@ -1142,7 +1142,7 @@ FParserISO13818_1::ETableResult FParserISO13818_1::HandlePSITable(const FPayload
 	uint32 section_length = br.GetBits(12);
 	if (section_length > SectionMaxSize)
 	{
-		UE_LOG(LogElectraMPEGTSParser, VeryVerbose, TEXT("Section has `section_length` %u exceeding %u, ignoring section!"), section_length, SectionMaxSize);
+		UE_LOGF(LogElectraMPEGTSParser, VeryVerbose, "Section has `section_length` %u exceeding %u, ignoring section!", section_length, SectionMaxSize);
 		return ETableResult::Continue;
 	}
 
@@ -1258,7 +1258,7 @@ bool FParserISO13818_1::ProcessPAT(const FPSITable& InTableInfo, FBitstreamReade
 	{
 		if (CurrentProgramAssociation.IsValid())
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("PAT change detected. This is not supported at the moment. Ignoring new PAT."));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "PAT change detected. This is not supported at the moment. Ignoring new PAT.");
 			// Do we need to clear current programs?
 			return false;
 		}
@@ -1372,7 +1372,7 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, FBitstreamReade
 	{
 		if (CurrentProgramMap.IsValid())
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("PMT change detected. This is not supported at the moment. Ignoring new PMT."));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "PMT change detected. This is not supported at the moment. Ignoring new PMT.");
 			// Do we need to clear current programs?
 			return false;
 		}
@@ -1384,17 +1384,17 @@ bool FParserISO13818_1::ProcessPMT(const FPSITable& InTableInfo, FBitstreamReade
 			{
 				if (CurrentProgramAssociation->ProgramPIDMap[InTableInfo.TransportOrProgramStreamId] != InTableInfo.PID)
 				{
-					UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("New PMT encountered for program %d on PID %d that was using PID %d until now."), InTableInfo.TransportOrProgramStreamId, InTableInfo.PID, CurrentProgramAssociation->ProgramPIDMap[InTableInfo.TransportOrProgramStreamId]);
+					UE_LOGF(LogElectraMPEGTSParser, Warning, "New PMT encountered for program %d on PID %d that was using PID %d until now.", InTableInfo.TransportOrProgramStreamId, InTableInfo.PID, CurrentProgramAssociation->ProgramPIDMap[InTableInfo.TransportOrProgramStreamId]);
 				}
 			}
 			else
 			{
-				UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("New PMT encountered for program %d on PID %d that is not listed in the current PAT."), InTableInfo.TransportOrProgramStreamId, InTableInfo.PID);
+				UE_LOGF(LogElectraMPEGTSParser, Warning, "New PMT encountered for program %d on PID %d that is not listed in the current PAT.", InTableInfo.TransportOrProgramStreamId, InTableInfo.PID);
 			}
 		}
 		else
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("New PMT encountered for program %d on PID %d without having an established PAT yet."), InTableInfo.TransportOrProgramStreamId, InTableInfo.PID);
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "New PMT encountered for program %d on PID %d without having an established PAT yet.", InTableInfo.TransportOrProgramStreamId, InTableInfo.PID);
 		}
 
 		// Add the PID of the program stream to the list of active PIDs
@@ -1842,13 +1842,13 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseADTSAAC(TArray<FESPa
 		{
 			if (!InResidualData)
 			{
-				UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Remaining PES packet data too small to contain an ADTS header. Incorrect multiplex?"));
+				UE_LOGF(LogElectraMPEGTSParser, Warning, "Remaining PES packet data too small to contain an ADTS header. Incorrect multiplex?");
 			}
 			return EPESPacketResult::Truncated;
 		}
 		if (br.GetBits(12) != 0xfff)
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Incorrect sync value in ADTS header. Incorrect multiplex?"));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "Incorrect sync value in ADTS header. Incorrect multiplex?");
 			return EPESPacketResult::Invalid;
 		}
 		const uint32 mpeg_version = br.GetBits(1);
@@ -1873,12 +1873,12 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseADTSAAC(TArray<FESPa
 		}
 		if (num_frames > 0)
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Multiple RDBs in ADTS frame is not supported!"));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "Multiple RDBs in ADTS frame is not supported!");
 			return EPESPacketResult::Invalid;
 		}
 		if (channel_configuration == 0)
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Channel configuration 0 is not supported!"));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "Channel configuration 0 is not supported!");
 			return EPESPacketResult::Invalid;
 		}
 		FESPacket& pkt = OutPackets.Emplace_GetRef();
@@ -1953,7 +1953,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseMPEGAudio(TArray<FES
 		{
 			if (!InResidualData)
 			{
-				UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Remaining PES packet data too small to contain an MPEG audio frame header. Incorrect multiplex?"));
+				UE_LOGF(LogElectraMPEGTSParser, Warning, "Remaining PES packet data too small to contain an MPEG audio frame header. Incorrect multiplex?");
 			}
 			return EPESPacketResult::Truncated;
 		}
@@ -1973,7 +1973,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseMPEGAudio(TArray<FES
 			if ((HeaderValue & MPEGHeaderMask) != MPEGHeaderExpectedValue)
 			{
 				// Mismatching header between consecutive packets?
-				UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Mismatching frame header between consecutive audio frames. Incorrect multiplex?"));
+				UE_LOGF(LogElectraMPEGTSParser, Warning, "Mismatching frame header between consecutive audio frames. Incorrect multiplex?");
 				return EPESPacketResult::Invalid;
 			}
 			const uint32 FrameSize = ElectraDecodersUtil::MPEG::UtilsMPEG123::GetFrameSize(HeaderValue);
@@ -1981,7 +1981,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseMPEGAudio(TArray<FES
 			{
 				if (!InResidualData)
 				{
-					UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Remaining PES packet data too small for a complete MPEG audio frame. Incorrect multiplex?"));
+					UE_LOGF(LogElectraMPEGTSParser, Warning, "Remaining PES packet data too small for a complete MPEG audio frame. Incorrect multiplex?");
 				}
 				return EPESPacketResult::Truncated;
 			}
@@ -2015,7 +2015,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseMPEGAudio(TArray<FES
 		else
 		{
 			// Not locked to the sync marker
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Incorrect sync value in MPEG audio frame header. Incorrect multiplex?"));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "Incorrect sync value in MPEG audio frame header. Incorrect multiplex?");
 			return EPESPacketResult::Invalid;
 		}
 	}
@@ -2109,7 +2109,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseAVC(TArray<FESPacket
 				}
 				if (FirstNALUIndex != 0)
 				{
-					UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("First NALU in AVC packet is not an AUD"));
+					UE_LOGF(LogElectraMPEGTSParser, Warning, "First NALU in AVC packet is not an AUD");
 				}
 
 				FESPacket& pkt = OutPackets.Emplace_GetRef();
@@ -2160,7 +2160,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseAVC(TArray<FESPacket
 		}
 		else
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Failed to parse the AVC packet for NALUs"));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "Failed to parse the AVC packet for NALUs");
 			return EPESPacketResult::Invalid;
 		}
 	}
@@ -2255,7 +2255,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseHEVC(TArray<FESPacke
 				}
 				if (FirstNALUIndex != 0)
 				{
-					UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("First NUT in HEVC packet is not an AUD"));
+					UE_LOGF(LogElectraMPEGTSParser, Warning, "First NUT in HEVC packet is not an AUD");
 				}
 
 				FESPacket& pkt = OutPackets.Emplace_GetRef();
@@ -2306,7 +2306,7 @@ FParserISO13818_1::EPESPacketResult FParserISO13818_1::ParseHEVC(TArray<FESPacke
 		}
 		else
 		{
-			UE_LOG(LogElectraMPEGTSParser, Warning, TEXT("Failed to parse the HEVC packet for NUTs"));
+			UE_LOGF(LogElectraMPEGTSParser, Warning, "Failed to parse the HEVC packet for NUTs");
 			return EPESPacketResult::Invalid;
 		}
 	}

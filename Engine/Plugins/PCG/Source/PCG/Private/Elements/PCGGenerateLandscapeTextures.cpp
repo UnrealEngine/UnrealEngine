@@ -143,7 +143,7 @@ namespace PCGGenerateLandscapeTextures
 		const FBox& TotalBounds = InData.LandscapeComponentBounds;
 		const FBox& OutputBounds = InData.Context->OutputTextureBounds;
 
-		UE_LOG(LogPCG, Verbose, TEXT("PCGUnpackGrassMap: %s, Output texture bounds (%.2f, %.2f -> %.2f, %.2f), Total bounds (%.2f, %.2f -> %.2f, %.2f), efficiency %.2f"),
+		UE_LOGF(LogPCG, Verbose, "PCGUnpackGrassMap: %ls, Output texture bounds (%.2f, %.2f -> %.2f, %.2f), Total bounds (%.2f, %.2f -> %.2f, %.2f), efficiency %.2f",
 			*InData.Context->GetExecutionSourceName(),
 			OutputBounds.Min.X, OutputBounds.Min.Y, OutputBounds.Max.X, OutputBounds.Max.Y,
 			TotalBounds.Min.X, TotalBounds.Min.Y, TotalBounds.Max.X, TotalBounds.Max.Y,
@@ -160,7 +160,7 @@ namespace PCGGenerateLandscapeTextures
 		const uint32 NumTilesY = FMath::RoundToInt(TotalLandscapeComponentExtent.Y / InData.Context->LandscapeComponentExtent);
 
 		const FIntPoint FullExportResolution((LandscapeComponentResolution - 1u) * NumTilesX + 1u, (LandscapeComponentResolution - 1u) * NumTilesY + 1u);
-		UE_LOG(LogPCG, Verbose, TEXT("PCGUnpackGrassMap: %s, Export resolution %s, Window %s -> %s, Window proportion %.2f"),
+		UE_LOGF(LogPCG, Verbose, "PCGUnpackGrassMap: %ls, Export resolution %ls, Window %ls -> %ls, Window proportion %.2f",
 			*InData.Context->GetExecutionSourceName(),
 			*FullExportResolution.ToString(),
 			*TileGridStart.ToString(),
@@ -172,7 +172,7 @@ namespace PCGGenerateLandscapeTextures
 		const FIntPoint DispatchSize(DispatchMax.X - DispatchMin.X + 1, DispatchMax.Y - DispatchMin.Y + 1);
 		if (DispatchSize.X <= 0 || DispatchSize.Y <= 0)
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCGGenerateLandscapeTextures: Landscape components for export do not overlap generation volume, should not happen."));
+			UE_LOGF(LogPCG, Error, "PCGGenerateLandscapeTextures: Landscape components for export do not overlap generation volume, should not happen.");
 			return true;
 		}
 
@@ -391,7 +391,7 @@ namespace PCGGenerateLandscapeTextures
 
 			FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("PCGUnpackGrassMap"), ERDGPassFlags::Compute, Shader, Parameters, FIntVector(GroupCountX, GroupCountY, GroupCountZ));
 
-			UE_LOG(LogPCG, Verbose, TEXT("PCGUnpackGrassMap: %s, Components %d, OutputResolution %s, OutputSlices %u"),
+			UE_LOGF(LogPCG, Verbose, "PCGUnpackGrassMap: %ls, Components %d, OutputResolution %ls, OutputSlices %u",
 				*Context->GetExecutionSourceName(), LandscapeTileCoords.Num(), *OutputResolution.ToString(), NumOutputSlices);
 
 			// Export the output textures so they can be used downstream.
@@ -623,7 +623,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 
 		if (!UE::Landscape::SupportsRuntimeGrassMapGeneration() && (!ExecutionSource->GetExecutionState().GetWorld() || ExecutionSource->GetExecutionState().GetWorld()->IsGameWorld()))
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Grass map generation is disabled outside of editor worlds. Try enabling the CVar 'grass.GrassMap.AlwaysBuildRuntimeGenerationResources'."));
+			UE_LOGF(LogPCG, Warning, "Grass map generation is disabled outside of editor worlds. Try enabling the CVar 'grass.GrassMap.AlwaysBuildRuntimeGenerationResources'.");
 			return true;
 		}
 
@@ -970,7 +970,7 @@ bool FPCGGenerateLandscapeTexturesElement::ExecuteInternal(FPCGContext* InContex
 
 				if (!bStreamedIn)
 				{
-					UE_LOG(LogPCG, Verbose, TEXT("Waiting for landscape texture '%s' to stream in."), *Texture->GetName());
+					UE_LOGF(LogPCG, Verbose, "Waiting for landscape texture '%ls' to stream in.", *Texture->GetName());
 					break;
 				}
 			}

@@ -416,21 +416,21 @@ struct FMacApplicationInfo
 							if (FileData.length > 0)
 							{
 								NSString* NewString = (NSString*)[[[NSString alloc] initWithData:FileData encoding:NSUTF8StringEncoding] autorelease];
-								UE_LOG(LogMac, Error, TEXT("NSLog: %s"), *FString(NewString));
+								UE_LOGF(LogMac, Error, "NSLog: %ls", *FString(NewString));
 							}
 						};
 					}
 				}
 				@catch (NSException* Exc)
 				{
-					UE_LOG(LogMac, Warning, TEXT("Exception redirecting stderr to capture NSLog messages: %s"), *FString([Exc description]));
+					UE_LOGF(LogMac, Warning, "Exception redirecting stderr to capture NSLog messages: %ls", *FString([Exc description]));
 					[StdErrPipe release];
 					StdErrPipe = nil;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMac, Warning, TEXT("Failed to redirect stderr in order to capture NSLog messages."));
+				UE_LOGF(LogMac, Warning, "Failed to redirect stderr in order to capture NSLog messages.");
 				[StdErrPipe release];
 				StdErrPipe = nil;
 			}
@@ -580,12 +580,12 @@ void FMacPlatformMisc::PlatformPreInit()
 	}
 	if (Limit.rlim_cur < OPEN_MAX)
 	{
-		UE_LOG(LogInit, Warning, TEXT("Open files limit too small: %llu, should be at least OPEN_MAX (%llu). rlim_max is %llu, kern.maxfilesperproc is %u. UE may be unstable."), Limit.rlim_cur, OPEN_MAX, Limit.rlim_max, MaxFilesPerProc);
+		UE_LOGF(LogInit, Warning, "Open files limit too small: %llu, should be at least OPEN_MAX (%llu). rlim_max is %llu, kern.maxfilesperproc is %u. UE may be unstable.", Limit.rlim_cur, OPEN_MAX, Limit.rlim_max, MaxFilesPerProc);
 	}
 	Result = setrlimit(RLIMIT_NOFILE, &Limit);
 	if (Result != 0)
 	{
-		UE_LOG(LogInit, Warning, TEXT("Failed to change open file limit, UE may be unstable."));
+		UE_LOGF(LogInit, Warning, "Failed to change open file limit, UE may be unstable.");
 	}
 
 	FApplePlatformSymbolication::EnableCoreSymbolication(!FPlatformProcess::IsSandboxedApplication() && IS_PROGRAM);
@@ -593,34 +593,34 @@ void FMacPlatformMisc::PlatformPreInit()
 
 void FMacPlatformMisc::PlatformInit()
 {
-	UE_LOG(LogInit, Log, TEXT("macOS %s (%s)"), *GMacAppInfo.OSVersion, *GMacAppInfo.OSBuild);
-	UE_LOG(LogInit, Log, TEXT("Model: %s"), *GMacAppInfo.MachineModel);
-	UE_LOG(LogInit, Log, TEXT("CPU: %s"), UTF8_TO_TCHAR(GMacAppInfo.MachineCPUString));
+	UE_LOGF(LogInit, Log, "macOS %ls (%ls)", *GMacAppInfo.OSVersion, *GMacAppInfo.OSBuild);
+	UE_LOGF(LogInit, Log, "Model: %ls", *GMacAppInfo.MachineModel);
+	UE_LOGF(LogInit, Log, "CPU: %ls", UTF8_TO_TCHAR(GMacAppInfo.MachineCPUString));
 
 	// At the point, the log system is booted and the log file is likely created and the actual pathname used set. (Until the file is opened for writing, the name is subject to change)
 	FString LogPath = FGenericPlatformOutputDevices::GetAbsoluteLogFilename();
 	FCStringAnsi::Strncpy(GMacAppInfo.AppLogPath, TCHAR_TO_UTF8(*LogPath), PATH_MAX + 1);
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT("CPU Page size=%i, Cores=%i, HT=%i"), MemoryConstants.PageSize, FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads() );
+	UE_LOGF(LogInit, Log, "CPU Page size=%i, Cores=%i, HT=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores(), FPlatformMisc::NumberOfCoresIncludingHyperthreads() );
 
 	// Identity.
-	UE_LOG(LogInit, Log, TEXT("Computer: %s"), FPlatformProcess::ComputerName() );
-	UE_LOG(LogInit, Log, TEXT("User: %s"), FPlatformProcess::UserName() );
+	UE_LOGF(LogInit, Log, "Computer: %ls", FPlatformProcess::ComputerName() );
+	UE_LOGF(LogInit, Log, "User: %ls", FPlatformProcess::UserName() );
 
 	// Timer resolution.
-	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
+	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 	
-	UE_LOG(LogInit, Log, TEXT("Power Source: %s"), GMacAppInfo.RunningOnBattery ? TEXT(kIOPSBatteryPowerValue) : TEXT(kIOPSACPowerValue) );
+	UE_LOGF(LogInit, Log, "Power Source: %ls", GMacAppInfo.RunningOnBattery ? TEXT(kIOPSBatteryPowerValue) : TEXT(kIOPSACPowerValue) );
 
 #if WITH_EDITOR
 	if (GMacAppInfo.XcodePath.Len())
 	{
-		UE_LOG(LogInit, Log, TEXT("Xcode developer folder path: %s, version %d.%d.%d"), *GMacAppInfo.XcodePath, GMacAppInfo.XcodeVersion.majorVersion, GMacAppInfo.XcodeVersion.minorVersion, GMacAppInfo.XcodeVersion.patchVersion);
+		UE_LOGF(LogInit, Log, "Xcode developer folder path: %ls, version %d.%d.%d", *GMacAppInfo.XcodePath, GMacAppInfo.XcodeVersion.majorVersion, GMacAppInfo.XcodeVersion.minorVersion, GMacAppInfo.XcodeVersion.patchVersion);
 	}
 	else
 	{
-		UE_LOG(LogInit, Log, TEXT("No Xcode installed"));
+		UE_LOGF(LogInit, Log, "No Xcode installed");
 	}
 #endif
 	
@@ -660,7 +660,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 		if (!MatchingDict)
 		{
-			UE_LOG(LogMac, Warning, TEXT("GetMacAddress failed - no Ethernet interfaces"));
+			UE_LOGF(LogMac, Warning, "GetMacAddress failed - no Ethernet interfaces");
 			return Result;
 		}
 
@@ -670,7 +670,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 		if (!PropertyMatchDict)
 		{
-			UE_LOG(LogMac, Warning, TEXT("GetMacAddress failed - can't create CoreFoundation mutable dictionary!"));
+			UE_LOGF(LogMac, Warning, "GetMacAddress failed - can't create CoreFoundation mutable dictionary!");
 			return Result;
 		}
 
@@ -680,7 +680,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 		if (IOServiceGetMatchingServices(kIOMainPortDefault, MatchingDict, &InterfaceIterator) != KERN_SUCCESS)
 		{
-			UE_LOG(LogMac, Warning, TEXT("GetMacAddress failed - error getting matching services"));
+			UE_LOGF(LogMac, Warning, "GetMacAddress failed - error getting matching services");
 			return Result;
 		}
 	}
@@ -711,7 +711,7 @@ TArray<uint8> FMacPlatformMisc::GetMacAddress()
 
 void FMacPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 {
-	UE_LOG(LogMac, Log,  TEXT("FPlatformMisc::RequestExit(%i, %s)"), Force,
+	UE_LOGF(LogMac, Log,  "FPlatformMisc::RequestExit(%i, %ls)", Force,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 	if (!UE::IsGCLocked())
@@ -802,7 +802,7 @@ int32 FMacPlatformMisc::NumberOfCores()
 		
 			if (Result != 0)
 			{
-				UE_LOG(LogMac, Error,  TEXT("sysctlbyname(hw.physicalcpu...) failed with error %d. Defaulting to one core"), Result);
+				UE_LOGF(LogMac, Error,  "sysctlbyname(hw.physicalcpu...) failed with error %d. Defaulting to one core", Result);
 				NumberOfCores = 1;
 			}
 		}
@@ -820,7 +820,7 @@ int32 FMacPlatformMisc::NumberOfCoresIncludingHyperthreads()
 		
 		if (Result != 0)
 		{
-			UE_LOG(LogMac, Error,  TEXT("sysctlbyname(hw.logicalcpu...) failed with error %d. Defaulting to one core"), Result);
+			UE_LOGF(LogMac, Error,  "sysctlbyname(hw.logicalcpu...) failed with error %d. Defaulting to one core", Result);
 			NumberOfCores = 1;
 		}
 	}
@@ -1456,7 +1456,7 @@ FGPUDriverInfo FMacPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescripti
 	if (bVerbose)
 	{
 		// Also report monitor information here, for lack of a better place.
-		UE_LOG(LogMac, Log, TEXT("Attached monitors:"));
+		UE_LOGF(LogMac, Log, "Attached monitors:");
 		int NumMonitors = 0;
 		
 		for (NSScreen* Screen in NSScreen.screens)
@@ -1467,7 +1467,7 @@ FGPUDriverInfo FMacPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescripti
 			NSRect WorkArea = Screen.visibleFrame;
 			NSNumber* Scale = ScreenDescription[NSDeviceResolution];
 			
-			UE_LOG(LogMac, Log, TEXT("Screen: %s, Resolution: %.0fx%.0f, Points: %.0fx%.0f, WorkArea: (%.0f, %.0f) -> (%.0f, %.0f), Scale: %.2f")
+			UE_LOGF(LogMac, Log, "Screen: %ls, Resolution: %.0fx%.0f, Points: %.0fx%.0f, WorkArea: (%.0f, %.0f) -> (%.0f, %.0f), Scale: %.2f"
 				   , Screen.localizedName ? *FString((__bridge CFStringRef)Screen.localizedName) : TEXT("(Unnamed)")
 				   , PixelSize.width, PixelSize.height
 				   , PointSize.width, PointSize.height
@@ -1476,7 +1476,7 @@ FGPUDriverInfo FMacPlatformMisc::GetGPUDriverInfo(const FString& DeviceDescripti
 			NumMonitors++;
 		}
 		
-		UE_LOG(LogMac, Log, TEXT("Found %d attached monitors."), NumMonitors);
+		UE_LOGF(LogMac, Log, "Found %d attached monitors.", NumMonitors);
 	}
 
 	FGPUDriverInfo Info;
@@ -1699,7 +1699,7 @@ bool FMacPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& T
 	else
 	{
 		int ErrNo = errno;
-		UE_LOG(LogMac, Warning, TEXT("Unable to statfs('%s'): errno=%d (%s)"), *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogMac, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 	}
 	return (Err == 0);
 }
@@ -1864,7 +1864,7 @@ FString FMacPlatformMisc::GetOperatingSystemId()
 	}
 	else
 	{
-		UE_LOG(LogMac, Warning, TEXT("GetOperatingSystemId() failed"));
+		UE_LOGF(LogMac, Warning, "GetOperatingSystemId() failed");
 	}
 	return Result;
 }
@@ -2199,9 +2199,9 @@ void FMacPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrash
 		}
 		else
 		{
-			UE_LOG(LogMac, Log,  TEXT("Failed to enable PLCrashReporter: %s"), *FString([Error localizedDescription]) );
+			UE_LOGF(LogMac, Log,  "Failed to enable PLCrashReporter: %ls", *FString([Error localizedDescription]) );
 			
-			UE_LOG(LogMac, Log,  TEXT("Falling back to native signal handlers."));
+			UE_LOGF(LogMac, Log,  "Falling back to native signal handlers.");
 			
 			struct sigaction Action;
 			FMemory::Memzero(&Action, sizeof(struct sigaction));
@@ -2499,11 +2499,11 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 		stat(GMacAppInfo.CrashReportClient, &Stat);
 		if (!S_ISREG(Stat.st_mode))
 		{
-			UE_LOG(LogMac, Error, TEXT("Unable to locate CrashReporterClient: %s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
+			UE_LOGF(LogMac, Error, "Unable to locate CrashReporterClient: %ls", UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
 		}
 		else if ((Stat.st_mode & S_IXUSR) == 0)
 		{
-			UE_LOG(LogMac, Error, TEXT("Unable to execute CrashReporterClient, please run: chmod u+x %s"), UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
+			UE_LOGF(LogMac, Error, "Unable to execute CrashReporterClient, please run: chmod u+x %ls", UTF8_TO_TCHAR(GMacAppInfo.CrashReportClient));
 		}
 		else
 		{
@@ -2528,7 +2528,7 @@ void FMacCrashContext::GenerateInfoAndLaunchCrashReporter(bool IsCrash /* false 
 
 			if (Status != 0)
 			{
-				UE_LOG(LogMac, Error, TEXT("FMacPlatformMisc::GenerateCrashInfoAndLaunchReporter: posix_spawn() failed (%d, %s)"), Status, UTF8_TO_TCHAR(strerror(Status)));
+				UE_LOGF(LogMac, Error, "FMacPlatformMisc::GenerateCrashInfoAndLaunchReporter: posix_spawn() failed (%d, %ls)", Status, UTF8_TO_TCHAR(strerror(Status)));
 			}
 		}
 	}
@@ -2746,7 +2746,7 @@ bool FMacPlatformMisc::HasPlatformFeature(const TCHAR* FeatureName)
                             NSString* GPUName = [GPU.GPUName length] > 0 ? GPU.GPUName : @"Unnamed GPU";
                             NSString* GPUMetalBundle = [GPU.GPUMetalBundle length] > 0 ? GPU.GPUMetalBundle : @"null";
                             
-                            UE_LOG(LogMac, Display, TEXT("Checking GPU: %s (MetalBundle: %s)"), *FString(GPUName), *FString(GPUMetalBundle));
+                            UE_LOGF(LogMac, Display, "Checking GPU: %ls (MetalBundle: %ls)", *FString(GPUName), *FString(GPUMetalBundle));
 
                             if ([GPU.GPUMetalBundle length] > 0)
                             {
@@ -2757,19 +2757,19 @@ bool FMacPlatformMisc::HasPlatformFeature(const TCHAR* FeatureName)
                     }
                     else
                     {
-                        UE_LOG(LogMac, Error, TEXT("No GPUs found!"));
+                        UE_LOGF(LogMac, Error, "No GPUs found!");
                     }
                     
                     FPlatformProcess::FreeDllHandle(DLLHandle);
                 }
                 else
                 {
-                    UE_LOG(LogMac, Error, TEXT("Could not get handle to Metal.Framework"));
+                    UE_LOGF(LogMac, Error, "Could not get handle to Metal.Framework");
                 }
             }
             else
             {
-                UE_LOG(LogMac, Error, TEXT("No MetalRHI Module"));
+                UE_LOGF(LogMac, Error, "No MetalRHI Module");
             }
         }
         

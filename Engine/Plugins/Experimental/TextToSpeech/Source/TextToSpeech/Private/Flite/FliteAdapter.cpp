@@ -50,7 +50,7 @@ namespace PrivateFliteSpeechStreaming
 	{
 		if (!bShouldContinueStreaming)
 		{
-			UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Stopping Flite speech streaming."));
+			UE_LOGF(LogTextToSpeech, VeryVerbose, "Stopping Flite speech streaming.");
 			return CST_AUDIO_STREAM_STOP;
 		}
 		
@@ -73,7 +73,7 @@ namespace PrivateFliteSpeechStreaming
 		int ReturnCode = CST_AUDIO_STREAM_CONT;
 		if (bIsLastChunk == 1)
 		{
-			UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Synthesizing last speech chunk of %i bytes."), SpeechData.GetNumSpeechSamples());
+			UE_LOGF(LogTextToSpeech, VeryVerbose, "Synthesizing last speech chunk of %i bytes.", SpeechData.GetNumSpeechSamples());
 			bShouldContinueStreaming = false;
 			SpeechData.bIsLastChunk = true;
 			ReturnCode = CST_AUDIO_STREAM_STOP;
@@ -105,7 +105,7 @@ public:
 	 */
 	void DoWork()
 	{
-		UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Sy Background thread synthesizing %s."), *SynthesisText);
+		UE_LOGF(LogTextToSpeech, VeryVerbose, "Sy Background thread synthesizing %ls.", *SynthesisText);
 		FliteAdapter.SynthesizeSpeechData_AnyThread(SynthesisText);
 	}
 
@@ -167,7 +167,7 @@ void FFliteAdapter::UnregisterVoices()
 
 void FFliteAdapter::SynthesizeSpeechData_AnyThread(const FString& InText)
 {
-	UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Starting speech synthesis in background thread."));
+	UE_LOGF(LogTextToSpeech, VeryVerbose, "Starting speech synthesis in background thread.");
 	// Flite can only accept ANSI chars
 	auto TextSource = StringCast<ANSICHAR>(*InText);
 	const ANSICHAR* CharTextPtr = TextSource.Get();
@@ -180,14 +180,14 @@ void FFliteAdapter::SynthesizeSpeechData_AnyThread(const FString& InText)
 
 void FFliteAdapter::StartSynthesizeSpeechData_GameThread(const FString& InText)
 {
-	UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Toggling streaming flag on."));
+	UE_LOGF(LogTextToSpeech, VeryVerbose, "Toggling streaming flag on.");
 	PrivateFliteSpeechStreaming::bShouldContinueStreaming = true;
 	(new FAsyncFliteSpeechSynthesis(*this, InText))->StartBackgroundTask();
 }
 
 void FFliteAdapter::StopSynthesizeSpeechData_GameThread()
 {
-	UE_LOG(LogTextToSpeech, VeryVerbose, TEXT("Toggling speech streaming flag off."));
+	UE_LOGF(LogTextToSpeech, VeryVerbose, "Toggling speech streaming flag off.");
 	PrivateFliteSpeechStreaming::bShouldContinueStreaming = false;
 }
 

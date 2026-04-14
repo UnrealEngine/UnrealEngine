@@ -36,12 +36,12 @@ void AutoriggerLogFunction(TITAN_NAMESPACE::LogLevel logLevel, const char* forma
 	{
 	case LogLevel::DEBUG: break; // we won't display Debugging messages from titan
 	case LogLevel::INFO: break; // we won't display Info messages from titan
-	case LogLevel::ERR: UE_LOG(Autorigger, Error, TEXT("%s"), *MessageW); break;
-	case LogLevel::FATAL: UE_LOG(Autorigger, Error, TEXT("%s"), *MessageW); break;
-	case LogLevel::CRITICAL: UE_LOG(Autorigger, Error, TEXT("%s"), *MessageW); break;
-	case LogLevel::WARNING: UE_LOG(Autorigger, Warning, TEXT("%s"), *MessageW); break;
+	case LogLevel::ERR: UE_LOGF(Autorigger, Error, "%ls", *MessageW); break;
+	case LogLevel::FATAL: UE_LOGF(Autorigger, Error, "%ls", *MessageW); break;
+	case LogLevel::CRITICAL: UE_LOGF(Autorigger, Error, "%ls", *MessageW); break;
+	case LogLevel::WARNING: UE_LOGF(Autorigger, Warning, "%ls", *MessageW); break;
 	case LogLevel::VERBOSE: break; // we won't display Verbose messages from titan
-	default: UE_LOG(Autorigger, Error, TEXT("%s"), *MessageW);
+	default: UE_LOGF(Autorigger, Error, "%ls", *MessageW);
 	}
 
 #endif

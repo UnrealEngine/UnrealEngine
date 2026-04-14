@@ -46,15 +46,15 @@ namespace ChaosFlesh
 		const int32 TetIndex = TetBindings.GetTetMeshIndex(MeshIdName, LODIndex);
 		if (TetIndex == INDEX_NONE)
 		{
-			UE_LOG(LogChaosFlesh, Error,
-				TEXT("CreateGeometryCache - No tet mesh index associated with mesh '%s' LOD: %d"),
+			UE_LOGF(LogChaosFlesh, Error,
+				"CreateGeometryCache - No tet mesh index associated with mesh '%ls' LOD: %d",
 				*MeshId, LODIndex);
 			return;
 		}
 		if (!TetBindings.ReadBindingsGroup(TetIndex, MeshIdName, LODIndex))
 		{
-			UE_LOG(LogChaosFlesh, Error,
-				TEXT("CreateGeometryCache - Failed to read bindings group associated with mesh '%s' LOD: %d"),
+			UE_LOGF(LogChaosFlesh, Error,
+				"CreateGeometryCache - Failed to read bindings group associated with mesh '%ls' LOD: %d",
 				*MeshId, LODIndex);
 			return;
 		}
@@ -63,11 +63,11 @@ namespace ChaosFlesh
 		const GeometryCollection::Facades::FTetrahedralBindings::Evaluator& BindingsEval = *BindingsEvalPtr.Get();
 		if (!BindingsEval.IsValid())
 		{
-			UE_LOG(LogChaosFlesh, Error,
-				TEXT("CreateGeometryCache - Min parent index = %d at tet index %d"),
+			UE_LOGF(LogChaosFlesh, Error,
+				"CreateGeometryCache - Min parent index = %d at tet index %d",
 				BindingsEval.MinIndex(), BindingsEval.MinIndexPosition());
-			UE_LOG(LogChaosFlesh, Error,
-				TEXT("CreateGeometryCache - Invalid flesh bindings for mesh [%s]"),
+			UE_LOGF(LogChaosFlesh, Error,
+				"CreateGeometryCache - Invalid flesh bindings for mesh [%ls]",
 				*MeshId);
 			return;
 		}

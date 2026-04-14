@@ -110,7 +110,7 @@ DEFINE_LOG_CATEGORY(LogLocationServicesIOS);
 */
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error
 {
-    UE_LOG(LogLocationServicesIOS, Log, TEXT("IOS locationManager didFailWithError"));
+    UE_LOGF(LogLocationServicesIOS, Log, "IOS locationManager didFailWithError");
         
     NSLog(@"%@",[error localizedDescription]);
 
@@ -228,12 +228,12 @@ bool ULocationServicesIOSImpl::IsLocationServiceEnabled()
 	bool bEnabled = [CLLocationManager locationServicesEnabled];
 	if (!bEnabled)
 	{
-		UE_LOG(LogLocationServicesIOS, Log, TEXT("ULocationServicesIOSImpl::IsServiceEnabled() - location services disabled in settings"));
+		UE_LOGF(LogLocationServicesIOS, Log, "ULocationServicesIOSImpl::IsServiceEnabled() - location services disabled in settings");
 	}
     bool bAuthorized = LocManager.authorizationStatus == kCLAuthorizationStatusDenied;
 	if (!bAuthorized)
 	{
-		UE_LOG(LogLocationServicesIOS, Log, TEXT("ULocationServicesIOSImpl::IsServiceEnabled() - location services have not been authorized for use"));
+		UE_LOGF(LogLocationServicesIOS, Log, "ULocationServicesIOSImpl::IsServiceEnabled() - location services have not been authorized for use");
 	}
 
     [LocManager release];

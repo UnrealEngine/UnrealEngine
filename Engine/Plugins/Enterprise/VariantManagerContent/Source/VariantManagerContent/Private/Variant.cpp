@@ -430,7 +430,7 @@ int32 UVariant::AddDependency(FVariantDependency& Dependency)
 	UVariant* Variant = Dependency.Variant.Get();
 	if (Variant && !IsValidDependency(Variant))
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Cannot add variant '%s' as a dependency of '%s'! Cycles were detected!"), *Variant->GetDisplayText().ToString(), *GetDisplayText().ToString());
+		UE_LOGF(LogVariantContent, Error, "Cannot add variant '%ls' as a dependency of '%ls'! Cycles were detected!", *Variant->GetDisplayText().ToString(), *GetDisplayText().ToString());
 		return INDEX_NONE;
 	}
 
@@ -452,7 +452,7 @@ void UVariant::SetDependency(int32 Index, FVariantDependency& Dependency)
 		UVariant* Variant = Dependency.Variant.Get();
 		if (Variant && !IsValidDependency(Variant))
 		{
-			UE_LOG(LogVariantContent, Error, TEXT("Cannot set variant '%s' as a dependency of '%s'! Cycles were detected!"),
+			UE_LOGF(LogVariantContent, Error, "Cannot set variant '%ls' as a dependency of '%ls'! Cycles were detected!",
 				*Variant->GetDisplayText().ToString(),
 				*GetDisplayText().ToString());
 			return;
@@ -464,7 +464,7 @@ void UVariant::SetDependency(int32 Index, FVariantDependency& Dependency)
 	}
 	else
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid dependency index '%d'! Note: Variant '%s' has '%d' dependencies"), Index, *GetDisplayText().ToString(), GetNumDependencies());
+		UE_LOGF(LogVariantContent, Error, "Invalid dependency index '%d'! Note: Variant '%ls' has '%d' dependencies", Index, *GetDisplayText().ToString(), GetNumDependencies());
 	}
 }
 
@@ -478,7 +478,7 @@ void UVariant::DeleteDependency(int32 Index)
 	}
 	else
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Invalid dependency index '%d'! Note: Variant '%s' has '%d' dependencies"), Index, *GetDisplayText().ToString(), GetNumDependencies());
+		UE_LOGF(LogVariantContent, Error, "Invalid dependency index '%d'! Note: Variant '%ls' has '%d' dependencies", Index, *GetDisplayText().ToString(), GetNumDependencies());
 	}
 }
 

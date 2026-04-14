@@ -61,7 +61,7 @@ bool UNearestNeighborTrainingModel::SetCustomSamplerData(UAnimSequence* Anim, UG
 		SetNewCustomSampler();
 		if (!CustomSampler.Get() || !CustomSampler->IsInitialized())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Failed to initialize CustomSampler. Please provide at least one AnimSequence in TrainingAnimList"))
+			UE_LOGF(LogNearestNeighborModel, Error, "Failed to initialize CustomSampler. Please provide at least one AnimSequence in TrainingAnimList")
 			return false;
 		}
 	}
@@ -92,7 +92,7 @@ bool UNearestNeighborTrainingModel::SetCustomSamplerDataFromSection(int32 Sectio
 		SetNewCustomSampler();
 		if (!CustomSampler.Get() || !CustomSampler->IsInitialized())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Failed to initialize CustomSampler. Please provide at least one AnimSequence in TrainingAnimList"))
+			UE_LOGF(LogNearestNeighborModel, Error, "Failed to initialize CustomSampler. Please provide at least one AnimSequence in TrainingAnimList")
 			return false;
 		}
 	}
@@ -139,7 +139,7 @@ TArray<float> UNearestNeighborTrainingModel::GetUnskinnedVertexPositions()
 	}
 	if (!CustomSampler.Get() || !CustomSampler->IsInitialized())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Failed to initialize customSampler. Please provide at least one AnimSequence in TrainingAnimList"))
+		UE_LOGF(LogNearestNeighborModel, Error, "Failed to initialize customSampler. Please provide at least one AnimSequence in TrainingAnimList")
 		return TArray<float>();
 	}
 	const TArray<FVector3f>& PositionsVec = CustomSampler->GetUnskinnedVertexPositions();
@@ -154,7 +154,7 @@ TArray<int32> UNearestNeighborTrainingModel::GetMeshIndexBuffer()
 	}
 	if (!CustomSampler.Get() || !CustomSampler->IsInitialized())
 	{
-		UE_LOG(LogNearestNeighborModel, Error, TEXT("Failed to initialize customSampler. Please provide at least one AnimSequence in TrainingAnimList"))
+		UE_LOGF(LogNearestNeighborModel, Error, "Failed to initialize customSampler. Please provide at least one AnimSequence in TrainingAnimList")
 		return TArray<int32>();
 	}
 	TArray<uint32> UIndexBuffer = CustomSampler->GetMeshIndexBuffer();

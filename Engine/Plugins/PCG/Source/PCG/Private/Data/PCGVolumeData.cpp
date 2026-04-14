@@ -48,7 +48,7 @@ void UPCGVolumeData::Initialize(AVolume* InVolume)
 		const UBrushComponent* Brush = Volume->GetBrushComponent();
 		if (Brush && Brush->BodyInstance.GetCollisionProfileName() == UCollisionProfile::NoCollision_ProfileName)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Volume Data points to a Brush Component which is set to NoCollision and may not function outside of editor."));
+			UE_LOGF(LogPCG, Warning, "Volume Data points to a Brush Component which is set to NoCollision and may not function outside of editor.");
 		}
 	}
 
@@ -160,7 +160,7 @@ const UPCGBasePointData* UPCGVolumeData::CreateBasePointData(FPCGContext* Contex
 
 	if (Data)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Volume extracted %d points"), Data->GetNumPoints());
+		UE_LOGF(LogPCG, Verbose, "Volume extracted %d points", Data->GetNumPoints());
 	}
 
 	return Data;

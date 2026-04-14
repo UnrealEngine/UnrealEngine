@@ -274,7 +274,7 @@ namespace UE::MLDeformer
 					bFoundMatch = true;
 					if (!bSuppressLog)
 					{
-						UE_LOG(LogMLDeformer, Verbose, TEXT("Mapped geom cache track '%s' to SkelMesh submesh '%s'"), *Track->GetName(), *SkelMeshName);
+						UE_LOGF(LogMLDeformer, Verbose, "Mapped geom cache track '%ls' to SkelMesh submesh '%ls'", *Track->GetName(), *SkelMeshName);
 					}
 					break;
 				} // If the track name matches the skeletal meshes internal mesh name.
@@ -285,7 +285,7 @@ namespace UE::MLDeformer
 				OutFailedImportedMeshNames.Add(Track->GetName());
 				if (!bSuppressLog)
 				{
-					UE_LOG(LogMLDeformer, Warning, TEXT("Geometry cache '%s' cannot be matched with a mesh inside the Skeletal Mesh."), *Track->GetName());
+					UE_LOGF(LogMLDeformer, Warning, "Geometry cache '%ls' cannot be matched with a mesh inside the Skeletal Mesh.", *Track->GetName());
 				}
 			}
 		} // For all tracks.

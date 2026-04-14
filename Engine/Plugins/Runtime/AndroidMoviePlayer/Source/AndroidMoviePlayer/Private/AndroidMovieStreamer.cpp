@@ -231,7 +231,7 @@ bool FAndroidMediaPlayerStreamer::StartNextMovie()
 			// only support media data source on Android 6.0+
 			if (FAndroidMisc::GetAndroidBuildVersion() < 23)
 			{
-				//UE_LOG(LogAndroidMedia, Warning, TEXT("File cannot be played on this version of Android due to PAK file with compression or encryption: %s."), *MoviePath);
+				//UE_LOGF(LogAndroidMedia, Warning, "File cannot be played on this version of Android due to PAK file with compression or encryption: %ls.", *MoviePath);
 				return false;
 			}
 
@@ -239,7 +239,7 @@ bool FAndroidMediaPlayerStreamer::StartNextMovie()
 
 			if (!JavaMediaPlayer->SetDataSource(Archive))
 			{
-				//UE_LOG(LogAndroidMedia, Warning, TEXT("Failed to set data source for archive %s"), *MoviePath);
+				//UE_LOGF(LogAndroidMedia, Warning, "Failed to set data source for archive %ls", *MoviePath);
 				return false;
 			}
 		}

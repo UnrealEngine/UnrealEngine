@@ -85,7 +85,7 @@ void FSceneStateRunDataLinkTask::OnOutputData(const FDataLinkExecutor& InExecuto
 	UE::SceneState::FResolvePropertyResult Result;
 	if (!UE::SceneState::ResolveProperty(*ExecutionContext, Instance->OutputTarget, Result))
 	{
-		UE_LOG(LogSceneStateDataLink, Warning, TEXT("[%s] Data Link Request Task failed. Output Target could not be resolved."), *ExecutionContext->GetExecutionContextName());
+		UE_LOGF(LogSceneStateDataLink, Warning, "[%ls] Data Link Request Task failed. Output Target could not be resolved.", *ExecutionContext->GetExecutionContextName());
 		InTaskContext.FinishTask();
 		return;
 	}
@@ -97,7 +97,7 @@ void FSceneStateRunDataLinkTask::OnOutputData(const FDataLinkExecutor& InExecuto
 	const FStructProperty* StructProperty = CastField<FStructProperty>(Result.ResolvedReference->SourceLeafProperty);
 	if (!StructProperty)
 	{
-		UE_LOG(LogSceneStateDataLink, Error, TEXT("[%s] Data Link Request Task failed. Output Target is not bound to a struct property")
+		UE_LOGF(LogSceneStateDataLink, Error, "[%ls] Data Link Request Task failed. Output Target is not bound to a struct property"
 			, *ExecutionContext->GetExecutionContextName());
 		InTaskContext.FinishTask();
 		return;
@@ -105,7 +105,7 @@ void FSceneStateRunDataLinkTask::OnOutputData(const FDataLinkExecutor& InExecuto
 
 	if (!StructProperty->Struct || StructProperty->Struct != InOutputDataView.GetScriptStruct())
 	{
-		UE_LOG(LogSceneStateDataLink, Warning, TEXT("[%s] Data Link Request Task failed. Output Target struct ('%s') and Data Link Output struct ('%s') do not match!")
+		UE_LOGF(LogSceneStateDataLink, Warning, "[%ls] Data Link Request Task failed. Output Target struct ('%ls') and Data Link Output struct ('%ls') do not match!"
 			, *ExecutionContext->GetExecutionContextName()
 			, *GetNameSafe(StructProperty->Struct)
 			, *GetNameSafe(InOutputDataView.GetScriptStruct()));

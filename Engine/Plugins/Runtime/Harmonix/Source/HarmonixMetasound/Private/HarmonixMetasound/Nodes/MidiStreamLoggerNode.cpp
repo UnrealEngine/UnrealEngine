@@ -141,7 +141,7 @@ namespace HarmonixMetasound
 
 	void FMidiStreamLoggerOperator::DumpMidiEvent(const FMidiStreamEvent& MidiEvent)
 	{
-		UE_LOG(LogMIDIStreamLogger, Log, TEXT("[%d] Track: %d, Auth Tick %d, Render Tick %d, Message: %s"),
+		UE_LOGF(LogMIDIStreamLogger, Log, "[%d] Track: %d, Auth Tick %d, Render Tick %d, Message: %ls",
 			MidiEvent.BlockSampleFrameIndex,
 			MidiEvent.TrackIndex,
 			MidiEvent.AuthoredMidiTick,

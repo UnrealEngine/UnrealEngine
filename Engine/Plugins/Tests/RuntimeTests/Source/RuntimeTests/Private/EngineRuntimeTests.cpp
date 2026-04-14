@@ -724,7 +724,7 @@ bool FPerfTickTest::RunTest(const FString& Parameters)
 
 	if (BeginPlayInTestWorld())
 	{
-		UE_LOG(LogStats, Log, TEXT("Running FPerfTickTest for %d actors over %d tick frames:"), ActorCount, TickCount);
+		UE_LOGF(LogStats, Log, "Running FPerfTickTest for %d actors over %d tick frames:", ActorCount, TickCount);
 
 		{
 			// Time to tick an empty world

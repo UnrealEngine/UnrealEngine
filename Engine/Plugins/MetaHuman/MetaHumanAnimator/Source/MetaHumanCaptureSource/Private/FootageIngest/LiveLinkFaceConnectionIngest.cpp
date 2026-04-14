@@ -452,7 +452,7 @@ void FLiveLinkFaceConnectionIngest::FetchThumbnails(TArray<TakeId> InTakeIdList)
 	{
 		if (InData.IsError())
 		{
-			UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Failed to fetch thumbnail for take: %s"), *InTakeName);
+			UE_LOGF(LogMetaHumanCaptureSource, Warning, "Failed to fetch thumbnail for take: %ls", *InTakeName);
 			return;
 		}
 
@@ -545,7 +545,7 @@ void FLiveLinkFaceConnectionIngest::OnConnectTimer()
 {
 	if (!bIsConnected.load())
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Verbose, TEXT("Connecting to the server: %s:%d."), *DeviceIPAddress, DeviceControlPort);
+		UE_LOGF(LogMetaHumanCaptureSource, Verbose, "Connecting to the server: %ls:%d.", *DeviceIPAddress, DeviceControlPort);
 		CommsThread.Add(FCommsRequestParams{});
 	}
 	else
@@ -581,7 +581,7 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 		if (!ControlMessenger.Start(DeviceIPAddress, DeviceControlPort).IsValid())
 		{
 			Result = FMetaHumanCaptureError{ EMetaHumanCaptureError::CommunicationError };
-			UE_LOG(LogMetaHumanCaptureSource, Verbose, TEXT("Failed to connect to %s."), *DeviceIPAddress);
+			UE_LOGF(LogMetaHumanCaptureSource, Verbose, "Failed to connect to %ls.", *DeviceIPAddress);
 			return;
 		}
 		CHECK_LOG_RETURN(ControlMessenger.StartSession().IsValid(), TEXT("Failed to start session for the Control client. Note: Please ensure you are using compatible versions of LLF and UE"));
@@ -607,7 +607,7 @@ void FLiveLinkFaceConnectionIngest::ConnectControlClient(FCommsRequestParams InP
 
 		MessengerGuard.Dismiss();
 
-		UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Connected to the server: %s:%d."), *DeviceIPAddress, DeviceControlPort);
+		UE_LOGF(LogMetaHumanCaptureSource, Display, "Connected to the server: %ls:%d.", *DeviceIPAddress, DeviceControlPort);
 	}
 
 	if (bIsConnectedLocal && InParams.bForceFetchingTakeList)
@@ -739,11 +739,11 @@ bool FLiveLinkFaceConnectionIngest::StartCaptureHandler(TSharedPtr<FBaseCommandA
 
 		if (Response.IsError())
 		{
-			UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to start recording for slate %s, take number %d"), *StartCapture.SlateName, StartCapture.TakeNumber);
+			UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to start recording for slate %ls, take number %d", *StartCapture.SlateName, StartCapture.TakeNumber);
 			return false;
 		}
 
-		UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Recording started for slate %s, take number %d"), *StartCapture.SlateName, StartCapture.TakeNumber);
+		UE_LOGF(LogMetaHumanCaptureSource, Display, "Recording started for slate %ls, take number %d", *StartCapture.SlateName, StartCapture.TakeNumber);
 		return true;
 	}
 
@@ -757,7 +757,7 @@ bool FLiveLinkFaceConnectionIngest::StopCaptureHandler(TSharedPtr<FBaseCommandAr
 		TProtocolResult<FStopRecordingTakeResponse> Response = ControlMessenger.SendRequest(FStopRecordingTakeRequest());
 		if (Response.IsError())
 		{
-			UE_LOG(LogMetaHumanCaptureSource, Error, TEXT("Failed to stop recording."));
+			UE_LOGF(LogMetaHumanCaptureSource, Error, "Failed to stop recording.");
 			return false;
 		}
 
@@ -768,7 +768,7 @@ bool FLiveLinkFaceConnectionIngest::StopCaptureHandler(TSharedPtr<FBaseCommandAr
 			AddTakeByName(Response.GetResult().GetTakeName());
 		}
 
-		UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Recording stopped, resulting take name: %s"), *Response.GetResult().GetTakeName());
+		UE_LOGF(LogMetaHumanCaptureSource, Display, "Recording stopped, resulting take name: %ls", *Response.GetResult().GetTakeName());
 
 		return true;
 	}

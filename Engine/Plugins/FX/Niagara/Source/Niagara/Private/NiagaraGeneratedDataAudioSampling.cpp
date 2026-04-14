@@ -387,7 +387,7 @@ public:
 		Audio::FFFTSettings FFTSettings = GetFFTSettings(CollectContext.MinimumFrequency, CollectContext.SampleRate, NumBandsPerOctave);
 		if (!Audio::FFFTFactory::AreFFTSettingsSupported(FFTSettings))
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("FFT settings are not supported"));
+			UE_LOGF(LogNiagara, Warning, "FFT settings are not supported");
 			return;
 		}
 
@@ -395,7 +395,7 @@ public:
 
 		if (!FFTAlgorithm.IsValid())
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Failed to create FFT"));
+			UE_LOGF(LogNiagara, Error, "Failed to create FFT");
 			return;
 		}
 
@@ -441,7 +441,7 @@ public:
 
 		if (!CQTKernel.IsValid())
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Failed to create CQT kernel."));
+			UE_LOGF(LogNiagara, Error, "Failed to create CQT kernel.");
 			return;
 		}
 	}

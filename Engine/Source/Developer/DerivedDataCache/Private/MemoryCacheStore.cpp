@@ -551,7 +551,7 @@ void FMemoryCacheStore::PutValue(
 		CurrentCacheSize += RequiredSize;
 		if (!Value.HasData())
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put missing data for put of %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put missing data for put of %ls from '%ls'",
 				*Name, *WriteToString<96>(Key), *Request.Name);
 			continue;
 		}

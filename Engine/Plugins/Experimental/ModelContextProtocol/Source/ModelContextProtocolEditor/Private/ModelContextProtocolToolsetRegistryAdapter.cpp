@@ -45,7 +45,7 @@ void FToolsetRegistryToolAdapter::RunAsync(const FModelContextProtocolToolReques
 		ArgumentsJson = TEXT("{}");
 	}
 
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Running ToolsetRegistry tool: '%s'"), *ToolName);
+	UE_LOGF(LogModelContextProtocol, Log, "Running ToolsetRegistry tool: '%ls'", *ToolName);
 
 	UE::ToolsetRegistry::FToolsetRegistry& ToolsetRegistry = ToolsetRegistrySubsystem->ToolsetRegistry;
 	ToolsetRegistry.ExecuteTool(DescriptorResult.GetValue(), ArgumentsJson).Then([OnComplete](TFuture<TValueOrError<FString, FString>> Future)
@@ -136,7 +136,7 @@ void FToolsetRegistryToolAdapterManager::RegisterTools()
 		}
 	}
 
-	UE_LOG(LogModelContextProtocol, Log, TEXT("Registered %d ToolsetRegistry tool adapters"), RegisteredAdapters.Num());
+	UE_LOGF(LogModelContextProtocol, Log, "Registered %d ToolsetRegistry tool adapters", RegisteredAdapters.Num());
 }
 
 void FToolsetRegistryToolAdapterManager::DeregisterTools()

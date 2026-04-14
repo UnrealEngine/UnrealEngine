@@ -48,7 +48,7 @@ UMaterial* UPSDImporterLayeredMaterialFactory::CreateMaterial(const UPSDDocument
 {
 	if (!IsValid(InDocument))
 	{
-		UE_LOG(LogPSDImporterEditor, Error, TEXT("Invalid material.."));
+		UE_LOGF(LogPSDImporterEditor, Error, "Invalid material..");
 		return nullptr;
 	}
 
@@ -60,7 +60,7 @@ UMaterial* UPSDImporterLayeredMaterialFactory::CreateMaterial(const UPSDDocument
 
 	if (!Material)
 	{
-		UE_LOG(LogPSDImporterEditor, Error, TEXT("Failed to create layered material."));
+		UE_LOGF(LogPSDImporterEditor, Error, "Failed to create layered material.");
 		return nullptr;
 	}
 
@@ -70,7 +70,7 @@ UMaterial* UPSDImporterLayeredMaterialFactory::CreateMaterial(const UPSDDocument
 
 	if (!EditorOnlyData)
 	{
-		UE_LOG(LogPSDImporterEditor, Error, TEXT("Missing editor only data."));
+		UE_LOGF(LogPSDImporterEditor, Error, "Missing editor only data.");
 		return nullptr;
 	}
 

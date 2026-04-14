@@ -105,7 +105,7 @@ namespace UE::VCamCoreEditor
 		UVCamStateSwitcherWidget* StateSwitcherWidget = Cast<UVCamStateSwitcherWidget>(EditedObject);
 		if (!StateSwitcherWidget)
 		{
-			UE_LOG(LogVCamEditor, Error, TEXT("FWidgetConnectionConfig was expected to be within an UVCamStateSwitcherWidget object!"));
+			UE_LOGF(LogVCamEditor, Error, "FWidgetConnectionConfig was expected to be within an UVCamStateSwitcherWidget object!");
 			return TArray<FName>{};
 		}
 

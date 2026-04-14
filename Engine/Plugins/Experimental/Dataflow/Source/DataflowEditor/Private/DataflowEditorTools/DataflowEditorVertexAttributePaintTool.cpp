@@ -103,11 +103,11 @@ namespace UE::DataflowEditorVertexAttributePaintTool::Private
 		switch (InMessageType)
 		{
 		case ELogVerbosity::Warning:
-			UE_LOG(LogDataflowEditorVertexAttributePaintTool, Warning, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogDataflowEditorVertexAttributePaintTool, Warning, "%ls", *InMessage.ToString());
 			break;
 		case ELogVerbosity::Error:
 			State = SNotificationItem::CS_Fail;
-			UE_LOG(LogDataflowEditorVertexAttributePaintTool, Error, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogDataflowEditorVertexAttributePaintTool, Error, "%ls", *InMessage.ToString());
 			break;
 		default:
 			break; // don't log anything unless a warning or error
@@ -317,7 +317,7 @@ void FDataflowEditorVertexAttributePaintToolDataAdapter::Setup(
 					else
 					{
 						bHaveDynamicMeshToWeightConversion = false;
-						UE_LOG(LogTemp, Warning, TEXT("Weight map misalignment, disabling remapping"));
+						UE_LOGF(LogTemp, Warning, "Weight map misalignment, disabling remapping");
 						break;
 					}
 				}

@@ -39,7 +39,7 @@ void FPVFoliage::DistributeFoliageWithHormoneBasedSettings(
 
 	if (const int32 NumFoliageMeshes = FoliagePaletteFacade.NumFoliageInfo(); NumFoliageMeshes == 0)
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("There are no foliage meshes available in input for distribution"));
+		UE_LOGF(LogProceduralVegetation, Warning, "There are no foliage meshes available in input for distribution");
 		return;
 	}
 
@@ -170,7 +170,7 @@ void FPVFoliage::DistributeFoliageWithParametricSettings(
 
 	if (const int32 NumFoliageMeshes = FoliagePaletteFacade.NumFoliageInfo(); NumFoliageMeshes == 0)
 	{
-		UE_LOG(LogProceduralVegetation, Warning, TEXT("There are no foliage meshes available in input for distribution"));
+		UE_LOGF(LogProceduralVegetation, Warning, "There are no foliage meshes available in input for distribution");
 		return;
 	}
 

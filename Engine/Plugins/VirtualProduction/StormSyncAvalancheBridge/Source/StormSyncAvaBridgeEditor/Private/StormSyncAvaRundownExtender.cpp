@@ -83,7 +83,7 @@ void FStormSyncAvaRundownExtender::UnregisterExtension(const TSharedPtr<FExtensi
 
 TSharedRef<FExtender> FStormSyncAvaRundownExtender::AddMenuExtender(const TSharedRef<FUICommandList> InCommandList, const TArray<UObject*> ContextSensitiveObjects)
 {
-	UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("FStormSyncAvaRundownExtender::AddMenuExtender - Adding in menu extensions"));
+	UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "FStormSyncAvaRundownExtender::AddMenuExtender - Adding in menu extensions");
 
 	TSharedRef<FExtender> Extender(new FExtender());
 
@@ -124,13 +124,13 @@ void FStormSyncAvaRundownExtender::CreateTemplateContextMenu(FMenuBuilder& MenuB
 	const TSharedPtr<FAvaRundownEditor> RundownEditor = InRundownEditor.Pin();
 	if (!RundownEditor.IsValid())
 	{
-		UE_LOG(LogStormSyncAvaBridgeEditor, Error, TEXT("FStormSyncAvaRundownExtender::CreateTemplateContextMenu - Invalid shared ptr from weak ptr delegate param"));
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Error, "FStormSyncAvaRundownExtender::CreateTemplateContextMenu - Invalid shared ptr from weak ptr delegate param");
 		return;
 	}
 
 	if (!FModuleManager::Get().IsModuleLoaded(TEXT("StormSyncEditor")))
 	{
-		UE_LOG(LogStormSyncAvaBridgeEditor, Error, TEXT("FStormSyncAvaRundownExtender::CreateTemplateContextMenu - StormSyncEditor module is not loaded. Is StormSync plugin enabled ?"));
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Error, "FStormSyncAvaRundownExtender::CreateTemplateContextMenu - StormSyncEditor module is not loaded. Is StormSync plugin enabled ?");
 		return;
 	}
 
@@ -261,7 +261,7 @@ void FStormSyncAvaRundownExtender::HandleInitializeAction(const UAvaRundown* InR
 		// From the list of channel names that match this asset to sync, build the list of server names
 		// Note: there may be more than one server per channel (channel support multiple outputs).
 
-		UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("ChannelNames for asset \"%s\" are: %s"), *AssetName, *FString::Join(ChannelNames, TEXT(", ")));
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "ChannelNames for asset \"%ls\" are: %ls", *AssetName, *FString::Join(ChannelNames, TEXT(", ")));
 
 		TArray<FString> RemoteServerNames;
 		for (FString ChannelName : ChannelNames)
@@ -269,7 +269,7 @@ void FStormSyncAvaRundownExtender::HandleInitializeAction(const UAvaRundown* InR
 			const TArray<FString> ServerNames = FStormSyncAvaBridgeUtils::GetServerNamesForChannel(ChannelName);
 			if (ServerNames.IsEmpty())
 			{
-				UE_LOG(LogStormSyncAvaBridgeEditor, Warning, TEXT("FStormSyncAvaRundownExtender::HandleInitializeActions - Unable to determine playback servers for channel \"%s\""), *ChannelName);
+				UE_LOGF(LogStormSyncAvaBridgeEditor, Warning, "FStormSyncAvaRundownExtender::HandleInitializeActions - Unable to determine playback servers for channel \"%ls\"", *ChannelName);
 				continue;
 			}
 
@@ -283,11 +283,11 @@ void FStormSyncAvaRundownExtender::HandleInitializeAction(const UAvaRundown* InR
 			{
 				// Get address id for storm sync client on playback host
 				FString ClientAddress = PlaybackClient.GetServerUserData(ServerName, UE::StormSync::AvaBridgeCommon::StormSyncClientAddressKey);
-				UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("ClientAddress on playback server %s is %s"), *ServerName, *ClientAddress);
+				UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "ClientAddress on playback server %ls is %ls", *ServerName, *ClientAddress);
 
 				if (ClientAddress.IsEmpty())
 				{
-					UE_LOG(LogStormSyncAvaBridgeEditor, Warning, TEXT("Storm Sync Server Adress id for playback server %s is empty"), *ServerName);
+					UE_LOGF(LogStormSyncAvaBridgeEditor, Warning, "Storm Sync Server Adress id for playback server %ls is empty", *ServerName);
 					continue;
 				}
 
@@ -302,11 +302,11 @@ void FStormSyncAvaRundownExtender::HandleInitializeAction(const UAvaRundown* InR
 		FString AddressId = NamesPerChannel.Key;
 		TArray<FName> PackageNames = NamesPerChannel.Value;
 
-		UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("Names per channel - Channel: %s"), *AddressId);
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "Names per channel - Channel: %ls", *AddressId);
 
 		for (const FName& PackageName : PackageNames)
 		{
-			UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("\t PackageName: %s"), *PackageName.ToString());
+			UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "\t PackageName: %ls", *PackageName.ToString());
 		}
 
 		PushPackagesToRemote(AddressId, PackageNames);
@@ -315,7 +315,7 @@ void FStormSyncAvaRundownExtender::HandleInitializeAction(const UAvaRundown* InR
 
 TSharedRef<FExtender> FStormSyncAvaRundownExtender::AddToolbarExtender(const TSharedRef<FUICommandList> InCommandList, const TArray<UObject*> ContextSensitiveObjects)
 {
-	UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("FStormSyncAvaRundownExtender::AddToolbarExtender - Adding in toolbar extensions"));
+	UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "FStormSyncAvaRundownExtender::AddToolbarExtender - Adding in toolbar extensions");
 
 	TSharedRef<FExtender> Extender(new FExtender());
 
@@ -344,7 +344,7 @@ TSharedRef<FExtender> FStormSyncAvaRundownExtender::AddToolbarExtender(const TSh
 		FToolBarExtensionDelegate::CreateSP(this, &FStormSyncAvaRundownExtender::FillToolbar, TWeakPtr<FAvaRundownEditor>(RundownEditor))
 	);
 
-	UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("FStormSyncAvaRundownExtender::AddToolbarExtender - Rundown: %s"), *GetNameSafe(Rundown));
+	UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "FStormSyncAvaRundownExtender::AddToolbarExtender - Rundown: %ls", *GetNameSafe(Rundown));
 
 	return Extender;
 }
@@ -461,12 +461,12 @@ TSharedRef<SWidget> FStormSyncAvaRundownExtender::GenerateToolbarMenu(TWeakPtr<F
 
 void FStormSyncAvaRundownExtender::PushPackagesToRemote(const FString& RemoteAddressId, const TArray<FName>& InPackageNames)
 {
-	UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("FStormSyncAvaRundownExtender::PushPackagesToRemote - InSelectedPage: (InPackageNames: %d, RemoteAddressId: %s)"), InPackageNames.Num(), *RemoteAddressId);
+	UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "FStormSyncAvaRundownExtender::PushPackagesToRemote - InSelectedPage: (InPackageNames: %d, RemoteAddressId: %ls)", InPackageNames.Num(), *RemoteAddressId);
 
 	FMessageAddress RemoteMessageAddress;
 	if (!FMessageAddress::Parse(RemoteAddressId, RemoteMessageAddress))
 	{
-		UE_LOG(LogStormSyncAvaBridgeEditor, Error, TEXT("Unable to parse %s into a Message Address"), *RemoteAddressId);
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Error, "Unable to parse %ls into a Message Address", *RemoteAddressId);
 		return;
 	}
 
@@ -477,7 +477,7 @@ void FStormSyncAvaRundownExtender::PushPackagesToRemote(const FString& RemoteAdd
 	const FOnStormSyncPushComplete Delegate = FOnStormSyncPushComplete::CreateLambda([](const TSharedPtr<FStormSyncTransportPushResponse>& Response)
 	{
 		check(Response.IsValid())
-		UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("FStormSyncAvaRundownExtender::PushPackagesToRemote - Got a response: %s"), *Response->ToString());
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "FStormSyncAvaRundownExtender::PushPackagesToRemote - Got a response: %ls", *Response->ToString());
 		UStormSyncNotificationSubsystem::Get().HandlePushResponse(Response);
 	});
 
@@ -507,7 +507,7 @@ TArray<FAvaRundownPage> FStormSyncAvaRundownExtender::GetSelectedPages(const UAv
 	const TSharedPtr<FAvaRundownEditor> RundownEditor = InRundownEditor.Pin();
 	if (!RundownEditor.IsValid())
 	{
-		UE_LOG(LogStormSyncAvaBridgeEditor, Display, TEXT("FStormSyncAvaRundownExtender::GetSelectedPages - Invalid shared ptr from weak ptr delegate param"));
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Display, "FStormSyncAvaRundownExtender::GetSelectedPages - Invalid shared ptr from weak ptr delegate param");
 		return Result;
 	}
 
@@ -562,7 +562,7 @@ bool FStormSyncAvaRundownExtender::GetContextMenuSelectionInfos(const UAvaRundow
 {
 	if (!FModuleManager::Get().IsModuleLoaded(TEXT("StormSyncEditor")))
 	{
-		UE_LOG(LogStormSyncAvaBridgeEditor, Error, TEXT("FStormSyncAvaRundownExtender::GetContextMenuSelectionInfos - StormSyncEditor module is not loaded. Is StormSync plugin enabled ?"));
+		UE_LOGF(LogStormSyncAvaBridgeEditor, Error, "FStormSyncAvaRundownExtender::GetContextMenuSelectionInfos - StormSyncEditor module is not loaded. Is StormSync plugin enabled ?");
 		return false;
 	}
 

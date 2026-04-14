@@ -120,13 +120,13 @@ namespace UE::PrivateSimplifyHelper
 		IMeshReductionManagerModule* MeshReductionModule = FModuleManager::Get().LoadModulePtr<IMeshReductionManagerModule>("MeshReductionInterface");
 		if (!MeshReductionModule)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("Failed to load mesh reduction module; cannot simplify mesh"));
+			UE_LOGF(LogGeometry, Warning, "Failed to load mesh reduction module; cannot simplify mesh");
 			return false;
 		}
 		IMeshReduction* MeshReduction = MeshReductionModule->GetStaticMeshReductionInterface();
 		if (!MeshReduction)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("Failed to load mesh reduction interface; cannot simplify mesh"));
+			UE_LOGF(LogGeometry, Warning, "Failed to load mesh reduction interface; cannot simplify mesh");
 			return false;
 		}
 

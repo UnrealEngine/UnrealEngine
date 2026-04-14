@@ -45,7 +45,7 @@ void FQueuedSourceControlOperations::QueueDeleteOperation(const FString& FileToD
 
 	if (Verbosity < EVerbosity::ErrorsOnly)
 	{
-		UE_LOG(LogSourceControlUtils, Display, TEXT("Queuing for deletion '%s' [CurrentlyQueued %d]..."), *FileToDelete, PendingDeleteFiles.Num());
+		UE_LOGF(LogSourceControlUtils, Display, "Queuing for deletion '%ls' [CurrentlyQueued %d]...", *FileToDelete, PendingDeleteFiles.Num());
 	}
 }
 
@@ -58,7 +58,7 @@ void FQueuedSourceControlOperations::QueueCheckoutOperation(const FString& FileT
 	if (Verbosity == EVerbosity::All)
 	{
 		const float SizeInMB = ReplacementFilesTotalSize / (1024.0f * 1024.0f);
-		UE_LOG(LogSourceControlUtils, Display, TEXT("Queuing for checkout '%s' [CurrentlyQueued %d Size On Disk %.2f MB]..."), *FileToCheckout, PendingCheckoutFiles.Num(), SizeInMB);
+		UE_LOGF(LogSourceControlUtils, Display, "Queuing for checkout '%ls' [CurrentlyQueued %d Size On Disk %.2f MB]...", *FileToCheckout, PendingCheckoutFiles.Num(), SizeInMB);
 	}
 }
 
@@ -77,13 +77,13 @@ void FQueuedSourceControlOperations::QueueCheckoutAndReplaceOperation(const FStr
 	{
 		// This shouldn't be possible, if the original file doesn't exist the commandlet should not have
 		// managed to get this far, but better safe than sorry.
-		UE_LOG(LogSourceControlUtils, Error, TEXT("Was unable to find the size for the tmp file (%s) for %s!"), *ReplacementFile, *FileToCheckout);
+		UE_LOGF(LogSourceControlUtils, Error, "Was unable to find the size for the tmp file (%ls) for %ls!", *ReplacementFile, *FileToCheckout);
 	}
 
 	if (Verbosity == EVerbosity::All)
 	{
 		const float SizeInMB = ReplacementFilesTotalSize / (1024.0f * 1024.0f);
-		UE_LOG(LogSourceControlUtils, Display, TEXT("Queued for checkout '%s' [CurrentlyQueued %d Size On Disk %.2f MB]..."), *FileToCheckout, PendingCheckoutFiles.Num(), SizeInMB);
+		UE_LOGF(LogSourceControlUtils, Display, "Queued for checkout '%ls' [CurrentlyQueued %d Size On Disk %.2f MB]...", *FileToCheckout, PendingCheckoutFiles.Num(), SizeInMB);
 	}
 }
 
@@ -118,7 +118,7 @@ void FQueuedSourceControlOperations::FlushDeleteOperations(bool bForceAll)
 
 	if (Verbosity < EVerbosity::ErrorsOnly)
 	{
-		UE_LOG(LogSourceControlUtils, Display, TEXT("Attempting to delete %d packages"), PendingDeleteFiles.Num());
+		UE_LOGF(LogSourceControlUtils, Display, "Attempting to delete %d packages", PendingDeleteFiles.Num());
 	}
 
 	IFileManager& FileManager = IFileManager::Get();
@@ -150,30 +150,30 @@ void FQueuedSourceControlOperations::FlushDeleteOperations(bool bForceAll)
 			}
 			else if (FileState->IsCheckedOutOther())
 			{
-				UE_LOG(LogSourceControlUtils, Warning, TEXT("Couldn't delete '%s' from revision control, someone has it checked out, skipping..."), *Filename);
+				UE_LOGF(LogSourceControlUtils, Warning, "Couldn't delete '%ls' from revision control, someone has it checked out, skipping...", *Filename);
 			}
 			else if (FileState->IsSourceControlled() == false)
 			{
-				UE_LOG(LogSourceControlUtils, Warning, TEXT("'%s' is not in revision control, attempting to delete from disk..."), *Filename);
+				UE_LOGF(LogSourceControlUtils, Warning, "'%ls' is not in revision control, attempting to delete from disk...", *Filename);
 				if (FileManager.Delete(*Filename, false, true) == true)
 				{
 					TotalFilesDeleted++;
 				}
 				else
 				{
-					UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."));
+					UE_LOGF(LogSourceControlUtils, Warning, "  ... failed to delete from disk.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogSourceControlUtils, Warning, TEXT("'%s' is in an unknown revision control state, attempting to delete from disk..."), *Filename);
+				UE_LOGF(LogSourceControlUtils, Warning, "'%ls' is in an unknown revision control state, attempting to delete from disk...", *Filename);
 				if (FileManager.Delete(*Filename, false, true) == true)
 				{
 					TotalFilesDeleted++;
 				}
 				else
 				{
-					UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."));
+					UE_LOGF(LogSourceControlUtils, Warning, "  ... failed to delete from disk.");
 				}
 			}
 		}
@@ -185,10 +185,10 @@ void FQueuedSourceControlOperations::FlushDeleteOperations(bool bForceAll)
 	{
 		for (const FString& Filename : PendingDeleteFiles)
 		{
-			UE_LOG(LogSourceControlUtils, Warning, TEXT("'%s' is in an unknown revision control state, attempting to delete from disk..."), *Filename);
+			UE_LOGF(LogSourceControlUtils, Warning, "'%ls' is in an unknown revision control state, attempting to delete from disk...", *Filename);
 			if (!FileManager.Delete(*Filename, false, true))
 			{
-				UE_LOG(LogSourceControlUtils, Warning, TEXT("  ... failed to delete from disk."));
+				UE_LOGF(LogSourceControlUtils, Warning, "  ... failed to delete from disk.");
 			}
 		}
 	}
@@ -220,7 +220,7 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 	if (Verbosity < EVerbosity::ErrorsOnly)
 	{
 		const float SizeInMB = ReplacementFilesTotalSize / (1024.0f * 1024.0f);
-		UE_LOG(LogSourceControlUtils, Display, TEXT("Attempting to checkout %d packages with %.2f MB of replacement files"), PendingCheckoutFiles.Num(), SizeInMB);
+		UE_LOGF(LogSourceControlUtils, Display, "Attempting to checkout %d packages with %.2f MB of replacement files", PendingCheckoutFiles.Num(), SizeInMB);
 	}
 
 	IFileManager& FileManager = IFileManager::Get();
@@ -253,12 +253,12 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 			FString OtherCheckedOutUser;
 			if (SourceControlState->IsCheckedOutOther(&OtherCheckedOutUser))
 			{
-				UE_LOG(LogSourceControlUtils, Warning, TEXT("[REPORT] Overwriting package %s already checked out by someone else (%s), will not submit"), *Filename, *OtherCheckedOutUser);
+				UE_LOGF(LogSourceControlUtils, Warning, "[REPORT] Overwriting package %ls already checked out by someone else (%ls), will not submit", *Filename, *OtherCheckedOutUser);
 				FileManager.Delete(*PendingCheckoutFiles[FileIndex].ReplacementFile);
 			}
 			else if (!SourceControlState->IsCurrent())
 			{
-				UE_LOG(LogSourceControlUtils, Warning, TEXT("[REPORT] Overwriting package %s (not at head), will not submit"), *Filename);
+				UE_LOGF(LogSourceControlUtils, Warning, "[REPORT] Overwriting package %ls (not at head), will not submit", *Filename);
 				FileManager.Delete(*PendingCheckoutFiles[FileIndex].ReplacementFile);
 			}
 			else
@@ -277,7 +277,7 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 			{
 				if (Verbosity < EVerbosity::ErrorsOnly)
 				{
-					UE_LOG(LogSourceControlUtils, Display, TEXT("Successfully checked out %d files from revision control"), FilesToCheckOut.Num());
+					UE_LOGF(LogSourceControlUtils, Display, "Successfully checked out %d files from revision control", FilesToCheckOut.Num());
 				}
 
 				TotalFilesCheckedOut += FilesToCheckOut.Num();
@@ -289,7 +289,7 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 			}
 			else
 			{
-				UE_LOG(LogSourceControlUtils, Error, TEXT("Failed to checkout %d files from revision control"), FilesToCheckOut.Num());
+				UE_LOGF(LogSourceControlUtils, Error, "Failed to checkout %d files from revision control", FilesToCheckOut.Num());
 			}
 		}
 
@@ -330,7 +330,7 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 
 				if (!FileManager.Move(*PendingFile.FileToCheckout, *PendingFile.ReplacementFile))
 				{
-					UE_LOG(LogSourceControlUtils, Error, TEXT("[REPORT] Failed to move %s to %s!"), *PendingFile.ReplacementFile, *PendingFile.FileToCheckout);
+					UE_LOGF(LogSourceControlUtils, Error, "[REPORT] Failed to move %ls to %ls!", *PendingFile.ReplacementFile, *PendingFile.FileToCheckout);
 					FileManager.Delete(*PendingFile.ReplacementFile);
 				}
 				else
@@ -343,13 +343,13 @@ void FQueuedSourceControlOperations::FlushCheckoutOperations(bool bForceAll)
 
 			if (Verbosity < EVerbosity::ErrorsOnly)
 			{
-				UE_LOG(LogSourceControlUtils, Display, TEXT("Successfully flushed %d temp files to the correct location"), NumPackagesMoved);
+				UE_LOGF(LogSourceControlUtils, Display, "Successfully flushed %d temp files to the correct location", NumPackagesMoved);
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogSourceControlUtils, Error, TEXT("[REPORT] Failed to get revision control status for files!"));
+		UE_LOGF(LogSourceControlUtils, Error, "[REPORT] Failed to get revision control status for files!");
 
 		// Only delete the tmp files we are referencing rather than call ::CleanTempFiles
 		for (const FileCheckoutOperation& PendingFile : PendingCheckoutFiles)
@@ -398,11 +398,11 @@ void FQueuedSourceControlOperations::DeleteFilesFromSourceControl(const TArray<F
 		{
 			const TCHAR* WorkType = bShouldRevert ? TEXT("Reverting then deleting") : TEXT("Deleting");
 
-			UE_LOG(LogSourceControlUtils, Display, TEXT("%s '%d' files from revision control:"), WorkType, FilesToDelete.Num());
+			UE_LOGF(LogSourceControlUtils, Display, "%ls '%d' files from revision control:", WorkType, FilesToDelete.Num());
 
 			for (const FString& Filename : FilesToDelete)
 			{
-				UE_LOG(LogSourceControlUtils, Display, TEXT("\t%s"), *Filename);
+				UE_LOGF(LogSourceControlUtils, Display, "\t%ls", *Filename);
 			}
 		}
 
@@ -411,7 +411,7 @@ void FQueuedSourceControlOperations::DeleteFilesFromSourceControl(const TArray<F
 			const ECommandResult::Type RevertResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FRevert>(), FilesToDelete);
 			if (RevertResult != ECommandResult::Succeeded)
 			{
-				UE_LOG(LogSourceControlUtils, Error, TEXT("Failed to revert the files from revision control!"));
+				UE_LOGF(LogSourceControlUtils, Error, "Failed to revert the files from revision control!");
 				return;
 			}
 		}
@@ -419,7 +419,7 @@ void FQueuedSourceControlOperations::DeleteFilesFromSourceControl(const TArray<F
 		const ECommandResult::Type DeleteResult = SourceControlProvider.Execute(ISourceControlOperation::Create<FDelete>(), FilesToDelete);
 		if (DeleteResult != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogSourceControlUtils, Error, TEXT("Failed to delete the files from revision control!"));
+			UE_LOGF(LogSourceControlUtils, Error, "Failed to delete the files from revision control!");
 			return;
 		}
 
@@ -444,7 +444,7 @@ void FQueuedSourceControlOperations::DeleteFilesFromSourceControl(const TArray<F
 
 		if (Verbosity == EVerbosity::All)
 		{
-			UE_LOG(LogSourceControlUtils, Display, TEXT("Successfully deleted '%d' files from revision control"), SuccessfulDeletes);
+			UE_LOGF(LogSourceControlUtils, Display, "Successfully deleted '%d' files from revision control", SuccessfulDeletes);
 		}
 	}
 }
@@ -453,6 +453,6 @@ void FQueuedSourceControlOperations::VerboseMessage(const FString& Message)
 {
 	if (Verbosity == EVerbosity::All)
 	{
-		UE_LOG(LogSourceControlUtils, Verbose, TEXT("%s"), *Message);
+		UE_LOGF(LogSourceControlUtils, Verbose, "%ls", *Message);
 	}
 }

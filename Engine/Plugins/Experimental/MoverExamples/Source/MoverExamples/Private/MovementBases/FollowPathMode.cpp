@@ -326,7 +326,7 @@ FRotator UFollowPathMode::ComputeMoveOrientation(const float TargetPathPos, cons
 	}
 	else
 	{
-		UE_LOG(LogMover, Warning, TEXT("EFollowPathRotationType %i is not supported yet. Using default orietation instead"), int(RotationType));
+		UE_LOGF(LogMover, Warning, "EFollowPathRotationType %i is not supported yet. Using default orietation instead", int(RotationType));
 		ReturnOrientation = DefaultOrientation;
 	}
 

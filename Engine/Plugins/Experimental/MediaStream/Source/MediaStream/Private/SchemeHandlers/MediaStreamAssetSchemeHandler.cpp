@@ -26,7 +26,7 @@ FMediaStreamSource FMediaStreamAssetSchemeHandler::CreateSource(UObject* InOuter
 
 	if (!IsValid(InOuter))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamAssetSchemeHandler::CreateSource"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamAssetSchemeHandler::CreateSource");
 		return Source;
 	}
 
@@ -56,7 +56,7 @@ UMediaPlayer* FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer(const FMediaS
 {
 	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -64,7 +64,7 @@ UMediaPlayer* FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer(const FMediaS
 
 	if (!IsValid(Source.Object))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Asset in FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Asset in FMediaStreamAssetSchemeHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -77,7 +77,7 @@ UObject* FMediaStreamAssetSchemeHandler::ResolveAsset(const FString& InPath)
 
 	if (!UMediaStreamSourceBlueprintLibrary::IsAssetSoftPathValid(SoftPath))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Asset Path in FMediaStreamAssetSchemeHandler::ResolveAsset [%s]"), *InPath);
+		UE_LOGF(LogMediaStream, Error, "Invalid Asset Path in FMediaStreamAssetSchemeHandler::ResolveAsset [%ls]", *InPath);
 		return nullptr;
 	}
 
@@ -86,13 +86,13 @@ UObject* FMediaStreamAssetSchemeHandler::ResolveAsset(const FString& InPath)
 
 	if (!IsValid(Asset))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Asset in FMediaStreamAssetSchemeHandler::ResolveAsset [%s]"), *InPath);
+		UE_LOGF(LogMediaStream, Error, "Invalid Asset in FMediaStreamAssetSchemeHandler::ResolveAsset [%ls]", *InPath);
 		return nullptr;
 	}
 
 	if (!FMediaStreamObjectHandlerManager::Get().CanHandleObject(Asset))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Asset Class in FMediaStreamAssetSchemeHandler::CreateSource [%s]"), *InPath);
+		UE_LOGF(LogMediaStream, Error, "Invalid Asset Class in FMediaStreamAssetSchemeHandler::CreateSource [%ls]", *InPath);
 		return nullptr;
 	}
 

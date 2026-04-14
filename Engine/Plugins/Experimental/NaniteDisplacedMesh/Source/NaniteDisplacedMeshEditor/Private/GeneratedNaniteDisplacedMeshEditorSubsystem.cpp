@@ -524,7 +524,7 @@ void UGeneratedNaniteDisplacedMeshEditorSubsystem::WaitForDependentDisplacedMesh
 			{
 				if (Mesh->IsCompiling())
 				{
-					UE_LOG(LogNaniteDisplacedMesh, Log, TEXT("Staling the game thread while waiting for the NaniteDisplacedMesh (%s) to finish compiling."), *(Mesh->GetPathName()));
+					UE_LOGF(LogNaniteDisplacedMesh, Log, "Staling the game thread while waiting for the NaniteDisplacedMesh (%ls) to finish compiling.", *(Mesh->GetPathName()));
 					Mesh->FinishAsyncTasks();
 				}
 			}

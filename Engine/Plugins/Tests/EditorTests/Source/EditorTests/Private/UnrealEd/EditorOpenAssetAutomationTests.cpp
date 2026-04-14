@@ -38,7 +38,7 @@ bool FOpenAssetEditors::RunTest(const FString& LongAssetPath)
 	UObject* Object = FSoftObjectPath(LongAssetPath).TryLoad();
 	if ( Object == nullptr )
 	{
-		UE_LOG(LogEditorAutomationTests, Error, TEXT("Failed to Open Asset '%s'."), *LongAssetPath);
+		UE_LOGF(LogEditorAutomationTests, Error, "Failed to Open Asset '%ls'.", *LongAssetPath);
 		return false;
 	}
 
@@ -56,12 +56,12 @@ bool FOpenAssetEditors::RunTest(const FString& LongAssetPath)
 
 			if (Obj == nullptr)
 			{
-				UE_LOG(LogEditorAutomationTests, Error, TEXT("Asset '%s' did not exist when evaluating."), *LongAssetPath);
+				UE_LOGF(LogEditorAutomationTests, Error, "Asset '%ls' did not exist when evaluating.", *LongAssetPath);
 			}
 		}
 		if (Obj && Obj->GetOutermost()->IsDirty() )
 		{
-			UE_LOG(LogEditorAutomationTests, Error, TEXT("Asset '%s' was dirty after opening it."), *LongAssetPath);
+			UE_LOGF(LogEditorAutomationTests, Error, "Asset '%ls' was dirty after opening it.", *LongAssetPath);
 		}
 	}));
 	AddCommand(new FCloseAllAssetEditorsCommand());

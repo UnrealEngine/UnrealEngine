@@ -46,7 +46,7 @@ void UPCGGenerateGraphAsync::Activate()
 		EngineSubsystem->GenerateGraph(GenerateParams);
 	}
 #else
-	UE_LOG(LogPCG, Error, TEXT("GenerateGraphAsync not supported in non editor builds."))
+	UE_LOGF(LogPCG, Error, "GenerateGraphAsync not supported in non editor builds.")
 	OnGenerationDone(nullptr, EPCGGenerationStatus::Aborted);
 #endif // WITH_EDITOR
 }
@@ -104,7 +104,7 @@ const UPCGSettings* UPCGBlueprintHelpers::GetSettingsWithContext(const FPCGBluep
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetSettingsWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetSettingsWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -124,7 +124,7 @@ UPCGData* UPCGBlueprintHelpers::GetActorDataWithContext(const FPCGBlueprintConte
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetActorDataWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetActorDataWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -144,7 +144,7 @@ UPCGData* UPCGBlueprintHelpers::GetInputDataWithContext(const FPCGBlueprintConte
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetInputDataWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetInputDataWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -163,7 +163,7 @@ UPCGComponent* UPCGBlueprintHelpers::GetComponentWithContext(const FPCGBlueprint
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetComponentWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetComponentWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -193,7 +193,7 @@ UPCGComponent* UPCGBlueprintHelpers::GetOriginalComponentWithContext(const FPCGB
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetOriginalComponentWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetOriginalComponentWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -212,7 +212,7 @@ AActor* UPCGBlueprintHelpers::GetTargetActorWithContext(const FPCGBlueprintConte
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetTargetActorWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetTargetActorWithContext : Invalid context handle");
 	return nullptr;
 }
 
@@ -329,7 +329,7 @@ TArray<FPCGLandscapeLayerWeight> UPCGBlueprintHelpers::GetInterpolatedPCGLandsca
 
 	if (!FailureReason.IsEmpty())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("[%s] %s"), *WorldContextObject->GetName(), *FailureReason);
+		UE_LOGF(LogPCG, Warning, "[%ls] %ls", *WorldContextObject->GetName(), *FailureReason);
 	}
 
 	return {};
@@ -350,7 +350,7 @@ int64 UPCGBlueprintHelpers::GetTaskIdWithContext(const FPCGBlueprintContextHandl
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::GetTaskIdWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::GetTaskIdWithContext : Invalid context handle");
 	return InvalidPCGTaskId;
 }
 
@@ -395,7 +395,7 @@ UPCGData* UPCGBlueprintHelpers::DuplicateDataWithContext(const UPCGData* InData,
 		}
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("UPCGBlueprintHelpers::DuplicateDataWithContext : Invalid context handle"));
+	UE_LOGF(LogPCG, Error, "UPCGBlueprintHelpers::DuplicateDataWithContext : Invalid context handle");
 	return nullptr;
 }
 

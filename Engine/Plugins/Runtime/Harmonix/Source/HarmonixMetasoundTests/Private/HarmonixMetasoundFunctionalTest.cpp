@@ -61,7 +61,7 @@ namespace HarmonixMetasoundTests
 
 bool UHarmonixMetasoundFunctionalTestLibrary::AddOutputLogger(UMetasoundGeneratorHandle* GeneratorHandle, FName OutputName, EAudioParameterType Type)
 {
-	UE_LOG(LogHarmonixMetasoundTests, Log, TEXT("Adding output logger for output: %s"), *OutputName.ToString());
+	UE_LOGF(LogHarmonixMetasoundTests, Log, "Adding output logger for output: %ls", *OutputName.ToString());
 	TWeakObjectPtr<const UObject> WeakContext = GeneratorHandle;
 	bool ReturnValue = GeneratorHandle->WatchOutput(
 		OutputName, FOnMetasoundOutputValueChangedNative::CreateLambda(
@@ -74,7 +74,7 @@ bool UHarmonixMetasoundFunctionalTestLibrary::AddOutputLogger(UMetasoundGenerato
 	);
 	if (!ReturnValue)
 	{
-		UE_LOG(LogHarmonixMetasoundTests, Error, TEXT("Failed to add logger for output: %s"), *OutputName.ToString());
+		UE_LOGF(LogHarmonixMetasoundTests, Error, "Failed to add logger for output: %ls", *OutputName.ToString());
 	}
 	return ReturnValue;
 }
@@ -126,14 +126,14 @@ bool UHarmonixMetasoundFunctionalTestLibrary::ReadAudioFromFile(const FString& F
 	
 	if (!FPaths::FileExists(Filepath))
 	{
-		UE_LOG(LogHarmonixMetasoundTests, Error, TEXT("Failed to read wave file %s: File does not exist"), *Filepath);
+		UE_LOGF(LogHarmonixMetasoundTests, Error, "Failed to read wave file %ls: File does not exist", *Filepath);
 		return false;
 	}
 
 	TArray64<uint8> FileData;
 	if (!ensure(FFileHelper::LoadFileToArray(FileData, *Filepath)))
 	{
-		UE_LOG(LogHarmonixMetasoundTests, Error, TEXT("Failed to read wave file %s: Unable to convert data to array"), *Filepath)
+		UE_LOGF(LogHarmonixMetasoundTests, Error, "Failed to read wave file %ls: Unable to convert data to array", *Filepath)
 		return false;
 	}
 
@@ -142,13 +142,13 @@ bool UHarmonixMetasoundFunctionalTestLibrary::ReadAudioFromFile(const FString& F
 
 	if (!ensure(WaveInfo.ReadWaveInfo(FileData.GetData(), FileData.Num(), &ErrorMessage)))
 	{
-		UE_LOG(LogHarmonixMetasoundTests, Error, TEXT("Failed to read wave file %s: %s"), *Filepath, *ErrorMessage);
+		UE_LOGF(LogHarmonixMetasoundTests, Error, "Failed to read wave file %ls: %ls", *Filepath, *ErrorMessage);
 		return false;
 	}
 	
 	// if (!ensure(*WaveInfo.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_PCM || *WaveInfo.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_IEEE_FLOAT))
 	// {
-	// 	UE_LOG(LogHarmonixMetasoundTests, Error, TEXT("Failed to read wave file %s: Unable to read format. Must be PCM short or Float"));
+	// 	UE_LOGF(LogHarmonixMetasoundTests, Error, "Failed to read wave file %ls: Unable to read format. Must be PCM short or Float");
 	// 	return false;
 	// }
 
@@ -156,7 +156,7 @@ bool UHarmonixMetasoundFunctionalTestLibrary::ReadAudioFromFile(const FString& F
 	{
 		if (!ensure(*WaveInfo.pBitsPerSample == 16))
 		{
-			UE_LOG(LogHarmonixMetasoundTests, Error, TEXT("Failed to read wave file %s: Unable to read format. Must be 16 bit PCM"), *Filepath);
+			UE_LOGF(LogHarmonixMetasoundTests, Error, "Failed to read wave file %ls: Unable to read format. Must be 16 bit PCM", *Filepath);
 			return false;
 		}
 		
@@ -198,7 +198,7 @@ bool UHarmonixMetasoundFunctionalTestLibrary::ReadAudioFromFile(const FString& F
 		return true;
 	}
 
-	UE_LOG(LogHarmonixMetasoundTests, Error, TEXT("Failed to read wave file %s: Unable to read format. Must be 16 bit PCM or IEEE float"), *Filepath);
+	UE_LOGF(LogHarmonixMetasoundTests, Error, "Failed to read wave file %ls: Unable to read format. Must be 16 bit PCM or IEEE float", *Filepath);
 	return false;
 }
 
@@ -215,7 +215,7 @@ AHarmonixMetasoundFunctionalTest::AHarmonixMetasoundFunctionalTest(const FObject
 bool AHarmonixMetasoundFunctionalTest::IsReady_Implementation()
 {
 	bool OutIsReady = AFunctionalTest::IsReady_Implementation() && GeneratorHandle;
-	UE_LOG(LogHarmonixMetasoundTests, Log, TEXT("%s -- Is Ready: %d"), *TestLabel, OutIsReady);
+	UE_LOGF(LogHarmonixMetasoundTests, Log, "%ls -- Is Ready: %d", *TestLabel, OutIsReady);
 	return OutIsReady;
 }
 
@@ -276,7 +276,7 @@ void AHarmonixMetasoundFunctionalTest::StartTest()
 {
 	AFunctionalTest::StartTest();
 
-	UE_LOG(LogHarmonixMetasoundTests, Log, TEXT("%s -- StartTest"), *TestLabel);
+	UE_LOGF(LogHarmonixMetasoundTests, Log, "%ls -- StartTest", *TestLabel);
 	
 	if (AudioComponent && AudioAutoStart)
 	{
@@ -324,7 +324,7 @@ void AHarmonixMetasoundFunctionalTest::PrepareTest()
 {
 	AFunctionalTest::PrepareTest();
 
-	UE_LOG(LogHarmonixMetasoundTests, Log, TEXT("%s -- PrepareTest"), *TestLabel);
+	UE_LOGF(LogHarmonixMetasoundTests, Log, "%ls -- PrepareTest", *TestLabel);
 	
 	if (!AudioComponent)
 	{
@@ -388,7 +388,7 @@ void AHarmonixMetasoundFunctionalTest::PrepareTest()
 
 void AHarmonixMetasoundFunctionalTest::OnTestFinishedEvent()
 {
-	UE_LOG(LogHarmonixMetasoundTests, Log, TEXT("%s -- OnTestFinished"), *TestLabel);
+	UE_LOGF(LogHarmonixMetasoundTests, Log, "%ls -- OnTestFinished", *TestLabel);
 	
 	OnTestFinished.RemoveDynamic(this, &AHarmonixMetasoundFunctionalTest::OnTestFinishedEvent);
 	
@@ -420,7 +420,7 @@ void AHarmonixMetasoundFunctionalTest::OnTestFinishedEvent()
 		FileComparison.LoadForCompare(Filepath_Expected, Filepath_Output);
 		float PSNR =  FileComparison.GetPSNR();
 
-		UE_LOG(LogHarmonixMetasoundTests, Log, TEXT("PSNR of files is: %.2f"), PSNR);
+		UE_LOGF(LogHarmonixMetasoundTests, Log, "PSNR of files is: %.2f", PSNR);
 	}
 }
 

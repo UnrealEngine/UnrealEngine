@@ -12,7 +12,7 @@ ATestBeaconClient::ATestBeaconClient(const FObjectInitializer& ObjectInitializer
 void ATestBeaconClient::OnFailure()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogBeacon, Verbose, TEXT("Test beacon connection failure, handling connection timeout."));
+	UE_LOGF(LogBeacon, Verbose, "Test beacon connection failure, handling connection timeout.");
 #endif
 	Super::OnFailure();
 }
@@ -22,7 +22,7 @@ void ATestBeaconClient::OnFailure()
 void ATestBeaconClient::ClientPing_Implementation()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogBeacon, Log, TEXT("Ping"));
+	UE_LOGF(LogBeacon, Log, "Ping");
 	ServerPong();
 #endif
 }
@@ -39,7 +39,7 @@ bool ATestBeaconClient::ServerPong_Validate()
 void ATestBeaconClient::ServerPong_Implementation()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogBeacon, Log, TEXT("Pong"));
+	UE_LOGF(LogBeacon, Log, "Pong");
 	ClientPing();
 #endif
 }

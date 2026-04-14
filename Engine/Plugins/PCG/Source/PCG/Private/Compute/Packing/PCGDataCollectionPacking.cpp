@@ -139,7 +139,7 @@ namespace PCGDataCollectionPackingHelpers
 			const bool bIsRotationNormalized = Transform.IsRotationNormalized();
 			if (!bIsRotationNormalized)
 			{
-				UE_LOG(LogPCG, Error, TEXT("Tried to pack attribute '%s' of type Transform for GPU data collection, but the transform's rotation is not normalized (%f, %f, %f, %f). Using identity instead."),
+				UE_LOGF(LogPCG, Error, "Tried to pack attribute '%ls' of type Transform for GPU data collection, but the transform's rotation is not normalized (%f, %f, %f, %f). Using identity instead.",
 					*InAttributeBase->Name.ToString(), Transform.GetRotation().X, Transform.GetRotation().Y, Transform.GetRotation().Z, Transform.GetRotation().W);
 			}
 
@@ -642,9 +642,8 @@ namespace PCGDataCollectionPackingHelpers
 		{
 			if (TaggedData.Data && !PCGComputeHelpers::IsTypeAllowedInDataCollection(TaggedData.Data->GetDataType()))
 			{
-				UE_LOG(LogPCG, Error,
-					TEXT("PackDataCollection: Encountered data '%s' which does not support packing into data collections. ")
-					TEXT("Ensure the correct data interface has been created for the pin ('%s'). Packing will fail."),
+				UE_LOGF(LogPCG, Error,
+					"PackDataCollection: Encountered data '%ls' which does not support packing into data collections. " "Ensure the correct data interface has been created for the pin ('%ls'). Packing will fail.",
 					*TaggedData.Data->GetName(), *InPin.ToString());
 				return;
 			}
@@ -677,7 +676,7 @@ namespace PCGDataCollectionPackingHelpers
 	
 			if (Cast<UPCGProxyForGPUData>(InputData[DataIndex].Data))
 			{
-				UE_LOG(LogPCG, Error, TEXT("Attempted to pack a data that is not resident on the CPU. Uploaded data will be uninitialized."));
+				UE_LOGF(LogPCG, Error, "Attempted to pack a data that is not resident on the CPU. Uploaded data will be uninitialized.");
 				continue;
 			}
 	

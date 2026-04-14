@@ -818,7 +818,7 @@ void UInterchangeMaterialXPipeline::AdjustSettingsForContext(const FInterchangeP
 
 	if (!MaterialXSettings->AreRequiredPackagesLoaded())
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericMaterialPipeline: Some required packages are missing. Material import might be wrong"));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericMaterialPipeline: Some required packages are missing. Material import might be wrong");
 	}
 }
 
@@ -925,7 +925,7 @@ bool UMaterialXPipelineSettings::AreRequiredPackagesLoaded()
 					UObject* Asset = ObjectPath.TryLoad();
 					if(!Asset)
 					{
-						UE_LOG(LogInterchangePipeline, Warning, TEXT("Couldn't load %s"), *PackagePath);
+						UE_LOGF(LogInterchangePipeline, Warning, "Couldn't load %ls", *PackagePath);
 						bAllLoaded = false;
 					}
 #if WITH_EDITOR
@@ -964,7 +964,7 @@ bool UMaterialXPipelineSettings::AreRequiredPackagesLoaded()
 				}
 				else
 				{
-					UE_LOG(LogInterchangePipeline, Warning, TEXT("Couldn't find %s"), *PackagePath);
+					UE_LOGF(LogInterchangePipeline, Warning, "Couldn't find %ls", *PackagePath);
 					bAllLoaded = false;
 				}
 			}

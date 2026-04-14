@@ -31,7 +31,7 @@ namespace Metasound::Frontend
 			const FMetasoundFrontendVersion& Version = InEntry->GetInterface().Metadata.Version;
 			if (ContainsInterface(Version))
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Registration of interface overwriting previously registered interface [%s]"), *Version.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Registration of interface overwriting previously registered interface [%ls]", *Version.ToString());
 						
 				FInterfaceRegistryTransaction Transaction { FInterfaceRegistryTransaction::ETransactionType::InterfaceUnregistration, Version, TransactionTime };
 				TransactionBuffer->AddTransaction(MoveTemp(Transaction));
@@ -48,9 +48,9 @@ namespace Metasound::Frontend
 					FName VertexNamespace;
 					if (!IsInterfaceVertexNameValid(InterfaceNamespace, VertexName, &VertexNamespace))
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Interface '%s' contains vertex '%s' with mismatched namespace '%s': "
+						UE_LOGF(LogMetaSound, Warning, "Interface '%ls' contains vertex '%ls' with mismatched namespace '%ls': "
 							"All interface-defined vertices' must start with matching interface namespace (See AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE/AUDIO_PARAMETER_INTERFACE_NAMESPACE macro to ensure convention is followed). "
-							"Failing to fix relationship via interface versioning will fail validation/cook in future builds."), *InterfaceNamespace.ToString(), *VertexName.ToString(), *VertexNamespace.ToString());
+							"Failing to fix relationship via interface versioning will fail validation/cook in future builds.", *InterfaceNamespace.ToString(), *VertexName.ToString(), *VertexNamespace.ToString());
 					}
 				};
 

@@ -65,7 +65,7 @@ void FStormSyncDrivesModule::ShutdownModule()
 
 bool FStormSyncDrivesModule::RegisterMountPoint(const FStormSyncMountPointConfig& InMountPoint, FText& ErrorText, EStormSyncDriveErrorCode* OutErrorCode)
 {
-	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::RegisterMountPoint ... MountPoint: %s, Path: %s"), *InMountPoint.MountPoint, *InMountPoint.MountDirectory.Path);
+	UE_LOGF(LogStormSyncDrives, Display, "FStormSyncDrivesModule::RegisterMountPoint ... MountPoint: %ls, Path: %ls", *InMountPoint.MountPoint, *InMountPoint.MountDirectory.Path);
 
 	// Validate first configuration of the mount point
 	FText ValidationError;
@@ -98,7 +98,7 @@ bool FStormSyncDrivesModule::RegisterMountPoint(const FStormSyncMountPointConfig
 		return false;
 	}
 
-	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::RegisterMountPoint ... Try register %s to %s"), *MountPoint, *InMountPoint.MountDirectory.Path);
+	UE_LOGF(LogStormSyncDrives, Display, "FStormSyncDrivesModule::RegisterMountPoint ... Try register %ls to %ls", *MountPoint, *InMountPoint.MountDirectory.Path);
 	FPackageName::RegisterMountPoint(MountPoint, InMountPoint.MountDirectory.Path);
 
 	CachedMountPoints.FindOrAdd(InMountPoint.MountPoint) = InMountPoint;
@@ -164,8 +164,8 @@ TArray<FStormSyncMountPointConfig> FStormSyncDrivesModule::GetCommandLineConfigs
 
 void FStormSyncDrivesModule::OnPostEngineInit()
 {
-	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::OnPostEngineInit ..."));
-	UE_LOG(LogStormSyncDrives, Display, TEXT("\t Mounting Drives based on config"));
+	UE_LOGF(LogStormSyncDrives, Display, "FStormSyncDrivesModule::OnPostEngineInit ...");
+	UE_LOGF(LogStormSyncDrives, Display, "\t Mounting Drives based on config");
 
 	ResetMountedDrivesFromSettings(GetDefault<UStormSyncDrivesSettings>());
 
@@ -261,7 +261,7 @@ bool FStormSyncDrivesModule::MountDriveHelper(const FStormSyncMountPointConfig& 
 		FText ErrorText;
 		if (!UnregisterMountPoint(InMountPoint, ErrorText))
 		{
-			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::UnregisterMountPoint failed with Error: %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncDrives, Error, "FStormSyncDrivesModule::UnregisterMountPoint failed with Error: %ls", *ErrorText.ToString());
 			return false;
 		}
 	}
@@ -269,7 +269,7 @@ bool FStormSyncDrivesModule::MountDriveHelper(const FStormSyncMountPointConfig& 
 	FText ErrorText;
 	if (!RegisterMountPoint(InMountPoint, ErrorText))
 	{
-		UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::RegisterMountPoint failed with Error: %s"), *ErrorText.ToString());
+		UE_LOGF(LogStormSyncDrives, Error, "FStormSyncDrivesModule::RegisterMountPoint failed with Error: %ls", *ErrorText.ToString());
 		return false;
 	}
 
@@ -297,7 +297,7 @@ bool FStormSyncDrivesModule::RemoveFromCacheIfNotInConfigs(const TArray<FStormSy
 		FText ErrorText;
 		if (!UnregisterMountPoint(Config, ErrorText))
 		{
-			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::RemoveFromCacheIfNotInConfigs failed with Error: %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncDrives, Error, "FStormSyncDrivesModule::RemoveFromCacheIfNotInConfigs failed with Error: %ls", *ErrorText.ToString());
 			bSuccess = false;
 		}
 	}
@@ -307,7 +307,7 @@ bool FStormSyncDrivesModule::RemoveFromCacheIfNotInConfigs(const TArray<FStormSy
 
 void FStormSyncDrivesModule::ResetMountedDrivesFromSettings(const UStormSyncDrivesSettings* InSettings)
 {
-	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::ResetMountedDrives ..."));
+	UE_LOGF(LogStormSyncDrives, Display, "FStormSyncDrivesModule::ResetMountedDrives ...");
 	check(InSettings);
 
 	// Collect any command line configs the user has specified. 
@@ -315,7 +315,7 @@ void FStormSyncDrivesModule::ResetMountedDrivesFromSettings(const UStormSyncDriv
 	Configs += InSettings->MountPoints;
 
 	TArray<FStormSyncMountPointConfig> Filtered = UE::StormSyncDrives::Private::RemoveDuplicatesAndConvertToAbsPaths(Configs);
-	UE_CLOG(Filtered.Num() != Configs.Num(), LogStormSyncDrives, Warning, TEXT("FStormSyncDrivesModule::ResetMountedDrives settings object contains duplicate values."));
+	UE_CLOGF(Filtered.Num() != Configs.Num(), LogStormSyncDrives, Warning, "FStormSyncDrivesModule::ResetMountedDrives settings object contains duplicate values.");
 
 #if WITH_EDITOR
 	LogListing->ClearMessages();
@@ -344,13 +344,13 @@ void FStormSyncDrivesModule::ResetMountedDrivesFromSettings(const UStormSyncDriv
 
 void FStormSyncDrivesModule::UnregisterMountedDrives()
 {
-	UE_LOG(LogStormSyncDrives, Display, TEXT("FStormSyncDrivesModule::UnregisterMountedDrives ..."));
+	UE_LOGF(LogStormSyncDrives, Display, "FStormSyncDrivesModule::UnregisterMountedDrives ...");
 	for (const TPair<FString, FStormSyncMountPointConfig>& Cache : CachedMountPoints)
 	{
 		FText ErrorText;
 		if (!UnregisterMountPoint(Cache.Value, ErrorText))
 		{
-			UE_LOG(LogStormSyncDrives, Error, TEXT("FStormSyncDrivesModule::UnregisterMountedDrives failed with Error: %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncDrives, Error, "FStormSyncDrivesModule::UnregisterMountedDrives failed with Error: %ls", *ErrorText.ToString());
 		}
 	}
 }

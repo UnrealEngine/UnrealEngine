@@ -91,7 +91,7 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 
 		if (CameraCalibrations[Cam].LensFile->LensInfo.LensModel != USphericalLensModel::StaticClass())
 		{
-			UE_LOG(LogCaptureDataCore, Warning, TEXT("Camera calibration does not contain a SphericalLensModel lens distortion."));
+			UE_LOGF(LogCaptureDataCore, Warning, "Camera calibration does not contain a SphericalLensModel lens distortion.");
 			return false;
 		}
 
@@ -101,7 +101,7 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 
 		if (!bGotPoint)
 		{
-			UE_LOG(LogCaptureDataCore, Warning, TEXT("Camera calibration does not contain a valid lens distortion."));
+			UE_LOGF(LogCaptureDataCore, Warning, "Camera calibration does not contain a valid lens distortion.");
 			return false;
 		}
 
@@ -121,7 +121,7 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 
 		if (!bGotPoint)
 		{
-			UE_LOG(LogCaptureDataCore, Warning, TEXT("Camera calibration does not contain a valid focal length."));
+			UE_LOGF(LogCaptureDataCore, Warning, "Camera calibration does not contain a valid focal length.");
 			return false;
 		}
 		const FVector2D& FxFy = FocalLengthData.FxFy;
@@ -134,7 +134,7 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 
 		if (!bGotPoint)
 		{
-			UE_LOG(LogCaptureDataCore, Warning, TEXT("Camera calibration does not contain a valid image center."));
+			UE_LOGF(LogCaptureDataCore, Warning, "Camera calibration does not contain a valid image center.");
 			return false;
 		}
 		const FVector2D& PrincipalPoint = ImageCenterData.PrincipalPoint;
@@ -147,7 +147,7 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 
 		if (!bGotPoint)
 		{
-			UE_LOG(LogCaptureDataCore, Warning, TEXT("Camera calibration does not contain a valid nodal offset."));
+			UE_LOGF(LogCaptureDataCore, Warning, "Camera calibration does not contain a valid nodal offset.");
 			return false;
 		}
 
@@ -203,7 +203,7 @@ bool UCameraCalibration::ConvertFromTrackerNodeCameraModels(const TArray<FCamera
 				FString::Printf(TEXT("%s_Depth_LensFile"), *GetName()) : 
 				FString::Printf(TEXT("%s_%s_RGB_LensFile"), *GetName(), *Calibration.CameraId);
 
-			UE_LOG(LogCaptureDataCore, Warning, TEXT("No lens file asset name specified. Using default lens file asset name."));
+			UE_LOGF(LogCaptureDataCore, Warning, "No lens file asset name specified. Using default lens file asset name.");
 		}
 
 		CreateLensFileForCalibration(Calibration, LensFileAssetName, bInUsingUnrealCoordinateSystem);
@@ -232,10 +232,10 @@ int32 UCameraCalibration::GetCalibrationIndexByName(const FString& InName) const
 
 	const FString AvailableNames = BuildAvailableCalibrationsString();
 
-	UE_LOG(
+	UE_LOGF(
 		LogCaptureDataCore,
 		Warning,
-		TEXT("Camera name \"%s\" could not be found in the camera calibration asset. Available names are %s"),
+		"Camera name \"%ls\" could not be found in the camera calibration asset. Available names are %ls",
 		*InName,
 		*AvailableNames
 	);

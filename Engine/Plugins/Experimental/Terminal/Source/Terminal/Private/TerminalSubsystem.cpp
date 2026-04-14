@@ -38,7 +38,7 @@ FTerminalColorScheme UTerminalSubsystem::GetColorScheme(const FString& Name) con
 		return *Found;
 	}
 
-	UE_LOG(LogTerminal, Warning, TEXT("Color scheme '%s' not found, using default."), *Name);
+	UE_LOGF(LogTerminal, Warning, "Color scheme '%ls' not found, using default.", *Name);
 	return DefaultScheme;
 }
 
@@ -76,14 +76,14 @@ void UTerminalSubsystem::ReloadColorSchemes()
 			if (FTerminalColorScheme::FromJSON(JSONContent, Scheme) && !Scheme.Name.IsEmpty())
 			{
 				ColorSchemes.Add(Scheme.Name, Scheme);
-				UE_LOG(LogTerminal, Verbose, TEXT("Loaded color scheme: %s"), *Scheme.Name);
+				UE_LOGF(LogTerminal, Verbose, "Loaded color scheme: %ls", *Scheme.Name);
 			}
 			else
 			{
-				UE_LOG(LogTerminal, Warning, TEXT("Failed to parse color scheme file: %s"), *FilePath);
+				UE_LOGF(LogTerminal, Warning, "Failed to parse color scheme file: %ls", *FilePath);
 			}
 		}
 	}
 
-	UE_LOG(LogTerminal, Display, TEXT("Loaded %d terminal color scheme(s)."), ColorSchemes.Num());
+	UE_LOGF(LogTerminal, Display, "Loaded %d terminal color scheme(s).", ColorSchemes.Num());
 }

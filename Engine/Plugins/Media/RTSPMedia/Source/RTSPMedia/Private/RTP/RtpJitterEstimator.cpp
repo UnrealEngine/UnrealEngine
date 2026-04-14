@@ -10,13 +10,13 @@ bool FRtpJitterEstimator::Initialize(uint32 InClockRate, float InObservationWind
 {
 	if (InClockRate == 0)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Attempted to initialize jitter estimator with a zero clock rate"));
+		UE_LOGF(LogRtspMedia, Error, "Attempted to initialize jitter estimator with a zero clock rate");
 		return false;
 	}
 
 	if (InObservationWindowSeconds <= 0.0f)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Attempted to initialize jitter estimator with a non-positive observation window"));
+		UE_LOGF(LogRtspMedia, Error, "Attempted to initialize jitter estimator with a non-positive observation window");
 		return false;
 	}
 
@@ -30,7 +30,7 @@ bool FRtpJitterEstimator::Initialize(uint32 InClockRate, float InObservationWind
 	bFirstFrame = true;
 	bInitialized = true;
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Initialized jitter estimator with clock rate: %u observation window: %.1fs"), ClockRate, ObservationWindowSeconds);
+	UE_LOGF(LogRtspMedia, Verbose, "Initialized jitter estimator with clock rate: %u observation window: %.1fs", ClockRate, ObservationWindowSeconds);
 	return true;
 }
 

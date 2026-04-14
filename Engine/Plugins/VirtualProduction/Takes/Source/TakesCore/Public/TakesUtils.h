@@ -170,7 +170,7 @@ namespace TakesUtils
 			return NewObject<AssetType>(Package, *AssetName, RF_Public | RF_Standalone);
 		}
 
-		UE_LOG(LogTakesCore, Error, TEXT("Couldn't create file for package %s"), *AssetPath);
+		UE_LOGF(LogTakesCore, Error, "Couldn't create file for package %ls", *AssetPath);
 
 		return nullptr;
 	}

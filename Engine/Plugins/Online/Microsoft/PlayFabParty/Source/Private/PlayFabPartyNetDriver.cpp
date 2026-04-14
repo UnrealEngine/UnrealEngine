@@ -39,13 +39,13 @@ bool UPlayFabPartyNetDriver::InitSocket(bool bInitAsClient, FNetworkNotify* InNo
 #if WITH_PLAYFAB_PARTY
 	if (!IsAvailable())
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failing request as network is currently unavailable."));
+		UE_LOGF(LogPlayFabParty, Warning, "Failing request as network is currently unavailable.");
 		return false;
 	}
 
 	if (!UNetDriver::InitBase(bInitAsClient, InNotify, URL, bReuseAddressAndPort, Error))
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to init driver base"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to init driver base");
 		return false;
 	}
 
@@ -63,7 +63,7 @@ bool UPlayFabPartyNetDriver::InitSocket(bool bInitAsClient, FNetworkNotify* InNo
 	SetSocketAndLocalAddress(SocketSubsystem->CreatePlayFabSocket(*Online::GetSubsystem(FindWorld(), GDK_SUBSYSTEM), SessionName, bReuseSocket));
 	if (GetSocket() == nullptr)
 	{
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to create socket"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to create socket");
 		return false;
 	}
 
@@ -76,7 +76,7 @@ bool UPlayFabPartyNetDriver::InitSocket(bool bInitAsClient, FNetworkNotify* InNo
 bool UPlayFabPartyNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& ConnectURL, FString& Error)
 {
 #if WITH_PLAYFAB_PARTY
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Connecting using PlayFabPartyNetDriver. ConnectUrl=[%s]"), *ConnectURL.ToString());
+	UE_LOGF(LogPlayFabParty, Verbose, "Connecting using PlayFabPartyNetDriver. ConnectUrl=[%ls]", *ConnectURL.ToString());
 
 	bool bReuseSocket = false;
 	if (!InitSocket(true, InNotify, ConnectURL, false, bReuseSocket, Error))
@@ -91,7 +91,7 @@ bool UPlayFabPartyNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& C
 	if (!bIsValid)
 	{
 		Error = TEXT("Invalid PlayFabParty Network Descriptor");
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Invalid PlayFabParty Network Descriptor"));
+		UE_LOGF(LogPlayFabParty, Warning, "Invalid PlayFabParty Network Descriptor");
 		return false;
 	}
 
@@ -99,7 +99,7 @@ bool UPlayFabPartyNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& C
 	if (ConnectURL.Port < 0)
 	{
 		Error = TEXT("Invalid Network Port");
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Invalid Network Port"));
+		UE_LOGF(LogPlayFabParty, Warning, "Invalid Network Port");
 		return false;
 	}
 	PlayFabNetwork->SetPort(ConnectURL.Port);
@@ -127,7 +127,7 @@ bool UPlayFabPartyNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& C
 bool UPlayFabPartyNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL, bool bReuseAddressAndPort, FString& Error)
 {
 #if WITH_PLAYFAB_PARTY
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Using PlayFabPartyNetDriver listen server. LocalURL=[%s]"), *LocalURL.ToString());
+	UE_LOGF(LogPlayFabParty, Verbose, "Using PlayFabPartyNetDriver listen server. LocalURL=[%ls]", *LocalURL.ToString());
 
 	bool bReuseSocket = true;
 	if (!InitSocket(false, InNotify, LocalURL, bReuseAddressAndPort, bReuseSocket, Error))
@@ -152,14 +152,14 @@ bool UPlayFabPartyNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 		NumPlayers = FCString::Atoi(NumPlayersString);
 		if (NumPlayers <= 0)
 		{
-			UE_LOG(LogPlayFabParty, Error, TEXT("Attempted to create a match with no players. NumPlayers=[%d]"), NumPlayers);
+			UE_LOGF(LogPlayFabParty, Error, "Attempted to create a match with no players. NumPlayers=[%d]", NumPlayers);
 
 			Error = FString::Printf(TEXT("Invalid NumPlayers, was %d but must be between 1 and %u"), NumPlayers, Party::c_maxNetworkConfigurationMaxDeviceCount);
 			return false;
 		}
 		else if (static_cast<uint32>(NumPlayers) > Party::c_maxNetworkConfigurationMaxDeviceCount)
 		{
-			UE_LOG(LogPlayFabParty, Error, TEXT("Attempted to create a match with more than the maximum supported players. NumPlayers=[%d] MaxNumPlayers=[%u]"), NumPlayers, Party::c_maxNetworkConfigurationMaxDeviceCount);
+			UE_LOGF(LogPlayFabParty, Error, "Attempted to create a match with more than the maximum supported players. NumPlayers=[%d] MaxNumPlayers=[%u]", NumPlayers, Party::c_maxNetworkConfigurationMaxDeviceCount);
 
 			Error = FString::Printf(TEXT("Invalid NumPlayers, was %d but must be between 1 and %u"), NumPlayers, Party::c_maxNetworkConfigurationMaxDeviceCount);
 			return false;
@@ -172,7 +172,7 @@ bool UPlayFabPartyNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 	if (!PartyNetwork.IsValid())
 	{
 		Error = TEXT("Failed to create PlayFabParty network");
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Failed to create PlayFabParty network"));
+		UE_LOGF(LogPlayFabParty, Warning, "Failed to create PlayFabParty network");
 		return false;
 	}
 
@@ -180,7 +180,7 @@ bool UPlayFabPartyNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 	if (!LocalAddr->IsValid())
 	{
 		Error = TEXT("Failed to create network");
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Created PlayFabParty LocalAddress was invalid"));
+		UE_LOGF(LogPlayFabParty, Warning, "Created PlayFabParty LocalAddress was invalid");
 		return false;
 	}
 
@@ -188,14 +188,14 @@ bool UPlayFabPartyNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 	if (!PlayFabSocket->Bind(*LocalAddr))
 	{
 		Error = TEXT("Could not bind local port");
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Could not bind local port"));
+		UE_LOGF(LogPlayFabParty, Warning, "Could not bind local port");
 		return false;
 	}
 
 	if (!PlayFabSocket->Listen(0))
 	{
 		Error = TEXT("Could not listen");
-		UE_LOG(LogPlayFabParty, Warning, TEXT("Could not listen on socket"));
+		UE_LOGF(LogPlayFabParty, Warning, "Could not listen on socket");
 		return false;
 	}
 
@@ -204,10 +204,10 @@ bool UPlayFabPartyNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 
 	InitConnectionlessHandler();
 
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Initialized as a PlayFabParty listen server"));
+	UE_LOGF(LogPlayFabParty, Verbose, "Initialized as a PlayFabParty listen server");
 	return true;
 #else
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("GRDK is not available"));
+	UE_LOGF(LogPlayFabParty, Verbose, "GRDK is not available");
 	return false;
 #endif // WITH_PLAYFAB_PARTY 
 }
@@ -257,7 +257,7 @@ void UPlayFabPartyNetDriver::TickDispatch(float DeltaTime)
 
 void UPlayFabPartyNetDriver::Shutdown()
 {
-	UE_LOG(LogPlayFabParty, Verbose, TEXT("Shutting down PlayFabParty NetDriver"));
+	UE_LOGF(LogPlayFabParty, Verbose, "Shutting down PlayFabParty NetDriver");
 
 	Super::Shutdown();
 }

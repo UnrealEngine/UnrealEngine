@@ -63,7 +63,7 @@ void FTextureShareCoreD3D12ResourcesCacheItem::ImplCreateSharedResource(ID3D12De
 			HRESULT Result = InD3D12Device->CreateSharedHandle(InResourceD3D12, (const SECURITY_ATTRIBUTES*)InSecurityAttributes, dwAccess, *GetUniqueD3D12ResourceHandleName(ResourceHandleGuid), &SharedNTHandle);
 			if (FAILED(Result))
 			{
-				UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D12CreateSharedHandle failed: 0x%X - %s"), Result, *GetD3D12ComErrorDescription(Result));
+				UE_LOGF(LogTextureShareCoreD3D, Error, "D3D12CreateSharedHandle failed: 0x%X - %ls", Result, *GetD3D12ComErrorDescription(Result));
 				return;
 			}
 		}
@@ -122,7 +122,7 @@ void FTextureShareCoreD3D12ResourcesCacheItem::ImplCreateSharedCrossAdapterResou
 		return;
 	}
 
-	UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D12CreateCrossAdapterResource failed: 0x%X - %s"), Result, *GetD3D12ComErrorDescription(Result));
+	UE_LOGF(LogTextureShareCoreD3D, Error, "D3D12CreateCrossAdapterResource failed: 0x%X - %ls", Result, *GetD3D12ComErrorDescription(Result));
 }
 
 // Open shared resource
@@ -139,7 +139,7 @@ void FTextureShareCoreD3D12ResourcesCacheItem::ImplOpenSharedResource(ID3D12Devi
 				HRESULT Result = InD3D12Device->OpenSharedHandleByName(*GetUniqueD3D12ResourceHandleName(InResourceHandle.SharedHandleGuid), GENERIC_ALL, &NamedNTHandleHandle);
 				if (FAILED(Result))
 				{
-					UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D12OpenSharedHandleByName failed: 0x%X - %s"), Result, *GetD3D12ComErrorDescription(Result));
+					UE_LOGF(LogTextureShareCoreD3D, Error, "D3D12OpenSharedHandleByName failed: 0x%X - %ls", Result, *GetD3D12ComErrorDescription(Result));
 					return;
 				}
 			}
@@ -151,7 +151,7 @@ void FTextureShareCoreD3D12ResourcesCacheItem::ImplOpenSharedResource(ID3D12Devi
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D12OpenSharedHandle failed: 0x%X - %s"), Result, *GetD3D12ComErrorDescription(Result));
+					UE_LOGF(LogTextureShareCoreD3D, Error, "D3D12OpenSharedHandle failed: 0x%X - %ls", Result, *GetD3D12ComErrorDescription(Result));
 					return;
 				}
 			}
@@ -164,7 +164,7 @@ void FTextureShareCoreD3D12ResourcesCacheItem::ImplOpenSharedResource(ID3D12Devi
 			
 			if (FAILED(Result))
 			{
-				UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D12OpenSharedNTHandle failed: 0x%X - %s"), Result, *GetD3D12ComErrorDescription(Result));
+				UE_LOGF(LogTextureShareCoreD3D, Error, "D3D12OpenSharedNTHandle failed: 0x%X - %ls", Result, *GetD3D12ComErrorDescription(Result));
 				return;
 			}
 		}
@@ -175,7 +175,7 @@ void FTextureShareCoreD3D12ResourcesCacheItem::ImplOpenSharedResource(ID3D12Devi
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogTextureShareCoreD3D, Error, TEXT("D3D12OpenSharedHandle failed: 0x%X - %s"), Result, *GetD3D12ComErrorDescription(Result));
+				UE_LOGF(LogTextureShareCoreD3D, Error, "D3D12OpenSharedHandle failed: 0x%X - %ls", Result, *GetD3D12ComErrorDescription(Result));
 				return;
 			}
 		}

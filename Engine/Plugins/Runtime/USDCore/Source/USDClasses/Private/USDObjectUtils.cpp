@@ -161,10 +161,10 @@ UUsdAssetUserData* UsdUnreal::ObjectUtils::GetAssetUserData(const UObject* Objec
 	const IInterface_AssetUserData* AssetUserDataInterface = Cast<const IInterface_AssetUserData>(Object);
 	if (!AssetUserDataInterface)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Warning,
-			TEXT("Tried getting AssetUserData from object '%s', but the class '%s' doesn't implement the AssetUserData interface!"),
+			"Tried getting AssetUserData from object '%ls', but the class '%ls' doesn't implement the AssetUserData interface!",
 			*Object->GetPathName(),
 			*Object->GetClass()->GetName()
 		);
@@ -190,10 +190,10 @@ UUsdAssetUserData* UsdUnreal::ObjectUtils::GetOrCreateAssetUserData(UObject* Obj
 	IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(Object);
 	if (!AssetUserDataInterface)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Warning,
-			TEXT("Tried adding AssetUserData to object '%s', but it doesn't implement the AssetUserData interface!"),
+			"Tried adding AssetUserData to object '%ls', but it doesn't implement the AssetUserData interface!",
 			*Object->GetPathName()
 		);
 		return nullptr;
@@ -222,10 +222,10 @@ bool UsdUnreal::ObjectUtils::SetAssetUserData(UObject* Object, UUsdAssetUserData
 	IInterface_AssetUserData* AssetUserDataInterface = Cast<IInterface_AssetUserData>(Object);
 	if (!AssetUserDataInterface)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Warning,
-			TEXT("Tried adding AssetUserData to object '%s', but it doesn't implement the AssetUserData interface!"),
+			"Tried adding AssetUserData to object '%ls', but it doesn't implement the AssetUserData interface!",
 			*Object->GetPathName()
 		);
 		return false;
@@ -233,7 +233,7 @@ bool UsdUnreal::ObjectUtils::SetAssetUserData(UObject* Object, UUsdAssetUserData
 
 	while (AssetUserDataInterface->HasAssetUserDataOfClass(UUsdAssetUserData::StaticClass()))
 	{
-		UE_LOG(LogUsd, Verbose, TEXT("Removing old AssetUserData from object '%s' before adding a new one"), *Object->GetPathName());
+		UE_LOGF(LogUsd, Verbose, "Removing old AssetUserData from object '%ls' before adding a new one", *Object->GetPathName());
 		AssetUserDataInterface->RemoveUserDataOfClass(UUsdAssetUserData::StaticClass());
 	}
 

@@ -56,7 +56,7 @@ TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::PreAllocateInstance(const UE::
 	const FAnimNextTraitHandle ResolvedRootTraitHandle = ResolvedRootTraitHandles.FindRef(EntryPoint);
 	if (!ResolvedRootTraitHandle.IsValid())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("UUAFAnimGraph::AllocateInstance: Could not allocate graph instance - Root trait handle has not been resolved successfully."));
+		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: Could not allocate graph instance - Root trait handle has not been resolved successfully.");
 		return nullptr;
 	}
 
@@ -97,7 +97,7 @@ TSharedPtr<FAnimNextGraphInstance> UUAFAnimGraph::AllocateInstance(const UE::UAF
 	{
 		// We failed to allocate our instance, reset the ptr
 		InstanceImpl.Reset();
-		UE_LOG(LogAnimation, Error, TEXT("UUAFAnimGraph::AllocateInstance: Failed to allocate graph instance."));
+		UE_LOGF(LogAnimation, Error, "UUAFAnimGraph::AllocateInstance: Failed to allocate graph instance.");
 	}
 
 #if WITH_EDITORONLY_DATA

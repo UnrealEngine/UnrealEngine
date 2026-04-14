@@ -266,15 +266,15 @@ namespace FNiagaraComponentSettings
 			bAllowGpuEmitters = bShouldAllowGpuEmitters;
 			if (bAllowGpuEmitters == false)
 			{
-				UE_LOG(LogNiagara, Log,
-					TEXT("GPU emitters are disabled for RHI(%s) Adapter(%s).  RHIDeny(%s) AdapterDeny(%s) GpuDenyList(%s)."),
+				UE_LOGF(LogNiagara, Log,
+					"GPU emitters are disabled for RHI(%ls) Adapter(%ls).  RHIDeny(%ls) AdapterDeny(%ls) GpuDenyList(%ls).",
 					GDynamicRHI->GetName(), *GRHIAdapterName,
 					*GpuRHIDenyListString, *GpuRHIAdapterDenyListString, *GpuDenyListString
 				);
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Log, TEXT("GPU emitters are enabled for RHI(%s) Adapter(%s)."), GDynamicRHI->GetName(), *GRHIAdapterName);
+				UE_LOGF(LogNiagara, Log, "GPU emitters are enabled for RHI(%ls) Adapter(%ls).", GDynamicRHI->GetName(), *GRHIAdapterName);
 			}
 		}
 
@@ -285,7 +285,7 @@ namespace FNiagaraComponentSettings
 			bAllowGpuComputeFloat16 = Float16UAVSupported;
 			if (bAllowGpuComputeFloat16 == false)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("UAV Float16 is not supported, compressed GPU emitters will be disabled."));
+				UE_LOGF(LogNiagara, Log, "UAV Float16 is not supported, compressed GPU emitters will be disabled.");
 			}
 		}
 

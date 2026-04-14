@@ -151,7 +151,7 @@ FDisplayClusterProjectionVIOSOPolicyViewData::FDisplayClusterProjectionVIOSOPoli
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("VIOSO warp projection not supported by '%s' rhi"), GDynamicRHI->GetName());
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "VIOSO warp projection not supported by '%ls' rhi", GDynamicRHI->GetName());
 	}
 }
 
@@ -312,11 +312,11 @@ bool FDisplayClusterProjectionVIOSOPolicyViewData::InitializeVIOSO_RenderThread(
 #endif // VIOSO_USE_GRAPHICS_API_D3D12
 
 	default:
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Unsupported render device for VIOSO"));
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Unsupported render device for VIOSO");
 		break;
 	}
 
-	UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("Couldn't initialize VIOSO internals"));
+	UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "Couldn't initialize VIOSO internals");
 #endif 
 
 	return false;

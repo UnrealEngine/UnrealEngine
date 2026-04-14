@@ -19,7 +19,7 @@ namespace UE::Learning::Agents
 		case ECompletionMode::Running: return ELearningAgentsCompletion::Running;
 		case ECompletionMode::Terminated: return ELearningAgentsCompletion::Termination;
 		case ECompletionMode::Truncated: return ELearningAgentsCompletion::Truncation;
-		default: UE_LOG(LogLearning, Error, TEXT("Unknown Completion Mode.")); return ELearningAgentsCompletion::Running;
+		default: UE_LOGF(LogLearning, Error, "Unknown Completion Mode."); return ELearningAgentsCompletion::Running;
 		}
 	}
 
@@ -30,7 +30,7 @@ namespace UE::Learning::Agents
 		case ELearningAgentsCompletion::Running: return ECompletionMode::Running;
 		case ELearningAgentsCompletion::Termination: return ECompletionMode::Terminated;
 		case ELearningAgentsCompletion::Truncation: return ECompletionMode::Truncated;
-		default: UE_LOG(LogLearning, Error, TEXT("Unknown Completion.")); return ECompletionMode::Running;
+		default: UE_LOGF(LogLearning, Error, "Unknown Completion."); return ECompletionMode::Running;
 		}
 	}
 

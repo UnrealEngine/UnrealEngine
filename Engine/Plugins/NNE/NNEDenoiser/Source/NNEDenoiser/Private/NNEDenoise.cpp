@@ -26,7 +26,7 @@ void FNNEDenoiserModule::StartupModule()
 		}
 		else
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Ray Tracing is not enabled, therefore NNEDenoiser is not registered!"));
+			UE_LOGF(LogNNEDenoiser, Log, "Ray Tracing is not enabled, therefore NNEDenoiser is not registered!");
 		}
 	});
 #endif // RHI_RAYTRACING

@@ -89,7 +89,7 @@ namespace WaveformTrasnformationTrimFadePrivate
 
 		if (!bValidFunctionType)
 		{
-			UE_LOG(LogWaveformTransformation, Warning, TEXT("Unknown Curve Function in TrimFade Transformation Migration. Initializing it as exponential"));
+			UE_LOGF(LogWaveformTransformation, Warning, "Unknown Curve Function in TrimFade Transformation Migration. Initializing it as exponential");
 
 			NewTransformationFadeFunction = NewObject<UTransformationFadeCurveFunctionExponential>(InFadeTransformation, UTransformationFadeCurveFunctionExponential::StaticClass(), NAME_None, RF_Transactional);
 		}
@@ -124,7 +124,7 @@ void FWaveTransformationTrimFade::ProcessAudio(Audio::FWaveformTransformationWav
 	{
 		InputAudioNum -= ExtraSamples; // trim out samples beyond last full frame
 
-		UE_LOG(LogWaveformTransformation, Log, TEXT("Invalid number of Samples, number of samples not divisible by the channel count."));
+		UE_LOGF(LogWaveformTransformation, Log, "Invalid number of Samples, number of samples not divisible by the channel count.");
 	}
 
 	// If InputAudio is smaller than the size of a frame, do not process the audio.

@@ -16,7 +16,7 @@ void PCGLog::LogErrorOnGraph(const FText& InMsg, const FPCGContext* InContext)
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("[NOCONTEXT] %s"), *InMsg.ToString());
+		UE_LOGF(LogPCG, Error, "[NOCONTEXT] %ls", *InMsg.ToString());
 	}
 }
 
@@ -28,7 +28,7 @@ void PCGLog::LogWarningOnGraph(const FText& InMsg, const FPCGContext* InContext)
 	}
 	else
 	{
-		UE_LOG(LogPCG, Warning, TEXT("[NOCONTEXT] %s"), *InMsg.ToString());
+		UE_LOGF(LogPCG, Warning, "[NOCONTEXT] %ls", *InMsg.ToString());
 	}
 }
 

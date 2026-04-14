@@ -152,30 +152,30 @@ bool FxMaterial_DrawMaterialBase::ValidateMaterialShaderMap(UMaterial * InMateri
 
 	if (NeedSceneTextures)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Material [%s]: Require the <SceneTexturesStructs> which is not supported by the TextureGraph pipeline"), *InMaterial->GetName());
+		UE_LOGF(LogTexture, Warning, "Material [%ls]: Require the <SceneTexturesStructs> which is not supported by the TextureGraph pipeline", *InMaterial->GetName());
 		IsSupported = false;
 	}
 	if (MaterialShaderMap->NeedsGBuffer())
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Material [%s]: Require the <GBuffer> which is not supported by the TextureGraph pipeline"), *InMaterial->GetName());
+		UE_LOGF(LogTexture, Warning, "Material [%ls]: Require the <GBuffer> which is not supported by the TextureGraph pipeline", *InMaterial->GetName());
 		IsSupported = false;
 	}
 
 //#define ONLY_IN_DEBUG_CHECK_SHADER_DATA
 #if defined(ONLY_IN_DEBUG_CHECK_SHADER_DATA)
 	//auto Output = MaterialShaderMapContent->MaterialCompilationOutput
-	//UE_LOG(LogTexture, Warning, TEXT("Material[%s]:\n[%s]"), *InMaterial->GetName(), MaterialShaderMap->GetDebugDescription());
+	//UE_LOGF(LogTexture, Warning, "Material[%ls]:\n[%ls]", *InMaterial->GetName(), MaterialShaderMap->GetDebugDescription());
 
 
 	const FShaderMapBase* ShaderMap = PixelShader.GetShaderMap();
 	
-	//UE_LOG(LogTexture, Warning, TEXT("Material[%s]:\n[%s]"), *InMaterial->GetName(), *ShaderMap->ToString());
+	//UE_LOGF(LogTexture, Warning, "Material[%ls]:\n[%ls]", *InMaterial->GetName(), *ShaderMap->ToString());
 
 	int i = 0;
 /*	for (auto& Name : RHIVertexShader->Debug.UniformBufferNames)
 	{
 		// DEBUG: Log the list of uniform required
-		UE_LOG(LogTexture, Warning, TEXT("Vertex Shader [%d]: %s"), i, *Name.ToString());
+		UE_LOGF(LogTexture, Warning, "Vertex Shader [%d]: %ls", i, *Name.ToString());
 		++i;
 	}*/
 	i = 0;
@@ -183,11 +183,11 @@ bool FxMaterial_DrawMaterialBase::ValidateMaterialShaderMap(UMaterial * InMateri
 	for (auto& Name : RHIPixelShader->Debug.UniformBufferNames)
 	{
 		// DEBUG: Log the list of uniform required
-		// UE_LOG(LogTexture, Warning, TEXT("Pixel Shader [%d]: %s"), i, *Name.ToString());
+		// UE_LOGF(LogTexture, Warning, "Pixel Shader [%d]: %ls", i, *Name.ToString());
 		if (Name == TEXT("SceneTexturesStruct"))
 		{
 			IsSupported = false;
-			UE_LOG(LogTexture, Warning, TEXT("Pixel Shader [%d]: Require the <SceneTexturesStructs> which is not supported by the TextureGraph pipeline"), i, *Name.ToString());
+			UE_LOGF(LogTexture, Warning, "Pixel Shader [%d]: Require the <SceneTexturesStructs> which is not supported by the TextureGraph pipeline", i, *Name.ToString());
 		}
 		++i;
 	}

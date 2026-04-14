@@ -231,7 +231,7 @@ namespace Metasound::Frontend
 									// long ago, but this log will help identify any issues.
 									// This log is added in UE 5.6 and if no one is hitting
 									// this issue, can be removed in UE 5.7.
-									UE_LOG(LogMetaSound, Error, TEXT("The MetaSound %s has an malformed input node %s. Please replace the input node and resave"), *InContext.AssetPath.ToString(), *InNode.Name.ToString());
+									UE_LOGF(LogMetaSound, Error, "The MetaSound %ls has an malformed input node %ls. Please replace the input node and resave", *InContext.AssetPath.ToString(), *InNode.Name.ToString());
 								}
 							}
 						}
@@ -348,7 +348,7 @@ namespace Metasound::Frontend
 									// long ago, but this log will help identify any issues.
 									// This log is added in UE 5.6 and if no one is hitting
 									// this issue, can be removed in UE 5.7.
-									UE_LOG(LogMetaSound, Error, TEXT("The MetaSound %s has an malformed output node %s. Please replace the output node and resave"), *InContext.AssetPath.ToString(), *InNode.Name.ToString());
+									UE_LOGF(LogMetaSound, Error, "The MetaSound %ls has an malformed output node %ls. Please replace the output node and resave", *InContext.AssetPath.ToString(), *InNode.Name.ToString());
 								}
 							}
 						}
@@ -442,12 +442,12 @@ namespace Metasound::Frontend
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Cannot create variable node [NodeID:%s]. [Variable:%s] cannot be constructed with the provided literal type."), *InNode.GetID().ToString(), *FrontendVariable->Name.ToString());
+					UE_LOGF(LogMetaSound, Error, "Cannot create variable node [NodeID:%ls]. [Variable:%ls] cannot be constructed with the provided literal type.", *InNode.GetID().ToString(), *FrontendVariable->Name.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot create variable node [NodeID:%s]. No variable found for variable node."), *InNode.GetID().ToString());
+				UE_LOGF(LogMetaSound, Error, "Cannot create variable node [NodeID:%ls]. No variable found for variable node.", *InNode.GetID().ToString());
 			}
 
 			return TUniquePtr<INode>(nullptr);
@@ -463,7 +463,7 @@ namespace Metasound::Frontend
 			// Check that the frontend node and class is correct.
 			if (InNode.Interface.Inputs.Num() != 1)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid number of inputs (%d) on input node %s"), *InContext.AssetPath.ToString(), InNode.Interface.Inputs.Num(), *InNode.Name.ToString());
+				UE_LOGF(LogMetaSound, Error, "MetaSound %ls contains invalid number of inputs (%d) on input node %ls", *InContext.AssetPath.ToString(), InNode.Interface.Inputs.Num(), *InNode.Name.ToString());
 				return TUniquePtr<INode>(nullptr);
 			}
 
@@ -480,7 +480,7 @@ namespace Metasound::Frontend
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid input access type on input %s"), *InContext.AssetPath.ToString(), *InNode.Name.ToString());
+				UE_LOGF(LogMetaSound, Error, "MetaSound %ls contains invalid input access type on input %ls", *InContext.AssetPath.ToString(), *InNode.Name.ToString());
 			}
 
 			return TUniquePtr<INode>(nullptr);
@@ -494,7 +494,7 @@ namespace Metasound::Frontend
 
 			if (InNode.Interface.Outputs.Num() != 1)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid number of outputs (%d) on output node %s"), *InContext.AssetPath.ToString(), InNode.Interface.Outputs.Num(), *InNode.Name.ToString());
+				UE_LOGF(LogMetaSound, Error, "MetaSound %ls contains invalid number of outputs (%d) on output node %ls", *InContext.AssetPath.ToString(), InNode.Interface.Outputs.Num(), *InNode.Name.ToString());
 				return TUniquePtr<INode>(nullptr);
 			}
 
@@ -510,7 +510,7 @@ namespace Metasound::Frontend
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("MetaSound %s contains invalid output access type on output %s"), *InContext.AssetPath.ToString(), *InNode.Name.ToString());
+				UE_LOGF(LogMetaSound, Error, "MetaSound %ls contains invalid output access type on output %ls", *InContext.AssetPath.ToString(), *InNode.Name.ToString());
 			}
 
 			return TUniquePtr<INode>(nullptr);
@@ -574,7 +574,7 @@ namespace Metasound::Frontend
 
 		void LogFailedToCreateNode(const FString& InAssetName, const FMetasoundFrontendNode& InNode, const FMetasoundFrontendClass& InNodeClass)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Metasound '%s': Failed to create node [NodeID:%s, NodeName:%s] from registry [Class: %s %s]"), *InAssetName, *InNode.GetID().ToString(), *InNode.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString(), *InNodeClass.Metadata.GetVersion().ToString());
+			UE_LOGF(LogMetaSound, Error, "Metasound '%ls': Failed to create node [NodeID:%ls, NodeName:%ls] from registry [Class: %ls %ls]", *InAssetName, *InNode.GetID().ToString(), *InNode.Name.ToString(), *InNodeClass.Metadata.GetClassName().ToString(), *InNodeClass.Metadata.GetVersion().ToString());
 		}
 
 		bool AddNodesToGraph(FBuildGraphContext& InGraphContext)
@@ -658,7 +658,7 @@ namespace Metasound::Frontend
 				const INode* CoreNode = InGraphContext.Graph->FindNode(Node.GetID());
 				if (nullptr == CoreNode)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Metasound '%s': Could not find referenced node [Name:%s, NodeID:%s]"), *InGraphContext.BuildContext.AssetPath.ToString(), *Node.Name.ToString(), *Node.GetID().ToString());
+					UE_LOGF(LogMetaSound, Warning, "Metasound '%ls': Could not find referenced node [Name:%ls, NodeID:%ls]", *InGraphContext.BuildContext.AssetPath.ToString(), *Node.Name.ToString(), *Node.GetID().ToString());
 					return false;
 				}
 
@@ -680,13 +680,13 @@ namespace Metasound::Frontend
 
 				if (nullptr == DestinationNodeAndVertex)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to add edge. Could not find destination [NodeID:%s, VertexID:%s]"), *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.ToNodeID.ToString(), *Edge.ToVertexID.ToString());
+					UE_LOGF(LogMetaSound, Error, "MetaSound '%ls': Failed to add edge. Could not find destination [NodeID:%ls, VertexID:%ls]", *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.ToNodeID.ToString(), *Edge.ToVertexID.ToString());
 					return false;
 				}
 
 				if (nullptr == DestinationNodeAndVertex->Node)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetaSound '%s': 'Failed to add edge. Null destination node [NodeID:%s]"), *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.ToNodeID.ToString());
+					UE_LOGF(LogMetaSound, Warning, "MetaSound '%ls': 'Failed to add edge. Null destination node [NodeID:%ls]", *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.ToNodeID.ToString());
 					return false;
 				}
 
@@ -695,13 +695,13 @@ namespace Metasound::Frontend
 
 				if (nullptr == SourceNodeAndVertex)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to add edge. Could not find source [NodeID:%s, VertexID:%s]"), *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.FromNodeID.ToString(), *Edge.FromVertexID.ToString());
+					UE_LOGF(LogMetaSound, Error, "MetaSound '%ls': Failed to add edge. Could not find source [NodeID:%ls, VertexID:%ls]", *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.FromNodeID.ToString(), *Edge.FromVertexID.ToString());
 					return false;
 				}
 
 				if (nullptr == SourceNodeAndVertex->Node)
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetaSound '%s': Skipping edge. Null source node [NodeID:%s]"), *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.FromNodeID.ToString());
+					UE_LOGF(LogMetaSound, Warning, "MetaSound '%ls': Skipping edge. Null source node [NodeID:%ls]", *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.FromNodeID.ToString());
 					return false;
 				}
 
@@ -716,7 +716,7 @@ namespace Metasound::Frontend
 				// If succeeded, remove input as viable vertex to construct default variable, as it has been superceded by a connection.
 				if (!bSuccess)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s': Failed to connect edge from [NodeID:%s, VertexID:%s] to [NodeID:%s, VertexID:%s]"), *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.FromNodeID.ToString(), *Edge.FromVertexID.ToString(), *Edge.ToNodeID.ToString(), *Edge.ToVertexID.ToString());
+					UE_LOGF(LogMetaSound, Error, "MetaSound '%ls': Failed to connect edge from [NodeID:%ls, VertexID:%ls] to [NodeID:%ls, VertexID:%ls]", *InGraphContext.BuildContext.AssetPath.ToString(), *Edge.FromNodeID.ToString(), *Edge.FromVertexID.ToString(), *Edge.ToNodeID.ToString(), *Edge.ToVertexID.ToString());
 					return false;
 				}
 			}
@@ -766,7 +766,7 @@ namespace Metasound::Frontend
 			bool bSuccess = Algo::TopologicalSort(Subgraphs, FSubgraphDependencyLookup(Subgraphs));
 			if (!bSuccess)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to topologically sort subgraphs. Possible recursive subgraph dependency"));
+				UE_LOGF(LogMetaSound, Error, "Failed to topologically sort subgraphs. Possible recursive subgraph dependency");
 			}
 
 			return bSuccess;
@@ -777,7 +777,7 @@ namespace Metasound::Frontend
 			const FMetasoundFrontendGraph* PageGraph = FindPreferredPage(InGraphClass.GetConstGraphPages(), InContext.PageOrder);
 			if (!PageGraph)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot create FrontendGraph because could not find preferred graph page."));
+				UE_LOGF(LogMetaSound, Error, "Cannot create FrontendGraph because could not find preferred graph page.");
 				return nullptr;
 			}
 
@@ -821,8 +821,8 @@ namespace Metasound::Frontend
 
 		if (ClassInterface.Inputs.Num() != InParams.FrontendNode.Interface.Inputs.Num())
 		{
-			UE_LOG(LogMetaSound, Error,
-				TEXT("Cannot create node. MetaSound %s contains mismatched number of inputs (%d / %d) on node %s class %s"),
+			UE_LOGF(LogMetaSound, Error,
+				"Cannot create node. MetaSound %ls contains mismatched number of inputs (%d / %d) on node %ls class %ls",
 				*InParams.OwningAssetPath.ToString(),
 				InParams.FrontendNode.Interface.Inputs.Num(),
 				ClassInterface.Inputs.Num(),
@@ -832,8 +832,8 @@ namespace Metasound::Frontend
 		}
 		else if (ClassInterface.Outputs.Num() != InParams.FrontendNode.Interface.Outputs.Num())
 		{
-			UE_LOG(LogMetaSound, Error,
-				TEXT("Cannot create node. MetaSound %s contains mismatched number of outputs (%d / %d) on node %s class %s"),
+			UE_LOGF(LogMetaSound, Error,
+				"Cannot create node. MetaSound %ls contains mismatched number of outputs (%d / %d) on node %ls class %ls",
 				*InParams.OwningAssetPath.ToString(),
 				InParams.FrontendNode.Interface.Outputs.Num(),
 				ClassInterface.Outputs.Num(),
@@ -863,8 +863,8 @@ namespace Metasound::Frontend
 				else
 				{
 					const FString GraphClassIDString = InParams.OwningFrontendGraphClass.ID.ToString();
-					UE_LOG(LogMetaSound, Error,
-						TEXT("MetaSound '%s': Failed to match input node [NodeID:%s, NodeName:%s] to owning graph [ClassID:%s] input."),
+					UE_LOGF(LogMetaSound, Error,
+						"MetaSound '%ls': Failed to match input node [NodeID:%ls, NodeName:%ls] to owning graph [ClassID:%ls] input.",
 						*InParams.OwningAssetPath.ToString(),
 						*InParams.FrontendNode.GetID().ToString(),
 						*InParams.FrontendNode.Name.ToString(),
@@ -883,8 +883,8 @@ namespace Metasound::Frontend
 				else
 				{
 					const FString GraphClassIDString = InParams.OwningFrontendGraphClass.ID.ToString();
-					UE_LOG(LogMetaSound, Error,
-						TEXT("MetaSound '%s': Failed to match output node [NodeID:%s, NodeName:%s] to owning graph [ClassID:%s] output."),
+					UE_LOGF(LogMetaSound, Error,
+						"MetaSound '%ls': Failed to match output node [NodeID:%ls, NodeName:%ls] to owning graph [ClassID:%ls] output.",
 						*InParams.OwningAssetPath.ToString(),
 						*InParams.FrontendNode.GetID().ToString(),
 						*InParams.FrontendNode.Name.ToString(),
@@ -897,8 +897,8 @@ namespace Metasound::Frontend
 			{
 				if (InParams.Subgraphs == nullptr)
 				{
-					UE_LOG(LogMetaSound, Error,
-						TEXT("MetaSound '%s': Failed to find subgraph for node [NodeID:%s, NodeName:%s, ClassID:%s] because of missing subgraph map"),
+					UE_LOGF(LogMetaSound, Error,
+						"MetaSound '%ls': Failed to find subgraph for node [NodeID:%ls, NodeName:%ls, ClassID:%ls] because of missing subgraph map",
 						*InParams.OwningAssetPath.ToString(),
 						*InParams.FrontendNode.GetID().ToString(),
 						*InParams.FrontendNode.Name.ToString(),
@@ -913,8 +913,8 @@ namespace Metasound::Frontend
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Error,
-							TEXT("MetaSound '%s': Found invalid subgraph for node [NodeID:%s, NodeName:%s, ClassID:%s]"),
+						UE_LOGF(LogMetaSound, Error,
+							"MetaSound '%ls': Found invalid subgraph for node [NodeID:%ls, NodeName:%ls, ClassID:%ls]",
 							*InParams.OwningAssetPath.ToString(),
 							*InParams.FrontendNode.GetID().ToString(),
 							*InParams.FrontendNode.Name.ToString(),
@@ -927,8 +927,8 @@ namespace Metasound::Frontend
 
 			case EMetasoundFrontendClassType::Literal:
 			{
-				UE_LOG(LogMetaSound, Warning,
-					TEXT("MetaSound '%s': Adding literal nodes is being deprecated. Please set literal values on the connected node interface directly."),
+				UE_LOGF(LogMetaSound, Warning,
+					"MetaSound '%ls': Adding literal nodes is being deprecated. Please set literal values on the connected node interface directly.",
 					*InParams.OwningAssetPath.ToString());
 				const FName& DataTypeName = InParams.FrontendNodeClass.Metadata.GetClassName().Name;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -1000,7 +1000,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool bSuccess = SortSubgraphDependencies(FrontendSubgraphPtrs);
 		if (!bSuccess)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to create graph due to failed subgraph ordering in asset '%s'."), *InAssetPath.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to create graph due to failed subgraph ordering in asset '%ls'.", *InAssetPath.ToString());
 			return TUniquePtr<FFrontendGraph>(nullptr);
 		}
 
@@ -1010,7 +1010,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TSharedPtr<const IGraph> Subgraph(CreateGraphInternal(Context, DocumentContext, *FrontendSubgraphPtr, FrontendSubgraphPtr->ID).Release());
 			if (!Subgraph.IsValid())
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed to create subgraph [SubgraphName: %s] in asset '%s'"), *FrontendSubgraphPtr->Metadata.GetClassName().ToString(), *InAssetPath.ToString());
+				UE_LOGF(LogMetaSound, Warning, "Failed to create subgraph [SubgraphName: %ls] in asset '%ls'", *FrontendSubgraphPtr->Metadata.GetClassName().ToString(), *InAssetPath.ToString());
 			}
 			else
 			{

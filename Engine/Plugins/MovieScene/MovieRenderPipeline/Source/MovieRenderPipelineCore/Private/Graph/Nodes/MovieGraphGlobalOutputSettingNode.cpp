@@ -169,7 +169,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		if (bEmitWarning)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("CustomPlaybackRangeStartFrame is deprecated, but it was changed after the asset was loaded. Please update your scripts/pipeline to use CustomPlaybackRangeStart instead!"));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "CustomPlaybackRangeStartFrame is deprecated, but it was changed after the asset was loaded. Please update your scripts/pipeline to use CustomPlaybackRangeStart instead!");
 		}
 	}
 
@@ -185,7 +185,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 		if (bEmitWarning)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("CustomPlaybackRangeEndFrame is deprecated, but it was changed after the asset was loaded. Please update your scripts/pipeline to use CustomPlaybackRangeStart instead!"));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "CustomPlaybackRangeEndFrame is deprecated, but it was changed after the asset was loaded. Please update your scripts/pipeline to use CustomPlaybackRangeStart instead!");
 		}
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -272,7 +272,7 @@ void FCalibratedMapProcessor::Update_RenderThread()
 		}
 		else
 		{
-			UE_LOG(LogCameraCalibrationCore, Error, TEXT("Failed to retrieve edge points distorted UVs"));
+			UE_LOGF(LogCameraCalibrationCore, Error, "Failed to retrieve edge points distorted UVs");
 			CompletedJob->Output.Result = EDerivedDistortionDataResult::Error;
 		}
 

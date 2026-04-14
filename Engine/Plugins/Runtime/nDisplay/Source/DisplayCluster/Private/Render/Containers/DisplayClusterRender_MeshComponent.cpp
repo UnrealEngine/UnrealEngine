@@ -57,7 +57,7 @@ static const FStaticMeshLODResources* ImplGetStaticMeshLODResources(const UStati
 			if (MeshNamesInLog.Find(InStaticMeshName) == INDEX_NONE)
 			{
 				// Show this warning once per mesh
-				UE_LOG(LogDisplayClusterRender, Warning, TEXT("If packaging this project, static mesh '%s' requires its AllowCPUAccess flag to be enabled."), *InStaticMeshName);
+				UE_LOGF(LogDisplayClusterRender, Warning, "If packaging this project, static mesh '%ls' requires its AllowCPUAccess flag to be enabled.", *InStaticMeshName);
 				MeshNamesInLog.Add(InStaticMeshName);
 			}
 #if !WITH_EDITOR

@@ -70,7 +70,7 @@ FQuicMessageProcessor::FQuicMessageProcessor()
     Thread = FRunnableThread::Create(this, *FString::Printf(TEXT("FQuicMessageProcessor-%d"), FMath::RandRange(0, 10)), 128 * 4096,
         TPri_AboveNormal, FPlatformAffinity::GetPoolThreadMask());
 
-	UE_LOG(LogQuicMessaging, Verbose, TEXT("[MessageProcessor] Started message processor."));
+	UE_LOGF(LogQuicMessaging, Verbose, "[MessageProcessor] Started message processor.");
 }
 
 
@@ -199,7 +199,7 @@ void FQuicMessageProcessor::UpdateSerialization()
 
 		if (!SerializedMessage.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error, TEXT("[MessageProcessor] Serialized message ptr invalid."));
+			UE_LOGF(LogQuicMessaging, Error, "[MessageProcessor] Serialized message ptr invalid.");
 
 			SerializeIt.RemoveCurrent();
 
@@ -217,7 +217,7 @@ void FQuicMessageProcessor::UpdateSerialization()
 
 		if (SerializedMessage->GetState() == EQuicSerializedMessageState::Invalid)
 		{
-			UE_LOG(LogQuicMessaging, Error, TEXT("[MessageProcessor] Message serialize failed."));
+			UE_LOGF(LogQuicMessaging, Error, "[MessageProcessor] Message serialize failed.");
 
 			SerializeIt.RemoveCurrent();
 		}
@@ -229,7 +229,7 @@ void FQuicMessageProcessor::UpdateSerialization()
 
 		if (!DeserializedMessage.IsValid())
 		{
-			UE_LOG(LogQuicMessaging, Error, TEXT("[MessageProcessor] Deserialized message pointer invalid."));
+			UE_LOGF(LogQuicMessaging, Error, "[MessageProcessor] Deserialized message pointer invalid.");
 
 			DeserializeIt.RemoveCurrent();
 

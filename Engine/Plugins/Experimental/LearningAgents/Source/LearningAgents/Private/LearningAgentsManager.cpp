@@ -57,13 +57,13 @@ void ULearningAgentsManager::SetMaxAgentNum(const int32 InMaxAgentNum)
 {
 	if (InMaxAgentNum <= 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Attempted to SetMaxAgentNum but the input is less than or equal to 0."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Attempted to SetMaxAgentNum but the input is less than or equal to 0.", *GetName());
 		return;
 	}
 	
 	if (GetAgentNum() > 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot SetMaxAgentNum because agents have already been added."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot SetMaxAgentNum because agents have already been added.", *GetName());
 		return;
 	}
 
@@ -88,19 +88,19 @@ int32 ULearningAgentsManager::AddAgent(UObject* Agent)
 {
 	if (Agent == nullptr)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Attempted to add an agent but agent is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Attempted to add an agent but agent is nullptr.", *GetName());
 		return INDEX_NONE;
 	}
 
 	if (VacantAgentIds.IsEmpty())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Attempting to add an agent but we have no more vacant ids. Increase MaxAgentNum (%d) or remove unused agents."), *GetName(), MaxAgentNum);
+		UE_LOGF(LogLearning, Error, "%ls: Attempting to add an agent but we have no more vacant ids. Increase MaxAgentNum (%d) or remove unused agents.", *GetName(), MaxAgentNum);
 		return INDEX_NONE;
 	}
 
 	if (Agents.Contains(Agent))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Agent %s already added to this manager."), *GetName(), *Agent->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Agent %ls already added to this manager.", *GetName(), *Agent->GetName());
 		return INDEX_NONE;
 	}
 
@@ -116,7 +116,7 @@ int32 ULearningAgentsManager::AddAgent(UObject* Agent)
 
 	// Call OnAgentsAdded Event
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Adding Agent %s with id %i."), *GetName(), *Agent->GetName(), AgentId);
+	UE_LOGF(LogLearning, Display, "%ls: Adding Agent %ls with id %i.", *GetName(), *Agent->GetName(), AgentId);
 
 	for (ULearningAgentsManagerListener* Listener : Listeners)
 	{
@@ -137,21 +137,21 @@ void ULearningAgentsManager::AddAgents(TArray<int32>& OutAgentIds, const TArray<
 	{
 		if (InAgents[AgentIdx] == nullptr)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Attempted to add an agent but agent is nullptr."), *GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Attempted to add an agent but agent is nullptr.", *GetName());
 			OutAgentIds[AgentIdx] = INDEX_NONE;
 			continue;
 		}
 
 		if (VacantAgentIds.IsEmpty())
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Attempting to add an agent but we have no more vacant ids. Increase MaxAgentNum (%d) or remove unused agents."), *GetName(), MaxAgentNum);
+			UE_LOGF(LogLearning, Error, "%ls: Attempting to add an agent but we have no more vacant ids. Increase MaxAgentNum (%d) or remove unused agents.", *GetName(), MaxAgentNum);
 			OutAgentIds[AgentIdx] = INDEX_NONE;
 			continue;
 		}
 
 		if (Agents.Contains(InAgents[AgentIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Agent %s already added to this manager."), *GetName(), *InAgents[AgentIdx]->GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Agent %ls already added to this manager.", *GetName(), *InAgents[AgentIdx]->GetName());
 			continue;
 		}
 
@@ -167,7 +167,7 @@ void ULearningAgentsManager::AddAgents(TArray<int32>& OutAgentIds, const TArray<
 
 	// Call OnAgentsAdded Event
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Adding Agents %s."), *GetName(), *UE::Learning::Array::FormatInt32(OnEventAgentIds));
+	UE_LOGF(LogLearning, Display, "%ls: Adding Agents %ls.", *GetName(), *UE::Learning::Array::FormatInt32(OnEventAgentIds));
 
 	for (ULearningAgentsManagerListener* Listener : Listeners)
 	{
@@ -192,7 +192,7 @@ void ULearningAgentsManager::RemoveAgent(const int32 AgentId)
 {
 	if (AgentId == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Attempting to remove an agent with id of -1."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Attempting to remove an agent with id of -1.", *GetName());
 		return;
 	}
 
@@ -200,7 +200,7 @@ void ULearningAgentsManager::RemoveAgent(const int32 AgentId)
 
 	if (RemovedCount == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Trying to remove an agent with id of %i but it was not found."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Trying to remove an agent with id of %i but it was not found.", *GetName(), AgentId);
 		return;
 	}
 
@@ -217,7 +217,7 @@ void ULearningAgentsManager::RemoveAgent(const int32 AgentId)
 
 	// Call OnAgentsRemoved Event
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Removing Agent %i."), *GetName(), AgentId);
+	UE_LOGF(LogLearning, Display, "%ls: Removing Agent %i.", *GetName(), AgentId);
 
 	for (ULearningAgentsManagerListener* Listener : Listeners)
 	{
@@ -233,7 +233,7 @@ void ULearningAgentsManager::RemoveAgents(const TArray<int32>& AgentIds)
 	{
 		if (AgentIds[AgentIdx] == INDEX_NONE)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Attempting to remove an agent with id of -1."), *GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Attempting to remove an agent with id of -1.", *GetName());
 			continue;
 		}
 
@@ -241,7 +241,7 @@ void ULearningAgentsManager::RemoveAgents(const TArray<int32>& AgentIds)
 
 		if (RemovedCount == 0)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Trying to remove an agent with id of %i but it was not found."), *GetName(), AgentIds[AgentIdx]);
+			UE_LOGF(LogLearning, Error, "%ls: Trying to remove an agent with id of %i but it was not found.", *GetName(), AgentIds[AgentIdx]);
 			continue;
 		}
 
@@ -258,7 +258,7 @@ void ULearningAgentsManager::RemoveAgents(const TArray<int32>& AgentIds)
 
 	// Call OnAgentsRemoved Event
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Removing Agents %s."), *GetName(), *UE::Learning::Array::FormatInt32(OnEventAgentIds));
+	UE_LOGF(LogLearning, Display, "%ls: Removing Agents %ls.", *GetName(), *UE::Learning::Array::FormatInt32(OnEventAgentIds));
 
 	for (ULearningAgentsManagerListener* Listener : Listeners)
 	{
@@ -290,13 +290,13 @@ void ULearningAgentsManager::ResetAgent(const int32 AgentId)
 {
 	if (AgentId == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Attempting to reset an agent with id of -1."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Attempting to reset an agent with id of -1.", *GetName());
 		return;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Trying to reset an agent with id of %i but it was not found."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: Trying to reset an agent with id of %i but it was not found.", *GetName(), AgentId);
 		return;
 	}
 
@@ -305,7 +305,7 @@ void ULearningAgentsManager::ResetAgent(const int32 AgentId)
 
 	// Call OnAgentsReset Event
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Resetting Agent %i."), *GetName(), AgentId);
+	UE_LOGF(LogLearning, Display, "%ls: Resetting Agent %i.", *GetName(), AgentId);
 
 	for (ULearningAgentsManagerListener* Listener : Listeners)
 	{
@@ -321,13 +321,13 @@ void ULearningAgentsManager::ResetAgents(const TArray<int32>& AgentIds)
 	{
 		if (AgentIds[AgentIdx] == INDEX_NONE)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Attempting to reset an agent with id of -1."), *GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Attempting to reset an agent with id of -1.", *GetName());
 			continue;
 		}
 
 		if (!HasAgent(AgentIds[AgentIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Trying to reset an agent with id of %i but it was not found."), *GetName(), AgentIds[AgentIdx]);
+			UE_LOGF(LogLearning, Error, "%ls: Trying to reset an agent with id of %i but it was not found.", *GetName(), AgentIds[AgentIdx]);
 			continue;
 		}
 
@@ -336,7 +336,7 @@ void ULearningAgentsManager::ResetAgents(const TArray<int32>& AgentIds)
 
 	// Call OnAgentsReset Event
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Resetting Agents %s."), *GetName(), *UE::Learning::Array::FormatInt32(OnEventAgentIds));
+	UE_LOGF(LogLearning, Display, "%ls: Resetting Agents %ls.", *GetName(), *UE::Learning::Array::FormatInt32(OnEventAgentIds));
 
 	for (ULearningAgentsManagerListener* Listener : Listeners)
 	{
@@ -353,19 +353,19 @@ UObject* ULearningAgentsManager::GetAgent(const int32 AgentId, const TSubclassOf
 {
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not been removed."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not been removed.", *GetName(), AgentId);
 		return nullptr;
 	}
 	
 	if (Agents[AgentId] == nullptr)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: AgentId %d object is nullptr."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Warning, "%ls: AgentId %d object is nullptr.", *GetName(), AgentId);
 		return nullptr;
 	}
 	
 	if (!Agents[AgentId].IsA(AgentClass))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d cast invalid. Agent was of class '%s', not '%s'."), *GetName(), AgentId, *Agents[AgentId]->GetClass()->GetName(), *AgentClass->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d cast invalid. Agent was of class '%ls', not '%ls'.", *GetName(), AgentId, *Agents[AgentId]->GetClass()->GetName(), *AgentClass->GetName());
 		return nullptr;
 	}
 	
@@ -380,21 +380,21 @@ void ULearningAgentsManager::GetAgents(TArray<UObject*>& OutAgents, const TArray
 	{
 		if (!HasAgent(AgentIds[AgentIdIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not been removed."), *GetName(), AgentIds[AgentIdIdx]);
+			UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found. Be sure to only use AgentIds returned by AddAgent and check that the agent has not been removed.", *GetName(), AgentIds[AgentIdIdx]);
 			OutAgents[AgentIdIdx] = nullptr;
 			continue;
 		}
 		
 		if (Agents[AgentIds[AgentIdIdx]] == nullptr)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: AgentId %d object is nullptr."), *GetName(), AgentIds[AgentIdIdx]);
+			UE_LOGF(LogLearning, Warning, "%ls: AgentId %d object is nullptr.", *GetName(), AgentIds[AgentIdIdx]);
 			OutAgents[AgentIdIdx] = nullptr;
 			continue;
 		}
 		
 		if (!Agents[AgentIds[AgentIdIdx]].IsA(AgentClass))
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d cast invalid. Agent was of class '%s', not '%s'."), *GetName(), AgentIds[AgentIdIdx], *Agents[AgentIds[AgentIdIdx]]->GetClass()->GetName(), *AgentClass->GetName());
+			UE_LOGF(LogLearning, Error, "%ls: AgentId %d cast invalid. Agent was of class '%ls', not '%ls'.", *GetName(), AgentIds[AgentIdIdx], *Agents[AgentIds[AgentIdIdx]]->GetClass()->GetName(), *AgentClass->GetName());
 			OutAgents[AgentIdIdx] = nullptr;
 			continue;
 		}
@@ -415,7 +415,7 @@ int32 ULearningAgentsManager::GetAgentId(UObject* Agent) const
 
 	if (AgentId == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot get id for Agent %s, as it was not found in added agent set."), *GetName(), *Agent->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot get id for Agent %ls, as it was not found in added agent set.", *GetName(), *Agent->GetName());
 		return INDEX_NONE;
 	}
 	else
@@ -434,7 +434,7 @@ void ULearningAgentsManager::GetAgentIds(TArray<int32>& OutAgentIds, const TArra
 
 		if (AgentId == INDEX_NONE)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Cannot get id for Agent %s, as it was not found in added agent set."), *GetName(), *InAgents[AgentIdx]->GetName());
+			UE_LOGF(LogLearning, Error, "%ls: Cannot get id for Agent %ls, as it was not found in added agent set.", *GetName(), *InAgents[AgentIdx]->GetName());
 			OutAgentIds[AgentIdx] = INDEX_NONE;
 		}
 		else

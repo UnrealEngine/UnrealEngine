@@ -195,7 +195,7 @@ IMediaView& FImgMediaPlayer::GetView()
 
 bool FImgMediaPlayer::Open(const FString& Url, const IMediaOptions* Options)
 {
-	UE_LOG(LogImgMedia, Log, TEXT("Open() called without player options, smart caching will not be available."));
+	UE_LOGF(LogImgMedia, Log, "Open() called without player options, smart caching will not be available.");
 	FMediaPlayerOptions NoOptions;
 	NoOptions.SetAllAsOptional();
 	return Open(Url, Options, &NoOptions);
@@ -545,13 +545,13 @@ bool FImgMediaPlayer::Seek(const FTimespan& Time, const FMediaSeekParams& InAddi
 	// validate seek
 	if (!IsInitialized())
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("Cannot seek while player is not ready"));
+		UE_LOGF(LogImgMedia, Warning, "Cannot seek while player is not ready");
 		return false;
 	}
 
 	if ((Time < FTimespan::Zero()) || (Time >= CurrentDuration))
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("Invalid seek time %s (media duration is %s)"), *Time.ToString(), *CurrentDuration.ToString());
+		UE_LOGF(LogImgMedia, Warning, "Invalid seek time %ls (media duration is %ls)", *Time.ToString(), *CurrentDuration.ToString());
 		return false;
 	}
 
@@ -598,7 +598,7 @@ bool FImgMediaPlayer::SetRate(float Rate)
 {
 	if (!IsInitialized())
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("Cannot set play rate while player is not ready"));
+		UE_LOGF(LogImgMedia, Warning, "Cannot set play rate while player is not ready");
 		return false;
 	}
 

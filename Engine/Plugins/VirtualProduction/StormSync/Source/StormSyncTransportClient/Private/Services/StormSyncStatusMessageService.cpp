@@ -40,7 +40,7 @@ void FStormSyncStatusMessageService::RequestStatus(const FMessageAddress& InRemo
 		const TArray<FStormSyncFileDependency> FileDependencies = Result.Get();
 		if (FileDependencies.IsEmpty())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncStatusMessageService::RequestStatus - Async FileDependencies is empty, something went wrong"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncStatusMessageService::RequestStatus - Async FileDependencies is empty, something went wrong");
 			return;
 		}
 
@@ -53,7 +53,7 @@ void FStormSyncStatusMessageService::RequestStatus(const FMessageAddress& InRemo
 		const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint = LocalThis->GetMessageEndpoint();
 		if (!MessageEndpoint.IsValid())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncStatusMessageService::RequestStatus - Unable to get message endpoint"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncStatusMessageService::RequestStatus - Unable to get message endpoint");
 			return;
 		}
 
@@ -61,15 +61,15 @@ void FStormSyncStatusMessageService::RequestStatus(const FMessageAddress& InRemo
 		TUniquePtr<FStormSyncTransportStatusRequest> RequestStatusMessage(FMessageEndpoint::MakeMessage<FStormSyncTransportStatusRequest>(PackageNames, FileDependencies));
 		if (!RequestStatusMessage.IsValid())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncStatusMessageService::RequestStatus - Push request message is invalid"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncStatusMessageService::RequestStatus - Push request message is invalid");
 			return;
 		}
 
 		// Store completion callback for later invocation when receiving back a status response
 		LocalThis->AddResponseHandler(RequestStatusMessage->MessageId, DoneDelegate);
 
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncStatusMessageService::RequestStatus - FileDependencies: %d"), FileDependencies.Num());
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncStatusMessageService::RequestStatus - Message: %s"), *RequestStatusMessage->ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncStatusMessageService::RequestStatus - FileDependencies: %d", FileDependencies.Num());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncStatusMessageService::RequestStatus - Message: %ls", *RequestStatusMessage->ToString());
 
 		MessageEndpoint->Send(RequestStatusMessage.Release(), RemoteAddress);
 	});
@@ -92,14 +92,14 @@ void FStormSyncStatusMessageService::HandleStatusPing(const FStormSyncTransportS
 	const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint = GetMessageEndpoint();
 	if (!MessageEndpoint.IsValid())
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncStatusMessageService::HandleStatusPing - Unable to get client endpoint"));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncStatusMessageService::HandleStatusPing - Unable to get client endpoint");
 		return;
 	}
 
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncStatusMessageService::HandleStatusPing - Sender: %s"), *MessageContext->GetSender().ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncStatusMessageService::HandleStatusPing - Sender: %ls", *MessageContext->GetSender().ToString());
 
 	// Send back pong message so that this recipient knows about this editor instance
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncStatusMessageService::HandleStatusPing - Send pong Message back to %s..."), *MessageContext->GetSender().ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncStatusMessageService::HandleStatusPing - Send pong Message back to %ls...", *MessageContext->GetSender().ToString());
 	FStormSyncTransportStatusPong* Message = FMessageEndpoint::MakeMessage<FStormSyncTransportStatusPong>();
 	MessageEndpoint->Send(Message, MessageContext->GetSender());
 }
@@ -108,8 +108,8 @@ void FStormSyncStatusMessageService::HandleStatusRequest(const FStormSyncTranspo
 {
 	FMessageAddress Sender = MessageContext->GetSender();
 
-	UE_LOG(LogStormSyncClient, Display,
-		TEXT("FStormSyncStatusMessageService::HandleStatusRequest - Message: %s, Sender: %s"), *InMessage.ToString(), *Sender.ToString());
+	UE_LOGF(LogStormSyncClient, Display,
+		"FStormSyncStatusMessageService::HandleStatusRequest - Message: %ls, Sender: %ls", *InMessage.ToString(), *Sender.ToString());
 
 	const TWeakPtr<FMessageEndpoint> MessageEndpointWeak = GetMessageEndpoint();
 
@@ -117,23 +117,23 @@ void FStormSyncStatusMessageService::HandleStatusRequest(const FStormSyncTranspo
 	{
 		TUniquePtr<FStormSyncTransportStatusResponse> Message(FMessageEndpoint::MakeMessage<FStormSyncTransportStatusResponse>(MessageId));
 
-		UE_LOG(LogStormSyncClient, Display, TEXT("GetSyncFileModifiers for Packages %s"),
+		UE_LOGF(LogStormSyncClient, Display, "GetSyncFileModifiers for Packages %ls",
 			*FString::JoinBy(PackageNames, TEXT(" ,"), [](const FName& InName){return InName.ToString();}));
 	
 		// Compute the diff
 		Message->Modifiers = FStormSyncCoreUtils::GetSyncFileModifiers(PackageNames, Dependencies);
 		Message->bNeedsSynchronization = !Message->Modifiers.IsEmpty();
 
-		UE_LOG(LogStormSyncClient, Display, TEXT("GetSyncFileModifiers ... - Modifiers: %d"), Message->Modifiers.Num());
+		UE_LOGF(LogStormSyncClient, Display, "GetSyncFileModifiers ... - Modifiers: %d", Message->Modifiers.Num());
 		for (const FStormSyncFileModifierInfo& Modifier : Message->Modifiers)
 		{
-			UE_LOG(LogStormSyncClient, Display, TEXT("\t Modifier: %s"), *Modifier.ToString());
+			UE_LOGF(LogStormSyncClient, Display, "\t Modifier: %ls", *Modifier.ToString());
 		}
 
 		const TSharedPtr<FMessageEndpoint, ESPMode::ThreadSafe> MessageEndpoint = MessageEndpointWeak.Pin();
 		if (!MessageEndpoint.IsValid())
 		{
-			UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncStatusMessageService::HandleStatusRequest - Unable to get client endpoint"));
+			UE_LOGF(LogStormSyncClient, Error, "FStormSyncStatusMessageService::HandleStatusRequest - Unable to get client endpoint");
 			return;
 		}
 		
@@ -144,13 +144,13 @@ void FStormSyncStatusMessageService::HandleStatusRequest(const FStormSyncTranspo
 
 void FStormSyncStatusMessageService::HandleStatusResponse(const FStormSyncTransportStatusResponse& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& MessageContext)
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncStatusMessageService::HandleStatusResponse - Message: %s, Sender: %s (Id: %s)"), *InMessage.ToString(), *MessageContext->GetSender().ToString(), *InMessage.StatusRequestId.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncStatusMessageService::HandleStatusResponse - Message: %ls, Sender: %ls (Id: %ls)", *InMessage.ToString(), *MessageContext->GetSender().ToString(), *InMessage.StatusRequestId.ToString());
 
 	TArray<FStormSyncFileModifierInfo> NewModifiers;
 	TArray<FStormSyncFileModifierInfo> Modifiers = InMessage.Modifiers;
 	for (const FStormSyncFileModifierInfo& Modifier : Modifiers)
 	{
-		UE_LOG(LogStormSyncClient, Display, TEXT("\t Original Modifier: %s"), *Modifier.ToString());
+		UE_LOGF(LogStormSyncClient, Display, "\t Original Modifier: %ls", *Modifier.ToString());
 
 		// Handle "missing" case, meaning remote is referencing the file but we are not
 		// It doesn't mean we don't have the file though, check for file equality here
@@ -161,7 +161,7 @@ void FStormSyncStatusMessageService::HandleStatusResponse(const FStormSyncTransp
 			// Add it to modifiers if we could not find it locally
 			if (!FileDependency.IsValid())
 			{
-				UE_LOG(LogStormSyncClient, Display, TEXT("\t\t Adding as missing locally, Modifier: %s"), *Modifier.ToString());
+				UE_LOGF(LogStormSyncClient, Display, "\t\t Adding as missing locally, Modifier: %ls", *Modifier.ToString());
 				NewModifiers.Add(Modifier);
 				continue;
 			}
@@ -174,7 +174,7 @@ void FStormSyncStatusMessageService::HandleStatusResponse(const FStormSyncTransp
 
 			if (!bSameSize || !bSameHash)
 			{
-				UE_LOG(LogStormSyncClient, Display, TEXT("\t\t Mismatched state locally, add it as overwrite operation. Modifier: %s"), *Modifier.ToString());
+				UE_LOGF(LogStormSyncClient, Display, "\t\t Mismatched state locally, add it as overwrite operation. Modifier: %ls", *Modifier.ToString());
 
 				// Mismatched state, change modifier operation to overwrite
 				NewModifiers.Add(FStormSyncFileModifierInfo(EStormSyncModifierOperation::Overwrite, RemoteDependency));
@@ -186,10 +186,10 @@ void FStormSyncStatusMessageService::HandleStatusResponse(const FStormSyncTransp
 		}
 	}
 
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncStatusMessageService::HandleStatusResponse - NewModifiers: %d"), NewModifiers.Num());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncStatusMessageService::HandleStatusResponse - NewModifiers: %d", NewModifiers.Num());
 	for (const FStormSyncFileModifierInfo& Modifier : NewModifiers)
 	{
-		UE_LOG(LogStormSyncClient, Display, TEXT("\t New Modifier: %s"), *Modifier.ToString());
+		UE_LOGF(LogStormSyncClient, Display, "\t New Modifier: %ls", *Modifier.ToString());
 	}
 
 	{

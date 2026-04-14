@@ -113,7 +113,7 @@ namespace
 				const int32 MaskBoneIndex = RefSkel.FindBoneIndex(MaskBoneName);
 				if (MaskBoneIndex == INDEX_NONE)
 				{
-					UE_LOG(LogNeuralMorphModel, Warning, TEXT("Mask contains a bone named '%s' that isn't inside the skeleton."), *MaskBoneName.ToString());
+					UE_LOGF(LogNeuralMorphModel, Warning, "Mask contains a bone named '%ls' that isn't inside the skeleton.", *MaskBoneName.ToString());
 					continue;
 				}
 	
@@ -172,7 +172,7 @@ void UNeuralMorphModel::Serialize(FArchive& Archive)
 		// We haven't got a trained network, let's log a message about this, as it might be overlooked.
 		if (NeuralMorphNetwork == nullptr)
 		{
-			UE_LOG(LogNeuralMorphModel, Display, TEXT("Neural Morph Model in MLD asset '%s' still needs to be trained."), *GetDeformerAsset()->GetName());
+			UE_LOGF(LogNeuralMorphModel, Display, "Neural Morph Model in MLD asset '%ls' still needs to be trained.", *GetDeformerAsset()->GetName());
 		}
 
 		// Strip the mask data in the cooked asset.

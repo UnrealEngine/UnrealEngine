@@ -42,7 +42,7 @@ void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection
 	const PV::Facades::FPointFacade PointFacade(*InSkeletonCollection);
 	if (!BranchFacade.IsValid() || !PointFacade.IsValid())
 	{
-		UE_LOG(LogProceduralVegetationEditor, Error, TEXT("Failed to setup data viewport, Collection data is not valid for Procedural Vegetation."));
+		UE_LOGF(LogProceduralVegetationEditor, Error, "Failed to setup data viewport, Collection data is not valid for Procedural Vegetation.");
 		return;
 	}
 

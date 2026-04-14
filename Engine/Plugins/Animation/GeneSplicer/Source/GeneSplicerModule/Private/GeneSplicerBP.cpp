@@ -27,7 +27,7 @@ bool UGeneSplicerBP::CreateGenePool(const FString& DNAFolderPath, const FString&
 	for (const FString& FoundFile : FoundFiles)
 	{
 		FString DNAPath = FPaths::Combine(DNAFolderPath, FoundFile);
-		UE_LOG(LogTemp, Warning, TEXT("Found file: %s"), *DNAPath);
+		UE_LOGF(LogTemp, Warning, "Found file: %ls", *DNAPath);
 		auto DNA = ReadDNAFromFile(DNAPath, EDNADataLayer::All);
 		DNAReaders.Add(DNA);
 		DNAReadersRaw.Add(DNA.Get());
@@ -48,7 +48,7 @@ bool UGeneSplicerBP::CreateArchetype(const FString& DNAFolderPath, URegionAffili
 	for (const FString& FoundFile : FoundFiles)
 	{
 		FString DNAPath = FPaths::Combine(DNAFolderPath, FoundFile);
-		UE_LOG(LogTemp, Warning, TEXT("Found file: %s"), *DNAPath);
+		UE_LOGF(LogTemp, Warning, "Found file: %ls", *DNAPath);
 		auto DNA = ReadDNAFromFile(DNAPath, EDNADataLayer::All);
 		DNAReaders.Add(DNA);
 		DNAReadersRaw.Add(DNA.Get());

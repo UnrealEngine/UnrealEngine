@@ -51,7 +51,7 @@ namespace DataprepEditingOperationTime
 			, Text( InText )
 			, LogFunc(MoveTemp(InLogFunc))
 		{
-			UE_LOG( LogDataprep, Log, TEXT("%s ..."), *Text );
+			UE_LOGF( LogDataprep, Log, "%ls ...", *Text );
 		}
 
 		~FTimeLogger()
@@ -179,7 +179,7 @@ void UDataprepMergeActorsOperation::OnExecution_Implementation(const FDataprepCo
 	// Nothing to do if there is only one component to merge
 	if( ComponentsToMerge.Num() < 2)
 	{
-		UE_LOG( LogDataprep, Log, TEXT("No static mesh actors to merge") );
+		UE_LOGF( LogDataprep, Log, "No static mesh actors to merge" );
 		return;
 	}
 
@@ -255,7 +255,7 @@ bool UDataprepMergeActorsOperation::MergeStaticMeshActors(UWorld* World, const T
 	UStaticMesh* UtilitiesMergedMesh = nullptr;
 	if (!CreatedAssets.FindItemByClass(&UtilitiesMergedMesh))
 	{
-		UE_LOG(LogDataprep, Error, TEXT("MergeStaticMeshActors failed. No mesh was created."));
+		UE_LOGF(LogDataprep, Error, "MergeStaticMeshActors failed. No mesh was created.");
 		return false;
 	}
 
@@ -263,7 +263,7 @@ bool UDataprepMergeActorsOperation::MergeStaticMeshActors(UWorld* World, const T
 	MergedMesh = Cast<UStaticMesh>( AddAsset( UtilitiesMergedMesh, NewActorLabel.IsEmpty() ? TEXT("Merged_Mesh") : *NewActorLabel ) );
 	if (!MergedMesh)
 	{
-		UE_LOG(LogDataprep, Error, TEXT("MergeStaticMeshActors failed. Internal error while creating the merged mesh."));
+		UE_LOGF(LogDataprep, Error, "MergeStaticMeshActors failed. Internal error while creating the merged mesh.");
 		return false;
 	}
 
@@ -273,7 +273,7 @@ bool UDataprepMergeActorsOperation::MergeStaticMeshActors(UWorld* World, const T
 		MergedActor = Cast<AStaticMeshActor>( CreateActor( AStaticMeshActor::StaticClass(), NewActorLabel.IsEmpty() ? TEXT("Merged_Actor") : *NewActorLabel ) );
 		if (!MergedActor)
 		{
-			UE_LOG(LogDataprep, Error, TEXT("MergeStaticMeshActors failed. Internal error while creating the merged actor."));
+			UE_LOGF(LogDataprep, Error, "MergeStaticMeshActors failed. Internal error while creating the merged actor.");
 			return false;
 		}
 
@@ -295,7 +295,7 @@ void UDataprepCreateProxyMeshOperation::OnExecution_Implementation(const FDatapr
 	// Nothing to do if there is no static mesh components to merge
 	if(ComponentsToMerge.Num() == 0)
 	{
-		UE_LOG(LogDataprep, Log, TEXT("No static mesh to merge"));
+		UE_LOGF(LogDataprep, Log, "No static mesh to merge");
 		return;
 	}
 
@@ -376,7 +376,7 @@ void UDataprepCreateProxyMeshOperation::OnExecution_Implementation(const FDatapr
 		UStaticMesh* ProxyMesh = nullptr;
 		if(!AssetsToSync.FindItemByClass(&ProxyMesh))
 		{
-			UE_LOG(LogDataprep, Error, TEXT("CreateProxyMesh failed. No mesh was created."));
+			UE_LOGF(LogDataprep, Error, "CreateProxyMesh failed. No mesh was created.");
 			return;
 		}
 
@@ -384,7 +384,7 @@ void UDataprepCreateProxyMeshOperation::OnExecution_Implementation(const FDatapr
 		MergedMesh = Cast<UStaticMesh>(AddAsset(ProxyMesh, NewActorLabel.IsEmpty() ? TEXT("Proxy_Mesh") : *NewActorLabel));
 		if(!MergedMesh)
 		{
-			UE_LOG(LogDataprep, Error, TEXT("CreateProxyMesh failed. Internal error while creating the merged mesh."));
+			UE_LOGF(LogDataprep, Error, "CreateProxyMesh failed. Internal error while creating the merged mesh.");
 			return;
 		}
 
@@ -392,7 +392,7 @@ void UDataprepCreateProxyMeshOperation::OnExecution_Implementation(const FDatapr
 		MergedActor = Cast<AStaticMeshActor>(CreateActor(AStaticMeshActor::StaticClass(), NewActorLabel.IsEmpty() ? TEXT("Proxy_Actor") : *NewActorLabel));
 		if(!MergedActor)
 		{
-			UE_LOG(LogDataprep, Error, TEXT("CreateProxyMesh failed. Internal error while creating the merged actor."));
+			UE_LOGF(LogDataprep, Error, "CreateProxyMesh failed. Internal error while creating the merged actor.");
 			return;
 		}
 
@@ -590,7 +590,7 @@ void UDataprepSpawnActorsAtLocation::OnExecution_Implementation(const FDataprepC
 
 	if (!SelectedAsset)
 	{
-		UE_LOG(LogDataprep, Log, TEXT("No asset was selected"));
+		UE_LOGF(LogDataprep, Log, "No asset was selected");
 		return;
 	}
 
@@ -1001,7 +1001,7 @@ namespace DatasmithEditingOperationsUtils
 
 					if(World != Actor->GetWorld())
 					{
-						UE_LOG( LogDataprep, Log, TEXT("Actor %s is not part of the Dataprep transient world ..."), *Actor->GetActorLabel() );
+						UE_LOGF( LogDataprep, Log, "Actor %ls is not part of the Dataprep transient world ...", *Actor->GetActorLabel() );
 						continue;
 					}
 
@@ -1037,7 +1037,7 @@ namespace DatasmithEditingOperationsUtils
 
 							if(World != Owner->GetWorld())
 							{
-								UE_LOG( LogDataprep, Log, TEXT("Actor %s is not part of the Dataprep transient world ..."), *Owner->GetActorLabel() );
+								UE_LOGF( LogDataprep, Log, "Actor %ls is not part of the Dataprep transient world ...", *Owner->GetActorLabel() );
 								continue;
 							}
 

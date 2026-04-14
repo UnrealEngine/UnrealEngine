@@ -102,7 +102,7 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 
 					if (NativeDerivedClassNames.Contains(InAssetPath))
 					{
-						UE_LOG(LogNamingTokens, Log, TEXT("Using namespace '%s' of BP child '%s' instead of native parent '%s'."),
+						UE_LOGF(LogNamingTokens, Log, "Using namespace '%ls' of BP child '%ls' instead of native parent '%ls'.",
 							*SanitizedNamespace, *InAssetPath.ToString(), *InParentTokens->GetClass()->GetName());
 						return true;
 					}
@@ -117,7 +117,7 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokens(const FString& InNa
 			}
 			else
 			{
-				UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in class '%s' and BP asset '%s'."),
+				UE_LOGF(LogNamingTokens, Warning, "Namespace '%ls' exists more than once in class '%ls' and BP asset '%ls'.",
 					*SanitizedNamespace, *FoundTokens->GetClass()->GetName(), *AssetData.PackageName.ToString());
 			}
 		}
@@ -158,7 +158,7 @@ UNamingTokens* UNamingTokensEngineSubsystem::GetNamingTokensNative(const FString
 			}
 			else
 			{
-				UE_LOG(LogNamingTokens, Warning, TEXT("Namespace '%s' exists more than once in native class '%s' and '%s'."),
+				UE_LOGF(LogNamingTokens, Warning, "Namespace '%ls' exists more than once in native class '%ls' and '%ls'.",
 						*SanitizedNamespace, *FoundTokens->GetClass()->GetName(), *DerivedClass->GetName());
 			}
 		}
@@ -302,7 +302,7 @@ void UNamingTokensEngineSubsystem::RegisterGlobalNamespace(const FString& InName
 	if (IsGlobalNamespaceRegistered(InNamespace))
 	{
 		const FString UnregisterFunctionName = GET_FUNCTION_NAME_CHECKED(UNamingTokensEngineSubsystem, UnregisterGlobalNamespace).ToString();
-		UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' is already registered as a global namespace. Call '%s' first if you wish to overwrite the namespace."),
+		UE_LOGF(LogNamingTokens, Error, "NamingTokens Namespace '%ls' is already registered as a global namespace. Call '%ls' first if you wish to overwrite the namespace.",
 			 *InNamespace, *UnregisterFunctionName);
 		return;
 	}
@@ -313,7 +313,7 @@ void UNamingTokensEngineSubsystem::RegisterGlobalNamespace(const FString& InName
 	}
 	else
 	{
-		UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' cannot be registered. Error: %s"),
+		UE_LOGF(LogNamingTokens, Error, "NamingTokens Namespace '%ls' cannot be registered. Error: %ls",
 			*InNamespace, *ErrorMessage.ToString());
 	}
 }

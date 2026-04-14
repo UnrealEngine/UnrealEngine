@@ -420,7 +420,7 @@ void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLite
 			// is valid as a null proxy can safely correspond to a null UObject ptr).
 			if (InLiteral.Value.Get<TSharedPtr<Audio::IProxyData>>().IsValid())
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot set UObjectProxy from Metasound::FLiteral"));
+				UE_LOGF(LogMetaSound, Error, "Cannot set UObjectProxy from Metasound::FLiteral");
 			}
 			Set(static_cast<UObject*>(nullptr));
 		}
@@ -464,7 +464,7 @@ void FMetasoundFrontendLiteral::SetFromLiteral(const Metasound::FLiteral& InLite
 			// is valid as a null proxy can safely correspond to a null UObject ptr).
 			if (!InLiteral.Value.Get<TArray<TSharedPtr<Audio::IProxyData>>>().IsEmpty())
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot set UObjectProxy from Metasound::FLiteral"));
+				UE_LOGF(LogMetaSound, Error, "Cannot set UObjectProxy from Metasound::FLiteral");
 			}
 			Set(TArray<UObject*>());
 		}
@@ -751,7 +751,7 @@ Metasound::FLiteral FMetasoundFrontendLiteral::ToLiteralNoProxy() const
 
 	if ((EMetasoundFrontendLiteralType::UObject == Type) || (EMetasoundFrontendLiteralType::UObjectArray == Type))
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Cannot convert FMetasoundFrontendLiteral to Metasound::Literal without data type name [Literal:%s]"), *ToString());
+		UE_LOGF(LogMetaSound, Error, "Cannot convert FMetasoundFrontendLiteral to Metasound::Literal without data type name [Literal:%ls]", *ToString());
 		return FLiteral::CreateInvalid();
 	}
 

@@ -73,7 +73,7 @@ namespace UE::AvaMediaEditor::Rundown::Private
 			{
 				if (Rundown->GetOutermost() && Rundown->GetOutermost()->HasAnyPackageFlags(PKG_DisallowExport))
 				{
-					UE_LOG(LogAvaRundown, Error, TEXT("Package disallow export."));
+					UE_LOGF(LogAvaRundown, Error, "Package disallow export.");
 					continue;
 				}
 
@@ -85,8 +85,8 @@ namespace UE::AvaMediaEditor::Rundown::Private
 					FText ErrorMessage;
 					if (!SaveRundownToJson(Rundown, *ExportFilename, ErrorMessage))
 					{
-						UE_LOG(LogAvaRundown, Error,
-							TEXT("Failed to export rundown \"%s\" to file \"%s\". Reason: %s"),
+						UE_LOGF(LogAvaRundown, Error,
+							"Failed to export rundown \"%ls\" to file \"%ls\". Reason: %ls",
 							*Rundown->GetFullName(), *ExportFilename, *ErrorMessage.ToString());
 					}
 				}
@@ -130,7 +130,7 @@ namespace UE::AvaMediaEditor::Rundown::Private
 
 					if (Reply == EAppReturnType::No)
 					{
-						UE_LOG(LogAvaRundown, Warning, TEXT("Skipping import of rundown \"%s\""), *Rundown->GetFullName());
+						UE_LOGF(LogAvaRundown, Warning, "Skipping import of rundown \"%ls\"", *Rundown->GetFullName());
 						continue;
 					}
 					
@@ -165,8 +165,8 @@ namespace UE::AvaMediaEditor::Rundown::Private
 					FText ErrorMessage;
 					if (!LoadRundownFromJson(Rundown, *ImportFilename, ErrorMessage))
 					{
-						UE_LOG(LogAvaRundown, Error,
-							TEXT("Failed to import rundown \"%s\" from file \"%s\". Reason: %s"),
+						UE_LOGF(LogAvaRundown, Error,
+							"Failed to import rundown \"%ls\" from file \"%ls\". Reason: %ls",
 							*Rundown->GetFullName(), *ImportFilename, *ErrorMessage.ToString());
 					}
 				}

@@ -36,7 +36,7 @@ static void AlwaysRecordLiveLinkTimecodeSinkFunction()
 	if (AlwaysRecordLiveLinkTimecode != CachedAlwaysRecordLiveLinkTimecode)
 	{
 		CachedAlwaysRecordLiveLinkTimecode = AlwaysRecordLiveLinkTimecode;
-		UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Sequencer.AlwaysRecordLiveLinkTimecode is no longer in use, please set the Always Use Timecode value on the Live Link Source."));
+		UE_LOGF(LogLiveLinkSequencer, Warning, "Sequencer.AlwaysRecordLiveLinkTimecode is no longer in use, please set the Always Use Timecode value on the Live Link Source.");
 	}
 }
 
@@ -85,13 +85,13 @@ void UMovieSceneLiveLinkTrackRecorder::CreateTracks()
 	
 	if (LiveLinkClient == nullptr)
 	{
-		UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Error: Could not create live link track. LiveLink module is not available."));
+		UE_LOGF(LogLiveLinkSequencer, Warning, "Error: Could not create live link track. LiveLink module is not available.");
 		return;
 	}
 
 	if (SubjectName == NAME_None)
 	{
-		UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Error: Could not create live link track. Desired subject name is empty."));
+		UE_LOGF(LogLiveLinkSequencer, Warning, "Error: Could not create live link track. Desired subject name is empty.");
 		return;
 	}
 
@@ -102,7 +102,7 @@ void UMovieSceneLiveLinkTrackRecorder::CreateTracks()
 	const FLiveLinkSubjectKey* DesiredSubjectKey = EnabledSubjects.FindByPredicate([this](const FLiveLinkSubjectKey& InOther) { return SubjectName == InOther.SubjectName; });
 	if (DesiredSubjectKey == nullptr)
 	{
-		UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Error: Could not create live link track. Could not find an enabled subject with subject name '%s'."), *SubjectName.ToString());
+		UE_LOGF(LogLiveLinkSequencer, Warning, "Error: Could not create live link track. Could not find an enabled subject with subject name '%ls'.", *SubjectName.ToString());
 		return;
 	}
 
@@ -164,12 +164,12 @@ void UMovieSceneLiveLinkTrackRecorder::CreateTracks()
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Error Creating LiveLink MovieScene Section for subject '%s' with role '%s"), *SubjectName.ToString(), *SubjectRole->GetFName().ToString());
+			UE_LOGF(LogLiveLinkSequencer, Warning, "Error Creating LiveLink MovieScene Section for subject '%ls' with role '%ls", *SubjectName.ToString(), *SubjectRole->GetFName().ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Error: Could not register to SubjectName '%s' from LiveLink client."), *(SubjectName.ToString()));
+		UE_LOGF(LogLiveLinkSequencer, Warning, "Error: Could not register to SubjectName '%ls' from LiveLink client.", *(SubjectName.ToString()));
 	}
 }
 
@@ -291,7 +291,7 @@ void UMovieSceneLiveLinkTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 					FFrameTime FrameTime = LiveLinkFrameTime.ConvertTo(TickResolution);
 					FrameNumber = FrameTime.FrameNumber;
 
-					UE_LOG(LogLiveLinkSequencer, VeryVerbose, TEXT("LiveLinkFrameTime: [%s] at %s for subject '%s'."),
+					UE_LOGF(LogLiveLinkSequencer, VeryVerbose, "LiveLinkFrameTime: [%ls] at %ls for subject '%ls'.",
 						   *(FTimecode::FromFrameTime(LiveLinkFrameTime.Time, LiveLinkFrameTime.Rate).ToString()),
 						   *(LiveLinkFrameTime.Rate.ToPrettyText().ToString()),
 						   *(SubjectName.ToString()));
@@ -303,7 +303,7 @@ void UMovieSceneLiveLinkTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 					FrameNumber += RecordStartFrame;
 
 					LiveLinkFrameTime = CurrentFrameTime ? *CurrentFrameTime : FQualifiedFrameTime(FrameNumber, CurrentFrameTime.IsSet() ? CurrentFrameTime->Rate : DisplayRate);
-					UE_LOG(LogLiveLinkSequencer, VeryVerbose, TEXT("LiveLinkFrameTime (Unsynced): %f, for subject '%s'."), Frame.GetBaseData()->WorldTime.GetOffsettedTime(), *(SubjectName.ToString()));
+					UE_LOGF(LogLiveLinkSequencer, VeryVerbose, "LiveLinkFrameTime (Unsynced): %f, for subject '%ls'.", Frame.GetBaseData()->WorldTime.GetOffsettedTime(), *(SubjectName.ToString()));
 				}
 
 				// For clarity, only record values that are after the start frame since frames could have been buffered before recording started.
@@ -316,7 +316,7 @@ void UMovieSceneLiveLinkTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 				}
 				else
 				{
-					UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Discarded buffered frame: [%s] outside of start frame: [%s] for subject '%s'."),
+					UE_LOGF(LogLiveLinkSequencer, Warning, "Discarded buffered frame: [%ls] outside of start frame: [%ls] for subject '%ls'.",
 						   *(FTimecode::FromFrameTime(ConvertFrameTime(FrameNumber, TickResolution, DisplayRate), DisplayRate).ToString()),
 						   *(FTimecode::FromFrameTime(ConvertFrameTime(MovieSceneSection->GetInclusiveStartFrame(), TickResolution, DisplayRate), DisplayRate)).ToString(),
 						   *(SubjectName.ToString()));
@@ -339,20 +339,20 @@ void UMovieSceneLiveLinkTrackRecorder::AddContentsToFolder(UMovieSceneFolder* In
 
 void UMovieSceneLiveLinkTrackRecorder::OnStaticDataReceived(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkStaticDataStruct& InStaticData)
 {
-	UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Static data changed for subject '%s' while recording. This is not supported and could cause problems with associated frame data"), *(SubjectName.ToString()));
+	UE_LOGF(LogLiveLinkSequencer, Warning, "Static data changed for subject '%ls' while recording. This is not supported and could cause problems with associated frame data", *(SubjectName.ToString()));
 }
 
 void UMovieSceneLiveLinkTrackRecorder::OnFrameDataReceived(FLiveLinkSubjectKey InSubjectKey, TSubclassOf<ULiveLinkRole> InSubjectRole, const FLiveLinkFrameDataStruct& InFrameData)
 {
 	if (InSubjectKey.SubjectName.Name != SubjectName)
 	{
-		UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Received frame for Subject '%s' but was expecting subject '%s'"), *(InSubjectKey.SubjectName.Name.ToString()), *(SubjectName.ToString()));
+		UE_LOGF(LogLiveLinkSequencer, Warning, "Received frame for Subject '%ls' but was expecting subject '%ls'", *(InSubjectKey.SubjectName.Name.ToString()), *(SubjectName.ToString()));
 		return;
 	}
 
 	if (InSubjectRole != SubjectRole)
 	{
-		UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Received frame for Subject '%s' for role '%s' but was expecting role '%s'")
+		UE_LOGF(LogLiveLinkSequencer, Warning, "Received frame for Subject '%ls' for role '%ls' but was expecting role '%ls'"
 			, *InSubjectKey.SubjectName.ToString()
 			, *InSubjectRole.GetDefaultObject()->GetDisplayName().ToString()
 			, *SubjectRole.GetDefaultObject()->GetDisplayName().ToString());
@@ -369,7 +369,7 @@ void UMovieSceneLiveLinkTrackRecorder::OnFrameDataReceived(FLiveLinkSubjectKey I
 
 bool UMovieSceneLiveLinkTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap, TFunction<void()> InCompletionCallback) 
 {
-	UE_LOG(LogLiveLinkSequencer, Warning, TEXT("Loading recorded file for live link tracks is not supported."));
+	UE_LOGF(LogLiveLinkSequencer, Warning, "Loading recorded file for live link tracks is not supported.");
 	return false;
 }
 

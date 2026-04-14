@@ -158,10 +158,10 @@ namespace ClothingSimulationConsole
 				return;
 			}
 
-			UE_LOG(LogChaosCloth, Display, TEXT("Invalid arguments."));
-			UE_LOG(LogChaosCloth, Display, TEXT("Usage:"));
-			UE_LOG(LogChaosCloth, Display, TEXT("  p.ChaosCloth.Ispc [0|1]|[true|false]|[on|off]"));
-			UE_LOG(LogChaosCloth, Display, TEXT("Example: p.Chaos.Ispc on"));
+			UE_LOGF(LogChaosCloth, Display, "Invalid arguments.");
+			UE_LOGF(LogChaosCloth, Display, "Usage:");
+			UE_LOGF(LogChaosCloth, Display, "  p.ChaosCloth.Ispc [0|1]|[true|false]|[on|off]");
+			UE_LOGF(LogChaosCloth, Display, "Example: p.Chaos.Ispc on");
 		}),
 		ECVF_Cheat);
 #endif // #if INTEL_ISPC
@@ -222,28 +222,28 @@ namespace ClothingSimulationConsole
 			case 1:
 				if (Args[0].Compare(TEXT("Pause"), ESearchCase::IgnoreCase) == 0)
 				{
-					UE_CLOG(bIsPaused, LogChaosCloth, Warning, TEXT("Cloth simulations are already paused!"));
-					UE_CLOG(!bIsPaused, LogChaosCloth, Display, TEXT("Cloth simulations are now pausing..."));
+					UE_CLOGF(bIsPaused, LogChaosCloth, Warning, "Cloth simulations are already paused!");
+					UE_CLOGF(!bIsPaused, LogChaosCloth, Display, "Cloth simulations are now pausing...");
 					bIsPaused = true;
 				}
 				else if (Args[0].Compare(TEXT("Step"), ESearchCase::IgnoreCase) == 0)
 				{
 					if (bIsPaused)
 					{
-						UE_LOG(LogChaosCloth, Display, TEXT("Cloth simulations are now stepping..."));
+						UE_LOGF(LogChaosCloth, Display, "Cloth simulations are now stepping...");
 						++StepCount;
 					}
 					else
 					{
-						UE_LOG(LogChaosCloth, Warning, TEXT("The Cloth simulations aren't paused yet!"));
-						UE_LOG(LogChaosCloth, Display, TEXT("Cloth simulations are now pausing..."));
+						UE_LOGF(LogChaosCloth, Warning, "The Cloth simulations aren't paused yet!");
+						UE_LOGF(LogChaosCloth, Display, "Cloth simulations are now pausing...");
 						bIsPaused = true;
 					}
 				}
 				else if (Args[0].Compare(TEXT("Resume"), ESearchCase::IgnoreCase) == 0)
 				{
-					UE_CLOG(!bIsPaused, LogChaosCloth, Warning, TEXT("Cloth simulations haven't been paused yet!"));
-					UE_CLOG(bIsPaused, LogChaosCloth, Display, TEXT("Cloth simulations are now resuming..."));
+					UE_CLOGF(!bIsPaused, LogChaosCloth, Warning, "Cloth simulations haven't been paused yet!");
+					UE_CLOGF(bIsPaused, LogChaosCloth, Display, "Cloth simulations are now resuming...");
 					bIsPaused = false;
 				}
 				else
@@ -252,14 +252,14 @@ namespace ClothingSimulationConsole
 				}
 				return;
 			}
-			UE_LOG(LogChaosCloth, Display, TEXT("Invalid arguments."));
-			UE_LOG(LogChaosCloth, Display, TEXT("Usage:"));
-			UE_LOG(LogChaosCloth, Display, TEXT("  p.ChaosCloth.DebugStep [Pause|Step|Resume]"));
+			UE_LOGF(LogChaosCloth, Display, "Invalid arguments.");
+			UE_LOGF(LogChaosCloth, Display, "Usage:");
+			UE_LOGF(LogChaosCloth, Display, "  p.ChaosCloth.DebugStep [Pause|Step|Resume]");
 		}
 
 		void Reset()
 		{
-			UE_LOG(LogChaosCloth, Display, TEXT("All cloth simulations have now been asked to reset."));
+			UE_LOGF(LogChaosCloth, Display, "All cloth simulations have now been asked to reset.");
 			++ResetCount;
 		}
 
@@ -383,7 +383,7 @@ void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, 
 	const UChaosClothConfig* const ClothConfig = Asset->GetClothConfig<UChaosClothConfig>();
 	if (!ClothConfig)
 	{
-		UE_LOG(LogChaosCloth, Warning, TEXT("Missing Chaos config Cloth LOD asset to %s in sim slot %d"), InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
+		UE_LOGF(LogChaosCloth, Warning, "Missing Chaos config Cloth LOD asset to %ls in sim slot %d", InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
 		return;
 	}
 
@@ -419,7 +419,7 @@ void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, 
 	// Update stats
 	UpdateStats(Cloths[ClothIndex].Get());
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Added Cloth asset to %s in sim slot %d"), InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
+	UE_LOGF(LogChaosCloth, Verbose, "Added Cloth asset to %ls in sim slot %d", InOwnerComponent->GetOwner() ? *InOwnerComponent->GetOwner()->GetName() : TEXT("None"), InSimDataIndex);
 }
 
 void FClothingSimulation::EndCreateActor()
@@ -735,7 +735,7 @@ void FClothingSimulation::AppendSimulationData(
 		const int32 ReferenceBoneIndex = InOverrideComponent ? InOwnerComponent->GetLeaderBoneMap()[Cloth->GetReferenceBoneIndex()] : Cloth->GetReferenceBoneIndex();
 		if (!ComponentSpaceTransforms.IsValidIndex(ReferenceBoneIndex))
 		{
-			UE_CLOG(!bHasInvalidReferenceBoneTransforms, LogSkeletalMesh, Warning, TEXT("Failed to write back clothing simulation data for component %s as bone transforms are invalid."), *InOwnerComponent->GetName());
+			UE_CLOGF(!bHasInvalidReferenceBoneTransforms, LogSkeletalMesh, Warning, "Failed to write back clothing simulation data for component %ls as bone transforms are invalid.", *InOwnerComponent->GetName());
 			bHasInvalidReferenceBoneTransforms = true;
 			return;
 		}
@@ -883,7 +883,7 @@ void FClothingSimulation::RefreshClothConfig(const IClothingSimulationContext* I
 		// Update stats
 		UpdateStats(Cloth.Get());
 	}
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("RefreshClothConfig, all constraints and self-collisions have been updated for all clothing assets and LODs."));
+	UE_LOGF(LogChaosCloth, VeryVerbose, "RefreshClothConfig, all constraints and self-collisions have been updated for all clothing assets and LODs.");
 }
 
 void FClothingSimulation::RefreshPhysicsAsset()
@@ -891,7 +891,7 @@ void FClothingSimulation::RefreshPhysicsAsset()
 	// A collider update cannot be re-triggered for now, refresh all cloths from the solver instead
 	Solver->RefreshCloths();
 
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("RefreshPhysicsAsset, all collisions have been re-added for all clothing assets"));
+	UE_LOGF(LogChaosCloth, VeryVerbose, "RefreshPhysicsAsset, all collisions have been re-added for all clothing assets");
 }
 
 void FClothingSimulation::SetGravityOverride(const FVector& InGravityOverride)

@@ -543,7 +543,7 @@ namespace UE::Private
 					{
 						if (!MatchedSourceGeometries.Contains(SourceIdx))
 						{
-							UE_LOG(LogChaosDataflow, Warning, TEXT("Source geometry indexed %d is not matched to any target geometry. Check if this is intentional."), SourceIdx);
+							UE_LOGF(LogChaosDataflow, Warning, "Source geometry indexed %d is not matched to any target geometry. Check if this is intentional.", SourceIdx);
 						}
 					}
 				}
@@ -622,7 +622,7 @@ void FGeometryCollectionTransferVertexAttributeNode::Evaluate(UE::Dataflow::FCon
 			else
 			{
 				Context.Error(TEXT("Source attribute is not found"), this, Out);
-				UE_LOG(LogChaosDataflow, Warning, TEXT("TransferVertexAttribute: attribute[%s] of group[%s] has type that is not float or FLinearColor, transfer failed."), *Key.Attribute, *Key.Group);
+				UE_LOGF(LogChaosDataflow, Warning, "TransferVertexAttribute: attribute[%ls] of group[%ls] has type that is not float or FLinearColor, transfer failed.", *Key.Attribute, *Key.Group);
 			}
 		}
 
@@ -695,7 +695,7 @@ void FGeometryCollectionTransferVertexSkinWeightsNode::Evaluate(UE::Dataflow::FC
 								else if (!MissingSourceBones.Contains(SourceBoneIndex))
 								{
 									MissingSourceBones.Add(SourceBoneIndex);
-									UE_LOG(LogChaosDataflow, Warning, TEXT("Target geometry does not contain Source Transform indexed [%d]."), SourceBoneIndex);
+									UE_LOGF(LogChaosDataflow, Warning, "Target geometry does not contain Source Transform indexed [%d].", SourceBoneIndex);
 								}
 							}
 						}

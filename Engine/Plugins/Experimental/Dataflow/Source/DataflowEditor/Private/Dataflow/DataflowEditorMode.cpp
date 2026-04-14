@@ -979,7 +979,7 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 	const UE::Dataflow::IDataflowConstructionViewMode* const NewMode = ViewModes.GetViewMode(NewViewModeName);
 	if (!NewMode)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Warning : Unknown rendering view mode: %s"), *NewViewModeName.ToString());
+		UE_LOGF(LogChaos, Warning, "Warning : Unknown rendering view mode: %ls", *NewViewModeName.ToString());
 		return;
 	}
 

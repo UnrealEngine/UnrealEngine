@@ -83,7 +83,7 @@ namespace UE::Chaos::ClothAsset::Private
 						MissingBonesMsg = FText::Format(LOCTEXT("MissingPhysicsBoneList", "{0} {1}"), MissingBonesMsg, 
 							FText::FromName(RefSkeleton.GetBoneName(MissingBone)));
 					}
-					UE_LOG(LogChaosClothAssetEditor, Warning, TEXT("%s"), *MissingBonesMsg.ToString());
+					UE_LOGF(LogChaosClothAssetEditor, Warning, "%ls", *MissingBonesMsg.ToString());
 					bAnyMissingBones = true;
 				}
 			}

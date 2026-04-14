@@ -26,7 +26,7 @@ bool USceneStateEventLibrary::BroadcastEvent(UObject* WorldContextObject, FScene
 		return UE::SceneState::BroadcastEvent(World, InEventSchemaHandle, MoveTemp(InEventData));
 	}
 
-	UE_LOG(LogSceneStateEvent, Error, TEXT("BroadcastEvent failed. Could not find a valid world from context object '%s'"), *GetFullNameSafe(WorldContextObject));
+	UE_LOGF(LogSceneStateEvent, Error, "BroadcastEvent failed. Could not find a valid world from context object '%ls'", *GetFullNameSafe(WorldContextObject));
 	return false;
 }
 

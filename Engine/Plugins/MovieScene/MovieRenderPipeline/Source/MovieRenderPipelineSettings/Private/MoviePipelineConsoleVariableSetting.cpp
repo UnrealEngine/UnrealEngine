@@ -241,17 +241,17 @@ void UMoviePipelineConsoleVariableSetting::ApplyCVarSettings(const bool bOverrid
 			{
 				PreviousConsoleVariableValues[Index] = CVar->GetFloat();
 				UE::MoviePipeline::SetValue(CVar, CVarEntry.Value);
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Applying CVar \"%s\" PreviousValue: %f NewValue: %f"), *CVarEntry.Name, PreviousConsoleVariableValues[Index], CVarEntry.Value);
+				UE_LOGF(LogMovieRenderPipeline, Log, "Applying CVar \"%ls\" PreviousValue: %f NewValue: %f", *CVarEntry.Name, PreviousConsoleVariableValues[Index], CVarEntry.Value);
 			}
 			else
 			{
 				UE::MoviePipeline::SetValue(CVar, PreviousConsoleVariableValues[Index]);
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Restoring CVar \"%s\" PreviousValue: %f NewValue: %f"), *CVarEntry.Name, CVarEntry.Value, PreviousConsoleVariableValues[Index]);
+				UE_LOGF(LogMovieRenderPipeline, Log, "Restoring CVar \"%ls\" PreviousValue: %f NewValue: %f", *CVarEntry.Name, CVarEntry.Value, PreviousConsoleVariableValues[Index]);
 			}
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to apply CVar \"%s\" due to no cvar by that name. Ignoring."), *CVarEntry.Name);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to apply CVar \"%ls\" due to no cvar by that name. Ignoring.", *CVarEntry.Name);
 		}
 
 		Index++;
@@ -261,7 +261,7 @@ void UMoviePipelineConsoleVariableSetting::ApplyCVarSettings(const bool bOverrid
 	{
 		for (const FString& Command : StartConsoleCommands)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Executing Console Command \"%s\" before shot starts."), *Command);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Executing Console Command \"%ls\" before shot starts.", *Command);
 			UKismetSystemLibrary::ExecuteConsoleCommand(GetWorld(), Command, nullptr);
 		}
 	}
@@ -269,7 +269,7 @@ void UMoviePipelineConsoleVariableSetting::ApplyCVarSettings(const bool bOverrid
 	{
 		for (const FString& Command : EndConsoleCommands)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Executing Console Command \"%s\" after shot ends."), *Command);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Executing Console Command \"%ls\" after shot ends.", *Command);
 			UKismetSystemLibrary::ExecuteConsoleCommand(GetWorld(), Command, nullptr);
 		}
 	}
@@ -356,7 +356,7 @@ void UMoviePipelineConsoleVariableSetting::MergeInPresetConsoleVariables()
 	{
 		if (!Preset)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid CVar preset specified. Ignoring."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid CVar preset specified. Ignoring.");
 			continue;
 		}
 		
@@ -379,7 +379,7 @@ void UMoviePipelineConsoleVariableSetting::MergeInPresetConsoleVariables()
 			}
 			else
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to apply CVar \"%s\" (from preset \"%s\") because value could not be parsed into a float. Ignoring."),
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to apply CVar \"%ls\" (from preset \"%ls\") because value could not be parsed into a float. Ignoring.",
 					*CVarPair.Key, *Preset.GetObject()->GetName());
 			}
 		}

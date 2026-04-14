@@ -108,12 +108,12 @@ void UPropertyValueSoftObject::ApplyViaFunctionSetter(UObject* TargetObject)
 
 	if (!TargetObject)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Trying to apply via function setter with a nullptr target object! (UPropertyValue: %s)"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Trying to apply via function setter with a nullptr target object! (UPropertyValue: %ls)", *GetFullDisplayString());
 		return;
 	}
 	if (!PropertySetter)
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Trying to apply via function setter with a nullptr function setter! (UPropertyValue: %s)"), *GetFullDisplayString());
+		UE_LOGF(LogVariantContent, Error, "Trying to apply via function setter with a nullptr function setter! (UPropertyValue: %ls)", *GetFullDisplayString());
 		return;
 	}
 
@@ -160,7 +160,7 @@ void UPropertyValueSoftObject::ApplyViaFunctionSetter(UObject* TargetObject)
 			const TCHAR* Result = PropertyParam->ImportText_Direct( **Defaults, PropertyParam->ContainerPtrToValuePtr<uint8>(Parms), NULL, ExportFlags );
 			if (!Result)
 			{
-				UE_LOG(LogVariantContent, Error, TEXT("Failed at applying the default value for parameter '%s' of PropertyValue '%s'"), *PropertyParam->GetName(), *GetFullDisplayString());
+				UE_LOGF(LogVariantContent, Error, "Failed at applying the default value for parameter '%ls' of PropertyValue '%ls'", *PropertyParam->GetName(), *GetFullDisplayString());
 			}
 		}
 
@@ -210,7 +210,7 @@ void UPropertyValueSoftObject::ApplyViaFunctionSetter(UObject* TargetObject)
 	}
 	else
 	{
-		UE_LOG(LogVariantContent, Error, TEXT("Did not find a parameter that could receive our value of class %s"), *GetPropertyClass()->GetName());
+		UE_LOGF(LogVariantContent, Error, "Did not find a parameter that could receive our value of class %ls", *GetPropertyClass()->GetName());
 	}
 
 	// Destroy our params
@@ -309,7 +309,7 @@ void UPropertyValueSoftObject::SetRecordedData(const uint8* NewDataBytes, int32 
 			UObject* EditorObj = Path.TryLoad();
 			if (NewObj != nullptr && EditorObj == nullptr)
 			{
-				UE_LOG(LogVariantContent, Error, TEXT("Failed to record Actor '%s' into property '%s': The actor could not be found in the Editor world. Note that it is not possible to record references to temporary actors!"), *NewObj->GetName(), *GetFullDisplayString());
+				UE_LOGF(LogVariantContent, Error, "Failed to record Actor '%ls' into property '%ls': The actor could not be found in the Editor world. Note that it is not possible to record references to temporary actors!", *NewObj->GetName(), *GetFullDisplayString());
 			}
 
 			Super::SetRecordedData((uint8*)&EditorObj, NumBytes, Offset);

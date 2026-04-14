@@ -112,7 +112,7 @@ private:
 
 		if (ManifestA.IsEmpty() || ManifestB.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA/B arguments can't be empty"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestA/B arguments can't be empty");
 			return false;
 		}
 		
@@ -159,7 +159,7 @@ private:
 		FString ParseErrorMessage;
 		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 			return false;
 		}
 
@@ -187,9 +187,9 @@ private:
 
 	void LogConfig() const
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for DiffManifests------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestA: %s"), *ManifestA);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestB: %s"), *ManifestB);
+		UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for DiffManifests------");
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestA: %ls", *ManifestA);
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestB: %ls", *ManifestB);
 		TArray<FString> CompareTagSetStrings;
 		for (const TSet<FString>& CompareTagSet : CompareTagSets)
 		{
@@ -200,22 +200,22 @@ private:
 		{
 			CompareNewTagSetStrings.Add(FString::Join(CompareTagSet, TEXT(",")));
 		}
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   CompareTagSets: %s"), *FString::Join(CompareTagSetStrings, TEXT(";")));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   CompareNewTagSets: %s"), *FString::Join(CompareNewTagSetStrings, TEXT(";")));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   InstallTagsA: %s"), *FString::Join(InstallTagsA.Array(), TEXT(",")));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   InstallTagsB: %s"), *FString::Join(InstallTagsB.Array(), TEXT(",")));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputPatchDescriptorPath: %s"), *PatchDescriptorPath);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OnlyPatchDescriptors: %s"), *LexToString(bOnlyPatchDescriptors));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   RequireOptimizedDelta: %s"), *LexToString(bRequireOptimizedDelta));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   SimulateInstallTimes: %s"), *LexToString(bSimulateInstallTimes));
+		UE_LOGF(LogBuildPatchTool, Log, "   CompareTagSets: %ls", *FString::Join(CompareTagSetStrings, TEXT(";")));
+		UE_LOGF(LogBuildPatchTool, Log, "   CompareNewTagSets: %ls", *FString::Join(CompareNewTagSetStrings, TEXT(";")));
+		UE_LOGF(LogBuildPatchTool, Log, "   InstallTagsA: %ls", *FString::Join(InstallTagsA.Array(), TEXT(",")));
+		UE_LOGF(LogBuildPatchTool, Log, "   InstallTagsB: %ls", *FString::Join(InstallTagsB.Array(), TEXT(",")));
+		UE_LOGF(LogBuildPatchTool, Log, "   OutputFile: %ls", *OutputFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   OutputPatchDescriptorPath: %ls", *PatchDescriptorPath);
+		UE_LOGF(LogBuildPatchTool, Log, "   OnlyPatchDescriptors: %ls", *LexToString(bOnlyPatchDescriptors));
+		UE_LOGF(LogBuildPatchTool, Log, "   RequireOptimizedDelta: %ls", *LexToString(bRequireOptimizedDelta));
+		UE_LOGF(LogBuildPatchTool, Log, "   SimulateInstallTimes: %ls", *LexToString(bSimulateInstallTimes));
 		if (DeltaFilenameTrailer.Len())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   DeltaFilenameTrailer: %s"), *DeltaFilenameTrailer);		
+			UE_LOGF(LogBuildPatchTool, Log, "   DeltaFilenameTrailer: %ls", *DeltaFilenameTrailer);		
 		}
 		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+			UE_LOGF(LogBuildPatchTool, Log, "   AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 		}
 	}
 

@@ -66,10 +66,10 @@ bool UUnitTestPackageMap::SerializeObject(FArchive& Ar, UClass* InClass, UObject
 
 			if (bBlockActor)
 			{
-				UE_LOG(LogUnitTest, Log,
-						TEXT("Blocking replication/spawning of actor on client (add to NotifyAllowNetActor if required)."));
+				UE_LOGF(LogUnitTest, Log,
+						"Blocking replication/spawning of actor on client (add to NotifyAllowNetActor if required).");
 
-				UE_LOG(LogUnitTest, Log, TEXT("     ActorChannel: %s, Class: %s, Archetype: %s"),
+				UE_LOGF(LogUnitTest, Log, "     ActorChannel: %ls, Class: %ls, Archetype: %ls",
 						(GIsInitializingActorChan ? TEXT("true") : TEXT("false")), *Obj->GetClass()->GetFullName(),
 						*Obj->GetFullName());
 

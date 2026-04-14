@@ -639,19 +639,19 @@ inline bool ParseOnlineExecParams(const TCHAR*& Cmd, TMap<T, U>& Map, IOnlineSer
 					}
 					else
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("Failed to parse exec param value for map: %s"), *TrimmedValue);
+						UE_LOGF(LogOnlineServices, Warning, "Failed to parse exec param value for map: %ls", *TrimmedValue);
 						return false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("Failed to parse exec param key for map: %s"), *TrimmedKey);
+					UE_LOGF(LogOnlineServices, Warning, "Failed to parse exec param key for map: %ls", *TrimmedKey);
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("Received map key/value with invalid number of [=]: %s"), *ArrayToken);
+				UE_LOGF(LogOnlineServices, Warning, "Received map key/value with invalid number of [=]: %ls", *ArrayToken);
 				return false;
 			}
 		}
@@ -847,7 +847,7 @@ inline bool ParseOnlineExecParams<OnlineIdHandleTags::FAccount>(const TCHAR*& Cm
 					}
 					else
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("Failed to resolve user id %d - not logged in!"), PlatformUserId.GetInternalId());
+						UE_LOGF(LogOnlineServices, Warning, "Failed to resolve user id %d - not logged in!", PlatformUserId.GetInternalId());
 					}
 				}
 			}
@@ -888,7 +888,7 @@ std::enable_if_t<TModels_V<Meta::COnlineMetadataAvailable, T>, bool> ParseOnline
 			bool bResult = ParseOnlineExecParams(TokenTCHAR, Field, Services);
 			if (!bResult)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("Failed to resolve inner-field %s"), Name);
+				UE_LOGF(LogOnlineServices, Warning, "Failed to resolve inner-field %ls", Name);
 			}
 			bSuccess &= bResult;
 		});
@@ -927,7 +927,7 @@ public:
 #if WITH_ENGINE
 			if (!bResult)
 			{
-				UE_LOG(LogConsoleResponse, Warning, TEXT("Failed to resolve outer field %s"), Name);
+				UE_LOGF(LogConsoleResponse, Warning, "Failed to resolve outer field %ls", Name);
 			}
 #endif
 			bSuccess &= bResult;
@@ -945,13 +945,13 @@ public:
 
 			AsyncOpHandle.OnComplete([&Ar](const TOnlineResult<OpType>& Result)
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("%s result: %s"), OpType::Name, *ToLogString(Result));
+					UE_LOGF(LogConsoleResponse, Display, "%ls result: %ls", OpType::Name, *ToLogString(Result));
 				});
 		}
 		else
 		{
 			TOnlineResult<OpType> Result = Invoke(Function, Interface, MoveTemp(Params));
-			UE_LOG(LogConsoleResponse, Display, TEXT("%s result: %s"), OpType::Name, *ToLogString(Result));
+			UE_LOGF(LogConsoleResponse, Display, "%ls result: %ls", OpType::Name, *ToLogString(Result));
 		}
 #endif
 

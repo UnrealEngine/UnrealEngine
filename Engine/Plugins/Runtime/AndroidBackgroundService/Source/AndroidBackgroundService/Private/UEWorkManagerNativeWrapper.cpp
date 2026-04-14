@@ -455,7 +455,7 @@ void JNICALL UE::Jni::WorkManager::FUEWorker::nativeAndroidBackgroundServicesOnW
 {
 	FString UEWorkID = FJavaHelper::FStringFromParam(jenv, WorkID);
 	
-	UE_LOG(LogEngine, Display, TEXT("AndroidBackgroundServices called OnWorkerStart for %s"), *UEWorkID);
+	UE_LOGF(LogEngine, Display, "AndroidBackgroundServices called OnWorkerStart for %ls", *UEWorkID);
 	FAndroidBackgroundServicesDelegates::AndroidBackgroundServices_OnWorkerStart.Broadcast(UEWorkID, thiz);
 
 }
@@ -464,7 +464,7 @@ void JNICALL UE::Jni::WorkManager::FUEWorker::nativeAndroidBackgroundServicesOnW
 {
 	FString UEWorkID = FJavaHelper::FStringFromParam(jenv, WorkID);
 
-	UE_LOG(LogEngine, Display, TEXT("AndroidBackgroundServices called OnWorkerStop for %s"), *UEWorkID);
+	UE_LOGF(LogEngine, Display, "AndroidBackgroundServices called OnWorkerStop for %ls", *UEWorkID);
 	FAndroidBackgroundServicesDelegates::AndroidBackgroundServices_OnWorkerStop.Broadcast(UEWorkID, thiz);
 }
 

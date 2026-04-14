@@ -165,7 +165,7 @@ FAutomationTestBase::FAutomationTestBase( const FString& InName, const bool bInC
 	const bool bRegistered = FAutomationTestFramework::Get().RegisterAutomationTest( TestName, this );
 	if (!bRegistered)
 	{
-		UE_LOG(LogAutomationTest, Warning, TEXT("Failed to register test with the name '%s'. Test with the same name is already registered and will not be overridden."), *TestName);
+		UE_LOGF(LogAutomationTest, Warning, "Failed to register test with the name '%ls'. Test with the same name is already registered and will not be overridden.", *TestName);
 	}
 }
 
@@ -583,8 +583,8 @@ bool FAutomationTestFramework::RunSmokeTests()
 				//force a failure if a smoke test takes too long
 				double SlowestTestDuration = 0;
 				const TCHAR* SlowestTestName = FindSlowestTest(OutExecutionInfoMap, /* out */ SlowestTestDuration);
-				UE_LOG(LogAutomationTest, Warning, TEXT("Smoke tests took >2s to run (%.2fs). '%s' took %dms. "
-					"SmokeFilter tier tests should take less than 1ms. Please optimize or move '%s' to a slower tier than SmokeFilter."), 
+				UE_LOGF(LogAutomationTest, Warning, "Smoke tests took >2s to run (%.2fs). '%ls' took %dms. "
+					"SmokeFilter tier tests should take less than 1ms. Please optimize or move '%ls' to a slower tier than SmokeFilter.", 
 					TotalDuration, SlowestTestName, static_cast<int32>(1000*SlowestTestDuration), SlowestTestName);
 			}
 #endif
@@ -594,11 +594,11 @@ bool FAutomationTestFramework::RunSmokeTests()
 	}
 	else if (IsRunningCommandlet() || bRequiresCookedData)
 	{
-		UE_LOG( LogAutomationTest, Log, TEXT( "Skipping unit tests for the cooked build and commandlet." ) );
+		UE_LOGF( LogAutomationTest, Log, "Skipping unit tests for the cooked build and commandlet." );
 	}
 	else if (!FPlatformProperties::IsProgram())
 	{
-		UE_LOG(LogAutomationTest, Error, TEXT("Skipping unit tests.") );
+		UE_LOGF(LogAutomationTest, Error, "Skipping unit tests." );
 		bAllSuccessful = false;
 	}
 
@@ -654,12 +654,12 @@ void FAutomationTestFramework::StartTestByName( const FString& InTestToRun, cons
 		}
 		else
 		{
-			UE_LOG(LogAutomationTest, Error, TEXT("Test %s does not exist and could not be run."), *TestPath);
+			UE_LOGF(LogAutomationTest, Error, "Test %ls does not exist and could not be run.", *TestPath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomationTest, Error, TEXT("Test %s is too slow and could not be run."), *TestPath);
+		UE_LOGF(LogAutomationTest, Error, "Test %ls is too slow and could not be run.", *TestPath);
 	}
 }
 
@@ -698,7 +698,7 @@ bool FAutomationTestFramework::ExecuteLatentCommands()
 			}
 			else
 			{
-				UE_LOG(LogAutomationTest, Verbose, TEXT("Tail of latent command queue is not removed, because last completed automation latent command is not corresponding."));
+				UE_LOGF(LogAutomationTest, Verbose, "Tail of latent command queue is not removed, because last completed automation latent command is not corresponding.");
 			}
 		}
 		else
@@ -764,12 +764,12 @@ void FAutomationTestFramework::LoadTestModules( )
 			//Make sure that there is a name available.  This can happen if a name is left blank in the Engine.ini
 			if (ModuleName == NAME_None || ModuleName == TEXT("None"))
 			{
-				UE_LOG(LogAutomationTest, Warning, TEXT("The automation test module ('%s') doesn't have a valid name."), *ModuleName.ToString());
+				UE_LOGF(LogAutomationTest, Warning, "The automation test module ('%ls') doesn't have a valid name.", *ModuleName.ToString());
 				continue;
 			}
 			if (!FModuleManager::Get().IsModuleLoaded(ModuleName))
 			{
-				UE_LOG(LogAutomationTest, Log, TEXT("Loading automation test module: '%s'."), *ModuleName.ToString());
+				UE_LOGF(LogAutomationTest, Log, "Loading automation test module: '%ls'.", *ModuleName.ToString());
 				FModuleManager::Get().LoadModule(ModuleName);
 			}
 		}
@@ -784,12 +784,12 @@ void FAutomationTestFramework::LoadTestModules( )
 				//Make sure that there is a name available.  This can happen if a name is left blank in the Engine.ini
 				if (ModuleName == NAME_None || ModuleName == TEXT("None"))
 				{
-					UE_LOG(LogAutomationTest, Warning, TEXT("The automation test module ('%s') doesn't have a valid name."), *ModuleName.ToString());
+					UE_LOGF(LogAutomationTest, Warning, "The automation test module ('%ls') doesn't have a valid name.", *ModuleName.ToString());
 					continue;
 				}
 				if (!FModuleManager::Get().IsModuleLoaded(ModuleName))
 				{
-					UE_LOG(LogAutomationTest, Log, TEXT("Loading automation test module: '%s'."), *ModuleName.ToString());
+					UE_LOGF(LogAutomationTest, Log, "Loading automation test module: '%ls'.", *ModuleName.ToString());
 					FModuleManager::Get().LoadModule(ModuleName);
 				}
 			}
@@ -882,7 +882,7 @@ void FAutomationTestFramework::GetValidTestNames( TArray<FAutomationTestInfo>& T
 			if (TimeForGetTests > 10.0)
 			{
 				// Emit a warning if GetTests() takes too long.
-				UE_LOG(LogAutomationTest, Warning, TEXT("Automation Test '%s' took > 10 seconds to return from GetTests(...): %.2fs"), *CurTest->GetTestName(), (float)TimeForGetTests);
+				UE_LOGF(LogAutomationTest, Warning, "Automation Test '%ls' took > 10 seconds to return from GetTests(...): %.2fs", *CurTest->GetTestName(), (float)TimeForGetTests);
 			}
 
 			TestInfo.Append(TestsToAdd);
@@ -961,7 +961,7 @@ void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath, bool
 
 		if (IFileManager::Get().FileExists(*TagsSettingsFilePath))
 		{
-			UE_LOG(LogAutomationTest, Log, TEXT("Loading tags from %s."), *TagsSettingsFilePath);
+			UE_LOGF(LogAutomationTest, Log, "Loading tags from %ls.", *TagsSettingsFilePath);
 			TArray<FString> Lines;
 			if (FFileHelper::LoadFileToStringArray(Lines, *TagsSettingsFilePath))
 			{
@@ -986,7 +986,7 @@ void FAutomationTestFramework::LoadTestTagMappings(const FString& BasePath, bool
 			}
 			else
 			{
-				UE_LOG(LogAutomationTest, Error, TEXT("Could not load mapping file %s"), *TagsSettingsFilePath);
+				UE_LOGF(LogAutomationTest, Error, "Could not load mapping file %ls", *TagsSettingsFilePath);
 			}
 		}
 	}
@@ -1051,7 +1051,7 @@ void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFu
 
 		if (TagsSettingsFilePath.IsEmpty())
 		{
-			UE_LOG(LogAutomationTest, Error, TEXT("Test neither in project path or a restricted engine path, cannot be mapped. Path: %s"), *TestSourcePath);
+			UE_LOGF(LogAutomationTest, Error, "Test neither in project path or a restricted engine path, cannot be mapped. Path: %ls", *TestSourcePath);
 			continue;
 		}
 
@@ -1078,7 +1078,7 @@ void FAutomationTestFramework::SaveTestTagMappings(const TArray<FString>& TestFu
 	AffectedTagConfigPaths.GetKeys(AllConfigsPaths);
 	for (const FString& ConfigPath : AllConfigsPaths)
 	{
-		UE_LOG(LogAutomationTestFramework, Log, TEXT("Saving tags to %s."), *ConfigPath);
+		UE_LOGF(LogAutomationTestFramework, Log, "Saving tags to %ls.", *ConfigPath);
 		AffectedTagConfigPaths[ConfigPath].Write(ConfigPath);
 		AfterConfigSaved.ExecuteIfBound(ConfigPath);
 
@@ -1249,20 +1249,20 @@ void FAutomationTestFramework::DumpAutomationTestExecutionInfo( const TMap<FStri
 		const FString& CurTestName = MapIter.Key();
 		const FAutomationTestExecutionInfo& CurExecutionInfo = MapIter.Value();
 
-		UE_LOG(LogAutomationTest, Log, TEXT("%s: %s (%.2fms)"), *CurTestName, CurExecutionInfo.bSuccessful ? *SuccessMessage : *FailMessage, 1000.0 * CurExecutionInfo.Duration);
+		UE_LOGF(LogAutomationTest, Log, "%ls: %ls (%.2fms)", *CurTestName, CurExecutionInfo.bSuccessful ? *SuccessMessage : *FailMessage, 1000.0 * CurExecutionInfo.Duration);
 
 		for ( const FAutomationExecutionEntry& Entry : CurExecutionInfo.GetEntries() )
 		{
 			switch (Entry.Event.Type )
 			{
 				case EAutomationEventType::Info:
-					UE_LOG(LogAutomationTest, Display, TEXT("%s"), *Entry.Event.Message);
+					UE_LOGF(LogAutomationTest, Display, "%ls", *Entry.Event.Message);
 					break;
 				case EAutomationEventType::Warning:
-					UE_LOG(LogAutomationTest, Warning, TEXT("%s"), *Entry.Event.Message);
+					UE_LOGF(LogAutomationTest, Warning, "%ls", *Entry.Event.Message);
 					break;
 				case EAutomationEventType::Error:
-					UE_LOG(LogAutomationTest, Error, TEXT("%s"), *Entry.Event.Message);
+					UE_LOGF(LogAutomationTest, Error, "%ls", *Entry.Event.Message);
 					break;
 			}
 		}
@@ -1303,9 +1303,9 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 		{
 			if (AutomationTest::bLogTestStateTrace)
 			{
-				UE_LOG(LogAutomationTestStateTrace, Log, TEXT("Test is about to start. Name={%s}"), *CurrentTestFullPath);
+				UE_LOGF(LogAutomationTestStateTrace, Log, "Test is about to start. Name={%ls}", *CurrentTestFullPath);
 			}
-			UE_LOG(LogAutomationTest, Log, TEXT("%s %s is starting at %f"), *CurrentTest->GetBeautifiedTestName(), *Parameters, StartTime);
+			UE_LOGF(LogAutomationTest, Log, "%ls %ls is starting at %f", *CurrentTest->GetBeautifiedTestName(), *Parameters, StartTime);
 		}
 
 		OnTestStartEvent.Broadcast(CurrentTest);
@@ -1331,7 +1331,7 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 				});
 				if (Outcome != AutoRTFM::ETransactionResult::Committed)
 				{
-					UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test failed while committing an AutoRTFM transaction!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+					UE_LOGF(LogAutomationTest, Warning, "%ls %ls: Test failed while committing an AutoRTFM transaction!", *CurrentTest->GetBeautifiedTestName(), *Parameters);
 					bTestSuccessful = false;
 				}
 			}
@@ -1350,13 +1350,13 @@ void FAutomationTestFramework::InternalStartTest( const FString& InTestToRun, co
 				});
 				if (Outcome != AutoRTFM::ETransactionResult::AbortedByRequest)
 				{
-					UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test failed while aborting an AutoRTFM transaction!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+					UE_LOGF(LogAutomationTest, Warning, "%ls %ls: Test failed while aborting an AutoRTFM transaction!", *CurrentTest->GetBeautifiedTestName(), *Parameters);
 					bTestSuccessful = false;
 				}
 			}
 			if (!bTestSuccessful)
 			{
-				UE_LOG(LogAutomationTest, Warning, TEXT("%s %s: Test passes normally, but fails under AutoRTFM!"), *CurrentTest->GetBeautifiedTestName(), *Parameters);
+				UE_LOGF(LogAutomationTest, Warning, "%ls %ls: Test passes normally, but fails under AutoRTFM!", *CurrentTest->GetBeautifiedTestName(), *Parameters);
 			}
 		}
 #endif
@@ -1390,10 +1390,10 @@ bool FAutomationTestFramework::InternalStopTest(FAutomationTestExecutionInfo& Ou
 	EAutomationTestFlags NonSmokeTestFlags = (EAutomationTestFlags_FilterMask & (~EAutomationTestFlags::SmokeFilter));
 	if (!!(RequestedTestFilter & NonSmokeTestFlags))
 	{
-		UE_LOG(LogAutomationTest, Log, TEXT("%s %s ran in %f"), *CurrentTest->GetBeautifiedTestName(), *Parameters, TimeForTest);
+		UE_LOGF(LogAutomationTest, Log, "%ls %ls ran in %f", *CurrentTest->GetBeautifiedTestName(), *Parameters, TimeForTest);
 		if (AutomationTest::bLogTestStateTrace)
 		{
-			UE_LOG(LogAutomationTestStateTrace, Log, TEXT("Test has stopped execution. Name={%s}"), *CurrentTestFullPath);
+			UE_LOGF(LogAutomationTestStateTrace, Log, "Test has stopped execution. Name={%ls}", *CurrentTestFullPath);
 		}
 	}
 
@@ -1479,7 +1479,7 @@ void FAutomationTestFramework::AddAnalyticsItemToCurrentTest( const FString& Ana
 	}
 	else
 	{
-		UE_LOG( LogAutomationTest, Warning, TEXT( "AddAnalyticsItemToCurrentTest() called when no automation test was actively running!" ) );
+		UE_LOGF( LogAutomationTest, Warning, "AddAnalyticsItemToCurrentTest() called when no automation test was actively running!" );
 	}
 }
 

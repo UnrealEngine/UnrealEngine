@@ -1406,7 +1406,7 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 
 	if (!NodeContainer)
 	{
-		UE_LOG(LogInterchangeUSDPipeline, Warning, TEXT("UInterchangeUSDPipeline: Cannot execute pre-import pipeline because NodeContrainer is null"));
+		UE_LOGF(LogInterchangeUSDPipeline, Warning, "UInterchangeUSDPipeline: Cannot execute pre-import pipeline because NodeContrainer is null");
 		return;
 	}
 

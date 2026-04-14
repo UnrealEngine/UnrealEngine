@@ -51,7 +51,7 @@ namespace UE
 				IConcertClientTransactionBridge& TransactionBridge = IConcertSyncClientModule::Get().GetTransactionBridge();
 				TransactionBridge.RegisterTransactionFilter( TEXT( "USD-Main-Filters" ), FOnFilterTransactionDelegate::CreateStatic( &TransactionFilterFunction ) );
 
-				UE_LOG( LogUsd, Log, TEXT( "Added ConcertSync filters for UUsdTransactor" ) );
+				UE_LOGF( LogUsd, Log, "Added ConcertSync filters for UUsdTransactor" );
 			}
 
 			void DisableTransactorFilters()
@@ -59,7 +59,7 @@ namespace UE
 				IConcertClientTransactionBridge& TransactionBridge = IConcertSyncClientModule::Get().GetTransactionBridge();
 				TransactionBridge.UnregisterTransactionFilter( TEXT( "USD-Main-Filters" ) );
 
-				UE_LOG( LogUsd, Log, TEXT( "Removed ConcertSync filters for UUsdTransactor" ) );
+				UE_LOGF( LogUsd, Log, "Removed ConcertSync filters for UUsdTransactor" );
 			}
 		}
 	}

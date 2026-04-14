@@ -82,13 +82,13 @@ ULearningAgentsPPOTrainer* ULearningAgentsPPOTrainer::MakePPOTrainer(
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakePPOTrainer: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakePPOTrainer: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakePPOTrainer: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakePPOTrainer: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -113,67 +113,67 @@ void ULearningAgentsPPOTrainer::SetupPPOTrainer(
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already run!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already run!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InInteractor is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InInteractor is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InInteractor->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InInteractor->GetName());
 		return;
 	}
 
 	if (!InTrainingEnvironment)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InTrainingEnvironment is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InTrainingEnvironment is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InTrainingEnvironment->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InTrainingEnvironment->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InTrainingEnvironment->GetName());
 		return;
 	}
 
 	if (!InPolicy)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InPolicy is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InPolicy is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InPolicy->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InPolicy->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InPolicy->GetName());
 		return;
 	}
 
 	if (!InCritic)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InCritic is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InCritic is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InCritic->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InCritic->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InCritic->GetName());
 		return;
 	}
 
 	if (!Communicator.Trainer || !Communicator.Trainer->IsValid())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Communicator's Trainer is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Communicator's Trainer is nullptr.", *GetName());
 		return;
 	}
 
@@ -225,7 +225,7 @@ void ULearningAgentsPPOTrainer::OnAgentsAdded_Implementation(const TArray<int32>
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -236,7 +236,7 @@ void ULearningAgentsPPOTrainer::OnAgentsRemoved_Implementation(const TArray<int3
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -247,7 +247,7 @@ void ULearningAgentsPPOTrainer::OnAgentsReset_Implementation(const TArray<int32>
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -266,13 +266,13 @@ void ULearningAgentsPPOTrainer::BeginTraining(
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (IsTraining())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Already Training!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Already Training!", *GetName());
 		return;
 	}
 
@@ -288,16 +288,16 @@ void ULearningAgentsPPOTrainer::BeginTraining(
 	TSharedRef<FJsonObject> DataConfigObject = CreateDataConfig();
 	TSharedRef<FJsonObject> TrainerConfigObject = CreateTrainerConfig(TrainingSettings);
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Sending configs..."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Sending configs...", *GetName());
 	SendConfigs(DataConfigObject, TrainerConfigObject);
 
-	UE_LOG(LogLearning, Display, TEXT("%s: Sending initial policy..."), *GetName());
+	UE_LOGF(LogLearning, Display, "%ls: Sending initial policy...", *GetName());
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
 
 	Response = Trainer->SendNetwork(PolicyNetworkId, *Policy->GetPolicyNetworkAsset()->NeuralNetworkData);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending policy to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending policy to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -306,7 +306,7 @@ void ULearningAgentsPPOTrainer::BeginTraining(
 	Response = Trainer->SendNetwork(CriticNetworkId, *Critic->GetCriticNetworkAsset()->NeuralNetworkData);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending critic to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending critic to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -315,7 +315,7 @@ void ULearningAgentsPPOTrainer::BeginTraining(
 	Response = Trainer->SendNetwork(EncoderNetworkId, *Policy->GetEncoderNetworkAsset()->NeuralNetworkData);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending encoder to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending encoder to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -324,7 +324,7 @@ void ULearningAgentsPPOTrainer::BeginTraining(
 	Response = Trainer->SendNetwork(DecoderNetworkId, *Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending decoder to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending decoder to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -473,7 +473,7 @@ void ULearningAgentsPPOTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataC
 	
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Error sending config to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+		UE_LOGF(LogLearning, Error, "%ls: Error sending config to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 		bHasTrainingFailed = true;
 		Trainer->Terminate();
 		return;
@@ -499,7 +499,7 @@ void ULearningAgentsPPOTrainer::EndTraining()
 {
 	if (IsTraining())
 	{
-		UE_LOG(LogLearning, Display, TEXT("%s: Stopping training..."), *GetName());
+		UE_LOGF(LogLearning, Display, "%ls: Stopping training...", *GetName());
 		Trainer->SendStop();
 		DoneTraining();
 	}
@@ -511,19 +511,19 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsTraining())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Training not running."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Training not running.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	// Check Observations, Actions, ActionModifiers, Rewards, and Completions have been completed and have matching iteration number
@@ -539,7 +539,7 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 			TrainingEnvironment->GetRewardIteration(AgentId) == 0 ||
 			TrainingEnvironment->GetCompletionIteration(AgentId) == 0)
 		{
-			UE_LOG(LogLearning, Display, TEXT("%s: Agent with id %i has not completed a full step of observations, action modifiers, actions, rewards, completions and so experience will not be processed for it."), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Display, "%ls: Agent with id %i has not completed a full step of observations, action modifiers, actions, rewards, completions and so experience will not be processed for it.", *GetName(), AgentId);
 			continue;
 		}
 
@@ -548,7 +548,7 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 			Interactor->GetObservationIteration(AgentId) != TrainingEnvironment->GetRewardIteration(AgentId) ||
 			Interactor->GetObservationIteration(AgentId) != TrainingEnvironment->GetCompletionIteration(AgentId))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has non-matching iteration numbers (observation: %i, action: %i, action modifiers: %i, reward: %i, completion: %i). Experience will not be processed for it."), *GetName(), AgentId,
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has non-matching iteration numbers (observation: %i, action: %i, action modifiers: %i, reward: %i, completion: %i). Experience will not be processed for it.", *GetName(), AgentId,
 				Interactor->GetObservationIteration(AgentId),
 				Interactor->GetActionIteration(AgentId),
 				Interactor->GetActionModifierIteration(AgentId),
@@ -569,7 +569,7 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 	{
 		if (TrainingEnvironment->GetAgentCompletion(AgentId) != UE::Learning::ECompletionMode::Running && EpisodeBuffer->GetEpisodeStepNums()[AgentId] == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has completed episode and will be reset but has not generated any experience."), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has completed episode and will be reset but has not generated any experience.", *GetName(), AgentId);
 		}
 	}
 
@@ -615,7 +615,7 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 
 		if (Response != UE::Learning::ETrainerResponse::Success)
 		{
-			UE_LOG(LogLearning, Error, TEXT("%s: Error waiting to push experience to trainer: %s. Check log for additional errors."), *GetName(), UE::Learning::Trainer::GetResponseString(Response));
+			UE_LOGF(LogLearning, Error, "%ls: Error waiting to push experience to trainer: %ls. Check log for additional errors.", *GetName(), UE::Learning::Trainer::GetResponseString(Response));
 			bHasTrainingFailed = true;
 			EndTraining();
 			return;
@@ -637,13 +637,13 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 		{
 			if (NetworkResponses[i] == UE::Learning::ETrainerResponse::Completed)
 			{
-				UE_LOG(LogLearning, Display, TEXT("%s: Trainer completed training."), *GetName());
+				UE_LOGF(LogLearning, Display, "%ls: Trainer completed training.", *GetName());
 				DoneTraining();
 				return;
 			}
 			else if (NetworkResponses[i] != UE::Learning::ETrainerResponse::Success)
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error receiving network (id=%d) from trainer: %s. Check log for errors."), NetworkIds[i], UE::Learning::Trainer::GetResponseString(NetworkResponses[i]));
+				UE_LOGF(LogLearning, Error, "Error receiving network (id=%d) from trainer: %ls. Check log for errors.", NetworkIds[i], UE::Learning::Trainer::GetResponseString(NetworkResponses[i]));
 				bHasTrainingFailed = true;
 				EndTraining();
 				return;
@@ -680,13 +680,13 @@ void ULearningAgentsPPOTrainer::RunTraining(
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (bHasTrainingFailed)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Training has failed. Check log for errors."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Training has failed. Check log for errors.", *GetName());
 
 #if !WITH_EDITOR
 		FGenericPlatformMisc::RequestExitWithStatus(false, 99);
@@ -722,13 +722,13 @@ int32 ULearningAgentsPPOTrainer::GetEpisodeStepNum(const int32 AgentId) const
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return 0.0f;
 	}
 
 	if (!HasAgent(AgentId))
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		UE_LOGF(LogLearning, Error, "%ls: AgentId %d not found in the agents set.", *GetName(), AgentId);
 		return 0.0f;
 	}
 

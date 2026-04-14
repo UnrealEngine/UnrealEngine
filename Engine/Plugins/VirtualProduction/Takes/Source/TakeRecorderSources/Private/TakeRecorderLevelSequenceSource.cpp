@@ -38,7 +38,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderLevelSequenceSource::PreRecording(ULev
 		ALevelSequenceActor* ActorToTrigger = World->SpawnActor<ALevelSequenceActor>();
 		if (!ActorToTrigger)
 		{
-			UE_LOG(LogTakesCore, Display, TEXT("Unabled to spawn actor to trigger: (%s)"), *LevelSequence->GetPathName());
+			UE_LOGF(LogTakesCore, Display, "Unabled to spawn actor to trigger: (%ls)", *LevelSequence->GetPathName());
 			continue;
 		}
 
@@ -68,7 +68,7 @@ void UTakeRecorderLevelSequenceSource::StartRecording(const FTimecode& InSection
 		}
 		else
 		{
-			UE_LOG(LogTakesCore, Display, TEXT("Level sequence (%s) is not initialized for playback"), *ActorToTrigger->GetPathName());
+			UE_LOGF(LogTakesCore, Display, "Level sequence (%ls) is not initialized for playback", *ActorToTrigger->GetPathName());
 		}
 	}
 }

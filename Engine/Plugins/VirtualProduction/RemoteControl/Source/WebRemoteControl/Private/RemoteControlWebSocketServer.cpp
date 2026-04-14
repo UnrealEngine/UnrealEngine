@@ -48,7 +48,7 @@ namespace RemoteControlWebSocketServer
 		TOptional<FRemoteControlWebSocketMessage> ParsedMessage;
 		if (!bSuccess)
 		{
-			UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FString::Format(TEXT("Encountered error while deserializing websocket message. \r\n{0}"), { *ErrorText }));
+			UE_LOGF(LogRemoteControl, Error, "%ls", *FString::Format(TEXT("Encountered error while deserializing websocket message. \r\n{0}"), { *ErrorText }));
 		}
 		else
 		{

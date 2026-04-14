@@ -207,7 +207,7 @@ FZenStoreWriter::~FZenStoreWriter()
 	FEventCountToken Token = CommitPendingEvent.PrepareWait();
 	if (NumCommitPending.load())
 	{
-		UE_LOG(LogZenStoreWriter, Display, TEXT("Flushing pending commits..."));
+		UE_LOGF(LogZenStoreWriter, Display, "Flushing pending commits...");
 		CommitPendingEvent.Wait(Token);
 	}
 
@@ -215,7 +215,7 @@ FZenStoreWriter::~FZenStoreWriter()
 
 	if (PendingPackages.Num())
 	{
-		UE_LOG(LogZenStoreWriter, Warning, TEXT("Pending packages at shutdown!"));
+		UE_LOGF(LogZenStoreWriter, Warning, "Pending packages at shutdown!");
 	}
 }
 
@@ -450,9 +450,9 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 		if (CleanBuild)
 		{
 			bool bOplogDeleted = HttpClient->TryDeleteOplog(ProjectId, OplogId);
-			UE_CLOG(!bOplogDeleted, LogZenStoreWriter, Fatal, TEXT("Failed to delete oplog on the ZenServer"));
+			UE_CLOGF(!bOplogDeleted, LogZenStoreWriter, Fatal, "Failed to delete oplog on the ZenServer");
 
-			UE_LOG(LogZenStoreWriter, Display, TEXT("Deleting %s..."), *OutputPath);
+			UE_LOGF(LogZenStoreWriter, Display, "Deleting %ls...", *OutputPath);
 			const bool bRequireExists = false;
 			const bool bTree = true;
 			IFileManager::Get().DeleteDirectory(*OutputPath, bRequireExists, bTree);
@@ -467,11 +467,11 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 		}
 
 		bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, GetProjectStorePath());
-		UE_CLOG(!bOplogEstablished, LogZenStoreWriter, Fatal, TEXT("Failed to establish oplog on the ZenServer"));
+		UE_CLOGF(!bOplogEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog on the ZenServer");
 
 		if (!Info.bFullBuild)
 		{
-			UE_LOG(LogZenStoreWriter, Display, TEXT("Fetching oplog..."));
+			UE_LOGF(LogZenStoreWriter, Display, "Fetching oplog...");
 
 			TFuture<FIoStatus> FutureOplogStatus = HttpClient->GetOplog(false /* bTrimByReferencedSet*/)
 				.Next([this](TIoStatusOr<FCbObject> OplogStatus)
@@ -527,7 +527,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 					return FIoStatus::Ok;
 				});
 
-			UE_LOG(LogZenStoreWriter, Display, TEXT("Fetching file manifest..."));
+			UE_LOGF(LogZenStoreWriter, Display, "Fetching file manifest...");
 
 			TSet<FString> CopyFromPreviousCookDenyListExtensions;
 			CopyFromPreviousCookDenyListExtensions.Append({ TEXT("ushaderbytecode"),TEXT("assetinfo.json"), TEXT("stinfo"), TEXT("ushaderpipelines") });
@@ -569,20 +569,20 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 					}
 				}
 
-				UE_LOG(LogZenStoreWriter, Display, TEXT("Fetched '%d' file(s) from oplog '%s/%s'"), ZenFileSystemManifest->NumEntries(), *ProjectId, *OplogId);
+				UE_LOGF(LogZenStoreWriter, Display, "Fetched '%d' file(s) from oplog '%ls/%ls'", ZenFileSystemManifest->NumEntries(), *ProjectId, *OplogId);
 			}
 			else
 			{
-				UE_LOG(LogZenStoreWriter, Warning, TEXT("Failed to fetch file(s) from oplog '%s/%s'"), *ProjectId, *OplogId);
+				UE_LOGF(LogZenStoreWriter, Warning, "Failed to fetch file(s) from oplog '%ls/%ls'", *ProjectId, *OplogId);
 			}
 
 			if (FutureOplogStatus.Get().IsOk())
 			{
-				UE_LOG(LogZenStoreWriter, Display, TEXT("Fetched '%d' packages(s) from oplog '%s/%s'"), PackageStoreEntries.Num(), *ProjectId, *OplogId);
+				UE_LOGF(LogZenStoreWriter, Display, "Fetched '%d' packages(s) from oplog '%ls/%ls'", PackageStoreEntries.Num(), *ProjectId, *OplogId);
 			}
 			else
 			{
-				UE_LOG(LogZenStoreWriter, Warning, TEXT("Failed to fetch oplog '%s/%s'"), *ProjectId, *OplogId);
+				UE_LOGF(LogZenStoreWriter, Warning, "Failed to fetch oplog '%ls/%ls'", *ProjectId, *OplogId);
 			}
 		}
 		bInitialized = true;
@@ -611,13 +611,13 @@ void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 			ZenFileSystemManifest->Generate(MetadataDirectoryPath, Info.ReferencedPlugins);
 		}
 		TIoStatusOr<uint64> Status = HttpClient->AppendOp(CreateProjectMetaDataOpPackage("CookOnTheFly"));
-		UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Error, TEXT("Failed to append OpLog. Reason: %s"), *Status.Status().ToString());
+		UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append OpLog. Reason: %ls", *Status.Status().ToString());
 	}
 }
 
 void FZenStoreWriter::EndCook(const FCookInfo& Info)
 {
-	UE_LOG(LogZenStoreWriter, Display, TEXT("Flushing..."));
+	UE_LOGF(LogZenStoreWriter, Display, "Flushing...");
 	
 	FEventCountToken Token = CommitPendingEvent.PrepareWait();
 	if (NumCommitPending.load())
@@ -634,14 +634,14 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 		if (FCbPackage ReferencedSetPackage = CreateReferencedSetOpPackage())
 		{
 			TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(ReferencedSetPackage));
-			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Error, TEXT("Failed to append ReferencedSetOp. Reason: %s"), *Status.Status().ToString());
+			UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append ReferencedSetOp. Reason: %ls", *Status.Status().ToString());
 		}
 		{
 			TIoStatusOr<uint64> Status = HttpClient->EndBuildPass(CreateProjectMetaDataOpPackage("EndCook"));
-			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Error, TEXT("Failed to append OpLog and end the build pass. Reason: %s"), *Status.Status().ToString());
+			UE_CLOGF(!Status.IsOk(), LogZenStoreWriter, Error, "Failed to append OpLog and end the build pass. Reason: %ls", *Status.Status().ToString());
 		}
 	}
-	UE_LOG(LogZenStoreWriter, Display, TEXT("Output:\t%d Public runtime script objects"), PackageStoreOptimizer->GetTotalScriptObjectCount());
+	UE_LOGF(LogZenStoreWriter, Display, "Output:\t%d Public runtime script objects", PackageStoreOptimizer->GetTotalScriptObjectCount());
 }
 
 FZenStoreWriter::ZenHostInfo FZenStoreWriter::GetHostInfo() const
@@ -711,7 +711,7 @@ void FZenStoreWriter::CommitPackage(FCommitPackageInfo&& Info)
 			// it will be an empty pointer, which is what we want.
 			if (ExistingPackageHashes.IsValid())
 			{
-				UE_LOG(LogZenStoreWriter, Error, TEXT("FZenStoreWriter commiting the same package twice during a cook! (%s)"), *Info.PackageName.ToString());
+				UE_LOGF(LogZenStoreWriter, Error, "FZenStoreWriter commiting the same package twice during a cook! (%ls)", *Info.PackageName.ToString());
 			}
 			ExistingPackageHashes = ExistingState.PackageHashes;
 		}
@@ -1003,15 +1003,15 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 		TIoStatusOr<uint64> Status = HttpClient->AppendOp(OplogEntry);
 		if (!Status.IsOk())
 		{
-			UE_LOG(LogZenStoreWriter, Warning, TEXT("Failed to commit oplog entry '%s' to Zen, retrying: Reason: %s"), *CommitInfo.PackageName.ToString(), *Status.Status().ToString());
+			UE_LOGF(LogZenStoreWriter, Warning, "Failed to commit oplog entry '%ls' to Zen, retrying: Reason: %ls", *CommitInfo.PackageName.ToString(), *Status.Status().ToString());
 			Status = HttpClient->AppendOp(MoveTemp(OplogEntry));
 			if (!Status.IsOk())
 			{
-				UE_LOG(LogZenStoreWriter, Error, TEXT("Failed to commit oplog entry '%s' to Zen: Reason: %s"), *CommitInfo.PackageName.ToString(), *Status.Status().ToString());
+				UE_LOGF(LogZenStoreWriter, Error, "Failed to commit oplog entry '%ls' to Zen: Reason: %ls", *CommitInfo.PackageName.ToString(), *Status.Status().ToString());
 			}
 			else
 			{
-				UE_LOG(LogZenStoreWriter, Verbose, TEXT("Commit oplog entry '%s' to Zen succeeded on retry"), *CommitInfo.PackageName.ToString());
+				UE_LOGF(LogZenStoreWriter, Verbose, "Commit oplog entry '%ls' to Zen succeeded on retry", *CommitInfo.PackageName.ToString());
 			}
 		}
 	}
@@ -1507,7 +1507,7 @@ void FZenStoreWriter::UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusCo
 		{
 			if (!FPackageName::IsScriptPackage(WriteToString<128>(Context.PackageName)))
 			{
-				UE_LOG(LogZenStoreWriter, Verbose, TEXT("UpdatePackageModifiedStatus called with package %s that is not in the oplog."),
+				UE_LOGF(LogZenStoreWriter, Verbose, "UpdatePackageModifiedStatus called with package %ls that is not in the oplog.",
 					*Context.PackageName.ToString());
 			}
 			return;
@@ -1653,7 +1653,7 @@ bool FZenStoreWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjec
 			ExistingPackageHashes = ThisPackageHashes;
 			if (bAlreadyExisted)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("FZenStoreWriter encountered the same package twice in a cook! (%s)"),
+				UE_LOGF(LogSavePackage, Error, "FZenStoreWriter encountered the same package twice in a cook! (%ls)",
 					*PackageName.ToString());
 			}
 		}
@@ -1730,7 +1730,7 @@ void FZenStoreWriter::CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageO
 		}
 
 		FString ManifestPath = FPaths::Combine(MetadataDirectoryPath, TEXT("zenfs.manifest"));
-		UE_LOG(LogZenStoreWriter, Display, TEXT("Saving Zen filesystem manifest '%s'"), *ManifestPath);
+		UE_LOGF(LogZenStoreWriter, Display, "Saving Zen filesystem manifest '%ls'", *ManifestPath);
 		ZenFileSystemManifest->Save(*ManifestPath);
 	}
 

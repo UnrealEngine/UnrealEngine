@@ -43,7 +43,7 @@ FDMComponentPathSegment FDMComponentPath::GetFirstSegment()
 
 	if (!Segment.Token.FindChar(ParameterOpen, OpenPosition))
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Malformed component path: %s"), PathSegment.GetData());
+		UE_LOGF(LogDynamicMaterial, Error, "Malformed component path: %ls", PathSegment.GetData());
 		return Segment;
 	}
 
@@ -52,12 +52,12 @@ FDMComponentPathSegment FDMComponentPath::GetFirstSegment()
 
 	if (Segment.Token.IsEmpty())
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Malformed component path token: %s"), PathSegment.GetData());
+		UE_LOGF(LogDynamicMaterial, Error, "Malformed component path token: %ls", PathSegment.GetData());
 	}
 
 	if (Segment.Parameter.IsEmpty())
 	{
-		UE_LOG(LogDynamicMaterial, Error, TEXT("Malformed component path parameter: %s"), PathSegment.GetData());
+		UE_LOGF(LogDynamicMaterial, Error, "Malformed component path parameter: %ls", PathSegment.GetData());
 	}
 
 	return Segment;

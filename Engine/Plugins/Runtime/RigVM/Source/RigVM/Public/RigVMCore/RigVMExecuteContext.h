@@ -350,15 +350,15 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 		{
 			if(InLogSettings.Severity == EMessageSeverity::Error)
 			{
-				UE_LOG(LogRigVM, Error, TEXT("Instruction %d: %s"), InstructionIndex, *InMessage);
+				UE_LOGF(LogRigVM, Error, "Instruction %d: %ls", InstructionIndex, *InMessage);
 			}
 			else if(InLogSettings.Severity == EMessageSeverity::Warning)
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("Instruction %d: %s"), InstructionIndex, *InMessage);
+				UE_LOGF(LogRigVM, Warning, "Instruction %d: %ls", InstructionIndex, *InMessage);
 			}
 			else
 			{
-				UE_LOG(LogRigVM, Display, TEXT("Instruction %d: %s"), InstructionIndex, *InMessage);
+				UE_LOGF(LogRigVM, Display, "Instruction %d: %ls", InstructionIndex, *InMessage);
 			}
 		}
 	}

@@ -69,10 +69,10 @@ void UMovieGraphDeferredRenderPassNode::SetupImpl(const FMovieGraphRenderPassSet
 				if (RendererInstance)
 				{
 					// Conflict: multiple factories want to override this layer
-					UE_LOG(LogMovieRenderPipeline, Warning,
-						TEXT("Deferred pass factory conflict for layer '%s': "
-							 "'%s' was already selected, ignoring '%s'. "
-							 "Multiple plugins are trying to override the deferred renderer for the same layer."),
+					UE_LOGF(LogMovieRenderPipeline, Warning,
+						"Deferred pass factory conflict for layer '%ls': "
+							 "'%ls' was already selected, ignoring '%ls'. "
+							 "Multiple plugins are trying to override the deferred renderer for the same layer.",
 						*LayerData.LayerName, *WinningFactory.ToString(), *Entry.Name.ToString());
 				}
 				else

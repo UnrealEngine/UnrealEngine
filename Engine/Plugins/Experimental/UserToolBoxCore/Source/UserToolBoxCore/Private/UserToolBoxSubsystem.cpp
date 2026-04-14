@@ -159,7 +159,7 @@ TArray<FAssetData> UUserToolboxSubsystem::GetAvailableTabList()
 		UUserToolBoxBaseTab* Tab=Cast<UUserToolBoxBaseTab>(AssetData.GetAsset());
 		if (Tab==nullptr)
 		{
-			UE_LOG(LogTemp,Warning,TEXT("Unable to load %s"),*AssetData.PackageName.ToString())
+			UE_LOGF(LogTemp,Warning,"Unable to load %ls",*AssetData.PackageName.ToString())
 			continue;
 		}
 		TabList.Add(AssetData);
@@ -303,7 +303,7 @@ void UUserToolboxSubsystem::RefreshIcons()
 					
 					if (!FPaths::DirectoryExists(DirPath))
 					{
-						UE_LOG(LogUserToolBoxCore,Error,TEXT(" directory doesn't exist: %s"),*DirPath);
+						UE_LOGF(LogUserToolBoxCore,Error," directory doesn't exist: %ls",*DirPath);
 						continue;
 					}
 					
@@ -486,11 +486,11 @@ void UUserToolboxSubsystem::RegisterDrawer()
 				});
 				WidgetDrawerConfig.OnDrawerDismissedDelegate=FOnStatusBarDrawerDismissed::CreateLambda([]( const TSharedPtr<SWidget>& widget)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Dismissed"))
+					UE_LOGF(LogTemp, Warning, "Dismissed")
 				});
 				WidgetDrawerConfig.OnDrawerOpenedDelegate=FOnStatusBarDrawerOpened::CreateLambda([](FName StatusBarName)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("openned %s"),*StatusBarName.ToString());
+					UE_LOGF(LogTemp, Warning, "openned %ls",*StatusBarName.ToString());
 				});
 				RegisteredDrawer.Add(FName(TabName));
 				StatusBarSubsystem->RegisterDrawer("LevelEditor.StatusBar",MoveTemp(WidgetDrawerConfig));				

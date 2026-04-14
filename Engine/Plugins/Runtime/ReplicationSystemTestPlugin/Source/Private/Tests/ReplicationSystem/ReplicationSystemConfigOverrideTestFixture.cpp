@@ -76,7 +76,7 @@ void FReplicationSystemConfigOverrideRPCTestFixture::DestroyClient(FReplicationS
 {
 	if (!Clients.Remove(Client))
 	{
-		UE_LOG(LogIris, Warning, TEXT("Unable to find FReplicationSystemTestClient %p for destroy. NOT destroying."), Client);
+		UE_LOGF(LogIris, Warning, "Unable to find FReplicationSystemTestClient %p for destroy. NOT destroying.", Client);
 		return;
 	}
 

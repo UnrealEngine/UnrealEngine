@@ -2129,7 +2129,7 @@ namespace Nanite
 
 	void FRayTracingManager::ResetPageInstallationState()
 	{
-		//UE_LOG(LogRenderer, Warning, TEXT("FRayTracingManager::ResetPageInstallationState()\n"));
+		//UE_LOGF(LogRenderer, Warning, "FRayTracingManager::ResetPageInstallationState()\n");
 
 		// reset page installation state (forces all installed pages to be processed again)
 

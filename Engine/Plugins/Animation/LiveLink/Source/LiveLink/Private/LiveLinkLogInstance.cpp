@@ -437,14 +437,14 @@ void FLiveLinkLogInstance::LogMessage(EMessageSeverity::Type Severity, const FSt
 	switch (Severity)
 	{
 	case EMessageSeverity::Error:
-		UE_LOG(LogLiveLink, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogLiveLink, Error, "%ls", *Message);
 		break;
 	case EMessageSeverity::PerformanceWarning:
 	case EMessageSeverity::Warning:
-		UE_LOG(LogLiveLink, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogLiveLink, Warning, "%ls", *Message);
 		break;
 	default:
-		UE_LOG(LogLiveLink, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogLiveLink, Log, "%ls", *Message);
 		break;
 	}
 }

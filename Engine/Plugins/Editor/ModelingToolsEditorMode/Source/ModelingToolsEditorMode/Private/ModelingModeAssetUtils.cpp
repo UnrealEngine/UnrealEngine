@@ -111,7 +111,7 @@ FString UE::Modeling::GetGlobalAssetRootPath()
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("Could not create global asset root path. Faiure Reason: %s"), *FailureReason);
+		UE_LOGF(LogTemp, Error, "Could not create global asset root path. Faiure Reason: %ls", *FailureReason);
 		return {};
 	}
 }

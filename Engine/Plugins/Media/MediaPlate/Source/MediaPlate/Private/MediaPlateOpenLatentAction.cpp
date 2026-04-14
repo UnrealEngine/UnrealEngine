@@ -44,13 +44,13 @@ FMediaPlateOpenLatentAction::FMediaPlateOpenLatentAction(const FLatentActionInfo
 		}
 		else
 		{
-			UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Failed initial open: %s"), OutputLink, *URL);
+			UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Failed initial open: %ls", OutputLink, *URL);
 			bSawError = true;
 		}
 	}
 	else
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Failed initial open because no media source given"), OutputLink);
+		UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Failed initial open because no media source given", OutputLink);
 		bSawError = true;
 	}
 }
@@ -67,7 +67,7 @@ void FMediaPlateOpenLatentAction::UpdateOperation(FLatentResponse& InResponse)
 {
 	if (bSawMediaOpenFailed)
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Saw media open failed event. %s"), OutputLink, *URL);
+		UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Saw media open failed event. %ls", OutputLink, *URL);
 		FailedOperation(InResponse);
 		return;
 	}
@@ -76,7 +76,7 @@ void FMediaPlateOpenLatentAction::UpdateOperation(FLatentResponse& InResponse)
 
 	if (!MediaPlateComponent)
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Media Plate Component object was deleted. %s"), OutputLink, *URL);
+		UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Media Plate Component object was deleted. %ls", OutputLink, *URL);
 		FailedOperation(InResponse);
 		return;
 	}
@@ -87,35 +87,35 @@ void FMediaPlateOpenLatentAction::UpdateOperation(FLatentResponse& InResponse)
 	
 	if (!MediaPlayer || !CurrentMediaPlayer || MediaPlayer != CurrentMediaPlayer)
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Media player object was deleted. %s"), OutputLink, *URL);
+		UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Media player object was deleted. %ls", OutputLink, *URL);
 		FailedOperation(InResponse);
 		return;
 	}
 
 	if (bSawError || MediaPlayer->HasError())
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Media player is in Error state. %s"), OutputLink, *URL);
+		UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Media player is in Error state. %ls", OutputLink, *URL);
 		FailedOperation(InResponse);
 		return;
 	}
 
 	if (MediaPlayer->IsClosed() || bSawMediaClosed)
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Media player is closed. %s"), OutputLink, *URL);
+		UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Media player is closed. %ls", OutputLink, *URL);
 		FailedOperation(InResponse);
 		return;
 	}
 
 	if (MediaPlayer->IsPreparing())
 	{
-		UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Is preparing ... %s (Time out in %f seconds)"), OutputLink, *URL,  TimeRemaining);
+		UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Is preparing ... %ls (Time out in %f seconds)", OutputLink, *URL,  TimeRemaining);
 	}
 	else if (MediaPlayer->IsReady())
 	{
 		if (!bSawIsReady)
 		{
 			// Show this only once when the state is reached.
-			UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: IsReady() ... %s"), OutputLink, *URL);
+			UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: IsReady() ... %ls", OutputLink, *URL);
 			bSawIsReady = true;
 		}
 
@@ -126,14 +126,14 @@ void FMediaPlateOpenLatentAction::UpdateOperation(FLatentResponse& InResponse)
 	}
 	else
 	{
-		UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Waiting for IsReady() ... %s (Time out in %f seconds)"), OutputLink, *URL, TimeRemaining);
+		UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Waiting for IsReady() ... %ls (Time out in %f seconds)", OutputLink, *URL, TimeRemaining);
 	}
 
 	// Update Timed out
 	TimeRemaining -= InResponse.ElapsedTime();
 	if (TimeRemaining <= 0.0f)
 	{
-		UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Timed out. %s"), OutputLink, *URL);
+		UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Timed out. %ls", OutputLink, *URL);
 		FailedOperation(InResponse);
 		return;
 	}
@@ -219,13 +219,13 @@ FMediaPlateOpenLatentAction::OperationUpdateResult FMediaPlateOpenLatentAction::
 			
 			if (SeekTime < FTimespan::FromSeconds(0) || SeekTime > InMediaPlayer->GetDuration())
 			{
-				UE_LOG(LogMediaPlate, Warning, TEXT("[%d] Media Plate Open Latent: Media player seeking to time out of bounds. Seek: %s, Duration: %s, URL: %s"),
+				UE_LOGF(LogMediaPlate, Warning, "[%d] Media Plate Open Latent: Media player seeking to time out of bounds. Seek: %ls, Duration: %ls, URL: %ls",
 					OutputLink, *SeekTime.ToString(), *InMediaPlayer->GetDuration().ToString(), *URL);
 				FailedOperation(InResponse);
 				return OperationUpdateResult::Completed;
 			}
 			
-			UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Waiting for seek completed event ... (Time out in %f seconds)"), OutputLink, TimeRemaining);
+			UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Waiting for seek completed event ... (Time out in %f seconds)", OutputLink, TimeRemaining);
 		}
 		else
 		{
@@ -234,7 +234,7 @@ FMediaPlateOpenLatentAction::OperationUpdateResult FMediaPlateOpenLatentAction::
 	}
 	else
 	{
-		UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Waiting for opened event ... (Time out in %f seconds)"), OutputLink, TimeRemaining);
+		UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Waiting for opened event ... (Time out in %f seconds)", OutputLink, TimeRemaining);
 	}
 
 	return OperationUpdateResult::Continue;
@@ -249,23 +249,23 @@ FMediaPlateOpenLatentAction::OperationUpdateResult FMediaPlateOpenLatentAction::
 		// The aspect ratio will change when we have something.
 		if (Texture && Texture->CurrentAspectRatio != 0.0f)
 		{
-			UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Triggering output pin after media texture ready. Success: %d, %s"), OutputLink, OutSuccess, *URL);
+			UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Triggering output pin after media texture ready. Success: %d, %ls", OutputLink, OutSuccess, *URL);
 			CompleteOperation(InResponse);
 			return OperationUpdateResult::Completed;
 		}
 
-		UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Waiting for texture ... (Time out in %f seconds)"), OutputLink, TimeRemaining);	
+		UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Waiting for texture ... (Time out in %f seconds)", OutputLink, TimeRemaining);	
 		return OperationUpdateResult::Continue;
 	}
 	
-	UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Triggering output pin after seek completed. Success: %d, %s"), OutputLink, OutSuccess, *URL);
+	UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Triggering output pin after seek completed. Success: %d, %ls", OutputLink, OutSuccess, *URL);
 	CompleteOperation(InResponse);
 	return OperationUpdateResult::Completed;
 }
 
 void FMediaPlateOpenLatentAction::OnMediaEvent(EMediaEvent InEvent)
 {
-	UE_LOG(LogMediaPlate, Verbose, TEXT("[%d] Media Plate Open Latent: Saw event: %s"), OutputLink, *MediaUtils::EventToString(InEvent));
+	UE_LOGF(LogMediaPlate, Verbose, "[%d] Media Plate Open Latent: Saw event: %ls", OutputLink, *MediaUtils::EventToString(InEvent));
 
 	switch (InEvent)
 	{

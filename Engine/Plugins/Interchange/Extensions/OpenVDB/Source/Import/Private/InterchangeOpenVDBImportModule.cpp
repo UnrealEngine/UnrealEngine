@@ -53,11 +53,11 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 				FInterchangePipelineStack& PipelineStack = SceneImportSettings.PipelineStacks[DefaultPipelineStack];
 				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
 
-				UE_LOG(LogInterchangeOpenVDBImport, Log, TEXT("InterchangeOpenVDB's pipelines added to default Scene pipeline stack, %s"), *DefaultPipelineStack.ToString());
+				UE_LOGF(LogInterchangeOpenVDBImport, Log, "InterchangeOpenVDB's pipelines added to default Scene pipeline stack, %ls", *DefaultPipelineStack.ToString());
 			}
 			else
 			{
-				UE_LOG(LogInterchangeOpenVDBImport, Warning, TEXT("Cannot find Interchange default Scene's stack to add pipelines. InterchangeOpenVDB level import may not work properly."));
+				UE_LOGF(LogInterchangeOpenVDBImport, Warning, "Cannot find Interchange default Scene's stack to add pipelines. InterchangeOpenVDB level import may not work properly.");
 			}
 		}
 
@@ -71,11 +71,11 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 				FInterchangePipelineStack& AssetStack = AssetImportSettings.PipelineStacks[DefaultPipelineStack];
 				AssetStack.PerTranslatorPipelines.Add(TranslatorPipelines);
 
-				UE_LOG(LogInterchangeOpenVDBImport, Log, TEXT("InterchangeOpenVDB's pipelines added to default Asset pipeline stack, %s"), *DefaultPipelineStack.ToString());
+				UE_LOGF(LogInterchangeOpenVDBImport, Log, "InterchangeOpenVDB's pipelines added to default Asset pipeline stack, %ls", *DefaultPipelineStack.ToString());
 			}
 			else
 			{
-				UE_LOG(LogInterchangeOpenVDBImport, Warning, TEXT("Cannot find Interchange default Asset's stack to add pipelines. InterchangeOpenVDB asset import may not work properly."));
+				UE_LOGF(LogInterchangeOpenVDBImport, Warning, "Cannot find Interchange default Asset's stack to add pipelines. InterchangeOpenVDB asset import may not work properly.");
 			}
 
 			if (AssetImportSettings.DefaultPipelineStackOverride.Contains(EInterchangeTranslatorAssetType::Textures))
@@ -101,7 +101,7 @@ void FInterchangeOpenVDBImportModule::StartupModule()
 				}
 				else
 				{
-					UE_LOG(LogInterchangeOpenVDBImport, Warning, TEXT("Cannot find Interchange default Textures's stack to add pipelines. InterchangeOpenVDB Texture import may not work properly."));
+					UE_LOGF(LogInterchangeOpenVDBImport, Warning, "Cannot find Interchange default Textures's stack to add pipelines. InterchangeOpenVDB Texture import may not work properly.");
 				}
 			}
 		}

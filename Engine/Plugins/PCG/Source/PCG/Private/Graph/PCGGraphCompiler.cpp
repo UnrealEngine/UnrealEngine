@@ -114,7 +114,7 @@ UPCGComputeGraph* FPCGGraphCompilerCache::GetCompiledComputeGraph(const UPCGGrap
 #if WITH_EDITOR
 void FPCGGraphCompilerCache::RemoveFromCache(UPCGGraph* InGraph)
 {
-	UE_LOG(LogPCG, Verbose, TEXT("FPCGGraphCompilerCache::RemoveFromCache '%s'"), *InGraph->GetName());
+	UE_LOGF(LogPCG, Verbose, "FPCGGraphCompilerCache::RemoveFromCache '%ls'", *InGraph->GetName());
 
 	check(InGraph);
 	RemoveFromCacheRecursive(InGraph);
@@ -1350,7 +1350,7 @@ void FPCGGraphCompiler::CompileTopGraph(UPCGGraph* InGraph, uint32 GenerationGri
 		return;
 	}
 
-	UE_LOG(LogPCG, Verbose, TEXT("FPCGGraphCompiler::CompileTopGraph '%s' grid: %u"), *InGraph->GetName(), GenerationGridSize);
+	UE_LOGF(LogPCG, Verbose, "FPCGGraphCompiler::CompileTopGraph '%ls' grid: %u", *InGraph->GetName(), GenerationGridSize);
 
 	// Build from non-top tasks
 	FPCGStackContext StackContext;

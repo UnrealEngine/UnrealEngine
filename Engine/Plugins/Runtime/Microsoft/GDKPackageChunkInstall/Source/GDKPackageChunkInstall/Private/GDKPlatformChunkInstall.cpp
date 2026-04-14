@@ -43,7 +43,7 @@ static inline uint32 FromUnrealChunkID( uint32 UnrealChunkID ) { return UnrealCh
 
 FGDKPlatformChunkInstall::FGDKPlatformChunkInstall()
 {
-	UE_LOG(LogChunkInstaller, Display, TEXT("GDK platform chunk installer created"));
+	UE_LOGF(LogChunkInstaller, Display, "GDK platform chunk installer created");
 
 	HRESULT hResult;
 
@@ -51,14 +51,14 @@ FGDKPlatformChunkInstall::FGDKPlatformChunkInstall()
 	bIsPackaged = XPackageIsPackagedProcess();
 	if (!bIsPackaged)
 	{
-		UE_LOG( LogChunkInstaller, Log, TEXT("not a packaged process - no chunk installation required") );
+		UE_LOGF( LogChunkInstaller, Log, "not a packaged process - no chunk installation required" );
 		return;
 	}
 
 	// cache package identifier
 	FMemory::Memzero(PackageIdentifier);
 	hResult = XPackageGetCurrentProcessPackageIdentifier(XPACKAGE_IDENTIFIER_MAX_LENGTH, PackageIdentifier);
-	UE_CLOG( FAILED(hResult), LogChunkInstaller, Fatal, TEXT("Failed to get process package identifier. 0x%X"), hResult );
+	UE_CLOGF( FAILED(hResult), LogChunkInstaller, Fatal, "Failed to get process package identifier. 0x%X", hResult );
 
 #if !WITH_CHUNKINSTALL_ASYNC_INIT
 #if USE_GDK_PACKAGE_MANIFEST_INIT
@@ -75,7 +75,7 @@ FGDKPlatformChunkInstall::FGDKPlatformChunkInstall()
 	};
 
 	hResult = XPackageEnumeratePackages( XPackageKind::Game, XPackageEnumerationScope::ThisOnly, this, EnumeratePackageCallback );
-	UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageEnumeratePackages failed: 0x%X"), hResult);	
+	UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageEnumeratePackages failed: 0x%X", hResult);	
 #endif //USE_GDK_PACKAGE_MANIFEST_INIT
 #endif //WITH_CHUNKINSTALL_ASYNC_INIT
 }
@@ -99,7 +99,7 @@ bool FGDKPlatformChunkInstall::IsAvailable() const
 
 bool FGDKPlatformChunkInstall::MountPaks(uint32 UnrealChunkID)
 {
-	UE_LOG(LogChunkInstaller, Log, TEXT("Mounting pak files from chunk %i."), UnrealChunkID);
+	UE_LOGF(LogChunkInstaller, Log, "Mounting pak files from chunk %i.", UnrealChunkID);
 
 	// find and mount all pak files
 	const TArray<FString> PakchunkFiles = IGDKPackageManifestModule::Get().GetPakFilesInChunk(UnrealChunkID);
@@ -112,11 +112,11 @@ bool FGDKPlatformChunkInstall::MountPaks(uint32 UnrealChunkID)
 
 		if (PakFile)
 		{
-			UE_LOG(LogChunkInstaller, Log, TEXT("Successfully mounted %s"), *PakchunkFile);
+			UE_LOGF(LogChunkInstaller, Log, "Successfully mounted %ls", *PakchunkFile);
 		}
 		else
 		{
-			UE_LOG(LogChunkInstaller, Log, TEXT("Failed to mount %s"), *PakchunkFile);
+			UE_LOGF(LogChunkInstaller, Log, "Failed to mount %ls", *PakchunkFile);
 		}
 
 		bChunkMounted &= (PakFile != nullptr);
@@ -130,7 +130,7 @@ bool FGDKPlatformChunkInstall::MountPaks(uint32 UnrealChunkID)
 		}
 		else
 		{
-			UE_LOG(LogChunkInstaller, Warning, TEXT("Chunk %i couldn't be mounted."), UnrealChunkID);
+			UE_LOGF(LogChunkInstaller, Warning, "Chunk %i couldn't be mounted.", UnrealChunkID);
 			InstallDelegate.Broadcast(UnrealChunkID, false);
 		}
 	};
@@ -149,7 +149,7 @@ bool FGDKPlatformChunkInstall::MountPaks(uint32 UnrealChunkID)
 
 bool FGDKPlatformChunkInstall::UnMountPaks(uint32 UnrealChunkID)
 {
-	UE_LOG(LogChunkInstaller, Log, TEXT("Unmounting pak files from chunk %i."), UnrealChunkID);
+	UE_LOGF(LogChunkInstaller, Log, "Unmounting pak files from chunk %i.", UnrealChunkID);
 
 	// find and unmount all pak files
 	const TArray<FString> PakchunkFiles = IGDKPackageManifestModule::Get().GetPakFilesInChunk(UnrealChunkID);
@@ -162,11 +162,11 @@ bool FGDKPlatformChunkInstall::UnMountPaks(uint32 UnrealChunkID)
 
 		if (bPakFileUnmounted)
 		{
-			UE_LOG(LogChunkInstaller, Log, TEXT("Successfully unmounted %s"), *PakchunkFile);
+			UE_LOGF(LogChunkInstaller, Log, "Successfully unmounted %ls", *PakchunkFile);
 		}
 		else
 		{
-			UE_LOG(LogChunkInstaller, Log, TEXT("Failed to unmount %s"), *PakchunkFile);
+			UE_LOGF(LogChunkInstaller, Log, "Failed to unmount %ls", *PakchunkFile);
 		}
 
 		bChunkUnmounted &= bPakFileUnmounted;
@@ -174,7 +174,7 @@ bool FGDKPlatformChunkInstall::UnMountPaks(uint32 UnrealChunkID)
 
 	if (!bChunkUnmounted)
 	{
-		UE_LOG(LogChunkInstaller, Warning, TEXT("Streaming Install Chunk %i couldn't be unmounted."), UnrealChunkID);
+		UE_LOGF(LogChunkInstaller, Warning, "Streaming Install Chunk %i couldn't be unmounted.", UnrealChunkID);
 	}
 
 	return bChunkUnmounted;
@@ -232,7 +232,7 @@ void FGDKPlatformChunkInstall::AsyncInit( TFunction<void(bool/*bSuccess*/)> OnIn
 			return true;
 		};
 		HRESULT hResult = XPackageEnumeratePackages( XPackageKind::Game, XPackageEnumerationScope::ThisOnly, this, EnumeratePackageCallback );
-		UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageEnumeratePackages failed: 0x%X"), hResult);
+		UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageEnumeratePackages failed: 0x%X", hResult);
 		bSuccess = SUCCEEDED(hResult);
 #endif // USE_GDK_PACKAGE_MANIFEST_INIT
 
@@ -249,7 +249,7 @@ void FGDKPlatformChunkInstall::AsyncInit( TFunction<void(bool/*bSuccess*/)> OnIn
 #if !USE_GDK_PACKAGE_MANIFEST_INIT
 void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& Details)
 {
-	UE_LOG(LogChunkInstaller, Display, TEXT("Enumerating package %s (%d.%d.%d.%d) %s"), UTF8_TO_TCHAR(Details.packageIdentifier), Details.version.major, Details.version.minor, Details.version.build, Details.version.revision, Details.installing ? TEXT(" - installing") : TEXT("") );
+	UE_LOGF(LogChunkInstaller, Display, "Enumerating package %ls (%d.%d.%d.%d) %ls", UTF8_TO_TCHAR(Details.packageIdentifier), Details.version.major, Details.version.minor, Details.version.build, Details.version.revision, Details.installing ? TEXT(" - installing") : TEXT("") );
 	FScopeLock Lock(&ChunkDataLock);
 
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XPackageEnumerateChunkAvailability / XPackageEnumerateFeatures / XPackageGetUserLocale are not safe to call on a time-sensitive thread
@@ -262,7 +262,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 		*((bool*)Context) = true; 
 		return false;
 	});
-	UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageEnumerateFeatures failed: 0x%X"), hResult);
+	UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageEnumerateFeatures failed: 0x%X", hResult);
 
 	// enumerate all chunks
 	hResult = XPackageEnumerateChunkAvailability( Details.packageIdentifier, XPackageChunkSelectorType::Chunk, this, [](void* Context, const XPackageChunkSelector* Selector, XPackageChunkAvailability Availability)
@@ -274,7 +274,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 		}
 		return true;
 	});
-	UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageEnumerateChunkAvailability (chunks) failed: 0x%X"), hResult);
+	UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageEnumerateChunkAvailability (chunks) failed: 0x%X", hResult);
 
 	// enumerate all Languages
 	hResult = XPackageEnumerateChunkAvailability( Details.packageIdentifier, XPackageChunkSelectorType::Language, this, [](void* Context, const XPackageChunkSelector* Selector, XPackageChunkAvailability Availability)
@@ -286,7 +286,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 		This->NamedChunkMonitors.Emplace(NamedChunk, new FChunkMonitor(*This, *Selector, Availability) );
 		return true;
 	});
-	UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageEnumerateChunkAvailability (languages) failed: 0x%X"), hResult);
+	UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageEnumerateChunkAvailability (languages) failed: 0x%X", hResult);
 
 
 	if (bPackageHasFeatures)
@@ -301,7 +301,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 			This->NamedChunkMonitors.Emplace(NamedChunk, new FChunkMonitor(*This, *Selector, Availability) );
 			return true;
 		});
-		UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageEnumerateChunkAvailability (features) failed: 0x%X"), hResult);
+		UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageEnumerateChunkAvailability (features) failed: 0x%X", hResult);
 	}
 	else
 	{
@@ -315,17 +315,17 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 			This->NamedChunkMonitors.Emplace(NamedChunk, new FChunkMonitor(*This, *Selector, Availability) );
 			return true;
 		});
-		UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageEnumerateChunkAvailability (tags) failed: 0x%X"), hResult);
+		UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageEnumerateChunkAvailability (tags) failed: 0x%X", hResult);
 	}
 
-	UE_LOG(LogChunkInstaller, Display, TEXT("Finished enumerating package chunks:"));
+	UE_LOGF(LogChunkInstaller, Display, "Finished enumerating package chunks:");
 	for (const FName& NamedChunk : OnDemandChunks)
 	{
-		UE_LOG(LogChunkInstaller, Display, TEXT("\tOnDemand: %s"), *NamedChunk.ToString());
+		UE_LOGF(LogChunkInstaller, Display, "\tOnDemand: %ls", *NamedChunk.ToString());
 	}
 	for (const FName& NamedChunk : LanguageChunks)
 	{
-		UE_LOG(LogChunkInstaller, Display, TEXT("\tLanguage: %s"), *NamedChunk.ToString());
+		UE_LOGF(LogChunkInstaller, Display, "\tLanguage: %ls", *NamedChunk.ToString());
 	}
 
 
@@ -340,10 +340,10 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 		}
 		else
 		{
-			UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageGetUserLocale failed: 0x%X"), hResult);
+			UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageGetUserLocale failed: 0x%X", hResult);
 			PackageLocale = FPlatformMisc::GetDefaultLocale();
 		}
-		UE_LOG(LogChunkInstaller, Display, TEXT("Using package locale: %s"), *PackageLocale);
+		UE_LOGF(LogChunkInstaller, Display, "Using package locale: %ls", *PackageLocale);
 	}
 
 	// read stage id overrides from the target settings
@@ -374,7 +374,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 
 
 	const TArray<FGDKPackageManifestChunk>& AllChunks = IGDKPackageManifestModule::Get().GetChunks();
-	UE_LOG(LogChunkInstaller, Display, TEXT("%d chunks in manifest"), AllChunks.Num());
+	UE_LOGF(LogChunkInstaller, Display, "%d chunks in manifest", AllChunks.Num());
 
 	for (const FGDKPackageManifestChunk& Chunk : AllChunks)
 	{
@@ -384,7 +384,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 		{
 			FName NamedChunk(*Chunk.Tag);
 			InitialNamedChunksMap.Add(NamedChunk, Chunk.UnrealChunkID);
-			UE_LOG(LogChunkInstaller, Display, TEXT("\tInitial chunk %s -> %d"), *NamedChunk.ToString(), Chunk.UnrealChunkID);
+			UE_LOGF(LogChunkInstaller, Display, "\tInitial chunk %ls -> %d", *NamedChunk.ToString(), Chunk.UnrealChunkID);
 		}
 
 		// cache all named chunks that are not available in the current locale (for use by IsNamedChunkForCurrentLocale)
@@ -394,7 +394,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 			Chunk.Languages.ParseIntoArray(ChunkLanguages, TEXT(";"));
 			for (const FString& Language : ChunkLanguages)
 			{
-				UE_LOG(LogChunkInstaller, Display, TEXT("\tlanguage %s for chunk %d"), *Language, Chunk.UnrealChunkID);
+				UE_LOGF(LogChunkInstaller, Display, "\tlanguage %ls for chunk %d", *Language, Chunk.UnrealChunkID);
 
 				if (Language != PackageLocale)
 				{
@@ -409,7 +409,7 @@ void FGDKPlatformChunkInstall::CreateChunkDataForPackage(const XPackageDetails& 
 		}
 	}
 
-	UE_LOG(LogChunkInstaller, Display, TEXT("Initialize complete. OnDemand: %d, Language: %d, Monitors: %d, NamedMonitors: %d"), OnDemandChunks.Num(), LanguageChunks.Num(), ChunkMonitors.Num(), NamedChunkMonitors.Num());
+	UE_LOGF(LogChunkInstaller, Display, "Initialize complete. OnDemand: %d, Language: %d, Monitors: %d, NamedMonitors: %d", OnDemandChunks.Num(), LanguageChunks.Num(), ChunkMonitors.Num(), NamedChunkMonitors.Num());
 }
 #endif //!USE_GDK_PACKAGE_MANIFEST_INIT
 
@@ -423,7 +423,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 	const TArray<FName>& ManifestLanguages = IGDKPackageManifestModule::Get().GetLanguages();
 	const TArray<FName>& ManifestTags = IGDKPackageManifestModule::Get().GetTags();
 
-	UE_LOG(LogChunkInstaller, Display, TEXT("Enumerating package %s"), UTF8_TO_TCHAR(PackageIdentifier) );
+	UE_LOGF(LogChunkInstaller, Display, "Enumerating package %ls", UTF8_TO_TCHAR(PackageIdentifier) );
 	FScopeLock Lock(&ChunkDataLock);
 
 	GDK_SCOPE_NOT_TIME_SENSITIVE(); // (startup only) XPackageFindChunkAvailability / XPackageGetUserLocale are not safe to call on a time-sensitive thread
@@ -443,7 +443,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 		if (FAILED(hResult))
 		{
 			bSuccess = false;
-			UE_LOG(LogChunkInstaller, Error, TEXT("XPackageFindChunkAvailability (chunk %d) failed: 0x%X"), ManifestChunk.UnrealChunkID, hResult);
+			UE_LOGF(LogChunkInstaller, Error, "XPackageFindChunkAvailability (chunk %d) failed: 0x%X", ManifestChunk.UnrealChunkID, hResult);
 			continue;
 		}
 
@@ -464,7 +464,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 		if (FAILED(hResult))
 		{
 			bSuccess = false;
-			UE_LOG(LogChunkInstaller, Error, TEXT("XPackageFindChunkAvailability (language %s) failed: 0x%X"), *ManifestLanguage.ToString(), hResult);
+			UE_LOGF(LogChunkInstaller, Error, "XPackageFindChunkAvailability (language %ls) failed: 0x%X", *ManifestLanguage.ToString(), hResult);
 			continue;
 		}
 
@@ -489,7 +489,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 			if (FAILED(hResult))
 			{
 				bSuccess = false;
-				UE_LOG(LogChunkInstaller, Error, TEXT("XPackageFindChunkAvailability (feature %s) failed: 0x%X"), *ManifestFeature.Id, hResult);
+				UE_LOGF(LogChunkInstaller, Error, "XPackageFindChunkAvailability (feature %ls) failed: 0x%X", *ManifestFeature.Id, hResult);
 				continue;
 			}
 
@@ -514,7 +514,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 			if (FAILED(hResult))
 			{
 				bSuccess = false;
-				UE_LOG(LogChunkInstaller, Error, TEXT("XPackageFindChunkAvailability (tag %s) failed: 0x%X"), *ManifestTag.ToString(), hResult);
+				UE_LOGF(LogChunkInstaller, Error, "XPackageFindChunkAvailability (tag %ls) failed: 0x%X", *ManifestTag.ToString(), hResult);
 				continue;
 			}
 
@@ -523,14 +523,14 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 		}
 	}
 
-	UE_LOG(LogChunkInstaller, Display, TEXT("Finished enumerating package chunks:"));
+	UE_LOGF(LogChunkInstaller, Display, "Finished enumerating package chunks:");
 	for (const FName& NamedChunk : OnDemandChunks)
 	{
-		UE_LOG(LogChunkInstaller, Display, TEXT("\tOnDemand: %s"), *NamedChunk.ToString());
+		UE_LOGF(LogChunkInstaller, Display, "\tOnDemand: %ls", *NamedChunk.ToString());
 	}
 	for (const FName& NamedChunk : LanguageChunks)
 	{
-		UE_LOG(LogChunkInstaller, Display, TEXT("\tLanguage: %s"), *NamedChunk.ToString());
+		UE_LOGF(LogChunkInstaller, Display, "\tLanguage: %ls", *NamedChunk.ToString());
 	}
 
 
@@ -546,10 +546,10 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 		else
 		{
 			bSuccess = false;
-			UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("XPackageGetUserLocale failed: 0x%X"), hResult);
+			UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "XPackageGetUserLocale failed: 0x%X", hResult);
 			PackageLocale = FPlatformMisc::GetDefaultLocale();
 		}
-		UE_LOG(LogChunkInstaller, Display, TEXT("Using package locale: %s"), *PackageLocale);
+		UE_LOGF(LogChunkInstaller, Display, "Using package locale: %ls", *PackageLocale);
 	}
 
 	// read stage id overrides from the target settings
@@ -579,7 +579,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 	}
 
 
-	UE_LOG(LogChunkInstaller, Display, TEXT("%d chunks in manifest"), ManifestChunks.Num());
+	UE_LOGF(LogChunkInstaller, Display, "%d chunks in manifest", ManifestChunks.Num());
 
 	for (const FGDKPackageManifestChunk& Chunk : ManifestChunks)
 	{
@@ -589,7 +589,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 		{
 			FName NamedChunk(*Chunk.Tag);
 			InitialNamedChunksMap.Add(NamedChunk, Chunk.UnrealChunkID);
-			UE_LOG(LogChunkInstaller, Display, TEXT("\tInitial chunk %s -> %d"), *NamedChunk.ToString(), Chunk.UnrealChunkID);
+			UE_LOGF(LogChunkInstaller, Display, "\tInitial chunk %ls -> %d", *NamedChunk.ToString(), Chunk.UnrealChunkID);
 		}
 
 		// cache all named chunks that are not available in the current locale (for use by IsNamedChunkForCurrentLocale)
@@ -599,7 +599,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 			Chunk.Languages.ParseIntoArray(ChunkLanguages, TEXT(";"));
 			for (const FString& Language : ChunkLanguages)
 			{
-				UE_LOG(LogChunkInstaller, Display, TEXT("\tlanguage %s for chunk %d"), *Language, Chunk.UnrealChunkID);
+				UE_LOGF(LogChunkInstaller, Display, "\tlanguage %ls for chunk %d", *Language, Chunk.UnrealChunkID);
 
 				if (Language != PackageLocale)
 				{
@@ -614,7 +614,7 @@ bool FGDKPlatformChunkInstall::CreateChunkDataFromPackageManifest()
 		}
 	}
 
-	UE_LOG(LogChunkInstaller, Display, TEXT("Initialize complete. OnDemand: %d, Language: %d, Monitors: %d, NamedMonitors: %d"), OnDemandChunks.Num(), LanguageChunks.Num(), ChunkMonitors.Num(), NamedChunkMonitors.Num());
+	UE_LOGF(LogChunkInstaller, Display, "Initialize complete. OnDemand: %d, Language: %d, Monitors: %d, NamedMonitors: %d", OnDemandChunks.Num(), LanguageChunks.Num(), ChunkMonitors.Num(), NamedChunkMonitors.Num());
 	return bSuccess;
 }
 #endif //USE_GDK_PACKAGE_MANIFEST_INIT
@@ -643,7 +643,7 @@ FGDKPlatformChunkInstall::FChunkMonitor* FGDKPlatformChunkInstall::FindChunkMoni
 
 void FGDKPlatformChunkInstall::OnChunkInstallationChanged( uint32 UnrealChunkID, bool bIsInstalled )
 {
-	UE_LOG(LogChunkInstaller, Log, TEXT("Chunk %d %s"), UnrealChunkID, bIsInstalled ? TEXT("installed") : TEXT("uninstalled") );
+	UE_LOGF(LogChunkInstaller, Log, "Chunk %d %ls", UnrealChunkID, bIsInstalled ? TEXT("installed") : TEXT("uninstalled") );
 
 	if (bAutoMountPaks)
 	{
@@ -670,13 +670,13 @@ void FGDKPlatformChunkInstall::OnNamedChunkInstallationChanged( const FName Name
 		}
 		else if (bPackageHasFeatures && GGDKChunkInstallTerminateGameOnExternalFeatureRemoval)
 		{
-			UE_LOG(LogChunkInstaller, Log, TEXT("Named chunk %s removed externally - terminating the game"), *NamedChunk.ToString());	
+			UE_LOGF(LogChunkInstaller, Log, "Named chunk %ls removed externally - terminating the game", *NamedChunk.ToString());	
 			RequestEngineExit(FString::Printf(TEXT("Named chunk %s removed externally"), *NamedChunk.ToString()));
 		}
 	}
 
 
-	UE_LOG(LogChunkInstaller, Log, TEXT("Named chunk %s %s"), *NamedChunk.ToString(), bIsInstalled ? TEXT("installed") : TEXT("uninstalled") );
+	UE_LOGF(LogChunkInstaller, Log, "Named chunk %ls %ls", *NamedChunk.ToString(), bIsInstalled ? TEXT("installed") : TEXT("uninstalled") );
 
 	EChunkLocation::Type Location = (bIsInstalled ? EChunkLocation::LocalFast : EChunkLocation::NotAvailable);
 	if (IsInGameThread())
@@ -791,7 +791,7 @@ bool FGDKPlatformChunkInstall::IsNamedChunkInProgress(const FName NamedChunk)
 	// check the availability of the given chunk
 	XPackageChunkAvailability InstallationState;
 	HRESULT hResult = XPackageFindChunkAvailability( PackageIdentifier, 1, &ChunkMonitor->Selector, &InstallationState );
-	UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("Failed to query named chunk availability for %s - 0x%X"), *NamedChunk.ToString(), hResult);
+	UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "Failed to query named chunk availability for %ls - 0x%X", *NamedChunk.ToString(), hResult);
 
 	return SUCCEEDED(hResult) && InstallationState == XPackageChunkAvailability::Pending;
 }
@@ -818,7 +818,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 				if (NewProgress != ChunkMonitor->CachedProgress)
 				{
 					ChunkMonitor->CachedProgress = NewProgress;
-					UE_LOG(LogChunkInstaller, Verbose, TEXT("%s installation progress polled: %llu / %llu bytes (%d%%).%s"),
+					UE_LOGF(LogChunkInstaller, Verbose, "%ls installation progress polled: %llu / %llu bytes (%d%%).%ls",
 						*ChunkMonitor->GetName(), Progress.installedBytes, Progress.totalBytes, NewProgress, Progress.completed ? TEXT(" completed") : TEXT(""));
 				}
 
@@ -827,7 +827,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 				{
 					ChunkMonitor->bInstalled = true;
 					ChunkMonitor->bWasInProgress = false;
-					UE_LOG(LogChunkInstaller, Display, TEXT("%s installation completed via polling"), *ChunkMonitor->GetName());
+					UE_LOGF(LogChunkInstaller, Display, "%ls installation completed via polling", *ChunkMonitor->GetName());
 					// Notify dependent systems - Pair.Key is the FName for named chunks
 					OnNamedChunkInstallationChanged(Pair.Key, true);
 				}
@@ -849,7 +849,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 				if (NewProgress != ChunkMonitor->CachedProgress)
 				{
 					ChunkMonitor->CachedProgress = NewProgress;
-					UE_LOG(LogChunkInstaller, Verbose, TEXT("%s installation progress polled: %llu / %llu bytes (%d%%).%s"),
+					UE_LOGF(LogChunkInstaller, Verbose, "%ls installation progress polled: %llu / %llu bytes (%d%%).%ls",
 						*ChunkMonitor->GetName(), Progress.installedBytes, Progress.totalBytes, NewProgress, Progress.completed ? TEXT(" completed") : TEXT(""));
 				}
 
@@ -858,7 +858,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 				{
 					ChunkMonitor->bInstalled = true;
 					ChunkMonitor->bWasInProgress = false;
-					UE_LOG(LogChunkInstaller, Display, TEXT("%s installation completed via polling"), *ChunkMonitor->GetName());
+					UE_LOGF(LogChunkInstaller, Display, "%ls installation completed via polling", *ChunkMonitor->GetName());
 					// Notify dependent systems - Pair.Key is the UnrealChunkID for indexed chunks
 					OnChunkInstallationChanged(Pair.Key, true);
 				}
@@ -877,7 +877,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 			delete AsyncBlock;
 			if (FAILED(hResult))
 			{
-				UE_LOG(LogChunkInstaller, Error, TEXT("Async named chunk install failed to start - 0x%X"), hResult);
+				UE_LOGF(LogChunkInstaller, Error, "Async named chunk install failed to start - 0x%X", hResult);
 			}
 			else
 			{
@@ -893,12 +893,12 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 			const FChunkMonitor* ChunkMonitor = FindChunkMonitor(NamedChunk);
 			if (ensure(ChunkMonitor) && ChunkMonitor->bInstalled)
 			{		
-				UE_LOG(LogChunkInstaller, Log, TEXT("Named chunk %s is already installed"), *NamedChunk.ToString() );
+				UE_LOGF(LogChunkInstaller, Log, "Named chunk %ls is already installed", *NamedChunk.ToString() );
 				DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::LocalFast, true);
 			}
 			else if (UnavailableChunks.Contains(NamedChunk))
 			{
-				UE_LOG(LogChunkInstaller, Log, TEXT("Named chunk %s is not available in the current locale/device"), *NamedChunk.ToString() );
+				UE_LOGF(LogChunkInstaller, Log, "Named chunk %ls is not available in the current locale/device", *NamedChunk.ToString() );
 				DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::DoesNotExist, false);
 			}
 			else
@@ -921,7 +921,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 			if (FAILED(hResult))
 			{
 				delete AsyncBlock;
-				UE_LOG(LogChunkInstaller, Error, TEXT("Failed to start async installing named chunks %s - 0x%X"), *Chunks.ToString(), hResult);
+				UE_LOGF(LogChunkInstaller, Error, "Failed to start async installing named chunks %ls - 0x%X", *Chunks.ToString(), hResult);
 				for (FName NamedChunk : ChunksToInstall)
 				{
 					DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::DoesNotExist, false);
@@ -942,12 +942,12 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 			const FChunkMonitor* ChunkMonitor = FindChunkMonitor(NamedChunk);
 			if (ensure(ChunkMonitor) && !ChunkMonitor->bInstalled)
 			{		
-				UE_LOG(LogChunkInstaller, Log, TEXT("Named chunk %s is already uninstalled"), *NamedChunk.ToString() );
+				UE_LOGF(LogChunkInstaller, Log, "Named chunk %ls is already uninstalled", *NamedChunk.ToString() );
 				DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::NotAvailable, true);
 			}
 			else if (UnavailableChunks.Contains(NamedChunk))
 			{
-				UE_LOG(LogChunkInstaller, Log, TEXT("Named chunk %s is not available in the current locale/device"), *NamedChunk.ToString() );
+				UE_LOGF(LogChunkInstaller, Log, "Named chunk %ls is not available in the current locale/device", *NamedChunk.ToString() );
 				DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::DoesNotExist, false);
 			}
 			else
@@ -966,7 +966,7 @@ bool FGDKPlatformChunkInstall::Tick( float DeltaSeconds )
 			HRESULT hResult = XPackageUninstallChunks( PackageIdentifier, Chunks.Num(), Chunks.Get() );
 			if (FAILED(hResult))
 			{
-				UE_LOG(LogChunkInstaller, Error, TEXT("Failed to start uninstalling named chunks %s - 0x%X"), *Chunks.ToString(), hResult);
+				UE_LOGF(LogChunkInstaller, Error, "Failed to start uninstalling named chunks %ls - 0x%X", *Chunks.ToString(), hResult);
 				for (FName NamedChunk : ChunksToUninstall)
 				{
 					DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::LocalFast, false);
@@ -1006,7 +1006,7 @@ bool FGDKPlatformChunkInstall::InstallNamedChunks(const TArrayView<const FName>&
 	{
 		if (InitialNamedChunksMap.Contains(NamedChunk))
 		{
-			UE_LOG(LogChunkInstaller, Error, TEXT("launch chunk always installed: %s"), *NamedChunk.ToString());
+			UE_LOGF(LogChunkInstaller, Error, "launch chunk always installed: %ls", *NamedChunk.ToString());
 			DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::LocalFast, true);
 		}
 		else if (NamedChunkMonitors.Contains(NamedChunk))
@@ -1015,7 +1015,7 @@ bool FGDKPlatformChunkInstall::InstallNamedChunks(const TArrayView<const FName>&
 		}
 		else
 		{
-			UE_LOG(LogChunkInstaller, Error, TEXT("unknown named chunk: %s"), *NamedChunk.ToString());
+			UE_LOGF(LogChunkInstaller, Error, "unknown named chunk: %ls", *NamedChunk.ToString());
 			DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::DoesNotExist, false);
 		}
 	}
@@ -1056,7 +1056,7 @@ bool FGDKPlatformChunkInstall::UninstallNamedChunks(const TArrayView<const FName
 	{
 		if (InitialNamedChunksMap.Contains(NamedChunk))
 		{
-			UE_LOG(LogChunkInstaller, Error, TEXT("cannot remove launch chunk: %s"), *NamedChunk.ToString());
+			UE_LOGF(LogChunkInstaller, Error, "cannot remove launch chunk: %ls", *NamedChunk.ToString());
 			DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::LocalFast, false);
 		}
 		else if (NamedChunkMonitors.Contains(NamedChunk))
@@ -1065,7 +1065,7 @@ bool FGDKPlatformChunkInstall::UninstallNamedChunks(const TArrayView<const FName
 		}
 		else
 		{
-			UE_LOG(LogChunkInstaller, Error, TEXT("unknown named chunk: %s"), *NamedChunk.ToString());
+			UE_LOGF(LogChunkInstaller, Error, "unknown named chunk: %ls", *NamedChunk.ToString());
 			DoNamedChunkCompleteCallbacks(NamedChunk, EChunkLocation::DoesNotExist, false);
 		}
 	}
@@ -1271,13 +1271,13 @@ void FGDKPlatformChunkInstall::DebugDumpChunkState()
 	{
 		XPackageChunkAvailability Availability = XPackageChunkAvailability::Unavailable;
 		XPackageFindChunkAvailability( ChunkInstall->PackageIdentifier, 1, &Itr.Value->Selector, &Availability );
-		UE_LOG( LogChunkInstaller, Log, TEXT("%s %s"), *Itr.Value->GetDebugString(), *LexToString(Availability) );
+		UE_LOGF( LogChunkInstaller, Log, "%ls %ls", *Itr.Value->GetDebugString(), *LexToString(Availability) );
 	}
 	for (auto& Itr : ChunkInstall->NamedChunkMonitors)
 	{
 		XPackageChunkAvailability Availability = XPackageChunkAvailability::Unavailable;
 		XPackageFindChunkAvailability( ChunkInstall->PackageIdentifier, 1, &Itr.Value->Selector, &Availability );
-		UE_LOG( LogChunkInstaller, Log, TEXT("%s %s"), *Itr.Value->GetDebugString(), *LexToString(Availability) );
+		UE_LOGF( LogChunkInstaller, Log, "%ls %ls", *Itr.Value->GetDebugString(), *LexToString(Availability) );
 	}
 }
 
@@ -1306,7 +1306,7 @@ FGDKPlatformChunkInstall::FGDKCustomChunkSelector::FGDKCustomChunkSelector( cons
 		}
 		else
 		{
-			UE_LOG(LogChunkInstaller, Error, TEXT("Unknown Named Chunk %s"), *NamedChunk.ToString());
+			UE_LOGF(LogChunkInstaller, Error, "Unknown Named Chunk %ls", *NamedChunk.ToString());
 			StringTagList += NamedChunk.ToString() + TEXT("??");
 		}
 		StringTagList += TEXT(", ");
@@ -1358,7 +1358,7 @@ FGDKPlatformChunkInstall::FChunkMonitor::FChunkMonitor( FGDKPlatformChunkInstall
 
 	// create installation monitor for this chunk
 	hResult = XPackageCreateInstallationMonitor( Owner->PackageIdentifier, 1, &Selector, GDK_CHUNKINSTALL_UPDATEINTERVAL_MS, FGDKAsyncTaskQueue::GetGenericQueue(), &InstallationMonitorHandle );
-	UE_CLOG( FAILED(hResult), LogChunkInstaller, Fatal, TEXT("Failed to create installation monitor for %s. 0x%X"), *GetName(), hResult );
+	UE_CLOGF( FAILED(hResult), LogChunkInstaller, Fatal, "Failed to create installation monitor for %ls. 0x%X", *GetName(), hResult );
 
 	// register callback when package installation state changes
 	auto InstallationProgressChanged = [](void* Context, XPackageInstallationMonitorHandle MonitorHandle)
@@ -1367,7 +1367,7 @@ FGDKPlatformChunkInstall::FChunkMonitor::FChunkMonitor( FGDKPlatformChunkInstall
 		This->OnProgressChange();
 	};
 	hResult = XPackageRegisterInstallationProgressChanged( InstallationMonitorHandle, this, InstallationProgressChanged, &InstallationProgressChangedToken );
-	UE_CLOG( FAILED(hResult), LogChunkInstaller, Fatal, TEXT("Failed to register for installation callback for %s. 0x%X"), *GetName(), hResult );
+	UE_CLOGF( FAILED(hResult), LogChunkInstaller, Fatal, "Failed to register for installation callback for %ls. 0x%X", *GetName(), hResult );
 }
 
 
@@ -1403,7 +1403,7 @@ void FGDKPlatformChunkInstall::FChunkMonitor::OnProgressChange()
 	XPackageInstallationProgress Progress;
 	XPackageGetInstallationProgress( InstallationMonitorHandle, &Progress );
 	CachedProgress = (Progress.totalBytes > 0) ? (Progress.installedBytes * 100) / Progress.totalBytes : 0;
-	UE_LOG( LogChunkInstaller, Verbose, TEXT("%s installation progress changed: %llu / %llu bytes (%d%%).%s"), *GetName(), Progress.installedBytes, Progress.totalBytes, CachedProgress, Progress.completed?TEXT(" completed"):TEXT(""));	
+	UE_LOGF( LogChunkInstaller, Verbose, "%ls installation progress changed: %llu / %llu bytes (%d%%).%ls", *GetName(), Progress.installedBytes, Progress.totalBytes, CachedProgress, Progress.completed?TEXT(" completed"):TEXT(""));	
 
 	// check installation state
 	bool bComplete = false;
@@ -1454,7 +1454,7 @@ bool FGDKPlatformChunkInstall::FChunkMonitor::SetPriority(EChunkPriority::Type P
 		GDK_SCOPE_NOT_TIME_SENSITIVE(); // XPackageChangeChunkInstallOrder is not safe to call on a time-sensitive thread
 
 		HRESULT hResult = XPackageChangeChunkInstallOrder( Owner->PackageIdentifier, 1, &Selector );
-		UE_CLOG(FAILED(hResult), LogChunkInstaller, Error, TEXT("Failed to change chunk install order for %s - 0x%X"), *GetName(), hResult );
+		UE_CLOGF(FAILED(hResult), LogChunkInstaller, Error, "Failed to change chunk install order for %ls - 0x%X", *GetName(), hResult );
 		return SUCCEEDED(hResult);
 	}
 
@@ -1466,7 +1466,7 @@ float FGDKPlatformChunkInstall::FChunkMonitor::GetProgress(EChunkProgressReporti
 	// make sure we can support this
 	if (ReportType != EChunkProgressReportingType::PercentageComplete)
 	{
-		UE_LOG(LogChunkInstaller, Error, TEXT("ChunkProgressReportType not supported: %i"), (int)ReportType);
+		UE_LOGF(LogChunkInstaller, Error, "ChunkProgressReportType not supported: %i", (int)ReportType);
 		return 0.0f;
 	}
 

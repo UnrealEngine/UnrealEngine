@@ -45,14 +45,14 @@ void FSceneStateSpawnActorTask::OnStart(const FSceneStateExecutionContext& InCon
 	AActor* const TemplateActor = Instance.ActorTemplate.Template;
 	if (!TemplateActor)
 	{
-		UE_LOG(LogSceneStateTasks, Error, TEXT("[%s] Template Actor was not spawned. Template Actor is null."), *InContext.GetExecutionContextName());
+		UE_LOGF(LogSceneStateTasks, Error, "[%ls] Template Actor was not spawned. Template Actor is null.", *InContext.GetExecutionContextName());
 		return;
 	}
 
 	FText ErrorMessage;
 	if (!ShouldSpawnActor(InTaskInstance, ErrorMessage))
 	{
-		UE_LOG(LogSceneStateTasks, Error, TEXT("[%s] Template Actor was not spawned. Reason: %s")
+		UE_LOGF(LogSceneStateTasks, Error, "[%ls] Template Actor was not spawned. Reason: %ls"
 			, *InContext.GetExecutionContextName()
 			, *ErrorMessage.ToString());
 		return;
@@ -60,14 +60,14 @@ void FSceneStateSpawnActorTask::OnStart(const FSceneStateExecutionContext& InCon
 
 	if (!GEngine)
 	{
-		UE_LOG(LogSceneStateTasks, Error, TEXT("[%s] Template Actor was not spawned. GEngine unexpectedly null."), *InContext.GetExecutionContextName());
+		UE_LOGF(LogSceneStateTasks, Error, "[%ls] Template Actor was not spawned. GEngine unexpectedly null.", *InContext.GetExecutionContextName());
 		return;
 	}
 
 	UWorld* const World = GEngine->GetWorldFromContextObject(InContext.GetContextObject(), EGetWorldErrorMode::LogAndReturnNull);
 	if (!World)
 	{
-		UE_LOG(LogSceneStateTasks, Error, TEXT("[%s] Template Actor was not spawned. Could not find a valid world for context object '%s'.")
+		UE_LOGF(LogSceneStateTasks, Error, "[%ls] Template Actor was not spawned. Could not find a valid world for context object '%ls'."
 			, *InContext.GetExecutionContextName()
 			, *GetNameSafe(InContext.GetContextObject()));
 		return;
@@ -107,7 +107,7 @@ void FSceneStateSpawnActorTask::UpdateActorTemplate(UObject* InOuter, FStructVie
 	if (!World)
 	{
 		TemplateActor = nullptr;
-		UE_LOG(LogSceneStateTasks, Error, TEXT("Unable to create an actor of class %s. No valid world found."), *ActorClass->GetName());
+		UE_LOGF(LogSceneStateTasks, Error, "Unable to create an actor of class %ls. No valid world found.", *ActorClass->GetName());
 		return;
 	}
 
@@ -119,7 +119,7 @@ void FSceneStateSpawnActorTask::UpdateActorTemplate(UObject* InOuter, FStructVie
 	if (!ActorFactory)
 	{
 		TemplateActor = nullptr;
-		UE_LOG(LogSceneStateTasks, Error, TEXT("Unable to find an actor factory for class %s."), *ActorClass->GetName());
+		UE_LOGF(LogSceneStateTasks, Error, "Unable to find an actor factory for class %ls.", *ActorClass->GetName());
 		return;
 	}
 
@@ -127,7 +127,7 @@ void FSceneStateSpawnActorTask::UpdateActorTemplate(UObject* InOuter, FStructVie
 	if (!ActorFactory->CanCreateActorFrom(ActorClassAssetData, ErrorText))
 	{
 		TemplateActor = nullptr;
-		UE_LOG(LogSceneStateTasks, Error, TEXT("Unable to create actor of class %s. Reason: %s"), *ActorClass->GetName(), *ErrorText.ToString());
+		UE_LOGF(LogSceneStateTasks, Error, "Unable to create actor of class %ls. Reason: %ls", *ActorClass->GetName(), *ErrorText.ToString());
 		return;
 	}
 
@@ -138,7 +138,7 @@ void FSceneStateSpawnActorTask::UpdateActorTemplate(UObject* InOuter, FStructVie
 	if (!SpawnedActor)
 	{
 		TemplateActor = nullptr;
-		UE_LOG(LogSceneStateTasks, Error, TEXT("Unable to create actor of class %s. Actor Factory failed to create actor."), *ActorClass->GetName());
+		UE_LOGF(LogSceneStateTasks, Error, "Unable to create actor of class %ls. Actor Factory failed to create actor.", *ActorClass->GetName());
 		return;
 	}
 
@@ -177,7 +177,7 @@ void FSceneStateSpawnActorTask::SetSpawnedActor(const FSceneStateExecutionContex
 	{
 		if (!UE::SceneState::SetValue<AActor*>(Result.ValuePtr, *Result.ResolvedReference, InSpawnedActor))
 		{
-			UE_LOG(LogSceneStateTasks, Warning, TEXT("[%s] Spawned Actor Reference was not set for spawned actor '%s' (Class: %s). Failed to set value.")
+			UE_LOGF(LogSceneStateTasks, Warning, "[%ls] Spawned Actor Reference was not set for spawned actor '%ls' (Class: %ls). Failed to set value."
 				, *InContext.GetExecutionContextName()
 				, *InSpawnedActor->GetActorNameOrLabel()
 				, *GetNameSafe(InSpawnedActor->GetClass()));
@@ -185,7 +185,7 @@ void FSceneStateSpawnActorTask::SetSpawnedActor(const FSceneStateExecutionContex
 	}
 	else
 	{
-		UE_LOG(LogSceneStateTasks, Warning, TEXT("[%s] Spawned Actor Reference was not set for spawned actor '%s' (Class: %s). Failed to resolve property.")
+		UE_LOGF(LogSceneStateTasks, Warning, "[%ls] Spawned Actor Reference was not set for spawned actor '%ls' (Class: %ls). Failed to resolve property."
 			, *InContext.GetExecutionContextName()
 			, *InSpawnedActor->GetActorNameOrLabel()
 			, *GetNameSafe(InSpawnedActor->GetClass()));

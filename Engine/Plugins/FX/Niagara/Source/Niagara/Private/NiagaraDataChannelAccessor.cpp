@@ -175,7 +175,7 @@ bool UNiagaraDataChannelWriter::InitWrite(FNiagaraDataChannelSearchParameters Se
 
 	if (Count == 0)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored."));
+		UE_LOGF(LogNiagara, Warning, "Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored.");
 		return false;
 	}
 
@@ -206,7 +206,7 @@ bool UNiagaraDataChannelWriter::BeginWrite(FNDCAccessContextInst& AccessContext,
 
 	if (Count == 0)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored."));
+		UE_LOGF(LogNiagara, Warning, "Call to UNiagaraDataChannelWriter::InitWrite with Count == 0. Ignored.");
 		return false;
 	}
 
@@ -379,7 +379,7 @@ void FNDCAccessorBase::Init(const UNiagaraDataChannel* DataChannel)
 			{
 				ErrorBuilder << *NDCVar.GetType().GetName() << TEXT(" ") << NDCVar.GetName() << TEXT("\n");
 			}
-			UE_LOG(LogNiagara, Warning, TEXT("%s"), *ErrorBuilder);
+			UE_LOGF(LogNiagara, Warning, "%ls", *ErrorBuilder);
 		}
 		
 		if (NDCCVars::MissingNDCAccessorMode == 2)

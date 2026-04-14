@@ -198,7 +198,7 @@ namespace BlackmagicMediaCaptureHelpers
 					const uint32 FrameDropCount = InFrameInfo.FramesDropped;
 					if (FrameDropCount > LastFramesDroppedCount)
 					{
-						UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("Lost %d frames on Blackmagic device %d. Frame rate may be too slow."), FrameDropCount - LastFramesDroppedCount, ChannelInfo.DeviceIndex);
+						UE_LOGF(LogBlackmagicMediaOutput, Warning, "Lost %d frames on Blackmagic device %d. Frame rate may be too slow.", FrameDropCount - LastFramesDroppedCount, ChannelInfo.DeviceIndex);
 					}
 					LastFramesDroppedCount = FrameDropCount;
 				}
@@ -378,7 +378,7 @@ bool UBlackmagicMediaCapture::ValidateMediaOutput() const
 	UBlackmagicMediaOutput* BlackmagicMediaOutput = Cast<UBlackmagicMediaOutput>(MediaOutput);
 	if (!BlackmagicMediaOutput)
 	{
-		UE_LOG(LogBlackmagicMediaOutput, Error, TEXT("Can not start the capture. MediaOutput's class is not supported."));
+		UE_LOGF(LogBlackmagicMediaOutput, Error, "Can not start the capture. MediaOutput's class is not supported.");
 		return false;
 	}
 
@@ -538,7 +538,7 @@ void UBlackmagicMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBa
 		
 		if (bLogDropFrame && !bSent)
 		{
-			UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("Frame couldn't be sent to Blackmagic device. Engine might be running faster than output."));
+			UE_LOGF(LogBlackmagicMediaOutput, Warning, "Frame couldn't be sent to Blackmagic device. Engine might be running faster than output.");
 		}
 
 		OutputAudio_AnyThread(InBaseData, Timecode);
@@ -631,7 +631,7 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 	IBlackmagicMediaModule& MediaModule = FModuleManager::LoadModuleChecked<IBlackmagicMediaModule>(TEXT("BlackmagicMedia"));
 	if (!MediaModule.CanBeUsed())
 	{
-		UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("The BlackmagicMediaCapture can't open MediaOutput '%s' because Blackmagic card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceBlackmagicUsage"), *InBlackmagicMediaOutput->GetName());
+		UE_LOGF(LogBlackmagicMediaOutput, Warning, "The BlackmagicMediaCapture can't open MediaOutput '%ls' because Blackmagic card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceBlackmagicUsage", *InBlackmagicMediaOutput->GetName());
 		return false;
 	}
 
@@ -644,7 +644,7 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 	{
 		if (InBlackmagicMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.Standard != EMediaIOStandardType::Progressive)
 		{
-			UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("GPU DMA is not supported with interlaced, defaulting to regular path."));
+			UE_LOGF(LogBlackmagicMediaOutput, Warning, "GPU DMA is not supported with interlaced, defaulting to regular path.");
 			TextureTransfer.Reset();
 		}
 	}
@@ -688,7 +688,7 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 	{
 		if (!CreateAudioOutput(AudioDeviceHandle, InBlackmagicMediaOutput))
 		{
-			UE_LOG(LogBlackmagicMediaOutput, Error, TEXT("Failed to initialize audio output."));
+			UE_LOGF(LogBlackmagicMediaOutput, Error, "Failed to initialize audio output.");
 		}
 	}
 	
@@ -700,7 +700,7 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 	const bool bSuccess = EventCallback->Initialize(ChannelOptions);
 	if (!bSuccess)
 	{
-		UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("The Blackmagic output port for '%s' could not be opened."), *InBlackmagicMediaOutput->GetName());
+		UE_LOGF(LogBlackmagicMediaOutput, Warning, "The Blackmagic output port for '%ls' could not be opened.", *InBlackmagicMediaOutput->GetName());
 		EventCallback->Uninitialize();
 		EventCallback = nullptr;
 		return false;
@@ -712,7 +712,7 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 		bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
 		if (bLockToVsync)
 		{
-			UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("The Engine use VSync and something to wait for the sync event. This may break the \"gen-lock\"."));
+			UE_LOGF(LogBlackmagicMediaOutput, Warning, "The Engine use VSync and something to wait for the sync event. This may break the \"gen-lock\".");
 		}
 
 		const bool bIsManualReset = false;
@@ -721,7 +721,7 @@ bool UBlackmagicMediaCapture::InitBlackmagic(UBlackmagicMediaOutput* InBlackmagi
 
 	if (ShouldCaptureRHIResource())
 	{
-		UE_LOG(LogBlackmagicMediaOutput, Display, TEXT("BlackmagicMedia capture started using GPU Direct"));
+		UE_LOGF(LogBlackmagicMediaOutput, Display, "BlackmagicMedia capture started using GPU Direct");
 	}
 
 	return true;
@@ -854,7 +854,7 @@ void UBlackmagicMediaCapture::OnRHIResourceCaptured_AnyThread(const FCaptureBase
 
 		if (bLogDropFrame && !bSent)
 		{
-			UE_LOG(LogBlackmagicMediaOutput, Warning, TEXT("Frame couldn't be sent to Blackmagic device. Engine might be running faster than output."));
+			UE_LOGF(LogBlackmagicMediaOutput, Warning, "Frame couldn't be sent to Blackmagic device. Engine might be running faster than output.");
 		}
 
 		OutputAudio_AnyThread(InBaseData, Timecode);
@@ -877,7 +877,7 @@ void UBlackmagicMediaCapture::WaitForSync_AnyThread()
 			if (!WakeUpEvent->Wait(NumberOfMilliseconds))
 			{
 				SetState(EMediaCaptureState::Error);
-				UE_LOG(LogBlackmagicMediaOutput, Error, TEXT("Could not synchronize with the device."));
+				UE_LOGF(LogBlackmagicMediaOutput, Error, "Could not synchronize with the device.");
 			}
 		}
 	}

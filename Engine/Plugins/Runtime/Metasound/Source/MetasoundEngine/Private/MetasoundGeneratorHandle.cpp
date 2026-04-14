@@ -29,16 +29,16 @@ namespace Metasound
 		
 		if (!AudioComponent.IsValid())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Created a FMetaSoundGeneratorHandle with an invalid UAudioComponent."));
+			UE_LOGF(LogMetaSound, Error, "Created a FMetaSoundGeneratorHandle with an invalid UAudioComponent.");
 			return;
 		}
 		
 		if (AudioComponent->bCanPlayMultipleInstances)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogMetaSound,
 				Warning,
-				TEXT("Created a FMetaSoundGeneratorHandle for a UAudioComponent that is allowed to play multiple instances. This may not work as expected."))
+				"Created a FMetaSoundGeneratorHandle for a UAudioComponent that is allowed to play multiple instances. This may not work as expected.")
 		}
 	}
 	
@@ -55,7 +55,7 @@ namespace Metasound
 
 			if (!Source.IsValid())
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("FMetaSoundGeneratorHandle missing source: %s."), *Handle->ToString());
+				UE_LOGF(LogMetaSound, Error, "FMetaSoundGeneratorHandle missing source: %ls.", *Handle->ToString());
 				return nullptr;
 			}
 			
@@ -469,7 +469,7 @@ namespace Metasound
 
 			if (!Source.IsValid())
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Couldn't find the MetaSound Source"));
+				UE_LOGF(LogMetaSound, Warning, "Couldn't find the MetaSound Source");
 				return false;
 			}
 
@@ -701,7 +701,7 @@ namespace Metasound
 			// Log only once per handle
 			if (ChangedOutputsQueueShouldLogIfFull.load())
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("UMetasoundGeneratorHandle output queue is full."));
+				UE_LOGF(LogMetaSound, Warning, "UMetasoundGeneratorHandle output queue is full.");
 				ChangedOutputsQueueShouldLogIfFull.store(false);
 			}
 			

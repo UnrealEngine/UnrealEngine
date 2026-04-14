@@ -55,7 +55,7 @@ namespace UE::Json
 				
 				if(!TypeEnum && InNameToValue.IsEmpty())
 				{
-					// UE_LOG(LogWebAPIEditor, Error, TEXT("Tried to convert enum from string, but no lookup was provided."));
+					// UE_LOGF(LogWebAPIEditor, Error, "Tried to convert enum from string, but no lookup was provided.");
 					return bResult;
 				}
 

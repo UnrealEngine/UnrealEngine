@@ -66,7 +66,7 @@ namespace UE::Mutable::Private
 			int32 DoneMips = 0;
 			for (; DoneMips < Base->GetLODCount() && DoneMips < Block->GetLODCount(); ++DoneMips)
 			{
-				//UE_LOG(LogMutableCore, Warning, "Block Mip Pos : %d, %d", blockMipPos[0], blockMipPos[1]);
+				//UE_LOGF(LogMutableCore, Warning, "Block Mip Pos : %d, %d", blockMipPos[0], blockMipPos[1]);
 
 				// Sizes of a row in bytes
 				int32 BaseRowSize = FormatInfo.BytesPerBlock * BaseMipSize[0];

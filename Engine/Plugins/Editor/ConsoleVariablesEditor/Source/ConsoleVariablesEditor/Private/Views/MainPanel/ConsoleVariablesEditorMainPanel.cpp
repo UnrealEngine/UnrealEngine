@@ -112,7 +112,7 @@ FReply FConsoleVariablesEditorMainPanel::ValidateConsoleInputAndAddToCurrentPres
 
 	if (CommandString.IsEmpty())
 	{
-		UE_LOG(LogConsoleVariablesEditor, Warning, TEXT("%hs: Input is blank."), __FUNCTION__);
+		UE_LOGF(LogConsoleVariablesEditor, Warning, "%s: Input is blank.", __FUNCTION__);
 
 		return FReply::Unhandled();
 	}
@@ -169,8 +169,8 @@ FReply FConsoleVariablesEditorMainPanel::ValidateConsoleInputAndAddToCurrentPres
 	}
 	else
 	{
-		UE_LOG(LogConsoleVariablesEditor, Warning,
-			TEXT("%hs: Input '%s' is not a recognized console variable or command."),
+		UE_LOGF(LogConsoleVariablesEditor, Warning,
+			"%s: Input '%ls' is not a recognized console variable or command.",
 			__FUNCTION__, *CommandString);
 
 		return FReply::Unhandled();
@@ -361,10 +361,10 @@ void FConsoleVariablesEditorMainPanel::OnConnectionChanged(EConcertConnectionSta
 	switch (Status)
 	{
 		case EConcertConnectionStatus::Connected:
-			UE_LOG(LogConsoleVariablesEditor, VeryVerbose, TEXT("Multi-user has connected to a session."));
+			UE_LOGF(LogConsoleVariablesEditor, VeryVerbose, "Multi-user has connected to a session.");
 			break;
 		case EConcertConnectionStatus::Disconnected:
-			UE_LOG(LogConsoleVariablesEditor, VeryVerbose, TEXT("Multi-user has disconnected from session."));
+			UE_LOGF(LogConsoleVariablesEditor, VeryVerbose, "Multi-user has disconnected from session.");
 			break;
 		default:
 			break;
@@ -382,8 +382,8 @@ void FConsoleVariablesEditorMainPanel::OnRemoteListItemCheckStateChange(const FS
 {
 	const FString CheckStateAsString =
 		InCheckedState == ECheckBoxState::Checked ? "Checked" : InCheckedState == ECheckBoxState::Unchecked ? "Unchecked" : "Undetermined";
-	UE_LOG(LogConsoleVariablesEditor, Display,
-		TEXT("%hs: Remote check state change for list item with name '%s' set to '%s'"), __FUNCTION__, *InName, *CheckStateAsString);
+	UE_LOGF(LogConsoleVariablesEditor, Display,
+		"%s: Remote check state change for list item with name '%ls' set to '%ls'", __FUNCTION__, *InName, *CheckStateAsString);
 }
 
 void FConsoleVariablesEditorMainPanel::SendListItemCheckStateChange(const FString& InName, ECheckBoxState InCheckedState)

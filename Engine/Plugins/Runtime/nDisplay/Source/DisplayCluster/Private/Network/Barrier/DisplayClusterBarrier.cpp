@@ -12,12 +12,12 @@ FDisplayClusterBarrier::FDisplayClusterBarrier(const FString& InName, const TSet
 	, Timeout(InTimeout)
 	, WatchdogTimer(InName + TEXT("_watchdog"))
 {
-	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Initialized barrier '%s' with timeout %u ms and threads limit: %u"), *Name, Timeout, CallersAllowed.Num());
+	UE_LOGF(LogDisplayClusterBarrier, Log, "Initialized barrier '%ls' with timeout %u ms and threads limit: %u", *Name, Timeout, CallersAllowed.Num());
 
 	int32 Idx = 0;
 	for (const FString& CallerId : CallersAllowed)
 	{
-		UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': client (%d): '%s'"), *Name, Idx++, *CallerId);
+		UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': client (%d): '%ls'", *Name, Idx++, *CallerId);
 	}
 
 	// Subscribe for timeout events
@@ -35,7 +35,7 @@ bool FDisplayClusterBarrier::Activate()
 {
 	FScopeLock Lock(&DataCS);
 
-	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': activating..."), *Name);
+	UE_LOGF(LogDisplayClusterBarrier, Log, "Barrier '%ls': activating...", *Name);
 
 	if (!bActive)
 	{
@@ -57,7 +57,7 @@ void FDisplayClusterBarrier::Deactivate()
 
 	if (bActive)
 	{
-		UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': deactivating..."), *Name);
+		UE_LOGF(LogDisplayClusterBarrier, Log, "Barrier '%ls': deactivating...", *Name);
 
 		bActive = false;
 
@@ -82,7 +82,7 @@ bool FDisplayClusterBarrier::IsActivated() const
 
 EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& CallerId, double* ThreadWaitTime /*= nullptr*/, double* BarrierWaitTime /*= nullptr*/)
 {
-	UE_LOG(LogDisplayClusterBarrier, VeryVerbose, TEXT("Barrier '%s': caller arrived '%s'"), *Name, *CallerId);
+	UE_LOGF(LogDisplayClusterBarrier, VeryVerbose, "Barrier '%ls': caller arrived '%ls'", *Name, *CallerId);
 
 	double ThreadWaitTimeStart = 0;
 
@@ -100,21 +100,21 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 			// Check if this thread has been previously dropped
 			if (CallersTimedout.Contains(CallerId))
 			{
-				UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': caller '%s' not allowed to join, it has been timed out previously"), *Name, *CallerId);
+				UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': caller '%ls' not allowed to join, it has been timed out previously", *Name, *CallerId);
 				return EDisplayClusterBarrierWaitResult::TimeOut;
 			}
 
 			// Check if the barrier is active
 			if (!bActive)
 			{
-				UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': not active"), *Name);
+				UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': not active", *Name);
 				return EDisplayClusterBarrierWaitResult::NotActive;
 			}
 
 			// Check if this thread is allowed to sync at this barrier
 			if (!CallersAllowed.Contains(CallerId))
 			{
-				UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': caller '%s' not allowed to join, no permission"), *Name, *CallerId);
+				UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': caller '%ls' not allowed to join, no permission", *Name, *CallerId);
 				return EDisplayClusterBarrierWaitResult::NotAllowed;
 			}
 
@@ -132,7 +132,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 				// - start watchdog timer
 				if (CallersAwaiting.Num() == 1)
 				{
-					UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync start, cycle %lu"), *Name, SyncCycleCounter);
+					UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': sync start, cycle %lu", *Name, SyncCycleCounter);
 
 					// Prepare for new sync iteration
 					HandleBarrierPreSyncStart();
@@ -141,7 +141,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 					WatchdogTimer.SetTimer(Timeout);
 				}
 
-				UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': awaiting threads amount - %d"), *Name, CallersAwaiting.Num());
+				UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': awaiting threads amount - %d", *Name, CallersAwaiting.Num());
 
 				// In case this thread is the last one the barrier is awaiting for, we need:
 				// - to fixate barrier awaiting finish time
@@ -153,7 +153,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 					BarrierWaitTimeFinish = FPlatformTime::Seconds();
 					BarrierWaitTimeOverall = BarrierWaitTimeFinish - BarrierWaitTimeStart;
 
-					UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync end, cycle %lu, barrier wait time %f"), *Name, SyncCycleCounter, BarrierWaitTimeOverall);
+					UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': sync end, cycle %lu, barrier wait time %f", *Name, SyncCycleCounter, BarrierWaitTimeOverall);
 
 					// Increment cycle counter
 					++SyncCycleCounter;
@@ -179,7 +179,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 	const double ThreadWaitTimeFinish = FPlatformTime::Seconds();
 
 	{
-		UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': caller '%s' is leaving the barrier"), *Name, *CallerId);
+		UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': caller '%ls' is leaving the barrier", *Name, *CallerId);
 
 		{
 			FScopeLock LockData(&DataCS);
@@ -221,7 +221,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::Wait(const FString& Cal
 		*ThreadWaitTime = ThreadWaitTimeFinish - ThreadWaitTimeStart;
 	}
 
-	UE_LOG(LogDisplayClusterBarrier, VeryVerbose, TEXT("Barrier '%s': caller left '%s'"), *Name, *CallerId);
+	UE_LOGF(LogDisplayClusterBarrier, VeryVerbose, "Barrier '%ls': caller left '%ls'", *Name, *CallerId);
 
 	return EDisplayClusterBarrierWaitResult::Ok;
 }
@@ -252,7 +252,7 @@ EDisplayClusterBarrierWaitResult FDisplayClusterBarrier::WaitWithData(const FStr
 
 void FDisplayClusterBarrier::UnregisterSyncCaller(const FString& CallerId)
 {
-	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': unregistering caller '%s'..."), *Name, *CallerId);
+	UE_LOGF(LogDisplayClusterBarrier, Log, "Barrier '%ls': unregistering caller '%ls'...", *Name, *CallerId);
 
 	FScopeLock Lock(&DataCS);
 
@@ -294,7 +294,7 @@ void FDisplayClusterBarrier::UnregisterSyncCaller(const FString& CallerId)
 		BarrierWaitTimeFinish  = FPlatformTime::Seconds();
 		BarrierWaitTimeOverall = BarrierWaitTimeFinish - BarrierWaitTimeStart;
 
-		UE_LOG(LogDisplayClusterBarrier, Verbose, TEXT("Barrier '%s': sync end, barrier wait time %f"), *Name, BarrierWaitTimeOverall);
+		UE_LOGF(LogDisplayClusterBarrier, Verbose, "Barrier '%ls': sync end, barrier wait time %f", *Name, BarrierWaitTimeOverall);
 
 		// All callers here, pet the watchdog
 		WatchdogTimer.ResetTimer();
@@ -326,7 +326,7 @@ void FDisplayClusterBarrier::HandleBarrierTimeout()
 
 	FScopeLock Lock(&DataCS);
 
-	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': Time out! %d callers missing"), *Name, CallersAllowed.Num() - CallersAwaiting.Num());
+	UE_LOGF(LogDisplayClusterBarrier, Log, "Barrier '%ls': Time out! %d callers missing", *Name, CallersAllowed.Num() - CallersAwaiting.Num());
 
 	// First of all, update the time variables
 	BarrierWaitTimeFinish = FPlatformTime::Seconds();
@@ -336,7 +336,7 @@ void FDisplayClusterBarrier::HandleBarrierTimeout()
 	const TSet<FString> CallersTimedOutOnLastSync = CallersAllowed.Difference(CallersAwaiting);
 	for (const FString& CallerId : CallersTimedOutOnLastSync)
 	{
-		UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': caller '%s' was moved to the 'TimedOut' list"), *Name, *CallerId);
+		UE_LOGF(LogDisplayClusterBarrier, Log, "Barrier '%ls': caller '%ls' was moved to the 'TimedOut' list", *Name, *CallerId);
 	}
 
 	// Update timedout and dropped list
@@ -346,7 +346,7 @@ void FDisplayClusterBarrier::HandleBarrierTimeout()
 	// Update the list of permitted callers
 	CallersAllowed = CallersAwaiting;
 
-	UE_LOG(LogDisplayClusterBarrier, Log, TEXT("Barrier '%s': new threads limit %d"), *Name, CallersAllowed.Num());
+	UE_LOGF(LogDisplayClusterBarrier, Log, "Barrier '%ls': new threads limit %d", *Name, CallersAllowed.Num());
 
 	// Notify listeners
 	OnBarrierTimeout().Broadcast(Name, CallersTimedOutOnLastSync);

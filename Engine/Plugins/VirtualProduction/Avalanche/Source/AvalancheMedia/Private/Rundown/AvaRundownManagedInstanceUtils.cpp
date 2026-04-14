@@ -30,8 +30,8 @@ UPackage* FAvaRundownManagedInstanceUtils::MakeManagedInstancePackage(const FSof
 	{
 		FString UniqueInstancePackageName = MakeUniqueObjectName( nullptr, UPackage::StaticClass(), FName(*InstancePackageName)).ToString();
 		
-		UE_LOG(LogAvaMedia, Warning, 
-			TEXT("Package \"%s\" for Motion Design Managed Instance already exists. Will use \"%s\" instead."),
+		UE_LOGF(LogAvaMedia, Warning, 
+			"Package \"%ls\" for Motion Design Managed Instance already exists. Will use \"%ls\" instead.",
 			*InstancePackageName, *UniqueInstancePackageName);
 
 		InstancePackageName = UniqueInstancePackageName;
@@ -45,8 +45,8 @@ UPackage* FAvaRundownManagedInstanceUtils::MakeManagedInstancePackage(const FSof
 	else
 	{
 		// Note: The outer will fallback to GEngine in that case.
-		UE_LOG(LogAvaMedia, Error, 
-			TEXT("Unable to create package \"%s\" for Motion Design Managed Instance."),
+		UE_LOGF(LogAvaMedia, Error, 
+			"Unable to create package \"%ls\" for Motion Design Managed Instance.",
 			*InstancePackageName);
 	}
 	return ManagedInstancePackage;

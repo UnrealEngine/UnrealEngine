@@ -67,8 +67,8 @@ void UMovieSceneSpawnTrackRecorder::CreateTrackImpl()
 		FSpawnFileHeader Header(TickResolution, SerializedType, ObjectGuid);
 		if (!SpawnSerializer.OpenForWrite(FileName, Header, Error))
 		{
-			//UE_LOG(LogFrameTransport, Error, TEXT("Cannot open frame debugger cache %s. Failed to create archive."), *InFilename);
-			UE_LOG(SpawnSerialization, Warning, TEXT("Error Opening Spawn Sequencer File: Object '%s' Error '%s'"), *(Name), *(Error.ToString()));
+			//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
+			UE_LOGF(SpawnSerialization, Warning, "Error Opening Spawn Sequencer File: Object '%ls' Error '%ls'", *(Name), *(Error.ToString()));
 		}
 
 	}

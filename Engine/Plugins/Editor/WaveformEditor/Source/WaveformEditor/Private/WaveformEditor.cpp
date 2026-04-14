@@ -63,7 +63,7 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 	// FWaveformEditorInstantiator::CanSoundWaveBeOpenedInEditor already prevents zero-duration waves from opening through the normal route, added guard here to block in other scenarios (e.g. automated testing)
 	if (FMath::IsNearlyZero(SoundWave->GetDuration()) || FMath::IsNearlyZero(SoundWave->TotalSamples))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Waveform Editor attempted to open Zero-Length SoundWave: %s"), *SoundWave->GetName());
+		UE_LOGF(LogWaveformEditor, Warning, "Waveform Editor attempted to open Zero-Length SoundWave: %ls", *SoundWave->GetName());
 
 		bIsInitialized = false;
 	}
@@ -290,7 +290,7 @@ void FWaveformEditor::AddDefaultTransformations()
 			{
 				if (TransformationClass == UWaveformTransformationTrimFade::StaticClass())
 				{
-					UE_LOG(LogWaveformEditor, Warning, TEXT("UWaveformTransformationTrimFade is already added automatically and removed if unused. Remove it from LaunchTransformations TSet."));
+					UE_LOGF(LogWaveformEditor, Warning, "UWaveformTransformationTrimFade is already added automatically and removed if unused. Remove it from LaunchTransformations TSet.");
 
 					continue;
 				}
@@ -1021,7 +1021,7 @@ bool FWaveformEditor::CreateTransportController()
 {
 	if (!ensure(AudioComponent))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Trying to setup transport controls with a null audio component"));
+		UE_LOGF(LogWaveformEditor, Warning, "Trying to setup transport controls with a null audio component");
 		return false;
 	}
 
@@ -1043,7 +1043,7 @@ bool FWaveformEditor::BindDelegates()
 {
 	if (!ensure(AudioComponent))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Failed to bind to playback percentage change, audio component is null"));
+		UE_LOGF(LogWaveformEditor, Warning, "Failed to bind to playback percentage change, audio component is null");
 		return false;
 	}
 
@@ -1878,7 +1878,7 @@ void FWaveformEditor::UpdateTransportState()
 		{
 			PlaybackTimeBeforeTransformInteraction = 0;
 			StartTimeBeforeTransformInteraction = TransformationChainConfig.StartTime;
-			UE_LOG(LogTemp, Warning, TEXT("StartTime Reset"));
+			UE_LOGF(LogTemp, Warning, "StartTime Reset");
 		}
 		const float StartTimeDifference = StartTimeBeforeTransformInteraction - TransformationChainConfig.StartTime;
 		const float AdjustedPlaybackTime = PlaybackTimeBeforeTransformInteraction + StartTimeDifference;
@@ -2026,7 +2026,7 @@ bool FWaveformEditor::CreateDetailsViews()
 {
 	if (!ensure(SoundWave)) 
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Trying to setup wav editor properties view from a null SoundWave"));
+		UE_LOGF(LogWaveformEditor, Warning, "Trying to setup wav editor properties view from a null SoundWave");
 		return false;
 	}
 
@@ -2118,7 +2118,7 @@ bool FWaveformEditor::CreateWaveformView()
 {
 	if (!ensure(SoundWave))
 	{
-		UE_LOG(LogWaveformEditor, Warning, TEXT("Trying to setup waveform panel from a null SoundWave"));
+		UE_LOGF(LogWaveformEditor, Warning, "Trying to setup waveform panel from a null SoundWave");
 		return false;
 	}
 	

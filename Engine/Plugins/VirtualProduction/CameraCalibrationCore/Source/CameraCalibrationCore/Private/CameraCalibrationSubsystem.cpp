@@ -222,7 +222,7 @@ UTexture2D* UCameraCalibrationSubsystem::GenerateCharucoBoardTexture(const FChar
 	}
 	else
 	{
-		UE_LOG(LogCameraCalibrationCore, Warning, TEXT("Charuco board texture generator not registered. OpenCV dependency may not be available."));
+		UE_LOGF(LogCameraCalibrationCore, Warning, "Charuco board texture generator not registered. OpenCV dependency may not be available.");
 		return nullptr;
 	}
 }

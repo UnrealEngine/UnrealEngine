@@ -552,7 +552,7 @@ UOptimusNodePin* UOptimusNode::AddPin(
 {
 	if (!bDynamicPins)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Attempting to add a pin to a non-dynamic node: %s"), *GetNodePath());
+		UE_LOGF(LogOptimusCore, Error, "Attempting to add a pin to a non-dynamic node: %ls", *GetNodePath());
 		return nullptr;
 	}
 
@@ -560,12 +560,12 @@ UOptimusNodePin* UOptimusNode::AddPin(
 	{
 		if (InBeforePin->GetOwningNode() != this)
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Attempting to place a pin before one that does not belong to this node: %s"), *InBeforePin->GetPinPath());
+			UE_LOGF(LogOptimusCore, Error, "Attempting to place a pin before one that does not belong to this node: %ls", *InBeforePin->GetPinPath());
 			return nullptr;
 		}
 		if (InBeforePin->GetParentPin() != nullptr || (InBeforePin->GetParentPin() && !InBeforePin->GetParentPin()->IsGroupingPin()))
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Attempting to place a pin before one that is not a top-level pin or inside a grouping pin: %s"), *InBeforePin->GetPinPath());
+			UE_LOGF(LogOptimusCore, Error, "Attempting to place a pin before one that is not a top-level pin or inside a grouping pin: %ls", *InBeforePin->GetPinPath());
 			return nullptr;
 		}
 	}
@@ -573,13 +573,13 @@ UOptimusNodePin* UOptimusNode::AddPin(
 	{
 		if (InGroupingPin->GetOwningNode() != this)
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Attempting to place a pin under a group pin that does not belong to this node: %s"), *InGroupingPin->GetPinPath());
+			UE_LOGF(LogOptimusCore, Error, "Attempting to place a pin under a group pin that does not belong to this node: %ls", *InGroupingPin->GetPinPath());
 			return nullptr;
 		}
 
 		if (InBeforePin && !InGroupingPin->GetSubPins().Contains(InBeforePin))
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Before pin is not a part of the given group: %s"), *InBeforePin->GetPinPath());
+			UE_LOGF(LogOptimusCore, Error, "Before pin is not a part of the given group: %ls", *InBeforePin->GetPinPath());
 			return nullptr;
 		}
 	}
@@ -647,7 +647,7 @@ UOptimusNodePin* UOptimusNode::AddGroupingPin(
 {
 	if (!bDynamicPins)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Attempting to add a pin to a non-dynamic node: %s"), *GetNodePath());
+		UE_LOGF(LogOptimusCore, Error, "Attempting to add a pin to a non-dynamic node: %ls", *GetNodePath());
 		return nullptr;
 	}
 
@@ -655,12 +655,12 @@ UOptimusNodePin* UOptimusNode::AddGroupingPin(
 	{
 		if (InBeforePin->GetOwningNode() != this)
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Attempting to place a pin before one that does not belong to this node: %s"), *InBeforePin->GetPinPath());
+			UE_LOGF(LogOptimusCore, Error, "Attempting to place a pin before one that does not belong to this node: %ls", *InBeforePin->GetPinPath());
 			return nullptr;
 		}
 		if (InBeforePin->GetParentPin() != nullptr)
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Attempting to place a pin before one that is not a top-level pin: %s"), *InBeforePin->GetPinPath());
+			UE_LOGF(LogOptimusCore, Error, "Attempting to place a pin before one that is not a top-level pin: %ls", *InBeforePin->GetPinPath());
 			return nullptr;
 		}
 	}
@@ -721,13 +721,13 @@ bool UOptimusNode::RemovePin(UOptimusNodePin* InPin)
 {
 	if (!bDynamicPins)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Attempting to remove a pin from a non-dynamic node: %s"), *GetNodePath());
+		UE_LOGF(LogOptimusCore, Error, "Attempting to remove a pin from a non-dynamic node: %ls", *GetNodePath());
 		return false;
 	}
 
 	if (InPin->GetParentPin() != nullptr && !InPin->GetParentPin()->IsGroupingPin())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Attempting to remove a non-root or non-group pin: %s"), *InPin->GetPinPath());
+		UE_LOGF(LogOptimusCore, Error, "Attempting to remove a non-root or non-group pin: %ls", *InPin->GetPinPath());
 		return false;
 	}
 
@@ -779,7 +779,7 @@ bool UOptimusNode::RemovePinDirect(UOptimusNodePin* InPin)
 	{
 		if (!Graph->GetConnectedPins(Pin).IsEmpty())
 		{
-			UE_LOG(LogOptimusCore, Warning, TEXT("Attempting to remove a connected pin: %s"), *Pin->GetPinPath());
+			UE_LOGF(LogOptimusCore, Warning, "Attempting to remove a connected pin: %ls", *Pin->GetPinPath());
 			return false;
 		}
 	}
@@ -837,7 +837,7 @@ bool UOptimusNode::MovePin(
 	}
 	if (InPinBefore && InPinBefore->GetParentPin() != InPinToMove->GetParentPin())
 	{
-		UE_LOG(LogOptimusCore, Warning, TEXT("Attempting to move a pin before a non-sibling pin: %s"), *InPinToMove->GetPinPath());
+		UE_LOGF(LogOptimusCore, Warning, "Attempting to move a pin before a non-sibling pin: %ls", *InPinToMove->GetPinPath());
 		return false;
 	}
 
@@ -1150,7 +1150,7 @@ void UOptimusNode::CreatePinsFromStructLayout(
 		{
 			if (Property->HasMetaData(PropertyMeta::Output))
 			{
-				UE_LOG(LogOptimusCore, Error, TEXT("Pin on %s.%s marked both input and output. Ignoring it as output."),
+				UE_LOGF(LogOptimusCore, Error, "Pin on %ls.%ls marked both input and output. Ignoring it as output.",
 					*GetName(), *Property->GetName());
 			}
 
@@ -1183,7 +1183,7 @@ UOptimusNodePin* UOptimusNode::CreatePinFromProperty(
 
 	if (!DataType.IsValid())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("No registered type found for pin '%s'."), *InProperty->GetName());
+		UE_LOGF(LogOptimusCore, Error, "No registered type found for pin '%ls'.", *InProperty->GetName());
 		return nullptr;
 	}
 

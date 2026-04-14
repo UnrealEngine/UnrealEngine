@@ -511,7 +511,7 @@ static void UpdateSceneCaptureContent_RenderThread(
 		View.bIgnoreExistingQueries = true;
 	}
 
-	UE_CLOG(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, TEXT("Running UpdateSceneCaptureContent_RenderThread."));
+	UE_CLOGF(FSceneCaptureLogUtils::bEnableSceneCaptureLogging, LogSceneCapture, Log, "Running UpdateSceneCaptureContent_RenderThread.");
 
 	SceneRenderer->Render(GraphBuilder, SceneUpdateInputs);
 
@@ -680,7 +680,7 @@ void GetShowOnlyAndHiddenComponents(USceneCaptureComponent* SceneCaptureComponen
 
 		if (!bWarned)
 		{
-			UE_LOG(LogRenderer, Log, TEXT("Scene Capture has ShowOnlyComponents or ShowOnlyActors ignored by the PrimitiveRenderMode setting! %s"), *SceneCaptureComponent->GetPathName());
+			UE_LOGF(LogRenderer, Log, "Scene Capture has ShowOnlyComponents or ShowOnlyActors ignored by the PrimitiveRenderMode setting! %ls", *SceneCaptureComponent->GetPathName());
 			bWarned = true;
 		}
 	}
@@ -1166,7 +1166,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 
 			if (CaptureComponent->GetEnableOrthographicTiling() && CaptureComponent->ProjectionType == ECameraProjectionMode::Orthographic && !bUseSceneColorTexture)
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("SceneCapture - Orthographic and tiling with CaptureSource not using SceneColor (i.e FinalColor) not compatible. SceneCapture render will not be tiled"));
+				UE_LOGF(LogRenderer, Warning, "SceneCapture - Orthographic and tiling with CaptureSource not using SceneColor (i.e FinalColor) not compatible. SceneCapture render will not be tiled");
 			}
 		}
 
@@ -1608,7 +1608,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 					const bool bLogSizes = GDumpSceneCaptureMemoryFrame == GFrameNumberRenderThread;
 					if (bLogSizes)
 					{
-						UE_LOG(LogRenderer, Log, TEXT("LogSizes\tSceneCapture\t%s\t%s\t%dx%d"), Inputs.FullPath, *TargetName.ToString(), TextureRenderTargetResource->GetSizeX(), TextureRenderTargetResource->GetSizeY());
+						UE_LOGF(LogRenderer, Log, "LogSizes\tSceneCapture\t%ls\t%ls\t%dx%d", Inputs.FullPath, *TargetName.ToString(), TextureRenderTargetResource->GetSizeX(), TextureRenderTargetResource->GetSizeY());
 					}
 					CaptureMemorySize->Size = ViewState->GetGPUSizeBytes(bLogSizes);
 				}
@@ -1855,7 +1855,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 					const bool bLogSizes = GDumpSceneCaptureMemoryFrame == GFrameNumberRenderThread;
 					if (bLogSizes)
 					{
-						UE_LOG(LogRenderer, Log, TEXT("LogSizes\tSceneCaptureCube[%d]\t%s\t%dx%d"), TargetFace, Inputs.FullPath, TextureRenderTarget->GetSizeX(), TextureRenderTarget->GetSizeY());
+						UE_LOGF(LogRenderer, Log, "LogSizes\tSceneCaptureCube[%d]\t%ls\t%dx%d", TargetFace, Inputs.FullPath, TextureRenderTarget->GetSizeX(), TextureRenderTarget->GetSizeY());
 						ViewState->GetGPUSizeBytes(bLogSizes);
 					}
 				}
@@ -2147,7 +2147,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponentCube* CaptureCompo
 				const bool bLogSizes = GDumpSceneCaptureMemoryFrame == GFrameNumberRenderThread;
 				if (bLogSizes)
 				{
-					UE_LOG(LogRenderer, Log, TEXT("LogSizes\tSceneCaptureCube\t%s\t%dx%d"), Inputs.FullPath, CubeFaceTarget->GetSizeXY().X, CubeFaceTarget->GetSizeXY().Y);
+					UE_LOGF(LogRenderer, Log, "LogSizes\tSceneCaptureCube\t%ls\t%dx%d", Inputs.FullPath, CubeFaceTarget->GetSizeXY().X, CubeFaceTarget->GetSizeXY().Y);
 					for (int32 FaceIdx = 0; FaceIdx < Inputs.Renderer->Views.Num(); FaceIdx++)
 					{
 						Inputs.Renderer->Views[FaceIdx].ViewState->GetGPUSizeBytes(bLogSizes);

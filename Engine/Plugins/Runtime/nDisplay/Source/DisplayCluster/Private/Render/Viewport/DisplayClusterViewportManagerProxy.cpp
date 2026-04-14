@@ -602,7 +602,7 @@ bool FDisplayClusterViewportManagerProxy::ImplResolveFrameTargetToBackBuffer_Ren
 		{
 			if (!bHasLoggedBackbufferStereoUnsupported)
 			{
-				UE_LOG(LogDisplayClusterRender, Error, TEXT("Backbuffer does not support stereo rendering."));
+				UE_LOGF(LogDisplayClusterRender, Error, "Backbuffer does not support stereo rendering.");
 				bHasLoggedBackbufferStereoUnsupported = 1;
 			}
 

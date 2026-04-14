@@ -200,8 +200,8 @@ void UInstancedActorsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	const UMassLODSubsystem* LODSubsystem = Collection.InitializeDependency<UMassLODSubsystem>();
 	if (ensureMsgf(LODSubsystem, TEXT("InstancedActors require MassLODSubsystem's existence to function properly")))
 	{
-		UE_CLOG(LODSubsystem->IsUsingPlayerPawnLocationInsteadOfCamera() == false
-			, LogInstancedActors, Log, TEXT("Using Player's camera location for instanced actors LOD calculations - this can skew the LOD calculations in non-FPP games."));
+		UE_CLOGF(LODSubsystem->IsUsingPlayerPawnLocationInsteadOfCamera() == false
+			, LogInstancedActors, Log, "Using Player's camera location for instanced actors LOD calculations - this can skew the LOD calculations in non-FPP games.");
 	}
 
 	// Note that we're using GetClass() rather than StaticClass() to work as expected for child-classes as well.
@@ -346,7 +346,7 @@ bool UInstancedActorsSubsystem::ExecutePendingDeferredSpawnEntitiesRequests(doub
 	PendingManagersToSpawnEntities.RemoveAt(0, NumProcessedRequests);
 
 	const bool bExecutedAllPending = PendingManagersToSpawnEntities.IsEmpty();
-	UE_CLOG(!bExecutedAllPending, LogInstancedActors, Verbose, TEXT("UInstancedActorsSubsystem deferring %d remaining spawn entities requests to next frame"), PendingManagersToSpawnEntities.Num());
+	UE_CLOGF(!bExecutedAllPending, LogInstancedActors, Verbose, "UInstancedActorsSubsystem deferring %d remaining spawn entities requests to next frame", PendingManagersToSpawnEntities.Num());
 	return bExecutedAllPending;
 }
 
@@ -846,7 +846,7 @@ FSharedStruct UInstancedActorsSubsystem::CompileSettingsForActorClass(TSubclassO
 		}
 		else
 		{
-			UE_LOG(LogInstancedActors, Error, TEXT("No instanced InstancedActorsClassSettings entry found in ActorClassSettingsRegistry for %s or it's super classes"), *ActorClass->GetPathName());
+			UE_LOGF(LogInstancedActors, Error, "No instanced InstancedActorsClassSettings entry found in ActorClassSettingsRegistry for %ls or it's super classes", *ActorClass->GetPathName());
 		}
 	}
 

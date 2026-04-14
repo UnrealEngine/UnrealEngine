@@ -127,7 +127,7 @@ void UPlatformCellTransformer::Transform(ULevel* InLevel)
 			// for the target platform. In this case, we must clear the entire cell contents.
 			// This keeps derived actors such as HLODs from the cells.
 			// There is also no other valid way for non-compiled section actors to enter the cell.
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Stripped all actos from WPRuntimeCell (%s) due to cell not being relevant for target platform."), *InLevel->GetWorldPartitionRuntimeCell()->GetDebugName());
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Stripped all actos from WPRuntimeCell (%ls) due to cell not being relevant for target platform.", *InLevel->GetWorldPartitionRuntimeCell()->GetDebugName());
 			InLevel->Actors.Empty();
 		}
 	}

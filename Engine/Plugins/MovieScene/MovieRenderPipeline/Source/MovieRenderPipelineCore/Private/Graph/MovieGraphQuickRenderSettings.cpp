@@ -86,7 +86,7 @@ void UMovieGraphQuickRenderSettings::SaveSettings(const UMovieGraphQuickRenderSe
 	{
 		// SavePackageHelper() will emit warnings if the save was unsuccessful, but log a separate warning for movie pipeline in case warnings are
 		// being specifically filtered for LogMovieRenderPipeline.
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to save Quick Render settings. Could not save to destination file [%s]."), *PackageFileName);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to save Quick Render settings. Could not save to destination file [%ls].", *PackageFileName);
 	}
 }
 

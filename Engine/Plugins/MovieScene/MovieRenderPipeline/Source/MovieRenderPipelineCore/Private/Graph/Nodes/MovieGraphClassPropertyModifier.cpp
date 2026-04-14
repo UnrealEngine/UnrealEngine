@@ -82,7 +82,7 @@ void FMovieGraphPropertyReference::PopulateDerivedData()
 
 	if (!Property)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Could not find property with name [%s]. Functionality relating to this property may be broken."), *PropertyName.ToString());
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Could not find property with name [%ls]. Functionality relating to this property may be broken.", *PropertyName.ToString());
 	}
 
 	if (Property)
@@ -354,7 +354,7 @@ FName UMovieGraphPropertyModifier::GetInternalPropertyName(const FMovieGraphProp
 			InPropertyReference.GetPropertyName().ToString() }));
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Attempting to modify a property via the Property Modifier with an invalid actor class and/or component class."));
+	UE_LOGF(LogMovieRenderPipeline, Warning, "Attempting to modify a property via the Property Modifier with an invalid actor class and/or component class.");
 
 	return FName(TEXT("INVALID"));
 }

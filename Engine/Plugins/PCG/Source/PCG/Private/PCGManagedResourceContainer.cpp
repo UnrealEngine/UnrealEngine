@@ -121,7 +121,7 @@ void FPCGManagedResourceContainerHelper::CleanupUnusedManagedResources()
 
 			if (!Resource)
 			{
-				UE_LOG(LogPCG, Error, TEXT("[UPCGComponent::CleanupUnusedManagedResources] Null generated resource encountered on execution source \"%s\"."), *Owner->GetExecutionState().GetDebugName());
+				UE_LOGF(LogPCG, Error, "[UPCGComponent::CleanupUnusedManagedResources] Null generated resource encountered on execution source \"%ls\".", *Owner->GetExecutionState().GetDebugName());
 			}
 
 			if (!Resource || Resource->ReleaseIfUnused(ActorsToDelete))
@@ -437,7 +437,7 @@ bool FPCGManagedResourceContainerHelper::FCleanupTask::Execute(bool bReleaseMana
 
 		if (!Resource)
 		{
-			UE_LOG(LogPCG, Error, TEXT("[FPCGManagedResourceContainerHelper::FCleanupTask::Execute] Null generated resource encountered on execution source \"%s\"."), *ExecutionSource->GetExecutionState().GetDebugName());
+			UE_LOGF(LogPCG, Error, "[FPCGManagedResourceContainerHelper::FCleanupTask::Execute] Null generated resource encountered on execution source \"%ls\".", *ExecutionSource->GetExecutionState().GetDebugName());
 		}
 
 		PCGGeneratedResourcesLogging::LogCreateCleanupTaskResource(WeakExecutionSource.Get(), Resource);

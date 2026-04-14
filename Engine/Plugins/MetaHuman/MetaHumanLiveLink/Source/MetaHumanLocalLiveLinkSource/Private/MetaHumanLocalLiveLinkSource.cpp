@@ -12,12 +12,12 @@ DEFINE_LOG_CATEGORY(LogMetaHumanLocalLiveLinkSource);
 
 FMetaHumanLocalLiveLinkSource::~FMetaHumanLocalLiveLinkSource()
 {
-	UE_LOG(LogMetaHumanLocalLiveLinkSource, Verbose, TEXT("Destroying Source"));
+	UE_LOGF(LogMetaHumanLocalLiveLinkSource, Verbose, "Destroying Source");
 }
 
 void FMetaHumanLocalLiveLinkSource::ReceiveClient(ILiveLinkClient* InLiveLinkClient, FGuid InSourceGuid)
 {
-	UE_LOG(LogMetaHumanLocalLiveLinkSource, Verbose, TEXT("Creating Source"));
+	UE_LOGF(LogMetaHumanLocalLiveLinkSource, Verbose, "Creating Source");
 
 	LiveLinkClient = InLiveLinkClient;
 	SourceGuid = InSourceGuid;
@@ -82,7 +82,7 @@ FLiveLinkSubjectKey FMetaHumanLocalLiveLinkSource::RequestSubjectCreation(const 
 
 	if (!LiveLinkClient->CreateSubject(Preset))
 	{
-		UE_LOG(LogMetaHumanLocalLiveLinkSource, Warning, TEXT("Failed to create subject"));
+		UE_LOGF(LogMetaHumanLocalLiveLinkSource, Warning, "Failed to create subject");
 		return FLiveLinkSubjectKey();
 	}
 
@@ -98,7 +98,7 @@ void FMetaHumanLocalLiveLinkSource::SubjectAdded(FLiveLinkSubjectKey InSubject)
 {
 	if (InSubject.Source == SourceGuid)
 	{
-		UE_LOG(LogMetaHumanLocalLiveLinkSource, Display, TEXT("Created subject \"%s\""), *InSubject.SubjectName.ToString());
+		UE_LOGF(LogMetaHumanLocalLiveLinkSource, Display, "Created subject \"%ls\"", *InSubject.SubjectName.ToString());
 
 		UMetaHumanLocalLiveLinkSubjectSettings* SubjectSettings = Cast<UMetaHumanLocalLiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(InSubject));
 
@@ -131,7 +131,7 @@ void FMetaHumanLocalLiveLinkSource::SubjectRemoved(FLiveLinkSubjectKey InSubject
 		Subjects[InSubject]->Stop();
 		Subjects.Remove(InSubject);
 
-		UE_LOG(LogMetaHumanLocalLiveLinkSource, Display, TEXT("Removed subject \"%s\""), *InSubject.SubjectName.ToString());
+		UE_LOGF(LogMetaHumanLocalLiveLinkSource, Display, "Removed subject \"%ls\"", *InSubject.SubjectName.ToString());
 	}
 }
 

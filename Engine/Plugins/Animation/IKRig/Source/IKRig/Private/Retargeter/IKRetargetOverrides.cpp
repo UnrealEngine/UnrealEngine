@@ -289,7 +289,7 @@ bool FRetargetOpPropertyOverride::GetSegmentsFromProperyPath(
 		FProperty* Property = FindProperty(CurrentOwnerStruct, Step.PropertyName);
 		if (!Property)
 		{
-			UE_LOG(LogIKRig, Warning, TEXT("Failed to find property '%s' in struct '%s'"),
+			UE_LOGF(LogIKRig, Warning, "Failed to find property '%ls' in struct '%ls'",
 				*Step.PropertyName, *CurrentOwnerStruct->GetName());
 			OutSegments.Reset();
 			return false;
@@ -320,7 +320,7 @@ bool FRetargetOpPropertyOverride::GetSegmentsFromProperyPath(
 	// validate we actually parsed something
 	if (OutSegments.IsEmpty())
 	{
-		UE_LOG(LogIKRig, Warning, TEXT("Failed to parse property path '%s'"), *InPath);
+		UE_LOGF(LogIKRig, Warning, "Failed to parse property path '%ls'", *InPath);
 		return false;
 	}
 

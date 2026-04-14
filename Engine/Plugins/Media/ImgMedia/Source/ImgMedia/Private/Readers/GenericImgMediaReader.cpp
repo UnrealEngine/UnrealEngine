@@ -46,13 +46,13 @@ bool FGenericImgMediaReader::GetFrameInfoFromImage(const FString& ImagePath, con
 	}
 	else
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Unsupported file format in %s"), *ImagePath);
+		UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Unsupported file format in %ls", *ImagePath);
 		return false;
 	}
 
 	if (ImageInfo.NumSlices > 1)
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Unsupported texture arrays or 3D textures in %s"), *ImagePath);
+		UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Unsupported texture arrays or 3D textures in %ls", *ImagePath);
 		return false;
 	}
 
@@ -136,14 +136,14 @@ bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMedi
 
 				if (!bSuccess)
 				{
-					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Failed to load image %s"), *ImagePath);
+					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Failed to load image %ls", *ImagePath);
 					return false;
 				}
 
 				FImgMediaFrameInfo Info;
 				if (!GetFrameInfoFromImage(ImagePath, Image, Info))
 				{
-					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Failed to obtain frame info, cancelling %s read."), *ImagePath);
+					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Failed to obtain frame info, cancelling %ls read.", *ImagePath);
 					return false;
 				}
 
@@ -182,20 +182,20 @@ bool FGenericImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMedi
 					case ERawImageFormat::RGBA16: OutFrame->Format = EMediaTextureSampleFormat::RGBA16; break;
 					case ERawImageFormat::RGBA16F: OutFrame->Format = EMediaTextureSampleFormat::FloatRGBA; break;
 					default:
-						UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Unsupported image format, cancelling %s read."), *ImagePath);
+						UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Unsupported image format, cancelling %ls read.", *ImagePath);
 						return false;
 					}
 				}
 
 				if (Image.GetBytesPerPixel() != NumBytesPerPixel)
 				{
-					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Mismatched bytes per pixel, cancelling %s read."), *ImagePath);
+					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Mismatched bytes per pixel, cancelling %ls read.", *ImagePath);
 					return false;
 				}
 
 				if ((Image.GetWidth() != CurrenDim.X) || (Image.GetHeight() != CurrenDim.Y))
 				{
-					UE_LOG(LogImgMedia, Warning, TEXT("FGenericImgMediaReader: Mismatched expected image size, cancelling %s read."), *ImagePath);
+					UE_LOGF(LogImgMedia, Warning, "FGenericImgMediaReader: Mismatched expected image size, cancelling %ls read.", *ImagePath);
 					return false;
 				}
 

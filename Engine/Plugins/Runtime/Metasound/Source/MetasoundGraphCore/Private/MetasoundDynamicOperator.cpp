@@ -192,7 +192,7 @@ namespace Metasound
 
 					if (FPlatformTime::Cycles64() >= BreakTimeInCycles)
 					{
-						UE_LOG(LogMetaSound, Verbose, TEXT("Transforms exceeded duration."));
+						UE_LOGF(LogMetaSound, Verbose, "Transforms exceeded duration.");
 						break;
 					}
 				}
@@ -418,7 +418,7 @@ namespace Metasound
 
 			if (nullptr == Ref)
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find data reference when creating output %s"), *VertexName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Could not find data reference when creating output %ls", *VertexName.ToString());
 				return EDynamicOperatorTransformQueueAction::Continue;
 			}
 
@@ -660,7 +660,7 @@ namespace Metasound
 				{
 					if (EDynamicOperatorTransformQueueAction::Continue != Result)
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Encountered unsupported dynamic operator transform result (%s) during atomic operator trasnform."), LexToString(Result));
+						UE_LOGF(LogMetaSound, Error, "Encountered unsupported dynamic operator transform result (%ls) during atomic operator trasnform.", LexToString(Result));
 					}
 
 					Result = TransformPtr->Transform(InGraphOperatorData);

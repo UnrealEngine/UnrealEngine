@@ -399,7 +399,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 								}
 								else
 								{
-									UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to load removed item %s(0x%p)"), *GetNameSafe(RemovedSubObject), RemovedSubObject);
+									UE_LOGF(LogOverridableObject, VeryVerbose, "Unable to load removed item %ls(0x%p)", *GetNameSafe(RemovedSubObject), RemovedSubObject);
 								}
 							}
 
@@ -633,7 +633,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 										}
 										else
 										{
-											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save deleted item %s"), *SubNode.GetNodeID().ToDebugString());
+											UE_LOGF(LogOverridableObject, VeryVerbose, "Unable to save deleted item %ls", *SubNode.GetNodeID().ToDebugString());
 										}
 										break;
 									}
@@ -647,7 +647,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 										}
 										else
 										{
-											UE_LOG(LogOverridableObject, VeryVerbose, TEXT("Unable to save added item %s"), *SubNode.GetNodeID().ToDebugString());
+											UE_LOGF(LogOverridableObject, VeryVerbose, "Unable to save added item %ls", *SubNode.GetNodeID().ToDebugString());
 										}
 										break;
 									}
@@ -799,7 +799,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 				}
 				else
 				{
-					UE_LOG(LogClass, Warning, TEXT("Array Property %s has a struct type mismatch (tag %s != prop %s) in package: %s. If that struct got renamed, add an entry to ActiveStructRedirects."),
+					UE_LOGF(LogClass, Warning, "Array Property %ls has a struct type mismatch (tag %ls != prop %ls) in package: %ls. If that struct got renamed, add an entry to ActiveStructRedirects.",
 						*WriteToString<32>(InnerTag.Name), *WriteToString<64>(InnerTag.GetType().GetParameter(0)), *WriteToString<64>(UE::FPropertyTypeName(StructProperty).GetParameter(0)), *UnderlyingArchive.GetArchiveName());
 
 #if WITH_EDITOR
@@ -944,7 +944,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void
 
 bool FArrayProperty::NetSerializeItem(FArchive& Ar, UPackageMap* Map, TNotNull<void*> Data, TArray<uint8> * MetaData) const
 {
-	UE_LOG(LogProperty, Fatal, TEXT("Deprecated code path"));
+	UE_LOGF(LogProperty, Fatal, "Deprecated code path");
 	return 1;
 }
 
@@ -1497,7 +1497,7 @@ EConvertFromTypeResult FArrayProperty::ConvertFromType(const FPropertyTag& Tag, 
 	}
 	else
 	{
-		UE_LOG(LogClass, Warning, TEXT("Array Inner Type mismatch in %s - Previous (%s) Current(%s) in package: %s"),
+		UE_LOGF(LogClass, Warning, "Array Inner Type mismatch in %ls - Previous (%ls) Current(%ls) in package: %ls",
 			*WriteToString<32>(Tag.Name), *WriteToString<32>(InnerPropertyTag.GetType()), *WriteToString<32>(UE::FPropertyTypeName(Inner)), *UnderlyingArchive.GetArchiveName());
 		return EConvertFromTypeResult::CannotConvert;
 	}

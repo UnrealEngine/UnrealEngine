@@ -155,7 +155,7 @@ void* FTmvMediaGpuTextureReadback::Lock(int32& OutRowPitchInPixels, int32 *OutBu
 		}
 		else
 		{
-			UE_LOG(LogTmvMedia, Error, TEXT("Locking Readback Staging buffer outside the render thread is not supported on this system."));
+			UE_LOGF(LogTmvMedia, Error, "Locking Readback Staging buffer outside the render thread is not supported on this system.");
 			return nullptr;
 		}
 
@@ -192,7 +192,7 @@ void FTmvMediaGpuTextureReadback::Unlock()
 	}
 	else
 	{
-		UE_LOG(LogTmvMedia, Fatal, TEXT("Unlocking Readback Staging buffer outside the render thread is not supported on this system."));
+		UE_LOGF(LogTmvMedia, Fatal, "Unlocking Readback Staging buffer outside the render thread is not supported on this system.");
 	}
 }
 

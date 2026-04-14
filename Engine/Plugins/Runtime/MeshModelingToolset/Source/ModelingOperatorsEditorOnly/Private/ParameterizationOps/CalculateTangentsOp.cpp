@@ -30,7 +30,7 @@ void FCalculateTangentsOp::CalculateResult(FProgressCancel* Progress)
 	if (TargetUVLayer < 0 || TargetUVLayer >= SourceMesh->Attributes()->NumUVLayers())
 	{
 		int32 ClampedLayer = FMath::Clamp(TargetUVLayer, 0, SourceMesh->Attributes()->NumUVLayers() - 1);
-		UE_LOG(LogGeometry, Warning, TEXT("Tangents compute requested invalid UV layer: %d. Using layer %d instead"), TargetUVLayer, ClampedLayer);
+		UE_LOGF(LogGeometry, Warning, "Tangents compute requested invalid UV layer: %d. Using layer %d instead", TargetUVLayer, ClampedLayer);
 		TargetUVLayer = ClampedLayer;
 	}
 

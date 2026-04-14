@@ -106,7 +106,7 @@ TSharedPtr<FChaosVDCollisionChannelsInfoContainer> FChaosVDDetailsCustomizationU
 	UEnum * Enum = StaticEnum<ECollisionChannel>();
 	if (!ensure(Enum))
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to generate fallback collision channels entry "), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to generate fallback collision channels entry ", ANSI_TO_TCHAR(__FUNCTION__));
 		return NewCollisionChannelsInfoContainer;
 	}
 
@@ -116,7 +116,7 @@ TSharedPtr<FChaosVDCollisionChannelsInfoContainer> FChaosVDDetailsCustomizationU
 
 	if (NumEnum < ExpectedChannels)
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to generate fallback collision channels entry "), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Error, "[%ls] Failed to generate fallback collision channels entry ", ANSI_TO_TCHAR(__FUNCTION__));
 		return NewCollisionChannelsInfoContainer;
 	}
 	

@@ -113,7 +113,7 @@ void UAvaMask2DReadModifier::Apply()
 		if (Canvases.Num() > MaxCanvasCount && UE_LOG_ACTIVE(LogAvaMask, Warning))
 		{
 			const AActor* Actor = GetModifiedActor();
-			UE_LOG(LogAvaMask, Warning, TEXT("%d canvases were found in Masked Layer (Output) for Actor '%s'. Only the first %d (limit) will be considered.")
+			UE_LOGF(LogAvaMask, Warning, "%d canvases were found in Masked Layer (Output) for Actor '%ls'. Only the first %d (limit) will be considered."
 				, Canvases.Num()
 				, Actor ? *Actor->GetActorNameOrLabel() : TEXT("(None)")
 				, MaxCanvasCount);

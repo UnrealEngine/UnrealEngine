@@ -607,7 +607,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexNorma
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("GetMeshPerVertexNormals: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "GetMeshPerVertexNormals: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -719,7 +719,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexTange
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("GetMeshPerVertexTangents: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "GetMeshPerVertexTangents: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -817,7 +817,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: TargetMesh is Null"));
+		UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: TargetMesh is Null");
 		return TargetMesh;
 	}
 
@@ -875,17 +875,17 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 			|| (EditMesh.HasAttributes() && EditMesh.Attributes()->PrimaryNormals() == nullptr) 
 			|| (EditMesh.HasAttributes() && EditMesh.Attributes()->PrimaryNormals()->ElementCount() == 0) )
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: TargetMesh does not have valid Normals attributes. Try computing Vertex Normals before using UpdateVertexNormal."));
+			UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: TargetMesh does not have valid Normals attributes. Try computing Vertex Normals before using UpdateVertexNormal.");
 			return;
 		}
 		if (bUpdateTangents && EditMesh.Attributes()->HasTangentSpace() == false)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: TargetMesh does not have valid Tangents attributes. Try computing Tangents before using UpdateVertexNormal."));
+			UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: TargetMesh does not have valid Tangents attributes. Try computing Tangents before using UpdateVertexNormal.");
 			return;
 		}
 		if (EditMesh.IsVertex(VertexID) == false)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: VertexID %d is not a valid vertex in TargetMesh"), VertexID);
+			UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: VertexID %d is not a valid vertex in TargetMesh", VertexID);
 			return;
 		}
 		bIsValidVertex = true;
@@ -895,7 +895,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 			FDynamicMeshNormalOverlay* Normals = EditMesh.Attributes()->PrimaryNormals();
 			if (UpdateOverlay(EditMesh, Normals, NewNormal) == false)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: VertexID %d has no existing normals in Normal Overlay. Try computing Vertex Normals before using UpdateVertexNormal."), VertexID);
+				UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: VertexID %d has no existing normals in Normal Overlay. Try computing Vertex Normals before using UpdateVertexNormal.", VertexID);
 				bIsValidVertex = false;
 			}
 		}
@@ -907,7 +907,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::UpdateVertexNormal(
 			bool bTangentYOK = UpdateOverlay(EditMesh, TangentY, NewTangentY);
 			if (bTangentXOK == false || bTangentYOK == false)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("UpdateVertexNormal: VertexID %d has no existing tangents in Tangent Overlay. Try computing Tangents before using UpdateVertexNormal."), VertexID);
+				UE_LOGF(LogGeometry, Warning, "UpdateVertexNormal: VertexID %d has no existing tangents in Tangent Overlay. Try computing Tangents before using UpdateVertexNormal.", VertexID);
 				bIsValidVertex = false;
 			}
 		}

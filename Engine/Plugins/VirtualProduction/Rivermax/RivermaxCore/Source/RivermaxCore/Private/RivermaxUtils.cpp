@@ -193,7 +193,7 @@ namespace UE::RivermaxCore::Private::Utils
 
 		if (!FFileHelper::LoadFileToString(JsonContent, *JsonFilePath))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to load json: %s"), *JsonFilePath);
+			UE_LOGF(LogTemp, Error, "Failed to load json: %ls", *JsonFilePath);
 			return;
 		}
 
@@ -202,14 +202,14 @@ namespace UE::RivermaxCore::Private::Utils
 
 		if (!FJsonSerializer::Deserialize(Reader, RootObject) || !RootObject.IsValid())
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to parse json"));
+			UE_LOGF(LogTemp, Error, "Failed to parse json");
 			return;
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* FieldArray;
 		if (!RootObject->TryGetArrayField(TEXT("Fields"), FieldArray))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Json does not contain \"Fields\" array"));
+			UE_LOGF(LogTemp, Error, "Json does not contain \"Fields\" array");
 			return;
 		}
 
@@ -223,12 +223,12 @@ namespace UE::RivermaxCore::Private::Utils
 
 			if (!FieldObj->TryGetStringField(TEXT("Field"), FieldName))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Missing member: \"Field\""));
+				UE_LOGF(LogTemp, Warning, "Missing member: \"Field\"");
 				continue;
 			}
 			if (!FieldObj->TryGetNumberField(TEXT("Bits"), Bits))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Missing member: \"Bits\" for field %s"), *FieldName);
+				UE_LOGF(LogTemp, Warning, "Missing member: \"Bits\" for field %ls", *FieldName);
 				continue;
 			}
 
@@ -294,11 +294,11 @@ namespace UE::RivermaxCore::Private::Utils
 
 		if (!FFileHelper::SaveStringToFile(OutputString, *OutputJsonPath))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Unable to save json file: %s"), *OutputJsonPath);
+			UE_LOGF(LogTemp, Error, "Unable to save json file: %ls", *OutputJsonPath);
 		}
 		else
 		{
-			UE_LOG(LogTemp, Log, TEXT("Bit packed and byte ordered fields exported to json: %s"), *OutputJsonPath);
+			UE_LOGF(LogTemp, Log, "Bit packed and byte ordered fields exported to json: %ls", *OutputJsonPath);
 		}
 #endif 
 	}

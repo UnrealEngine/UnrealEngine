@@ -41,7 +41,7 @@ bool UE::ConcertSyncCore::FActivityDependencyGraph::AddDependency(FActivityNodeI
 		return true;
 	}
 	
-	UE_CLOG(!bIsValidDependency, LogConcert, Error, TEXT("Activities can only depend on preceding activities!"));
+	UE_CLOGF(!bIsValidDependency, LogConcert, Error, "Activities can only depend on preceding activities!");
 	return false;
 }
 

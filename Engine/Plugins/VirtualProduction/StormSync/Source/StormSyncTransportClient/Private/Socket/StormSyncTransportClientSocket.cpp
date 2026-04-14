@@ -24,7 +24,7 @@ FStormSyncTransportClientSocket::FStormSyncTransportClientSocket(const FIPv4Endp
 
 FStormSyncTransportClientSocket::~FStormSyncTransportClientSocket()
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientSocket::~FStormSyncTransportClientSocket Destructor Closing socket and runnable to '%s'"), *RemoteEndpoint.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientSocket::~FStormSyncTransportClientSocket Destructor Closing socket and runnable to '%ls'", *RemoteEndpoint.ToString());
 	
 	if (Thread != nullptr)
 	{
@@ -61,7 +61,7 @@ void FStormSyncTransportClientSocket::StartTransport()
 
 void FStormSyncTransportClientSocket::StopTransport()
 {
-	UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientSocket::StopTransport Closing socket and runnable to '%s'"), *RemoteEndpoint.ToString());
+	UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientSocket::StopTransport Closing socket and runnable to '%ls'", *RemoteEndpoint.ToString());
 	
 	// let the thread shutdown on its own
 	if (Thread != nullptr)
@@ -96,7 +96,7 @@ void FStormSyncTransportClientSocket::Stop()
 {
 	if (Socket)
 	{
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientSocket::Stop Closing socket to '%s'"), *RemoteEndpoint.ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientSocket::Stop Closing socket to '%ls'", *RemoteEndpoint.ToString());
 		Socket->Close();
 		ConnectionClosedDelegate.ExecuteIfBound(RemoteEndpoint);
 	}
@@ -104,7 +104,7 @@ void FStormSyncTransportClientSocket::Stop()
 
 uint32 FStormSyncTransportClientSocket::Run()
 {
-	UE_LOG(LogStormSyncClient, Log, TEXT("Started Connection to '%s'"), *RemoteEndpoint.ToString());
+	UE_LOGF(LogStormSyncClient, Log, "Started Connection to '%ls'", *RemoteEndpoint.ToString());
 
 	double LastTime = FPlatformTime::Seconds();
 	constexpr float IdealFrameTime = 1.0f / 30.0f;
@@ -119,15 +119,15 @@ uint32 FStormSyncTransportClientSocket::Run()
 
 		if (DeltaTime > 1.2f)
 		{
-			UE_LOG(LogStormSyncClient, Warning, TEXT("Hitch detected; %.3f seconds since prior tick"), DeltaTime);
+			UE_LOGF(LogStormSyncClient, Warning, "Hitch detected; %.3f seconds since prior tick", DeltaTime);
 		}
 
 		FString StopReason;
 		bListenerIsRunning = Tick(StopReason);
 		
-		UE_LOG(LogStormSyncClient, 
+		UE_LOGF(LogStormSyncClient, 
 			Verbose,
-			TEXT("Running ... Connected: %s (%s), State: %s, bListenerIsRunning: %s %s"),
+			"Running ... Connected: %ls (%ls), State: %ls, bListenerIsRunning: %ls %ls",
 			IsConnected() ? TEXT("true") : TEXT("false"),
 			*RemoteEndpoint.ToString(),
 			*GetReadableConnectionState(ConnectionState),
@@ -142,7 +142,7 @@ uint32 FStormSyncTransportClientSocket::Run()
 
 		if (!bListenerIsRunning)
 		{
-			UE_LOG(LogStormSyncClient, Display, TEXT("Stopped. Reason: %s"), *StopReason);
+			UE_LOGF(LogStormSyncClient, Display, "Stopped. Reason: %ls", *StopReason);
 		}
 
 		// Throttle main thread main fps by sleeping if we still have time
@@ -168,7 +168,7 @@ bool FStormSyncTransportClientSocket::Tick(FString& StopReason)
 		{
 			const FString ErrorCode = GetSocketReadableErrorCode();
 			StopReason = FString::Printf(TEXT("Dummy read failed with code %s. Socket has closed [%s]"), *ErrorCode, *RemoteEndpoint.ToString());
-			UE_LOG(LogStormSyncClient, Verbose, TEXT("%s"), *StopReason);
+			UE_LOGF(LogStormSyncClient, Verbose, "%ls", *StopReason);
 
 			{
 				FScopeLock SendLock(&SendCriticalSection);
@@ -204,7 +204,7 @@ bool FStormSyncTransportClientSocket::Tick(FString& StopReason)
 		{
 			const FString ErrorCode = GetSocketReadableErrorCode();
 			StopReason = FString::Printf(TEXT("Read failed with code %s [%s]"), *ErrorCode, *RemoteEndpoint.ToString());
-			UE_LOG(LogStormSyncClient, Verbose, TEXT("%s"), *StopReason);
+			UE_LOGF(LogStormSyncClient, Verbose, "%ls", *StopReason);
 			return false;
 		}
 
@@ -270,7 +270,7 @@ bool FStormSyncTransportClientSocket::TryReconnect()
 bool FStormSyncTransportClientSocket::Connect()
 {
 	bool bSuccess = false;
-	UE_LOG(LogStormSyncClient, Verbose, TEXT("Connection to '%s', trying..."), *RemoteEndpoint.ToString());
+	UE_LOGF(LogStormSyncClient, Verbose, "Connection to '%ls', trying...", *RemoteEndpoint.ToString());
     
 	Socket = FTcpSocketBuilder(SocketDescription)
 		.WithSendBufferSize(SocketBufferSize)
@@ -292,9 +292,9 @@ bool FStormSyncTransportClientSocket::Connect()
 			}
 			ConnectionStateChangedDelegate.ExecuteIfBound();
 
-			UE_LOG(LogStormSyncClient, 
+			UE_LOGF(LogStormSyncClient, 
 				Display,
-				TEXT("Connection to %s successful. Connection State: %s"),
+				"Connection to %ls successful. Connection State: %ls",
 				*RemoteEndpoint.ToString(),
 				*GetSocketReadableConnectionState(SocketConnectionState)
 			);
@@ -304,15 +304,15 @@ bool FStormSyncTransportClientSocket::Connect()
 			bSuccess = false;
 			
 			const FString SocketErrorCode = GetSocketReadableErrorCode();
-			UE_LOG(LogStormSyncClient, 
+			UE_LOGF(LogStormSyncClient, 
 				Warning,
-				TEXT("Socket connected to %s with invalid state: %s (Last Error Code: %s)"),
+				"Socket connected to %ls with invalid state: %ls (Last Error Code: %ls)",
 				*RemoteEndpoint.ToString(),
 				*GetSocketReadableConnectionState(SocketConnectionState),
 				*SocketErrorCode
 			);
-			UE_LOG(LogStormSyncClient, Warning, TEXT("\t- Ensure the connection is on the correct subnet."));
-			UE_LOG(LogStormSyncClient, Warning, TEXT("\t- Ensure the firewall settings are not blocking the connection."));
+			UE_LOGF(LogStormSyncClient, Warning, "\t- Ensure the connection is on the correct subnet.");
+			UE_LOGF(LogStormSyncClient, Warning, "\t- Ensure the firewall settings are not blocking the connection.");
 		}
 	}
 
@@ -332,9 +332,9 @@ bool FStormSyncTransportClientSocket::Connect()
 		// Block waiting for some data
 		if (!Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(SocketWaitForReadTimeSeconds)))
 		{
-			UE_LOG(LogStormSyncClient, 
+			UE_LOGF(LogStormSyncClient, 
 				Warning,
-				TEXT("Connect wait for state packet failed. We were able to connect to %s but server didn't respond (Last Error Code: %s)"),
+				"Connect wait for state packet failed. We were able to connect to %ls but server didn't respond (Last Error Code: %ls)",
 				*RemoteEndpoint.ToString(),
 				*GetSocketReadableErrorCode()
 			);
@@ -349,7 +349,7 @@ bool FStormSyncTransportClientSocket::Connect()
 			int32 BytesRead = 0;
 			if (!Socket->Recv(Buffer.GetData(), PendingDataSize, BytesRead, ESocketReceiveFlags::None))
 			{
-				UE_LOG(LogStormSyncClient, Error, TEXT("Error while receiving data via endpoint %s"), *RemoteEndpoint.ToString());
+				UE_LOGF(LogStormSyncClient, Error, "Error while receiving data via endpoint %ls", *RemoteEndpoint.ToString());
 				return false;
 			}
 
@@ -374,7 +374,7 @@ void FStormSyncTransportClientSocket::CloseSocket(const bool bShouldTriggerEvent
 {
 	if (Socket)
 	{
-		UE_LOG(LogStormSyncClient, Display, TEXT("FStormSyncTransportClientSocket::CloseSocket Closing socket to '%s'"), *RemoteEndpoint.ToString());
+		UE_LOGF(LogStormSyncClient, Display, "FStormSyncTransportClientSocket::CloseSocket Closing socket to '%ls'", *RemoteEndpoint.ToString());
 		Socket->Close();
 
 		if (bShouldTriggerEvent)
@@ -398,9 +398,9 @@ void FStormSyncTransportClientSocket::SendBuffer(const FStormSyncBuffer& InBuffe
 
 	const EConnectionState State = GetConnectionState();
 
-	UE_LOG(LogStormSyncClient, 
+	UE_LOGF(LogStormSyncClient, 
 		Display,
-		TEXT("FStormSyncTransportClientSocket::SendBuffer - Sending buffer of size %d to %s:%d endpoint (State: %s)"),
+		"FStormSyncTransportClientSocket::SendBuffer - Sending buffer of size %d to %ls:%d endpoint (State: %ls)",
 		BufferSize,
 		*RemoteEndpoint.Address.ToString(),
 		RemoteEndpoint.Port,
@@ -432,21 +432,21 @@ bool FStormSyncTransportClientSocket::Send(const uint8* Data, uint32 Size, const
 {
 	if (!Socket)
 	{
-		UE_LOG(LogStormSyncClient, Error, TEXT("FStormSyncTransportClientSocket::Send - Socket is not active. Make sure to call Connect() prior to sending buffers."));
+		UE_LOGF(LogStormSyncClient, Error, "FStormSyncTransportClientSocket::Send - Socket is not active. Make sure to call Connect() prior to sending buffers.");
 		return false;
 	}
 	
 	if (ConnectionState != State_Connected)
 	{
-		UE_LOG(LogStormSyncClient, 
+		UE_LOGF(LogStormSyncClient, 
 			Warning,
-			TEXT("FStormSyncTransportClientSocket::Send - Connection State seems to be invalid: %s (Socket State: %s, Last Socket Error: %s)"),
+			"FStormSyncTransportClientSocket::Send - Connection State seems to be invalid: %ls (Socket State: %ls, Last Socket Error: %ls)",
 			*GetReadableConnectionState(ConnectionState),
 			*GetSocketReadableConnectionState(Socket->GetConnectionState()),
 			*GetSocketReadableErrorCode()
 		);
 		
-		UE_LOG(LogStormSyncClient, Warning, TEXT("Attempted to send a socket message but no socket connected, ignoring..."));
+		UE_LOGF(LogStormSyncClient, Warning, "Attempted to send a socket message but no socket connected, ignoring...");
 		return false;
 	}
 	
@@ -468,11 +468,11 @@ bool FStormSyncTransportClientSocket::Send(const uint8* Data, uint32 Size, const
 
 	Buffer.Append(Data, Size);
 
-	UE_LOG(LogStormSyncClient, Display, TEXT("Client: Sending %d bytes (Size: %d) ..."), Buffer.Num(), Size);
+	UE_LOGF(LogStormSyncClient, Display, "Client: Sending %d bytes (Size: %d) ...", Buffer.Num(), Size);
 	if (!BlockingSend(Buffer.GetData(), Buffer.Num()))
 	{
 		const FString ErrorCode = GetSocketReadableErrorCode();
-		UE_LOG(LogStormSyncClient, Warning, TEXT("FStormSyncTransportClientSocket::BlockingSend failed with code %s"), *ErrorCode);
+		UE_LOGF(LogStormSyncClient, Warning, "FStormSyncTransportClientSocket::BlockingSend failed with code %ls", *ErrorCode);
 		return false;
 	}
 
@@ -525,7 +525,7 @@ void FStormSyncTransportClientSocket::ParseIncomingBytes(const int32 InNumBytesR
 
 bool FStormSyncTransportClientSocket::ParseIncomingMessage(const FString& InMessage, const FIPv4Endpoint& InEndpoint)
 {
-	UE_LOG(LogStormSyncClient, VeryVerbose, TEXT("FStormSyncTransportClientSocket::ParseIncomingMessage from %s - Message: %s"), *InEndpoint.ToString(), *InMessage);
+	UE_LOGF(LogStormSyncClient, VeryVerbose, "FStormSyncTransportClientSocket::ParseIncomingMessage from %ls - Message: %ls", *InEndpoint.ToString(), *InMessage);
 
 	const TSharedRef<TJsonReader<TCHAR>> Reader = FJsonStringReader::Create(InMessage);
 	TSharedPtr<FJsonObject> JsonData;
@@ -550,9 +550,9 @@ bool FStormSyncTransportClientSocket::ParseIncomingMessage(const FString& InMess
 		double ReceivedBytes;
 		if (!JsonData->TryGetNumberField(FieldName, ReceivedBytes))
 		{
-			UE_LOG(LogStormSyncClient, 
+			UE_LOGF(LogStormSyncClient, 
 				Error,
-				TEXT("FStormSyncTransportClientSocket::ParseIncomingMessage \"size\" command missing required field \"%s\" or not able to convert to number"),
+				"FStormSyncTransportClientSocket::ParseIncomingMessage \"size\" command missing required field \"%ls\" or not able to convert to number",
 				*FieldName
 			);
 			return false;

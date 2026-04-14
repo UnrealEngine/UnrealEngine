@@ -215,7 +215,7 @@ UNiagaraComponent* UNiagaraFunctionLibrary::SpawnSystemAttachedWithParams(const 
 	{
 		if (!SpawnParams.AttachToComponent)
 		{
-			UE_LOG(LogScript, Warning, TEXT("UGameplayStatics::SpawnNiagaraEmitterAttached: NULL AttachComponent specified!"));
+			UE_LOGF(LogScript, Warning, "UGameplayStatics::SpawnNiagaraEmitterAttached: NULL AttachComponent specified!");
 		}
 		else
 		{
@@ -315,14 +315,14 @@ void UNiagaraFunctionLibrary::OverrideSystemUserVariableStaticMeshComponent(UNia
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%s\" and StaticMeshComponent \"%s\", skipping."), *OverrideName, *GetFullNameSafe(StaticMeshComponent));
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%ls\" and StaticMeshComponent \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(StaticMeshComponent));
 		}
 		return;
 	}
 
 	if (!StaticMeshComponent)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("StaticMeshComponent in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%s\" and NiagaraSystem \"%s\", skipping."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "StaticMeshComponent in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%ls\" and NiagaraSystem \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -333,14 +333,14 @@ void UNiagaraFunctionLibrary::OverrideSystemUserVariableStaticMeshComponent(UNia
 	int32 Index = OverrideParameters.IndexOf(Variable);
 	if (Index == INDEX_NONE)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Could not find index of variable \"%s\" in the OverrideParameters map of NiagaraSystem \"%s\"."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 	
 	UNiagaraDataInterfaceStaticMesh* StaticMeshInterface = Cast<UNiagaraDataInterfaceStaticMesh>(OverrideParameters.GetDataInterface(Index));
 	if (!StaticMeshInterface)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Did not find a matching Static Mesh Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "Did not find a matching Static Mesh Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -353,14 +353,14 @@ void UNiagaraFunctionLibrary::OverrideSystemUserVariableStaticMesh(UNiagaraCompo
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%s\" and StaticMesh \"%s\", skipping."), *OverrideName, *GetFullNameSafe(StaticMesh));
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%ls\" and StaticMesh \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(StaticMesh));
 		}
 		return;
 	}
 
 	if (!StaticMesh)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("StaticMesh in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%s\" and NiagaraSystem \"%s\", skipping."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "StaticMesh in \"Set Niagara Static Mesh Component\" is NULL, OverrideName \"%ls\" and NiagaraSystem \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -371,14 +371,14 @@ void UNiagaraFunctionLibrary::OverrideSystemUserVariableStaticMesh(UNiagaraCompo
 	int32 Index = OverrideParameters.IndexOf(Variable);
 	if (Index == INDEX_NONE)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Could not find index of variable \"%s\" in the OverrideParameters map of NiagaraSystem \"%s\"."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
 	UNiagaraDataInterfaceStaticMesh* StaticMeshInterface = Cast<UNiagaraDataInterfaceStaticMesh>(OverrideParameters.GetDataInterface(Index));
 	if (!StaticMeshInterface)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Did not find a matching Static Mesh Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "Did not find a matching Static Mesh Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -405,21 +405,21 @@ void UNiagaraFunctionLibrary::OverrideSystemUserVariableSkeletalMeshComponent(UN
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"Set Niagara Skeletal Mesh Component\" is NULL, OverrideName \"%s\" and SkeletalMeshComponent \"%s\" SkeletalMesh \"%s\", skipping."), *OverrideName, *GetFullNameSafe(SkeletalMeshComponent), *GetFullNameSafe(SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr));
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"Set Niagara Skeletal Mesh Component\" is NULL, OverrideName \"%ls\" and SkeletalMeshComponent \"%ls\" SkeletalMesh \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(SkeletalMeshComponent), *GetFullNameSafe(SkeletalMeshComponent ? SkeletalMeshComponent->GetSkeletalMeshAsset() : nullptr));
 		}
 		return;
 	}
 
 	if (!SkeletalMeshComponent)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("SkeletalMeshComponent in \"Set Niagara Skeletal Mesh Component\" is NULL, OverrideName \"%s\" and NiagaraSystem \"%s\", skipping."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "SkeletalMeshComponent in \"Set Niagara Skeletal Mesh Component\" is NULL, OverrideName \"%ls\" and NiagaraSystem \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
 	UNiagaraDataInterfaceSkeletalMesh* SkeletalMeshInterface = GetSkeletalMeshDataInterface(NiagaraSystem, OverrideName);
 	if (!SkeletalMeshInterface)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("UNiagaraFunctionLibrary::OverrideSystemUserVariableSkeletalMeshComponent: Did not find a matching Skeletal Mesh Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "UNiagaraFunctionLibrary::OverrideSystemUserVariableSkeletalMeshComponent: Did not find a matching Skeletal Mesh Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -432,7 +432,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceSamplingRegions(UNiaga
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"Set Skeletal Mesh Data Interface Sampling Regions\" is NULL, OverrideName \"%s\", skipping."), *OverrideName);
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"Set Skeletal Mesh Data Interface Sampling Regions\" is NULL, OverrideName \"%ls\", skipping.", *OverrideName);
 		}
 		return;
 	}
@@ -440,7 +440,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceSamplingRegions(UNiaga
 	UNiagaraDataInterfaceSkeletalMesh* SkeletalMeshInterface = GetSkeletalMeshDataInterface(NiagaraSystem, OverrideName);
 	if (!SkeletalMeshInterface)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceSamplingRegions: Did not find a matching Skeletal Mesh Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceSamplingRegions: Did not find a matching Skeletal Mesh Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -454,7 +454,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredBones(UNiagara
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"Set Skeletal Mesh Data Interface Filtered Bones\" is NULL, OverrideName \"%s\", skipping."), *OverrideName);
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"Set Skeletal Mesh Data Interface Filtered Bones\" is NULL, OverrideName \"%ls\", skipping.", *OverrideName);
 		}
 		return;
 	}
@@ -462,7 +462,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredBones(UNiagara
 	UNiagaraDataInterfaceSkeletalMesh* SkeletalMeshInterface = GetSkeletalMeshDataInterface(NiagaraSystem, OverrideName);
 	if (!SkeletalMeshInterface)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredBones: Did not find a matching Skeletal Mesh Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredBones: Did not find a matching Skeletal Mesh Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -475,7 +475,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredSockets(UNiaga
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"Set Skeletal Mesh Data Interface Filtered Sockets\" is NULL, OverrideName \"%s\", skipping."), *OverrideName);
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"Set Skeletal Mesh Data Interface Filtered Sockets\" is NULL, OverrideName \"%ls\", skipping.", *OverrideName);
 		}
 		return;
 	}
@@ -483,7 +483,7 @@ void UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredSockets(UNiaga
 	UNiagaraDataInterfaceSkeletalMesh* SkeletalMeshInterface = GetSkeletalMeshDataInterface(NiagaraSystem, OverrideName);
 	if (!SkeletalMeshInterface)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredSockets: Did not find a matching Skeletal Mesh Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredSockets: Did not find a matching Skeletal Mesh Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -499,7 +499,7 @@ NIAGARA_API void UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedM
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"SetSceneCapture2DDataInterfaceManagedMode\" is NULL, skipping."));
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"SetSceneCapture2DDataInterfaceManagedMode\" is NULL, skipping.");
 		}
 		return;
 	}
@@ -511,7 +511,7 @@ NIAGARA_API void UNiagaraFunctionLibrary::SetSceneCapture2DDataInterfaceManagedM
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Scene Capture 2D DI \"%s\" is Null in \"SetSceneCapture2DDataInterfaceManagedMode\" is NULL, skipping."), *DIName.ToString());
+			UE_LOGF(LogNiagara, Warning, "Scene Capture 2D DI \"%ls\" is Null in \"SetSceneCapture2DDataInterfaceManagedMode\" is NULL, skipping.", *DIName.ToString());
 		}
 		return;
 	}
@@ -544,14 +544,14 @@ void UNiagaraFunctionLibrary::SetTextureObject(UNiagaraComponent* NiagaraSystem,
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem in \"SetTextureObject\" is NULL, OverrideName \"%s\" and Texture \"%s\", skipping."), *OverrideName, *GetFullNameSafe(Texture));
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem in \"SetTextureObject\" is NULL, OverrideName \"%ls\" and Texture \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(Texture));
 		}
 		return;
 	}
 
 	if (!Texture)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Texture in \"SetTextureObject\" is NULL, OverrideName \"%s\" and NiagaraSystem \"%s\", skipping."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "Texture in \"SetTextureObject\" is NULL, OverrideName \"%ls\" and NiagaraSystem \"%ls\", skipping.", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 
@@ -563,14 +563,14 @@ void UNiagaraFunctionLibrary::SetTextureObject(UNiagaraComponent* NiagaraSystem,
 		const int32 Index = OverrideParameters.IndexOf(Variable);
 		if (Index == INDEX_NONE)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Could not find index of variable \"%s\" in the OverrideParameters map of NiagaraSystem \"%s\"."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
 		UNiagaraDataInterfaceTexture* TextureDI = Cast<UNiagaraDataInterfaceTexture>(OverrideParameters.GetDataInterface(Index));
 		if (!TextureDI)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Did not find a matching Texture Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Did not find a matching Texture Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
@@ -582,14 +582,14 @@ void UNiagaraFunctionLibrary::SetTextureObject(UNiagaraComponent* NiagaraSystem,
 		const int32 Index = OverrideParameters.IndexOf(Variable);
 		if (Index == INDEX_NONE)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Could not find index of variable \"%s\" in the OverrideParameters map of NiagaraSystem \"%s\"."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
 		UNiagaraDataInterface2DArrayTexture* TextureDI = Cast<UNiagaraDataInterface2DArrayTexture>(OverrideParameters.GetDataInterface(Index));
 		if (!TextureDI)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Did not find a matching Texture Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Did not find a matching Texture Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
@@ -601,14 +601,14 @@ void UNiagaraFunctionLibrary::SetTextureObject(UNiagaraComponent* NiagaraSystem,
 		const int32 Index = OverrideParameters.IndexOf(Variable);
 		if (Index == INDEX_NONE)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Could not find index of variable \"%s\" in the OverrideParameters map of NiagaraSystem \"%s\"."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
 		UNiagaraDataInterfaceVolumeTexture* TextureDI = Cast<UNiagaraDataInterfaceVolumeTexture>(OverrideParameters.GetDataInterface(Index));
 		if (!TextureDI)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Did not find a matching Texture Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Did not find a matching Texture Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
@@ -620,14 +620,14 @@ void UNiagaraFunctionLibrary::SetTextureObject(UNiagaraComponent* NiagaraSystem,
 		const int32 Index = OverrideParameters.IndexOf(Variable);
 		if (Index == INDEX_NONE)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Could not find index of variable \"%s\" in the OverrideParameters map of NiagaraSystem \"%s\"."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Could not find index of variable \"%ls\" in the OverrideParameters map of NiagaraSystem \"%ls\".", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
 		UNiagaraDataInterfaceCubeTexture* TextureDI = Cast<UNiagaraDataInterfaceCubeTexture>(OverrideParameters.GetDataInterface(Index));
 		if (!TextureDI)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Did not find a matching Texture Data Interface variable named \"%s\" in the User variables of NiagaraSystem \"%s\" ."), *OverrideName, *GetFullNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Warning, "Did not find a matching Texture Data Interface variable named \"%ls\" in the User variables of NiagaraSystem \"%ls\" .", *OverrideName, *GetFullNameSafe(NiagaraSystem));
 			return;
 		}
 
@@ -635,7 +635,7 @@ void UNiagaraFunctionLibrary::SetTextureObject(UNiagaraComponent* NiagaraSystem,
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Texture in \"SetTextureObject\" is of an unsupported type \"%s\", OverrideName \"%s\" and NiagaraSystem \"%s\", skipping."), *OverrideName, *GetNameSafe(Texture->GetClass()), *GetFullNameSafe(NiagaraSystem));
+		UE_LOGF(LogNiagara, Warning, "Texture in \"SetTextureObject\" is of an unsupported type \"%ls\", OverrideName \"%ls\" and NiagaraSystem \"%ls\", skipping.", *OverrideName, *GetNameSafe(Texture->GetClass()), *GetFullNameSafe(NiagaraSystem));
 		return;
 	}
 }
@@ -704,7 +704,7 @@ UNiagaraDataInterface* UNiagaraFunctionLibrary::GetDataInterface(UClass* DIClass
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NiagaraSystem was nullptr for OverrideName \"%s\"."), *OverrideName.ToString());
+			UE_LOGF(LogNiagara, Warning, "NiagaraSystem was nullptr for OverrideName \"%ls\".", *OverrideName.ToString());
 		}
 		return nullptr;
 	}
@@ -714,14 +714,14 @@ UNiagaraDataInterface* UNiagaraFunctionLibrary::GetDataInterface(UClass* DIClass
 	const int32* Index = OverrideParameters.FindParameterOffset(Variable, true);
 	if (Index == nullptr)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("OverrideParameter(%s) System(%s) DataInterface(%s) was not found"), *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()), *GetNameSafe(DIClass));
+		UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface(%ls) was not found", *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()), *GetNameSafe(DIClass));
 		return nullptr;
 	}
 
 	UNiagaraDataInterface* UntypedDI = OverrideParameters.GetDataInterface(*Index);
 	if (UntypedDI == nullptr)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("OverrideParameter(%s) System(%s) DataInterface is nullptr."), *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()));
+		UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface is nullptr.", *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()));
 		return nullptr;
 	}
 
@@ -729,7 +729,7 @@ UNiagaraDataInterface* UNiagaraFunctionLibrary::GetDataInterface(UClass* DIClass
 	{
 		return UntypedDI;
 	}
-	UE_LOG(LogNiagara, Warning, TEXT("OverrideParameter(%s) System(%s) DataInterface is a (%s) and not expected type (%s)"), *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()), *GetNameSafe(UntypedDI->GetClass()), *GetNameSafe(DIClass));
+	UE_LOGF(LogNiagara, Warning, "OverrideParameter(%ls) System(%ls) DataInterface is a (%ls) and not expected type (%ls)", *OverrideName.ToString(), *GetNameSafe(NiagaraSystem->GetAsset()), *GetNameSafe(UntypedDI->GetClass()), *GetNameSafe(DIClass));
 	return nullptr;
 }
 
