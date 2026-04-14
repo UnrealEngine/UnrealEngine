@@ -1343,6 +1343,16 @@ function display_input_resource(pass_id, subresource_unique_name)
 		subresource_version_info['pass'] = k_null_json_ptr;
 	}
 
+	// Check if a re-dump version exists (created by r.DumpGPU.RedumpInputs).
+	// This version captures the resource at the point the consuming pass reads it,
+	// which includes modifications from passes excluded by r.DumpGPU.Root.
+	var consuming_pass_ptr = g_passes[pass_id]['Pointer'];
+	var redump_version_name = `${subresource_unique_name}.v${consuming_pass_ptr}`;
+	if (does_file_exists(`Resources/${redump_version_name}.bin`)) 
+	{
+		subresource_version_info['pass'] = consuming_pass_ptr;
+	}
+
 	display_pass_internal(pass_id);
 	display_resource_internal(subresource_version_info);
 }
