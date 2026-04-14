@@ -469,6 +469,47 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 		ActiveQueueFamilies.Add(TransferQueueFamilyIndex);
 	}
 
+	if (HasAsyncComputeQueue() && OptionalDeviceExtensions.HasKHRMaintenance9)
+	{
+		TArray<VkQueueFamilyProperties2> QueueFamilyProperties2;
+		QueueFamilyProperties2.SetNumZeroed(QueueFamilyProps.Num());
+		TArray<VkQueueFamilyOwnershipTransferPropertiesKHR> OwnershipTransferProperties;
+		OwnershipTransferProperties.SetNumUninitialized(QueueFamilyProperties2.Num());
+
+		for (int32 QueueIndex = 0; QueueIndex < QueueFamilyProperties2.Num(); ++QueueIndex)
+		{
+			OwnershipTransferProperties[QueueIndex] = {
+				.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_OWNERSHIP_TRANSFER_PROPERTIES_KHR,
+				.pNext = nullptr,
+				.optimalImageTransferToQueueFamilies = 0
+			};
+
+			QueueFamilyProperties2[QueueIndex] = {
+				.sType = VK_STRUCTURE_TYPE_QUEUE_FAMILY_PROPERTIES_2,
+				.pNext = &OwnershipTransferProperties[QueueIndex],
+			};
+		}
+
+		uint32 QueueCount = QueueFamilyProperties2.Num();
+		VulkanRHI::vkGetPhysicalDeviceQueueFamilyProperties2(Gpu, &QueueCount, QueueFamilyProperties2.GetData());
+
+		const bool bGraphicsOwnership = OwnershipTransferProperties[GfxQueueFamilyIndex].optimalImageTransferToQueueFamilies & (1u << ComputeQueueFamilyIndex);
+		const bool bAsyncOwnership = OwnershipTransferProperties[ComputeQueueFamilyIndex].optimalImageTransferToQueueFamilies & (1u << GfxQueueFamilyIndex);
+		const bool bTransferOwnership = (TransferQueueFamilyIndex == -1) || (
+			(OwnershipTransferProperties[TransferQueueFamilyIndex].optimalImageTransferToQueueFamilies & (1u << GfxQueueFamilyIndex)) &&
+			(OwnershipTransferProperties[TransferQueueFamilyIndex].optimalImageTransferToQueueFamilies & (1u << ComputeQueueFamilyIndex)));
+		if (bGraphicsOwnership && bAsyncOwnership && bTransferOwnership)
+		{
+			// Queue ownership transfers aren't necessary between the used queue families
+			bNeedsQueueFamilyOwnershipTransfers = false;
+		}
+		else
+		{
+			// Do not merge pipelines together when queue family ownership transfers are necessary
+			GRHIMultiPipelineMergeableAccessMask = ERHIAccess::Unknown;
+		}
+	}
+
 	// Enumerate the available shading rates
 	if (OptionalDeviceExtensions.HasKHRFragmentShadingRate)
 	{
