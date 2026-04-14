@@ -26,7 +26,8 @@ enum ETransportTid : uint32
 	Importants	= Internal,		// important/cached events
 	Bias,						// [Bias,End] = threads. Note bias can't be..
 	/* ... */					// ..changed as it breaks backwards compat :(
-	End			= 0x3ffe,		// two msbs are user for packet markers
+	End			= 0x3ff0,		// two msbs are user for packet markers
+	PseudoImportants	= 0x3ffe,	// see Writer_CallbackOnConnect()
 	Sync		= 0x3fff,		// see Writer_SendSync()
 };
 

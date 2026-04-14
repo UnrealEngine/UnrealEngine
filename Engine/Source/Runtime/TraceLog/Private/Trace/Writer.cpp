@@ -56,6 +56,7 @@ void			Writer_InitializePool();
 void			Writer_ShutdownPool();
 void			Writer_DrainBuffers();
 void			Writer_DrainLocalBuffers();
+void			Writer_DrainBufferList(uint32, FWriteBuffer*);
 void			Writer_EndThreadBuffer();
 uint32			Writer_GetControlPort();
 void			Writer_UpdateControl();
@@ -126,6 +127,7 @@ struct FWriterState
 static FWriterState GWriterState;
 static FWriterState GPendingWriterState;
 static uint8 GPendingWriterLock;
+
 
 ////////////////////////////////////////////////////////////////////////////////
 // When a thread terminates we want to recover its trace buffer. To do this we
@@ -586,7 +588,7 @@ static void Writer_DescribeEvents(FEventNode::FIter Iter)
 	// Since we are using on stack buffer to collect the describing events we
 	// cannot emit additional data on this thread. So use the un-instrumented
 	// send data functions here.
-	TWriteBufferRedirect<4096> TraceData;
+	TBoundedRedirectScope<4096> TraceData;
 	// Defines the maximum size an event description is allowed to take. This
 	// controls the minimal available headroom in the above buffer.
 	constexpr uint32 MaxEventDescBytes = 1024;
@@ -936,19 +938,17 @@ void Writer_CallbackOnConnect()
 		return;
 	}
 
-	// Prior to letting callbacks trace events we need to flush any pending
-	// trace data to that tail. We do not want that data to be sent over the
-	// wire as that would cause data to be sent out-of-order.
-	UPTRINT DataHandle = GDataHandle;
-	AtomicStoreRelaxed(&GDataHandle, (UPTRINT)0);
-	Writer_DrainLocalBuffers();
-	AtomicStoreRelaxed(&GDataHandle, DataHandle);
+	// In order for events to appear ahead of the tail emit
+	// them on a special thread id.
+	FOnConnectRedirectScope OnConnectEvents;
 
 	// Issue callback. We assume any events emitted here are not marked as
 	// important and emitted on this thread.
 	GOnConnection();
-}
 
+	// Write the contents of the redirect buffers to the stream
+	Writer_DrainBufferList(ETransportTid::PseudoImportants, OnConnectEvents.Head);
+}
 
 ////////////////////////////////////////////////////////////////////////////////
 static UPTRINT			GWorkerThread;		// = 0;

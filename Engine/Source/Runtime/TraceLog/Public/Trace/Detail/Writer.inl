@@ -57,16 +57,26 @@ inline uint8* FWriteBuffer::ReadCursor() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+using NextBufferFunc = struct FWriteBuffer*(struct FWriteBuffer*);
+struct FTlsState
+{
+	FWriteBuffer*	WriteBuffer;
+	NextBufferFunc*	NextBufferFn;
+};
+
+////////////////////////////////////////////////////////////////////////////////
 TRACELOG_API uint64				TimeGetTimestamp();
-TRACELOG_API FWriteBuffer*		Writer_NextBuffer();
+TRACELOG_API FWriteBuffer*		Writer_NextBuffer(FWriteBuffer*);
 TRACELOG_API FWriteBuffer*		Writer_GetBuffer();
+TRACELOG_API bool				Writer_OnConnectActivate(FTlsState& OutPrevState);
+TRACELOG_API void				Writer_OnConnectDeactivate(const FTlsState& PrevState);
 
 ////////////////////////////////////////////////////////////////////////////////
 #if IS_MONOLITHIC
-extern thread_local FWriteBuffer* GTlsWriteBuffer;
+extern thread_local FTlsState GTlsState;
 inline FWriteBuffer* Writer_GetBuffer()
 {
-	return GTlsWriteBuffer;
+	return GTlsState.WriteBuffer;
 }
 #endif // IS_MONOLITHIC
 

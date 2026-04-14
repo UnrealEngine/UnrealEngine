@@ -44,7 +44,7 @@ static void Field_WriteAuxData(uint32 Index, int32 Size, CallbackType&& Callback
 		}
 		bCommit = true;
 
-		Buffer = Writer_NextBuffer();
+		Buffer = Writer_NextBuffer(Buffer);
 		Remaining = int32(ptrdiff_t((uint8*)Buffer - Buffer->ReadCursor()));
 	};
 
