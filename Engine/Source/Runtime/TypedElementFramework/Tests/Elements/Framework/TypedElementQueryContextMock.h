@@ -118,9 +118,12 @@ namespace UE::Editor::DataStorage::Queries
 
 #define CapabilityEnd(Capability)
 
+#define DeprecatedFunction(Version, Msg)
+
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 
 #undef CapabilityStart
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2
@@ -229,9 +232,12 @@ namespace UE::Editor::DataStorage::Queries
 #define CapabilityEnd(Capability) \
 		};
 
+#define DeprecatedFunction(Version, Msg) UE_DEPRECATED(Version, Msg)
+
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 
 #undef CapabilityStart
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2
@@ -269,6 +275,8 @@ using QueryContextMock = TQueryContextImpl<false, FMockContextEnvironment
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3)
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4)
 
+#define DeprecatedFunction(Version, Msg)
+
 #define CapabilityStart(Capability, Flags) , F##Capability##Mock
 #define CapabilityEnd(Capability)
 
@@ -285,6 +293,7 @@ using QueryContextMock = TQueryContextImpl<false, FMockContextEnvironment
 #undef ConstFunction2
 #undef ConstFunction3
 #undef ConstFunction4
+#undef DeprecatedFunction
 #undef CapabilityStart
 #undef CapabilityEnd
 

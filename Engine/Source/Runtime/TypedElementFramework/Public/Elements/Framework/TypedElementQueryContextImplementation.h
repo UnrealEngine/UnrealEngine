@@ -27,6 +27,8 @@
 
 #define CapabilityEnd(Capability)
 
+#define DeprecatedFunction(Version, Msg) UE_DEPRECATED(Version, Msg)
+
 #define WithWrappers 1
 
 namespace UE::Editor::DataStorage::Queries
@@ -70,6 +72,7 @@ namespace UE::Editor::DataStorage::Queries
 // namespace UE::Editor::DataStorage::Queries
 
 #undef ArgTypeName
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2

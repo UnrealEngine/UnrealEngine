@@ -167,8 +167,11 @@ namespace UE::Editor::DataStorage::Queries
 			true; \
 	};
 
+#define DeprecatedFunction(Version, Msg)
+
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2
@@ -212,6 +215,8 @@ namespace UE::Editor::DataStorage::Queries
 #define ConstFunction3(Capability, Return, Function, Arg1, Arg2, Arg3) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 ) const = 0;
 #define ConstFunction4(Capability, Return, Function, Arg1, Arg2, Arg3, Arg4) virtual Return Function(ArgTypeName Arg1 , ArgTypeName Arg2 , ArgTypeName Arg3 , ArgTypeName Arg4 ) const = 0;
 
+#define DeprecatedFunction(Version, Msg) UE_DEPRECATED(Version, Msg)
+
 #define CapabilityEnd(InCapability) \
 	}; \
 	using InCapability = I##InCapability <IContextCapability>; \
@@ -222,6 +227,7 @@ namespace UE::Editor::DataStorage::Queries
 #undef ArgTypeName
 #undef ArgType
 #undef ArgName
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2

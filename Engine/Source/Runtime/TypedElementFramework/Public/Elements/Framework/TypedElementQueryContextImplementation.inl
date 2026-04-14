@@ -83,7 +83,9 @@ namespace UE::Editor::DataStorage::Queries
 		if constexpr (!bIsConst || (bIsConst && ConstFunction)) \
 		{ \
 			static_assert(bFunctionFound, "Function '" #FunctionName "' in capability '" #Capability "' is missing from the implementation. This is required by context implementations." ); \
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS \
 			return ImplementationType:: FunctionName ( Environment PrependCommaIfNeeded(ExpandArgPack CallArgs) ); \
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS \
 		} \
 		else \
 		{ \
@@ -162,6 +164,8 @@ namespace UE::Editor::DataStorage::Queries
 
 #define CapabilityEnd(Capability)
 
+#define DeprecatedFunction(Version, Msg)
+
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 
 #undef ArgTypeName
@@ -170,6 +174,7 @@ namespace UE::Editor::DataStorage::Queries
 #undef ExpandArgPack
 #undef PrependCommaIfNeeded
 #undef FunctionCommon
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2
