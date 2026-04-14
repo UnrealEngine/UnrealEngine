@@ -15,6 +15,11 @@ struct FStateTreeRunParallelStateTreeTaskInstanceData
 {
 	GENERATED_BODY()
 
+public:
+	/** Copies the global parameters from the parent tree to the parallel tree's root parameters. */
+	UE_API void UpdateGlobalParameters();
+
+public:
 	/** State tree and parameters that will be run when this task is started. */
 	UPROPERTY(EditAnywhere, Category = "Parameter", DisplayName = "State Tree", meta=(SchemaCanBeOverriden))
 	FStateTreeReference StateTree;
@@ -87,10 +92,20 @@ protected:
 
 	UE_API const FStateTreeReference& GetStateTreeToRun(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData) const;
 
+public:
 	/** If set the task will look at the linked state tree override to replace the state tree it's running. */
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	FGameplayTag StateTreeOverrideTag;
 
+	/** If set to true, copy the values of the Instance Data before calling Tick(). */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	bool bShouldCopyInstanceDataOnTick = false;
+
+	/** If set to true, copy the values of the Instance Data before calling ExitState(). */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	bool bShouldCopyInstanceDataOnExitState = false;
+
+protected:
 #if WITH_EDITORONLY_DATA
 	/**
 	 * At what priority the events should be handled in the parallel State Tree.
