@@ -27,6 +27,9 @@ struct FCompositeTraversalContext
 	 */
 	bool bNeedsSceneTextures = false;
 
+	/** Flag to indicate that passes are being collected for preprocessing (before the main render). */
+	bool bIsPreprocessing = false;
+
 	/** Array of passes applied at the start of rendering. */
 	TSortedMap<UE::CompositeCore::ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
 
