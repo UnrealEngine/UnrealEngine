@@ -151,7 +151,7 @@ int32 FChaosVDTraceProvider::RemapSolverID(int32 SolverID)
 		InternalRecording->ReserveSolverID_AssumesLocked(RemappedSolverID);
 	}
 
-	UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Remapped solver id from [%d] to [%d]."), __func__, SolverID, RemappedSolverID);
+	UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Remapped solver id from [%d] to [%d].", __func__, SolverID, RemappedSolverID);
 
 	RemappedSolversIDs.Emplace(SolverID, RemappedSolverID);
 
@@ -168,7 +168,7 @@ int32 FChaosVDTraceProvider::GetRemappedSolverID(int32 SolverID)
 	}
 	else
 	{
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Failed to get remapped solver id [%d]. Data that references the invalid solver id will be ignored."), __func__, SolverID);
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Failed to get remapped solver id [%d]. Data that references the invalid solver id will be ignored.", __func__, SolverID);
 		RemappedSolverID = INDEX_NONE; 
 	}
 
@@ -264,7 +264,7 @@ FChaosVDSolverFrameData* FChaosVDTraceProvider::GetCurrentSolverFrame(const int3
 
 	if (bIsInvalidSolverID)
 	{
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] was called with an invalid solver ID. Data that references the invalid solver id will be ignored."), __func__);
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%s] was called with an invalid solver ID. Data that references the invalid solver id will be ignored.", __func__);
 		return nullptr;
 	}
 
@@ -348,8 +348,8 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 				{
 					if (DataProcessorPtr->ShouldAlwaysSkip())
 					{
-						UE_LOG(LogChaosVDEditor, Log,
-							TEXT("[%s] Silently skipping [%s] — processor opted out via ShouldAlwaysSkip()."),
+						UE_LOGF(LogChaosVDEditor, Log,
+							"[%ls] Silently skipping [%ls] — processor opted out via ShouldAlwaysSkip().",
 							ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
 						UnprocessedDataByID.Remove(DataID);
 						DataProcessedSoFarCounter++;
@@ -364,8 +364,8 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 						{
 							// Treat deliberately-skipped data as a clean success so the rest of the load continues normally.
 							TypesSkippedInSafeMode.Add(UnprocessedData->TypeName);
-							UE_LOG(LogChaosVDEditor, Log,
-								TEXT("[%s] Skipping non-backwards-compatible data type [%s]  - Safe Loading Mode is enabled. See CVD General Settings to change this."),
+							UE_LOGF(LogChaosVDEditor, Log,
+								"[%ls] Skipping non-backwards-compatible data type [%ls]  - Safe Loading Mode is enabled. See CVD General Settings to change this.",
 								ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
 							UnprocessedDataByID.Remove(DataID);
 							DataProcessedSoFarCounter++;
@@ -375,8 +375,8 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 						{
 							// Record that we're about to process potentially unsafe data so we can warn after loading.
 							UnsafeTypesProcessed.Add(UnprocessedData->TypeName);
-							UE_LOG(LogChaosVDEditor, Log,
-								TEXT("[%s] Processing non-backwards-compatible data type [%s] with Safe Loading Mode disabled. Enable Safe Loading Mode in CVD General Settings if CVD crashes unexpectedly."),
+							UE_LOGF(LogChaosVDEditor, Log,
+								"[%ls] Processing non-backwards-compatible data type [%ls] with Safe Loading Mode disabled. Enable Safe Loading Mode in CVD General Settings if CVD crashes unexpectedly.",
 								ANSI_TO_TCHAR(__FUNCTION__), *UnprocessedData->TypeName);
 						}
 					}
@@ -389,7 +389,7 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 					}
 					else
 					{
-						UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Failed to serialize Binary Data with ID [%d] | Type [%s]"), ANSI_TO_TCHAR(__FUNCTION__), DataID, *UnprocessedData->TypeName);
+						UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Failed to serialize Binary Data with ID [%d] | Type [%ls]", ANSI_TO_TCHAR(__FUNCTION__), DataID, *UnprocessedData->TypeName);
 						TypesFailedToSerialize.Add(UnprocessedData->TypeName);
 						DataProcessedSoFarCounter++;
 					}
@@ -452,7 +452,7 @@ void FChaosVDTraceProvider::HandleAnalysisComplete()
 
 	UnprocessedDataByID.Reset();
 
-	UE_LOG(LogChaosVDEditor, Log, TEXT("Trace Analysis complete for session [%s] | Calculating data loaded stats..."), Session.GetName());
+	UE_LOGF(LogChaosVDEditor, Log, "Trace Analysis complete for session [%ls] | Calculating data loaded stats...", Session.GetName());
 
 	static const FNumberFormattingOptions SizeFormattingOptions = FNumberFormattingOptions().SetMinimumFractionalDigits(2).SetMaximumFractionalDigits(2);
 
@@ -463,7 +463,7 @@ void FChaosVDTraceProvider::HandleAnalysisComplete()
 		{
 			uint64 ProcessedBytes = DataProcessor.Value->GetProcessedBytes();
 			TotalBytes += ProcessedBytes;
-			UE_LOG(LogChaosVDEditor, Log, TEXT("Data loaded for type [%s]  => [%s] "), DataProcessor.Key.IsEmpty() ? TEXT("Invalid") : DataProcessor.Key.GetData(), *FText::AsMemory(ProcessedBytes, &SizeFormattingOptions,nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogChaosVDEditor, Log, "Data loaded for type [%ls]  => [%ls] ", DataProcessor.Key.IsEmpty() ? TEXT("Invalid") : DataProcessor.Key.GetData(), *FText::AsMemory(ProcessedBytes, &SizeFormattingOptions,nullptr, EMemoryUnitStandard::IEC).ToString());
 		}
 	}
 
@@ -474,10 +474,10 @@ void FChaosVDTraceProvider::HandleAnalysisComplete()
 		int32 NumOfGameFramesProcessed = Recording->GetAvailableGameFramesNumber();
 		double AvgTimePerFrameSeconds = TotalTimeProcessingFrames / NumOfGameFramesProcessed;
 		
-		UE_LOG(LogChaosVDEditor, Log, TEXT(" [%d] Game frames Processed at [%f] ms per frame on average"), NumOfGameFramesProcessed, AvgTimePerFrameSeconds * 1000.0);
+		UE_LOGF(LogChaosVDEditor, Log, " [%d] Game frames Processed at [%f] ms per frame on average", NumOfGameFramesProcessed, AvgTimePerFrameSeconds * 1000.0);
 	}
 
-	UE_LOG(LogChaosVDEditor, Log, TEXT("Total size of loaded data => [%s]"), *FText::AsMemory(TotalBytes, &SizeFormattingOptions,nullptr, EMemoryUnitStandard::IEC).ToString());
+	UE_LOGF(LogChaosVDEditor, Log, "Total size of loaded data => [%ls]", *FText::AsMemory(TotalBytes, &SizeFormattingOptions,nullptr, EMemoryUnitStandard::IEC).ToString());
 }
 
 void FChaosVDTraceProvider::ShowSafeModeSkippedDialog()

@@ -91,7 +91,7 @@ void FCollisionTransformer::BuildCollisionData(const MeshPartition::FTransformer
 			
 	if (!ensure(TransformerUnit.MeshData != nullptr))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Cannot get MeshData."));
+		UE_LOGF(LogMegaMeshEditor, Error, "Cannot get MeshData.");
 		return;
 	}
 	    		

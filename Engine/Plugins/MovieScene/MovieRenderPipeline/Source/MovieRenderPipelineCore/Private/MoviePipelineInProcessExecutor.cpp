@@ -30,24 +30,24 @@ void UMoviePipelineInProcessExecutor::Start(const UMoviePipelineExecutorJob* InJ
 	{		
 		if (!World)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to start movie pipeline job. No current map."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to start movie pipeline job. No current map.");
 			OnIndividualPipelineFinished(nullptr);
 			return;
 		}
 
 		if (World != InJob->Map.ResolveObject())
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Current map '%s' does not match job's map: '%s'. Rendering may happen on a different map than expected and produce incorrect results."), *GetNameSafe(World), *InJob->Map.GetAssetPath().ToString());
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Current map '%ls' does not match job's map: '%ls'. Rendering may happen on a different map than expected and produce incorrect results.", *GetNameSafe(World), *InJob->Map.GetAssetPath().ToString());
 		}
 		
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Starting %s"), *GetNameSafe(World));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Starting %ls", *GetNameSafe(World));
 	}
 
 	// Check for null sequence
 	ULevelSequence* LevelSequence = Cast<ULevelSequence>(InJob->Sequence.TryLoad());
 	if (!LevelSequence)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to load Sequence specified by job: %s"), *InJob->Sequence.ToString());
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to load Sequence specified by job: %ls", *InJob->Sequence.ToString());
 
 		FText FailureReason = LOCTEXT("InvalidSequenceFailureDialog", "One or more jobs in the queue has an invalid/null sequence. See log for details.");
 		OnPipelineErrored(nullptr, true, FailureReason);
@@ -78,7 +78,7 @@ void UMoviePipelineInProcessExecutor::Start(const UMoviePipelineExecutorJob* InJ
 		}
 
 		FString LevelPath = InJob->Map.GetLongPackageName();
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("About to load target map %s"), *LevelPath);
+		UE_LOGF(LogMovieRenderPipeline, Log, "About to load target map %ls", *LevelPath);
 		FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &UMoviePipelineInProcessExecutor::OnMapLoadFinished);
 		UGameplayStatics::OpenLevel(World, FName(*LevelPath), true, MapOptions);
 	}
@@ -86,7 +86,7 @@ void UMoviePipelineInProcessExecutor::Start(const UMoviePipelineExecutorJob* InJ
 
 void UMoviePipelineInProcessExecutor::OnMapLoadFinished(UWorld* NewWorld)
 {
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished map load %s"), *GetNameSafe(NewWorld));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Finished map load %ls", *GetNameSafe(NewWorld));
 
 	// NewWorld can be null if a world is being destroyed.
 	if (!NewWorld)
@@ -101,7 +101,7 @@ void UMoviePipelineInProcessExecutor::OnMapLoadFinished(UWorld* NewWorld)
 	if (CurrentPipelineIndex >= Queue->GetJobs().Num())
 	{
 		FCoreDelegates::OnBeginFrame.RemoveAll(this);
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Out of bounds Job Index (%d) in Queue (Length: %d)!"), CurrentPipelineIndex, Queue->GetJobs().Num());
+		UE_LOGF(LogMovieRenderPipeline, Error, "Out of bounds Job Index (%d) in Queue (Length: %d)!", CurrentPipelineIndex, Queue->GetJobs().Num());
 
 		FText FailureReason = LOCTEXT("OutOfBoundsFailureDialog", "The job index is out of bounds, did you clear the Queue while rendering was happening? See log for details.");
 		OnPipelineErrored(nullptr, true, FailureReason);
@@ -152,7 +152,7 @@ void UMoviePipelineInProcessExecutor::OnMapLoadFinished(UWorld* NewWorld)
 	
 	if (ExecutorSettings->InitialDelayFrameCount == 0)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Zero Initial Delay, initializing..."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Zero Initial Delay, initializing...");
 		if (PipelineAsLegacy)
 		{
 			PipelineAsLegacy->Initialize(Queue->GetJobs()[CurrentPipelineIndex]);
@@ -175,7 +175,7 @@ void UMoviePipelineInProcessExecutor::OnTick()
 	{
 		if (RemainingInitializationFrames == 0)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Delay finished, initializing..."));
+			UE_LOGF(LogMovieRenderPipeline, Log, "Delay finished, initializing...");
 			UMoviePipeline* PipelineAsLegacy = Cast<UMoviePipeline>(ActiveMoviePipeline);
 			if (PipelineAsLegacy)
 			{
@@ -207,13 +207,13 @@ void UMoviePipelineInProcessExecutor::OnApplicationQuit()
 	// Only call Shutdown if the pipeline hasn't been finished.
 	if (ActiveMoviePipeline && ActiveMoviePipeline->GetPipelineState() != EMovieRenderPipelineState::Finished)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelineInProcessExecutor: Application quit while Movie Pipeline was still active. Stalling to do full shutdown."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelineInProcessExecutor: Application quit while Movie Pipeline was still active. Stalling to do full shutdown.");
 
 		// This will flush any outstanding work on the movie pipeline (file writes) immediately
 		ActiveMoviePipeline->RequestShutdown(); // Set the Shutdown Requested flag.
 		ActiveMoviePipeline->Shutdown(); // Flush the shutdown.
 
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelineInProcessExecutor: Stalling finished, pipeline has shut down."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelineInProcessExecutor: Stalling finished, pipeline has shut down.");
 	}
 }
 
@@ -337,7 +337,7 @@ void UMoviePipelineInProcessExecutor::CancelCurrentJob_Implementation()
 {
 	if (ActiveMoviePipeline && ActiveMoviePipeline->GetPipelineState() != EMovieRenderPipelineState::Finished)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MoviePipelineInProcessExecutor: Application quit while Movie Pipeline was still active. Stalling to do full shutdown."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MoviePipelineInProcessExecutor: Application quit while Movie Pipeline was still active. Stalling to do full shutdown.");
 
 		// This will flush any outstanding work on the movie pipeline (file writes) immediately
 		ActiveMoviePipeline->RequestShutdown(); // Set the Shutdown Requested flag.
