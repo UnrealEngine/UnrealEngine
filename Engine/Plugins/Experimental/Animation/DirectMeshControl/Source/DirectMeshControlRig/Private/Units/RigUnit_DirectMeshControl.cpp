@@ -202,6 +202,8 @@ FRigUnit_SetupShapeLibraryFromLayer_Execute()
 										ensure(MeshDeformerInstance->SetLinearColorVariable(UE::DMC::GetColorVarName(), FLinearColor(Color)));
 									}
 								}
+								
+								DMCComponent->SetUpdateAnimationInEditor(true);
 							}
 						};
 					}
