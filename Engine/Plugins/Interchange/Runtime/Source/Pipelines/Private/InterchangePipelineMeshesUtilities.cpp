@@ -634,7 +634,7 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 					if (IsImpactingMeshRecursive(AnimatedSceneNode, BaseNodeContainer, StaticMeshNodeUid))
 					{
 						MeshInstancePtr->bHasTransformAnimationTrack = true;
-						if ensure(MeshGeometry) //We could have used FindChecked above but the since the semantic is not clear let's avoid a crash.
+						if (ensure(MeshGeometry)) //We could have used FindChecked above but the since the semantic is not clear let's avoid a crash.
 						{
 							MeshGeometry->bHasTransformAnimationTrack = true;
 						}
