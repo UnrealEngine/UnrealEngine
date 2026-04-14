@@ -38,6 +38,11 @@ namespace UE::Input
 	static FAutoConsoleVariableRef CVarDetectSubTickTapsForNonAxisInputs(TEXT("EnhancedInput.DetectSubTickTapsForNonAxisInputs"),
 		bDetectSubTickTapsForNonAxisInputs,
 		TEXT("If true, then vast press-release pairs that occur within a tick will trigger for non-axis inputs just as they already do for axis buttons."));
+	
+	static bool bCorrectTouchBoolActionKeys = true;
+	static FAutoConsoleVariableRef CVarCorrectTouchBoolActionKeys(TEXT("EnhancedInput.CorrectTouchBoolActionKeys"),
+		bCorrectTouchBoolActionKeys,
+		TEXT("If true, boolean input actions mapped to touch keys will apply a bug fix to correctly evaluate IsActuated. This will be removed in a future release."));
 
 	static bool IsKeyValidForAnyKey(const FKey& Key)
 	{
@@ -522,6 +527,19 @@ void UEnhancedPlayerInput::PrepareInputDelegatesForEvaluation(const TArray<UInpu
 		
 		FVector RawKeyValue = KeyState ? KeyState->RawValue : FVector::ZeroVector;
 		//UE_CLOGF(RawKeyValue.SizeSquared(), LogEnhancedInput, Warning, "Key %ls - state %ls", *Mapping.Key.GetDisplayName().ToString(), *RawKeyValue.ToString());
+
+		// UPlayerInput::InputTouch stores the screen position in RawValue for all touch events,
+		// including Ended. For Boolean actions, IsActuated() checks RawValue magnitude against the
+		// actuation threshold — screen coordinates always exceed it, so the action appears permanently
+		// actuated and Release/Hold/Tap triggers never work. Use bDown instead for Boolean touch actions.
+		if (UE::Input::bCorrectTouchBoolActionKeys &&
+			KeyState &&
+			Mapping.Action->ValueType == EInputActionValueType::Boolean &&
+			Mapping.Key.IsTouch())
+		{
+			RawKeyValue.X = KeyState->bDown;
+			RawKeyValue.Y = 0.0f;
+		}
 
 		// Should this key be ignored because it was down during a context switch?
 		// If so, check if it is back up, otherwise ignore it.
