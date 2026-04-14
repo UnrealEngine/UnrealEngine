@@ -26,6 +26,9 @@
 #include "SkeletalMeshAttributes.h"
 #include "MeshConversionOptions.h"
 #include "DynamicMeshToMeshDescription.h"
+#include "BoneWeights.h"
+#include "SkeletalMeshOperations.h"
+#include "SkinnedAssetCompiler.h"
 
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterBuild"
@@ -556,6 +559,147 @@ namespace UE::MetaHuman::Build
 
 		Outcome = EGeometryScriptOutcomePins::Success;
 		return ResultData.SkeletalMesh;
+	}
+
+	USkeletalMesh* MergeSkeletalMeshes(const FMergeSkeletalMeshesParams& InParams)
+	{
+		const TConstArrayView<TNotNull<USkeletalMesh*>>& SourceMeshes = InParams.SourceMeshes;
+
+		if (SourceMeshes.IsEmpty())
+		{
+			return nullptr;
+		}
+
+		if (SourceMeshes.Num() == 1)
+		{
+			return SourceMeshes[0];
+		}
+
+		// Use the first mesh as the target. Its MeshDescription is cloned so that appended
+		// geometry is added after the target vertices, preserving their original indices.
+		USkeletalMesh* TargetMesh = SourceMeshes[0];
+
+		const FMeshDescription* TargetMeshDesc = TargetMesh->GetMeshDescription(0);
+		if (!TargetMeshDesc)
+		{
+			return nullptr;
+		}
+
+		FMeshDescription CombinedMeshDescription = *TargetMeshDesc;
+
+		const int32 TargetVertexCount = CombinedMeshDescription.Vertices().Num();
+		TArray<FSkeletalMaterial> CombinedMaterials = TargetMesh->GetMaterials();
+		const FReferenceSkeleton& TargetRefSkeleton = TargetMesh->GetRefSkeleton();
+
+		int32 VertexOffset = TargetVertexCount;
+
+		// Append each additional mesh onto the combined MeshDescription
+		for (int32 MeshIdx = 1; MeshIdx < SourceMeshes.Num(); ++MeshIdx)
+		{
+			USkeletalMesh* SourceMesh = SourceMeshes[MeshIdx];
+
+			const FMeshDescription* SourceMeshDesc = SourceMesh->GetMeshDescription(0);
+			if (!SourceMeshDesc)
+			{
+				continue;
+			}
+
+			const FReferenceSkeleton& SourceRefSkeleton = SourceMesh->GetRefSkeleton();
+			const int32 SourceBoneCount = SourceRefSkeleton.GetNum();
+
+			FStaticMeshOperations::FAppendSettings AppendSettings;
+			AppendSettings.bMergeVertexColor = true;
+
+			// Assign new polygon group IDs that don't collide with existing IDs in the target mesh.
+			// We find the maximum existing polygon group ID and start after it, rather than assuming
+			// IDs are densely packed sequential integers starting from 0.
+			AppendSettings.PolygonGroupsDelegate.BindLambda(
+				[](const FMeshDescription& InSourceMeshDesc, FMeshDescription& InTargetMesh, PolygonGroupMap& RemapPolygonGroup)
+				{
+					int32 MaxExistingGroupID = INDEX_NONE;
+					for (FPolygonGroupID ExistingGroupID : InTargetMesh.PolygonGroups().GetElementIDs())
+					{
+						MaxExistingGroupID = FMath::Max(MaxExistingGroupID, ExistingGroupID.GetValue());
+					}
+
+					int32 NextGroupID = MaxExistingGroupID + 1;
+					for (FPolygonGroupID SourcePolygonGroupID : InSourceMeshDesc.PolygonGroups().GetElementIDs())
+					{
+						FPolygonGroupID NewGroupID(NextGroupID);
+						InTargetMesh.CreatePolygonGroupWithID(NewGroupID);
+						RemapPolygonGroup.Add(SourcePolygonGroupID, NewGroupID);
+						++NextGroupID;
+					}
+				});
+
+			// Build bone index remapping from the source skeleton to the target skeleton so that
+			// skin weights reference the correct bones in the merged mesh.
+			FSkeletalMeshOperations::FSkeletalMeshAppendSettings SkeletalAppendSettings;
+			SkeletalAppendSettings.SourceVertexIDOffset = VertexOffset;
+			SkeletalAppendSettings.SourceRemapBoneIndex.SetNumZeroed(SourceBoneCount);
+
+			for (int32 SourceBoneIdx = 0; SourceBoneIdx < SourceBoneCount; ++SourceBoneIdx)
+			{
+				const FName SourceBoneName = SourceRefSkeleton.GetBoneName(SourceBoneIdx);
+				int32 TargetBoneIdx = TargetRefSkeleton.FindBoneIndex(SourceBoneName);
+				if (TargetBoneIdx == INDEX_NONE)
+				{
+					UE_LOGFMT(LogMetaHumanCharacterEditor, Warning,
+						"Bone '{0}' from source mesh '{1}' not found in target skeleton. Skin weights will be remapped to the root bone.",
+						SourceBoneName, SourceMesh->GetName());
+					TargetBoneIdx = 0;
+				}
+				SkeletalAppendSettings.SourceRemapBoneIndex[SourceBoneIdx] = (uint16)TargetBoneIdx;
+			}
+
+			// Append geometry (vertices, triangles, polygon groups) and skin weights
+			FStaticMeshOperations::AppendMeshDescription(*SourceMeshDesc, CombinedMeshDescription, AppendSettings);
+			FSkeletalMeshOperations::AppendSkinWeight(*SourceMeshDesc, CombinedMeshDescription, SkeletalAppendSettings);
+
+			VertexOffset = CombinedMeshDescription.Vertices().Num();
+
+			// Accumulate materials so each appended section keeps its own material assignment
+			for (const FSkeletalMaterial& Mat : SourceMesh->GetMaterials())
+			{
+				CombinedMaterials.Add(Mat);
+			}
+		}
+
+		// Duplicate the target mesh so the result inherits its skeleton assignment, AssetUserData,
+		// and other properties. Note: morph targets from the original mesh will not be functional
+		// in the merged result, as the LOD data they reference is replaced below.
+		USkeletalMesh* MergedMesh = DuplicateObject(TargetMesh, InParams.Outer, InParams.Name);
+		MergedMesh->SetFlags(InParams.Flags);
+		MergedMesh->SetMaterials(CombinedMaterials);
+
+		// Clear all existing LOD data on the duplicate before committing new geometry
+		for (int32 LODIndex = 0; LODIndex < MergedMesh->GetLODNum(); ++LODIndex)
+		{
+			if (MergedMesh->HasMeshDescription(LODIndex))
+			{
+				MergedMesh->GetMeshDescription(LODIndex)->Empty();
+			}
+		}
+		MergedMesh->GetImportedModel()->LODModels.Empty();
+		while (MergedMesh->GetLODNum() > 0)
+		{
+			MergedMesh->RemoveSourceModel(0);
+		}
+
+		// Commit the combined geometry as LOD 0 and rebuild the skeletal mesh
+		MergedMesh->AddLODInfo();
+		MergedMesh->GetImportedModel()->LODModels.Add(new FSkeletalMeshLODModel());
+
+		MergedMesh->CreateMeshDescription(0, MoveTemp(CombinedMeshDescription));
+		MergedMesh->CommitMeshDescription(0);
+
+		MergedMesh->GetRefBasesInvMatrix().Reset();
+		MergedMesh->CalculateInvRefMatrices();
+
+		MergedMesh->Build();
+		FSkinnedAssetCompilingManager::Get().FinishCompilation(MakeConstArrayView<USkinnedAsset*>({ MergedMesh }));
+
+		return MergedMesh;
 	}
 }
 
