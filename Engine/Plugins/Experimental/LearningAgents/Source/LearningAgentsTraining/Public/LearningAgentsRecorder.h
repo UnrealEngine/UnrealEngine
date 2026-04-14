@@ -147,7 +147,14 @@ protected:
 	UFUNCTION(BlueprintPure, Category="LearningAgents")
 	UE_API ULearningAgentsInteractor* GetInteractor() const;
 
-// ----- Private Data ----- 
+	/**
+	 * Saves the schema config JSON to the recording directory with the given filename.
+	 * Defaults to "schema-config.json".
+	 */
+	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
+	UE_API void SaveSchemaConfig(const FString& FileName = TEXT("schema-config.json"));
+
+// ----- Private Data -----
 private:
 
 	/** The agent interactor this recorder is associated with. */
@@ -161,11 +168,6 @@ private:
 	/** True if recording is currently in-progress. Otherwise, false. */
 	UPROPERTY(VisibleAnywhere, Transient, Category = "LearningAgents")
 	bool bIsRecording = false;
-
-// ----- Private Functions -----
-private:
-	
-	UE_API void SaveSchemaConfig();
 
 // ----- Private Data ----- 
 private:
