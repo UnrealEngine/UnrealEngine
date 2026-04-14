@@ -15,12 +15,27 @@ public class TakeTrackRecorders : ModuleRules
                 "MovieSceneTracks",
 				"TakesCore",
 				"TimeManagement",
-				"SequenceRecorder", // For access to the individual UProperty type recorders
 				"SequenceRuntimeRecorder", // For FTimecodeBoneMethod and ETimecodeBoneMode
 				"SerializedRecorderInterface",
-				"UnrealEd",
-				"Sequencer"
+				"LevelSequence"
             }
         );
+
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"SequenceRuntimeRecorder"
+			}
+		);
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"SequenceRecorder",
+					"UnrealEd",
+					"Sequencer"
+				}
+			);
+		}
 	}
 }

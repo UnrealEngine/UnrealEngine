@@ -7,7 +7,6 @@
 #include "LevelSequence.h"
 #include "MovieScene.h"
 #include "MovieSceneSpawnableAnnotation.h"
-#include "SequencerUtilities.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderSources.h"
 #include "TakesCoreLog.h"

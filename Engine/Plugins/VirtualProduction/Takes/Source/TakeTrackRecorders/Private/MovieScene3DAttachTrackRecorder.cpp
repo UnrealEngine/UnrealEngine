@@ -4,9 +4,9 @@
 #include "Tracks/MovieScene3DAttachTrack.h"
 #include "Sections/MovieScene3DAttachSection.h"
 #include "Modules/ModuleManager.h"
-#include "SequenceRecorderUtils.h"
 #include "MovieScene.h"
 #include "LevelSequence.h"
+#include "TakeTrackRecordersUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DAttachTrackRecorder)
 
@@ -36,7 +36,7 @@ void UMovieScene3DAttachTrackRecorder::RecordSampleImpl(const FQualifiedFrameTim
 		// get attachment and check if the actor we are attached to is being recorded
 		FName SocketName;
 		FName ComponentName;
-		AActor* AttachedToActor = SequenceRecorderUtils::GetAttachment(ActorToRecord, SocketName, ComponentName);
+		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
 
 		if (AttachedToActor && OwningTakeRecorderSource->IsOtherActorBeingRecorded(AttachedToActor))
 		{
@@ -84,15 +84,21 @@ void UMovieScene3DAttachTrackRecorder::FinalizeTrackImpl()
 	{
 		FName SocketName;
 		FName ComponentName;
-		AActor* AttachedToActor = SequenceRecorderUtils::GetAttachment(ActorToRecord, SocketName, ComponentName);
+		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
 		//note this actor may no longer exist BUT we need to do this in finalize since the compilation only happens there.
 		//fix would be to have a way to get the sequence id differently then doing the compilation above
 		//or have another way to do cleanup
 		if (MovieSceneSection.IsValid() && AttachedToActor)
 		{
 			if (!Guid.IsValid())
-			{
-				UE_LOGF(LogTemp, Warning, "Could not find binding to attach (%ls) to its parent (%ls), perhaps (%ls) was not recorded?", *ActorToRecord->GetActorLabel(), *AttachedToActor->GetActorLabel(), *AttachedToActor->GetActorLabel());
+			{				
+			#if WITH_EDITOR
+				const FString ActorId = ActorToRecord->GetActorLabel();
+			#else // WITH_EDITOR
+				const FString ActorId = ActorToRecord->GetName();
+			#endif // WITH_EDITOR
+
+				UE_LOGF(LogTemp, Warning, "Could not find binding to attach (%ls) to its parent (%ls), perhaps (%ls) was not recorded?", *ActorId, *ActorId, *ActorId);
 			}
 
 			FMovieSceneSequenceID TargetSequenceID = OwningTakeRecorderSource->GetLevelSequenceID(AttachedToActor);

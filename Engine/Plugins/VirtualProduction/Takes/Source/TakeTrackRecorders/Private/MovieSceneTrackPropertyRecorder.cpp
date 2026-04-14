@@ -21,7 +21,6 @@
 #include "Sections/MovieSceneStringSection.h"
 #include "Tracks/MovieSceneStringTrack.h"
 #include "Channels/MovieSceneChannelProxy.h"
-#include "SequenceRecorderUtils.h"
 
 // current set of compiled-in property types
 

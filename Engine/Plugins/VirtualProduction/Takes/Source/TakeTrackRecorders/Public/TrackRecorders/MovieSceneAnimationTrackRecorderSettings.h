@@ -6,7 +6,8 @@
 #include "Misc/FrameRate.h"
 #include "MovieSceneTrackRecorderSettings.h"
 #include "Curves/RichCurve.h"
-#include "AnimationRecorder.h"
+#include "TimecodeBoneMethod.h"
+
 #include "MovieSceneAnimationTrackRecorderSettings.generated.h"
 
 #define UE_API TAKETRACKRECORDERS_API
@@ -18,7 +19,9 @@ class UMovieSceneAnimationTrackRecorderEditorSettings : public UMovieSceneTrackR
 public:
 	UE_API UMovieSceneAnimationTrackRecorderEditorSettings(const FObjectInitializer& ObjInit);
 
+#if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	/** Name of the recorded animation track. */
 	UPROPERTY(config, EditAnywhere, BlueprintReadWrite, Category = "Animation Recorder Settings", meta = (NamingTokens))
