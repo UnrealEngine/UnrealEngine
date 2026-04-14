@@ -54,6 +54,14 @@ namespace PCGPropertyHelpers
 	 * @returns The property bag property type.
 	 */
 	PCG_API FPropertyBagPropertyDesc CreatePropertyBagDescWithMetadataType(FName InPropertyName, EPCGMetadataTypes Type);
+	
+	/**
+	 * Conversion between StructUtils' PropertyBag types and PCG Attribute Desc.
+	 * @param InPropertyName - The name of the property.
+	 * @param AttributeDesc - The PCG metadata attribute descriptor.
+	 * @returns The property bag property type.
+	 */
+	PCG_API FPropertyBagPropertyDesc CreatePropertyBagDescWithMetadataType(FName InPropertyName, const FPCGMetadataAttributeDesc& AttributeDesc);
 
 	struct FExtractorParameters
 	{

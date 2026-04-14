@@ -3,6 +3,8 @@
 #include "Metadata/PCGMetadataCommon.h"
 
 #include "UObject/Class.h"
+#include "UObject/EnumProperty.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataCommon)
 
@@ -21,6 +23,43 @@ bool FPCGMetadataAttributeDesc::IsSameType(const FPCGMetadataAttributeDesc& Othe
 		ValueTypeObject == Other.ValueTypeObject &&
 		KeyType == Other.KeyType &&
 		KeyTypeObject == Other.KeyTypeObject;
+}
+
+bool FPCGMetadataAttributeDesc::IsValid() const
+{
+	auto ValidType = [](EPCGMetadataTypes InType, const TObjectPtr<const UObject>& InTypeObject)
+	{
+		if (InType >= EPCGMetadataTypes::Count)
+		{
+			return false;
+		}
+		
+		if ((InType == EPCGMetadataTypes::Struct || InType == EPCGMetadataTypes::SoftObject || InType == EPCGMetadataTypes::Enum ||
+			InType == EPCGMetadataTypes::Object || InType == EPCGMetadataTypes::SoftClass || InType == EPCGMetadataTypes::Class) &&
+			InTypeObject == nullptr)
+		{
+			return false;
+		}
+			
+		return true;
+	};
+	
+	if (ContainerTypes.Num() >= 2)
+	{
+		return false;
+	}
+	
+	if (!ValidType(ValueType, ValueTypeObject))
+	{
+		return false;
+	}
+	
+	if (!ContainerTypes.IsEmpty() && ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Map && !ValidType(KeyType, KeyTypeObject))
+	{
+		return false;
+	}
+	
+	return true;
 }
 
 bool FPCGMetadataAttributeDesc::operator==(const FPCGMetadataAttributeDesc& Other) const
@@ -150,6 +189,168 @@ FString FPCGMetadataAttributeDesc::GetTypeString() const
 	}
 	
 	return Builder.ToString();
+}
+
+FPCGMetadataAttributeDesc FPCGMetadataAttributeDesc::CreateFromProperty(const FProperty* InProperty)
+{
+	if (!InProperty)
+	{
+		return {};
+	}
+
+	auto SetupProperty = [](const FProperty* InProperty, EPCGMetadataTypes& OutType, TObjectPtr<const UObject>& OutTypeObject) -> bool
+	{
+		if (!InProperty)
+		{
+			return false;
+		}
+
+		bool bValid = true;
+
+		if (const FNumericProperty* NumericProperty = CastField<FNumericProperty>(InProperty))
+		{
+			if (NumericProperty->IsFloatingPoint())
+			{
+				// As floating properties are mostly all double in UE, convert float to double attributes.
+				OutType = EPCGMetadataTypes::Double;
+			}
+			else if (NumericProperty->IsInteger())
+			{
+				// But for int32/int64 we can distinguish between the two. Everything of size 32 or less is will be an int32, 64bits integers will be int64.
+				if (NumericProperty->IsA<FInt64Property>() || NumericProperty->IsA<FUInt64Property>())
+				{
+					OutType = EPCGMetadataTypes::Integer64;
+				}
+				else
+				{
+					OutType = EPCGMetadataTypes::Integer32;
+				}
+			}
+		}
+		else if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::Boolean;
+		}
+		else if (const FStrProperty* StringProperty = CastField<FStrProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::String;
+		}
+		else if (const FNameProperty* NameProperty = CastField<FNameProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::Name;
+		}
+		else if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::Enum;
+			OutTypeObject = EnumProperty->GetEnum();
+		}
+		else if (const FSoftClassProperty* SoftClassProperty = CastField<FSoftClassProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::SoftClass;
+			OutTypeObject = SoftClassProperty->MetaClass;
+		}
+		else if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::SoftObject;
+			OutTypeObject = SoftObjectProperty->PropertyClass;
+		}
+		else if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::Class;
+			OutTypeObject = ClassProperty->MetaClass;
+		}
+		else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
+		{
+			OutType = EPCGMetadataTypes::Object;
+			OutTypeObject = ObjectProperty->PropertyClass;
+		}
+		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+		{
+			if (StructProperty->Struct == TBaseStructure<FVector>::Get())
+			{
+				OutType = EPCGMetadataTypes::Vector;
+			}
+			else if (StructProperty->Struct == TBaseStructure<FVector4>::Get())
+			{
+				OutType = EPCGMetadataTypes::Vector4;
+			}
+			else if (StructProperty->Struct == TBaseStructure<FQuat>::Get())
+			{
+				OutType = EPCGMetadataTypes::Quaternion;
+			}
+			else if (StructProperty->Struct == TBaseStructure<FTransform>::Get())
+			{
+				OutType = EPCGMetadataTypes::Transform;
+			}
+			else if (StructProperty->Struct == TBaseStructure<FRotator>::Get())
+			{
+				OutType = EPCGMetadataTypes::Rotator;
+			}
+			else if (StructProperty->Struct == TBaseStructure<FVector2D>::Get())
+			{
+				OutType = EPCGMetadataTypes::Vector2;
+			}
+			else if (StructProperty->Struct == TBaseStructure<FSoftObjectPath>::Get())
+			{
+				OutType = EPCGMetadataTypes::SoftObjectPath;
+			}
+			else if (StructProperty->Struct == TBaseStructure<FSoftClassPath>::Get())
+			{
+				OutType = EPCGMetadataTypes::SoftClassPath;
+			}
+			else
+			{
+				OutType = EPCGMetadataTypes::Struct;
+				OutTypeObject = StructProperty->Struct;
+			}
+		}
+		else
+		{
+			bValid = false;
+		}
+
+		return bValid;
+	};
+
+	FPCGMetadataAttributeDesc Result;
+
+	if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
+	{
+		Result.Name = ArrayProperty->GetFName();
+		Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Array);
+		if (!SetupProperty(ArrayProperty->Inner, Result.ValueType, Result.ValueTypeObject))
+		{
+			return {};
+		}
+	}
+	else if (const FSetProperty* SetProperty = CastField<FSetProperty>(InProperty))
+	{
+		Result.Name = SetProperty->GetFName();
+		Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Set);
+		if (!SetupProperty(SetProperty->ElementProp, Result.ValueType, Result.ValueTypeObject))
+		{
+			return {};
+		}
+	}
+	else if (const FMapProperty* MapProperty = CastField<FMapProperty>(InProperty))
+	{
+		Result.Name = MapProperty->GetFName();
+		Result.ContainerTypes.Add(EPCGMetadataAttributeContainerTypes::Map);
+		if (!SetupProperty(MapProperty->ValueProp, Result.ValueType, Result.ValueTypeObject) || !SetupProperty(MapProperty->KeyProp, Result.KeyType, Result.KeyTypeObject))
+		{
+			return {};
+		}
+	}
+	else if (InProperty)
+	{
+		Result.Name = InProperty->GetFName();
+		if (!SetupProperty(InProperty, Result.ValueType, Result.ValueTypeObject))
+		{
+			return {};
+		}
+	}
+
+	return Result;
 }
 
 int32 GetTypeHash(const FPCGMetadataAttributeDesc& Desc)
