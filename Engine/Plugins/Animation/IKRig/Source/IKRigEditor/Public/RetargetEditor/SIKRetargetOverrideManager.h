@@ -7,6 +7,7 @@
 #include "SBaseHierarchyTreeView.h"
 #include "SIKRetargetPoseEditor.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FTextFilterExpressionEvaluator;
@@ -148,6 +149,17 @@ private:
        EItemDropZone DropZone,
        TSharedPtr<FIKRetargetOverrideSetElement> TargetElement);
     /** END drag and drop operations */
+
+    /** keyboard shortcuts */
+    void BindCommands();
+    void DeleteSelectedOverrideSet();
+    void RenameSelectedOverrideSet();
+    bool HasSelectedOverrideSet() const;
+    TSharedPtr<FUICommandList> CommandList;
+
+    //~ Begin SWidget
+    virtual FReply OnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+    //~ End SWidget
 
     friend SIKRetargetOverrideSetRow;
     friend FIKRetargetEditorController;
