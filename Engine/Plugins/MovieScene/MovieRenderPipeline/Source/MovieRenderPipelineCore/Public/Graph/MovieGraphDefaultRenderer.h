@@ -16,6 +16,7 @@
 class UMovieGraphRenderPassNode;
 class UTextureRenderTarget2D;
 struct FMoviePipelineSurfaceQueue;
+struct FMovieGraphRenderCameraSource;
 namespace MoviePipeline { struct IMoviePipelineOverlappedAccumulator; }
 namespace UE::MovieGraph::DefaultRenderer { struct FSurfaceAccumulatorPool; }
 
@@ -314,16 +315,28 @@ public:
 	// ~UObject Interface
 
 	UE_API void AddOutstandingRenderTask_AnyThread(UE::Tasks::FTask InTask);
-	/** Fetches information for the given camera index. Should be "-1" when not using multi-camera rendering, or [0, n] based on the shot's sidecar camera data when using multi-camera rendering. */
-	UE_API UE::MovieGraph::DefaultRenderer::FCameraInfo GetCameraInfo(const int32 InCameraIndex) const;
+	
+	/**
+	 * Fetches information for the given camera index.
+	 * First, if InCameraSource is provided with a non-negative camera index, its information is used.
+	 * Otherwise, it is resolved against default sequence camera or the shot's sidecar camera data.
+	 * @param InCameraIndex  Pass INDEX_NONE when using default sequence camera.
+	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar or custom source).
+	 * @param InCameraSource Optional camera source. If provided but the camera index cannot be
+	 *                       resolved, falls back to the default sequence camera.
+	 */
+	UE_API UE::MovieGraph::DefaultRenderer::FCameraInfo GetCameraInfo(const int32 InCameraIndex, const FMovieGraphRenderCameraSource* InCameraSource = nullptr) const;
 	void SetHasRenderedFirstViewThisFrame(bool bInValue) { bHasRenderedFirstViewThisFrame = bInValue; }
 	bool GetHasRenderedFirstViewThisFrame() const { return bHasRenderedFirstViewThisFrame; }
 
 	/**
-	 * Gets the overscan value for the specified camera. First checks to see if any cached overscan value exists and returning it, and if
-	 * no cached value was found, gets the camera's live overscan value and caches it.
+	 * Gets the overscan value for the specified camera.
+	 * @param InCameraIndex  Pass INDEX_NONE when using default sequence camera.
+	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar or custom source).
+	 * @param InCameraSource Optional camera source. If provided but the camera index cannot be
+	 *                       resolved, falls back to the default sequence camera.
 	 */
-	UE_API float GetCameraOverscan(int32 InCameraIndex);
+	UE_API float GetCameraOverscan(int32 InCameraIndex, const FMovieGraphRenderCameraSource* InCameraSource = nullptr);
 
 	/** Outputs a warning message regarding animated overscan to the MRQ log if one has not already been output  */
 	UE_DEPRECATED(5.6, "WarnAboutAnimatedOverscan is no longer used; animated overscan is supported in 5.6")
@@ -359,6 +372,14 @@ protected:
 	*/
 	UE_API void GetCameraLocationsForFrame(TArray<FVector>& OutLocations, UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar = false) const;
 	UE_API void FlushAsyncEngineSystems(const TObjectPtr<UMovieGraphEvaluatedConfig>& InConfig) const;
+
+	/** Fetches information for the given camera index. Should be "-1" when not using multi-camera rendering, or [0, n] based on the shot's sidecar camera data when using multi-camera rendering. */
+	UE_API UE::MovieGraph::DefaultRenderer::FCameraInfo GetCameraInfoImpl(const int32 InCameraIndex) const;
+	/**
+	 * Gets the overscan value for the specified camera. First checks to see if any cached overscan value exists and returning it, and if
+	 * no cached value was found, gets the camera's live overscan value and caches it.
+	 */
+	UE_API float GetCameraOverscanImpl(int32 InCameraIndex);
 
 protected:
 	/** A pointer to the CDOs of the Render Pass nodes that are valid for the current shot render. */

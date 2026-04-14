@@ -3,6 +3,7 @@
 #pragma once
 #include "CoreTypes.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
+#include "Graph/MovieGraphRenderCameraSource.h"
 #include "SceneView.h"
 
 #define UE_API MOVIERENDERPIPELINERENDERPASSES_API
@@ -72,16 +73,32 @@ namespace UE::MovieGraph::Rendering
 		virtual ~FMovieGraphImagePassBase() = default;
 
 		UE_API virtual void Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> InRenderer, TWeakObjectPtr<UMovieGraphImagePassBaseNode> InRenderPassNode, const FMovieGraphRenderPassLayerData& InLayer);
-		virtual void Teardown() {}
+		UE_API virtual void Teardown();
+
 		virtual void Render(const FMovieGraphTraversalContext& InFrameTraversalContext, const FMovieGraphTimeStepData& InTimeData) {}
 		virtual void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) {}
+		UE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 		virtual FName GetBranchName() const { return NAME_None; }
 		virtual TWeakObjectPtr<UMovieGraphDefaultRenderer> GetRenderer() const { return WeakGraphRenderer; }
+
+		/** Returns the shared camera source for this pass. Use when a shared reference is needed to extend lifetime. */
+		virtual TSharedPtr<const FMovieGraphRenderCameraSource> GetRenderCameraSource() const { return RenderCameraSource; }
+		virtual TSharedPtr<FMovieGraphRenderCameraSource> GetRenderCameraSource() { return RenderCameraSource; }
 
 	protected:
 		typedef TFunction<void(TUniquePtr<FImagePixelData>&&, const TSharedRef<FMovieGraphSampleState>, const TSharedRef<::MoviePipeline::IMoviePipelineAccumulationArgs>)> FAccumulatorSampleFunc;
 		
+		/** Returns the camera index used for this pass.
+		 * Returns [0..N) when using multi-camera rendering; otherwise INDEX_NONE.
+		 */
+		virtual int32 GetRenderCameraIndex() const { return INDEX_NONE; }
+
+		/** Returns the camera info for the given camera index, forwarding this pass's camera source to the renderer. */
+		UE_API virtual UE::MovieGraph::DefaultRenderer::FCameraInfo GetRenderCameraInfo() const;
+
+		/** Returns the overscan fraction for the given camera index, forwarding this pass's camera source to the renderer. */
+		UE_API virtual float GetRenderCameraOverscan() const;
+
 		/** Utility function for calculating a Projection Matrix (Orthographic or Perspective), and modify it based on the overscan percentage, aspect ratio, etc. */
 		UE_API virtual void CalculateProjectionMatrix(UE::MovieGraph::DefaultRenderer::FCameraInfo& InOutCameraInfo, FSceneViewProjectionData& InOutProjectionData, const FIntPoint InBackbufferResolution, const FIntPoint InAccumulatorResolution) const;
 		
@@ -122,6 +139,18 @@ namespace UE::MovieGraph::Rendering
 
 	protected:
 		TWeakObjectPtr<UMovieGraphDefaultRenderer> WeakGraphRenderer;
+
+		/**
+		 * Optional camera source shared among all FMovieGraphImagePassBase instances spawned by the same
+		 * UMovieGraphRenderPassNode. The node creates at most one FMovieGraphRenderCameraSource and hands
+		 * the same TSharedPtr to every pass instance it owns. Null when using default sequence cameras.
+		 *
+		 * FMovieGraphRenderCameraSource is a non-UObject, so the GC cannot trace into it. Each pass
+		 * instance forwards AddReferencedObjects() to the shared source, so the source's UObject
+		 * references are reported once per pass instance. Duplicate reports are safe; Unreal's GC
+		 * handles them correctly.
+		 */
+		TSharedPtr<FMovieGraphRenderCameraSource> RenderCameraSource;
 	};
 }
 

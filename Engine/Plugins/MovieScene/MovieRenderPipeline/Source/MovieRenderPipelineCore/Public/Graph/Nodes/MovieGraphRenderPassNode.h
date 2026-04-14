@@ -4,6 +4,7 @@
 
 #include "Graph/MovieGraphNode.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphRenderCameraSource.h"
 #include "Styling/AppStyle.h"
 
 #include "MovieGraphRenderPassNode.generated.h"
@@ -42,6 +43,19 @@ public:
 	 */
 	FString GetRendererSubName() const { return GetRendererSubNameImpl(); }
 	
+	/**
+	 * Create a new (or gets an exists) camera source for this render node instance, or nullptr if this node uses
+	 * default sequence cameras. Called on non-CDO instances.
+	 */
+	TSharedPtr<FMovieGraphRenderCameraSource> GetOrCreateRenderCameraSource(const UMovieGraphPipeline* InPipeline) { return GetOrCreateRenderCameraSourceImpl(InPipeline); }
+
+	/**
+	 * Collects custom camera sources from all active pass instances into InOutSources.
+	 * Called on the CDO.
+	 * @param InOutSources (in, out) May be non-empty on input; unique sources are appended.
+	 */
+	void GatherRenderCameraSources(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& InOutSources) const { GatherRenderCameraSourcesImpl(InOutSources); }
+
 	/** Called when this should set up for rendering a new shot. Called on the CDO. */
 	void Setup(const FMovieGraphRenderPassSetupData& InSetupData) { SetupImpl(InSetupData); }
 	
@@ -125,6 +139,8 @@ protected:
 	virtual void GatherOutputPassesImpl(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const {}
 	virtual int32 GetNumSceneViewsRenderedImpl() const { return 0; }
 	virtual TArray<FSoftClassPath> GetOutputTypeRestrictionsImpl() const { return {}; } 
+	virtual TSharedPtr<FMovieGraphRenderCameraSource> GetOrCreateRenderCameraSourceImpl(const UMovieGraphPipeline* InMovieGraphPipeline) { return nullptr; }
+	virtual void GatherRenderCameraSourcesImpl(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& InOutSources) const {};
 };
 
 #undef UE_API

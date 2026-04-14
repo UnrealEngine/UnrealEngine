@@ -24,6 +24,7 @@ namespace UE::MovieGraph::Rendering
 		UE_API virtual FAccumulatorSampleFunc GetAccumulateSampleFunction() const override;
 		UE_API virtual void GatherOutputPasses(UMovieGraphEvaluatedConfig* InConfig, TArray<FMovieGraphRenderDataIdentifier>& OutExpectedPasses) const override;
 		UE_API virtual FName GetBranchName() const;
+		UE_API virtual int32 GetRenderCameraIndex() const override;
 		// ~FMovieGraphImagePassBase Interface
 
 		// FMovieGraphDeferredPass Interface
