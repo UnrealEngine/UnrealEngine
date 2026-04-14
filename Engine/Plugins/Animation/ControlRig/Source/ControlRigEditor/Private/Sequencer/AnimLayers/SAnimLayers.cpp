@@ -817,7 +817,7 @@ public:
 						.ToolTipText(LOCTEXT("AnimLayerSelectWeightChannelTooltip", "Select the weight channel for this layer in the Sequencer"))
 						[
 							SNew(SImage)
-								.Image(FSlateIcon(FAppStyle::GetAppStyleSetName(), "CurveEditor.CurveWeight.Small").GetIcon())
+								.Image(FAppStyle::GetBrush("Sequencer.Weight"))
 								.ColorAndOpacity(FSlateColor::UseForeground())
 						]
 				];
