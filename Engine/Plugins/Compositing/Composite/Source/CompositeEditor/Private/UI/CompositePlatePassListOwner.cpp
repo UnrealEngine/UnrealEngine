@@ -5,7 +5,6 @@
 #include "CompositeEditorStyle.h"
 #include "PropertyEditorUtils.h"
 #include "Layers/CompositeLayerPlate.h"
-#include "Passes/CompositePassMaterial.h"
 #include "UObject/Package.h"
 
 #define LOCTEXT_NAMESPACE "FCompositePlatePassListOwner"
@@ -106,15 +105,7 @@ ICompositePassListOwner::FGroupFilterConfig FCompositePlatePassListOwner::GetGro
 
 int32 FCompositePlatePassListOwner::GetDefaultGroupForNewPass(const UClass* InPassClass) const
 {
-	// The default group to add the pass to is the media passes list, unless it is a PPM pass, which can only get added to the layers passes list
-	if (InPassClass->IsChildOf<UCompositePassMaterial>())
-	{
-		return (int32)EPassType::Layer;
-	}
-	else
-	{
-		return (int32)EPassType::Media;
-	}
+	return (int32)EPassType::Media;
 }
 
 bool FCompositePlatePassListOwner::CanAddPass(const UClass* InPassClass, int32 InGroupIndex, int32 InPassIndex) const
