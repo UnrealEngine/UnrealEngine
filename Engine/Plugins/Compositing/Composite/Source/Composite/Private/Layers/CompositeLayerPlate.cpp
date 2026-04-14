@@ -656,6 +656,8 @@ FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore:
 		
 		const bool bImplicitOverscanRemoval = bRemoveOverscan && IsValid(OverscanPass) && OverscanPass->GetIsActive();
 
+		TGuardValue<bool> PreprocessingGuard(InContext.bIsPreprocessing, true);
+
 		if (bImplicitOverscanRemoval)
 		{
 			// Build combined media pass array: overscan (implicit) + user passes.
