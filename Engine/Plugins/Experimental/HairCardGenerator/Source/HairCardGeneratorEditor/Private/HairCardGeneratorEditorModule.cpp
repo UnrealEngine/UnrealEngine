@@ -8,6 +8,7 @@
 #include "HairCardGenOptionsWindow.h"
 #include "HairCardGeneratorPluginSettings.h"
 #include "HairCardGenControllerBase.h"
+#include "HairCardGenTypes.h"
 #include "HairCardGeneratorEditorSettings.h"
 #include "HairCardGenCardSubdivider.h"
 #include "HairCardGenStrandNCSInterpolator.h"
@@ -102,7 +103,7 @@ namespace HairCardGeneratorEditor_Impl
 	static bool LoadGroomData(UGroomAsset* GroomAsset, const bool SaveCached = false);
 	static bool BuildHairCardGenGroomData(const int PointsPerStrand, const FHairDescription& InGroomData, FHairCardGen_GroomData& Out);
 	static bool GenerateCardsForCardGroup(const TObjectPtr<const UHairCardGeneratorPluginSettings> GenerationSettings, const int32 FilterIndex, const uint8 GenFlags);
-	static bool GenerateCardsGeometry(TObjectPtr<const UHairCardGeneratorPluginSettings> Settings, int index, TArray<TArray<FVector3f>>& ClumpsGeometry);
+	static bool GenerateCardsGeometry(TObjectPtr<const UHairCardGeneratorPluginSettings> Settings, int index, FHairCardGeomData& OutGeomData, FHairCardMeshData& OutMeshData, int32& OutCardCount);
 	static void GetTextureImportNames(UHairCardGeneratorPluginSettings* Settings, FHairCardImportSettings& ImportSettings);
 	static TArray<UObject*> ImportHairCardTextures(const FString& ImportSrc, const FString& ImportDst, const FHairCardImportSettings& ImportSettings);
 	static UStaticMesh* CreateMeshInPackage(const FString& DestinationPackage, const FString& BaseFilename, int GroupID);
@@ -215,7 +216,7 @@ bool FHairCardGeneratorUtils::LoadGenerationSettings(const TObjectPtr<UHairCardG
 	return true;
 }
 
-bool FHairCardGeneratorUtils::GenerateCardsClumps(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags, TArray<int32>& StrandsClumps, int32& NumClumps)
+bool FHairCardGeneratorUtils::GenerateCardsClumps(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags, FHairCardClumpData& OutClumpData)
 {
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
@@ -225,21 +226,20 @@ bool FHairCardGeneratorUtils::GenerateCardsClumps(const TObjectPtr<const UHairCa
 
 	if ( UHairCardGeneratorPluginSettings::CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::StrandClustering) && !GenerationSettings->bReduceCardsFromPreviousLOD )
 	{
-		StrandsClumps = CardGenController->GenerateClumps(FilterIndex);
-		if (StrandsClumps.IsEmpty())
+		if (!CardGenController->GenerateClumps(FilterIndex, OutClumpData))
 		{
 			UE_LOGF(LogHairCardGenerator, Error, "Strand clustering failed for settings group %d. Check the log for details.", FilterIndex);
 			return false;
 		}
-		else  
+		if (!CardGenController->SaveClumpData(FilterIndex, OutClumpData))
 		{
-			NumClumps = StrandsClumps.Last();
+			UE_LOG(LogHairCardGenerator, Warning, TEXT("Failed to save clump data for settings group %d."), FilterIndex);
 		}
 	}
 	return true;
 }
 
-bool FHairCardGeneratorUtils::GenerateCardsGeometry(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags, TArray<TArray<FVector3f>>& ClumpsGeometry)
+bool FHairCardGeneratorUtils::GenerateCardsGeometry(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags, FHairCardGeomData& OutGeomData, FHairCardMeshData& OutMeshData, int32& OutCardCount)
 {
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
@@ -248,17 +248,21 @@ bool FHairCardGeneratorUtils::GenerateCardsGeometry(const TObjectPtr<const UHair
 	}
 	if ( UHairCardGeneratorPluginSettings::CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::GeometryGeneration) )
 	{
-		if ( !HairCardGeneratorEditor_Impl::GenerateCardsGeometry(GenerationSettings, FilterIndex,ClumpsGeometry) )
+		if ( !HairCardGeneratorEditor_Impl::GenerateCardsGeometry(GenerationSettings, FilterIndex, OutGeomData, OutMeshData, OutCardCount) )
 		{
 			UE_LOGF(LogHairCardGenerator, Error, "Cards geometry failed for settings group %d. Check the log for details.", FilterIndex)
 			return false;
+		}
+		if (!CardGenController->SaveCardData(FilterIndex, OutGeomData, OutMeshData, OutCardCount))
+		{
+			UE_LOG(LogHairCardGenerator, Warning, TEXT("Failed to save card data for settings group %d."), FilterIndex);
 		}
 	}
 	return true;
 }
 
 bool FHairCardGeneratorUtils::GenerateCardsTexturesClusters(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const int32 FilterIndex, const uint8 GenFlags,
-	TArray<int32>& CardsTextures, int32& NumTextures)
+	FHairCardTextureClusterData& OutClusterData)
 {
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
@@ -267,45 +271,92 @@ bool FHairCardGeneratorUtils::GenerateCardsTexturesClusters(const TObjectPtr<con
 	}
 	if ( UHairCardGeneratorPluginSettings::CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::TextureClustering) && !GenerationSettings->bReduceCardsFromPreviousLOD )
 	{
-		CardsTextures = CardGenController->ClusterTextures(FilterIndex);
-		if (CardsTextures.IsEmpty())
+		FHairCardGeomData GeomData;
+		FHairCardMeshData MeshData;
+		int32 CardCount = 0;
+		if (!CardGenController->LoadCardData(FilterIndex, GeomData, MeshData, CardCount))
+		{
+			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load card data for settings group %d."), FilterIndex);
+			return false;
+		}
+
+		if (!CardGenController->ClusterTextures(FilterIndex, GeomData, MeshData, OutClusterData))
 		{
 			UE_LOGF(LogHairCardGenerator, Error, "Texture clustering failed for settings group %d. Check the log for details.", FilterIndex)
 			return false;
 		}
-		else
+		if (!CardGenController->SaveTextureClusterData(FilterIndex, OutClusterData))
 		{
-			NumTextures = CardsTextures.Last();
+			UE_LOG(LogHairCardGenerator, Warning, TEXT("Failed to save texture cluster data for settings group %d."), FilterIndex);
 		}
 	}
 	return true;
 }
 
-bool FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const uint8 GenFlags, TArray<float>& VertexUVs)
+bool FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(const TObjectPtr<const UHairCardGeneratorPluginSettings>& GenerationSettings, const uint8 GenFlags, FHairCardAtlasLayoutData& OutLayoutData, FHairCardAtlasUVData& OutAtlasUVData)
 {
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
 	{
 		return false;
 	}
-	if ( UHairCardGeneratorPluginSettings::CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::TextureLayout) && !GenerationSettings->bReduceCardsFromPreviousLOD )
+
+	const int32 NumGroups = GenerationSettings->GetFilterGroupSettings().Num();
+	TArray<FHairCardGeomData> AllGeom;
+	TArray<FHairCardMeshData> AllMesh;
+	TArray<FHairCardTextureClusterData> AllCluster;
+	TArray<int32> AllCardCount;
+	AllGeom.SetNum(NumGroups);
+	AllMesh.SetNum(NumGroups);
+	AllCluster.SetNum(NumGroups);
+	AllCardCount.SetNum(NumGroups);
+	for (int32 i = 0; i < NumGroups; ++i)
 	{
-		VertexUVs = CardGenController->GenerateTextureLayout();
-		if ( VertexUVs.IsEmpty() )
+		if (!CardGenController->LoadCardData(i, AllGeom[i], AllMesh[i], AllCardCount[i]))
+		{
+			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load card data for group %d in texture layout step."), i);
+			return false;
+		}
+		if (!CardGenController->LoadTextureClusterData(i, AllCluster[i]))
+		{
+			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load texture cluster data for group %d in texture layout step."), i);
+			return false;
+		}
+	}
+
+	// Layout is fast (bin-packing only) — always run it so OutLayoutData and OutAtlasUVData are
+	// reliably populated for callers (e.g. the Dataflow node repopulates VertexTextureUVs each eval).
+	// Skip only when deriving geometry from a previous LOD, where the parent layout is reused.
+	const bool bRunLayout    = !GenerationSettings->bReduceCardsFromPreviousLOD;
+	const bool bRunRendering = UHairCardGeneratorPluginSettings::CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::TextureRendering) && !GenerationSettings->bReduceCardsFromPreviousLOD;
+
+	if (bRunLayout)
+	{
+		FHairCardAtlasBinpackData BinpackData;
+		if (!CardGenController->GenerateTextureLayout(AllGeom, AllMesh, AllCluster, OutLayoutData, BinpackData, OutAtlasUVData))
 		{
 			UE_LOGF(LogHairCardGenerator, Error, "Texture layout failed. See log for details.");
 			return false;
 		}
+		CardGenController->SaveAtlasLayoutData(OutLayoutData);
+		CardGenController->SaveAtlasBinpackData(BinpackData);
 	}
-	
-	if ( UHairCardGeneratorPluginSettings::CheckGenerationFlags(GenFlags, EHairCardGenerationPipeline::TextureRendering) && !GenerationSettings->bReduceCardsFromPreviousLOD )
+
+	if (bRunRendering)
 	{
-		if ( !CardGenController->GenerateTextureAtlases() )
+		FHairCardAtlasBinpackData BinpackData;
+		if (!CardGenController->LoadAtlasBinpackData(BinpackData))
+		{
+			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load atlas binpack data for texture rendering step."));
+			return false;
+		}
+		if (!CardGenController->GenerateTextureAtlases(AllGeom, AllMesh, AllCluster, OutLayoutData, BinpackData, -1.0f))
 		{
 			UE_LOGF(LogHairCardGenerator, Error, "Texture atlas creation failed. See log for details.");
 			return false;
 		}
 	}
+
 	return true;
 }
 
@@ -508,7 +559,35 @@ bool FHairCardGeneratorUtils::BuildCardsAssets(UGroomAsset* NewGroomAsset, FHair
 			return false;
 		}
 
-		if ( !CardGenController->GenerateMesh(NewMesh) )
+		// Load all per-group and layout data from disk for mesh generation
+		const int32 NumGroupsForMesh = GenerationSettings->GetFilterGroupSettings().Num();
+		TArray<FHairCardGeomData> MeshAllGeom;
+		TArray<FHairCardMeshData> MeshAllMesh;
+		TArray<FHairCardTextureClusterData> MeshAllCluster;
+		TArray<int32> MeshAllCardCount;
+		MeshAllGeom.SetNum(NumGroupsForMesh);
+		MeshAllMesh.SetNum(NumGroupsForMesh);
+		MeshAllCluster.SetNum(NumGroupsForMesh);
+		MeshAllCardCount.SetNum(NumGroupsForMesh);
+		for (int32 i = 0; i < NumGroupsForMesh; ++i)
+		{
+			if (!CardGenController->LoadCardData(i, MeshAllGeom[i], MeshAllMesh[i], MeshAllCardCount[i]) ||
+			    !CardGenController->LoadTextureClusterData(i, MeshAllCluster[i]))
+			{
+				UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load stage data for group %d in mesh generation step."), i);
+				HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedMeshGen", "Mesh generation failed. See log for details."));
+				return false;
+			}
+		}
+		FHairCardAtlasLayoutData MeshLayoutData;
+		if (!CardGenController->LoadAtlasLayoutData(MeshLayoutData))
+		{
+			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load atlas layout data in mesh generation step."));
+			HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedMeshGen", "Mesh generation failed. See log for details."));
+			return false;
+		}
+
+		if ( !CardGenController->GenerateMesh(NewMesh, MeshAllGeom, MeshAllMesh, MeshAllCluster, MeshLayoutData) )
 		{
 			UE_LOGF(LogHairCardGenerator, Error, "Mesh generation failed. See log for details.");
 			HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedMeshGen", "Mesh generation failed. See log for details."));
@@ -641,7 +720,7 @@ static bool HairCardGeneratorEditor_Impl::BuildHairCardGenGroomData(const int Po
 	return GenerateHairCardGenGroomData(PointsPerStrand, InGroomData, Out, [](TArray<TArray<FVector>>&){});
 }
 
-static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const UHairCardGeneratorPluginSettings> Settings, int index, TArray<TArray<FVector3f>>& ClumpsGeometry)
+static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const UHairCardGeneratorPluginSettings> Settings, int index, FHairCardGeomData& OutGeomData, FHairCardMeshData& OutMeshData, int32& OutCardCount)
 {
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
@@ -651,18 +730,38 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 
 	FScopedSlowTask SlowTask(10, FText::Format(LOCTEXT("GeneratingHairCards.GeometryOptimization", "Generating cards geometry"), index));
 
+	// Load clump data that was written by the clumps stage
 	SlowTask.EnterProgressFrame(1);
-	TArray<int> NumCards = CardGenController->SetOptimizations(index);
+	FHairCardClumpData ClumpData;
+	if (!CardGenController->LoadClumpData(index, ClumpData))
+	{
+		UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load clump data for settings group %d. Check the log for details."), index);
+		SlowTask.EnterProgressFrame(9);
+		return false;
+	}
 
-	if (NumCards.Num() == 0)
+	if (!CardGenController->SetOptimizations(index, ClumpData))
 	{
 		UE_LOGF(LogHairCardGenerator, Error, "Card geometry generation failed for settings group %d. Check the log for details.", index);
 		SlowTask.EnterProgressFrame(9);
 		return false;
 	}
 
+	TArray<int32> NumCards = CardGenController->GetNumCardsPerClump();
+
 	int TotalNumCards = 0;
 	for (int CurrentNumCards : NumCards) TotalNumCards += CurrentNumCards;
+
+	// Empty group: no cards to subdivide. Leave OutGeomData/OutMeshData default-constructed
+	// (all arrays empty) and OutCardCount = 0. SaveCardData will persist empty files so
+	// downstream LoadCardData succeeds unconditionally for all groups.
+	if (NumCards.IsEmpty() || TotalNumCards == 0)
+	{
+		UE_LOG(LogHairCardGenerator, Warning, TEXT("Settings group %d produced no cards — saving empty geometry data and continuing."), index);
+		SlowTask.EnterProgressFrame(9);
+		OutCardCount = 0;
+		return true;
+	}
 
 	float AvgLength = 0;
 	float AvgCurvRadius = 0;
@@ -714,7 +813,7 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 	}
 	else
 	{
-		auto CountTriangles = [&Subdivider, &AvgCurves]() 
+		auto CountTriangles = [&Subdivider, &AvgCurves]()
 		{
 			int TriCount = 0;
 			for (int CardId = 0; CardId < AvgCurves.Num(); CardId++) TriCount += 2 * (Subdivider.GetSubdivisionPoints(AvgCurves[CardId]).Num() / 3 - 1);
@@ -750,37 +849,15 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 	}
 
 	SlowTask.EnterProgressFrame(9);
-	TArray<float> ClumpsVertices = CardGenController->GenerateCardsGeometry();
-	if (ClumpsVertices.IsEmpty())
+	if (!CardGenController->GenerateCardsGeometry(OutGeomData, OutMeshData, OutCardCount))
 	{
 		UE_LOGF(LogHairCardGenerator, Error, "Card geometry generation failed for settings group %d. Check the log for details.", index);
 		return false;
 	}
-	
-	// Fill the vertices coming from the optimizer
-	ClumpsGeometry.Reset();
-	ClumpsGeometry.AddDefaulted();
-	
-	int32 VertexIndex = 0;
-	while(VertexIndex < ClumpsVertices.Num())
-	{
-		if(ClumpsVertices[VertexIndex] == -1.0)
-		{
-			if(VertexIndex != (ClumpsVertices.Num()-1))
-			{
-				ClumpsGeometry.AddDefaulted();
-			}
-			VertexIndex += 1;
-		}
-		else
-		{
-			ClumpsGeometry.Last().Add(FVector3f(ClumpsVertices[VertexIndex], ClumpsVertices[VertexIndex+1], ClumpsVertices[VertexIndex+2]));
-			VertexIndex += 3;
-		}
-	}
 
 	return true;
 }
+
 
 static bool HairCardGeneratorEditor_Impl::GenerateCardsForCardGroup(const TObjectPtr<const UHairCardGeneratorPluginSettings> GenerationSettings, const int32 FilterIndex, const uint8 GenFlags)
 {
@@ -788,26 +865,26 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsForCardGroup(const TObjec
 	SlowTask.MakeDialog(/*bShowCancelButton =*/true);
 
 	SlowTask.EnterProgressFrame(1);
-	TArray<int32> StrandsClumps;
-	int32 NumClumps = 0;
-	if(!FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, StrandsClumps, NumClumps))
+	FHairCardClumpData ClumpData;
+	if(!FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, ClumpData))
 	{
 		SlowTask.EnterProgressFrame(9);
 		return false;
 	}
 
-	TArray<TArray<FVector3f>> ClumpsGeometry;
+	FHairCardGeomData GeomData;
+	FHairCardMeshData MeshData;
+	int32 CardCount = 0;
 	SlowTask.EnterProgressFrame(5);
-	if(!FHairCardGeneratorUtils::GenerateCardsGeometry(GenerationSettings, FilterIndex, GenFlags, ClumpsGeometry))
+	if(!FHairCardGeneratorUtils::GenerateCardsGeometry(GenerationSettings, FilterIndex, GenFlags, GeomData, MeshData, CardCount))
 	{
 		SlowTask.EnterProgressFrame(4);
 		return false;
 	}
 
 	SlowTask.EnterProgressFrame(4);
-	TArray<int32> CardsTextures;
-	int32 NumTextures= 0;
-	if(!FHairCardGeneratorUtils::GenerateCardsTexturesClusters(GenerationSettings, FilterIndex, GenFlags, CardsTextures, NumTextures))
+	FHairCardTextureClusterData ClusterData;
+	if(!FHairCardGeneratorUtils::GenerateCardsTexturesClusters(GenerationSettings, FilterIndex, GenFlags, ClusterData))
 	{
 		return false;
 	}
@@ -1006,8 +1083,9 @@ bool FHairCardGeneratorEditorModule::GenerateHairCardsForLOD(UGroomAsset* NewGro
 		return false;
 	}
 
-	TArray<float> VertexUVs;
-	if(!FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(GenerationSettings, AllGenFlags, VertexUVs))
+	FHairCardAtlasLayoutData LayoutData;
+	FHairCardAtlasUVData AtlasUVData;
+	if(!FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(GenerationSettings, AllGenFlags, LayoutData, AtlasUVData))
 	{
 		return false;
 	}
