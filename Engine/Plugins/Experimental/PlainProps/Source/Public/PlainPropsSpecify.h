@@ -42,7 +42,8 @@ public:
 	FMemberSpec(ESpecChar In)	: FMemberSpec(ELeafType::Unicode,	static_cast<ELeafWidth>(In), NoId) {}
 	FMemberSpec(ESpecFloat In)	: FMemberSpec(ELeafType::Float,		static_cast<ELeafWidth>(In), NoId) {}
 	
-	FMemberSpec(FDeclId Id)			: FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0}, FInnerId(Id)) {}
+	template<typename T> requires (std::is_convertible_v<T, FDeclId>)
+	FMemberSpec(T Id)				: FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0}, FInnerId(FDeclId(Id))) {}
 	FMemberSpec(ESpecDynamicStruct) : FMemberSpec(FStructType{EMemberKind::Struct, /* IsDynamic */ 1, /* IsSuper */ 0}, NoId) {}
 
 	PLAINPROPS_API FMemberSpec(ESizeType MaxSize, FMemberSpec Inner);
