@@ -661,7 +661,32 @@ void URigVMBlueprint::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 void URigVMBlueprint::PostRename(UObject* OldOuter, const FName OldName)
 {
 	UBlueprint::PostRename(OldOuter, OldName);
-	IRigVMEditorAssetInterface::PostRename(OldOuter, OldName);
+
+	// Whenever the asset is renamed/moved, generated classes parented to the old package
+	// are not moved to the new package automatically (see FAssetRenameManager), so we
+	// have to manually perform the move/rename, to avoid invalid reference to the old package
+	
+	// Note: while asset duplication doesn't duplicate the classes either, it is not a problem there
+	// because we always recompile in post duplicate.
+	TArray<UObject*> Objects;
+	GetObjectsWithOuter(OldOuter->GetPackage(), Objects, EGetObjectsFlags::None);
+	for (UObject* Object : Objects)
+	{
+		if (URigVMMemoryStorageGeneratorClass* MemoryClass = Cast<URigVMMemoryStorageGeneratorClass>(Object))
+		{
+			MemoryClass->Rename(nullptr, GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
+		}
+	}
+
+	// Update function identifiers to reflect the new asset path
+	const FString NewAssetPath = FString::Printf(TEXT("%s.%s"), *GetOuter()->GetPathName(), *GetFName().ToString());
+	const FString OldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
+
+	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMGraphFunctionHost().GetObject()).ToString();
+	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).GetSubPathString();
+	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
+	const FString OldFunctionLibraryPath = NewFunctionLibraryPath.Replace(*NewAssetPath, *OldAssetPath);
+	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 }
 
 void URigVMBlueprint::GetPreloadDependencies(TArray<UObject*>& OutDeps)

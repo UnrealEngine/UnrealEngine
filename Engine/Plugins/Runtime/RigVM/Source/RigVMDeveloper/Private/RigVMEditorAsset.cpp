@@ -574,34 +574,6 @@ void IRigVMEditorAssetInterface::PostEditChangeChainProperty(FPropertyChangedCha
 	PostEditChangeChainPropertyEvent.Broadcast(PropertyChangedEvent);
 }
 
-void IRigVMEditorAssetInterface::PostRename(UObject* OldOuter, const FName OldName)
-{
-	// Whenever the asset is renamed/moved, generated classes parented to the old package
-	// are not moved to the new package automatically (see FAssetRenameManager), so we
-	// have to manually perform the move/rename, to avoid invalid reference to the old package
-	
-	// Note: while asset duplication doesn't duplicate the classes either, it is not a problem there
-	// because we always recompile in post duplicate.
-	TArray<UClass*> ClassObjects = GetClassObjectsInPackage(OldOuter->GetPackage());
-
-	for (UClass* ClassObject : ClassObjects)
-	{
-		if (URigVMMemoryStorageGeneratorClass* MemoryClass = Cast<URigVMMemoryStorageGeneratorClass>(ClassObject))
-		{
-			MemoryClass->Rename(nullptr, GetObject()->GetPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
-		}
-	}
-
-	const FString NewAssetPath = FString::Printf(TEXT("%s.%s"), *GetObject()->GetOuter()->GetPathName(), *GetObject()->GetFName().ToString());
-	const FString OldAssetPath = FString::Printf(TEXT("%s.%s"), *OldOuter->GetPathName(), *OldName.ToString());
-	
-	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject()).ToString();
-	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).GetSubPathString();
-	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
-	const FString OldFunctionLibraryPath = NewFunctionLibraryPath.Replace(*NewAssetPath, *OldAssetPath);
-	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
-}
-
 void IRigVMEditorAssetInterface::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	TArray<UClass*> ClassObjects = GetClassObjectsInPackage(GetObject()->GetPackage());
@@ -4519,6 +4491,41 @@ void URigVMEditorAsset::PostDuplicate(bool bDuplicateForPIE)
 {
 	Super::PostDuplicate(bDuplicateForPIE);
 	return IRigVMEditorAssetInterface::PostDuplicate(bDuplicateForPIE);
+}
+
+void URigVMEditorAsset::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+	// For BP-independent assets, the RuntimeAsset stores the correct old/new paths
+	// before calling EditorAsset->Rename(). We use those paths here because by this point
+	// OldOuter (the RuntimeAsset) has already been moved to its new location, so we can't
+	// reconstruct the old package path from it.
+	URigVMRuntimeAsset* RuntimeAsset = Cast<URigVMRuntimeAsset>(GetOuter());
+	check(RuntimeAsset);
+
+	const FString& OldAssetPath = RuntimeAsset->PreRenameOldAssetPath;
+	const FString& NewAssetPath = RuntimeAsset->PreRenameNewAssetPath;
+
+	if (OldAssetPath.IsEmpty() || NewAssetPath.IsEmpty())
+	{
+		UE_LOG(LogRigVMDeveloper, Warning,
+			TEXT("URigVMEditorAsset::PostRename called without pre-rename paths set. "
+				 "Function identifiers will not be updated. This is expected only if "
+				 "the rename was not initiated through URigVMRuntimeAsset."));
+		return;
+	}
+
+	// Function identifier replacement using full object paths
+	// - Function host path: replace RuntimeAsset path
+	// - Function library path: replace RuntimeAsset path AND EditorAsset name (subobject after the colon)
+	const FString NewFunctionHostPath = FSoftObjectPath(GetRigVMClientHost()->GetRigVMGraphFunctionHost().GetObject()).ToString();
+	const FString NewFunctionLibraryPath = FSoftObjectPath(GetRigVMClient()->GetFunctionLibrary()).ToString();
+	const FString OldFunctionHostPath = NewFunctionHostPath.Replace(*NewAssetPath, *OldAssetPath);
+	const FString OldFunctionLibraryPath = NewFunctionLibraryPath
+		.Replace(*NewAssetPath, *OldAssetPath)
+		.Replace(*GetFName().ToString(), *OldName.ToString());
+	ReplaceFunctionIdentifiers(OldFunctionHostPath, NewFunctionHostPath, OldFunctionLibraryPath, NewFunctionLibraryPath);
 }
 
 void URigVMEditorAsset::BeginDestroy()
