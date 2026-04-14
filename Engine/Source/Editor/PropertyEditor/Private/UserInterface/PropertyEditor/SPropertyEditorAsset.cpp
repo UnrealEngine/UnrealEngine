@@ -694,19 +694,12 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		}
 		else
 		{
-			TSharedPtr<IAssetTypeActions> AssetTypeActions;
-			if (ObjectClass != nullptr)
+			//Only override the color if we have a meaningful type specified.
+			//=> When override is done, it will internally prevent to switch the color strip to the current asset type color, when updated the asset.
+			if (ObjectClass != nullptr && ObjectClass != UObject::StaticClass())
 			{
-				const UClass* EffectiveClass = ObjectClass;
-				if (EffectiveClass->GetPathName() != Value.AssetData.AssetClassPath.ToString())
-				{
-					if (UClass* AssetDataClass = FindObject<UClass>(Value.AssetData.AssetClassPath); AssetDataClass && AssetDataClass->IsChildOf(EffectiveClass))
-					{
-						EffectiveClass = AssetDataClass;
-					}
-				}
 				FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-				AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(EffectiveClass).Pin();
+				TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(ObjectClass).Pin();
 
 				if (AssetTypeActions.IsValid())
 				{
