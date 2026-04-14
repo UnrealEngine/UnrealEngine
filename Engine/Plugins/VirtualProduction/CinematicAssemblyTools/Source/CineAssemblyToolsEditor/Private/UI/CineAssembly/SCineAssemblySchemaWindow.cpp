@@ -3,6 +3,7 @@
 #include "SCineAssemblySchemaWindow.h"
 
 #include "Algo/Contains.h"
+#include "Algo/Find.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
@@ -764,19 +765,12 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 			CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
 		}
 	}
-	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, AssemblyMetadata)	&& PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
+	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, AssemblyMetadata) && PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayRemove)
 	{
-		// Clean up MetadataLinks entries that reference metadata keys no longer in the schema
+		// Validate the current metadata links in case the metadata field that was removed had an active link
 		if (SchemaToConfigure->TemplateSequence)
 		{
-			SchemaToConfigure->TemplateSequence->Modify();
-			for (auto It = SchemaToConfigure->TemplateSequence->MetadataLinks.CreateIterator(); It; ++It)
-			{
-				if (!Algo::ContainsBy(SchemaToConfigure->AssemblyMetadata, It->Key, &FAssemblyMetadataDesc::Key))
-				{
-					It.RemoveCurrent();
-				}
-			}
+			SchemaToConfigure->TemplateSequence->ValidateMetadataLinks();
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailImage))
@@ -814,9 +808,59 @@ void SCineAssemblySchemaWindow::OnMovieSceneDataChanged(EMovieSceneDataChangeTyp
 {
 	MuteTracks();
 
+	// Validate the current metadata links in case a SubAssembly track/section was recently modified/removed
+	if (SchemaToConfigure->TemplateSequence)
+	{
+		SchemaToConfigure->TemplateSequence->ValidateMetadataLinks();
+		ValidateSubAssemblyLinks();
+	}
+
 	if (TreeView)
 	{
 		TreeView->Reinitialize();
+	}
+}
+
+void SCineAssemblySchemaWindow::ValidateSubAssemblyLinks()
+{
+	UCineAssembly* TemplateSequence = SchemaToConfigure->TemplateSequence;
+	if (!TemplateSequence || TemplateSequence->MetadataLinks.IsEmpty())
+	{
+		return;
+	}
+
+	UMovieScene* MovieScene = TemplateSequence->GetMovieScene();
+	if (!MovieScene)
+	{
+		return;
+	}
+
+	for (auto It = TemplateSequence->MetadataLinks.CreateIterator(); It; ++It)
+	{
+		// Only check CineAssembly-type metadata fields with a schema filter
+		const FAssemblyMetadataDesc* MetadataDesc = Algo::FindBy(SchemaToConfigure->AssemblyMetadata, It->Key, &FAssemblyMetadataDesc::Key);
+		if (!MetadataDesc || MetadataDesc->Type != ECineAssemblyMetadataType::CineAssembly || MetadataDesc->SchemaType.IsNull())
+		{
+			continue;
+		}
+
+		// Find the linked SubAssembly section and check if its schema still matches
+		for (UMovieSceneSection* Section : MovieScene->GetAllSections())
+		{
+			if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
+			{
+				if (SubAssemblySection->GetSectionID() == It->Value)
+				{
+					const UCineAssemblySchema* TemplateSchema = SubAssemblySection->GetTemplateSchema();
+					if (!TemplateSchema || MetadataDesc->SchemaType != FSoftObjectPath(TemplateSchema))
+					{
+						TemplateSequence->Modify();
+						It.RemoveCurrent();
+					}
+					break;
+				}
+			}
+		}
 	}
 }
 

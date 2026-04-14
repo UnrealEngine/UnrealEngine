@@ -4,6 +4,7 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+class FMenuBuilder;
 class UCineAssembly;
 class UCineAssemblySchema;
 struct FAssemblyAssociatedAssetDesc;
@@ -43,6 +44,9 @@ private:
 	/** Builds the dropdown menu content showing the link options */
 	TSharedRef<SWidget> BuildMenuContent();
 
+	/** Adds a menu entry to the dropdown menu content for the input Asset */
+	void AddMenuEntryForAsset(FMenuBuilder& MenuBuilder, FGuid AssetID, const FText& DisplayName);
+
 	/** Toggles a link between a metadata key and an asset GUID */
 	void ToggleMetadataLink(FString InMetadataKey, FGuid InAssetID);
 
@@ -67,14 +71,20 @@ private:
 	/** Returns the schema that defines the assembly's metadata fields */
 	const UCineAssemblySchema* GetSchema() const;
 
-	/** Whether the cached metadata key is still in the schema's list of metadata fields */
-	bool IsMetadataKeyValid() const;
-
 	/** Whether the AssetClass is compatible with the FilterClass. Always returns true if FilterClass is nullptr. */
 	bool IsAssetClassCompatible(const UClass* InAssetClass, const UClass* InFilterClass) const;
 
+	/** Whether the input SubAssembly has a schema that is compatible with the input SchemaType filter. Always return true if SchemaType is not specified. */
+	bool IsSchemaCompatible(FGuid InSubAssemblyID, const FSoftObjectPath& InSchemaType) const;
+
 	/** Whether the input metadata desc is compatible for linking with this asset */
 	bool IsMetadataDescCompatible(const FAssemblyMetadataDesc& InMetadataDesc) const;
+
+	/** Whether the input SubAssembly is compatible for linking with the input metadata desc */
+	bool IsSubAssemblyCompatible(FGuid InSubAssemblyID, const FAssemblyMetadataDesc& InMetadataDesc) const;
+
+	/** Iterates all SubAssemblies of the tracked Assembly and calls the visitor for each */
+	void ForEachSubAssembly(TFunctionRef<bool(FGuid ID, const FText& DisplayName, const UCineAssemblySchema* Schema)> Visitor) const;
 
 private:
 	/** The assembly whose associated assets and schema metadata are being linked */
@@ -88,7 +98,4 @@ private:
 
 	/** Whether this widget is in Asset Mode (true) or Metadata Mode (false) */
 	bool bIsAssetMode = false;
-
-	/** Cached asset class — in Asset Mode: the associated asset's class; in Metadata Mode: the metadata field's allowed class */
-	TWeakObjectPtr<const UClass> CachedAssetClass;
 };
