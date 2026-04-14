@@ -3,9 +3,7 @@
 #include "RivermaxInputStream.h"
 
 #include "Async/Async.h"
-#include "CudaModule.h"
 #include "HAL/CriticalSection.h"
-#include "ID3D12DynamicRHI.h"
 #include "IRivermaxCoreModule.h"
 #include "IRivermaxManager.h"
 #include "Misc/ByteSwap.h"
@@ -17,11 +15,16 @@
 #include "RTPHeader.h"
 
 #if PLATFORM_WINDOWS
+#include "CudaModule.h"
+#include "ID3D12DynamicRHI.h"
 #include <WS2tcpip.h>
+#elif PLATFORM_LINUX
+#include <arpa/inet.h>
 #endif
 
 namespace UE::RivermaxCore::Private
 {
+#if PLATFORM_WINDOWS
 	struct FRivermaxScopedCudaContext
 	{
 		explicit FRivermaxScopedCudaContext(CUcontext InCtx) : Ctx(InCtx)
@@ -65,6 +68,7 @@ namespace UE::RivermaxCore::Private
 		// since cuCtxPopCurrent is a no-op if cuCtxPushCurrent failed, track whether we pushed successfully.
 		bool bPushed = false;
 	};
+#endif // PLATFORM_WINDOWS
 
 	/** Initialization calls to Rivermax SDK isn't threadsafe and to prevent stalling game thread, a critical section is shared across streams */
 	static FCriticalSection InitCriticalSection;
@@ -268,6 +272,7 @@ namespace UE::RivermaxCore::Private
 		}
 
 		// Since cuda callback was fed raw payload pointer, GPU Stream needs to be synchronized to make sure the callback is called and there are no memory leaks.
+#if PLATFORM_WINDOWS
 		if (bIsUsingGPUDirect && GPUStream)
 		{
 			FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
@@ -278,6 +283,7 @@ namespace UE::RivermaxCore::Private
 				UE_LOGF(LogRivermax, Warning, "CUDA Failed to synchronize stream. Status: %d", Status);
 			}
 		}
+#endif // PLATFORM_WINDOWS
 
 		if (RivermaxThread != nullptr)
 		{
@@ -521,6 +527,9 @@ namespace UE::RivermaxCore::Private
 		StreamData.CurrentFrameVideoBuffer = nullptr;
 		if (OutSample.IsValid())
 		{
+			
+
+#if PLATFORM_WINDOWS
 			if (bIsUsingGPUDirect)
 			{
 				FBufferRHIRef RHIBuffer = OutSample->GetGPUBuffer()->GetRHI();
@@ -530,6 +539,7 @@ namespace UE::RivermaxCore::Private
 				}
 			}
 			else
+#endif // PLATFORM_WINDOWS
 			{
 				StreamData.CurrentFrameVideoBuffer = OutSample->GetVideoBufferRawPtr(Descriptor.VideoBufferSize);
 			}
@@ -596,11 +606,13 @@ namespace UE::RivermaxCore::Private
 
 	void FRivermaxInputStream::AllocateBuffers()
 	{
+#if PLATFORM_WINDOWS
 		IRivermaxCoreModule& RivermaxModule = FModuleManager::LoadModuleChecked<IRivermaxCoreModule>(TEXT("RivermaxCore"));
 		if (RivermaxModule.GetRivermaxManager()->IsGPUDirectInputSupported() && Options.bUseGPUDirect)
 		{
 			bIsUsingGPUDirect = AllocateGPUBuffers();
 		}
+#endif // PLATFORM_WINDOWS
 
 		constexpr uint32 CacheLineSize = PLATFORM_CACHE_LINE_SIZE;
 		if (bIsUsingGPUDirect == false)
@@ -617,6 +629,9 @@ namespace UE::RivermaxCore::Private
 
 	bool FRivermaxInputStream::AllocateGPUBuffers()
 	{
+#if !PLATFORM_WINDOWS
+		return false;
+#else
 		// Allocate memory space where rivermax input will write received buffer to
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FRivermaxInputStream::AllocateGPUBuffers);
@@ -740,10 +755,12 @@ namespace UE::RivermaxCore::Private
 		CallbackPayload = MakeShared<FCallbackPayload>();
 
 		return true;
+#endif // PLATFORM_WINDOWS
 	}
 
 	void FRivermaxInputStream::DeallocateBuffers()
 	{
+#if PLATFORM_WINDOWS
 		if (GPUAllocatedMemorySize > 0)
 		{
 			FCUDAModule& CudaModule = FModuleManager::GetModuleChecked<FCUDAModule>("CUDA");
@@ -788,10 +805,14 @@ namespace UE::RivermaxCore::Private
 			}
 			GPUStream = nullptr;
 		}
+#endif // PLATFORM_WINDOWS
 	}
 
 	void* FRivermaxInputStream::GetMappedBuffer(const FBufferRHIRef& InBuffer)
 	{
+#if !PLATFORM_WINDOWS
+		return nullptr;
+#else
 		// If we are here, d3d12 had to have been validated
 		const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 		check(RHIType == ERHIInterfaceType::D3D12);
@@ -879,6 +900,7 @@ namespace UE::RivermaxCore::Private
 
 		// At this point, we have the mapped buffer in cuda space and we can use it to schedule a memcpy on cuda engine.
 		return BufferGPUMemoryMap[InBuffer].MappedPtr;
+#endif // PLATFORM_WINDOWS
 	}
 
 	void FRivermaxInputStream::ProcessSRD(const FRTPHeader& RTPHeader, const uint8* DataPtr)
@@ -948,6 +970,7 @@ namespace UE::RivermaxCore::Private
 			uint32 FrameNumber = Utils::TimestampToFrameNumber(RTPHeader.Timestamp, Options.FrameRate);
 			TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FRivermaxTracingUtils::RmaxInReceivedFrameTraceEvents[FrameNumber % 10]);
 
+#if PLATFORM_WINDOWS
 			if (bIsUsingGPUDirect)
 			{
 				// For gpudirect, we need all payload sizes to be equal with the exception of the last one.
@@ -1086,6 +1109,7 @@ namespace UE::RivermaxCore::Private
 					}
 				}
 			}
+#endif // PLATFORM_WINDOWS
 
 			// Finished processing incoming frame, reset tracking data associated with it
 			FrameDescriptionTracking.ResetSingleFrameTracking();

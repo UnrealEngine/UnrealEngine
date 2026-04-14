@@ -27,6 +27,17 @@ public class RivermaxLib : ModuleRules
 			string SDKThirdPartyPath = Path.Combine(Target.UEThirdPartySourceDirectory, "NVIDIA/Rivermax");
 			PublicSystemIncludePaths.Add(Path.Combine(SDKThirdPartyPath,"include"));
 		}
+		else if (Target.Platform == UnrealTargetPlatform.Linux)
+		{
+			// UnrealTargetPlatform.Linux is x86_64 only; LinuxArm64 is a separate enum.
+			// Rivermax SDK only ships for x86_64 Linux; installs to /usr/lib/x86_64-linux-gnu/ (Debian/Ubuntu package).
+			const string RivermaxLibDir = "/usr/lib/x86_64-linux-gnu";
+			PublicDefinitions.Add("RIVERMAX_LIBRARY_PLATFORM_PATH=" + RivermaxLibDir);
+			PublicDefinitions.Add("RIVERMAX_LIBRARY_NAME=librivermax.so");
+			// Do not add a link-time dependency -- Linux has no delay-load equivalent.
+			// The library is loaded at runtime via FPlatformProcess::GetDllHandle (dlopen) in
+			// RivermaxManager::LoadLibrary, which gracefully handles the library being absent.
+		}
 	}
 }
 
