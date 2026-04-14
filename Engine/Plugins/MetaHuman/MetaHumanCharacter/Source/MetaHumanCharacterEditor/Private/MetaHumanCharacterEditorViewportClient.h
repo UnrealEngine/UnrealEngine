@@ -74,6 +74,15 @@ public:
 
 	void HandleCameraFocusRequest(UMetaHumanCharacter* InCharacter, EMetaHumanCharacterCameraFrame InFrameToFocus);
 
+	/** Sets the selected point for the SelectedPoint camera frame. Does not start orbit. */
+	void SetSelectedPoint(const FVector& InPoint);
+
+	/** Called on Ctrl+Alt+LMB to find the orbit focus point. Return true and set OutPoint if hit. If unset, defaults to the MetaHuman mesh. */
+	TFunction<bool(const FRay&, FVector&)> SelectPointHitProvider;
+
+	/** Fired when Ctrl+Alt+LMB successfully finds a selection point and orbit begins */
+	FSimpleMulticastDelegate OnSelectPointOrbitStarted;
+
 private:
 
 	void FocusOnFace(float InDistanceScale, const FVector& InOffset, bool bInInstant);
@@ -133,6 +142,21 @@ private:
 	/** Previous mouse position */
 	TOptional<FInt32Point> PreviousMousePosition;
 	TOptional<FInt32Point> NextMousePosition;
+
+	/** Target point for the SelectedPoint camera frame, set via SetSelectedPoint */
+	TOptional<FVector> SelectedPointFocusTarget;
+
+	/** Saved camera state for a numbered bookmark slot */
+	struct FCameraBookmark
+	{
+		FVector Location;
+		FVector LookAt;
+		FRotator Rotation;
+		float FOV;
+	};
+
+	/** Camera bookmarks saved with Ctrl+1..4, recalled with 1..4 */
+	TOptional<FCameraBookmark> CameraBookmarks[4];
 
 	/** Bone drawing information*/
 	TArray<FTransform> FaceBonesWorldTransforms;

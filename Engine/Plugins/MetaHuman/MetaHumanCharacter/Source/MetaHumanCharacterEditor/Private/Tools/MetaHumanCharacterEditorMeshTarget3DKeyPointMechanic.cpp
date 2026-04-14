@@ -1031,6 +1031,16 @@ bool UMeshTarget3DKeyPointMechanic::IsDraggingManipulator() const
 	return DraggingManipulator != INDEX_NONE;
 }
 
+bool UMeshTarget3DKeyPointMechanic::GetSelectedManipulatorWorldPosition(FVector& OutPosition) const
+{
+	if (SelectedManipulator != INDEX_NONE && SelectedManipulator < ManipulatorComponents.Num())
+	{
+		OutPosition = ManipulatorComponents[SelectedManipulator]->GetComponentLocation();
+		return true;
+	}
+	return false;
+}
+
 EHitMeshType UMeshTarget3DKeyPointMechanic::GetDraggingManipulatorHitMeshType() const
 {
 	EHitMeshType HitMeshType = EHitMeshType::None;
@@ -1292,6 +1302,11 @@ void UMeshTarget3DKeyPointMechanic::SelectManipulator(int32 InManipulatorIndex)
 		UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponents[Index]->GetMaterial(0));
 		ManipulatorMaterialInstance->SetScalarParameterValue(TEXT("Marked"), MarkedValue);
 	}
+}
+
+void UMeshTarget3DKeyPointMechanic::DeselectAll()
+{
+	SelectManipulator(INDEX_NONE);
 }
 
 void UMeshTarget3DKeyPointMechanic::SetHoveredManipulator(int32 InManipulatorIndex)
