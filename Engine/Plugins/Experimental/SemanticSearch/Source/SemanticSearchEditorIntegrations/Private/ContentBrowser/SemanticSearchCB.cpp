@@ -20,6 +20,7 @@
 #include "Styling/SlateColor.h"
 #include "Templates/SharedPointer.h"
 #include "ToolMenus.h"
+#include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -387,6 +388,20 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 						return FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount);
 					};
 
+					auto IsNotIndexing = []() -> bool
+					{
+						return !UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().bIsIndexing;
+					};
+
+					auto MakeRefreshButton = [](const FSlateBrush* Icon) -> TSharedRef<SWidget>
+					{
+						return SNew(SImage)
+							.Image(Icon)
+							.DesiredSizeOverride(FVector2D(12.f, 12.f));
+					};
+
+					const FSlateBrush* RefreshIcon = FAppStyle::GetBrush("SourceControl.Actions.Refresh");
+
 					FToolMenuEntry& Entry = InSection.AddEntry(
 						FToolMenuEntry::InitWidget(
 							"SemanticSearchStatsEntry",
@@ -400,74 +415,177 @@ static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
 							})
 							[
 								SNew(SHorizontalBox)
+
+								// "Semantic Search Index:"
 								+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.VAlign(VAlign_Center)
 								[
 									SNew(STextBlock)
 									.TextStyle(FAppStyle::Get(), "SmallText")
-									.Text_Lambda([]() -> FText
-									{
-										const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
-										const int32 Indexed = Stats.VectorCount;
-										const int32 Failed = Stats.FailedCount;
-										const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Indexed - Failed);
-										if (Failed > 0)
-										{
-											return FText::Format(
-												NSLOCTEXT("SemanticSearch", "IndexStatsWithFailed",
-													"Semantic Search Index: {0} indexed | {1} unindexed | {2} failed"),
-												FText::AsNumber(Indexed),
-												FText::AsNumber(Unindexed),
-												FText::AsNumber(Failed));
-										}
-										return FText::Format(
-											NSLOCTEXT("SemanticSearch", "IndexStats",
-												"Semantic Search Index: {0} indexed | {1} unindexed"),
-											FText::AsNumber(Indexed),
-											FText::AsNumber(Unindexed));
-									})
+									.Text(NSLOCTEXT("SemanticSearch", "IndexLabel", "Semantic Search Index:"))
 								]
+
+								// "{N} indexed" + reindex-all refresh icon
 								+ SHorizontalBox::Slot()
 								.AutoWidth()
 								.VAlign(VAlign_Center)
-								.Padding(6.f, 0.f, 0.f, 0.f)
+								.Padding(4.f, 0.f, 0.f, 0.f)
 								[
-									SNew(SButton)
-									.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
-									.ContentPadding(FMargin(4.f, 0.f))
-									.ToolTipText(NSLOCTEXT("SemanticSearch", "ReindexTooltip", "Index all unindexed assets in configured folders"))
+									SNew(SHorizontalBox)
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
+									[
+										SNew(STextBlock)
+										.TextStyle(FAppStyle::Get(), "SmallText")
+										.Text_Lambda([]() -> FText
+										{
+											const int32 Count = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats().VectorCount;
+											return FText::Format(NSLOCTEXT("SemanticSearch", "IndexedCount", "{0} indexed"), FText::AsNumber(Count));
+										})
+									]
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
+									.Padding(2.f, 0.f, 0.f, 0.f)
+									[
+										SNew(SButton)
+										.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
+										.ContentPadding(FMargin(2.f, 0.f))
+										.ToolTipText(NSLOCTEXT("SemanticSearch", "ReindexAllTooltip", "Re-index all assets from scratch"))
+										.IsEnabled_Lambda(IsNotIndexing)
+										.OnClicked_Lambda([]()
+										{
+											UE::SemanticSearch::ISemanticSearchModule::Get().IndexAllAssets(/*bForceBuild=*/true);
+											return FReply::Handled();
+										})
+										[
+											MakeRefreshButton(RefreshIcon)
+										]
+									]
+								]
+
+								// " | {N} unindexed" + index-unindexed refresh icon
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								.Padding(4.f, 0.f, 0.f, 0.f)
+								[
+									SNew(SHorizontalBox)
 									.Visibility_Lambda([GetUnindexedCount]()
 									{
 										return GetUnindexedCount() > 0
 											? EVisibility::Visible
 											: EVisibility::Collapsed;
 									})
-									.OnClicked_Lambda([]()
-									{
-										UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
-										UE::SemanticSearch::FAssetProcessorManager& ProcessorManager = UE::SemanticSearch::FAssetProcessorManager::Get();
-										UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
-										IAssetRegistry& AR = IAssetRegistry::GetChecked();
-
-										AR.EnumerateAllAssets([&](const FAssetData& Asset)
-										{
-											if (!Asset.IsRedirector()
-												&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset)
-												&& ProcessorManager.GetProcessorForAsset(Asset)
-												&& !Index.Contains(Asset))
-											{
-												Module.IndexAsset(Asset);
-											}
-											return true;
-										});
-										return FReply::Handled();
-									})
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
 									[
 										SNew(STextBlock)
 										.TextStyle(FAppStyle::Get(), "SmallText")
-										.Text(NSLOCTEXT("SemanticSearch", "ReindexButton", "Reindex"))
-										.ColorAndOpacity(FSlateColor(FLinearColor(0.f, 0.8f, 1.f)))
+										.Text_Lambda([]() -> FText
+										{
+											const UE::SemanticSearch::FSemanticSearchIndexStats Stats = UE::SemanticSearch::ISemanticSearchModule::Get().GetIndexStats();
+											const int32 Unindexed = FMath::Max(0, Stats.SupportedAssetCount - Stats.VectorCount - Stats.FailedCount);
+											return FText::Format(NSLOCTEXT("SemanticSearch", "UnindexedCount", "| {0} unindexed"), FText::AsNumber(Unindexed));
+										})
+									]
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
+									.Padding(2.f, 0.f, 0.f, 0.f)
+									[
+										SNew(SButton)
+										.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
+										.ContentPadding(FMargin(2.f, 0.f))
+										.ToolTipText(NSLOCTEXT("SemanticSearch", "IndexUnindexedTooltip", "Index all unindexed assets"))
+										.IsEnabled_Lambda(IsNotIndexing)
+										.OnClicked_Lambda([]()
+										{
+											UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
+											UE::SemanticSearch::FAssetProcessorManager& ProcessorManager = UE::SemanticSearch::FAssetProcessorManager::Get();
+											UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
+											IAssetRegistry& AR = IAssetRegistry::GetChecked();
+
+											AR.EnumerateAllAssets([&](const FAssetData& Asset)
+											{
+												if (!Asset.IsRedirector()
+													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset)
+													&& ProcessorManager.GetProcessorForAsset(Asset)
+													&& !Index.Contains(Asset))
+												{
+													Module.IndexAsset(Asset);
+												}
+												return true;
+											});
+											return FReply::Handled();
+										})
+										[
+											MakeRefreshButton(RefreshIcon)
+										]
+									]
+								]
+
+								// " | {N} failed" + retry-failed refresh icon
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								.Padding(4.f, 0.f, 0.f, 0.f)
+								[
+									SNew(SHorizontalBox)
+									.Visibility_Lambda([]()
+									{
+										return UE::SemanticSearch::FHybridSearchIndex::Get().GetFailedCount() > 0
+											? EVisibility::Visible
+											: EVisibility::Collapsed;
+									})
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
+									[
+										SNew(STextBlock)
+										.TextStyle(FAppStyle::Get(), "SmallText")
+										.Text_Lambda([]() -> FText
+										{
+											const int32 Failed = UE::SemanticSearch::FHybridSearchIndex::Get().GetFailedCount();
+											return FText::Format(NSLOCTEXT("SemanticSearch", "FailedCount", "| {0} failed"), FText::AsNumber(Failed));
+										})
+									]
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.VAlign(VAlign_Center)
+									.Padding(2.f, 0.f, 0.f, 0.f)
+									[
+										SNew(SButton)
+										.ButtonStyle(FAppStyle::Get(), "HoverOnlyButton")
+										.ContentPadding(FMargin(2.f, 0.f))
+										.ToolTipText(NSLOCTEXT("SemanticSearch", "RetryFailedTooltip", "Retry indexing all failed assets"))
+										.IsEnabled_Lambda(IsNotIndexing)
+										.OnClicked_Lambda([]()
+										{
+											UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
+											UE::SemanticSearch::FAssetProcessorManager& ProcessorManager = UE::SemanticSearch::FAssetProcessorManager::Get();
+											UE::SemanticSearch::ISemanticSearchModule& Module = UE::SemanticSearch::ISemanticSearchModule::Get();
+											IAssetRegistry& AR = IAssetRegistry::GetChecked();
+
+											AR.EnumerateAllAssets([&](const FAssetData& Asset)
+											{
+												if (!Asset.IsRedirector()
+													&& UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(Asset)
+													&& ProcessorManager.GetProcessorForAsset(Asset)
+													&& Index.IsFailed(UE::SemanticSearch::GetAssetIndexID(Asset)))
+												{
+													Module.IndexAsset(Asset);
+												}
+												return true;
+											});
+											return FReply::Handled();
+										})
+										[
+											MakeRefreshButton(RefreshIcon)
+										]
 									]
 								]
 							],

@@ -23,6 +23,7 @@ namespace UE::SemanticSearch
 		bool bIsTrained = false;
 		int32 SupportedAssetCount = 0;
 		int32 FailedCount = 0;
+		bool bIsIndexing = false;
 	};
 
 	class ISemanticSearchModule : public IModuleInterface
@@ -35,10 +36,9 @@ namespace UE::SemanticSearch
 		}
 
 		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) = 0;
-
+		
 		/** Returns the active embedding provider, or nullptr if none has been registered. */
 		virtual TSharedPtr<IEmbeddingProvider> GetEmbeddingProvider() const = 0;
-
 		/** Index a single asset, always building from the backend if not already cached. */
 		virtual void IndexAsset(const FAssetData& AssetData) = 0;
 
@@ -52,6 +52,9 @@ namespace UE::SemanticSearch
 
 		/** Switch to a different index type. Re-indexes all assets. */
 		virtual void SwitchIndexType(ESemanticSearchIndexType NewType) = 0;
+
+		/** Re-index all supported assets. When bForceBuild is true, clears the index and always builds on DDC miss. */
+		virtual void IndexAllAssets(bool bForceBuild = false) = 0;
 
 		/** Retrain the current quantized index from scratch (new codebook). No-op for flat index. */
 		virtual void RetrainIndex() = 0;

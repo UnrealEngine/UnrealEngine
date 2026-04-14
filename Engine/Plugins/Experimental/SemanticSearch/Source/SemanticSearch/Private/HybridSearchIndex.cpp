@@ -107,6 +107,13 @@ FBM25Index& FHybridSearchIndex::GetBM25Index()
 	return *BM25Index;
 }
 
+void FHybridSearchIndex::ResetBM25AndFailedState()
+{
+	BM25Index->Clear();
+	FScopeLock Lock(&FailedLock);
+	FailedAssets.Empty();
+}
+
 int32 FHybridSearchIndex::GetIndexedCount() const
 {
 	return VectorIndex ? static_cast<int32>(VectorIndex->GetCount()) : 0;
@@ -122,6 +129,12 @@ int32 FHybridSearchIndex::GetFailedCount() const
 {
 	FScopeLock Lock(&FailedLock);
 	return FailedAssets.Num();
+}
+
+bool FHybridSearchIndex::IsFailed(int64 AssetID) const
+{
+	FScopeLock Lock(&FailedLock);
+	return FailedAssets.Contains(AssetID);
 }
 
 int64 GetAssetIndexID(FStringView AssetPath)
