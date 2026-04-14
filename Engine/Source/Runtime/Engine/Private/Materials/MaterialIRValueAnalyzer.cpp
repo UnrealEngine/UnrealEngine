@@ -300,6 +300,20 @@ static int32 RegisterTextureUniform(FMaterialIRValueAnalyzer& Analyzer, FName Na
 	return Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddTextureParameter(ParamType, TextureParameterInfo);
 }
 
+static int32 RegisterTextureExternalUniform(FMaterialIRValueAnalyzer& Analyzer, UTexture* TextureObject)
+{
+	// It should not be possible to have nullptr here as we fail before translation
+	check(TextureObject);
+
+	const FMaterialExternalTextureParameterInfo ExternalTextureInfo
+	{
+		.ExternalTextureGuid = TextureObject->GetExternalTextureGuid(),
+		.SourceTextureIndex = Analyzer.MaterialInterface->GetDefaultTextureIdx(TextureObject),
+	};
+
+	return Analyzer.CompilationOutput->UniformExpressionSet.FindOrAddExternalTextureParameter(ExternalTextureInfo);
+}
+
 static void TextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FTextureUniform* TextureUniform)
 {
 	// We need to handle downgrading virtual texture to texture 2D when virtual texturing is disabled in the project setting
@@ -308,7 +322,14 @@ static void TextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FTex
 	{
 		TextureValueType = MCT_Texture2D;
 	}
-	TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX);
+	if (TextureValueType == MCT_TextureExternal)
+	{
+		TextureUniform->Analysis_UniformIndex = RegisterTextureExternalUniform(Analyzer, TextureUniform->Texture);
+	}
+	else
+	{
+		TextureUniform->Analysis_UniformIndex = RegisterTextureUniform(Analyzer, FName(TextureUniform->Name), TextureUniform->Texture, TextureValueType, UINT8_MAX);
+	}
 }
 
 static void VirtualTextureUniform_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FVirtualTextureUniform* VirtualTextureUniform)
