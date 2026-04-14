@@ -2282,12 +2282,24 @@ inline bool DiffSet(const BindingType& Binding, const ScriptType& A, const Scrip
 	return false;
 }
 
+// FDiffContext version of DiffSet that tries to generate extra debug info for nested differences inside TMaps
 template<typename BindingType, typename ScriptType>
 bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& B, FDiffContext& Ctx)
 {
+	auto VerifyDebugDiff = [&Binding, &A, &B](bool bDebugDiff) -> bool
+	{
+#if DO_CHECK
+		bool bActualDiff = DiffSet<BindingType, ScriptType>(Binding, A, B);
+		check(bDebugDiff == bActualDiff);
+		return bActualDiff;
+#else
+		return bDebugDiff;
+#endif
+	};
+
 	if (A.NumUnchecked() != B.NumUnchecked())
 	{
-		return true;
+		return VerifyDebugDiff(true);
 	}
 
 	if (A.NumUnchecked() > 0)
@@ -2302,25 +2314,28 @@ bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& 
 			int32 IdxB = Binding.FindKey(B, KeyA);
 			if (IdxB == INDEX_NONE)
 			{
-				// Todo: Add specific diff entry for missing key.
-				return true;
+				return VerifyDebugDiff(true);
 			}
 
 			const void* PairA = KeyA;
 			const void* PairB = B.GetData(IdxB, Binding.Layout);
 			FBindId ValueId = Binding.PairRange.SaveId;
-			// Diff the whole Pair to generate the full nested diff path for diffing values
+			// Diff the whole Pair to try to generate extra nested diffs for the different values
 			if (DiffStructs(PairA, PairB, ValueId, Ctx))
 			{
-				check(!Binding.HasItem(B, PairA));
-				return true;
+				return VerifyDebugDiff(true);
 			}
 
-			checkSlow(Binding.HasItem(B, PairA));
+			// Fallback to the DiffSet version.
+			// This is required since custom bindings may diff a more restricted subset of members than Identical.
+			if (!Binding.HasItem(B, PairA))
+			{
+				return VerifyDebugDiff(true);
+			}
 		}
 	}
 
-	return false;
+	return VerifyDebugDiff(false);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
