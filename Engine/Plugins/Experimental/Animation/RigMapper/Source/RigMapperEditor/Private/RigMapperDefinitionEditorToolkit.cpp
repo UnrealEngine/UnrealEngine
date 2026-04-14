@@ -15,7 +15,6 @@
 #include "RigMapperGraph/SRigMapperDefinitionStructureView.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Widgets/Views/STreeView.h"
 
 #define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorToolkit"
 
@@ -316,6 +315,16 @@ void FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged(const TSet<U
 			{
 				SelectedGraphNode = const_cast<URigMapperDefinitionEditorGraphNode*>(Node);
 				DetailsView->SetObject(SelectedGraphNode.Get());
+				DetailsView->OnFinishedChangingProperties().Clear();
+				DetailsView->OnFinishedChangingProperties().AddRaw(
+					this, &FRigMapperDefinitionEditorToolkit::HandleNodePropertyChanged);
+			}
+		}
+		else if (const URigMapperCommentNode* CommentNode = Cast<URigMapperCommentNode>(ObjectNode))
+		{
+			if (Nodes.Num() == 1)
+			{
+				DetailsView->SetObject(const_cast<URigMapperCommentNode*>(CommentNode));
 				DetailsView->OnFinishedChangingProperties().Clear();
 				DetailsView->OnFinishedChangingProperties().AddRaw(
 					this, &FRigMapperDefinitionEditorToolkit::HandleNodePropertyChanged);

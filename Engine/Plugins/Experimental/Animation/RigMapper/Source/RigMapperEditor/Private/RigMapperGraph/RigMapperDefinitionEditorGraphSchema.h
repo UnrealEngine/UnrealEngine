@@ -29,6 +29,20 @@ private:
 	ERigMapperFeatureType NodeType;
 };
 
+/** Action to add a 'comment' node to the graph */
+USTRUCT()
+struct FSchemaAction_AddRigMapperComment : public FEdGraphSchemaAction
+{
+	GENERATED_BODY()
+
+public:
+	FSchemaAction_AddRigMapperComment() {}
+	FSchemaAction_AddRigMapperComment(const FText& InDescription, const FText& InTooltip)
+		: FEdGraphSchemaAction(FText(), InDescription, InTooltip, 0) {}
+
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode = true) override;
+};
+
 /**
  * 
  */
@@ -78,6 +92,7 @@ public:
 	void SetPinBeingDroppedOnNode(UEdGraphPin* InSourcePin) const override;
 	UE_API bool TryRelinkConnectionTarget(UEdGraphPin* SourcePin, UEdGraphPin* OldTargetPin, UEdGraphPin* NewTargetPin, const TArray<UEdGraphNode*>& InSelectedGraphNodes) const override;
 	bool SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode* Node) const override;
+	UE_API virtual TSharedPtr<FEdGraphSchemaAction> GetCreateCommentAction() const override;
 	// End of UEdGraphSchema interface
 
 private:

@@ -6,6 +6,7 @@
 #include "EdGraphUtilities.h"
 #include "EdGraph/EdGraphNode.h"
 #include "RigMapperDefinition.h"
+#include "EdGraphNode_Comment.h"
 #include "RigMapperDefinitionEditorGraphNode.generated.h"
 
 #define UE_API RIGMAPPEREDITOR_API
@@ -200,6 +201,15 @@ public:
 	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.65, 0.969, 0.466); }
 
 	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
+};
+
+UCLASS(MinimalAPI)
+class URigMapperCommentNode : public UEdGraphNode_Comment
+{
+	GENERATED_BODY()
+public:
+	/** This is needed because CachedCommentTitle is never updated after OnRenameNode like in Blueprint graphs where the Blueprint modification chain triggers automatically. */
+	virtual void OnRenameNode(const FString& NewName) override;
 };
 
 #undef UE_API
