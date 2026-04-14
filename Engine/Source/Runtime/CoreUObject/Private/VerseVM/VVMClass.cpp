@@ -1289,11 +1289,13 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 	FOverridableManager::Get().Disable(CDO, /*bPropagateToSubObjects*/ true);
 
-	Result = Context.Close([&] { VerseClass->PrePopulateVerseFields(CDO); });
+#if WITH_METADATA
+	Result = Context.Close([&] { UVerseClass::PrePopulateVerseFields(VerseClass, CDO); });
 	if (!Result.IsReturn())
 	{
 		return Result;
 	}
+#endif // WITH_METADATA
 
 	UVerseClass::RenameDefaultSubobjects(CDO);
 

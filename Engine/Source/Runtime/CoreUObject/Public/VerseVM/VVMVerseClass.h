@@ -317,8 +317,6 @@ public:
 	UPROPERTY()
 	TMap<TFieldPath<FDoubleProperty>, FVerseDoubleConstraints> DoublePropertyConstraints;
 
-	TMap<FProperty*, FProperty*> VerseFields;
-
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */
 	FString PreviousPathName;
@@ -365,13 +363,15 @@ public:
 	 */
 	COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
 
+#if WITH_METADATA
 	/**
-	 * Pre-populates verse fields on a CDO by reading properties tagged with the @field attribute
+	 * Pre-populates verse fields on a CDO by reading properties tagged with the "VerseField" metadata
 	 * and inserting their values into the corresponding array properties on the CDO.
 	 * @param  Class The class whose RefLink properties are iterated
 	 * @param  CDO   The class default object to populate
 	 */
-	COREUOBJECT_API void PrePopulateVerseFields(UObject* CDO);
+	COREUOBJECT_API static void PrePopulateVerseFields(UClass* Class, UObject* CDO);
+#endif // WITH_METADATA
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// used to rename "subobjects" of module-scope globals so that the serialization system across
