@@ -60,6 +60,10 @@ struct FRootMotionAccumulatedOffset
 	/** Weight of this offset for blending */
 	UPROPERTY()
 	float Weight = 1.0f;
+
+	/** The section that generated this cache entry */
+	UPROPERTY()
+	TObjectPtr<UMovieSceneSection> OwnerSection = nullptr;
 };
 
 /**
@@ -93,9 +97,20 @@ public:
 	/** Get the accumulated offset at a given time (world space) */
 	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetAt(FFrameTime Time) const;
 
+	/** Get the accumulated offset at a given time, only considering entries
+	 *  owned by the given section or from before the section's start. */
+	MOVIESCENEANIMMIXER_API FTransform GetAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const;
+
 	/** Get the accumulated offset at a given time in animation space (pre-world conversion) */
 	MOVIESCENEANIMMIXER_API FTransform GetAnimSpaceAccumulatedOffsetAt(FFrameTime Time) const;
 
+	/** Get the anim-space accumulated offset, section-filtered. */
+	MOVIESCENEANIMMIXER_API FTransform GetAnimSpaceAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section) const;
+
+private:
+	FTransform FindAccumulatedOffsetForSection(FFrameTime Time, UMovieSceneSection* Section, bool bAnimSpace) const;
+
+public:
 	/** Rebuild the accumulated offset cache using isolated bake evaluations.*/
 	MOVIESCENEANIMMIXER_API void RebuildAccumulatedOffsetCache(
 		class UMovieSceneEntitySystemLinker* Linker,
