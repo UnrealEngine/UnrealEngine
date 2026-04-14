@@ -38,6 +38,13 @@ namespace FastGeo
 		TEXT("Maximum time budget in milliseconds for the async render state tasks (0 = no time limit)"),
 		ECVF_Default);
 
+	static float GSyncPSORecreateRenderStateTimeBudgetMS = 0.0f;
+	static FAutoConsoleVariableRef CVarSyncPSORecreateRenderStateTimeBudgetMS(
+		TEXT("FastGeo.SyncPSORecreateRenderState.TimeBudgetMS"),
+		GSyncPSORecreateRenderStateTimeBudgetMS,
+		TEXT("Maximum time budget in milliseconds for PSO recreate render state work per frame in sync mode (0 = no time limit)"),
+		ECVF_Default);
+
 	static int32 GAsyncRenderStateTaskMaxNumComponentsToProcess = 0;
 	static FAutoConsoleVariableRef CVarAsyncRenderStateTaskMaxNumComponentsToProcess(
 		TEXT("FastGeo.AsyncRenderStateTask.MaxNumComponentsToProcess"),
@@ -496,12 +503,14 @@ void UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension(ULevel* InLevel, co
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::OnRemoveLevelFromWorldExtension);
 
-		if (FastGeo->HasAnyPendingDestroyTasks())
+		// Drain all pending work including destroy and PSO recreate (UseFallbackMaterialUntilPSOPrecached). 
+		// Kept in sync with CheckNoPendingTasks which validates HasAnyPendingTasks() after removal completes.
+		if (FastGeo->HasAnyPendingTasks())
 		{
 			FastGeo->Tick(bInWaitForCompletion);
 		}
 
-		if (FastGeo->HasAnyPendingDestroyTasks())
+		if (FastGeo->HasAnyPendingTasks())
 		{
 			bOutHasCompleted = false;
 		}
@@ -520,6 +529,7 @@ void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
 void UFastGeoWorldSubsystem::WaitForAllPendingWorkCompletion()
 {
 	check(IsInGameThread());
+	TGuardValue<bool> GuardWaitingForCompletion(bWaitingForCompletion, true);
 
 	static constexpr bool bWaitForCompletion = true;
 
@@ -542,7 +552,7 @@ void UFastGeoWorldSubsystem::WaitForAllPendingWorkCompletion()
 
 		// Drain recreate queue
 		ProcessPendingRecreate();
-		if (ComponentsPendingRecreate.IsEmpty())
+		if (PendingRecreateManager.IsEmpty())
 		{
 			break;
 		}
@@ -561,49 +571,132 @@ void UFastGeoWorldSubsystem::WaitForAllPendingWorkCompletion()
 	FPhysScene* PhysScene = World ? World->GetPhysicsScene() : nullptr;
 	check(!PhysScene || !PhysScene->HasAsyncPhysicsStateJobs());
 	check(!AsyncRenderStateJobQueue.IsValid() || AsyncRenderStateJobQueue->IsCompleted());
-	check(ComponentsPendingRecreate.IsEmpty());
+	check(PendingRecreateManager.IsEmpty());
 	check(PendingRuntimeRegisterContainers.IsEmpty());
 	check(PendingRuntimeDestroyContainers.IsEmpty());
 }
 
-void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoComponent* InComponentPendingRecreate)
+void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoComponent* InComponent)
 {
-	ComponentsPendingRecreate.Emplace(InComponentPendingRecreate);
+	PendingRecreateManager.Add(InComponent);
 }
 
 void UFastGeoWorldSubsystem::ProcessPendingRecreate()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoWorldSubsystem::ProcessPendingRecreate);
 
-	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, ComponentsPendingRecreate.Num(), ECsvCustomStatOp::Set);
+	if (PendingRecreateManager.IsEmpty())
+	{
+		return;
+	}
 
 #if WITH_EDITOR
-	if (!ComponentsPendingRecreate.IsEmpty())
+	if (!PendingRecreateManager.GetComponents().IsEmpty())
 	{
-		ComponentsPreRecreateEvent.Broadcast(ComponentsPendingRecreate);
+		ComponentsPreRecreateEvent.Broadcast(PendingRecreateManager.GetComponents());
 	}
 #endif
 
-	int32 NumPrimitiveDelayed = 0;
-	for (const FFastGeoRegisteredComponent& PendingRecreateComponent : ComponentsPendingRecreate)
+	PendingRecreateManager.Process(GetWorld());
+}
+
+bool UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::IsEmpty() const
+{
+	if (!Components.IsEmpty())
 	{
-		// Skip component if its container was unregistered or re-registered before we process it
-		if (FFastGeoComponent* Component = PendingRecreateComponent.TryGetRegistered<FFastGeoComponent>())
+		return false;
+	}
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (!PSORecreateBatch.IsCompleted())
+	{
+		return false;
+	}
+#endif
+	return true;
+}
+
+void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Reset()
+{
+	Components.Reset();
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	PSORecreateBatch.Reset();
+#endif
+	bHasNonPSORecreate = false;
+}
+
+void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Add(FFastGeoComponent* Component)
+{
+	Components.Emplace(Component);
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (!Component->NeedsPSORecreate())
+#endif
+	{
+		bHasNonPSORecreate = true;
+	}
+}
+
+void UFastGeoWorldSubsystem::FFastGeoPendingRecreateManager::Process(UWorld* World)
+{
+	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, Components.Num(), ECsvCustomStatOp::Set);
+
+	// Pass 1: Process non-PSO recreates immediately (preserve same-frame guarantee).
+	// Skipped when only PSO recreates are pending (common case during PSO completion bursts).
+	if (bHasNonPSORecreate)
+	{
+		bHasNonPSORecreate = false;
+		for (int32 i = Components.Num() - 1; i >= 0; --i)
 		{
-#if CSV_PROFILER && !CSV_PROFILER_MINIMAL
-			if (Component->IsRenderStateDelayed())
+			if (FFastGeoComponent* Component = Components[i].TryGetRegistered<FFastGeoComponent>())
 			{
-				++NumPrimitiveDelayed;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+				if (Component->NeedsPSORecreate())
+				{
+					continue;
 			}
 #endif
 			Component->DestroyRenderState(nullptr);
 			Component->CreateRenderState(nullptr);
 		}
+			Components.RemoveAtSwap(i, EAllowShrinking::No);
+		}
 	}
 
-	CSV_CUSTOM_STAT(FastGeo, PendingRecreateDelayed, NumPrimitiveDelayed, ECsvCustomStatOp::Set);
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Pass 2: PSO recreates with ParallelFor + time budget.
+	// Uses TFastGeoRenderStateBatch<FFastGeoRegisteredComponent> to persist across frames
+	// without raw pointers. Stale components (container unregistered between frames) are
+	// validated inline via TryGetRegistered and skipped at zero cost.
+	if (!Components.IsEmpty())
+	{
+		PSORecreateBatch.ComponentsToProcess.Append(MoveTemp(Components));
+		PSORecreateBatch.NumToProcess = PSORecreateBatch.ComponentsToProcess.Num() - PSORecreateBatch.TotalNumProcessed;
+	}
 
-	ComponentsPendingRecreate.Reset();
+	if (!PSORecreateBatch.IsCompleted())
+	{
+		// Bypass budget when draining all pending work to avoid the safety iteration limit.
+		const bool bForceComplete = World && World->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
+		const UE::FTimeout Timeout = (!bForceComplete && FastGeo::GSyncPSORecreateRenderStateTimeBudgetMS > 0.0f) ? UE::FTimeout(FastGeo::GSyncPSORecreateRenderStateTimeBudgetMS / 1000.0) : UE::FTimeout::Never();
+
+		FastGeo::AdvanceRenderStateBudgeted(PSORecreateBatch, Timeout, [](FFastGeoRegisteredComponent& Ref)
+		{
+			if (FFastGeoComponent* Component = Ref.TryGetRegistered<FFastGeoComponent>())
+			{
+				Component->DestroyRenderState(nullptr);
+				Component->CreateRenderState(nullptr);
+			}
+		});
+
+		CSV_CUSTOM_STAT(FastGeo, PSORecreateBatchRemaining, PSORecreateBatch.ComponentsToProcess.Num() - PSORecreateBatch.TotalNumProcessed, ECsvCustomStatOp::Set);
+
+		if (PSORecreateBatch.IsCompleted())
+		{
+			// Use Empty() instead of Reset() to free memory from large PSO bursts.
+			PSORecreateBatch.ComponentsToProcess.Empty();
+			PSORecreateBatch.Reset();
+		}
+	}
+#endif
 }
 
 void UFastGeoWorldSubsystem::ForEachHLODObjectInCell(const UWorldPartitionRuntimeCell* InCell, TFunction<void(IWorldPartitionHLODObject*)> InFunc)
@@ -622,7 +715,7 @@ void UFastGeoWorldSubsystem::ForEachHLODObjectInCell(const UWorldPartitionRuntim
 }
 
 #if DO_CHECK
-void UFastGeoWorldSubsystem::CheckNoPendingTasks(ULevel* Level, UWorld* World)
+void UFastGeoWorldSubsystem::CheckNoPendingTasks(ULevel* Level, UWorld* World, bool bIncludeRecreateTasks)
 {
 	if (World != GetWorld())
 	{
@@ -631,14 +724,19 @@ void UFastGeoWorldSubsystem::CheckNoPendingTasks(ULevel* Level, UWorld* World)
 
 	if (UFastGeoContainer* FastGeo = Level->GetAssetUserData<UFastGeoContainer>())
 	{
-		check(!FastGeo->HasAnyPendingTasks());
+		// bIncludeRecreateTasks=false: recreate (UseFallbackMaterialUntilPSOPrecached) is
+		// post-registration background work that can legitimately be pending after AddToWorld.
+		// bIncludeRecreateTasks=true: after RemoveFromWorld, all work including recreate must be done.
+		const bool bHasPendingTasks = bIncludeRecreateTasks ? FastGeo->HasAnyPendingTasks() : FastGeo->HasAnyPendingRegistrationTasks();
+		check(!bHasPendingTasks);
 	}
 }
 
 void UFastGeoWorldSubsystem::OnLevelAddedToWorld(ULevel* Level, UWorld* World)
 {
 	check(Level);
-	CheckNoPendingTasks(Level, World);
+	// Recreate can be pending after AddToWorld -- it's post-registration background work.
+	CheckNoPendingTasks(Level, World, /*bIncludeRecreateTasks=*/ false);
 }
 
 void UFastGeoWorldSubsystem::OnLevelRemovedFromWorld(ULevel* Level, UWorld* World)
@@ -703,10 +801,66 @@ void UFastGeoWorldSubsystem::Tick(float DeltaTime)
 	// Level-streamed containers are driven by OnAddLevelToWorldExtension/OnRemoveLevelFromWorldExtension instead.
 	// Also evict containers marked for destruction (e.g., DestroyRuntime called from an OnRegistered callback).
 	// These are tracked by PendingRuntimeDestroyContainers and should not be ticked from both sets.
-	TickAndDrainCompleted(PendingRuntimeRegisterContainers, [](const UFastGeoContainer* Container) { return Container->IsFullyRegistered() || Container->bIsBeingAsyncDestroyed; });
+	// Keep containers in the set until registration AND post-registration recreate
+	// (UseFallbackMaterialUntilPSOPrecached) complete. Without this, a standalone runtime
+	// container would be drained after registration, and nobody would tick the async queue
+	// to process the recreate job's End_GameThread callback.
+	TickAndDrainCompleted(PendingRuntimeRegisterContainers, [](const UFastGeoContainer* Container)
+	{
+		bool bRegistrationComplete = Container->IsFullyRegistered();
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		bRegistrationComplete = bRegistrationComplete && !Container->HasAnyPendingRecreateTasks();
+#endif
+		return bRegistrationComplete || Container->bIsBeingAsyncDestroyed;
+	});
 
 	// Containers complete destruction when fully unregistered.
 	TickAndDrainCompleted(PendingRuntimeDestroyContainers, [](const UFastGeoContainer* Container) { return Container->IsFullyUnregistered(); });
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Safety net: poll containers with PSO-deferred components to detect lost callbacks.
+	// PSO callbacks can be lost if a component is destroyed before the callback fires, or if
+	// the FPSOPrecacheFinishedTask is never dispatched (lifecycle ID mismatch). Without this
+	// poll, a lost callback would leave the container parked forever with AddToWorld never
+	// completing. The cost is negligible: only containers with active deferred work are polled,
+	// and the check is a simple IsPSOPrecaching() per deferred component.
+	for (auto It = ContainersWithPSODeferredWork.CreateIterator(); It; ++It)
+	{
+		UFastGeoContainer* Container = (*It).Get();
+		if (!IsValid(Container) || !Container->HasPSODeferredComponents())
+		{
+			It.RemoveCurrent();
+		}
+		else
+		{
+			Container->CheckPSODeferredReadiness(/*bPollPending=*/ true);
+		}
+	}
+
+	// Drive async recreate jobs that were pushed after OnAddLevelToWorldExtension completed.
+	// Level-streamed containers are registered and created during AddToWorld, which processes
+	// the async job queue to completion via OnAddLevelToWorldExtension. However, PSO callbacks
+	// (OnComponentPSOPrecacheCompleted) can fire after the extension finishes, pushing recreate
+	// jobs to the queue with no one left to tick them. Runtime containers don't have this
+	// problem because they stay in PendingRuntimeRegisterContainers and get Container->Tick()
+	// each frame. Without this, recreate jobs for level-streamed containers would stall until
+	// the next level streaming event (e.g., camera move streaming in new levels).
+	if (!ContainersWithAsyncPSORecreateWork.IsEmpty())
+	{
+		for (auto It = ContainersWithAsyncPSORecreateWork.CreateIterator(); It; ++It)
+		{
+			if (!IsValid((*It).Get()) || !(*It)->HasAnyPendingRecreateTasks())
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		if (!ContainersWithAsyncPSORecreateWork.IsEmpty())
+		{
+			ProcessAsyncRenderStateJobs();
+		}
+	}
+#endif
 }
 
 TStatId UFastGeoWorldSubsystem::GetStatId() const
@@ -771,6 +925,32 @@ void UFastGeoWorldSubsystem::PushRuntimeContainerForRegistration(UFastGeoContain
 	}
 }
 
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+void UFastGeoWorldSubsystem::RegisterContainerWithPSODeferredWork(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	ContainersWithPSODeferredWork.Add(FastGeo);
+}
+
+void UFastGeoWorldSubsystem::UnregisterContainerWithPSODeferredWork(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	ContainersWithPSODeferredWork.Remove(FastGeo);
+}
+
+void UFastGeoWorldSubsystem::RegisterContainerWithAsyncPSORecreateWork(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	ContainersWithAsyncPSORecreateWork.Add(FastGeo);
+}
+
+void UFastGeoWorldSubsystem::UnregisterContainerWithAsyncPSORecreateWork(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	ContainersWithAsyncPSORecreateWork.Remove(FastGeo);
+}
+#endif
+
 void UFastGeoWorldSubsystem::PushRuntimeContainerForDestruction(UFastGeoContainer* FastGeo)
 {
 	check(IsInGameThread());
@@ -823,6 +1003,22 @@ void UFastGeoWorldSubsystem::PushAsyncDestroyRenderStateJob(UFastGeoContainer* F
 	check(FastGeo->GetWorld() == GetWorld());
 	GetOrCreateJobQueue()->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::DestroyRenderState });
 }
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+void UFastGeoWorldSubsystem::PushAsyncDeferredCreateJob(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	check(FastGeo->GetWorld() == GetWorld());
+	GetOrCreateJobQueue()->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::DeferredCreateRenderState });
+}
+
+void UFastGeoWorldSubsystem::PushAsyncRecreateRenderStateJob(UFastGeoContainer* FastGeo)
+{
+	check(IsInGameThread());
+	check(FastGeo->GetWorld() == GetWorld());
+	GetOrCreateJobQueue()->AddJob({ FastGeo, FFastGeoAsyncRenderStateJobQueue::EJobType::RecreateRenderState });
+}
+#endif
 
 void UFastGeoWorldSubsystem::ProcessAsyncRenderStateJobs(bool bWaitForCompletion)
 {

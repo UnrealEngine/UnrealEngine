@@ -5,7 +5,6 @@
 #include "FastGeoComponentCluster.h"
 #include "FastGeoInstancedStaticMeshComponent.h"
 #include "FastGeoWorldSubsystem.h"
-#include "FastGeoComponentCluster.h"
 #include "FastGeoSurrogateBodyInstanceIndex.h"
 #include "FastGeoSurrogateComponent.h"
 #include "FastGeoSurrogateActor.h"
@@ -25,7 +24,6 @@
 #include "PrimitiveComponentHelper.h"
 #include "PSOPrecache.h"
 #include "PSOPrecacheMaterial.h"
-#include "PrimitiveComponentHelper.h"
 #include "UnrealEngine.h"
 
 #if WITH_EDITOR
@@ -329,7 +327,8 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	}
 
 	FWriteScopeLock WriteLock(*Lock.Get());
-	check(ProxyState == EProxyCreationState::None);
+	// Delayed is valid: PSO-deferred components re-enter CreateRenderState once PSOs are ready.
+	check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
 	ProxyState = EProxyCreationState::Creating;
 	bRenderStateDirty = false;
 
@@ -349,6 +348,9 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 		Scene->AddPrimitive(&Desc);
 
 		ProxyState = EProxyCreationState::Created;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		bCreatedWithPSOFallbackMaterial = GetSceneProxyDesc().bUsePSOPrecacheFallbackMaterial;
+#endif
 	}
 	else if (Error == ESceneProxyCreationError::WaitingPSOs)
 	{
@@ -387,6 +389,9 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 		ProxyState = EProxyCreationState::None;
 
 		bRenderStateDirty = false;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		bCreatedWithPSOFallbackMaterial = false;
+#endif
 
 #if WITH_EDITOR
 		NotifyRenderStateChanged();
@@ -649,6 +654,12 @@ void FFastGeoPrimitiveComponent::InitializeDynamicProperties()
 bool FFastGeoPrimitiveComponent::UsePSOPrecacheFallbackMaterial() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Skip fallback material during blocking wait -- force real material creation.
+	// GetWorld() is guaranteed valid during CreateSceneProxy -- the container initiated this work.
+	if (GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion())
+	{
+		return false;
+	}
 	return PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::UseFallbackMaterialUntilPSOPrecached;
 #else
 	return false;
@@ -665,6 +676,15 @@ void FFastGeoPrimitiveComponent::PrecachePSOs()
 bool FFastGeoPrimitiveComponent::CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority)
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// When the world subsystem is in a blocking wait (e.g., BlockTillLevelStreamingCompleted),
+	// skip the PSO delay check to create proxies immediately regardless of PSO compilation
+	// state. GT is blocked and PSO callbacks cannot fire, so we force proxy creation to
+	// match the AddToWorld contract (all proxies created when blocking completes).
+	// GetWorld() is guaranteed valid during CreateSceneProxy -- the container initiated this work.
+	if (GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion())
+	{
+		return false;
+	}
 	return PSOPrecacheComponentData.CheckPSOPrecachingAndBoostPriority(NewPSOPrecachePriority);
 #else
 	return false;
@@ -720,12 +740,14 @@ void FFastGeoPrimitiveComponent::PrecachePSOs_Concurrent()
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 	PrecacheMaterialPSOs(PSOPrecacheDataArray, MaterialPSOPrecacheRequestIDs, PSOPrecacheCompileEvents);
 
-	// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
 	auto OnPrecacheFinishedGT = [this]()
 	{
 		if (GetWorld())
 		{
-			MarkRenderStateDirty();
+			if (UFastGeoContainer* Container = GetOwnerContainer())
+			{
+				Container->OnComponentPSOPrecacheCompleted(this);
+			}
 		}
 	};
 

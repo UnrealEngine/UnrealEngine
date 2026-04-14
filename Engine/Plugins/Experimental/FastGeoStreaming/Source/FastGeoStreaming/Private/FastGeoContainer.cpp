@@ -180,6 +180,15 @@ namespace FastGeo::Private
 		FGuid TaskId;
 		TArray<TObjectPtr<UObject>> Assets;
 	};
+
+	// Sync mode calls End_GameThread once after all budget-sliced batches complete.
+	// Reset the scan range to [0, Num) so End_GameThread processes all components,
+	// not just the last batch (which would miss components delayed in earlier batches).
+	static void ResetBatchForSyncCompletion(FFastGeoRenderStateBatch& State)
+	{
+		State.TotalNumProcessed = 0;
+		State.NumProcessed = State.ComponentsToProcess.Num();
+	}
 }
 
 void UFastGeoContainer::ApplyRegistrationTargetState()
@@ -236,7 +245,8 @@ void UFastGeoContainer::Register()
 	RegistrationTargetState = ERegistrationTargetState::Registered;
 	ApplyRegistrationTargetState();
 
-	if (HasAnyPendingTasks())
+	// Recreate (UseFallbackMaterialUntilPSOPrecached) is post-registration and shouldn't prevent re-registration setup.
+	if (HasAnyPendingRegistrationTasks())
 	{
 		Tick();
 	}
@@ -257,8 +267,9 @@ void UFastGeoContainer::StartRegisterTransition()
 	// Surrogate flag may be stale during FGlobalComponentReregisterContext (no actor-level callbacks).
 	check(!IsUsingSurrogateComponents() || !SurrogateActor->HasRegisteredWithFastGeo() || GetWorldSubsystem()->IsReregistering());
 
-	constexpr bool bIncludePSOPrecaching = false; // PSO precaching is allowed to run before registration
-	if (const bool bHasAnyPendingTasks = HasAnyPendingTasks(bIncludePSOPrecaching))
+	// PSO precaching is allowed to run before registration. Recreate from a prior registration cycle may still be in flight -- that's OK.
+	constexpr bool bIncludePSOPrecaching = false;
+	if (const bool bHasAnyPendingTasks = HasAnyPendingRegistrationTasks(bIncludePSOPrecaching))
 	{
 		checkf(!bHasAnyPendingTasks, TEXT("UFastGeoContainer::StartRegisterTransition() was called while the container still has pending tasks. This will lead to invalid behavior."));
 		return;
@@ -301,14 +312,14 @@ void UFastGeoContainer::StartRegisterTransition()
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	// Prepare PendingCreate.PSOPrecachingState
 	PendingCreate.PrecachePSOState.Reset();
-	if (!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !bProcessedPSOPrecaching)
+	if (!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !bPSOPrecachingInitiated)
 	{
 		if (IsComponentPSOPrecachingEnabled())
 		{
 			PendingCreate.PrecachePSOState.ComponentsToProcess = PendingCreate.RenderState.ComponentsToProcess;
 			PendingCreate.PrecachePSOState.NumToProcess = PendingCreate.PrecachePSOState.ComponentsToProcess.Num();
 		}
-		bProcessedPSOPrecaching = (PendingCreate.PrecachePSOState.ComponentsToProcess.Num() == 0);
+		bPSOPrecachingInitiated = (PendingCreate.PrecachePSOState.ComponentsToProcess.Num() == 0);
 	}
 #endif
 
@@ -317,10 +328,7 @@ void UFastGeoContainer::StartRegisterTransition()
 	StartCreatePhysicsStateWork();
 
 	// If no work needed for any system, registration is already complete
-	if (!HasAnyPendingCreateTasks())
-	{
-		OnRegisterCompleted();
-	}
+	TryCompleteRegistration();
 
 	const UNavigationSystemBase* NavigationSystem = GetWorld()->GetNavigationSystem();
 	if (NavigationSystem && NavigationSystem->IsWorldInitDone())
@@ -345,7 +353,8 @@ bool UFastGeoContainer::IsRegistered() const
 
 bool UFastGeoContainer::IsFullyRegistered() const
 {
-	return (RegistrationState == ERegistrationState::Registered) && !HasAnyPendingTasks();
+	// Recreate is post-registration background work -- container IS fully registered.
+	return (RegistrationState == ERegistrationState::Registered) && !HasAnyPendingRegistrationTasks();
 }
 
 bool UFastGeoContainer::IsUnregistering() const
@@ -385,6 +394,9 @@ void UFastGeoContainer::OnUnregisterCompleted()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnUnregisterCompleted);
 	// Verify that unregistration is truly complete
 	check(!HasAnyPendingDestroyTasks());
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	check(!HasAnyPendingRecreateTasks());
+#endif
 	check(RegistrationState == ERegistrationState::Unregistering);
 	RegistrationState = ERegistrationState::Unregistered;
 
@@ -393,6 +405,27 @@ void UFastGeoContainer::OnUnregisterCompleted()
 	OnUnregistered.Broadcast();
 
 	ApplyRegistrationTargetState();
+}
+
+void UFastGeoContainer::TryCompleteRegistration()
+{
+	if (RegistrationState == ERegistrationState::Registering && !HasAnyPendingCreateTasks())
+	{
+		OnRegisterCompleted();
+	}
+}
+
+void UFastGeoContainer::TryCompleteUnregistration()
+{
+	if (RegistrationState == ERegistrationState::Unregistering
+		&& !HasAnyPendingDestroyTasks()
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		&& !HasAnyPendingRecreateTasks()
+#endif
+		)
+	{
+		OnUnregisterCompleted();
+	}
 }
 
 FFastGeoCreateRuntimeResult UFastGeoContainer::CreateRuntime(UWorld* InWorld, FName InDebugName, TFunctionRef<void(FFastGeoComponentCluster&)> InInitCluster, bool bInCollectReferences)
@@ -532,6 +565,34 @@ void UFastGeoContainer::StartUnregisterTransition()
 
 	PendingDestroy.Reset();
 
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Clean up any PSO deferred/recreate state from the registration that just completed.
+	// Without this, stale state would cause HasAnyPendingCreateTasks/HasAnyPendingRecreateTasks
+	// to return true on re-registration (e.g., FGlobalComponentReregisterContext), triggering asserts.
+
+	// Deferred create is part of registration and should be complete by now.
+	check(PSODeferredPendingComponents.IsEmpty());
+	check(PSODeferredReadyComponents.IsEmpty());
+	check(PSODeferredCreateState.ComponentsToProcess.IsEmpty());
+	PSODeferredPendingComponents.Reset();
+	PSODeferredReadyComponents.Reset();
+	PSODeferredCreateState.Reset();
+	GetWorldSubsystem()->UnregisterContainerWithPSODeferredWork(this);
+
+	// If a recreate job is in flight, don't touch PSORecreateState (worker may be reading it).
+	// OnRecreateRenderStateEnd_GameThread will detect RegistrationState == Unregistering and abort,
+	// and will call UnregisterContainerWithAsyncPSORecreateWork at that point.
+	// bIsProcessingPSORecreate stays true so HasAnyPendingRecreateTasks() returns true until
+	// the in-flight job completes and cleans up.
+	if (!bIsProcessingPSORecreate)
+	{
+		check(PSORecreateState.ComponentsToProcess.IsEmpty());
+		PSORecreateState.Reset();
+		GetWorldSubsystem()->UnregisterContainerWithAsyncPSORecreateWork(this);
+	}
+	PSORecreateComponents.Reset();
+#endif
+
 	ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
 	{
 		ComponentCluster.OnUnregister();
@@ -548,87 +609,29 @@ void UFastGeoContainer::StartUnregisterTransition()
 	StartDestroyPhysicsStateWork();
 
 	// If no work needed for any system, unregistration is already complete
-	if (!HasAnyPendingDestroyTasks())
-	{
-		OnUnregisterCompleted();
-	}
-}
-
-namespace FastGeo::Private
-{
-	template <typename FWorkFn>
-	FORCEINLINE bool AdvanceRenderStateBudgeted(FFastGeoComponentClusterPendingState::FRenderState& State, const UE::FTimeout& Timeout, FWorkFn&& WorkFn)
-	{
-		check(IsInGameThread());
-
-		if (State.IsCompleted())
-		{
-			return true;
-		}
-
-		if (Timeout.IsExpired())
-		{
-			return false;
-		}
-
-		std::atomic<int32> NextIndex{ 0 };
-		std::atomic<int32> NumProcessed{ 0 };
-		static constexpr int32 MinElementsPerTask = 8;
-		const int32 NumRemaining = State.NumToProcess;
-		const int32 StartIndex = State.TotalNumProcessed;
-		const int32 NumWorkers = FTaskGraphInterface::Get().GetNumWorkerThreads();
-		const int32 NumTasks = FMath::Clamp(FMath::DivideAndRoundUp(NumRemaining, MinElementsPerTask), 1, NumWorkers);
-
-		ParallelFor(NumTasks, [&](int32 TaskIndex)
-		{
-			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			while (true)
-			{
-				if (Timeout.IsExpired())
-				{
-					return;
-				}
-
-				const int32 LocalIndex = NextIndex.fetch_add(1, std::memory_order_relaxed);
-				if (LocalIndex >= NumRemaining)
-				{
-					return;
-				}
-
-				FFastGeoComponent* Component = State.ComponentsToProcess[StartIndex + LocalIndex];
-				WorkFn(Component);
-
-				NumProcessed.fetch_add(1, std::memory_order_relaxed);
-			}
-		});
-
-		State.NumProcessed = NumProcessed.load(std::memory_order_relaxed);
-		State.TotalNumProcessed += State.NumProcessed;
-		State.NumToProcess = State.ComponentsToProcess.Num() - State.TotalNumProcessed;
-		return State.IsCompleted();
-	}
+	TryCompleteUnregistration();
 }
 
 bool UFastGeoContainer::TickPrecachePSO_Sync(const UE::FTimeout& Timeout)
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (!bProcessedPSOPrecaching)
+	if (!bPSOPrecachingInitiated)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickPrecachePSO_Sync);
 		check(!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 
-		bProcessedPSOPrecaching = FastGeo::Private::AdvanceRenderStateBudgeted(PendingCreate.PrecachePSOState, Timeout, [](FFastGeoComponent* Component)
+		bPSOPrecachingInitiated = FastGeo::AdvanceRenderStateBudgeted(PendingCreate.PrecachePSOState, Timeout, [](FFastGeoComponent* Component)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoComponent_PrecachePSOs);
 			Component->PrecachePSOs_Concurrent();
 		});
 
-		if (bProcessedPSOPrecaching)
+		if (bPSOPrecachingInitiated)
 		{
 			PendingCreate.PrecachePSOState.Reset();
 		}
 	}
-	return bProcessedPSOPrecaching;
+	return bPSOPrecachingInitiated;
 #else
 	return true;
 #endif
@@ -645,16 +648,15 @@ bool UFastGeoContainer::TickCreateRenderState_Sync(const UE::FTimeout& Timeout)
 		OnCreateRenderStateBegin_GameThread();
 	}
 
-	const bool bCompleted = FastGeo::Private::AdvanceRenderStateBudgeted(PendingCreate.RenderState, Timeout, [](FFastGeoComponent* Component)
+	const bool bCompleted = FastGeo::AdvanceRenderStateBudgeted(PendingCreate.RenderState, Timeout, [](FFastGeoComponent* Component)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::CreateRenderState);
+		TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoComponent_CreateRenderState);
 		Component->CreateRenderState(nullptr);
 	});
 
 	if (bCompleted)
 	{
-		// Force NumProcessed to zero because OnCreateRenderStateEnd_GameThread was designed to increment TotalNumProcessed
-		PendingCreate.RenderState.NumProcessed = 0;
+		FastGeo::Private::ResetBatchForSyncCompletion(PendingCreate.RenderState);
 		OnCreateRenderStateEnd_GameThread();
 	}
 
@@ -672,7 +674,7 @@ bool UFastGeoContainer::TickDestroyRenderState_Sync(const UE::FTimeout& Timeout)
 	check(IsInGameThread());
 	check(!FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 
-	FFastGeoComponentClusterPendingState::FRenderState& State = PendingDestroy.RenderState;
+	FFastGeoRenderStateBatch& State = PendingDestroy.RenderState;
 	if (State.ComponentsToProcess.Num() > 0 && State.NumToProcess == 0)
 	{
 		OnDestroyRenderStateBegin_GameThread();
@@ -738,9 +740,9 @@ void UFastGeoContainer::TickPhysicsWork(bool bWaitForCompletion)
 void UFastGeoContainer::StartPrecachePSOWork()
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !bProcessedPSOPrecaching)
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !bPSOPrecachingInitiated)
 	{
-		bProcessedPSOPrecaching = true;
+		bPSOPrecachingInitiated = true;
 		if (IsComponentPSOPrecachingEnabled())
 		{
 			UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
@@ -752,14 +754,14 @@ void UFastGeoContainer::StartPrecachePSOWork()
 
 void UFastGeoContainer::StartCreateRenderStateWork()
 {
-	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !IsCreateRenderStateCompleted())
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed() && !IsInitialCreateRenderStatePassCompleted())
 	{
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 		// PSO precaching should have been started by UFastGeoWorldSubsystem::OnLevelStreamingStateChanged
-		if (!ensure(bProcessedPSOPrecaching))
+		if (!ensure(bPSOPrecachingInitiated))
 		{
 			StartPrecachePSOWork();
-			check(bProcessedPSOPrecaching);
+			check(bPSOPrecachingInitiated);
 		}
 #endif
 		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
@@ -779,15 +781,35 @@ void UFastGeoContainer::StartDestroyRenderStateWork()
 bool UFastGeoContainer::IsPrecachePSOCompleted() const
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	return bProcessedPSOPrecaching && PendingCreate.PrecachePSOState.IsCompleted();
+	return bPSOPrecachingInitiated && PendingCreate.PrecachePSOState.IsCompleted();
 #else
 	return true;
 #endif
 }
 
-bool UFastGeoContainer::IsCreateRenderStateCompleted() const
+bool UFastGeoContainer::IsInitialCreateRenderStatePassCompleted() const
 {
 	return PendingCreate.RenderState.IsCompleted();
+}
+
+bool UFastGeoContainer::IsCreateRenderStateFullyCompleted() const
+{
+	if (!IsInitialCreateRenderStatePassCompleted())
+	{
+		return false;
+	}
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	if (HasPSODeferredComponents())
+	{
+		return false;
+	}
+	if (bIsProcessingPSODeferredCreate)
+	{
+		return false;
+	}
+	check(PSODeferredCreateState.IsCompleted());
+#endif
+	return true;
 }
 
 bool UFastGeoContainer::IsDestroyRenderStateCompleted() const
@@ -822,7 +844,7 @@ void UFastGeoContainer::TickRenderWork_Sync(bool bWaitForCompletion)
 	{
 	case ERegistrationState::Registering:
 		{
-			if (!IsPrecachePSOCompleted() || !IsCreateRenderStateCompleted())
+			if (!IsPrecachePSOCompleted() || !IsInitialCreateRenderStatePassCompleted())
 			{
 				const UE::FTimeout Timeout = bWaitForCompletion ? UE::FTimeout::Never() : GetWorld()->GetAddToWorldTimeout();
 				if (TickPrecachePSO_Sync(Timeout))
@@ -830,10 +852,19 @@ void UFastGeoContainer::TickRenderWork_Sync(bool bWaitForCompletion)
 					check(IsPrecachePSOCompleted());
 					if (TickCreateRenderState_Sync(Timeout))
 					{
-						check(IsCreateRenderStateCompleted());
+						check(IsInitialCreateRenderStatePassCompleted());
 					}
 				}
 			}
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+			// Deferred create: components whose PSOs were not ready during initial create.
+			// Uses AddToWorld timeout since deferred create is part of registration.
+			if (IsInitialCreateRenderStatePassCompleted() && !PSODeferredCreateState.ComponentsToProcess.IsEmpty())
+			{
+				const UE::FTimeout Timeout = bWaitForCompletion ? UE::FTimeout::Never() : GetWorld()->GetAddToWorldTimeout();
+				TickDeferredCreate_Sync(Timeout);
+			}
+#endif
 		}
 		break;
 	case ERegistrationState::Unregistering:
@@ -849,9 +880,13 @@ void UFastGeoContainer::TickRenderWork_Sync(bool bWaitForCompletion)
 		}
 		break;
 	default:
-		check(!HasAnyPendingTasks());
+		// Recreate is valid in the default state (post-registration) and handled below.
+		check(!HasAnyPendingRegistrationTasks(/*bIncludePSOPrecaching=*/ false));
 		break;
 	}
+
+	// Note: sync-mode strategy 2 recreate (UseFallbackMaterialUntilPSOPrecached) is handled by MarkRenderStateDirty -> ProcessPendingRecreate, not here.
+	// PushPSORecreateComponent is async-only (asserted). See OnComponentPSOPrecacheCompleted for the routing.
 }
 
 void UFastGeoContainer::Tick(bool bWaitForCompletion)
@@ -862,24 +897,48 @@ void UFastGeoContainer::Tick(bool bWaitForCompletion)
 		return;
 	}
 
+	// Callers may pass bWaitForCompletion=false even when GT is blocked (e.g., AddToWorld called from BlockTillLevelStreamingCompleted).
+	// Detect the blocking state from the world to ensure we force-create PSO-deferred proxies instead of parking indefinitely.
+	const bool bShouldWaitForCompletion = bWaitForCompletion || GetWorld()->GetIsInBlockTillLevelStreamingCompleted();
+
 	if (!HasAnyPendingTasks())
 	{
 		ApplyRegistrationTargetState();
 	}
 
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// If we enter a blocking wait while already parked with PSO-deferred components, un-park and force-create.
+	// GT is blocked (e.g., BlockTillLevelStreamingCompleted) and cannot pump the task graph, so PSO callbacks will never fire.
+	if (bShouldWaitForCompletion && HasPSODeferredComponents())
+	{
+		// Wait for any in-flight deferred create job to complete before touching PSODeferredCreateState (a worker thread could be reading it).
+		TickRenderWork(bShouldWaitForCompletion);
+		ForceCreateDeferredComponents();
+	}
+#endif
+
 	do
 	{
-		TickRenderWork(bWaitForCompletion);
-		TickPhysicsWork(bWaitForCompletion);
+		TickRenderWork(bShouldWaitForCompletion);
+		TickPhysicsWork(bShouldWaitForCompletion);
 
-		if (bWaitForCompletion && !HasAnyPendingTasks())
+		if (bShouldWaitForCompletion && !HasAnyPendingTasks())
 		{
 			ApplyRegistrationTargetState();
 		}
-	} while (bWaitForCompletion && HasAnyPendingTasks());
+	} while (bShouldWaitForCompletion && HasAnyPendingTasks());
 }
 
 bool UFastGeoContainer::HasAnyPendingTasks(bool bIncludePSOPrecaching) const
+{
+	return HasAnyPendingCreateTasks(bIncludePSOPrecaching) || HasAnyPendingDestroyTasks()
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		|| HasAnyPendingRecreateTasks()
+#endif
+		;
+}
+
+bool UFastGeoContainer::HasAnyPendingRegistrationTasks(bool bIncludePSOPrecaching) const
 {
 	return HasAnyPendingCreateTasks(bIncludePSOPrecaching) || HasAnyPendingDestroyTasks();
 }
@@ -887,8 +946,15 @@ bool UFastGeoContainer::HasAnyPendingTasks(bool bIncludePSOPrecaching) const
 bool UFastGeoContainer::HasAnyPendingCreateTasks(bool bIncludePSOPrecaching) const
 {
 	// Physics state can have no PendingState but OnAsyncCreatePhysicsStateEnd_GameThread has not been called yet
-	return (PhysicsState == EPhysicsState::Creating) || PendingCreate.HasAnyPendingState(bIncludePSOPrecaching);
+	return (PhysicsState == EPhysicsState::Creating) || PendingCreate.HasAnyPendingState(bIncludePSOPrecaching) || !IsCreateRenderStateFullyCompleted();
 }
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+bool UFastGeoContainer::HasAnyPendingRecreateTasks() const
+{
+	return bIsProcessingPSORecreate || !PSORecreateComponents.IsEmpty();
+}
+#endif
 
 bool UFastGeoContainer::HasAnyPendingDestroyTasks() const
 {
@@ -1066,12 +1132,11 @@ void UFastGeoContainer::OnCreateRenderStateBegin_GameThread()
 	check(PendingCreate.RenderState.NumToProcess == 0);
 	check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
 
-	PendingCreate.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
+	PendingCreate.RenderState.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
 	PendingCreate.RenderState.NumToProcess = PendingCreate.RenderState.ComponentsToProcess.Num() - PendingCreate.RenderState.TotalNumProcessed;
 
 	// Refresh cached time (see FFastGeoDecalComponent::CreateRenderState)
 	AsyncContext.UpdateTimeSeconds(GetWorld()->GetTimeSeconds());
-
 }
 
 void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
@@ -1079,19 +1144,20 @@ void UFastGeoContainer::OnDestroyRenderStateBegin_GameThread()
 	check(PendingDestroy.RenderState.NumToProcess == 0);
 	check(PendingDestroy.RenderState.TotalNumProcessed != PendingDestroy.RenderState.ComponentsToProcess.Num());
 
-	PendingDestroy.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
+	PendingDestroy.RenderState.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
 
 	// There is no throttling for the async destruction task
 	PendingDestroy.RenderState.NumToProcess = PendingDestroy.RenderState.ComponentsToProcess.Num();
 }
 
-void UFastGeoContainer::OnCreateRenderState_Concurrent()
+template <bool bDestroyFirst>
+void UFastGeoContainer::ExecuteCreateRenderState_Concurrent(FFastGeoRenderStateBatch& State)
 {
 	check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 
 	static constexpr int32 MinNumElementsToProcessPerThread = 8;
-	const int32 NumComponentsToProcess = PendingCreate.RenderState.NumToProcess;
-	const int32 MaxNumThreads = PendingCreate.bIsInBlockingWait ? INT32_MAX : FastGeo::Private::GAsyncRenderStateTaskParallelWorkerCount;
+	const int32 NumComponentsToProcess = State.NumToProcess;
+	const int32 MaxNumThreads = State.bIsInBlockingWait ? INT32_MAX : FastGeo::Private::GAsyncRenderStateTaskParallelWorkerCount;
 	const int32 NumThreads = FMath::Clamp(NumComponentsToProcess / MinNumElementsToProcessPerThread, 1, MaxNumThreads);
 	const bool bIsParallelForAllowed = NumThreads > 1 && FApp::ShouldUseThreadingForPerformance();
 
@@ -1113,7 +1179,7 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 	{
 		ParallelFor(NumThreads, [&](int32 Index)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
+			TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::ExecuteCreateRenderState_Concurrent);
 			// Currently necessary for FSimpleStreamableAssetManager::FRegister (to be revisited)
 			FTaskTagScope Scope(ETaskTag::EParallelGameThread);
 
@@ -1132,18 +1198,32 @@ void UFastGeoContainer::OnCreateRenderState_Concurrent()
 					return; 
 				}
 
-				FFastGeoComponent* ComponentToProcess = PendingCreate.RenderState.ComponentsToProcess[PendingCreate.RenderState.TotalNumProcessed + LocalIndex];
-				ComponentToProcess->CreateRenderState(/*Context = */ nullptr);
+				FFastGeoComponent* ComponentToProcess = State.ComponentsToProcess[State.TotalNumProcessed + LocalIndex];
+				if constexpr (bDestroyFirst)
+				{
+					ComponentToProcess->DestroyRenderState(nullptr);
+				}
+				ComponentToProcess->CreateRenderState(nullptr);
 
 				NumProcessed.fetch_add(1, std::memory_order_relaxed);
 			}
 		}, bIsParallelForAllowed ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread);
 	}
 
-	// Adjust NumRenderStatesToProcess to the actual number of states we processed. 
-	PendingCreate.RenderState.NumProcessed = NumProcessed.load(std::memory_order_relaxed);
+	State.NumProcessed = NumProcessed.load(std::memory_order_relaxed);
+	WorldSubsystem->CommitAsyncRenderStateTasksBudget_Concurrent(Timeout.GetElapsedSeconds() * 1000, State.NumProcessed, TimeEpoch);
+}
 
-	WorldSubsystem->CommitAsyncRenderStateTasksBudget_Concurrent(Timeout.GetElapsedSeconds() * 1000, PendingCreate.RenderState.NumProcessed, TimeEpoch);
+// Explicit template instantiations
+template void UFastGeoContainer::ExecuteCreateRenderState_Concurrent<false>(FFastGeoRenderStateBatch&);
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+template void UFastGeoContainer::ExecuteCreateRenderState_Concurrent<true>(FFastGeoRenderStateBatch&);
+#endif
+
+void UFastGeoContainer::OnCreateRenderState_Concurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnCreateRenderState_Concurrent);
+	ExecuteCreateRenderState_Concurrent<false>(PendingCreate.RenderState);
 }
 
 void UFastGeoContainer::OnDestroyRenderState_Concurrent()
@@ -1171,25 +1251,411 @@ void UFastGeoContainer::OnCreateRenderStateEnd_GameThread()
 		check(PendingCreate.RenderState.TotalNumProcessed != PendingCreate.RenderState.ComponentsToProcess.Num());
 	}
 
-	PendingCreate.RenderState.TotalNumProcessed += PendingCreate.RenderState.NumProcessed;
+	const int32 BatchNumProcessed = PendingCreate.RenderState.NumProcessed;
+	const int32 BatchStartIndex = PendingCreate.RenderState.TotalNumProcessed;
+
+	PendingCreate.RenderState.TotalNumProcessed += BatchNumProcessed;
 	PendingCreate.RenderState.NumToProcess = 0;
 	PendingCreate.RenderState.NumProcessed = 0;
-	PendingCreate.bIsInBlockingWait = false;
+	PendingCreate.RenderState.bIsInBlockingWait = false;
 
-	if (!IsCreateRenderStateCompleted())
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Collect PSO-delayed components from the batch just processed.
+	// Covers both DelayUntilPSOPrecached (all component types delayed) and
+	// UseFallbackMaterialUntilPSOPrecached (decals/lights delayed, static meshes use fallback).
+	// Both strategies check != AlwaysCreate in their CreateSceneProxy.
+	if (GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	{
+		for (int32 i = 0; i < BatchNumProcessed; ++i)
+		{
+			FFastGeoComponent* Comp = PendingCreate.RenderState.ComponentsToProcess[BatchStartIndex + i];
+			if (Comp->IsRenderStateDelayed())
+			{
+				PSODeferredPendingComponents.Add(Comp);
+			}
+			// Safety net for UseFallbackMaterialUntilPSOPrecached: if the PSO callback fired
+			// before CreateRenderState ran, the callback saw NeedsPSORecreate()=false (proxy
+			// didn't exist yet) and was silently ignored. Detect this by checking for components
+			// created with fallback material whose PSO has already completed.
+			else if (Comp->NeedsPSORecreate() && !Comp->GetPSOPrecacheComponentData().IsPSOPrecaching())
+			{
+				RoutePSORecreateComponent(Comp);
+			}
+		}
+	}
+#endif
+
+	if (!IsInitialCreateRenderStatePassCompleted())
 	{
 		check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
 		StartCreateRenderStateWork();
 	}
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	else if (HasPSODeferredComponents())
+	{
+		if (GetWorldSubsystem()->IsWaitingForCompletion())
+		{
+			ForceCreateDeferredComponents();
+		}
+		else
+		{
+			// Normal per-frame path: park and wait for PSO callbacks.
+			// As PSO callbacks fire, components move from PSODeferredPendingComponents to PSODeferredReadyComponents.
+			// When the pending set is empty (or the periodic safety poll detects all are ready), 
+			// CheckPSODeferredReadiness() triggers the deferred create pass.
+			PSODeferredReadyComponents.Reserve(PSODeferredPendingComponents.Num());
+			GetWorldSubsystem()->RegisterContainerWithPSODeferredWork(this);
+
+			// Handle the race where PSO callbacks fired before we parked. Those callbacks
+			// did nothing (component wasn't in the pending set yet). Poll IsPSOPrecaching()
+			// now to detect any that already completed and move them to the ready set.
+			CheckPSODeferredReadiness(/*bPollPending=*/ true);
+		}
+	}
+#endif
 	else
 	{
 		// Render work complete - check if all registration systems are done
-		if (!HasAnyPendingCreateTasks())
+		TryCompleteRegistration();
+	}
+}
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+void UFastGeoContainer::OnComponentPSOPrecacheCompleted(FFastGeoComponent* Component)
+{
+	check(IsInGameThread());
+
+	if (PSODeferredPendingComponents.Contains(Component))
 	{
-			OnRegisterCompleted();
+		// DelayUntilPSOPrecached: component had no proxy, PSO is now ready for deferred create
+		OnPSODeferredReady(Component);
+	}
+	else if (Component->NeedsPSORecreate())
+	{
+		// UseFallbackMaterialUntilPSOPrecached: component has proxy with fallback material, PSO is now ready, swap to real material.
+		RoutePSORecreateComponent(Component);
+	}
+	// Else: component is Delayed but not yet parked (PSO callback fired before OnCreateRenderStateEnd_GameThread collected it), 
+	// or in None state (proxy failed for non-PSO reasons -- retrying won't help). 
+	// CheckPSODeferredReadiness() will detect the early completion via IsPSOPrecaching() polling when End_GameThread parks.
+}
+
+void UFastGeoContainer::OnPSODeferredReady(FFastGeoComponent* Component)
+{
+	check(IsInGameThread());
+
+	// Move from pending to ready. O(1) remove from TSet.
+	PSODeferredPendingComponents.Remove(Component);
+	PSODeferredReadyComponents.Add(Component);
+
+	// Process ready components incrementally -- don't wait for all pending to complete.
+	// CheckPSODeferredReadiness handles early-outs (nothing ready, pass in flight).
+	CheckPSODeferredReadiness();
+}
+
+void UFastGeoContainer::CheckPSODeferredReadiness(bool bPollPending)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::CheckPSODeferredReadiness);
+	check(IsInGameThread());
+
+	if (PSODeferredPendingComponents.IsEmpty() && PSODeferredReadyComponents.IsEmpty())
+	{
+		return;
+	}
+
+	if (bPollPending)
+	{
+		// Safety net: detect components whose PSO callback was lost (component destroyed before
+		// callback fired, lifecycle ID mismatch in FPSOPrecacheFinishedTask, etc.). Without this
+		// check, a lost callback would leave the container parked forever with AddToWorld never
+		// completing. We poll IsPSOPrecaching() to detect PSOs that completed without notifying us.
+		// Skipped when called per-callback from OnPSODeferredReady (bPollPending=false) to avoid
+		// O(n) iteration on every callback. See header comment for full list of call sites.
+		for (auto It = PSODeferredPendingComponents.CreateIterator(); It; ++It)
+		{
+			FFastGeoComponent* Comp = *It;
+			if (!Comp->GetPSOPrecacheComponentData().IsPSOPrecaching())
+			{
+				PSODeferredReadyComponents.Add(Comp);
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	if (PSODeferredReadyComponents.IsEmpty())
+	{
+		// Nothing ready yet
+		return;
+	}
+
+	if (bIsProcessingPSODeferredCreate)
+	{
+		// A deferred create job is still in flight. Ready components will be picked up
+		// when OnDeferredCreateRenderStateEnd_GameThread calls CheckPSODeferredReadiness again.
+		return;
+	}
+
+	// Process whatever is ready now, even if some components are still pending.
+	// This allows incremental proxy creation as PSOs complete, utilizing the per-frame
+	// time budget instead of waiting idle then creating all at once.
+	check(PSODeferredCreateState.ComponentsToProcess.IsEmpty());
+	PSODeferredCreateState.Reset();
+	PSODeferredCreateState.ComponentsToProcess = MoveTemp(PSODeferredReadyComponents);
+
+	// Don't unregister from ContainersWithPSODeferredWork here -- this function can be
+	// called from inside the WorldSubsystem::Tick polling loop, and removing from the set
+	// while iterating would invalidate the iterator. The poll loop safely removes containers
+	// via It.RemoveCurrent() when HasPSODeferredComponents() returns false.
+	if (RegistrationState == ERegistrationState::Registering)
+	{
+		StartDeferredCreateRenderStateWork();
+	}
+}
+
+void UFastGeoContainer::ForceCreateDeferredComponents()
+{
+	check(IsInGameThread());
+
+	// Early-out if no deferred work remains. This can happen when the drain loop
+	// (TickRenderWork) inside this function or the caller's TickRenderWork already
+	// completed all deferred work before we get here.
+	if (!HasPSODeferredComponents())
+	{
+		return;
+	}
+
+	// Drain any in-flight deferred create before overwriting PSODeferredCreateState.
+	// A previous deferred create pass may still be executing (budget-driven re-enqueue
+	// from before the blocking wait started). TickRenderWork handles both async (queue)
+	// and sync (TickDeferredCreate_Sync) modes.
+	while (bIsProcessingPSODeferredCreate)
+	{
+		TickRenderWork(/*bWaitForCompletion=*/ true);
+	}
+	check(PSODeferredCreateState.ComponentsToProcess.IsEmpty());
+
+	// Blocking path (e.g., BlockTillLevelStreamingCompleted): GT is blocked and
+	// cannot pump the task graph, so PSO callbacks will never fire. Merge all
+	// deferred components (pending + ready) into a force-create pass. The PSO
+	// delay check is skipped via IsWaitingForCompletion() in CreateSceneProxy,
+	// ensuring AddToWorld + blocking wait ends with all proxies created.
+	check(PSODeferredCreateState.ComponentsToProcess.IsEmpty());
+	PSODeferredCreateState.Reset();
+	PSODeferredCreateState.ComponentsToProcess = MoveTemp(PSODeferredReadyComponents);
+	PSODeferredCreateState.ComponentsToProcess.Append(PSODeferredPendingComponents.Array());
+	PSODeferredPendingComponents.Reset();
+	GetWorldSubsystem()->UnregisterContainerWithPSODeferredWork(this);
+	StartDeferredCreateRenderStateWork();
+}
+
+void UFastGeoContainer::StartDeferredCreateRenderStateWork()
+{
+	check(IsInGameThread());
+	bIsProcessingPSODeferredCreate = true;
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
+	{
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
+		WorldSubsystem->PushAsyncDeferredCreateJob(this);
+	}
+	// Sync mode: TickRenderWork_Sync handles via TickDeferredCreate_Sync
+}
+
+void UFastGeoContainer::OnDeferredCreateRenderStateBegin_GameThread()
+{
+	check(IsInGameThread());
+	PSODeferredCreateState.NumToProcess = PSODeferredCreateState.ComponentsToProcess.Num() - PSODeferredCreateState.TotalNumProcessed;
+	PSODeferredCreateState.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
+	AsyncContext.UpdateTimeSeconds(GetWorld()->GetTimeSeconds());
+}
+
+void UFastGeoContainer::OnDeferredCreateRenderState_Concurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnDeferredCreateRenderState_Concurrent);
+	ExecuteCreateRenderState_Concurrent<false>(PSODeferredCreateState);
+}
+
+void UFastGeoContainer::OnDeferredCreateRenderStateEnd_GameThread()
+{
+	check(IsInGameThread());
+	PSODeferredCreateState.TotalNumProcessed += PSODeferredCreateState.NumProcessed;
+	PSODeferredCreateState.NumToProcess = 0;
+	PSODeferredCreateState.NumProcessed = 0;
+	PSODeferredCreateState.bIsInBlockingWait = false;
+	bIsProcessingPSODeferredCreate = false;
+
+	if (!PSODeferredCreateState.IsCompleted())
+	{
+		// Budget exhausted
+		StartDeferredCreateRenderStateWork();
+	}
+	else
+	{
+		PSODeferredCreateState.Reset();
+		if (HasPSODeferredComponents())
+		{
+			// New deferred components arrived while the previous pass was in flight
+			// (e.g., a new batch of components completed their initial create pass and
+			// parked while this deferred create was executing). Process them now.
+			// Poll pending to detect any whose PSO callback may have been lost.
+			CheckPSODeferredReadiness(/*bPollPending=*/ true);
+		}
+		else
+		{
+			TryCompleteRegistration();
 		}
 	}
 }
+
+bool UFastGeoContainer::TickDeferredCreate_Sync(const UE::FTimeout& Timeout)
+{
+	if (PSODeferredCreateState.ComponentsToProcess.IsEmpty())
+	{
+		return true;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::TickDeferredCreate_Sync);
+	if (PSODeferredCreateState.ComponentsToProcess.Num() > 0 && PSODeferredCreateState.NumToProcess == 0)
+	{
+		OnDeferredCreateRenderStateBegin_GameThread();
+	}
+
+	const bool bCompleted = FastGeo::AdvanceRenderStateBudgeted(PSODeferredCreateState, Timeout, [](FFastGeoComponent* Component)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoComponent_CreateRenderState);
+		Component->CreateRenderState(nullptr);
+	});
+
+	if (bCompleted)
+	{
+		FastGeo::Private::ResetBatchForSyncCompletion(PSODeferredCreateState);
+		OnDeferredCreateRenderStateEnd_GameThread();
+	}
+	return bCompleted;
+}
+
+void UFastGeoContainer::RoutePSORecreateComponent(FFastGeoComponent* Component)
+{
+	check(Component->NeedsPSORecreate());
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
+	{
+		// Async mode: push to per-container recreate queue (processed by the async job queue).
+		PushPSORecreateComponent(Component);
+	}
+	else
+	{
+		// Sync mode: route through ProcessPendingRecreate (runs every frame from OnWorldPreSendAllEndOfFrameUpdates).
+		Component->MarkRenderStateDirty(false);
+	}
+}
+
+void UFastGeoContainer::PushPSORecreateComponent(FFastGeoComponent* Component)
+{
+	check(IsInGameThread());
+	// Async-only path. Sync mode routes through MarkRenderStateDirty -> ProcessPendingRecreate.
+	check(FFastGeoStreamingModule::IsAsyncRenderWorkAllowed());
+
+	// Don't accept recreate work during unregistration -- the destroy job will clean up all proxies.
+	if (RegistrationState == ERegistrationState::Unregistering)
+	{
+		return;
+	}
+
+	PSORecreateComponents.Add(Component);
+	if (!bIsProcessingPSORecreate)
+	{
+		StartRecreateRenderStateWork();
+	}
+}
+
+void UFastGeoContainer::StartRecreateRenderStateWork()
+{
+	check(IsInGameThread());
+
+	if (!PSORecreateState.IsCompleted())
+	{
+		// Continuing an in-progress pass -- merge new arrivals without resetting progress.
+		// NumToProcess is recalculated in OnRecreateRenderStateBegin_GameThread from Num - TotalNumProcessed.
+		check(bIsProcessingPSORecreate);
+		if (!PSORecreateComponents.IsEmpty())
+		{
+			PSORecreateState.ComponentsToProcess.Append(PSORecreateComponents);
+			PSORecreateComponents.Reset();
+		}
+	}
+	else
+	{
+		// Fresh pass
+		check(!bIsProcessingPSORecreate);
+		bIsProcessingPSORecreate = true;
+		PSORecreateState.Reset();
+		PSORecreateState.ComponentsToProcess = MoveTemp(PSORecreateComponents);
+	}
+
+	if (FFastGeoStreamingModule::IsAsyncRenderWorkAllowed())
+	{
+		UFastGeoWorldSubsystem* WorldSubsystem = GetWorldSubsystem();
+		WorldSubsystem->RegisterContainerWithAsyncPSORecreateWork(this);
+		WorldSubsystem->PushAsyncRecreateRenderStateJob(this);
+	}
+	// Sync mode routes through MarkRenderStateDirty -> ProcessPendingRecreate instead.
+}
+
+void UFastGeoContainer::OnRecreateRenderStateBegin_GameThread()
+{
+	check(IsInGameThread());
+	PSORecreateState.NumToProcess = PSORecreateState.ComponentsToProcess.Num() - PSORecreateState.TotalNumProcessed;
+	PSORecreateState.bIsInBlockingWait = GetWorldSubsystem()->IsWaitingForCompletion();
+	AsyncContext.UpdateTimeSeconds(GetWorld()->GetTimeSeconds());
+}
+
+void UFastGeoContainer::OnRecreateRenderState_Concurrent()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::OnRecreateRenderState_Concurrent);
+	ExecuteCreateRenderState_Concurrent<true>(PSORecreateState);
+}
+
+void UFastGeoContainer::OnRecreateRenderStateEnd_GameThread()
+{
+	check(IsInGameThread());
+	check(bIsProcessingPSORecreate);
+	PSORecreateState.TotalNumProcessed += PSORecreateState.NumProcessed;
+	PSORecreateState.NumToProcess = 0;
+	PSORecreateState.NumProcessed = 0;
+	PSORecreateState.bIsInBlockingWait = false;
+
+	// Container is being unregistered -- abort all recreate work.
+	// The destroy job in the pipe will clean up all proxies.
+	if (RegistrationState == ERegistrationState::Unregistering)
+	{
+		PSORecreateState.Reset();
+		PSORecreateComponents.Reset();
+		bIsProcessingPSORecreate = false;
+		GetWorldSubsystem()->UnregisterContainerWithAsyncPSORecreateWork(this);
+		// Recreate may have been the last pending work -- check if unregistration can complete.
+		TryCompleteUnregistration();
+		return;
+	}
+
+	if (!PSORecreateState.IsCompleted())
+	{
+		StartRecreateRenderStateWork();
+	}
+	else
+	{
+		PSORecreateState.Reset();
+		bIsProcessingPSORecreate = false;
+
+		if (!PSORecreateComponents.IsEmpty())
+		{
+			StartRecreateRenderStateWork();
+		}
+		else
+		{
+			GetWorldSubsystem()->UnregisterContainerWithAsyncPSORecreateWork(this);
+		}
+	}
+}
+#endif
 
 void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 {
@@ -1202,7 +1668,7 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 	PendingDestroy.RenderState.TotalNumProcessed += PendingDestroy.RenderState.NumProcessed;
 	PendingDestroy.RenderState.NumToProcess = 0;
 	PendingDestroy.RenderState.NumProcessed = 0;	
-	PendingDestroy.bIsInBlockingWait = false;
+	PendingDestroy.RenderState.bIsInBlockingWait = false;
 
 	if (!IsDestroyRenderStateCompleted())
 	{
@@ -1212,10 +1678,7 @@ void UFastGeoContainer::OnDestroyRenderStateEnd_GameThread()
 	else
 	{
 		// Render work complete - check if all unregistration systems are done
-		if (!HasAnyPendingDestroyTasks())
-		{
-			OnUnregisterCompleted();
-		}
+		TryCompleteUnregistration();
 	}
 }
 
@@ -1575,7 +2038,8 @@ void UFastGeoContainer::PrecachePSOs()
 	// This function is currently only starting precaching when running in async mode
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::PrecachePSOs_GameThread);
 	StartPrecachePSOWork();
-	if (HasAnyPendingTasks())
+	// Recreate is unrelated to PSO precache setup.
+	if (HasAnyPendingRegistrationTasks())
 	{
 		// Only TickRenderWork is needed here to Launch the PSO precache job via ProcessAsyncRenderStateJobs.
 		constexpr bool bWaitForCompletion = false;
@@ -1897,10 +2361,7 @@ void UFastGeoContainer::OnAsyncCreatePhysicsStateEnd_GameThread()
 	RegisterBodyInstances();
 
 	// Physics work complete - check if all registration systems are done
-	if (!HasAnyPendingCreateTasks())
-	{
-		OnRegisterCompleted();
-	}
+	TryCompleteRegistration();
 }
 
 void UFastGeoContainer::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
@@ -1950,10 +2411,7 @@ void UFastGeoContainer::OnAsyncDestroyPhysicsStateEnd_GameThread()
 	}
 
 	// Physics work complete - check if all unregistration systems are done
-	if (!HasAnyPendingDestroyTasks())
-	{
-		OnUnregisterCompleted();
-	}
+	TryCompleteUnregistration();
 }
 
 void UFastGeoContainer::CollectBodySetupsWithPhysicsMeshesToCreate(TSet<UBodySetup*>& OutBodySetups) const
