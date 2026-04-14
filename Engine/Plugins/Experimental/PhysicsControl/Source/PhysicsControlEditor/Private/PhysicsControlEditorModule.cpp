@@ -4,21 +4,17 @@
 #include "PhysicsControlComponent.h"
 #include "PhysicsControlComponentVisualizer.h"
 #include "OperatorViewer/OperatorViewer.h"
-#include "PhysicsControlAssetActions.h"
 #include "PhysicsControlAssetEditorEditMode.h"
 #include "UnrealEdGlobals.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Features/IModularFeatures.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "PhysicsControlModule"
 
 //======================================================================================================================
 void FPhysicsControlEditorModule::StartupModule()
 {
-	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-	PhysicsControlAssetActions = MakeShared<FPhysicsControlAssetActions>();
-	AssetTools.RegisterAssetTypeActions(PhysicsControlAssetActions.ToSharedRef());
-	
 	FEditorModeRegistry::Get().RegisterMode<FPhysicsControlAssetEditorEditMode>(
 		FPhysicsControlAssetEditorEditMode::ModeName, 
 		LOCTEXT("PhysicsControlAssetEditorMode", "PhysicsControlAsset"), 
@@ -58,12 +54,6 @@ void FPhysicsControlEditorModule::ShutdownModule()
 	}
 	
 	FEditorModeRegistry::Get().UnregisterMode(FPhysicsControlAssetEditorEditMode::ModeName);
-
-	if (FModuleManager::Get().IsModuleLoaded("AssetTools"))
-	{
-		FAssetToolsModule::GetModule().Get().UnregisterAssetTypeActions(
-			PhysicsControlAssetActions.ToSharedRef());
-	}
 
 	if (GUnrealEd)
 	{

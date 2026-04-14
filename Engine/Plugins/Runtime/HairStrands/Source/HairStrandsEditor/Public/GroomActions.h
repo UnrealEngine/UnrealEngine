@@ -15,15 +15,32 @@ class UAssetDefinition_GroomAsset : public UAssetDefinitionDefault
 
 public:
 	// UAssetDefinition Begin
-	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_Groom", "Groom Asset"); }
+	virtual FText GetAssetDisplayName() const override
+	{
+		return NSLOCTEXT("AssetDefinition", "AssetDefinition_Groom", "Groom Asset");
+	}
+
 	virtual FLinearColor GetAssetColor() const override;
-	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UGroomAsset::StaticClass(); }
-	virtual bool CanImport() const override { return true; }
+	
+	virtual TSoftClassPtr<UObject> GetAssetClass() const override
+	{
+		return UGroomAsset::StaticClass();
+	}
+
+	virtual bool CanImport() const override
+	{
+		return true;
+	}
+
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { EAssetCategoryPaths::Physics };
+		static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Physics, NSLOCTEXT("AssetDefinition", "AssetDefinition_GroomSubMenu", "Other"), ECategoryMenuType::Section)
+		};
 		return Categories;
 	}
+
 	virtual UThumbnailInfo* LoadThumbnailInfo(const FAssetData& InAssetData) const override;
 
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;

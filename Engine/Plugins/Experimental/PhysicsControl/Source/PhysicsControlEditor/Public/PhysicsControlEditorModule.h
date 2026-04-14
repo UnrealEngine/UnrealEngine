@@ -24,8 +24,6 @@ public:
 private:
 
 	TArray<FName> VisualizersToUnregisterOnShutdown;
-	TSharedPtr<FPhysicsControlAssetActions> PhysicsControlAssetActions;
-
 	FPhysicsControlOperatorViewer* EditorInterface = nullptr;
 };
 
