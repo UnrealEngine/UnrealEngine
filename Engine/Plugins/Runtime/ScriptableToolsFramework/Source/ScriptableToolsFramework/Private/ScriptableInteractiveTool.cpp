@@ -30,10 +30,6 @@
 
 #include "UObject/EnumProperty.h"
 
-#if WITH_UNREAL_DEVELOPER_TOOLS
-#include "Overlay/SDraggableBoxOverlay.h"
-#endif
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableInteractiveTool)
 
 #define LOCTEXT_NAMESPACE "UScriptableInteractiveTool"
@@ -1365,20 +1361,20 @@ void UScriptableInteractiveTool::SetOverlayWidget(UUserWidget* Widget, bool bMak
 	{
 		if (bMakeDraggable)
 		{
-#if WITH_UNREAL_DEVELOPER_TOOLS
-			TSharedRef<SWidget> WrappedWidget = Widget->TakeDerivedWidget<ScriptableInteractiveToolLocals::SScriptableToolViewportOverlayDragContainer>([](UUserWidget* Widget, TSharedRef<SWidget> Content) {
+			if (ViewportWidgetAPI->MakeDraggableWidgetFunc)
+			{
+				TSharedRef<SWidget> WrappedWidget = Widget->TakeDerivedWidget<ScriptableInteractiveToolLocals::SScriptableToolViewportOverlayDragContainer>([&ViewportWidgetAPI](UUserWidget* Widget, TSharedRef<SWidget> Content) {
 				return SNew(ScriptableInteractiveToolLocals::SScriptableToolViewportOverlayDragContainer, Widget)
 					[
-						SNew(UE::ToolWidgets::SDraggableBoxOverlay)
-						[
-							Content
-						]
+						ViewportWidgetAPI->MakeDraggableWidgetFunc(Content)
 					];
 				});
-#else
-			TSharedRef<SWidget> WrappedWidget = Widget->TakeWidget();
-#endif
-			ViewportWidgetAPI->SetOverlayWidget(WrappedWidget);
+				ViewportWidgetAPI->SetOverlayWidget(WrappedWidget);
+			}
+			else
+			{
+				ViewportWidgetAPI->SetOverlayWidget(Widget->TakeWidget());
+			}
 		}
 		else
 		{
