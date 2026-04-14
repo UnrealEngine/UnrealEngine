@@ -26,6 +26,7 @@
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorGraphValidation.h"
 #include "MetasoundEditorModule.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorSettings.h"
 #include "MetasoundEditorSubsystem.h"
 #include "MetasoundFactory.h"
@@ -148,29 +149,6 @@ namespace Metasound
 				FGraphBuilder::SynchronizeConnections(InBuilder, OutGraph);
 			}
 		} // namespace GraphBuilderPrivate
-
-		// Categories corresponding with POD DataTypes
-		const FName FGraphBuilder::PinCategoryObject = "object"; // Basket for all UObject proxy types (corresponds to multiple DataTypes)
-		const FName FGraphBuilder::PinCategoryBoolean = GetMetasoundDataTypeName<bool>();
-		const FName FGraphBuilder::PinCategoryFloat = GetMetasoundDataTypeName<float>();
-		const FName FGraphBuilder::PinCategoryInt32 = GetMetasoundDataTypeName<int32>();
-		const FName FGraphBuilder::PinCategoryString = GetMetasoundDataTypeName<FString>();
-
-		// Categories corresponding with MetaSound DataTypes with custom visualization
-		const FName FGraphBuilder::PinCategoryAudio = GetMetasoundDataTypeName<FAudioBuffer>();
-		const FName FGraphBuilder::PinCategoryTime = GetMetasoundDataTypeName<FTime>();
-		const FName FGraphBuilder::PinCategoryTimeArray = GetMetasoundDataTypeName<TArray<FTime>>();
-		const FName FGraphBuilder::PinCategoryTrigger = GetMetasoundDataTypeName<FTrigger>();
-		const FName FGraphBuilder::PinCategoryWaveTable = GetMetasoundDataTypeName<WaveTable::FWaveTable>();
-
-		bool FGraphBuilder::IsPinCategoryMetaSoundCustomDataType(FName InPinCategoryName)
-		{
-			return InPinCategoryName == PinCategoryAudio
-				|| InPinCategoryName == PinCategoryTime
-				|| InPinCategoryName == PinCategoryTimeArray
-				|| InPinCategoryName == PinCategoryTrigger
-				|| InPinCategoryName == PinCategoryWaveTable;
-		}
 
 		bool FGraphBuilder::CanInspectPin(const UEdGraphPin* InPin)
 		{
@@ -659,65 +637,6 @@ namespace Metasound
 			return { };
 		}
 
-		FLinearColor FGraphBuilder::GetPinCategoryColor(const FEdGraphPinType& PinType)
-		{
-			const UMetasoundEditorSettings* Settings = GetDefault<UMetasoundEditorSettings>();
-			check(Settings);
-
-			if (PinType.PinCategory == PinCategoryAudio)
-			{
-				return Settings->AudioPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryBoolean)
-			{
-				return Settings->BooleanPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryFloat)
-			{
-				return Settings->FloatPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryInt32)
-			{
-				return Settings->IntPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryObject)
-			{
-				return Settings->ObjectPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryString)
-			{
-				return Settings->StringPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryTime || PinType.PinCategory == PinCategoryTimeArray)
-			{
-				return Settings->TimePinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryTrigger)
-			{
-				return Settings->TriggerPinTypeColor;
-			}
-
-			if (PinType.PinCategory == PinCategoryWaveTable)
-			{
-				return Settings->WaveTablePinTypeColor;
-			}
-
-			// custom colors
-			if (const FLinearColor* Color = Settings->CustomPinTypeColors.Find(PinType.PinCategory))
-			{
-				return *Color;
-			}
-
-			return Settings->DefaultPinTypeColor;
-		}
-
 		Frontend::FInputHandle FGraphBuilder::GetInputHandleFromPin(const UEdGraphPin* InPin)
 		{
 			using namespace Frontend;
@@ -1119,7 +1038,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			using namespace Frontend;
 
-			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 
 			const FMetaSoundFrontendDocumentBuilder& Builder = GetBuilderFromPinChecked(InInputPin).GetConstBuilder();
 			FMetasoundFrontendVertexHandle InputHandle = GetPinVertexHandle(Builder, &InInputPin);
@@ -1629,7 +1548,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			using namespace Frontend;
 
 			FEdGraphPinType PinType;
-			if (const FEdGraphPinType* RegisteredPinType = EditorModule.FindPinType(InVertex.TypeName))
+			if (const FEdGraphPinType* RegisteredPinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(InVertex.TypeName))
 			{
 				PinType = *RegisteredPinType;
 			}
@@ -1683,7 +1602,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool FGraphBuilder::SynchronizePinType(const IMetasoundEditorModule& InEditorModule, UEdGraphPin& InPin, const FName InDataType)
 		{
 			FEdGraphPinType PinType;
-			if (const FEdGraphPinType* RegisteredPinType = InEditorModule.FindPinType(InDataType))
+			if (const FEdGraphPinType* RegisteredPinType = FMetaSoundGraphPanelPinFactory::GetChecked()->FindPinType(InDataType))
 			{
 				PinType = *RegisteredPinType;
 			}
@@ -2243,7 +2162,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			bool bIsNodeDirty = false;
 
-			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+			IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 
 			const FGuid& NodeID = InNode.GetID();
 			TArray<const FMetasoundFrontendVertex*> NodeInputs = InBuilder.FindUserModifiableNodeInputs(NodeID);

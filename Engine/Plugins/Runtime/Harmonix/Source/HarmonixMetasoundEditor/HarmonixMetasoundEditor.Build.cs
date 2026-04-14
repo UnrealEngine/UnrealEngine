@@ -31,6 +31,7 @@ public class HarmonixMetasoundEditor : ModuleRules
 				"HarmonixMetasound",
 				"MetasoundEditor",
 				"MetasoundFrontend",
+				"MetasoundGraphCore",
 				"DetailCustomizations",
 				"Projects"
 			}

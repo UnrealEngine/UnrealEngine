@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "IMetaSoundGraphPanelPinFactory.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundExampleNodeConfiguration.h"
 #include "MetasoundExampleNodeDetailsCustomization.h"
@@ -22,7 +23,8 @@ public:
 
 void FMetasoundExperimentalEditorModule::StartupModule()
 {
-	Metasound::Editor::IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetasoundEditor");
+	using namespace Metasound::Editor;
+	IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 	MetasoundEditorModule.RegisterCustomNodeConfigurationDetailsCustomization(
 		FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName(),
 		[](TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
@@ -35,21 +37,28 @@ void FMetasoundExperimentalEditorModule::StartupModule()
 		{
 			return MakeShareable(new FMappingFunctionNodeConfigurationCustomization(InStructProperty, InNode));
 		});
-	MetasoundEditorModule.RegisterCustomNodeConfigurationDetailsCustomization(		
+	MetasoundEditorModule.RegisterCustomNodeConfigurationDetailsCustomization(
 		FMetaSoundGranulatorNodeConfiguration::StaticStruct()->GetFName(),
 		[](TSharedPtr<IPropertyHandle> InStructProperty, TWeakObjectPtr<UMetasoundEditorGraphNode> InNode)
 		{
 			return MakeShareable(new FGranularNodeConfigurationCustomization(InStructProperty, InNode));
 		});
-	MetasoundEditorModule.RegisterPinType("Enum:CurveFunction", "Int32");
+	TSharedRef<IMetaSoundGraphPanelPinFactory> PinFactory = MetasoundEditorModule.GetGraphPanelPinFactory();
+	PinFactory->RegisterPin("Enum:CurveFunction", FGraphPinParams { .PinCategory = "Int32" });
 }
 
 void FMetasoundExperimentalEditorModule::ShutdownModule()
 {
-	Metasound::Editor::IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<Metasound::Editor::IMetasoundEditorModule>("MetasoundEditor");
-	MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName());
-	MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundMappingFunctionNodeConfiguration::StaticStruct()->GetFName());
-	MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundGranulatorNodeConfiguration::StaticStruct()->GetFName());
+	using namespace Metasound::Editor;
+	if (FModuleManager::Get().IsModuleLoaded(IMetasoundEditorModule::ModuleName))
+	{
+		IMetasoundEditorModule& MetasoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+		MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundWidgetExampleNodeConfiguration::StaticStruct()->GetFName());
+		MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundMappingFunctionNodeConfiguration::StaticStruct()->GetFName());
+		MetasoundEditorModule.UnregisterCustomNodeConfigurationDetailsCustomization(FMetaSoundGranulatorNodeConfiguration::StaticStruct()->GetFName());
+		TSharedRef<IMetaSoundGraphPanelPinFactory> PinFactory = MetasoundEditorModule.GetGraphPanelPinFactory();
+		PinFactory->UnregisterPin("Enum:CurveFunction");
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

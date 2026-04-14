@@ -178,7 +178,7 @@ void UMetasoundEditorGraphMember::InitializeLiteral(bool bForceRebind)
 	using namespace Metasound::Frontend;
 
 	FDataTypeRegistryInfo DataTypeInfo;
-	IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+	IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 	IDataTypeRegistry::Get().GetDataTypeInfo(TypeName, DataTypeInfo);
 	const EMetasoundFrontendLiteralType LiteralType = static_cast<EMetasoundFrontendLiteralType>(DataTypeInfo.PreferredLiteralType);
 
