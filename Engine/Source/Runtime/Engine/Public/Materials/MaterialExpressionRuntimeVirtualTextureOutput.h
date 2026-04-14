@@ -54,7 +54,7 @@ public:
 	//~ Begin UMaterialExpression Interface
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
 	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
-
+	virtual void Build(MIR::FEmitter& Em) override;
 	//~ End UMaterialExpression Interface
 #endif
 
