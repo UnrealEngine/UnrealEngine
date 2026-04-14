@@ -18,10 +18,14 @@
 #include "Engine/Engine.h"
 #endif // WITH_EDITOR
 
+struct FMassEntityManager;
 
 struct FMassSubsystemAccess
 {
-	MASSENTITY_API explicit FMassSubsystemAccess(UWorld* InWorld = nullptr);
+	MASSENTITY_API explicit FMassSubsystemAccess(FMassEntityManager* InEntityManager = nullptr);
+
+	UE_DEPRECATED(5.8, "Use FMassSubsystemAccess(FMassEntityManager*) constructor instead.")
+	MASSENTITY_API explicit FMassSubsystemAccess(UWorld* InWorld);
 
 	//-----------------------------------------------------------------------------
 	// Statically-typed subsystems
@@ -203,7 +207,7 @@ protected:
 		{
 			if constexpr (DoesRequireWorld<T>())
 			{
-				SystemInstance = FetchSubsystemInstance<std::remove_const_t<T>>(World.Get());
+				SystemInstance = FetchSubsystemInstance<std::remove_const_t<T>>(GetWorld());
 			}
 			else
 			{
@@ -226,16 +230,21 @@ protected:
 		USubsystem* SystemInstance = (T*)Subsystems[SystemIndex];
 		if (SystemInstance == nullptr)
 		{
-			SystemInstance = FetchSubsystemInstance(World.Get(), SubsystemClass);
+			SystemInstance = FetchSubsystemInstance(GetWorld(), SubsystemClass);
 			Subsystems[SystemIndex] = SystemInstance;
 		}
 		return Cast<T>(SystemInstance);
 	}
 
+	MASSENTITY_API UWorld* GetWorld() const;
 	MASSENTITY_API bool CacheSubsystem(const uint32 SystemIndex);
 
 	FMassExternalSubsystemBitSet ConstSubsystemsBitSet;
 	FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
 	TArray<USubsystem*> Subsystems;
-	TWeakObjectPtr<UWorld> World;
+
+	/** Non-owning. Lifetime is guaranteed by the owning FMassExecutionContext which holds
+	 *  a TSharedRef<FMassEntityManager>. Raw pointer avoids atomic ref-count overhead on
+	 *  copy (FMassSubsystemAccess is deep-copied when FMassExecutionContext is copied). */
+	FMassEntityManager* EntityManager = nullptr;
 };

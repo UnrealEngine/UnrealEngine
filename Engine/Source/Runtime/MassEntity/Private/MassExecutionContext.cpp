@@ -4,6 +4,8 @@
 #include "MassArchetypeData.h"
 #include "MassEntityManager.h"
 #include "MassEntityLinkFragments.h"
+#include "MassSubsystemAccess.h"
+#include "MassProcessor.h"
 #if WITH_MASSENTITY_DEBUG
 #include "MassDebugger.h"
 #endif // WITH_MASSENTITY_DEBUG
@@ -13,7 +15,7 @@
 // FMassExecutionContext
 //-----------------------------------------------------------------------------
 FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds, const bool bInFlushDeferredCommands)
-	: SubsystemAccess(InEntityManager.GetWorld())
+	: SubsystemAccessPtr(MakeUnique<FMassSubsystemAccess>(&InEntityManager))
 	, DeltaTimeSeconds(InDeltaTimeSeconds)
 	, EntityManager(InEntityManager.AsShared())
 	, bFlushDeferredCommands(bInFlushDeferredCommands)
@@ -23,10 +25,9 @@ FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other)
 	: EntityManager(Other.EntityManager)
 {
-	// we're using assignment operator here as a setup helper, as per operator='s comment.
+	// Delegate to operator= so copy logic lives in one place; operator= intentionally
+	// excludes QueriesStack and processing callbacks (see comment in operator= body).
 	*this = Other;
-
-	QueriesStack.Reset();
 }
 
 FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other, FMassEntityQuery& Query, const TSharedPtr<FMassCommandBuffer>& InCommandBuffer)
@@ -36,6 +37,56 @@ FMassExecutionContext::FMassExecutionContext(const FMassExecutionContext& Other,
 	QueriesStack.Add(Other.QueriesStack.Last());
 	SetDeferredCommandBuffer(InCommandBuffer);
 }
+
+// Hand-written because TUniquePtr<FMassSubsystemAccess> is not copyable (need deep copy via
+// MakeUnique), and because we intentionally skip QueriesStack and processing callbacks — callers
+// manage those explicitly after copy. Every data member of FMassExecutionContext must appear here;
+// if you add a member to the struct, add it to this operator too.
+// @todo MassCore migration: once FMassSubsystemAccess no longer needs to be pimpl'd behind
+// TUniquePtr (i.e. once the MassSubsystemAccess.h include can be removed from this header),
+// revert to an inline member and = default this operator.
+FMassExecutionContext& FMassExecutionContext::operator=(const FMassExecutionContext& Other)
+{
+	if (this != &Other)
+	{
+		LinkedEntityView = Other.LinkedEntityView;
+		CachedIndirectEntityView = Other.CachedIndirectEntityView;
+		SubsystemAccessPtr = MakeUnique<FMassSubsystemAccess>(*Other.SubsystemAccessPtr);
+		DeferredCommandBuffer = Other.DeferredCommandBuffer;
+		EntityListView = Other.EntityListView;
+		EntityCollection = Other.EntityCollection;
+		AuxData = Other.AuxData;
+		DeltaTimeSeconds = Other.DeltaTimeSeconds;
+		CurrentArchetypeCompositionBitSet = Other.CurrentArchetypeCompositionBitSet;
+#if WITH_MASSENTITY_DEBUG
+		DebugColor = Other.DebugColor;
+#endif
+		EntityManager = Other.EntityManager;
+		// Note: QueriesStack is intentionally not copied — callers manage it explicitly.
+		// Note: PreQueryCallbackFunc, PostQueryCallbackFunc, and ChunkQueueFunc are intentionally
+		// not copied — they are set by the processing queue on the copy after construction
+		// (see FProcessorWorker::ExecuteProcessor in MassProcessingQueueTypes.cpp).
+		IteratorSerialNumberGenerator = Other.IteratorSerialNumberGenerator;
+		ExecutionType = Other.ExecutionType;
+		bFlushDeferredCommands = Other.bFlushDeferredCommands;
+		bHasSparseRequirements = Other.bHasSparseRequirements;
+		ArchetypeDataPtr = Other.ArchetypeDataPtr;
+		ChunkEntityIndex = Other.ChunkEntityIndex;
+#if WITH_MASSENTITY_DEBUG
+		DebugExecutionDescription = Other.DebugExecutionDescription;
+		DebugProcessor = Other.DebugProcessor;
+#endif
+		ActiveEntityCreationRequirements = Other.ActiveEntityCreationRequirements;
+		FragmentViews = Other.FragmentViews;
+		ChunkFragmentViews = Other.ChunkFragmentViews;
+		ConstSharedFragmentViews = Other.ConstSharedFragmentViews;
+		SharedFragmentViews = Other.SharedFragmentViews;
+		RequestedSparseElementsAccess = Other.RequestedSparseElementsAccess;
+	}
+	return *this;
+}
+
+FMassExecutionContext::FMassExecutionContext(FMassExecutionContext&& Other) = default;
 
 FMassExecutionContext::~FMassExecutionContext()
 {
@@ -75,7 +126,7 @@ void FMassExecutionContext::SetCurrentArchetype(FMassArchetypeData& Archetype)
 
 bool FMassExecutionContext::CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements)
 {
-	return SubsystemAccess.CacheSubsystemRequirements(SubsystemRequirements);
+	return SubsystemAccessPtr->CacheSubsystemRequirements(SubsystemRequirements);
 }
 
 void FMassExecutionContext::SetEntityCollection(const FMassArchetypeEntityCollection& InEntityCollection)
