@@ -7,6 +7,7 @@
 #include "AssetProcessors/MaterialInstanceAssetProcessor.h"
 #include "AssetProcessors/SkeletalMeshAssetProcessor.h"
 #include "AssetProcessors/StaticMeshAssetProcessor.h"
+#include "AssetProcessors/BlueprintAssetProcessor.h"
 #include "AssetProcessors/TextureAssetProcessor.h"
 
 #include "AssetRegistry/AssetData.h"
@@ -67,6 +68,7 @@ void RegisterDefaultAssetProcessors()
 	Manager.RegisterAssetProcessor<FStaticMeshProcessor>();
 	Manager.RegisterAssetProcessor<FSkeletalMeshProcessor>();
 	Manager.RegisterAssetProcessor<FTextureProcessor>();
+	Manager.RegisterAssetProcessor<FBlueprintProcessor>();
 }
 
 }
