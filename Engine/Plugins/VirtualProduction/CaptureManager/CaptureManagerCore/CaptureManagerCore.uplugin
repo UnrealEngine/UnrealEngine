@@ -61,6 +61,11 @@
 			"Name": "CaptureManagerTakeMetadata",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CaptureMetadataExtraction",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

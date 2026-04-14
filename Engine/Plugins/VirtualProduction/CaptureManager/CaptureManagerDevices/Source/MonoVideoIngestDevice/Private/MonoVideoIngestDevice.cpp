@@ -3,13 +3,11 @@
 #include "MonoVideoIngestDevice.h"
 
 #include "HAL/FileManager.h"
+#include "MonoVideoMetadataExtractor.h"
 #include "Settings/CaptureManagerSettings.h"
-#include "ImageUtils.h"
 
-#include "Misc/MessageDialog.h"
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
-#include "Utils/CaptureExtractTimecode.h"
 
 #include "VideoLiveLinkDeviceLog.h"
 
@@ -239,10 +237,6 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 {
 	using namespace UE::CaptureManager;
 
-	FTakeMetadata TakeMetadata;
-
-	FFileStatData FileData = IFileManager::Get().GetStatData(*InCurrentTakeFile);
-
 	FString FileNameFormat = GetSettings()->VideoDiscoveryExpression.Value;
 	FString FileName = FPaths::GetBaseFilename(InCurrentTakeFile);
 
@@ -253,9 +247,7 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 	if (FileNameFormat != "<Auto>")
 	{
 		FTakeDiscoveryExpressionParser TokenParser(FileNameFormat, FileName, UE::MonoVideoLiveLinkDevice::Private::Delimiters);
-		bool bParse = TokenParser.Parse();
-
-		if (!bParse)
+		if (!TokenParser.Parse())
 		{
 			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to match the specified format (%ls) with the video file (%ls)", *(FileNameFormat), *InCurrentTakeFile);
 			return {};
@@ -264,11 +256,6 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		SlateName = TokenParser.GetSlateName();
 		TakeNumber = TokenParser.GetTakeNumber();
 		Name = TokenParser.GetName();
-	}
-
-	if (SlateName.IsEmpty())
-	{
-		SlateName = MoveTemp(FileName);
 	}
 
 	if (TakeNumber == INDEX_NONE)
@@ -281,84 +268,55 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 		Name = TEXT("video");
 	}
 
-	TakeMetadata.Version.Major = 4;
-	TakeMetadata.Version.Minor = 1;
+	FExtractionConfig ExtractionConfig;
+	if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
+	{
+		if (CaptureManagerSettings->bEnableThirdPartyEncoder && !CaptureManagerSettings->ThirdPartyEncoder.FilePath.IsEmpty())
+		{
+			ExtractionConfig.bUseFFprobe = CaptureManagerSettings->bEnableThirdPartyEncoder;
+			ExtractionConfig.FFmpegPath = CaptureManagerSettings->ThirdPartyEncoder.FilePath;
+		}
+	}
 
-	TakeMetadata.Slate = MoveTemp(SlateName);
-	TakeMetadata.TakeNumber = TakeNumber;
+	FMonoVideoDescriptor Descriptor;
+	Descriptor.VideoFilePath = InCurrentTakeFile;
+	Descriptor.Slate = SlateName;
+	Descriptor.TakeNumber = TakeNumber;
 
-	// Create new guid
-	TakeMetadata.UniqueId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
-	TakeMetadata.DateTime = FileData.CreationTime;
-	TakeMetadata.Device.Model = TEXT("MonoVideo");
-	
-	FTakeMetadata::FVideo Video;
+	TValueOrError<FTakeMetadata, EMonoVideoExtractionError> Result = ExtractMonoVideoMetadata(MoveTemp(Descriptor), ExtractionConfig);
+
+	if (Result.HasError())
+	{
+		UE_LOGF(LogVideoLiveLinkDevice, Error, "Failed to extract metadata for video file \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
+		return {};
+	}
+
+	FTakeMetadata TakeMetadata = Result.StealValue();
+
+	// The Core extractor derives Video.Name from the file path. Override with the
+	// name resolved from the device's discovery expression parser.
+	if (TakeMetadata.Video.Num() > 0)
+	{
+		TakeMetadata.Video[0].Name = MoveTemp(Name);
+
+		if (!TakeMetadata.Video[0].TimecodeStart.IsSet())
+		{
+			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file \"%ls\".", *FPaths::GetCleanFilename(InCurrentTakeFile));
+		}
+
+		if (FMath::IsNearlyZero(TakeMetadata.Video[0].FrameRate))
+		{
+			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
+		}
+	}
+
+	// Thumbnail extraction is device-specific (not part of the Core extractor)
 	FVideoDeviceThumbnailExtractor ThumbnailExtractor;
 	TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InCurrentTakeFile);
-
 	if (RawImageOpt.IsSet())
 	{
 		TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
 	}
-
-	Video.Name = MoveTemp(Name);
-	Video.Format = FPaths::GetExtension(InCurrentTakeFile);
-	Video.Path = InCurrentTakeFile;
-	Video.PathType = FTakeMetadata::FVideo::EPathType::File;
-
-	FCaptureExtractVideoInfo::FResult ExtractResult = FCaptureExtractVideoInfo::Create(Video.Path);
-
-	if (ExtractResult.HasValue())
-	{
-		FCaptureExtractVideoInfo VideoFileInfo = ExtractResult.StealValue();
-		FString TimecodeStartString = VideoFileInfo.GetTimecode().ToString();
-		Video.TimecodeStart = TimecodeStartString;
-		Video.FrameRate = static_cast<float>(VideoFileInfo.GetFrameRate().AsDecimal());
-
-		switch (VideoFileInfo.GetVideoOrientation())
-		{
-			case EMediaOrientation::CW90:
-				Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW90;
-				break;
-			case EMediaOrientation::CW180:
-				Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW180;
-				break;
-			case EMediaOrientation::CW270:
-				Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW270;
-				break;
-			default:
-				Video.Orientation = FTakeMetadata::FVideo::EOrientation::Original;
-		}
-
-		if (VideoFileInfo.ContainsAudio())
-		{
-			FTakeMetadata::FAudio Audio;
-			Audio.Name = TEXT("audio");
-			Audio.Path = InCurrentTakeFile;
-			Audio.Duration = VideoFileInfo.GetAudioDurationSeconds();
-
-			Audio.TimecodeStart = TimecodeStartString;
-			Audio.TimecodeRate = Video.FrameRate;
-
-			TakeMetadata.Audio.Add(MoveTemp(Audio));
-		}
-	}
-	else
-	{
-		UE_LOGF(LogVideoLiveLinkDevice, Error, "Failed to read metadata for video file \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
-	}
-
-	if (!Video.TimecodeStart.IsSet())
-	{
-		UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file \"%ls\".", *FPaths::GetCleanFilename(InCurrentTakeFile));
-	}
-
-	if (FMath::IsNearlyZero(Video.FrameRate))
-	{
-		UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: \"%ls\"", *FPaths::GetCleanFilename(InCurrentTakeFile));
-	}
-
-	TakeMetadata.Video.Add(Video);
 
 	return TakeMetadata;
 }

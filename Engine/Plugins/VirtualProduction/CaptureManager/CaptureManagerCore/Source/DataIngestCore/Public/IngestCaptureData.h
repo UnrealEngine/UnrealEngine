@@ -55,6 +55,9 @@ struct FIngestCaptureData
 	TArray<FVideo> Depth;
 	TArray<FAudio> Audio;
 	TArray<FCalibration> Calibration;
+
+	/** Converts all relative paths to absolute using InBasePath. */
+	UE_API void MakePathsAbsolute(const FString& InBasePath);
 };
 
 namespace UE::CaptureManager::IngestCaptureData
