@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CompositePassBase.h"
+#include "Tickable.h"
 
 #include "CompositePassMasking.generated.h"
 
@@ -18,9 +19,21 @@ enum class ECompositeColorChannel : uint8
 	Alpha
 };
 
+/** Masking source mode. */
+UENUM(BlueprintType)
+enum class ECompositeMaskingMode : uint8
+{
+	Texture = 0  UMETA(ToolTip = "Use a texture as the mask source."),
+	Geometry = 1 UMETA(ToolTip = "Render selected meshes as a geometry mask via custom render pass."),
+};
+
+class AActor;
+class UPrimitiveComponent;
+class UCompositeSceneCapture2DComponent;
+
 /** Alpha masking pass. */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Masking"))
-class UCompositePassMasking : public UCompositePassBase
+class UCompositePassMasking : public UCompositePassBase, public FTickableGameObject
 {
 	GENERATED_BODY()
 
@@ -35,15 +48,85 @@ public:
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
+	//~ Begin UObject Interface
+	UE_API virtual void BeginDestroy() override;
+
+#if WITH_EDITOR
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	//~ End UObject Interface
+
+	//~ Begin FTickableGameObject Interface
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool IsTickableWhenPaused() const override { return true; }
+	UE_API virtual bool IsTickableInEditor() const override { return true; }
+	UE_API virtual ETickableTickType GetTickableTickType() const override;
+	UE_API virtual bool IsTickable() const override;
+	UE_API virtual UWorld* GetTickableGameObjectWorld() const override;
+	UE_API virtual TStatId GetStatId() const override;
+	//~ End FTickableGameObject Interface
+
+	/** Get the masking mode. */
+	UFUNCTION(BlueprintGetter)
+	UE_API ECompositeMaskingMode GetMaskingMode() const { return MaskingMode; }
+
+	/** Set the masking mode. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetMaskingMode(ECompositeMaskingMode InMaskingMode);
+
+	/** Get mask actors. */
+	UFUNCTION(BlueprintGetter)
+	UE_API const TArray<TSoftObjectPtr<AActor>>& GetMaskActors() const;
+
+	/** Set mask actors. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetMaskActors(TArray<TSoftObjectPtr<AActor>> InMaskActors);
+
+	/** Get whether mask meshes are visible in scene capture only. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool IsVisibleInSceneCaptureOnly() const;
+
+	/** Set whether mask meshes are visible in scene capture only. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetVisibleInSceneCaptureOnly(bool bInVisible);
+
+	/** Get the render target resolution for the geometry mask. */
+	UFUNCTION(BlueprintGetter)
+	UE_API FIntPoint GetRenderTargetResolution() const { return RenderTargetResolution; }
+
+	/** Set the render target resolution for the geometry mask. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetRenderTargetResolution(FIntPoint InRenderTargetResolution);
+
+private:
+	/** Masking source mode. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskingMode, BlueprintSetter = SetMaskingMode, Interp, Category = "Composite", meta = (AllowPrivateAccess = true))
+	ECompositeMaskingMode MaskingMode;
+
 public:
 	/** Masking texture. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses = "/Script/Engine.Texture2D, /Script/MediaAssets.MediaTexture", EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
 	TObjectPtr<UTexture> MaskTexture;
 
 	/** Color channel used as the mask source. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", meta = (EditCondition = "MaskingMode == ECompositeMaskingMode::Texture", EditConditionHides))
 	ECompositeColorChannel MaskSource;
 
+private:
+	/** Actors whose mesh primitives are rendered as a geometry mask. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetMaskActors, BlueprintSetter = SetMaskActors, Category = "Composite", meta = (AllowPrivateAccess = true, EditCondition = "MaskingMode == ECompositeMaskingMode::Geometry", EditConditionHides))
+	TArray<TSoftObjectPtr<AActor>> MaskActors;
+
+	/** Render target resolution for the geometry mask scene capture. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetRenderTargetResolution, BlueprintSetter = SetRenderTargetResolution, Interp, Category = "Composite", meta = (AllowPrivateAccess = true, EditCondition = "MaskingMode == ECompositeMaskingMode::Geometry", EditConditionHides))
+	FIntPoint RenderTargetResolution;
+
+	/** Visibility setting applied to mask actors. By default, mask meshes will only be visible in scene captures. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibleInSceneCaptureOnly, BlueprintSetter = SetVisibleInSceneCaptureOnly, Category = "Composite", meta = (AllowPrivateAccess = true, EditCondition = "MaskingMode == ECompositeMaskingMode::Geometry", EditConditionHides))
+	bool bVisibleInSceneCaptureOnly;
+
+public:
 	/** Color is divided by its alpha channel before masking, and multiplied again after. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	bool bUnpremult;
@@ -51,6 +134,23 @@ public:
 	/** Invert mask alpha. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite")
 	bool bInvert;
+
+private:
+	/** Find or create the scene capture component from the owning composite actor. Configures it as custom render pass on creation. */
+	UCompositeSceneCapture2DComponent* FindOrCreateSceneCaptureComponent() const;
+
+#if WITH_EDITORONLY_DATA
+	/** Cached masking mode from PreEditChange, used to detect transitions in PostEditChangeProperty. */
+	ECompositeMaskingMode PreEditMaskingMode = ECompositeMaskingMode::Texture;
+#endif
+
+	/** Update scene capture visibility on mask actor primitives. */
+	void UpdatePrimitiveVisibilityState(bool bInVisibleInSceneCaptureOnly) const;
+
+	/** Restore scene capture visibility on mask actor primitives to class defaults. */
+	void RestorePrimitiveVisibilityState() const;
+
+	friend class FCompositePassMaskingCustomization;
 };
 
 namespace UE
