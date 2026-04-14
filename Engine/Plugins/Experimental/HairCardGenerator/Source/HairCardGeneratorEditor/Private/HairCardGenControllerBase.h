@@ -6,7 +6,7 @@
 #include "GroomCacheData.h"
 #include "Containers/Map.h"
 #include "Templates/Tuple.h"
-
+#include "HairCardGenTypes.h"
 
 #include "HairCardGenControllerBase.generated.h"
 
@@ -76,14 +76,58 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
 	bool LoadSettings(const UHairCardGeneratorPluginSettings* GeneratorSettings);
 
-	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	TArray<float> GenerateCardsGeometry();
+	// ---- Per-group stage ufunctions ----
 
+	/** Pure compute. Returns clump assignment via OutClumpData (bool-first + pure-out). */
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	TArray<int32> GenerateClumps(const int GroupId = -1);
+	bool GenerateClumps(int32 GroupId, FHairCardClumpData& OutClumpData);
 
+	/** Pure compute. Builds in-memory geometry_opt state from clump data. */
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	TArray<int> SetOptimizations(const int GroupId = -1);
+	bool SetOptimizations(int32 GroupId, const FHairCardClumpData& ClumpData);
+
+	/** Pure compute. Returns card geometry via OutGeomData (bool-first + pure-out). */
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool GenerateCardsGeometry(FHairCardGeomData& OutGeomData, FHairCardMeshData& OutMeshData, int32& OutCardCount);
+
+	/** Pure compute. Returns texture cluster assignment via OutClusterData (bool-first + pure-out). */
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool ClusterTextures(int32 GroupId, const FHairCardGeomData& GeomData, const FHairCardMeshData& MeshData,
+	                     FHairCardTextureClusterData& OutClusterData);
+
+	// ---- Cross-group stage ufunctions ----
+
+	/** Pure compute. Receives all-group data; returns atlas layout and per-vertex atlas UVs (bool-first + pure-out). */
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool GenerateTextureLayout(const TArray<FHairCardGeomData>& AllGeomData,
+	                           const TArray<FHairCardMeshData>& AllMeshData,
+	                           const TArray<FHairCardTextureClusterData>& AllClusterData,
+	                           FHairCardAtlasLayoutData& OutLayoutData,
+	                           FHairCardAtlasBinpackData& OutBinpackData,
+	                           FHairCardAtlasUVData& OutAtlasUVData);
+
+	/** Pure compute. Renders texture atlases to disk. */
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool GenerateTextureAtlases(const TArray<FHairCardGeomData>& AllGeomData,
+	                            const TArray<FHairCardMeshData>& AllMeshData,
+	                            const TArray<FHairCardTextureClusterData>& AllClusterData,
+	                            const FHairCardAtlasLayoutData& LayoutData,
+								const FHairCardAtlasBinpackData& BinpackData,
+	                            const float WidthScale = -1);
+
+	/** Pure compute. Writes the static mesh asset. */
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool GenerateMesh(UStaticMesh* StaticMesh,
+	                  const TArray<FHairCardGeomData>& AllGeomData,
+	                  const TArray<FHairCardMeshData>& AllMeshData,
+	                  const TArray<FHairCardTextureClusterData>& AllClusterData,
+	                  const FHairCardAtlasLayoutData& LayoutData);
+
+	// ---- Geometry generation internal functions ----
+
+	/** Returns num sub-cards per clump optimizer; available after SetOptimizations. */
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	TArray<int32> GetNumCardsPerClump();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
 	TArray<float> GetAverageCurve(const int Id, const int Cid);
@@ -91,23 +135,37 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
 	void SetInterpolatedAvgCurve(const int Id, const int Cid, const TArray<float>& Points);
 
-	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	TArray<int32> ClusterTextures(int GroupIndex);
+	// ---- Save / Load ufunctions ----
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	TArray<float> GenerateTextureLayout();
+	bool SaveClumpData(int32 GroupId, const FHairCardClumpData& ClumpData);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool GenerateTextureAtlases(const float WidthScale = -1);
+	bool LoadClumpData(int32 GroupId, FHairCardClumpData& OutClumpData);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool GenerateMesh(UStaticMesh* StaticMesh);
+	bool SaveCardData(int32 GroupId, const FHairCardGeomData& GeometryData, const FHairCardMeshData& MeshData, int32 CardCount);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool TestWriteFbxMesh();
+	bool LoadCardData(int32 GroupId, FHairCardGeomData& OutGeomData, FHairCardMeshData& OutMeshData, int32& OutCardCount);
 
 	UFUNCTION(BlueprintImplementableEvent, Category = Python)
-	bool CheckClusterTextures(int GroupIndex);
+	bool SaveTextureClusterData(int32 GroupId, const FHairCardTextureClusterData& TexClusterData);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool LoadTextureClusterData(int32 GroupId, FHairCardTextureClusterData& OutTexClusterData);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool SaveAtlasLayoutData(const FHairCardAtlasLayoutData& LayoutData);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool LoadAtlasLayoutData(FHairCardAtlasLayoutData& OutLayoutData);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool SaveAtlasBinpackData(const FHairCardAtlasBinpackData& BinpackData);
+
+	UFUNCTION(BlueprintImplementableEvent, Category = Python)
+	bool LoadAtlasBinpackData(FHairCardAtlasBinpackData& OutBinpackData);
 
 	// Helper C++ function for building a static mesh from verts/faces, etc.
 	UFUNCTION(BlueprintCallable, Category = Python)
