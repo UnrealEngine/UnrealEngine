@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAFAnimNodeProvider.h"
+
+#include "IGameplayProvider.h"
 #include "ObjectTrace.h"
 
 namespace TraceServices
@@ -55,7 +57,7 @@ void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double Recor
 }
 
 
-void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 Type, uint32 NameId, TConstArrayView<uint8> Value)
+void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 Type, uint64 StructType, uint32 NameId, TConstArrayView<uint8> Value)
 {
 	EditAccessCheck();
     
@@ -75,6 +77,16 @@ void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double Record
 	ValueData.NodeId = NodeId;
 	ValueData.NameId = NameId;
 	ValueData.Type = Type;
+	if (StructType != 0)
+	{
+		if (const IGameplayProvider* GameplayProvider = Session.ReadProvider<IGameplayProvider>("GameplayProvider"))
+		{
+			GameplayProvider->BeginRead();
+			const FObjectInfo& StructInfo = GameplayProvider->GetObjectInfo(StructType);
+			GameplayProvider->EndRead();
+			ValueData.StructType = FindObject<UScriptStruct>(nullptr, StructInfo.PathName);
+		}
+	}
 	ValueData.Value = Value;
 
 	(*Data)->NodeValueTimeline.AppendEvent(ProfileTime, ValueData);

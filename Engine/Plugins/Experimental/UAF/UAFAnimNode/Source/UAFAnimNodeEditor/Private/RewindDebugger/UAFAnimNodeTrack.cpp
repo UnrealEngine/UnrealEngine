@@ -16,6 +16,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFTransitionNodeData.h"
 #include "IAnimationProvider.h"
+#include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Misc/PackageName.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAnimNodeTrack)
@@ -206,8 +207,13 @@ bool FUAFAnimNodeTrack::UpdateInternal()
 						if (NodeValueData.NodeId == NodeId)
 						{
 							FName PropertyName = AnimationProvider->GetName(NodeValueData.NameId);
+							
 							FPropertyBagPropertyDesc PropertyDesc(PropertyName, static_cast<EPropertyBagPropertyType>(NodeValueData.Type), UObject::StaticClass());
-
+							if (NodeValueData.StructType)
+							{
+								PropertyDesc.ValueTypeObject = NodeValueData.StructType;
+							}
+							
 							DetailsObject->Properties.AddProperties({ PropertyDesc });
 
 							switch (static_cast<EPropertyBagPropertyType>(NodeValueData.Type))
@@ -215,13 +221,13 @@ bool FUAFAnimNodeTrack::UpdateInternal()
 							case EPropertyBagPropertyType::Bool:
 								if (ensure(NodeValueData.Value.Num() == sizeof(bool)))
 								{
-									DetailsObject->Properties.SetValueBool(PropertyName, *reinterpret_cast<const bool*>(&NodeValueData.Value[0]));
+									DetailsObject->Properties.SetValueBool(PropertyName, *reinterpret_cast<const bool*>(NodeValueData.Value.GetData()));
 								}
 								break;
 							case EPropertyBagPropertyType::Double:
 								if (ensure(NodeValueData.Value.Num() == sizeof(double)))
 								{
-									DetailsObject->Properties.SetValueDouble(PropertyName, *reinterpret_cast<const double*>(&NodeValueData.Value[0]));
+									DetailsObject->Properties.SetValueDouble(PropertyName, *reinterpret_cast<const double*>(NodeValueData.Value.GetData()));
 								}
 								break;
 							case EPropertyBagPropertyType::Object:
@@ -229,7 +235,7 @@ bool FUAFAnimNodeTrack::UpdateInternal()
 								if (ensure(NodeValueData.Value.Num() == sizeof(uint64)))
 								{
 									UObject* Asset = nullptr;
-									const uint64 ObjectId = *reinterpret_cast<const uint64*>(&NodeValueData.Value[0]);
+									const uint64 ObjectId = *reinterpret_cast<const uint64*>(NodeValueData.Value.GetData());
 									const FObjectInfo& AssetInfo = GameplayProvider->GetObjectInfo(ObjectId);
 									const FString PackagePathString = FPackageName::ObjectPathToPackageName(FString(AssetInfo.PathName));
 
@@ -248,6 +254,24 @@ bool FUAFAnimNodeTrack::UpdateInternal()
 									}
 
 									DetailsObject->Properties.SetValueObject(PropertyName, Asset);
+								}
+								break;
+							}
+							case EPropertyBagPropertyType::Struct:
+							{
+								if (NodeValueData.StructType)
+								{
+									TArray<uint8> DeserializedStruct;
+									DeserializedStruct.SetNum(NodeValueData.StructType->GetStructureSize());
+									NodeValueData.StructType->InitializeStruct(DeserializedStruct.GetData());
+									TArray<uint8> ValueArray(NodeValueData.Value.GetData(), NodeValueData.Value.Num());
+									FMemoryReader StructReader(ValueArray);
+									FObjectAsTraceIdProxyArchiveReader Reader(StructReader, GameplayProvider);
+									NodeValueData.StructType->SerializeBin(Reader, DeserializedStruct.GetData());
+								
+									DetailsObject->Properties.SetValueStruct(PropertyName,FConstStructView(NodeValueData.StructType, DeserializedStruct.GetData()));
+									
+									NodeValueData.StructType->DestroyStruct(DeserializedStruct.GetData());
 								}
 								break;
 							}

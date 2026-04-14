@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "RewindDebugger/UAFTrace.h"
+#include "StructUtils/StructView.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -23,6 +24,7 @@ namespace UE::UAF
 	UE_API void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, FName PropertyName, bool Value);
 	UE_API void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, FName PropertyName, double Value);
 	UE_API void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, FName PropertyName, const UObject* Value);
+	UE_API void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, FName PropertyName, FStructView Value);
 }
 
 #define UAF_TRACE_ANIMOPS(AnimOps, AssetInstance, Object) UE::UAF::TraceAnimOps(AnimOps, AssetInstance, Object);

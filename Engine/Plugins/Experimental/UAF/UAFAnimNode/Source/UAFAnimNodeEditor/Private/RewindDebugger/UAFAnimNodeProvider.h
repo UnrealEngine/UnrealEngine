@@ -67,6 +67,7 @@ struct FAnimNodeValueData
 	uint32 NameId;
 	uint8 Type;
 	TArray<uint8, TInlineAllocator<8>> Value;
+	const UScriptStruct* StructType = nullptr;
 };
 
 
@@ -127,7 +128,7 @@ public:
 	
 	void AppendAnimOpList(double ProfileTime, double RecordingTime, uint64 ObjectInstanceId, uint64 GraphInstanceId, const TArrayView<const uint8>& ListData);
 	void AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId, float TotalWeight);
-	void AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 TypeId, uint32 NameId, TConstArrayView<uint8> Value);
+	void AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 TypeId, uint64 StructType, uint32 NameId, TConstArrayView<uint8> Value);
 	
 	void EnumerateEvaluationGraphs(uint64 OuterObjectId, TFunctionRef<void(uint64 GraphInstanceId)> Callback) const;
 	
