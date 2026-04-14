@@ -1988,13 +1988,13 @@ void UMaterialExpressionFontSample::Build(MIR::FEmitter& Em)
 	// if we can't throw the error below, attempt to thwart the error by using the default font
 	if (!Font)
 	{
-		UE_LOG(LogMaterial, Log, TEXT("Using default font instead of real font!"));
+		UE_LOGF(LogMaterial, Log, "Using default font instead of real font!");
 		Font = GEngine->GetMediumFont();
 		FontTexturePage = 0;
 	}
 	else if (!Font->Textures.IsValidIndex(FontTexturePage))
 	{
-		UE_LOG(LogMaterial, Log, TEXT("Invalid font page %d. Max allowed is %d"), FontTexturePage, Font->Textures.Num());
+		UE_LOGF(LogMaterial, Log, "Invalid font page %d. Max allowed is %d", FontTexturePage, Font->Textures.Num());
 		FontTexturePage = 0;
 	}
 #endif
@@ -4416,7 +4416,7 @@ void UMaterialExpressionSkyLightEnvMapSample::Build(MIR::FEmitter& Em)
 {
 	if (Material->bIsSky)
 	{
-		UE_LOG(LogMaterial, Warning, TEXT("Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game."));
+		UE_LOGF(LogMaterial, Warning, "Using SkyLightEnvMapSample from a IsSky material can result in visual artifact. For instance, if the previous frame capture was super bright, it might leak onto a new frame, e.g. transtion from menu to game.");
 	}
 
 	FValueRef DirectionValue = Em.InputDefaultFloat3(&Direction, FVector3f(0.0f, 0.0f, 1.0f));

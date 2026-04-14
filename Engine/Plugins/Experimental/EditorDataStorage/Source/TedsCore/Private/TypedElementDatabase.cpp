@@ -2250,7 +2250,7 @@ void UEditorDataStorage::TickCooperativeTasks()
 						// under heavy load this can trigger for even well behaving tasks. It's also possible that the OS takes control away from
 						// the editor for a while to give other programs a chance to run which can also cause spikes. This becomes useful if there's
 						// a pattern of frequent runs going over budget.
-						UE_LOG(LogEditorDataStorage, Verbose, TEXT("Time sliced task: '%s' took %.2fms, but was allotted %.2fms"),
+						UE_LOGF(LogEditorDataStorage, Verbose, "Time sliced task: '%ls' took %.2fms, but was allotted %.2fms",
 							*CurrentTask.Name.ToString(), TaskDuration.GetTotalMilliseconds(), RemainingTime.GetTotalMilliseconds());
 					}
 				}

@@ -51,7 +51,7 @@ UMovieGraphPipeline::UMovieGraphPipeline()
 
 void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMovieGraphInitConfig& InitConfig)
 {
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Initializing MovieGraph Render"));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Initializing MovieGraph Render");
 	if (!ensureAlwaysMsgf(InJob, TEXT("MovieGraph cannot be initialized with a null job. Aborting.")))
 	{
 		//Shutdown(true);
@@ -140,7 +140,7 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	else
 	{
 		// Although the evaluated graph was created for Unreal Insights, it will lead to a general failure to initialize the pipeline.
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to initialize Movie Pipeline. The following error(s) were encountered: %s"), *OutError);
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to initialize Movie Pipeline. The following error(s) were encountered: %ls", *OutError);
 	}
 
 	//for (ULevelStreaming* Level : GetWorld()->GetStreamingLevels())
@@ -150,18 +150,18 @@ void UMovieGraphPipeline::Initialize(UMoviePipelineExecutorJob* InJob, const FMo
 	//	if (StreamingClass == ULevelStreamingDynamic::StaticClass())
 	//	{
 	//		const FString NonPrefixedLevelName = UWorld::StripPIEPrefixFromPackageName(Level->GetWorldAssetPackageName(), GetWorld()->StreamingLevelsPrefix);
-	//		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Sub-level '%s' is set to blueprint streaming and will not be visible during a render unless a Sequencer Visibility Track controls its visibility or you have written other code to handle loading it."),
+	//		UE_LOGF(LogMovieRenderPipeline, Warning, "Sub-level '%ls' is set to blueprint streaming and will not be visible during a render unless a Sequencer Visibility Track controls its visibility or you have written other code to handle loading it.",
 	//			*NonPrefixedLevelName);
 	//	}
 	//}
 
 	// ToDo: Print some information, Job Name, Level Sequence, etc.
-	UE_LOG(LogMovieRenderPipeline, Log, TEXT("Finished initializing MovieGraph Render"));
+	UE_LOGF(LogMovieRenderPipeline, Log, "Finished initializing MovieGraph Render");
 
 	const bool bNoShotsToRender = ActiveShotList.Num() == 0;
 	if (bNoShotsToRender)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("No shots detected to render. Either all outside playback range, or disabled via shot mask. Shutting down."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "No shots detected to render. Either all outside playback range, or disabled via shot mask. Shutting down.");
 	}
 
 	// If shutting down immediately, we'll transition directly to finish as there is no work to do.
@@ -200,7 +200,7 @@ void UMovieGraphPipeline::DuplicateJobAndConfiguration()
 
 		if (!GeneratedGraph)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("DuplicateJobAndConfiguration: Failed to generate graph from Basic config. The job will have no graph configuration."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "DuplicateJobAndConfiguration: Failed to generate graph from Basic config. The job will have no graph configuration.");
 		}
 
 		// Pre-populate the duplication map so DuplicateConfigRecursive skips these already-transient graphs
@@ -339,12 +339,12 @@ void UMovieGraphPipeline::LoadPreviewWidget()
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to create Preview Screen UMG Widget. No in-game overlay available."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to create Preview Screen UMG Widget. No in-game overlay available.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to find Preview Screen UMG Widget class. No in-game overlay available."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to find Preview Screen UMG Widget class. No in-game overlay available.");
 	}
 }
 
@@ -474,7 +474,7 @@ void UMovieGraphPipeline::UpdateLayerContentsInRenderLayerSubsystem(const UMovie
 
 					if (!bFoundModifiedCollection)
 					{
-						UE_LOG(LogMovieRenderPipeline, Warning, TEXT("The modifier '%s' specified a collection '%s', but the collection couldn't be found."),
+						UE_LOGF(LogMovieRenderPipeline, Warning, "The modifier '%ls' specified a collection '%ls', but the collection couldn't be found.",
 							*CollectionModifierInstance->GetName(), *ModifiedCollectionName.ToString());
 					}
 				}
@@ -549,7 +549,7 @@ void UMovieGraphPipeline::BuildShotListFromDataSource()
 		else
 		{
 			GraphTimeStepInstances.Add(NewObject<UMovieGraphLinearTimeStep>(this));
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("The shot '%s' specified a time step of type '%s', but it could not be loaded. Defaulting to linear."),
+			UE_LOGF(LogMovieRenderPipeline, Warning, "The shot '%ls' specified a time step of type '%ls', but it could not be loaded. Defaulting to linear.",
 				*Shot->OuterName, *SamplingMethodNode->SamplingMethodClass.GetAssetName());
 		}
 		
@@ -619,7 +619,7 @@ void UMovieGraphPipeline::OnEngineTickBeginFrame()
 	LLM_SCOPE_BYNAME(TEXT("MovieGraphBeginFrame"));
 
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("MovieGraph OnEngineTickBeginFrame"));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "MovieGraph OnEngineTickBeginFrame");
 	switch (PipelineState)
 	{
 	case EMovieRenderPipelineState::Uninitialized:
@@ -663,7 +663,7 @@ void UMovieGraphPipeline::TickProducingFrames()
 	
 	if (bShutdownRequested)
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph TickProducingFrames: Async Shutdown Requested, abandoning remaining work and moving to Finalize."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph TickProducingFrames: Async Shutdown Requested, abandoning remaining work and moving to Finalize.");
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 		return;
 	}
@@ -756,7 +756,7 @@ void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 	// This step assumes you have produced data and filled the data structures.
 	check(PipelineState == EMovieRenderPipelineState::Export);
 	
-	UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] PostFinalize Export (Start)."), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] PostFinalize Export (Start).", GFrameCounter);
 
 	// Loop through any extensions (such as XML export) and let them export using all of the
 	// data that was generated during this run such as containers, output names and lengths.
@@ -786,7 +786,7 @@ void UMovieGraphPipeline::TickPostFinalizeExport(const bool bInForceFinish)
 		FPlatformProcess::Sleep(1.f);
 	} while (true);
 
-	UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] PostFinalize Export (End)."), GFrameCounter);
+	UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] PostFinalize Export (End).", GFrameCounter);
 
 	// If an output container is still working, we'll early out to keep the UI responsive.
 	// If they've forced a finish this will have to be true before we can reach this block.
@@ -848,11 +848,11 @@ void UMovieGraphPipeline::StartUnrealInsightsCapture(UMovieGraphEvaluatedConfig*
 	if (bTraceStarted)
 	{
 		bDidStartInsightsCapture = true;
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Started capturing UnrealInsights trace file to %s"), *FinalFilePath);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Started capturing UnrealInsights trace file to %ls", *FinalFilePath);
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to start capturing UnrealInsights trace. Is there already a trace session in progress?"));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to start capturing UnrealInsights trace. Is there already a trace session in progress?");
 	}
 }
 
@@ -1033,7 +1033,7 @@ void UMovieGraphPipeline::TeardownShot(const TObjectPtr<UMoviePipelineExecutorSh
 	// tick the new shot will be initialized and processed.
 	if (CurrentShotIndex >= (ActiveShotList.Num() - 1))
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Finished rendering last shot. Moving to Finalize to finish writing items to disk."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Finished rendering last shot. Moving to Finalize to finish writing items to disk.");
 		TransitionToState(EMovieRenderPipelineState::Finalize);
 	}
 
@@ -1063,7 +1063,7 @@ void UMovieGraphPipeline::SetSoloShot(const TObjectPtr<UMoviePipelineExecutorSho
 	// such as re-using shots or using different parts of shots. To resolve this, we expand the entire tree needed for a given range, render it, and then restore the original
 	// values before moving onto the next shot so that each shot has no effect on the others.
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Expanding Shot %d/%d (Shot: %s Camera: %s)"), CurrentShotIndex + 1, ActiveShotList.Num(), *InShot->OuterName, *InShot->InnerName);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Expanding Shot %d/%d (Shot: %ls Camera: %ls)", CurrentShotIndex + 1, ActiveShotList.Num(), *InShot->OuterName, *InShot->InnerName);
 
 		// Enable the one hierarchy we do want for rendering. We will re-disable it later when we restore the current Sequence state.
 		GetDataSourceInstance()->UnmuteShot(InShot);
@@ -1111,7 +1111,7 @@ void UMovieGraphPipeline::ExpandShot(const TObjectPtr<UMoviePipelineExecutorShot
 	FFrameTime StartTimeInRoot = FFrameRate::TransformTime(InShot->ShotInfo.TotalOutputRangeRoot.GetLowerBoundValue(), InTickResolution, InDisplayRate);
 	if (bIsPrePass && StartTimeInRoot.GetSubFrame() != 0.f)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Shot/Camera \"%s [%s]\" starts on a sub-frame. Rendered range has been rounded to the previous frame to make output numbers align with Sequencer."), 
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Shot/Camera \"%ls [%ls]\" starts on a sub-frame. Rendered range has been rounded to the previous frame to make output numbers align with Sequencer.", 
 			*InShot->OuterName, *InShot->InnerName);
 		FFrameNumber NewStartFrame = FFrameRate::TransformTime(FFrameTime(StartTimeInRoot.GetFrame()), InDisplayRate, InTickResolution).FloorToFrame();
 		InShot->ShotInfo.TotalOutputRangeRoot.SetLowerBoundValue(NewStartFrame);
@@ -1157,13 +1157,13 @@ void UMovieGraphPipeline::OnEngineTickEndFrame()
 		return;
 	}
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("MovieGraph OnEngineTickEndFrame (Start)"));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "MovieGraph OnEngineTickEndFrame (Start)");
 
 	GraphAudioRendererInstance->ProcessAudioTick();
 	
 	RenderFrame();
 
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("MovieGraph OnEngineTickEndFrame (End)"));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "MovieGraph OnEngineTickEndFrame (End)");
 }
 
 void UMovieGraphPipeline::RenderFrame()
@@ -1246,7 +1246,7 @@ void UMovieGraphPipeline::RequestShutdownImpl(bool bIsError)
 		// You can call Shutdown during these two, but they won't do anything as we're already shutting down at that point.
 	case EMovieRenderPipelineState::Finalize:
 	case EMovieRenderPipelineState::Export:
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("MovieGraph Async Shutdown Requested, ignoring due to already being on the way to shutdown."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "MovieGraph Async Shutdown Requested, ignoring due to already being on the way to shutdown.");
 		break;
 	}
 }
@@ -1383,7 +1383,7 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 			PostRenderEvaluatedGraph = GetCurrentJob()->GetGraphPreset()->CreateFlattenedGraph(GetCurrentTraversalContext(bForShot), FlattenError);
 			if (!PostRenderEvaluatedGraph)
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Generating a post-render evaluated graph failed for job '%s'. Post-render exports will not run. Evaluation error: %s"), *GetCurrentJob()->JobName, *FlattenError);
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Generating a post-render evaluated graph failed for job '%ls'. Post-render exports will not run. Evaluation error: %ls", *GetCurrentJob()->JobName, *FlattenError);
 			}
 
 			// This is called once notifying output containers that all frames that will be submitted have been submitted.
@@ -1478,14 +1478,14 @@ void UMovieGraphPipeline::TransitionToState(const EMovieRenderPipelineState InNe
 
 			//GAreScreenMessagesEnabled = bPrevGScreenMessagesEnabled;
 
-			//UE_LOG(LogMovieRenderPipeline, Log, TEXT("Movie Pipeline completed. Duration: %s"), *(FDateTime::UtcNow() - InitializationTime).ToString());
+			//UE_LOGF(LogMovieRenderPipeline, Log, "Movie Pipeline completed. Duration: %ls", *(FDateTime::UtcNow() - InitializationTime).ToString());
 
 			OutputNodesDataSentTo.Reset();
 
 			GraphDataSourceInstance->RestoreCachedDataPostJob();
 
 			OnMoviePipelineFinishedImpl();
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Movie Graph Render completed. Duration: %s"), *(FDateTime::UtcNow() - GraphInitializationTime).ToString());
+			UE_LOGF(LogMovieRenderPipeline, Log, "Movie Graph Render completed. Duration: %ls", *(FDateTime::UtcNow() - GraphInitializationTime).ToString());
 		}
 		break;
 	}
@@ -1508,9 +1508,9 @@ void UMovieGraphPipeline::OnMoviePipelineFinishedImpl()
 	Params.bSuccess = !bShutdownSetErrorFlag;
 	Params.GraphData = GeneratedOutputData;
 	//
-	//UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Files written to disk for entire sequence:"));
+	//UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Files written to disk for entire sequence:");
 	//PrintVerboseLogForFiles(GeneratedShotOutputData);
-	//UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Completed outputting files written to disk."));
+	//UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Completed outputting files written to disk.");
 	//
 
 	OnMoviePipelineWorkFinishedDelegateNative.Broadcast(Params);
@@ -1524,14 +1524,14 @@ void UMovieGraphPipeline::OnMoviePipelineFinishedImpl()
 //		const UMoviePipelineExecutorShot* Shot = OutputData.Shot.Get();
 //		if (Shot)
 //		{
-//			UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Shot: %s [%s]"), *Shot->OuterName, *Shot->InnerName);
+//			UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Shot: %ls [%ls]", *Shot->OuterName, *Shot->InnerName);
 //		}
 //		for (const TPair<FMoviePipelinePassIdentifier, FMoviePipelineRenderPassOutputData>& Pair : OutputData.RenderPassData)
 //		{
-//			UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("Render Pass: %s"), *Pair.Key.Name);
+//			UE_LOGF(LogMovieRenderPipelineIO, Verbose, "Render Pass: %ls", *Pair.Key.Name);
 //			for (const FString& FilePath : Pair.Value.FilePaths)
 //			{
-//				UE_LOG(LogMovieRenderPipelineIO, Verbose, TEXT("\t\t%s"), *FilePath);
+//				UE_LOGF(LogMovieRenderPipelineIO, Verbose, "\t\t%ls", *FilePath);
 //			}
 //		}
 //	}
@@ -1558,7 +1558,7 @@ void UMovieGraphPipeline::ProcessOutstandingFinishedFrames()
 			OutputFrame.FileMetadata.Add(TEXT("unreal/frameRenderDuration"), DurationTimeStr);
 
 			// int32 FrameNumber = OutputFrame.TraversalContext.Time.RenderedFrameNumber;
-			// UE_LOG(LogTemp, Log, TEXT("Frame: %d Duration: %s"), FrameNumber, *DurationTimeStr);
+			// UE_LOGF(LogTemp, Log, "Frame: %d Duration: %ls", FrameNumber, *DurationTimeStr);
 		}
 
 		// How we choose which image gets sent to which output container is a little tricky. We use the CDO of each node type on purpose
@@ -1690,7 +1690,7 @@ void UMovieGraphPipeline::ProcessOutstandingFutures(const bool bStallAndProcessA
 		// Sometime futures can be completed, but will be set to an error state (such as we couldn't write to the specified disk path.)
 		if (!OutputFuture.Get<0>().Get())
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Error exporting frame, canceling movie export."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Error exporting frame, canceling movie export.");
 			RequestShutdown(true);
 			break;
 		}

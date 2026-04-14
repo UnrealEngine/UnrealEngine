@@ -289,7 +289,7 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	Processor.Initialize(Params);
 	if (!Processor.IsInitialized())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
+		UE_LOGF(LogTemp, Warning, "Unable to initialize the IK Retargeter. Newly created animations were not retargeted!");
 		return;
 	}
 
@@ -532,7 +532,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	{
 		for (const FName& MissingCurve : Pair.Value)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("IK Retarget Batch Operation: Missing speed curve, %s on sequence %s."), *MissingCurve.ToString(), *Pair.Key);	
+			UE_LOGF(LogTemp, Warning, "IK Retarget Batch Operation: Missing speed curve, %ls on sequence %ls.", *MissingCurve.ToString(), *Pair.Key);	
 		}
 	}
 }
@@ -623,7 +623,7 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 			
 		if(!bLoadedData)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("No animation curves found for retargeting in Anim Sequence: %s"), *SourceSequence->GetName());
+			UE_LOGF(LogTemp, Warning, "No animation curves found for retargeting in Anim Sequence: %ls", *SourceSequence->GetName());
 		}
 
 		TargetSeqController.CloseBracket(bShouldTransact);
@@ -765,7 +765,7 @@ void UIKRetargetBatchOperation::NotifyUserOfResults(
 		// log details of what assets were created
 		for (const UObject* NewAsset : NewAssets)
 		{
-			UE_LOG(LogTemp, Display, TEXT("Duplicate and Retarget - New Asset Created: %s"), *NewAsset->GetName());
+			UE_LOGF(LogTemp, Display, "Duplicate and Retarget - New Asset Created: %ls", *NewAsset->GetName());
 		}
 	
 		// notify user that retarget completed
@@ -937,14 +937,14 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	const int32 NumAssets = GenerateAssetLists(Context);
 	if (NumAssets == 0)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No animation assets were specified."));
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No animation assets were specified.");
 		return;
 	}
 
 	// validate a retarget asset was provided
 	if (!Context.IKRetargetAsset)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No IK Retargeter asset was specified."));
+		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No IK Retargeter asset was specified.");
 		return;
 	}
 
@@ -961,7 +961,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 		
 		if (!Context.SourceMesh)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No source mesh was specified and the source IK Rig did not have one. "));
+			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No source mesh was specified and the source IK Rig did not have one. ");
 			return;	
 		}
 	}
@@ -978,7 +978,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 		
 		if (!Context.TargetMesh)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Batch retarget aborted. No target mesh was specified and the target IK Rig did not have one. "));
+			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No target mesh was specified and the target IK Rig did not have one. ");
 			return;
 		}
 	}

@@ -2204,12 +2204,12 @@ FVector FIKRetargetRelativeIKOp::CalcReferenceShapeScale3D(FKShapeElem* ShapeEle
 
 	case EAggCollisionShape::Convex:
 		{
-			// UE_LOG(LogAnimation, Warning, TEXT("Unsupported: Shape is a Convex"));
+			// UE_LOGF(LogAnimation, Warning, "Unsupported: Shape is a Convex");
 			break;
 		}
 	default:
 		{
-			// UE_LOG(LogAnimation, Warning, TEXT("Unknown or unsupported shape type"));
+			// UE_LOGF(LogAnimation, Warning, "Unknown or unsupported shape type");
 			break;
 		}
 	}

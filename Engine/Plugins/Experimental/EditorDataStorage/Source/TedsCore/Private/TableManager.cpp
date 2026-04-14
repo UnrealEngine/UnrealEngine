@@ -62,7 +62,7 @@ namespace UE::Editor::DataStorage
 			RemoveTableTag(Composition);
 			Type = ETableType::Derivative;
 
-			UE_LOG(LogEditorDataStorage, VeryVerbose, TEXT("New table derivative '%s' from template '%s"), 
+			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table derivative '%ls' from template '%ls", 
 				*TableName.ToString(), 
 				*TableInfo.Name.ToString());
 		}
@@ -70,7 +70,7 @@ namespace UE::Editor::DataStorage
 		{
 			Type = ETableType::Declared;
 
-			UE_LOG(LogEditorDataStorage, VeryVerbose, TEXT("New table declared '%s'"), *TableName.ToString());
+			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table declared '%ls'", *TableName.ToString());
 		}
 
 		FMassArchetypeCreationParams ArchetypeCreationParams;
@@ -345,7 +345,7 @@ namespace UE::Editor::DataStorage
 						});
 					MassLookup.Add(Archetype, NewTable);
 					Tables[ConvertTableHandleToIndex(Parent)].Variants.Add(NewTable);
-					UE_LOG(LogEditorDataStorage, VeryVerbose, TEXT("New relation table variant for '%s'"), *ParentFName.ToString());
+					UE_LOGF(LogEditorDataStorage, VeryVerbose, "New relation table variant for '%ls'", *ParentFName.ToString());
 				}
 				return;
 			}
@@ -366,7 +366,7 @@ namespace UE::Editor::DataStorage
 			TableHandle Variant = MassLookup.Add(Archetype, NewTable);
 			Tables[ConvertTableHandleToIndex(Parent)].Variants.Add(NewTable);
 
-			UE_LOG(LogEditorDataStorage, VeryVerbose, TEXT("New table variant for '%s'"), *ParentName);
+			UE_LOGF(LogEditorDataStorage, VeryVerbose, "New table variant for '%ls'", *ParentName);
 		}
 	}
 

@@ -22,7 +22,7 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 {
 	if (!InToolsetClass)
 	{
-		UE_LOG(LogToolsetRegistry, Error, TEXT("Cannot register null toolset class"));
+		UE_LOGF(LogToolsetRegistry, Error, "Cannot register null toolset class");
 		return;
 	}
 
@@ -37,25 +37,25 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 		FString ToolsetName = FBlueprintLibraryToolset::GetToolsetClassName(InToolsetClass);
 		if (!Toolset->HasValidTools())
 		{
-			UE_LOG(LogToolsetRegistry, Warning,
-				   TEXT("Unable to register Toolset %s: invalid tool list"), *ToolsetName);
+			UE_LOGF(LogToolsetRegistry, Warning,
+				   "Unable to register Toolset %ls: invalid tool list", *ToolsetName);
 			return;
 		}
 
 		if (ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.RegisterToolset(Toolset))
 		{
-			UE_LOG(LogToolsetRegistry, Display,
-				TEXT("Registering Toolset %s"), *ToolsetName);
+			UE_LOGF(LogToolsetRegistry, Display,
+				"Registering Toolset %ls", *ToolsetName);
 		}
 		else
 		{
-			UE_LOG(LogToolsetRegistry, Warning,
-				TEXT("Unable to register Toolset %s"), *ToolsetName);
+			UE_LOGF(LogToolsetRegistry, Warning,
+				"Unable to register Toolset %ls", *ToolsetName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogToolsetRegistry, Error, TEXT("AIToolsetRegistrySubsystem unavailable"));
+		UE_LOGF(LogToolsetRegistry, Error, "AIToolsetRegistrySubsystem unavailable");
 	}
 }
 
@@ -68,7 +68,7 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 
 	if (!InToolsetClass)
 	{
-		UE_LOG(LogToolsetRegistry, Warning, TEXT("Attempting to unregister null toolset class"));
+		UE_LOGF(LogToolsetRegistry, Warning, "Attempting to unregister null toolset class");
 		return;
 	}
 
@@ -81,7 +81,7 @@ void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> In
 			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.Find(ToolsetName);
 		if (Handler)
 		{
-			UE_LOG(LogToolsetRegistry, Display, TEXT("Unregistering Toolset %s"), *ToolsetName);
+			UE_LOGF(LogToolsetRegistry, Display, "Unregistering Toolset %ls", *ToolsetName);
 			ToolsetRegistrySubsystem.GetValue()->ToolsetRegistry.UnregisterToolset(Handler);
 		}
 	}
@@ -151,7 +151,7 @@ FString UToolsetRegistry::GetToolsetJsonSchema(TSubclassOf<UToolsetDefinition> I
 {
 	if (!InToolsetClass)
 	{
-		UE_LOG(LogToolsetRegistry, Warning, TEXT("Attempting to get schema of null toolset class"));
+		UE_LOGF(LogToolsetRegistry, Warning, "Attempting to get schema of null toolset class");
 		return FString();
 	}
 
