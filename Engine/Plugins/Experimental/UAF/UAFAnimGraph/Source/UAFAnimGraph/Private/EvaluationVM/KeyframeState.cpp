@@ -21,7 +21,7 @@ namespace UE::UAF
 		const FReferencePose* SourceRef = Source.LODPose.RefPose;
 		const FReferencePose* TargetRef = Pose.RefPose;
 
-		if (SourceRef != nullptr && TargetRef != nullptr && SourceRef != TargetRef)
+		if (SourceRef != nullptr && TargetRef != nullptr && FRemapPoseDataPool::NeedsRemapping(*SourceRef, *TargetRef))
 		{
 			// Cross-skeleton: Fill ref pose transforms for unmapped bones, then remap mapped ones.
 			Pose.SetRefPose(Source.LODPose.IsAdditive());

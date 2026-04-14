@@ -11,7 +11,7 @@ void FAnimNextGraphLODPose::CopyPose(
 	const UE::UAF::FReferencePose* SourceRef = InSourcePose.RefPose;
 	const UE::UAF::FReferencePose* TargetRef = OutTargetPose.RefPose;
 
-	if (SourceRef != nullptr && TargetRef != nullptr && SourceRef != TargetRef)
+	if (SourceRef != nullptr && TargetRef != nullptr && UE::UAF::FRemapPoseDataPool::NeedsRemapping(*SourceRef, *TargetRef))
 	{
 		const FRemapPoseData& RemapData = UE::UAF::FRemapPoseDataPool::Get().GetRemapData(*SourceRef, *TargetRef);
 		RemapData.RemapPose(InSourcePose, OutTargetPose);
