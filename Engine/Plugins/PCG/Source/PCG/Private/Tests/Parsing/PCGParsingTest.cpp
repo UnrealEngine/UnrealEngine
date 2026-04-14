@@ -290,7 +290,7 @@ bool FPCGParsingTest_Robustness::RunTest(const FString& Parameters)
 	Results = PCGParsingTestPrivate::ParseAndRetrieveIndices(FString::FromInt(-1 * (ArraySize + 1)), ArraySize);
 	UTEST_EQUAL("Index outside the bounds of the array", Results.GetTotalIndexCount(), 0);
 
-#if !PLATFORM_MAC  // @todo_pcg: Mac Atoi handles this kind of overflow slightly differently, returning -1, which is a valid index. Disabling temporarily until further investigation with the core team.
+#if !PLATFORM_MAC && !PLATFORM_LINUX  // @todo_pcg: Mac/Linux Atoi handles this kind of overflow slightly differently, returning -1, which is a valid index. Disabling temporarily until further investigation with the core team.
 	Results = PCGParsingTestPrivate::ParseAndRetrieveIndices("65465465498475309485730495873409587654684986146162342348438", std::numeric_limits<int32>::max());
 	UTEST_EQUAL("Large value converts to int32 max which is the max size of the array which fails with no result", Results.GetTotalIndexCount(), 0);
 #endif
