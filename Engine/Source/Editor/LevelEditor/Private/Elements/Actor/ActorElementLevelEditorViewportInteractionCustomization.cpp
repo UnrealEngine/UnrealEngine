@@ -9,6 +9,8 @@
 #include "Elements/Component/ComponentElementLevelEditorViewportInteractionCustomization.h"
 
 #include "Editor.h"
+#include "EditorInteractiveGizmoManager.h"
+#include "TransformGizmoEditorSettings.h"
 #include "Engine/Brush.h"
 #include "Editor/GroupActor.h"
 #include "ActorGroupingUtils.h"
@@ -59,7 +61,19 @@ void FActorElementLevelEditorViewportInteractionCustomization::GizmoManipulation
 		}
 		else if (!GEditor->UsePercentageBasedScaling())
 		{
-			ModifyScale(Actor, InDragAxis, AdjustedScale, Actor->IsA<ABrush>());
+			bool bNeedsModifyScale = true;
+			if(const FLevelEditorViewportClient* EditorViewportClient = GetLevelEditorViewportClient())
+			{
+				if(UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(EditorViewportClient->GetModeTools()))
+				{
+					bNeedsModifyScale = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.ScaleType != EGizmoTransformScaleType::PercentageBased;
+				}
+			}
+
+			if (bNeedsModifyScale)
+			{
+				ModifyScale(Actor, InDragAxis, AdjustedScale, Actor->IsA<ABrush>());
+			}
 		}
 
 		ModifiedDeltaTransform.SetScale3D(AdjustedScale);

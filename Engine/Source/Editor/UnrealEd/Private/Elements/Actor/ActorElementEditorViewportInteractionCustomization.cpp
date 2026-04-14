@@ -10,6 +10,8 @@
 #include "Components/BrushComponent.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
+#include "EditorInteractiveGizmoManager.h"
+#include "TransformGizmoEditorSettings.h"
 #include "Engine/DocumentationActor.h"
 #include "Particles/Emitter.h"
 #include "Elements/Interfaces/TypedElementHierarchyInterface.h"
@@ -185,10 +187,24 @@ void FActorElementEditorViewportInteractionCustomization::GizmoManipulationDelta
 				}
 			}
 		}
-		
-		// Flag actors to use old-style scaling or not
-		// @todo: Remove this hack once we have decided on the scaling method to use.
-		AActor::bUsePercentageBasedScaling = GEditor->UsePercentageBasedScaling();
+
+		AActor::bUsePercentageBasedScaling = [this]
+			{
+				if(GEditor->UsePercentageBasedScaling())
+				{
+					return true;
+				}
+
+				if(const IToolkitHost* Host = GetToolkitHost())
+				{
+					if(UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(&Host->GetEditorModeManager()))
+					{
+						return GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.ScaleType == EGizmoTransformScaleType::PercentageBased;
+					}
+				}
+
+				return false;
+			}();
 
 		RootActor->EditorApplyScale(
 			ModifiedScale,
