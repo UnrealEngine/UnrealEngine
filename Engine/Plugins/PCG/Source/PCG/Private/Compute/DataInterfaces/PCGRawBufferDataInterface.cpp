@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGRawBufferDataInterface.h"
+#include "Compute/DataInterfaces/PCGRawBufferDataInterface.h"
 
 #include "PCGCommon.h"
 #include "PCGModule.h"
@@ -47,41 +47,31 @@ namespace PCGRawBufferDataInterface
 void UPCGRawBufferDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
 	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("GetNumData"))
-		.AddReturnType(EShaderFundamentalType::Uint); // Num data
-
-	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetNumElements"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
-		.AddReturnType(EShaderFundamentalType::Uint); // Size in bytes
+		.AddReturnType(EShaderFundamentalType::Uint);
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Load"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddReturnType(EShaderFundamentalType::Uint);
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Load4"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
 		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
 		.AddReturnType(EShaderFundamentalType::Uint, 4);
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Store"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint); // InValue
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("Store4"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
 		.AddParam(EShaderFundamentalType::Uint) // InFirstElementIndex
 		.AddParam(EShaderFundamentalType::Uint, 4); // InValue
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("AtomicAdd"))
-		.AddParam(EShaderFundamentalType::Uint) // InDataIndex
 		.AddParam(EShaderFundamentalType::Uint) // InElementIndex
 		.AddParam(EShaderFundamentalType::Uint) // InValueToAdd
 		.AddReturnType(EShaderFundamentalType::Uint); // Value before add

@@ -34,19 +34,18 @@ void PCGPostRayTraceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInd
 		return;
 	}
 	
-	const uint RayTraceResults_DataIndex = 0;
 	const uint RayTraceResults_FirstElementIndex = ThreadIndex * PCG_RAY_TRACE_PACKED_BUFFER_STRIDE_UINTS;
 	const uint PackedPositionIndex = RayTraceResults_FirstElementIndex;
 	const uint PackedTexCoordsIndex = RayTraceResults_FirstElementIndex + 4;
 	const uint PackedNormalsIndex = RayTraceResults_FirstElementIndex + 8;
 
-	if (PackedPositionIndex >= RayTraceResults_GetNumElements(RayTraceResults_DataIndex))
+	if (PackedPositionIndex >= RayTraceResults_GetNumElements())
 	{
 		// Should not happen - invalid results data.
 		return;
 	}
 
-	const uint4 PackedPositionAndValid = RayTraceResults_Load4(RayTraceResults_DataIndex, PackedPositionIndex);
+	const uint4 PackedPositionAndValid = RayTraceResults_Load4(PackedPositionIndex);
 	const float3 HitPosition = asfloat(PackedPositionAndValid.xyz);
 	bool bMissedOrOutOfBounds = false;
 
@@ -77,7 +76,7 @@ void PCGPostRayTraceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInd
 	{
 		if (!bMissedOrOutOfBounds)
 		{
-			const uint4 PackedTexCoords = RayTraceResults_Load4(RayTraceResults_DataIndex, PackedTexCoordsIndex);
+			const uint4 PackedTexCoords = RayTraceResults_Load4(PackedTexCoordsIndex);
 			const float2 TexCoords = asfloat(PackedTexCoords.xy);
 			Out_SetFloat2(Out_DataIndex, Out_ElementIndex, TexCoordsAttributeId, TexCoords);
 		}
@@ -93,7 +92,7 @@ void PCGPostRayTraceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupInd
 	{
 		if (!bMissedOrOutOfBounds)
 		{
-			const uint4 PackedNormals = RayTraceResults_Load4(RayTraceResults_DataIndex, PackedNormalsIndex);
+			const uint4 PackedNormals = RayTraceResults_Load4(PackedNormalsIndex);
 			const float3 Normals = asfloat(PackedNormals.xyz);
 			Out_SetFloat3(Out_DataIndex, Out_ElementIndex, NormalsAttributeId, Normals);
 		}

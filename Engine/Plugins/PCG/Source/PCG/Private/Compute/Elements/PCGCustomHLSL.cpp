@@ -11,6 +11,7 @@
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/Elements/PCGCustomHLSLKernel.h"
+#include "Compute/Data/PCGRawBufferData.h"
 #include "Data/PCGTexture2DArrayData.h"
 #include "Data/PCGLandscapeData.h"
 #include "Data/PCGPointData.h"
@@ -604,6 +605,11 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			VirtualTextureDataPins.Add(Pin.Label.ToString());
 		}
 
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			RawBufferDataPins.Add(Pin.Label.ToString());
+		}
+
 		if (!!(Pin.AllowedTypes & EPCGDataType::StaticMeshResource))
 		{
 			StaticMeshDataPins.Add(Pin.Label.ToString());
@@ -789,8 +795,9 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 		}
 
 		InputDeclarations += FString::Format(TEXT(
-			"uint {0}_ReadNumValues();\n"
-			"uint {0}_ReadValue(uint Index);\n"),
+			"uint {0}_GetNumElements();\n"
+			"uint {0}_Load(uint ElementIndex);\n"
+			"uint4 {0}_Load4(uint FirstElementIndex);\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : RawBufferDataPins[0] });
 
 		InputDeclarations += TEXT("\n");
@@ -861,6 +868,11 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoTexture2DArray::AsId()))
 		{
 			TextureArrayDataPins.Add(Pin.Label.ToString());
+		}
+
+		if (!!(Pin.AllowedTypes & FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			RawBufferDataPins.Add(Pin.Label.ToString());
 		}
 	}
 
@@ -987,7 +999,12 @@ void UPCGCustomHLSLSettings::UpdateOutputDeclarations()
 		}
 
 		OutputDeclarations += FString::Format(TEXT(
-			"uint {0}_WriteValue(uint Index, uint Value);\n"),
+			"uint {0}_GetNumElements();\n"
+			"uint {0}_Load(uint ElementIndex);\n"
+			"uint4 {0}_Load4(uint FirstElementIndex);\n"
+			"void {0}_Store(uint ElementIndex, uint Value);\n"
+			"void {0}_Store4(uint FirstElementIndex, uint4 Value);\n"
+			"uint {0}_AtomicAdd(uint ElementIndex, uint ValueToAdd); // Returns value before add.\n"),
 			{ bMultiPin ? PCGHLSLElement::PinDeclTemplateStr : RawBufferDataPins[0] });
 
 		OutputDeclarations += TEXT("\n");
@@ -1169,7 +1186,9 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 		}
 
 		// Enforce single data on pin types that don't support a dynamic number of data.
-		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoLandscape::AsId()) || Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId()))
+		if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoLandscape::AsId())
+			|| Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoTexture2DArray::AsId())
+			|| Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
 		{
 			Properties.bAllowMultipleData = false;
 			Properties.bAllowEditMultipleData = false;
@@ -1232,6 +1251,13 @@ void UPCGCustomHLSLSettings::UpdatePinSettings()
 
 			// Also show normal texture settings for texture arrays.
 			Properties.PropertiesGPU.bShowTexturePinSettings = true;
+		}
+		else if (Properties.AllowedTypes.IsChildOf(FPCGDataTypeInfoRawBuffer::AsId()))
+		{
+			Properties.bAllowMultipleData = false;
+			Properties.bAllowEditMultipleData = false;
+			Properties.PropertiesGPU.bShowTexturePinSettings = false;
+			Properties.PropertiesGPU.bShowTextureArrayPinSettings = false;
 		}
 		else
 		{

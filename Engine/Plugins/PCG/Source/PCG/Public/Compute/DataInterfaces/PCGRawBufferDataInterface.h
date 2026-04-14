@@ -21,13 +21,13 @@ public:
 	//~ Begin UComputeDataInterface Interface
 	TCHAR const* GetClassName() const override { return TEXT("PCGRawBuffer"); }
 	void GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override { return GetSupportedOutputs(OutFunctions); }
-	void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
-	void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
-	TCHAR const* GetShaderVirtualPath() const override;
-	void GetShaderHash(FString& InOutKey) const override;
-	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
+	PCG_API void GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const override;
+	PCG_API void GetShaderParameters(TCHAR const* UID, FShaderParametersMetadataBuilder& InOutBuilder, FShaderParametersMetadataAllocations& InOutAllocations) const override;
+	PCG_API TCHAR const* GetShaderVirtualPath() const override;
+	PCG_API void GetShaderHash(FString& InOutKey) const override;
+	PCG_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	virtual bool GetRequiresReadback() const override { return true; }
-	UComputeDataProvider* CreateDataProvider() const override;
+	PCG_API UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
 	bool GetRequiresZeroInitialization() const { return bRequiresZeroInitialization; }
@@ -46,10 +46,10 @@ class UPCGRawBufferDataProvider : public UPCGExportableDataProvider
 
 public:
 	//~ Begin UComputeDataProvider Interface
-	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
-	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
-	virtual FComputeDataProviderRenderProxy* GetRenderProxy() override;
-	virtual void Reset() override;
+	PCG_API virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
+	PCG_API virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
+	PCG_API virtual FComputeDataProviderRenderProxy* GetRenderProxy() override;
+	PCG_API virtual void Reset() override;
 	//~ End UComputeDataProvider Interface
 
 protected:
@@ -82,13 +82,13 @@ public:
 		FReadbackCallback AsyncReadbackCallback_RenderThread;
 	};
 
-	FPCGRawBufferDataProviderProxy(const FParams& InParams);
+	PCG_API FPCGRawBufferDataProviderProxy(const FParams& InParams);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
-	bool IsValid(FValidationData const& InValidationData) const override;
-	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData);
-	void GatherDispatchData(FDispatchData const& InDispatchData) override;
-	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
+	PCG_API bool IsValid(FValidationData const& InValidationData) const override;
+	PCG_API void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData);
+	PCG_API void GatherDispatchData(FDispatchData const& InDispatchData) override;
+	PCG_API void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 protected:
