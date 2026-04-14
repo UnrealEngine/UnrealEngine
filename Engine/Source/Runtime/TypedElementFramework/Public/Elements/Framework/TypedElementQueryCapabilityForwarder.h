@@ -74,13 +74,16 @@ namespace UE::Editor::DataStorage::Queries::Private
 #define CapabilityEnd(Capability) \
 	};
 
+#define DeprecatedFunction(Version, Msg) UE_DEPRECATED(Version, Msg)
+
 #define WithWrappers 1
-	
+
 #include "Elements/Framework/TypedElementQueryCapabilities.inl"
 
 #undef ArgTypeName
 #undef ArgName
 #undef ForwardArg
+#undef DeprecatedFunction
 #undef Function0
 #undef Function1
 #undef Function2

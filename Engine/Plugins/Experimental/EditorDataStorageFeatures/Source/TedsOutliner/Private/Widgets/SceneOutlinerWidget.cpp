@@ -208,7 +208,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 			LOCTEXT("ToggleHideTemporaryObjectsToolTip", "When enabled, hides temporary/run-time objects."),
 		NAME_None,
 		nullptr,
-		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 	 	{
 			if (DataStorage)
 			{
@@ -218,7 +218,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 					{
 						if (Object->HasAnyFlags(RF_Transient))
 						{
-							if (Context.CurrentRowHasColumns<FPieObjectTag>())
+							if (Context.CurrentTableHasColumns<FPieObjectTag>())
 							{
 								return true;
 							}
@@ -244,16 +244,16 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleHideLevelInstancesToolTip", "When enabled, hides all level instance content."),
 		NAME_None,
 		nullptr,
-		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo> Context, const FTypedElementWorldColumn& WorldColumn)
+		[DataStorage, IsLevelALevelInstance](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTypedElementWorldColumn& WorldColumn)
 		 {
-			if (DataStorage && Context.CurrentRowHasColumns<FTypedElementLevelColumn>())
+			if (DataStorage && Context.CurrentTableHasColumns<FTypedElementLevelColumn>())
 			{
 				if (const FTypedElementLevelColumn* LevelColumn = DataStorage->GetColumn<FTypedElementLevelColumn>(Context.GetCurrentRow()))
 				{
 					return !IsLevelALevelInstance(*LevelColumn, WorldColumn);
 				}
 			}
-				
+
 			return true;
 		 }));
 
@@ -280,11 +280,11 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleShowOnlyCurrentLevelToolTip", "When enabled, only shows objects that are in the Current Level."),
 		NAME_None,
 		nullptr,
-		[DataStorage](TConstQueryContext<SingleRowInfo> Context)
+		[DataStorage](TConstQueryContext<SingleRowInfo, CurrentTableInfo> Context)
 		 {
 			if (DataStorage)
 			{
-				if (Context.CurrentRowHasColumns<FEditorDataStorageLevelTag>())
+				if (Context.CurrentTableHasColumns<FEditorDataStorageLevelTag>())
 				{
 					if (const FTypedElementUObjectColumn* ObjectColumn = DataStorage->GetColumn<FTypedElementUObjectColumn>(Context.GetCurrentRow()))
 					{
@@ -339,16 +339,16 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 	const FName HideEmptyFoldersFilterName = TEXT("HideEmptyFoldersFilter");
 	const FHierarchyHandle Hierarchy = DataStorage->FindHierarchyByName(UTedsEditorHierarchyFactory::EditorObjectHierarchyName);
 	const UScriptStruct* FolderParentTag = DataStorage->GetParentTagType(Hierarchy);
-	
+
 	Filters.Add(HideEmptyFoldersFilterName, MakeShared<FTedsOutlinerFilter>(
 		HideEmptyFoldersFilterName,
 		LOCTEXT("ToggleHideEmptyFolders", "Hide Empty Folders"),
 		LOCTEXT("ToggleHideEmptyFoldersToolTip", "When enabled, hides all empty folders."),
 		NAME_None,
 		nullptr,
-		[FolderParentTag](TConstQueryContext<SingleRowInfo> Context)
+		[FolderParentTag](TConstQueryContext<CurrentTableInfo> Context)
 		 {
-			return !Context.CurrentRowHasColumns<FFolderCompatibilityColumn>() || Context.CurrentRowHasColumns({FolderParentTag});
+			return !Context.CurrentTableHasColumns<FFolderCompatibilityColumn>() || Context.CurrentTableHasColumns({FolderParentTag});
 		 }));
 }
 

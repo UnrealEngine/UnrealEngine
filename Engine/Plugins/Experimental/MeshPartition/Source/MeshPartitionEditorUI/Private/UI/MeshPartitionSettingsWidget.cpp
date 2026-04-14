@@ -655,10 +655,10 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 	TArray<TSharedPtr<DataStorage::FTedsFilter>> Filters;
 
 	{
-		TConstQueryFunction<bool> FilterQuery = 
-			BuildConstQueryFunction<bool>([](TConstQueryContext<SingleRowInfo> Context)
+		TConstQueryFunction<bool> FilterQuery =
+			BuildConstQueryFunction<bool>([](TConstQueryContext<CurrentTableInfo> Context)
 			{
-				if (Context.CurrentRowHasColumns<FMegaMeshAffectsFilterBounds>())
+				if (Context.CurrentTableHasColumns<FMegaMeshAffectsFilterBounds>())
 				{
 					return true;
 				}

@@ -98,13 +98,18 @@ CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | ECont
 	{
 		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), TableName);
 	}
-	/** Register a table by name. */
+
+	/** Register a table by name with additional configuration options. */
 	template<TColumnType... ColumnTypes>
 	TableHandle RegisterTable(const FName& TableName, const FTableRegistrationOptions& Options)
 	{
 		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), TableName, Options);
 	}
 
+	/**
+	 * Register a function that's used to generate a foreign key for a particular row. Foreign keys create a unique identifier that
+	 * represents the row for a specific domain.
+	 */
 	template<FunctionType Function>
 	void RegisterTableForeignKey(TableHandle Table, const FName& Domain, Function&& Callback)
 	{
@@ -135,19 +140,23 @@ CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
 	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
 	 * querying for an arbitrary row.
 	 */
+	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
 	ConstFunction1(SingleRowInfo, bool, CurrentRowHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
 	/** Returns the currently active row. */
 	ConstFunction0(SingleRowInfo, RowHandle, GetCurrentRow)
 
 #if defined(WithWrappers)
 	/**
-	 * Returns whether a column matches the requested type or not. This version only applies to current row. This version is faster than
-	 * querying for an arbitrary row.
+	 * Returns whether the current row's table has the requested columns.
+	 * @deprecated Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.
 	 */
 	template<TColumnType... ColumnTypes>
+	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
 	bool CurrentRowHasColumns() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return this->CurrentRowHasColumns(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 CapabilityEnd(SingleRowInfo)
@@ -161,6 +170,7 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	/** Returns an view with the rows used by this batch. */
 	ConstFunction0(RowBatchInfo, FRowHandleArrayView, GetBatchRowHandles)
 	/** Checks if the rows in the current batch have the requested columns. */
+	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
 	ConstFunction1(RowBatchInfo, bool, CurrentBatchTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
 	/** Direct access to the const addresses of a column or null if not found in this query. */
 	ConstFunction1(RowBatchInfo, const void*, GetColumnBatchAddress, (const UScriptStruct*, ColumnType))
@@ -168,11 +178,17 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 	Function1(RowBatchInfo, void*, GetMutableColumnBatchAddress, (const UScriptStruct*, ColumnType))
 
 #if defined(WithWrappers)
-	/** Checks if the rows in the current batch have the requested columns. */
+	/**
+	 * Checks if the rows in the current batch have the requested columns.
+	 * @deprecated Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.
+	 */
 	template<TColumnType... ColumnTypes>
+	DeprecatedFunction(5.8, "Use CurrentTableHasColumns instead. Make sure to add CurrentTableInfo to the query's context capabilities.")
 	bool CurrentBatchTableHasColumns() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return this->CurrentBatchTableHasColumns(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -287,6 +303,7 @@ CapabilityStart(DynamicColumnInfo, EContextCapabilityFlags::SupportsSingle | ECo
 	{
 		return Description.TemplateType ? this->FindDynamicColumnType(*Description.TemplateType, Description.Identifier) : nullptr;
 	}
+
 	UE_DEPRECATED(5.8, "Please one of the new versions of FindDynamicColumnType.")
 	const UScriptStruct* FindDynamicColumn(const FDynamicColumnDescription& Description) const
 	{
