@@ -4,13 +4,15 @@
 
 #include "CoreMinimal.h"
 #include "IMovieSceneTrackRecorderFactory.h"
+#include "Templates/SharedPointer.h"
 #include "MovieScene.h"
 #include "MovieSceneTrackRecorder.h"
 #include "MovieSceneAnimationTrackRecorderSettings.h"
 #include "Animation/AnimSequence.h"
 #include "Serializers/MovieSceneAnimationSerialization.h"
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
-#include "AnimationRecorder.h"
+#include "IAnimRecorderInstance.h"
+
 #include "MovieSceneAnimationTrackRecorder.generated.h"
 
 #define UE_API TAKETRACKRECORDERS_API
@@ -94,8 +96,8 @@ private:
 
 	bool bAnimationRecorderCreated;
 
-	/** Animatinon Recorder */
-	FAnimRecorderInstance AnimationRecorder;
+	/** Animation Recorder */
+	TSharedPtr<UE::AnimationRecording::IAnimRecorderInstance> AnimationRecorder;
 
 	/** Previous Seconds to calc Delta used by Animation Recorder **/
 	float  PreviousSeconds;

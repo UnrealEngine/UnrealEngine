@@ -2,7 +2,6 @@
 
 #include "TrackRecorders/MovieSceneAnimationTrackRecorder.h"
 #include "Animation/Skeleton.h"
-#include "AnimationRecorder.h"
 #include "AssetRegistry/AssetData.h"
 #include "Engine/SkeletalMesh.h"
 #include "TrackRecorders/MovieSceneAnimationTrackRecorderSettings.h"
@@ -12,25 +11,32 @@
 #include "Sections/MovieSceneSkeletalAnimationSection.h"
 #include "MovieScene.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "SequenceRecorderSettings.h"
-#include "SequenceRecorderUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimationRecordingSettings.h"
 #include "Engine/TimecodeProvider.h"
 #include "Engine/Engine.h"
 #include "LevelSequence.h"
 #include "UObject/SavePackage.h"
 #include "UObject/UObjectBaseUtility.h"
-#include "ObjectTools.h"
-#include "Editor.h"
 #include "NamingTokenData.h"
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
+
+#if WITH_EDITOR
+#include "AnimationRecorder.h"
+#include "SequenceRecorderSettings.h"
+#include "SequenceRecorderUtils.h"
+#include "ObjectTools.h"
+#include "Editor.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimationTrackRecorder)
 
 #define LOCTEXT_NAMESPACE "MovieSceneAnimationTrackRecorder"
 
+#if WITH_EDITOR
 DEFINE_LOG_CATEGORY(AnimationSerialization);
+#endif // WITH_EDITOR
 
 bool FMovieSceneAnimationTrackRecorderFactory::CanRecordObject(UObject* InObjectToRecord) const
 {
@@ -58,12 +64,17 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 	if (SkeletalMesh.IsValid())
 	{
 		ComponentTransform = SkeletalMeshComponent->GetComponentToWorld().GetRelativeTransform(Actor->GetTransform());
+	#if WITH_EDITOR
 		FString AnimationAssetName = Actor->GetActorLabel();
+	#else // WITH_EDITOR
+		FString AnimationAssetName = Actor->GetName();
+	#endif // WITH_EDITOR
 
 		FString DirectoryPath = AnimationDirectory.Path;
 
 		if (ULevelSequence* LeaderLevelSequence = OwningTakeRecorderSource->GetRootLevelSequence())
 		{
+		#if WITH_EDITOR
 			UTakeMetaData* AssetMetaData = LeaderLevelSequence->FindMetaData<UTakeMetaData>();
 
 			UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
@@ -71,6 +82,7 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 			
 			AnimationAssetName = AssetMetaData->GenerateAssetPath(AnimSettings->AnimationAssetName, Context);
 			DirectoryPath = AssetMetaData->GenerateAssetPath(DirectoryPath, Context);
+		#endif // WITH_EDITOR
 		}
 
 		AnimSequence = TakesUtils::MakeNewAsset<UAnimSequence>(DirectoryPath, AnimationAssetName);
@@ -89,7 +101,11 @@ void UMovieSceneAnimationTrackRecorder::CreateAnimationAssetAndSequence(const AA
 // todo move to FTakeUtils?
 static FGuid GetActorInSequence(AActor* InActor, UMovieScene* MovieScene)
 {
+#if WITH_EDITOR
 	FString ActorTargetName = InActor->GetActorLabel();
+#else // WITH_EDITOR
+	FString ActorTargetName = InActor->GetName();
+#endif // WITH_EDITOR
 
 	for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
 	{
@@ -172,8 +188,10 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 
 			if (!AnimationSerializer.OpenForWrite(FileName, Header, Error))
 			{
+			#if WITH_EDITOR
 				//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
 				UE_LOGF(AnimationSerialization, Warning, "Error Opening Animation Sequencer File: Object '%ls' Error '%ls'", *(Name), *(Error.ToString()));
+			#endif // WITH_EDITOR
 			}
 			bAnimationRecorderCreated = false;
 
@@ -192,15 +210,20 @@ void UMovieSceneAnimationTrackRecorder::CreateTrackImpl()
 				FText AnimationTrackDisplayName = AnimSettings->AnimationTrackName;
 				if (const ULevelSequence* LeaderLevelSequence = OwningTakeRecorderSource->GetRootLevelSequence())
 				{
+				#if WITH_EDITOR
 					const UTakeMetaData* AssetMetaData = LeaderLevelSequence->FindMetaData<UTakeMetaData>();
 
 					UTakeRecorderNamingTokensContext* Context = NewObject<UTakeRecorderNamingTokensContext>();
 					Context->Actor = Actor;
 			
 					AnimationTrackDisplayName = FText::FromString(AssetMetaData->GenerateAssetPath(AnimationTrackDisplayName.ToString(), Context));
+				#endif // WITH_EDITOR
 				}
 				
+			#if WITH_EDITOR
 				AnimTrack->SetDisplayName(AnimationTrackDisplayName);
+			#endif // WITH_EDITOR
+
 				AnimTrack->AddNewAnimation(FFrameNumber(0), AnimSequence.Get());
 				MovieSceneSection = Cast<UMovieSceneSkeletalAnimationSection>(AnimTrack->GetAllSections()[0]);
 				MovieSceneSection->Params.bForceCustomMode = true;
@@ -214,10 +237,15 @@ void UMovieSceneAnimationTrackRecorder::StopRecordingImpl()
 {
 	AnimationSerializer.Close();
 
-	// Legacy Animation Recorder allowed recording into an animation asset directly and not creating an movie section
-	const bool bShowAnimationAssetCreatedToast = false;
-	InitialRootTransform = AnimationRecorder.Recorder.Get()->GetInitialRootTransform();
-	AnimationRecorder.FinishRecording(bShowAnimationAssetCreatedToast);
+#if WITH_EDITOR
+	if (AnimationRecorder.IsValid())
+	{
+		// Legacy Animation Recorder allowed recording into an animation asset directly and not creating an movie section
+		const bool bShowAnimationAssetCreatedToast = false;
+		InitialRootTransform = AnimationRecorder->GetRecorder().Get()->GetInitialRootTransform();
+		AnimationRecorder->FinishRecording(bShowAnimationAssetCreatedToast);
+	}
+#endif // WITH_EDITOR
 }
 
 void UMovieSceneAnimationTrackRecorder::FinalizeTrackImpl()
@@ -245,14 +273,18 @@ void UMovieSceneAnimationTrackRecorder::CancelTrackImpl()
 		AssetsToCleanUp.Add(Anim);
 	}
 	
+	// Revisit this cleanup as it still needs to happen in runtime so will need to update this.
+#if WITH_EDITOR
 	if (GEditor && AssetsToCleanUp.Num() > 0)
 	{
 		ObjectTools::ForceDeleteObjects(AssetsToCleanUp, false);
 	}
+#endif // WITH_EDITOR
 }
 
 void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTime& CurrentTime)
 {
+#if WITH_EDITOR
 	// The animation recorder does most of the work here
 	//  Note we wait for first tick so that we can make sure all of the attach tracks are set up .
 	float CurrentSeconds = CurrentTime.AsSeconds();
@@ -263,7 +295,12 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 		//Reset the start times based upon when the animation really starts.
 		if (MovieSceneSection.IsValid())
 		{
+		#if WITH_EDITOR
 			MovieSceneSection->TimecodeSource = SequenceRecorderUtils::GetTimecodeSource();
+		#else // WITH_EDITOR
+			// This mirrors what currently happens in SequenceRecorderUtils::GetTimecodeSource.
+			MovieSceneSection->TimecodeSource = FMovieSceneTimecodeSource(FApp::GetTimecode());
+		#endif // WITH_EDITOR
 			FFrameRate   TickResolution = MovieSceneSection->GetTypedOuter<UMovieScene>()->GetTickResolution();
 			FFrameNumber CurrentFrame = CurrentTime.ConvertTo(TickResolution).FloorToFrame();
 
@@ -315,13 +352,16 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 		RecordingSettings.bCheckDeltaTimeAtBeginning = false;
 		RecordingSettings.IncludeAnimationNames = TrackRecorderSettings.IncludeAnimationNames;
 		RecordingSettings.ExcludeAnimationNames = TrackRecorderSettings.ExcludeAnimationNames;
-		AnimationRecorder.Init(SkeletalMeshComponent.Get(), AnimSequence.Get(), &AnimationSerializer, RecordingSettings);
-		AnimationRecorder.BeginRecording();
+
+		AnimationRecorder = MakeShared<FAnimRecorderInstance>();
+
+		AnimationRecorder->Init(SkeletalMeshComponent.Get(), AnimSequence.Get(), &AnimationSerializer, RecordingSettings);
+		AnimationRecorder->BeginRecording();
 	}
 	else
 	{
 		float DeltaTime = CurrentSeconds - PreviousSeconds;
-		AnimationRecorder.Update(DeltaTime);
+		AnimationRecorder->Update(DeltaTime);
 	}
 
 	PreviousSeconds = CurrentSeconds;
@@ -333,6 +373,7 @@ void UMovieSceneAnimationTrackRecorder::RecordSampleImpl(const FQualifiedFrameTi
 		SkeletalMeshComponent->bEnableUpdateRateOptimizations = false;
 		SkeletalMeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	}
+#endif // WITH_EDITOR
 }
 
 void UMovieSceneAnimationTrackRecorder::RemoveRootMotion()
@@ -366,9 +407,13 @@ void UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes(const FString& Hour
 }
 void UMovieSceneAnimationTrackRecorder::ProcessRecordedTimes(const FProcessRecordedTimeParams& InParams)
 {
-	UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
-
-	AnimationRecorder.ProcessRecordedTimes(AnimSequence.Get(), SkeletalMeshComponent.Get(), AnimSettings->TimecodeBoneMethod, InParams);
+#if WITH_EDITOR
+	if (AnimationRecorder.IsValid())
+	{
+		UMovieSceneAnimationTrackRecorderSettings* AnimSettings = CastChecked<UMovieSceneAnimationTrackRecorderSettings>(Settings.Get());
+		AnimationRecorder->ProcessRecordedTimes(AnimSequence.Get(), SkeletalMeshComponent.Get(), AnimSettings->TimecodeBoneMethod, InParams);
+	}
+#endif // WITH_EDITOR
 }
 
 bool UMovieSceneAnimationTrackRecorder::LoadRecordedFile(const FString& FileName, UMovieScene *InMovieScene, TMap<FGuid, AActor*>& ActorGuidToActorMap,  TFunction<void()> InCompletionCallback)
@@ -416,6 +461,9 @@ bool UMovieSceneAnimationTrackRecorder::LoadRecordedFile(const FString& FileName
 
 								CreateAnimationAssetAndSequence(Actor,AnimationDirectory);
 
+								// Recording the curve data is only possible at editor time and not at runtime. As this is part of a load,
+								// which is not going to be something that will be supported at runtime, for now this can simply be guarded.
+							#if WITH_EDITOR
 								AnimSequence->DeleteNotifyTrackData();
 
 								IAnimationDataController& Controller = AnimSequence->GetController();
@@ -459,6 +507,7 @@ bool UMovieSceneAnimationTrackRecorder::LoadRecordedFile(const FString& FileName
 
 									Controller.NotifyPopulated();
 								}
+							#endif // WITH_EDITOR
 
 								AnimSequence->MarkPackageDirty();
 								FFrameRate TickResolution = InMovieScene->GetTickResolution();;
