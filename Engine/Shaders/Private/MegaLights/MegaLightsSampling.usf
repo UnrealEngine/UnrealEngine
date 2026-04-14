@@ -170,16 +170,9 @@ void SampleLight(
 	FLightTargetPDF LightTargetPDF = GetLocalLightTargetPDF(ForwardLightIndex, LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord);
 
 	bool bWasVisibleInLastFrame = true;
-	if (bGuideByHistory)
+	if (bGuideByHistory && LightTargetPDF.Weight > 0.0 && PrevForwardLightIndex >= 0)
 	{
-		if (LightTargetPDF.Weight > 0.0 && PrevForwardLightIndex >= 0)
-		{
-			bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
-		}
-		else
-		{
-			bWasVisibleInLastFrame = false;
-		}
+		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, PrevForwardLightIndex);
 	}
 
 	#if DEBUG_MODE
@@ -192,7 +185,7 @@ void SampleLight(
 		Print(DebugContext, LightTargetPDF.Weight, Select(LightTargetPDF.Weight > 0.0, FontWhite, FontGrey));
 		Print(DebugContext, LightData.LightFunctionAtlasLightIndex, Select(LightData.LightFunctionAtlasLightIndex != 0, FontWhite, FontGrey), 10, 1);
 		Print(DebugContext, LightData.IESAtlasIndex, Select(LightData.IESAtlasIndex != -1, FontWhite, FontGrey), 10, 1);
-		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey), 4, 1);
+		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(LightTargetPDF.Weight > 0.0 &&	bWasVisibleInLastFrame, FontWhite, FontGrey), 4, 1);
 
 		if ((DebugVisualizeLight != 0 && LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
 		{
