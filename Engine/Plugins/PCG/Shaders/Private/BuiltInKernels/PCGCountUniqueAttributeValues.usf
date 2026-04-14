@@ -12,10 +12,10 @@ void InitializeValueKey(uint InDataIndex, uint InValueKey, uint InBucketIndex)
 {
 #if PCG_OUTPUT_TO_RAW_BUFFER
 	const uint FirstElementIndex = (InValueKey * CountUniqueValues_GetNumBucketsTotal() + InBucketIndex) * 2u;
-	if (FirstElementIndex < Out_GetNumElements(0))
+	if (FirstElementIndex < Out_GetNumElements())
 	{
 		// We currently have an output element per possible string key value. This may be compacted in the future.
-		Out_Store(InDataIndex, FirstElementIndex, InValueKey);
+		Out_Store(FirstElementIndex, InValueKey);
 	}
 #else
 	// Write value of attribute. We currently have an output element per possible string key value.
@@ -98,7 +98,7 @@ void PCGCountUniqueAttributeValuesCS(uint3 GroupId : SV_GroupID, uint GroupIndex
 
 #if PCG_OUTPUT_TO_RAW_BUFFER
 		const uint ElementIndex = (AttributeValue * NumBucketsTotal + BucketIndex) * 2u + 1;
-		Out_AtomicAdd(/*DataIndex=*/0, ElementIndex, 1u);
+		Out_AtomicAdd(ElementIndex, 1u);
 #else
 		// Always one bucket per attribute value.
 		const uint Out_ElementIndex = AttributeValue * NumBucketsTotal + BucketIndex;
