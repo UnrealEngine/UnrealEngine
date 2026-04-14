@@ -50,8 +50,9 @@ public class UAFCQTestSuite : ModuleRules
 				"UAFAnimGraphEditor",
 				"UAFUncookedOnly",
 				"RigVM",
-				"RigVMDeveloper"
-				// ... add private dependencies that you statically link with here ...	
+				"RigVMDeveloper",
+				"UAFAnimNodeTestData"
+				// ... add private dependencies that you statically link with here ...
 			}
 		);
 
