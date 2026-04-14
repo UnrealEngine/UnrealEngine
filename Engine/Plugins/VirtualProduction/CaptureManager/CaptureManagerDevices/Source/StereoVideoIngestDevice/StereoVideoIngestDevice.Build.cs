@@ -35,8 +35,7 @@ public class StereoVideoIngestDevice : ModuleRules
 			"CaptureManagerSettings",
 			"CoreUObject",
 			"UnrealEd",
-			"VideoLiveLinkDeviceCommon",
-			"CaptureMetadataExtraction"
+			"VideoLiveLinkDeviceCommon"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
