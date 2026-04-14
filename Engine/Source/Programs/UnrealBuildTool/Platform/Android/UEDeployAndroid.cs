@@ -5262,7 +5262,8 @@ popd
 					if (!OperatingSystem.IsWindows())
 					{
 						// fix permissions for Mac/Linux
-						RunCommandLineProgramWithException(UnrealBuildGradlePath, "/bin/sh", String.Format("-c 'chmod 0755 \"{0}\"'", GradleScriptPath.Replace("'", "'\"'\"'", StringComparison.Ordinal)), Logger, "Fix gradlew permissions");
+						Logger.LogInformation("Fix gradlew permissions");
+						File.SetUnixFileMode(GradleScriptPath, File.GetUnixFileMode(GradleScriptPath) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					}
 					else
 					{
@@ -5717,7 +5718,8 @@ popd
 					if (!OperatingSystem.IsWindows())
 					{
 						// fix permissions for Mac/Linux
-						RunCommandLineProgramWithException(UnrealBuildGradlePath, "/bin/sh", String.Format("-c 'chmod 0755 \"{0}\"'", GradleScriptPath.Replace("'", "'\"'\"'", StringComparison.Ordinal)), Logger, "Fix gradlew permissions");
+						Logger.LogInformation("Fix gradlew permissions");
+						File.SetUnixFileMode(GradleScriptPath, File.GetUnixFileMode(GradleScriptPath) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 					}
 					else
 					{
@@ -5779,7 +5781,8 @@ popd
 						if (!OperatingSystem.IsWindows())
 						{
 							// fix permissions for Mac/Linux
-							RunCommandLineProgramWithException(UnrealBuildGradlePath, "/bin/sh", String.Format("-c 'chmod 0755 \"{0}\"'", GradleScriptPath.Replace("'", "'\"'\"'", StringComparison.Ordinal)), Logger, "Fix gradlew permissions");
+							Logger.LogInformation("Fix gradlew permissions");
+							File.SetUnixFileMode(GradleScriptPath, File.GetUnixFileMode(GradleScriptPath) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
 						}
 						else
 						{
