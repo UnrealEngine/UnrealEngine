@@ -74,6 +74,11 @@ namespace UE::UAF
 		// If you wish to re-use a node after it has fully blended out, you must first reset it
 		[[nodiscard]] bool IsNewlyRelevant() const;
 
+		// Hints that this node is newly relevant
+		// This should be used when nodes are manually cached and re-used to hint when they become relevant again
+		// Note that if the node is already relevant, it cannot be made irrelevant until it updates
+		void HintNewlyRelevant(bool bIsNewlyRelevant);
+
 		// Returns the AnimOp to perform before our children evaluate theirs
 		[[nodiscard]] FUAFAnimOp* GetPreAnimOp();
 		[[nodiscard]] const FUAFAnimOp* GetPreAnimOp() const;
@@ -341,6 +346,11 @@ namespace UE::UAF
 	inline bool FUAFAnimNode::IsNewlyRelevant() const
 	{
 		return bIsNewlyRelevant;
+	}
+
+	inline void FUAFAnimNode::HintNewlyRelevant(bool bInIsNewlyRelevant)
+	{
+		bIsNewlyRelevant |= bInIsNewlyRelevant;
 	}
 
 	inline FUAFAnimOp* FUAFAnimNode::GetPreAnimOp()
