@@ -80,7 +80,7 @@ static void LoadSingleProperty(FMemberLoader& Members, FProperty*& Dst, const FP
 	}
 }
 
-FPropertyBinding::FPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FPropertyBinding::FPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 	: PropertyFlagsId(GetEnumId<Ids, EPropertyFlags>())
 	, LifetimeConditionId(Ids::IndexEnum(GUE.Scopes.CoreUObject, "ELifetimeCondition")) // too early for GUE.DynamicIds.GetEnum
 {
@@ -126,7 +126,7 @@ void FPropertyBinding::Load(FProperty& Dst, FStructLoadView Src, ECustomLoadMeth
 	check(!Members.HasMore());
 }
 
-FBoolPropertyBinding::FBoolPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FBoolPropertyBinding::FBoolPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::FieldSize] = Specify<uint8>();
@@ -157,7 +157,7 @@ void FBoolPropertyBinding::Load(FBoolProperty& Dst, FStructLoadView Src, ECustom
 	check(!Members.HasMore());
 }
 
-FStructPropertyBinding::FStructPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FStructPropertyBinding::FStructPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::Struct] = GUE.Structs.ObjectPtr;
@@ -177,7 +177,7 @@ void FStructPropertyBinding::Load(FStructProperty& Dst, FStructLoadView Src, ECu
 	check(!Members.HasMore());
 }
 
-FClassPropertyBinding::FClassPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FClassPropertyBinding::FClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::MetaClass] = GUE.Structs.ObjectPtr;
@@ -204,7 +204,7 @@ void FClassPropertyBinding::Load(FClassProperty& Dst, FStructLoadView Src, ECust
 	check(!Members.HasMore());
 }
 
-FObjectPropertyBaseBinding::FObjectPropertyBaseBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FObjectPropertyBaseBinding::FObjectPropertyBaseBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::PropertyClass] = GUE.Structs.ObjectPtr;
@@ -224,7 +224,7 @@ void FObjectPropertyBaseBinding::Load(FObjectPropertyBase& Dst, FStructLoadView 
 	check(!Members.HasMore());
 }
 
-FArrayPropertyBinding::FArrayPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FArrayPropertyBinding::FArrayPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	// Intentionally skip ArrayFlags (no support for blueprint UsesMemoryImageAllocator)
@@ -249,7 +249,7 @@ void FArrayPropertyBinding::Load(FArrayProperty& Dst, FStructLoadView Src, ECust
 	check(!Members.HasMore());
 }
 
-FSetPropertyBinding::FSetPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FSetPropertyBinding::FSetPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::InnerPropertyTypeName] = GUE.Structs.Name;
@@ -273,7 +273,7 @@ void FSetPropertyBinding::Load(FSetProperty& Dst, FStructLoadView Src, ECustomLo
 	check(!Members.HasMore());
 }
 
-FMapPropertyBinding::FMapPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FMapPropertyBinding::FMapPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::KeyPropertyTypeName] = GUE.Structs.Name;
@@ -301,7 +301,7 @@ void FMapPropertyBinding::Load(FMapProperty& Dst, FStructLoadView Src, ECustomLo
 	check(!Members.HasMore());
 }
 
-FOptionalPropertyBinding::FOptionalPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FOptionalPropertyBinding::FOptionalPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::ValuePropertyTypeName] = GUE.Structs.Name;
@@ -326,7 +326,7 @@ void FOptionalPropertyBinding::Load(FOptionalProperty& Dst, FStructLoadView Src,
 	check(!Members.HasMore());
 }
 
-FBytePropertyBinding::FBytePropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FBytePropertyBinding::FBytePropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::Enum] = GUE.Structs.ObjectPtr;
@@ -346,7 +346,7 @@ void FBytePropertyBinding::Load(FByteProperty& Dst, FStructLoadView Src, ECustom
 	check(!Members.HasMore());
 }
 
-FEnumPropertyBinding::FEnumPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+FEnumPropertyBinding::FEnumPropertyBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Super = GUE.Properties.Property;
 	Spec.Members[M::UnderlyingPropertyTypeName] = GUE.Structs.Name;
@@ -380,7 +380,7 @@ void FEnumPropertyBinding::Load(FEnumProperty& Dst, FStructLoadView Src, ECustom
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-UStructBinding::UStructBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+UStructBinding::UStructBinding(TPropertySpecifier<NumMembers>& Spec)
 {
 	Spec.Members[M::SuperStruct] = GUE.Structs.ObjectPtr;
 	// Children is an array of UFields, these are always UFunctions
@@ -516,7 +516,7 @@ void UStructBinding::Load(UStruct& Dst, FStructLoadView Src, ECustomLoadMethod M
 	check(!Members.HasMore());
 }
 
-UClassBinding::UClassBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+UClassBinding::UClassBinding(TPropertySpecifier<NumMembers>& Spec)
 : ClassFlagsId(GetEnumId<Ids, EClassFlags>())
 , ImplementedInterfaceId(GetStructDualId<Ids, FImplementedInterface>())
 {
@@ -621,7 +621,7 @@ void UClassBinding::Load(UClass& Dst, FStructLoadView Src, ECustomLoadMethod Met
 	Dst.bCooked = false;
 }
 
-UFunctionBinding::UFunctionBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+UFunctionBinding::UFunctionBinding(TPropertySpecifier<NumMembers>& Spec)
 : FunctionFlagsId(GetEnumId<Ids, EFunctionFlags>())
 {
 	Spec.Super = GUE.Structs.Struct;
@@ -649,7 +649,7 @@ void UFunctionBinding::Load(UFunction& Dst, FStructLoadView Src, ECustomLoadMeth
 	check(!Members.HasMore());
 }
 
-UScriptStructBinding::UScriptStructBinding(TCustomSpecifier<Ids, NumMembers>& Spec)
+UScriptStructBinding::UScriptStructBinding(TPropertySpecifier<NumMembers>& Spec)
 : StructFlagsId(GetEnumId<Ids, EStructFlags>())
 {
 	Spec.Super = GUE.Structs.Struct;
