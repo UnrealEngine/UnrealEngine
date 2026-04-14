@@ -54,7 +54,10 @@ FLinearColor UAssetDefinition_GeometryCollection::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_GeometryCollection::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Physics };
+	static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Physics, LOCTEXT("GeometryCollection_SubMenu", "Geometry Collection"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 

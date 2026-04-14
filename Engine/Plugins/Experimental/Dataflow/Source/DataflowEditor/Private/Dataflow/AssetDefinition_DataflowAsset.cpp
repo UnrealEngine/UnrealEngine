@@ -224,7 +224,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 	 *   - Existing asset : sets the selected shared UDataflow on Asset without duplication.
 	 *   - None / Cancelled : leaves Asset unchanged.
 	 *
-	 * Always returns true — the picker is a single non-repeating step with no sub-dialogs.
+	 * Always returns true - the picker is a single non-repeating step with no sub-dialogs.
 	 */
 	bool SetDataflowFromTemplatePicker(UObject* Asset, bool bShowDefaultBlankOption)
 	{
@@ -251,7 +251,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 				: LoadObject<UDataflow>(nullptr, *TemplatePath);
 
 			// Embed a duplicate of the template, or a new empty graph for Blank.
-			// Embedded dataflows are owned by the asset — no standalone/public flags.
+			// Embedded dataflows are owned by the asset - no standalone/public flags.
 			UDataflow* Embedded = Source
 				? DuplicateObject<UDataflow>(Source, Asset, TEXT("EmbeddedDataflow"))
 				: NewObject<UDataflow>(Asset, UDataflow::StaticClass(), TEXT("EmbeddedDataflow"), RF_Transactional);
@@ -271,7 +271,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 
 		case EDataflowPickerResult::ExistingAsset:
 		{
-			// Reference the selected asset directly — no duplication.
+			// Reference the selected asset directly - no duplication.
 			if (UDataflow* const SharedDataflow = Cast<UDataflow>(PickerResult.SelectedAsset.GetAsset()))
 			{
 				UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(SharedDataflow, Asset);
@@ -683,7 +683,10 @@ FLinearColor UAssetDefinition_DataflowAsset::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_DataflowAsset::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Physics };
+	static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Physics, LOCTEXT("DataflowAsset_SubMenu", "Dataflow"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 

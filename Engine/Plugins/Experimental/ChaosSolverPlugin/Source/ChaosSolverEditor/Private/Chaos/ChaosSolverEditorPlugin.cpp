@@ -3,7 +3,6 @@
 
 #include "Chaos/ChaosSolverEditorPlugin.h"
 
-#include "Chaos/AssetTypeActions_ChaosSolver.h"
 #include "Chaos/ChaosSolverEditorStyle.h"
 #include "PropertyEditorModule.h"
 #include "ChaosSolverEditorDetails.h"
@@ -15,11 +14,6 @@ IMPLEMENT_MODULE( IChaosSolverEditorPlugin, ChaosSolverEditor )
 void IChaosSolverEditorPlugin::StartupModule()
 {
 	FChaosSolverEditorStyle::Get();
-
-	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	IAssetTools& AssetTools = AssetToolsModule.Get();
-	AssetTypeActions_ChaosSolver = new FAssetTypeActions_ChaosSolver();
-	AssetTools.RegisterAssetTypeActions(MakeShareable(AssetTypeActions_ChaosSolver));
 
 	if (GIsEditor && !IsRunningCommandlet())
 	{
@@ -33,13 +27,6 @@ void IChaosSolverEditorPlugin::StartupModule()
 
 void IChaosSolverEditorPlugin::ShutdownModule()
 {
-	if (UObjectInitialized())
-	{
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-		IAssetTools& AssetTools = AssetToolsModule.Get();
-		AssetTools.UnregisterAssetTypeActions(AssetTypeActions_ChaosSolver->AsShared());
-	}
-
 	// Unregister details view customizations
 	FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.UnregisterCustomPropertyTypeLayout("ChaosDebugSubstepControl");

@@ -41,6 +41,7 @@ public class PhysicsControlEditor : ModuleRules
 				"AnimGraph",
 				"AnimGraphRuntime",
 				"ApplicationCore",
+				"AssetDefinition",
 				"BlueprintGraph",
 				"Chaos",
 				"ComponentVisualizers",
