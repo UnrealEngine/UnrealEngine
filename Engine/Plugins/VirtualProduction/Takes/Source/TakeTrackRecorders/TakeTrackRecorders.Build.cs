@@ -16,6 +16,7 @@ public class TakeTrackRecorders : ModuleRules
 				"TakesCore",
 				"TimeManagement",
 				"SequenceRecorder", // For access to the individual UProperty type recorders
+				"SequenceRuntimeRecorder", // For FTimecodeBoneMethod and ETimecodeBoneMode
 				"SerializedRecorderInterface",
 				"UnrealEd",
 				"Sequencer"
