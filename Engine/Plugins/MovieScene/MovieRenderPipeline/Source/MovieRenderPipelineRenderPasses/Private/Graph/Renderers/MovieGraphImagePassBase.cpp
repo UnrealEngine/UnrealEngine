@@ -5,6 +5,7 @@
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/Nodes/MovieGraphApplyViewportLookNode.h"
+#include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 #include "SceneView.h"
 #include "MoviePipelineUtils.h"
 #include "LegacyScreenPercentageDriver.h"
@@ -32,6 +33,49 @@ void FMovieGraphImagePassBase::Setup(TWeakObjectPtr<UMovieGraphDefaultRenderer> 
 {
 	// This is a pointer to the UMovieGraphPipeline's renderer which is valid throughout the entire render.
 	WeakGraphRenderer = InRenderer;
+
+	// Fetch (or lazily create) the camera source from InLayer.RenderPassNode.
+	if (ensureMsgf(InLayer.RenderPassNode.IsValid(), TEXT("FMovieGraphImagePassBase::Setup called with an invalid RenderPassNode.")))
+	{
+		RenderCameraSource = InLayer.RenderPassNode.Get()->GetOrCreateRenderCameraSource(InRenderer->GetOwningGraph());
+	}
+}
+
+void FMovieGraphImagePassBase::Teardown()
+{
+	// Release our shared reference to the camera source. The source stays alive until every pass
+	// instance for this node has torn down and dropped its reference.
+	RenderCameraSource.Reset();
+}
+
+void FMovieGraphImagePassBase::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (RenderCameraSource.IsValid())
+	{
+		RenderCameraSource->AddReferencedObjects(Collector);
+	}
+}
+
+UE::MovieGraph::DefaultRenderer::FCameraInfo FMovieGraphImagePassBase::GetRenderCameraInfo() const
+{
+	const TObjectPtr<UMovieGraphDefaultRenderer> GraphRenderer = GetRenderer().Get();
+	if (!GraphRenderer)
+	{
+		return UE::MovieGraph::DefaultRenderer::FCameraInfo();
+	}
+
+	return GraphRenderer->GetCameraInfo(GetRenderCameraIndex(), GetRenderCameraSource().Get());
+}
+
+float FMovieGraphImagePassBase::GetRenderCameraOverscan() const
+{
+	const TObjectPtr<UMovieGraphDefaultRenderer> GraphRenderer = GetRenderer().Get();
+	if (!GraphRenderer)
+	{
+		return 0.f;
+	}
+
+	return GraphRenderer->GetCameraOverscan(GetRenderCameraIndex(), GetRenderCameraSource().Get());
 }
 
 FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::MovieGraph::DefaultRenderer::FCameraInfo& InCameraInfo, FSceneViewFamilyContext* InViewFamily, FSceneViewStateReference& InViewStateRef) const
@@ -406,6 +450,12 @@ void FMovieGraphImagePassBase::CalculateProjectionMatrix(UE::MovieGraph::Default
 
 	// This function updates data in both the FMinimalViewInfo and the ProjectionData
 	FMinimalViewInfo::CalculateProjectionMatrixGivenViewRectangle(InOutCameraInfo.ViewInfo, AspectRatioAxisConstraint, ViewExtents, InOutProjectionData);
+
+	// Give the camera source a chance to apply final adjustments to the computed projection data.
+	if (const TSharedPtr<const FMovieGraphRenderCameraSource> CameraSource = GetRenderCameraSource())
+	{
+		CameraSource->SetupCameraViewProjectionData(GetRenderCameraIndex(), InOutProjectionData);
+	}
 }
 
 FVector4f FMovieGraphImagePassBase::CalculatePrinciplePointOffsetForTiling(const UE::MovieGraph::DefaultRenderer::FMovieGraphTilingParams& InTilingParams) const 

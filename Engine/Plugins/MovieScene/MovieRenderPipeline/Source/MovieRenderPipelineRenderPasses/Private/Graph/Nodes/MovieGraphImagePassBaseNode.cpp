@@ -110,6 +110,22 @@ void UMovieGraphImagePassBaseNode::GatherOutputPassesImpl(UMovieGraphEvaluatedCo
 	}
 }
 
+void UMovieGraphImagePassBaseNode::GatherRenderCameraSourcesImpl(TArray<TSharedRef<FMovieGraphRenderCameraSource>>& InOutSources) const
+{
+	// Note: InOutSources may already contain sources from other nodes; AddUnique() avoids duplicates.
+	
+	for (const TUniquePtr<UE::MovieGraph::Rendering::FMovieGraphImagePassBase>& InstanceIt : CurrentInstances)
+	{
+		const TSharedPtr<FMovieGraphRenderCameraSource> CameraSource = InstanceIt.IsValid()
+			? InstanceIt->GetRenderCameraSource() : nullptr;
+
+		if (CameraSource)
+		{
+			InOutSources.AddUnique(CameraSource.ToSharedRef());
+		}
+	}
+}
+
 EViewModeIndex UMovieGraphImagePassBaseNode::GetViewModeIndex() const
 {
 	return VMI_Lit;

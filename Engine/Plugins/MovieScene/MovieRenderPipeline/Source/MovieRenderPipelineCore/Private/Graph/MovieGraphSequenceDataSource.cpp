@@ -419,6 +419,16 @@ TArray<UE::MovieGraph::FMinimalCameraInfo> UMovieGraphSequenceDataSource::GetCam
 	return OutInfo;
 }
 
+UMovieSceneSequencePlayer* UMovieGraphSequenceDataSource::GetSequencePlayer() const
+{
+	if (LevelSequenceActor)
+	{
+		return LevelSequenceActor->GetSequencePlayer();
+	}
+
+	return nullptr;
+}
+
 namespace UE::MovieGraph
 {
 	FFrameTime FMovieGraphSequenceTimeController::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
