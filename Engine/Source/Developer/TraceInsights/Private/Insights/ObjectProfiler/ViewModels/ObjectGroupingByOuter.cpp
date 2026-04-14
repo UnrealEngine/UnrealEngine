@@ -61,7 +61,7 @@ void FObjectGroupingByOuter::GroupNodes(
 		}
 
 		FObjectNode& ObjNode = NodePtr->As<FObjectNode>();
-		if (ObjNode.GetObjectId() == uint32(-1))
+		if (ObjNode.GetObjectId() == FObjectNode::InvalidObjectId)
 		{
 			ParentGroup.AddChildAndSetParent(NodePtr);
 			continue;

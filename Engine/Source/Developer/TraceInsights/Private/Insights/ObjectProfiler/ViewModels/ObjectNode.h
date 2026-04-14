@@ -125,11 +125,14 @@ protected:
 	void SetClass(TWeakPtr<FObjectNode> InClass) { Class = InClass; }
 	void SetOuter(TWeakPtr<FObjectNode> InOuter) { Outer = InOuter; }
 
-private:
-	uint32 ObjectId = uint32(-1);
+public:
+	static constexpr uint32 InvalidObjectId = uint32(-1);
 
-	uint32 ClassId = uint32(-1);
-	uint32 OuterId = uint32(-1);
+private:
+	uint32 ObjectId = InvalidObjectId;
+
+	uint32 ClassId = InvalidObjectId;
+	uint32 OuterId = InvalidObjectId;
 
 	uint32 ObjectFlags = 0;
 
