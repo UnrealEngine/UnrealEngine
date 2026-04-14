@@ -61,7 +61,7 @@ namespace Chaos::VisualDebugger
 	private:
 		void SerializeObjectRef(UObject* Obj)
 		{
-			UScriptStruct* ScriptStruct = Obj ? Cast<UScriptStruct>(Obj) : nullptr;
+			UScriptStruct* ScriptStruct = (Obj && Obj->IsA<UScriptStruct>()) ? static_cast<UScriptStruct*>(Obj) : nullptr;
 			bool bIsScriptStruct = (ScriptStruct != nullptr);
 			*this << bIsScriptStruct;
 			if (ScriptStruct)
