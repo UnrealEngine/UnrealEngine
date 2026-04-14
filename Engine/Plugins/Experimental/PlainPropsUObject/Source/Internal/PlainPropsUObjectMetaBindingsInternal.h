@@ -207,7 +207,7 @@ struct FPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FProperty,
 		NamePrivate, ArrayDim, ElementSize, PropertyFlags, RepIndex, BlueprintReplicationCondition);
-	FPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	const FEnumId PropertyFlagsId;
 	const FEnumId LifetimeConditionId;
@@ -220,7 +220,7 @@ struct FPropertyBinding : ICustomBinding
 struct FBoolPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FBoolProperty, FieldSize, ByteOffset, ByteMask, FieldMask);
-	FBoolPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FBoolPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -230,7 +230,7 @@ struct FBoolPropertyBinding : ICustomBinding
 struct FStructPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FStructProperty, Struct);
-	FStructPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FStructPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -240,7 +240,7 @@ struct FStructPropertyBinding : ICustomBinding
 struct FClassPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FClassProperty, MetaClass);
-	FClassPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FClassPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -250,7 +250,7 @@ struct FClassPropertyBinding : ICustomBinding
 struct FObjectPropertyBaseBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FObjectPropertyBase, PropertyClass);
-	FObjectPropertyBaseBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FObjectPropertyBaseBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -260,7 +260,7 @@ struct FObjectPropertyBaseBinding : ICustomBinding
 struct FArrayPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FArrayProperty, InnerPropertyTypeName, InnerProperty);
-	FArrayPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FArrayPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -270,7 +270,7 @@ struct FArrayPropertyBinding : ICustomBinding
 struct FSetPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FSetProperty, InnerPropertyTypeName, InnerProperty);
-	FSetPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FSetPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -280,7 +280,7 @@ struct FSetPropertyBinding : ICustomBinding
 struct FMapPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FMapProperty, KeyPropertyTypeName, KeyProperty, ValuePropertyTypeName, ValueProperty);
-	FMapPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FMapPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -290,7 +290,7 @@ struct FMapPropertyBinding : ICustomBinding
 struct FOptionalPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FOptionalProperty, ValuePropertyTypeName, ValueProperty);
-	FOptionalPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FOptionalPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -300,7 +300,7 @@ struct FOptionalPropertyBinding : ICustomBinding
 struct FBytePropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FByteProperty, Enum);
-	FBytePropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FBytePropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -310,7 +310,7 @@ struct FBytePropertyBinding : ICustomBinding
 struct FEnumPropertyBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(FEnumProperty, UnderlyingPropertyTypeName, UnderlyingProperty, Enum);
-	FEnumPropertyBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	FEnumPropertyBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	void		Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext& Ctx) const;
 	void		Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -323,7 +323,7 @@ struct FEnumPropertyBinding : ICustomBinding
 struct UStructBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(UStruct, SuperStruct, Children, ChildPropertyClasses);
-	UStructBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	UStructBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	static FTypedRange SaveChildrenStatic(const UField* Children, int32 Num, const FSaveContext& Ctx);
 	static FTypedRange SaveChildPropertyClassesStatic(const FField* ChildProperties, int32 Num, const FSaveContext& Ctx);
@@ -342,7 +342,7 @@ struct UClassBinding : ICustomBinding
 #else
 	UE_CUSTOM_BIND_MEMBERS(UClass, ClassFlags, ClassWithin, ClassConfigName, Interfaces);
 #endif
-	UClassBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	UClassBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	const FEnumId ClassFlagsId;
 	const FDualStructId ImplementedInterfaceId;
@@ -358,7 +358,7 @@ struct UClassBinding : ICustomBinding
 struct UFunctionBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(UFunction, FunctionFlags, EventGraphFunction, EventGraphCallOffset);
-	UFunctionBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	UFunctionBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	const FEnumId FunctionFlagsId;
 
@@ -370,7 +370,7 @@ struct UFunctionBinding : ICustomBinding
 struct UScriptStructBinding : ICustomBinding
 {
 	UE_CUSTOM_BIND_MEMBERS(UScriptStruct, StructFlags);
-	UScriptStructBinding(TCustomSpecifier<Ids, NumMembers>& Spec);
+	UScriptStructBinding(TPropertySpecifier<NumMembers>& Spec);
 
 	const FEnumId StructFlagsId;
 
