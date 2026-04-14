@@ -390,15 +390,13 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	const TSharedRef<FSequencerEditorViewModelImpl> RootViewModel = SequencerRef->GetViewModelImpl();
 	const auto IsLinkedToggleButtonVisible = [WeakRootViewModel = RootViewModel.ToWeakPtr()]()
 	{
-		const bool bIsFeatureEnabled = IsLinkedFilteringFeatureEnabled();
-			
 		// The linked filtering toggle button should only be displayed if there is another UI system that can link... if not, the feature is pointless
 		const TSharedPtr<FSequencerEditorViewModelImpl> RootViewModel = WeakRootViewModel.Pin();
 		const TSharedPtr<FLinkedFilterFactoryViewModel> Factory = RootViewModel ? RootViewModel->GetLinkedFilterViewModelFactoryImpl() : nullptr;
 		// Check for more than 1 because Sequencer's instance counts as a user (@see FSequencerEditorViewModelImpl::SequenceFilterInstanceViewModel)
 		const bool bIsAnySystemUsingLinkedFiltering = Factory && Factory->GetFilterFeatureUseCount() > 1;
 			
-		const bool bShouldBeVisible = bIsFeatureEnabled && bIsAnySystemUsingLinkedFiltering;
+		const bool bShouldBeVisible = bIsAnySystemUsingLinkedFiltering;
 		return bShouldBeVisible ? EVisibility::Visible : EVisibility::Collapsed;
 	};
 	

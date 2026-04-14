@@ -98,10 +98,6 @@ TSharedRef<SWidget> SCurveEditorSearchAndFilterRow::MakeFilterContent(const FArg
 			.BeforeSearchBox()
 			[
 				SNew(SLinkedFilteringToggleButton, InArgs._FilterViewModel.ToSharedRef())
-				.Visibility_Lambda([]
-				{
-					return IsLinkedFilteringFeatureEnabled() ? EVisibility::Visible : EVisibility::Collapsed;
-				})
 			];
 	};
 	

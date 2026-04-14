@@ -23,9 +23,6 @@ class FCurveModelSyncer;
 class FLinkedFilterViewModel;
 struct FCurveEditorWidgetOwnerArgs;
 
-/** @return Whether the linked filtering UI is enabled. */
-bool UseLinkedFilteringUI();
-
 /**
  * Instantiates the UI displaying Sequencer's FCurveEditor.
  * 
