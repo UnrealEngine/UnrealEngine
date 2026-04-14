@@ -214,7 +214,7 @@ namespace EpicGames.Perforce
 		{
 			if (!workspaceFile.IsUnderDirectory(workspaceRoot))
 			{
-				throw new ArgumentException("File is not under workspace root", nameof(workspaceFile));
+				throw new ArgumentException($"File '{workspaceFile}' is not under workspace root '{workspaceRoot}'", nameof(workspaceFile));
 			}
 
 			return workspaceFile.MakeRelativeTo(workspaceRoot).Replace(Path.DirectorySeparatorChar, '/');
