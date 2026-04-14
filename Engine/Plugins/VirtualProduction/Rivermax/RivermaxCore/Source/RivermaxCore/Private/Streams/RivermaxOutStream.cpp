@@ -3,7 +3,6 @@
 #include "RivermaxOutStream.h"
 
 #include "Async/Async.h"
-#include "CudaModule.h"
 #include "IRivermaxCoreModule.h"
 #include "IRivermaxBoundaryMonitor.h"
 #include "IRivermaxManager.h"
@@ -15,6 +14,13 @@
 #include "RivermaxTracingUtils.h"
 #include "RivermaxTypes.h"
 #include "RivermaxUtils.h"
+
+#if PLATFORM_WINDOWS
+#include "CudaModule.h"
+#elif PLATFORM_LINUX
+#include <pthread.h>
+#include <sched.h>
+#endif // PLATFORM_WINDOWS || PLATFORM_LINUX
 
 #define GET_FRAME_INDEX(OUTPUT_FRAME) OUTPUT_FRAME->GetFrameCounter() % Options.NumberOfBuffers
 namespace UE::RivermaxCore::Private
@@ -735,7 +741,13 @@ namespace UE::RivermaxCore::Private
 	{
 		if (CachedCVars.bEnableTimeCriticalThread)
 		{
+#if PLATFORM_WINDOWS
 			::SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+#elif PLATFORM_LINUX
+			sched_param SchedParam;
+			SchedParam.sched_priority = sched_get_priority_max(SCHED_FIFO);
+			pthread_setschedparam(pthread_self(), SCHED_FIFO, &SchedParam);
+#endif // PLATFORM_WINDOWS
 		}
 
 		// Initial wait for a frame to be produced
@@ -1038,8 +1050,8 @@ namespace UE::RivermaxCore::Private
 					// Verify if last frame had timing issues. If yes, we skip next interval
 					if (CurrentFrame && CurrentFrame->bCaughtTimingIssue)
 					{
-						NextFrameNumber = CurrentFrameNumber + 2;
-						UE_LOGF(LogRivermax, Warning, "Timing issue detected during frame %llu. Skipping frame %llu to keep sync.", CurrentFrameNumber, CurrentFrameNumber + 1);
+						NextFrameNumber = StreamData.NextAlignmentPointFrameNumber + 2;
+						UE_LOG(LogRivermax, Warning, TEXT("Timing issue detected during frame %llu. Skipping frame %llu to keep sync."), StreamData.NextAlignmentPointFrameNumber, StreamData.NextAlignmentPointFrameNumber + 1);
 					}
 					else
 					{

@@ -33,6 +33,7 @@ namespace UE::RivermaxCore::Private
 		TotalFrameCount = Args.NumberOfFrames;
 		FOnFrameDataCopiedDelegate OnDataCopiedDelegate = FOnFrameDataCopiedDelegate::CreateRaw(this, &FFrameManager::OnDataCopied);
 
+#if PLATFORM_WINDOWS
 		if (Args.bTryGPUAllocation)
 		{
 			FrameAllocator = MakeUnique<FGPUAllocator>(Args.FrameDesiredSize, OnDataCopiedDelegate);
@@ -41,6 +42,7 @@ namespace UE::RivermaxCore::Private
 				MemoryLocation = EFrameMemoryLocation::GPU;
 			}
 		}
+#endif // PLATFORM_WINDOWS
 
 		if (MemoryLocation == EFrameMemoryLocation::None)
 		{

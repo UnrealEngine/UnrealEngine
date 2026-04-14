@@ -3,7 +3,9 @@
 #include "RivermaxOutAncStream.h"
 
 #include "Async/Async.h"
+#if PLATFORM_WINDOWS
 #include "CudaModule.h"
+#endif // PLATFORM_WINDOWS
 #include "IRivermaxCoreModule.h"
 #include "IRivermaxBoundaryMonitor.h"
 #include "IRivermaxManager.h"

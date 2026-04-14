@@ -2,7 +2,6 @@
 
 #include "RivermaxManager.h"
 
-#include "CudaModule.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPv4/IPv4Endpoint.h"
 #include "IRivermaxCoreModule.h"
@@ -16,11 +15,16 @@
 #include <chrono>
 
 #if PLATFORM_WINDOWS
+#include "CudaModule.h"
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 
 #include <ws2tcpip.h>
 
 #include "Windows/HideWindowsPlatformTypes.h"
+#elif PLATFORM_LINUX
+#include <arpa/inet.h>
+#include <unistd.h>
 #endif
 
 #if WITH_EDITOR
@@ -70,7 +74,7 @@ namespace UE::RivermaxCore::Private
 		ECVF_Default);
 
 
-	static uint64 RivermaxTimeHandler(void* Context)
+	static uint64_t RivermaxTimeHandler(void* Context)
 	{
 		IRivermaxCoreModule* RivermaxModule = FModuleManager::GetModulePtr<IRivermaxCoreModule>("RivermaxCore");
 		if (RivermaxModule)
@@ -85,10 +89,12 @@ namespace UE::RivermaxCore::Private
 		: DeviceFinder(MakeUnique<FRivermaxDeviceFinder>())
 	{
 		// No need loading Cuda if we won't be looking at gpudirect capabilities
+#if PLATFORM_WINDOWS
 		if (CVarRivermaxEnableGPUDirectCapability.GetValueOnGameThread())
 		{
 			FModuleManager::LoadModuleChecked<FCUDAModule>("CUDA");
 		}
+#endif // PLATFORM_WINDOWS
 
 		//Postpone initialization after all modules have been loaded
 		InitHandle = FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddRaw(this, &FRivermaxManager::InitializeLibrary);
@@ -138,6 +144,8 @@ namespace UE::RivermaxCore::Private
 		}
 		else
 		{
+#if PLATFORM_WINDOWS
+			// On Windows, fall back to locating the library via the Mellanox WinOF2 registry key.
 			FString MellanoxInstalledPath;
 			static const TCHAR* MLXFolder = TEXT("SOFTWARE\\Mellanox\\MLNX_WinOF2");
 			static const TCHAR* InstalledPathKey = TEXT("InstalledPath");
@@ -152,15 +160,29 @@ namespace UE::RivermaxCore::Private
 					LibraryPath = MellanoxRootDir;
 				}
 			}
+#elif PLATFORM_LINUX
+			// On Linux, the compile-time default path (RIVERMAX_LIBRARY_PLATFORM_PATH =
+			// /usr/lib/x86_64-linux-gnu) set above is already correct. The Rivermax SDK
+			// installs to a fixed system path; no additional lookup is needed.
+#endif // PLATFORM_WINDOWS
 		}
 
+		const FString LibraryName = TEXT(UE_STRINGIZE(RIVERMAX_LIBRARY_NAME));
 		if (FPaths::DirectoryExists(LibraryPath))
 		{
 			FPlatformProcess::PushDllDirectory(*LibraryPath);
-			const FString LibraryName = TEXT(UE_STRINGIZE(RIVERMAX_LIBRARY_NAME));
 			LibraryHandle = FPlatformProcess::GetDllHandle(*LibraryName);
 			FPlatformProcess::PopDllDirectory(*LibraryPath);
 		}
+#if PLATFORM_LINUX
+		// If the configured path doesn't contain the library (e.g. on RPM-based distros
+		// where Rivermax installs to /usr/lib64 instead of /usr/lib/x86_64-linux-gnu),
+		// fall back to the system library search path (LD_LIBRARY_PATH, ldconfig).
+		if (LibraryHandle == nullptr)
+		{
+			LibraryHandle = FPlatformProcess::GetDllHandle(*LibraryName);
+		}
+#endif
 #endif
 
 		const bool bIsLibraryValid = LibraryHandle != nullptr;
@@ -178,7 +200,7 @@ namespace UE::RivermaxCore::Private
 
 	uint64 FRivermaxManager::GetTime() const
 	{
-		uint64 Time = 0;
+		uint64_t Time = 0;
 
 		switch (GetTimeSource())
 		{
@@ -254,7 +276,7 @@ namespace UE::RivermaxCore::Private
 		const int32 NumBits = CpuCore + 1;
 		const int32 NumWords = (NumBits + BitsPerWord - 1) / BitsPerWord;
 
-		TArray<uint64> CpuMask;
+		TArray<uint64_t> CpuMask;
 		CpuMask.Init(0ull, NumWords);
 
 		const int32 WordIndex = CpuCore / BitsPerWord;
@@ -405,6 +427,7 @@ namespace UE::RivermaxCore::Private
 	{
 		bIsGPUDirectSupported = false;
 
+#if PLATFORM_WINDOWS
 		const ERHIInterfaceType RHIType = RHIGetInterfaceType();
 		if (RHIType != ERHIInterfaceType::D3D12)
 		{
@@ -461,6 +484,9 @@ namespace UE::RivermaxCore::Private
 
 			bIsGPUDirectSupported = true;
 		}
+#else
+		UE_LOG(LogRivermax, Log, TEXT("GPUDirect is not supported on this platform."));
+#endif // PLATFORM_WINDOWS
 	}
 
 	bool FRivermaxManager::InitializeClock(ERivermaxTimeSource DesiredTimeSource)
@@ -584,10 +610,11 @@ namespace UE::RivermaxCore::Private
 
 	bool FRivermaxManager::VerifyPrerequesites()
 	{
+		bool bSuccess = false;
+
+#if PLATFORM_WINDOWS
 		// This registry key is required in order to use rivermax sdk. This puts the network adapter in rivermax mode.
 		// With 1.20, SDK currently crashes if that is not present / set. Avoid loading the library if that's the case and notify the user.
-		
-		bool bSuccess = false;
 		FString RivermaxSetupValue;
 		static const TCHAR* MLXFolder = TEXT("SYSTEM\\CurrentControlSet\\Services\\mlx5\\Parameters");
 		static const TCHAR* RivermaxKey = TEXT("RivermaxSetup");
@@ -610,6 +637,19 @@ namespace UE::RivermaxCore::Private
 		{
 			UE_LOGF(LogRivermax, Warning, "Could not find RivermaxSetup registry key. Verify installation and reboot your machine.");
 		}
+#elif PLATFORM_LINUX
+		// On Linux, verify the mlx5 kernel module is loaded as a proxy for driver installation.
+		// Full adapter mode configuration (mlxconfig INTERNAL_CPU_MODEL) is the user's responsibility
+		// and cannot be checked programmatically without external tools.
+		if (access("/sys/module/mlx5_core", F_OK) == 0)
+		{
+			bSuccess = true;
+		}
+		else
+		{
+			UE_LOG(LogRivermax, Warning, TEXT("mlx5_core kernel module is not loaded. Verify Mellanox/NVIDIA OFED driver installation."));
+		}
+#endif // PLATFORM_WINDOWS
 
 		if (bSuccess)
 		{
