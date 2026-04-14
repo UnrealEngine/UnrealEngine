@@ -679,6 +679,11 @@ void UMorphTargetMaskTool::OnTick(float DeltaTime)
 	}
 }
 
+bool UMorphTargetMaskTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
 void UMorphTargetMaskTool::SetupCommonProperties(const TFunction<void(UMorphTargetEditingToolProperties*)>& InSetupFunction)
 {
 	EditorToolProperties = NewObject<UMorphTargetEditingToolProperties>(this);

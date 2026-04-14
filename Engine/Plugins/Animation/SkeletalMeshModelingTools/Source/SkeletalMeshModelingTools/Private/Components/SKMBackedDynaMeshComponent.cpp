@@ -3,6 +3,8 @@
 #include "Components/SKMBackedDynaMeshComponent.h"
 
 #include "DynamicMeshToMeshDescription.h"
+#include "DynamicSubmesh3.h"
+#include "GroupTopology.h"
 #include "LODUtilities.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "ModelingToolTargetEditorOnlyUtil.h"
@@ -371,7 +373,8 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 	const FName EditingMorphTargetName,
 	const FDynamicMesh3& PosedMesh,
 	const TArray<FMatrix>& BoneMatrices,
-	const TMap<FName, float>& MorphTargetWeights)
+	const TMap<FName, float>& MorphTargetWeights,
+	const UE::Geometry::FDynamicSubmesh3* InSubmesh)
 {
 	using namespace UE::Geometry;
 	using namespace SkeletalMeshToolsHelper;
@@ -404,17 +407,24 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 		{
 			TFunction<void(FVertInfo, const FVector&)> WriteFunction;
 			TMap<FName, float> UnposeMorphTargetWeights = MorphTargetWeights;
-			
+
+			// Resolve vertex ID: map from submesh to full mesh space when isolated
+			auto ResolveVertID = [&InSubmesh](int32 VertID) -> int32
+			{
+				return InSubmesh ? InSubmesh->MapVertexToBaseMesh(VertID) : VertID;
+			};
+
 			if (MorphTargetAttribute)
 			{
 				WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
 				{
-					int32 VertID = VertInfo.VertID;
-
-					FVector NewDelta = UnposedVertPos - FVector(Mesh.GetVertex(VertID));
-					NewDelta /= EditingMorphTargetWeight;
-
-					MorphTargetAttribute->SetValue(VertID, NewDelta);
+					const int32 VertID = ResolveVertID(VertInfo.VertID);
+					if (VertID != FDynamicMesh3::InvalidID)
+					{
+						FVector NewDelta = UnposedVertPos - FVector(Mesh.GetVertex(VertID));
+						NewDelta /= EditingMorphTargetWeight;
+						MorphTargetAttribute->SetValue(VertID, NewDelta);
+					}
 				};
 
 				// Exclude the morph target we are trying to extract
@@ -424,13 +434,17 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleGeometryUpdate(
 			{
 				WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
 				{
-					int32 VertID = VertInfo.VertID;
-
-					Mesh.SetVertex(VertID, UnposedVertPos);
+					const int32 VertID = ResolveVertID(VertInfo.VertID);
+					if (VertID != FDynamicMesh3::InvalidID)
+					{
+						Mesh.SetVertex(VertID, UnposedVertPos);
+					}
 				};
-			}		
+			}
 
-			GetUnposedMesh(WriteFunction, PosedMesh, Mesh, BoneMatrices, NAME_None, UnposeMorphTargetWeights);
+			// When isolated, use the submesh as SourceMesh (it has bone weights copied by FDynamicSubmesh3)
+			const FDynamicMesh3& SourceMesh = InSubmesh ? InSubmesh->GetSubmesh() : Mesh;
+			GetUnposedMesh(WriteFunction, PosedMesh, SourceMesh, BoneMatrices, NAME_None, UnposeMorphTargetWeights);
 		});
 			
 	// Tracker change
@@ -958,6 +972,28 @@ USkeletalMeshBackedDynamicMeshComponent::FChangeScope::~FChangeScope()
 			GUndo->StoreUndo(Component->GetDynamicMesh(), MoveTemp(ReplaceChange));	
 		}
 	}
+}
+
+const UE::Geometry::FGroupTopology& USkeletalMeshBackedDynamicMeshComponent::GetGroupTopology()
+{
+	UpdateGroupTopologyIfNeeded();
+	check(CachedGroupTopology);
+	return *CachedGroupTopology;
+}
+
+void USkeletalMeshBackedDynamicMeshComponent::UpdateGroupTopologyIfNeeded()
+{
+	if (BaseGeometryVersionForCurrentGroupTopology == Trackers.BaseGeometryChangeCount)
+	{
+		return;
+	}
+
+	BaseGeometryVersionForCurrentGroupTopology = Trackers.BaseGeometryChangeCount;
+
+	GetDynamicMesh()->ProcessMesh([this](const FDynamicMesh3& Mesh)
+	{
+		CachedGroupTopology = MakePimpl<UE::Geometry::FGroupTopology>(&Mesh, true);
+	});
 }
 
 void USkeletalMeshBackedDynamicMeshComponent::UpdateSymmetryIfNeeded()

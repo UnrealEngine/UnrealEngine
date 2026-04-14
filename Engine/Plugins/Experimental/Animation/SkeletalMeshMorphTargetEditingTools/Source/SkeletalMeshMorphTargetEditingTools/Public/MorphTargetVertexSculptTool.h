@@ -9,6 +9,7 @@
 #include "MeshDescription.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
+#include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 
 #include "MorphTargetVertexSculptTool.generated.h"
 
@@ -34,7 +35,8 @@ UCLASS()
 class UMorphTargetVertexSculptTool : 
 	public UMeshVertexSculptTool,
 	public ISkeletalMeshEditingInterface,
-	public IMorphTargetEditingToolInterface
+	public IMorphTargetEditingToolInterface,
+	public ISkeletalMeshGeometryIsolationAwareTool 
 {
 	GENERATED_BODY()
 
@@ -54,6 +56,9 @@ public:
 	virtual void OnBeginStroke(const FRay& WorldRay) override;
 	virtual void OnEndStroke() override;
 
+	// ISkeletalMeshGeometryIsolationAwareTool
+	virtual bool IsInputIsolationValidOnOutput() const override;
+	
 protected:
 	friend class FMorphTargetVertexSculptNonSymmetricChange;
 	virtual void RegisterBrushes() override;
@@ -65,6 +70,7 @@ protected:
 	
 	// ISkeletalMeshEditingInterface
 	virtual void HandleSkeletalMeshModified(const TArray<FName>& Payload, const ESkeletalMeshNotifyType InNotifyType) override;
+	
 	
 	
 	void PoseSculptMesh(const TArray<FTransform>& ComponentSpaceTransforms, const TMap<FName, float>& MorphTargetWeights);

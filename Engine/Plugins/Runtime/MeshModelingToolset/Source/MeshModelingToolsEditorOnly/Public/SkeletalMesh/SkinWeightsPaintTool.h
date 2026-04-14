@@ -9,6 +9,7 @@
 #include "BoneWeights.h"
 #include "DynamicSubmesh3.h"
 #include "GroupTopology.h"
+#include "ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "SkeletalMeshAttributes.h"
 #include "Misc/Optional.h"
 #include "Containers/Map.h"
@@ -648,7 +649,11 @@ public:
 
 // An interactive tool for painting and editing skin weights.
 UCLASS(MinimalAPI)
-class USkinWeightsPaintTool : public UDynamicMeshBrushTool, public ISkeletalMeshEditingInterface
+class USkinWeightsPaintTool : 
+	public UDynamicMeshBrushTool, 
+	public ISkeletalMeshEditingInterface, 
+	public ISkeletalMeshGeometryIsolationAwareTool,
+	public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
@@ -841,6 +846,11 @@ public:
 	/** Returns the skeleton tree displayed when using this tool */
 	const TSharedPtr<SReferenceSkeletonTree>& GetToolSkeletonTree() const { return ToolSkeletonTree; }
 
+	// ISkeletalMeshGeometryIsolationAwareTool
+	UE_API virtual bool IsInputIsolationValidOnOutput() const override;
+	
+	// IInteractiveToolManageGeometrySelectionAPI
+	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 protected:
 	// UInteractiveTool overrides
 	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;

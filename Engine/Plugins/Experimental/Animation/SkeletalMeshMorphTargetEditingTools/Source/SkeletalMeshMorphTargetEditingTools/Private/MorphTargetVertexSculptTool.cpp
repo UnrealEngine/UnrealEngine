@@ -427,6 +427,11 @@ void UMorphTargetVertexSculptTool::HandleSkeletalMeshModified(const TArray<FName
 {
 }
 
+bool UMorphTargetVertexSculptTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
 void UMorphTargetVertexSculptTool::PoseSculptMesh(const TArray<FTransform>& ComponentSpaceTransforms, const TMap<FName, float>& MorphTargetWeights)
 {
 	using namespace SkeletalMeshToolsHelper;

@@ -4,6 +4,7 @@
 
 #include "DynamicMeshBrushTool.h"
 #include "GroupTopology.h"
+#include "ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "BaseTools/MeshSurfacePointMeshEditingTool.h"
 
 #include "SkeletalMeshNotifier.h"
@@ -135,7 +136,9 @@ UCLASS(MinimalAPI)
 class USkeletonEditingTool :
 	public USingleSelectionTool,
 	public IClickDragBehaviorTarget,
-	public ISkeletalMeshEditingInterface
+	public ISkeletalMeshEditingInterface,
+	public ISkeletalMeshGeometryIsolationAwareTool,
+	public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
@@ -196,6 +199,11 @@ public:
 
 	UE_API bool HasSelectedComponent() const;
 	
+	// ISkeletalMeshGeometryIsolationAwareTool
+	UE_API virtual bool IsInputIsolationValidOnOutput() const override;
+	
+	// IInteractiveToolManageGeometrySelectionAPI
+	UE_API virtual bool IsInputSelectionValidOnOutput() override;
 protected:
 
 	// UInteractiveTool overrides

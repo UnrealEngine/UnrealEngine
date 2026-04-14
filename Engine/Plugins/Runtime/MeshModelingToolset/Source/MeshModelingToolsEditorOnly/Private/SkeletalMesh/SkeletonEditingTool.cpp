@@ -1673,6 +1673,16 @@ bool USkeletonEditingTool::HasSelectedComponent() const
 	return !SelectionMechanic->GetActiveSelection().IsEmpty();
 }
 
+bool USkeletonEditingTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
+bool USkeletonEditingTool::IsInputSelectionValidOnOutput()
+{
+	return true;
+}
+
 void USkeletonEditingTool::SelectBone(const FName& InBoneName)
 {
 	TArray<FName> NewSelection = Selection;

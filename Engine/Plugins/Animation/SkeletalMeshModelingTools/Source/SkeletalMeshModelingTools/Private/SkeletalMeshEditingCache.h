@@ -6,6 +6,9 @@
 #include "SkeletalMeshNotifier.h"
 #include "Animation/DebugSkelMeshComponent.h"
 #include "Changes/ValueWatcher.h"
+#include "DynamicSubmesh3.h"
+#include "GroupTopology.h"
+#include "Selections/GeometrySelection.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
@@ -24,6 +27,7 @@ class FEditorViewportClient;
 class FViewport;
 class FSceneView;
 class FCanvas;
+class IToolsContextTransactionsAPI;
 
 class USkeletalMeshEditingCache;
 class FSkeletalMeshEditingCacheNotifier: public ISkeletalMeshNotifier
@@ -52,7 +56,7 @@ public:
 		FOnGetSkeletalMeshSkeletonNotifier OnGetSkeletalMeshSkeletonNotifierDelegate;
 	};
 
-	void Spawn(UWorld* World, USkeletalMeshComponent* SkeletalMeshComponent, EMeshLODIdentifier LOD, const FDelegates& InDelegates);
+	void Spawn(UWorld* World, USkeletalMeshComponent* SkeletalMeshComponent, EMeshLODIdentifier LOD, const FDelegates& InDelegates, IToolsContextTransactionsAPI* InTransactionsAPI);
 	EMeshLODIdentifier GetLOD() const;
 
 	void Destroy();
@@ -107,6 +111,32 @@ public:
 	void HandleGeometryUpdate(const UE::Geometry::FDynamicMesh3& InMesh, FName MorphTargetName);
 	
 	URefSkeletonPoser* GetSkeletonPoser() const;
+
+	// Geometry isolation — high-level APIs that compute 
+	// new isolation, mutate state, rebuild preview mesh
+	// Returns false if no-op.
+	bool IsolateSelection(const UE::Geometry::FGeometrySelection& InSelection);
+	bool HideSelection(const UE::Geometry::FGeometrySelection& InSelection);
+	bool ShowFullMesh(bool bSaveIsolation = false);
+	
+	// Converts isolation triangles when switching topology modes (e.g. expands to full polygroups).
+	// Returns false if no-op. 
+	bool ConvertIsolationForTopologyMode(UE::Geometry::EGeometryTopologyType NewTopologyType);
+
+	bool HasIsolation() const;
+	const TArray<int32>& GetIsolatedTriangles() const;
+	const UE::Geometry::FDynamicSubmesh3* GetIsolationSubmesh() const;
+
+	FSimpleMulticastDelegate& GetOnIsolationChanged() { return OnIsolationChanged; }
+
+	// Saved isolation — allows temporarily showing full mesh and restoring later (e.g. during tool use)
+	bool HasSavedIsolation() const;
+	void RestoreSavedIsolation();
+	void DiscardSavedIsolation();
+
+
+	// Sets isolation state and rebuilds the preview mesh. Records undo via TransactionsAPI.
+	void SetTriangleIsolation(TArray<int32> InFullMeshTriangles);
 	
 protected:
 	UPROPERTY()
@@ -122,6 +152,7 @@ protected:
 	TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
 
 	FDelegates Delegates;
+	IToolsContextTransactionsAPI* TransactionsAPI = nullptr;
 
 	// Flags that drives both dyna mesh and skeletal mesh
 	bool bCacheVisibility = true;
@@ -211,6 +242,27 @@ protected:
 	FLinearColor GetDefaultBoneColor(int32 BoneIndex) const;
 
 	UDebugSkelMeshComponent* GetDebugSkelMeshComponent() const;
+
+	// Geometry isolation state
+	TArray<int32> IsolatedTrianglesFromFullMesh;
+	TOptional<UE::Geometry::FDynamicSubmesh3> IsolationSubmesh;
+	TOptional<TArray<int32>> SavedIsolationTriangles;
+	FSimpleMulticastDelegate OnIsolationChanged;
+
+	void RebuildPreviewMesh();
+
+	// Pure computation: given an operation and current selection, computes the new isolation
+	// triangle set (in full mesh space) and remaps the selection to the new submesh space.
+	enum class EIsolationOperation
+	{
+		Isolate, 
+		Hide
+	};
+	
+	bool ComputeIsolatedTriangles(
+		EIsolationOperation Operation,
+		const UE::Geometry::FGeometrySelection& Selection,
+		TArray<int32>& OutFullMeshTriangles) const;
 
 };
 
