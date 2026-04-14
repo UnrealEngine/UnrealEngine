@@ -15,6 +15,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Features/IModularFeatures.h"
 #include "ITakeRecorderDropHandler.h"
+#include "ISettingsModule.h"
 #include "TakeRecorderSettings.h"
 #include "TakePresetSettings.h"
 
@@ -92,6 +93,7 @@ void FTakeRecorderModule::ShutdownModule()
 	FCoreDelegates::GetOnPostEngineInit().RemoveAll(this);
 #endif
 
+	UnregisterSettings();
 	UnregisterSerializedRecorder();
 }
 
@@ -152,11 +154,35 @@ void FTakeRecorderModule::RegisterSettings()
 	RegisterSettingsObject(GetMutableDefault<UMovieSceneTakeSettings>());
 	RegisterSettingsObject(GetMutableDefault<UTakePresetSettings>());
 
+	ISettingsModule& SettingsModule = FModuleManager::LoadModuleChecked<ISettingsModule>("Settings");
+
+	SettingsModule.RegisterSettings("Project", "Plugins", "Take Recorder",
+		LOCTEXT("ProjectSettings_Label", "Take Recorder"),
+		LOCTEXT("ProjectSettings_Description", "Configure project-wide defaults for take recorder."),
+		GetMutableDefault<UTakeRecorderProjectSettings>()
+	);
+
+	SettingsModule.RegisterSettings("Editor", "ContentEditors", "Take Recorder",
+		LOCTEXT("UserSettings_Label", "Take Recorder"),
+		LOCTEXT("UserSettings_Description", "Configure user-specific settings for take recorder."),
+		GetMutableDefault<UTakeRecorderUserSettings>()
+	);
+
 	GetMutableDefault<UTakeRecorderUserSettings>()->LoadConfig();
 	const bool bSaveRecordedAssetsOverride = CVarTakeRecorderSaveRecordedAssetsOverride.GetValueOnGameThread() != 0;
 	if (bSaveRecordedAssetsOverride)
 	{
 		GetMutableDefault<UTakeRecorderUserSettings>()->Settings.bSaveRecordedAssets = bSaveRecordedAssetsOverride;
+	}
+}
+
+void FTakeRecorderModule::UnregisterSettings()
+{
+	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
+	if (SettingsModule)
+	{
+		SettingsModule->UnregisterSettings("Project", "Plugins", "Take Recorder");
+		SettingsModule->UnregisterSettings("Editor",  "ContentEditors", "Take Recorder");
 	}
 }
 

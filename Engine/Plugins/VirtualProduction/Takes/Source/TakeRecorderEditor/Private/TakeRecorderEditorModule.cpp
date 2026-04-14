@@ -12,7 +12,6 @@
 #include "LevelEditor.h"
 #include "TakeRecorderCommands.h"
 #include "TakeRecorderStyle.h"
-#include "TakeRecorderSettings.h"
 #include "Recorder/TakeRecorder.h"
 
 #include "WorkspaceMenuStructureModule.h"
@@ -529,18 +528,6 @@ void FTakeRecorderEditorModule::RegisterSettings()
 
 	SequencerSettings = USequencerSettingsContainer::GetOrCreate<USequencerSettings>(TEXT("TakeRecorderSequenceEditor"));
 
-	SettingsModule.RegisterSettings("Project", "Plugins", "Take Recorder",
-		LOCTEXT("ProjectSettings_Label", "Take Recorder"),
-		LOCTEXT("ProjectSettings_Description", "Configure project-wide defaults for take recorder."),
-		GetMutableDefault<UTakeRecorderProjectSettings>()
-	);
-
-	SettingsModule.RegisterSettings("Editor", "ContentEditors", "Take Recorder",
-		LOCTEXT("UserSettings_Label", "Take Recorder"),
-		LOCTEXT("UserSettings_Description", "Configure user-specific settings for take recorder."),
-		GetMutableDefault<UTakeRecorderUserSettings>()
-	);
-
 	SettingsModule.RegisterSettings("Editor", "ContentEditors", "TakeRecorderSequenceEditor",
 		LOCTEXT("TakeRecorderSequenceEditorSettingsName", "Take Recorder Sequence Editor"),
 		LOCTEXT("TakeRecorderSequenceEditorSettingsDescription", "Configure the look and feel of the Take Recorder Sequence Editor."),
@@ -552,8 +539,6 @@ void FTakeRecorderEditorModule::UnregisterSettings()
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 	if (SettingsModule)
 	{
-		SettingsModule->UnregisterSettings("Project", "Plugins", "Take Recorder");
-		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "Take Recorder");
 		SettingsModule->UnregisterSettings("Editor", "ContentEditors", "TakeRecorderSequenceEditor");
 	}
 }
