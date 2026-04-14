@@ -3581,6 +3581,7 @@ protected:
 	virtual EStatus			OnData(FStreamReader& Reader, const FMachineContext& Context) override;
 	EStatus					OnDataNewEvents(const FMachineContext& Context);
 	EStatus					OnDataImportant(const FMachineContext& Context);
+	EStatus					OnDataPseudoImportant(const FMachineContext& Context);
 	EStatus					OnDataNormal(const FMachineContext& Context);
 	int32					ParseImportantEvents(FStreamReader& Reader, EventDescArray& OutEventDescs, const FMachineContext& Context);
 	int32					ParseEvents(FStreamReader& Reader, EventDescArray& OutEventDescs, const FMachineContext& Context);
@@ -3676,6 +3677,15 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnData(
 		}
 		bool bNotEnoughData = (Ret == EStatus::NotEnoughData);
 
+		// Pseudo Important events, events that should be treated
+		// as important but written like regular event (e.g. during OnConnect).
+		Ret = OnDataPseudoImportant(Context);
+		if (Ret == EStatus::Error)
+		{
+			return Ret;
+		}
+		bNotEnoughData |= (Ret == EStatus::NotEnoughData);
+
 		// Normal events
 		Ret = OnDataNormal(Context);
 		if (Ret == EStatus::Error)
@@ -3704,7 +3714,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNewEvents(const FMachineContext&
 {
 	EventDescs.Reset();
 
-	FStreamReader* ThreadReader = Transport.GetThreadStream(ETransportTid::Events);
+	FStreamReader* ThreadReader = Transport.GetKnownStream(FTidPacketTransport::EThreadStreamIndex::Events);
 	if (ThreadReader->IsEmpty())
 	{
 		return EStatus::EndOfStream;
@@ -3735,7 +3745,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataImportant(const FMachineContext&
 
 	EventDescs.Reset();
 
-	FStreamReader* ThreadReader = Transport.GetThreadStream(ETransportTid::Importants);
+	FStreamReader* ThreadReader = Transport.GetKnownStream(FTidPacketTransport::EThreadStreamIndex::Importants);
 	if (ThreadReader->IsEmpty())
 	{
 		return EStatus::EndOfStream;
@@ -3763,6 +3773,61 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataImportant(const FMachineContext&
 	if (DispatchEvents(Context, EventDescs.GetData(), EventDescs.Num() - 1) < 0)
 	{
 		UE_TRACE_ANALYSIS_DEBUG_LOG("Error: Failed to dispatch important events");
+		return EStatus::Error;
+	}
+
+	return bNotEnoughData ? EStatus::NotEnoughData : EStatus::EndOfStream;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FProtocol5Stage::EStatus FProtocol5Stage::OnDataPseudoImportant(const FMachineContext& Context)
+{
+	EventDescs.Reset();
+
+	FStreamReader* ThreadReader = Transport.GetKnownStream(FTidPacketTransport::EThreadStreamIndex::PseudoImportants);
+	if (ThreadReader->IsEmpty())
+	{
+		return EStatus::EndOfStream;
+	}
+
+	if (ParseEvents(*ThreadReader, EventDescs, Context) < 0)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("Error: Failed to parse on connect events");
+		return EStatus::Error;
+	}
+
+	bool bNotEnoughData = !ThreadReader->IsEmpty();
+
+	if (EventDescs.Num() <= 0)
+	{
+		return bNotEnoughData ? EStatus::NotEnoughData : EStatus::EndOfStream;
+	}
+	
+	// Make sure serial events on the OnConnect thread is processed as 
+	// no-sync events.
+	for (auto& Event : EventDescs)
+	{
+		if (Event.Serial != ESerial::Ignored)
+		{
+			// TraceLog emits serial events on the OnConnect thread
+			// with serial value '0'.
+			if (Event.Serial != 0)
+			{
+				UE_TRACE_ANALYSIS_DEBUG_LOG("Warning: An event in PseudoImportant thread contained a non-zero serial.");
+			}
+			Event.Serial = ESerial::Ignored;
+		}
+	}
+
+	// Dispatch looks ahead to the next desc looking for runs of aux blobs. As
+	// such we should add a terminal desc for it to read. Note the "- 1" too.
+	FEventDesc& EventDesc = EventDescs.Emplace_GetRef();
+	EventDesc.Serial = ESerial::Terminal;
+
+	Context.Bridge.SetActiveThread(ETransportTid::PseudoImportants);
+	if (DispatchEvents(Context, EventDescs.GetData(), EventDescs.Num() - 1) < 0)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("Error: Failed to dispatch pseudo important events");
 		return EStatus::Error;
 	}
 
@@ -3877,7 +3942,7 @@ FProtocol5Stage::EStatus FProtocol5Stage::OnDataNormal(const FMachineContext& Co
 
 	bSkipSerial = false;
 
-	for (uint32 i = ETransportTid::Bias, n = Transport.GetThreadCount(); i < n; ++i)
+	for (uint32 i = (uint32)FTidPacketTransport::EThreadStreamIndex::RealThreadsStart, n = Transport.GetThreadCount(); i < n; ++i)
 	{
 		uint32 NumEventDescs = EventDescs.Num();
 
