@@ -30,6 +30,7 @@
 #include "EditorGizmos/GizmoElementRotateAxis.h"
 #include "EditorGizmos/GizmoElementTranslate.h"
 #include "EditorGizmos/TransformGizmo.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
 #include "EditorModeManager.h"
 #include "TransformGizmoEditorSettings.h"
@@ -6571,7 +6572,12 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 		{
 			// The attempt at scaling appeared to have no effect.
 			// The reported scale cannot be trusted for the purposes of feeding percentage-based deltas.
-			bDetectedNonStandardScaling = true;
+			if (!(!GEditor->UsePercentageBasedScaling()
+				&& UEditorInteractiveGizmoManager::AreEditorGizmosAllowed(GetEditorViewportClient() ? GetEditorViewportClient()->GetModeTools() : nullptr)
+				&& GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.ScaleType == EGizmoTransformScaleType::PercentageBased))
+			{
+				bDetectedNonStandardScaling = true;
+			}
 		}
 
 		UE_CLOGF(bLogScale, LogEditorTRSGizmo, Verbose, "[%lli] UpdateCapture: ScaleDelta: %ls | Pre: %ls | Post: %ls", GFrameCounter, *ScaleDelta.ToString(), *PreDeltaScale.ToString(), *PostDeltaScale.ToString());
@@ -6728,7 +6734,53 @@ void UEditorTRSGizmo::ModifyScaleDeltaForScaleType(const EGizmoTransformScaleTyp
 		// Work out the *intended* scale, assumes UTransformProxy returns a correct Transform Scale
 		const FVector TargetScale = StartObjectScale * (FVector::OneVector + DeltaFromStart);
 
-		InOutScaleDelta = TargetScale - CurrentObjectScale;
+		// Compute per-frame ratio delta from raw cumulative deltas (same formula as the global
+		// percentage path). This is proxy-independent: all actors scale by the same factor
+		// regardless of individual scale, and zero crossing works uniformly.
+		// When (1+prev) is near zero (previous cumulative was at -1, i.e. scale was at the zero
+		// clamp point), fall back to Target/Current to avoid division by zero.
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			const double Denominator = 1.0 + InPreviousDelta[Index];
+			if (FMath::IsNearlyZero(Denominator, UE_DOUBLE_KINDA_SMALL_NUMBER))
+			{
+				if (!FMath::IsNearlyZero(CurrentObjectScale[Index], UE_DOUBLE_SMALL_NUMBER))
+				{
+					InOutScaleDelta[Index] = TargetScale[Index] / CurrentObjectScale[Index] - 1.0;
+				}
+				else
+				{
+					InOutScaleDelta[Index] = TargetScale[Index] - CurrentObjectScale[Index];
+				}
+			}
+			else
+			{
+				InOutScaleDelta[Index] = (1.0 + InOutScaleDelta[Index]) / Denominator - 1.0;
+			}
+		}
+
+		// Never allow zero scale: it collapses actor positions to the pivot (0 * anything = 0),
+		// permanently losing spatial offsets. When target would be zero on any axis, skip to the
+		// nearest snap grid value so ValidateScale's grid snap won't round it back to zero.
+		{
+			const bool bSnapEnabled = GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled;
+			const double MinAbsScale = bSnapEnabled ? GEditor->GetScaleGridSize() : UE_KINDA_SMALL_NUMBER;
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				if (FMath::Abs(TargetScale[Index]) < MinAbsScale)
+				{
+					const double SafeTarget = (DeltaFromStart[Index] < -1.0) ? -MinAbsScale : MinAbsScale;
+					if (!FMath::IsNearlyZero(CurrentObjectScale[Index], UE_DOUBLE_SMALL_NUMBER))
+					{
+						InOutScaleDelta[Index] = SafeTarget / CurrentObjectScale[Index] - 1.0;
+					}
+					else
+					{
+						InOutScaleDelta[Index] = SafeTarget - CurrentObjectScale[Index];
+					}
+				}
+			}
+		}
 
 		// Check if this drag is coming right after 2+ scale axes with different sign crossed the zero (see below, where the flag is turned on)
 		if (bZeroCrossingDeltaScaleSwap)
