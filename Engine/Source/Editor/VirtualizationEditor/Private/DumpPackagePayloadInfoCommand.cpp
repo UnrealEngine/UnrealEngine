@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ConsoleCommandUtils.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
@@ -13,7 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "Virtualization"
 
-namespace UE
+namespace UE::Virtualization
 {
 
 #if WITH_EDITORONLY_DATA
@@ -34,54 +35,6 @@ FString BytesToString(int64 SizeInBytes)
 		double SizeInMB = static_cast<double>(SizeInBytes) / (1024.0 * 1024.0);
 		return FString::Printf(TEXT("%.2f MB"), SizeInMB);
 	}
-}
-
-void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
-{
-	if (Ar == nullptr)
-	{
-		UE_LOGF(LogVirtualization, Error, "Could not find the package file: '%ls'", DebugName);
-		return;
-	}
-
-	FPackageFileSummary Summary;
-	*Ar << Summary;
-
-	if (Ar->IsError())
-	{
-		UE_LOGF(LogVirtualization, Error, "Could not find load the package summary from disk: '%ls'", DebugName);
-		return;
-	}
-
-	if (Summary.Tag != PACKAGE_FILE_TAG)
-	{
-		UE_LOGF(LogVirtualization, Error, "Package summary seems to be corrupted: '%ls'", DebugName);
-		return;
-	}
-
-	int32 PackageVersion = Summary.GetFileVersionUE().ToValue();
-	if (PackageVersion >= (int32)EUnrealEngineObjectUE5Version::PAYLOAD_TOC)
-	{
-		UE_LOGF(LogVirtualization, Error, "Package trailer is missing from the package file: '%ls'", DebugName);
-		return;
-	}
-
-	UE_LOGF(LogVirtualization, Error, "Package is tool old (version %d) to have a package trailer (version %d): '%ls'", PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
-}
-
-void LogPackageError(const FPackagePath& Path)
-{
-	const FString DebugName = Path.GetPackageName();
-	TUniquePtr<FArchive> PackageAr = IPackageResourceManager::Get().OpenReadExternalResource(EPackageExternalResource::WorkspaceDomainFile, DebugName);
-	
-	LogPackageError(PackageAr.Get(), *DebugName);
-}
-
-void LogPackageError(const FString& Path)
-{
-	TUniquePtr<FArchive> PackageAr(IFileManager::Get().CreateFileReader(*Path));
-
-	LogPackageError(PackageAr.Get(), *Path);
 }
 
 /**
@@ -122,7 +75,7 @@ void DumpPackagePayloadInfo(const TArray<FString>& Args)
 		{	
 			if (!FPackageTrailer::TryLoadFromPackage(Path, Trailer))
 			{
-				LogPackageError(Path);
+				LogPackageTrailerLoadingError(Path);
 				continue;
 			}
 		}
@@ -133,7 +86,7 @@ void DumpPackagePayloadInfo(const TArray<FString>& Args)
 			
 			if (!FPackageTrailer::TryLoadFromFile(PathString, Trailer))
 			{
-				LogPackageError(PathString);
+				LogPackageTrailerLoadingError(PathString);
 				continue;
 			}	
 		}
@@ -184,13 +137,13 @@ void DumpPackagePayloadInfo(const TArray<FString>& Args)
  * Note that this command is only valid when 'WITH_EDITORONLY_DATA 1' as virtualized payloads are not
  * expected to exist at runtime. 
  */
-static FAutoConsoleCommand CCmdDumpPayloadToc = FAutoConsoleCommand(
+static FAutoConsoleCommand CCmdDumpPayloadTrailer = FAutoConsoleCommand(
 	TEXT("DumpPackagePayloadInfo"),
 	TEXT("Writes out information about a package's payloads to the log."),
 	FConsoleCommandWithArgsDelegate::CreateStatic(DumpPackagePayloadInfo));
 
 #endif //WITH_EDITORONLY_DATA
 
-} // namespace UE
+} // namespace UE::Virtualization
 
 #undef LOCTEXT_NAMESPACE

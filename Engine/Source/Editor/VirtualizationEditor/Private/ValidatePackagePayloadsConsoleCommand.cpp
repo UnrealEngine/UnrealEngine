@@ -114,7 +114,7 @@ void ValidatePackagePayloads(const TArray<FString>& Args)
 	}
 }
 
-static FAutoConsoleCommand CCmdDumpPayloadToc = FAutoConsoleCommand(
+static FAutoConsoleCommand CCmdValidatePackagePayloads = FAutoConsoleCommand(
 	TEXT("ValidatePackagePayloads"),
 	TEXT("Checks all payloads that a package references and makes sure that they are valid"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(ValidatePackagePayloads));
