@@ -22,11 +22,9 @@
 
 class FCanvas;
 class FRDGBuilder;
-class FSceneView;
 class FViewport;
 class FViewportClient;
 class UModel;
-class UWorld;
 
 /**
  * A render target.
@@ -939,11 +937,6 @@ extern ENGINE_API bool IsAltDown(FViewport* Viewport);
 extern ENGINE_API bool GetViewportScreenShot(FViewport* Viewport, TArray<FColor>& Bitmap, const FIntRect& ViewRect = FIntRect(), const FReadSurfaceDataFlags& ReadSurfaceFlags = FReadSurfaceDataFlags());
 extern ENGINE_API bool GetViewportScreenShotHDR(FViewport* Viewport, TArray<FLinearColor>& Bitmap, const FIntRect& ViewRect = FIntRect(), const FReadSurfaceDataFlags& ReadSurfaceFlags = FReadSurfaceDataFlags(RCM_MinMax));
 extern ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, uint32& OutXRes, uint32& OutYRes, float& OutResMult, FIntRect& OutCaptureRegion, bool& OutShouldEnableMask, bool& OutDumpBufferVisualizationTargets, bool& OutCaptureHDR, FString& OutFilenameOverride, bool& OutUseDateTimeAsFileName);
-
-/** Informs a world (and the streaming manager) that a view has been rendered within it during the current frame.
- * Must be called for asset streaming, and any other features that need to know "where is the scene being drawn from?"
- */
-ENGINE_API void AddStreamingViewInfo(UWorld& World, const FSceneView& View);
 
 /** Tracks the viewport client that should process the stat command, can be NULL */
 extern ENGINE_API class FCommonViewportClient* GStatProcessingViewportClient;

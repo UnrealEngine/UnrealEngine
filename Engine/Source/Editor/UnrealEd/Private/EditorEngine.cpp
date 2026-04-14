@@ -2394,9 +2394,32 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	if( FSlateThrottleManager::Get().IsAllowingExpensiveTasks() )
 	{
-		SCOPE_CYCLE_COUNTER(STAT_RedrawViewports);
-		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewportMisc);
-		RedrawViewports();
+		for (auto ContextIt = WorldList.CreateIterator(); ContextIt; ++ContextIt)
+		{
+			FWorldContext &PieContext = *ContextIt;
+			if (PieContext.WorldType != EWorldType::PIE)
+			{
+				continue;
+			}
+
+			PlayWorld = PieContext.World();
+			GameViewport = PieContext.GameViewport;
+
+			// Render playworld. This needs to happen after the other viewports for screenshots to work correctly in PIE.
+			if (PlayWorld && GameViewport && !bIsSimulatingInEditor)
+			{
+				// Use the PlayWorld as the GWorld, because who knows what will happen in the Tick.
+				UWorld* OldGWorld = SetPlayInEditorWorld( PlayWorld );
+
+				// Render everything.
+				GameViewport->LayoutPlayers();
+				check(GameViewport->Viewport);
+				GameViewport->Viewport->Draw();
+
+				// Pop the world
+				RestoreEditorWorld( OldGWorld );
+			}
+		}
 	}
 
 	// Update resource streaming after both regular Editor viewports and PIE had a chance to add viewers.
@@ -2462,38 +2485,6 @@ void UEditorEngine::Tick( float DeltaSeconds, bool bIdleMode )
 	{
 		UndoRedoNotificationItem.Reset();
 	}
-}
-
-void UEditorEngine::RedrawViewports(bool bShouldPresent)
-{
-	for (auto ContextIt = WorldList.CreateIterator(); ContextIt; ++ContextIt)
-	{
-		FWorldContext &PieContext = *ContextIt;
-		if (PieContext.WorldType != EWorldType::PIE)
-		{
-			continue;
-		}
-
-		PlayWorld = PieContext.World();
-		GameViewport = PieContext.GameViewport;
-
-		// Render playworld. This needs to happen after the other viewports for screenshots to work correctly in PIE.
-		if (PlayWorld && GameViewport && !bIsSimulatingInEditor)
-		{
-			// Use the PlayWorld as the GWorld, because who knows what will happen in the Tick.
-			UWorld* OldGWorld = SetPlayInEditorWorld(PlayWorld);
-
-			// Render everything.
-			GameViewport->LayoutPlayers();
-			check(GameViewport->Viewport);
-			GameViewport->Viewport->Draw(bShouldPresent);
-
-			// Pop the world
-			RestoreEditorWorld(OldGWorld);
-		}
-	}
-
-	Super::RedrawViewports(bShouldPresent);
 }
 
 float UEditorEngine::GetMaxTickRate( float DeltaTime, bool bAllowFrameRateSmoothing ) const
