@@ -2,11 +2,8 @@
 
 #include "AudioEditorModule.h"
 
+#include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
-#include "AssetTypeActions/AssetTypeActions_DialogueWave.h"
-#include "AssetTypeActions/AssetTypeActions_SoundClass.h"
-#include "AssetTypeActions/AssetTypeActions_SoundEffectPreset.h"
-#include "AssetTypeActions/AssetTypeActions_SoundSubmix.h"
 #include "AudioEditorSettings.h"
 #include "ClassTemplateEditorSubsystem.h"
 #include "ComponentAssetBroker.h"
@@ -18,6 +15,7 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Sound/AudioSettings.h"
+#include "Sound/DialogueWave.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundEffectPreset.h"
@@ -39,7 +37,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Utils.h"
 #include "WidgetBlueprint.h"
-
+#include "AssetTypeActions/AssetDefinition_SoundEffectPreset.h"
 const FName AudioEditorAppIdentifier("AudioEditorApp");
 
 DEFINE_LOG_CATEGORY(LogAudioEditor);
@@ -221,38 +219,18 @@ public:
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void RegisterAssetActions() override
-	{
-		LLM_SCOPE(ELLMTag::AudioMisc);
-		// Register the audio editor asset type actions
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	{}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_DialogueWave>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundClass>());
-	}
-
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void RegisterAudioMixerAssetActions() override
-	{
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundSubmix>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundfieldSubmix>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_EndpointSubmix>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundfieldEndpointSubmix>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundfieldEncodingSettings>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundfieldEffectSettings>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundfieldEffect>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_AudioEndpointSettings>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundfieldEndpointSettings>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundEffectSubmixPreset>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundEffectSourcePreset>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundEffectSourcePresetChain>());
-	}
+	{}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void RegisterEffectPresetAssetActions() override
 	{
-		// Register the audio editor asset type actions
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
 		// Look for any sound effect presets to register
 		for (TObjectIterator<UClass> It; It; ++It)
 		{
@@ -270,7 +248,12 @@ public:
 				if (!RegisteredActions.Contains(EffectPreset) && EffectPreset->HasAssetActions())
 				{
 					RegisteredActions.Add(EffectPreset);
-					AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_SoundEffectPreset>(EffectPreset));
+					UAssetDefinition_SoundEffectPresetDynamic* Definition = NewObject<UAssetDefinition_SoundEffectPresetDynamic>(
+						GetTransientPackage(),
+						MakeUniqueObjectName(GetTransientPackage(), UAssetDefinition_SoundEffectPresetDynamic::StaticClass())
+					);
+					Definition->Initialize(TSubclassOf<USoundEffectPreset>(ChildClass));
+					UAssetDefinitionRegistry::Get()->RegisterAssetDefinition(Definition);
 				}
 			}
 		}

@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDefinition_AudioPropertiesSheetAsset.h"
 
@@ -11,7 +11,12 @@
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_AudioPropertiesSheetAsset::GetAssetCategories() const
 {
-	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetAudioPropertiesSubMenu", "Audio Properties")) };
+	static const auto Categories = 
+	{
+		FAssetCategoryPath(EAssetCategoryPaths::Audio, 
+			LOCTEXT("AssetAudioPropertiesSheetSubMenu", "Advanced"),
+			FCategoryPath(LOCTEXT("AssetAudioPropertiesSheetSubMenuSection", "Properties"), ECategoryMenuType::Section))
+	};
 	return Categories;
 }
 

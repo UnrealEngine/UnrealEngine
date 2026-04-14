@@ -10,7 +10,6 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 				"Core",
-				"AssetTools",
 				"Soundscape",
 				"AudioMixer",
 
@@ -22,6 +21,7 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+				"AssetDefinition",
 				"CoreUObject",
 				"Engine",
 				"Slate",

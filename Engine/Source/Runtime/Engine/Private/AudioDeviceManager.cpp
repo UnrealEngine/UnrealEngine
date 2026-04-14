@@ -439,7 +439,6 @@ bool FAudioDeviceManager::InitializeManager()
 
 #if WITH_EDITOR
 			IAudioEditorModule* AudioEditorModule = &FModuleManager::LoadModuleChecked<IAudioEditorModule>("AudioEditor");
-			AudioEditorModule->RegisterAudioMixerAssetActions();
 			AudioEditorModule->RegisterEffectPresetAssetActions();
 #endif
 
