@@ -298,6 +298,31 @@ namespace UE::Learning::Trainer
 			break;
 		}
 
+		case Observation::EType::Sparse:
+		{
+			const Observation::FSchemaSparseParameters Parameters = ObservationSchema.GetSparse(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("Sparse"));
+			Object->SetNumberField(TEXT("Num"), Parameters.Num);
+			break;
+		}
+
+		case Observation::EType::NamedSparse:
+		{
+			const Observation::FSchemaNamedSparseParameters Parameters = ObservationSchema.GetNamedSparse(ObservationSchemaElement);
+
+			Object->SetStringField(TEXT("Type"), TEXT("NamedSparse"));
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames;
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				ElementNames.Add(MakeShared<FJsonValueString>(Parameters.ElementNames[ElementIdx].ToString()));
+			}
+
+			Object->SetArrayField(TEXT("ElementNames"), ElementNames);
+			break;
+		}
+
 		default:
 			checkNoEntry();
 		}
@@ -736,6 +761,46 @@ namespace UE::Learning::Trainer
 			return IsObservationSchemaSubsetCompatible(Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
 		}
 
+		case Observation::EType::Sparse:
+		{
+			const Observation::FSchemaSparseParameters Parameters = ObservationSchema.GetSparse(ObservationSchemaElement);
+
+			return
+				Object->GetStringField(TEXT("Type")) == TEXT("Sparse") &&
+				Object->GetNumberField(TEXT("Num")) == Parameters.Num;
+		}
+
+		case Observation::EType::NamedSparse:
+		{
+			const Observation::FSchemaNamedSparseParameters Parameters = ObservationSchema.GetNamedSparse(ObservationSchemaElement);
+
+			if (Object->GetStringField(TEXT("Type")) != TEXT("NamedSparse"))
+			{
+				return false;
+			}
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+			{
+				bool bFound = false;
+				for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (!bFound)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
 		default:
 			checkNoEntry();
 		}
@@ -1010,6 +1075,45 @@ namespace UE::Learning::Trainer
 
 			return;
 		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("Sparse"))
+		{
+			const Observation::FSchemaSparseParameters Parameters = ObservationSchema.GetSparse(ObservationSchemaElement);
+
+			for (int32 i = 0; i < Parameters.Num; i++)
+			{
+				Indices.Add(NextIndex);
+				NextIndex++;
+			}
+
+			return;
+		}
+		else if (Object->GetStringField(TEXT("Type")) == TEXT("NamedSparse"))
+		{
+			const Observation::FSchemaNamedSparseParameters Parameters = ObservationSchema.GetNamedSparse(ObservationSchemaElement);
+
+			TArray<TSharedPtr<FJsonValue>> ElementNames = Object->GetArrayField(TEXT("ElementNames"));
+			for (const TSharedPtr<FJsonValue>& ElementName : ElementNames)
+			{
+				bool bFound = false;
+				for (int32 ElementIdx = 0; ElementIdx < Parameters.ElementNames.Num(); ElementIdx++)
+				{
+					if (ElementName->Type == EJson::String && ElementName->AsString() == Parameters.ElementNames[ElementIdx].ToString())
+					{
+						bFound = true;
+						break;
+					}
+				}
+
+				if (bFound)
+				{
+					Indices.Add(NextIndex);
+				}
+
+				NextIndex++;
+			}
+
+			return;
+			}
 		// We didn't return earlier so we received an invalid Type
 		checkNoEntry();
 	}
