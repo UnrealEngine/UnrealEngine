@@ -296,6 +296,14 @@ struct FMeshVertexAttributePaintToolMirrorProperties
 {
 	GENERATED_BODY()
 
+	/* whether the mirror is enabled in brush mode */
+	UPROPERTY()
+	bool bEnableBrushMirroring = false;
+
+	/* whether the mirror plane is visible or not */
+	UPROPERTY()
+	bool bMirrorPlaneWidgetVisible = true;
+
 	/* if true, the mirror planes will be centered on the bounds of the object */
 	UPROPERTY()
 	bool bObjectSpace = true;
@@ -631,8 +639,6 @@ protected:
 
 	bool bPendingPickWeight = false;
 	bool bBrushIsHoverMesh = false;
-	bool bBrushMirroringEnabled = false;
-	bool bMirrorPlaneWidgetVisible = true;
 	bool bIsMirrorHiddenBecauseOfBrushStroke = false;
 
 	TArray<int32> ROITriangleBuffer;
