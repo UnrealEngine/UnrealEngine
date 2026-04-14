@@ -16,23 +16,34 @@ namespace UE::Editor::DataStorage
 	class ICoreProvider;
 	class IUiProvider;
 
-	// A row in the SRowDetails widget that represents a column on the TEDS row we are viewing
+	DECLARE_DELEGATE_OneParam(FOnRelatedRowSelected, RowHandle);
+
+	// A row in the SRowDetails widget that represents either a column or a relation on the TEDS row we are viewing
 	struct FRowDetailsItem
 	{
 		// The logical name of this item (composited from the matched columns or grabbed from the widget constructor)
 		FName Name;
 
-		// The columns this row is displaying data for
+		// The columns this row is displaying data for (empty for relation items)
 		TArray<TWeakObjectPtr<const UScriptStruct>> ColumnTypes;
 
-		// Widget for the column
+		// Widget for the column (null for relation items)
 		IUiProvider::FWidgetConstructorPtr WidgetConstructor;
-		
+
 		RowHandle Row = InvalidRowHandle;
 		RowHandle WidgetRow = InvalidRowHandle;
 
+		// For relation items: the related row to navigate to (InvalidRowHandle for column items)
+		RowHandle RelatedRow = InvalidRowHandle;
+
+		bool IsRelationItem() const { return RelatedRow != InvalidRowHandle; }
+
+		// Constructor for column items
 		FRowDetailsItem(const FName& InItemName, const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnTypes, IUiProvider::FWidgetConstructorPtr InWidgetConstructor,
 			RowHandle InRow);
+
+		// Constructor for relation items
+		FRowDetailsItem(const FName& InRelationName, RowHandle InRow, RowHandle InRelatedRow);
 	};
 	
 	using RowDetailsItemPtr = TSharedPtr<FRowDetailsItem>;
@@ -76,8 +87,11 @@ namespace UE::Editor::DataStorage
 			SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData)
 			// The padding inside each Row
 			SLATE_ATTRIBUTE(FMargin, RowPadding)
+
+			// Fired when the user clicks a related row in the relation section
+			SLATE_EVENT(FOnRelatedRowSelected, OnRelatedRowSelected)
 		SLATE_END_ARGS()
-		
+
 		UE_API void Construct(const FArguments& InArgs);
 
 		// Set the row to view
@@ -85,6 +99,9 @@ namespace UE::Editor::DataStorage
 
 		// Clear the row to view
 		UE_API void ClearRow();
+
+		// Called by SRowDetailsRow to fire the OnRelatedRowSelected delegate
+		UE_API void NotifyRelatedRowSelected(RowHandle Row);
 
 		ICoreProvider* GetDataStorage() const { return DataStorage; }
 		IUiProvider* GetDataStorageUi() const { return DataStorageUi; }
@@ -111,6 +128,8 @@ namespace UE::Editor::DataStorage
 		TAttribute<FMargin> RowPadding;
 		bool bShowAllDetails = true;
 		bool bShowUnpopulatedColumns = false;
+
+		FOnRelatedRowSelected OnRelatedRowSelectedDelegate;
 	};
 
 	class SRowDetailsRow : public SMultiColumnTableRow<RowDetailsItemPtr>

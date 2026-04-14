@@ -49,7 +49,8 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
-		return Environment.MassContext.GetFragmentView(ColumnType).GetData();
+		const uint8* Base = reinterpret_cast<const uint8*>(Environment.MassContext.GetFragmentView(ColumnType).GetData());
+		return Environment.HasSubRange() ? Base + Environment.SubRangeStart * ColumnType->GetStructureSize() : Base;
 	}
 
 	void* FRowBatchInfoContextCapability::GetMutableColumnBatchAddress(
@@ -57,7 +58,8 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
-		return Environment.MassContext.GetMutableFragmentView(ColumnType).GetData();
+		uint8* Base = reinterpret_cast<uint8*>(Environment.MassContext.GetMutableFragmentView(ColumnType).GetData());
+		return Environment.HasSubRange() ? Base + Environment.SubRangeStart * ColumnType->GetStructureSize() : Base;
 	}
 
 
@@ -77,7 +79,8 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
-		return Environment.MassContext.GetFragmentView(ColumnType).GetData();
+		const uint8* Base = reinterpret_cast<const uint8*>(Environment.MassContext.GetFragmentView(ColumnType).GetData());
+		return Environment.HasSubRange() ? Base + Environment.SubRangeStart * ColumnType->GetStructureSize() : Base;
 	}
 
 	

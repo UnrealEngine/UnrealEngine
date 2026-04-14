@@ -8,6 +8,7 @@
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 
@@ -40,6 +41,7 @@ namespace UE::Editor::DataStorage
 		check(DataStorage);
 		check(DataStorageUi);
 
+		OnRelatedRowSelectedDelegate = InArgs._OnRelatedRowSelected;
 		RequestedTedsColumns = InArgs._Columns;
 		NameMetaData = InArgs._NameMetaData;
 		DataMetaData = InArgs._DataMetaData;
@@ -165,6 +167,26 @@ namespace UE::Editor::DataStorage
 			}
 		}
 
+		// Add relation items: for each relation type, list this row's related rows as navigable entries.
+		DataStorage->ListRelationTypes([this, Row](RelationTypeHandle Type, const FName& TypeName)
+		{
+			TArray<RowHandle> Objects;
+			DataStorage->GetRelationObjects(Type, Row, Objects);
+			for (RowHandle Object : Objects)
+			{
+				FName ItemName = FName(*FString::Printf(TEXT("%s (Object)"), *TypeName.ToString()));
+				Items.Add(MakeShared<FRowDetailsItem>(ItemName, Row, Object));
+			}
+
+			TArray<RowHandle> Subjects;
+			DataStorage->GetRelationSubjects(Type, Row, Subjects);
+			for (RowHandle Subject : Subjects)
+			{
+				FName ItemName = FName(*FString::Printf(TEXT("%s (Subject)"), *TypeName.ToString()));
+				Items.Add(MakeShared<FRowDetailsItem>(ItemName, Row, Subject));
+			}
+		});
+
 		ListView->RequestListRefresh();
 	}
 
@@ -216,6 +238,27 @@ namespace UE::Editor::DataStorage
 		TSharedPtr<SRowDetails> RowDetails = OwnerRowDetails.Pin();
 		if (!RowDetails)
 		{
+			return SNullWidget::NullWidget;
+		}
+
+		// Relation items have their own rendering -- no widget row needed.
+		if (Item->IsRelationItem())
+		{
+			if (ColumnName == SRowDetails::NameColumn)
+			{
+				return SNew(STextBlock).Text(FText::FromName(Item->Name));
+			}
+			else if (ColumnName == SRowDetails::DataColumn)
+			{
+				const RowHandle RelatedRow = Item->RelatedRow;
+				return SNew(SButton)
+					.Text(FText::FromString(FString::Printf(TEXT("Row %llu"), RelatedRow)))
+					.OnClicked_Lambda([RowDetails, RelatedRow]()
+					{
+						RowDetails->NotifyRelatedRowSelected(RelatedRow);
+						return FReply::Handled();
+					});
+			}
 			return SNullWidget::NullWidget;
 		}
 
@@ -273,6 +316,11 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	void SRowDetails::NotifyRelatedRowSelected(RowHandle Row)
+	{
+		OnRelatedRowSelectedDelegate.ExecuteIfBound(Row);
+	}
+
 	// FRowDetailsItem
 	FRowDetailsItem::FRowDetailsItem(const FName& InItemName, const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnTypes,
 		IUiProvider::FWidgetConstructorPtr InWidgetConstructor, RowHandle InRow)
@@ -281,7 +329,13 @@ namespace UE::Editor::DataStorage
 		, WidgetConstructor(MoveTemp(InWidgetConstructor))
 		, Row(InRow)
 	{
-	
+	}
+
+	FRowDetailsItem::FRowDetailsItem(const FName& InRelationName, RowHandle InRow, RowHandle InRelatedRow)
+		: Name(InRelationName)
+		, Row(InRow)
+		, RelatedRow(InRelatedRow)
+	{
 	}
 	
 } // namespace UE::Editor::DataStorage

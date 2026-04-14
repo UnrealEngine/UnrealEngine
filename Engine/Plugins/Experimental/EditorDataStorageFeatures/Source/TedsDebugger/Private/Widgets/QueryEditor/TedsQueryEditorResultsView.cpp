@@ -21,7 +21,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/STedsTableViewer.h"
-#include "Widgets/SRowDetails.h"
+#include "Widgets/SRowDetailsNavigator.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/STedsSearchBox.h"
 
@@ -90,7 +90,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 				+SSplitter::Slot()
 				.Value(0.5f)
 				[
-					SAssignNew(RowDetailsWidget, SRowDetails)
+					SAssignNew(RowDetailsNavigator, SRowDetailsNavigator)
 				]
 			]
 			+SVerticalBox::Slot()
@@ -197,7 +197,10 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 	void SResultsView::OnHierarchyChanged()
 	{
-		HierarchyHandle = Model->GetHierarchy();
+		if (!Model->HasRelationType())
+		{
+			HierarchyHandle = Model->GetHierarchy();
+		}
 
 		if (ResultsViewMode == ETableViewMode::Tree)
 		{
@@ -233,15 +236,15 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
 						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
 							{
-								if(RowDetailsWidget)
+								if(RowDetailsNavigator)
 								{
 									if(SelectedRow != InvalidRowHandle)
 									{
-										RowDetailsWidget->SetRow(SelectedRow);
+										RowDetailsNavigator->SetRow(SelectedRow);
 									}
 									else
 									{
-										RowDetailsWidget->ClearRow();
+										RowDetailsNavigator->ClearRow();
 									}
 								}
 							}));
@@ -249,7 +252,14 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		
 		case ETableViewMode::Tree:
 
-			HierarchyData = MakeShared<FHierarchyViewerData>(Model->GetTedsInterface(), HierarchyHandle);
+			if (Model->HasRelationType())
+			{
+				HierarchyData = MakeShared<FRelationTypeHierarchyViewerData>(Model->GetRelationType());
+			}
+			else
+			{
+				HierarchyData = MakeShared<FHierarchyViewerData>(Model->GetTedsInterface(), HierarchyHandle);
+			}
 
 			TableViewer =
 				SNew(SHierarchyViewer, HierarchyData)
@@ -259,15 +269,15 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 					.OnSelectionChanged(STedsTableViewer::FOnSelectionChanged::CreateLambda(
 						[this](RowHandle SelectedRow, ESelectInfo::Type SelectInfo)
 							{
-								if(RowDetailsWidget)
+								if(RowDetailsNavigator)
 								{
 									if(SelectedRow != InvalidRowHandle)
 									{
-										RowDetailsWidget->SetRow(SelectedRow);
+										RowDetailsNavigator->SetRow(SelectedRow);
 									}
 									else
 									{
-										RowDetailsWidget->ClearRow();
+										RowDetailsNavigator->ClearRow();
 									}
 								}
 							}));
@@ -281,9 +291,9 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			return SNullWidget::NullWidget;
 		}
 
-		if (RowDetailsWidget)
+		if (RowDetailsNavigator)
 		{
-			RowDetailsWidget->ClearRow();
+			RowDetailsNavigator->ClearRow();
 		}
 
 		bModelDirty = true; // We need to set the columns again

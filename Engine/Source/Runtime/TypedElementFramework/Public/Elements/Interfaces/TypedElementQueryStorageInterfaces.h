@@ -119,6 +119,18 @@ namespace UE::Editor::DataStorage
 		virtual RowHandle GetParentRow(
 			RowHandle Target) const = 0;
 
+		/**
+		 * Defers a relation change until the end of the current chunk loop.
+		 * Removes any existing relation of this type where Target is the Subject,
+		 * then creates a new one with NewObject as the Object.
+		 * Pass InvalidRowHandle for NewObject to remove the existing relation without creating a new one.
+		 * Safe to call from within a processor callback — does not call ICoreProvider directly.
+		 */
+		virtual void SetRelation(
+			RelationTypeHandle Type,
+			RowHandle Target,
+			RowHandle NewObject) = 0;
+
 		/** Returns the amount of time now and the last update in seconds. */
 		virtual float GetDeltaTimeSeconds() const = 0;
 

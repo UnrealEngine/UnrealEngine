@@ -6,11 +6,112 @@
 
 namespace UE::Editor::DataStorage
 {
-	// Interpretation for the opaque FHierarchyHandle
+	// ──────────────────────────────────────────────────────────────────────────
+	// Concrete hierarchy backend declarations (private to this translation unit)
+	// ──────────────────────────────────────────────────────────────────────────
+
+	/**
+	 * Adjacency-list (legacy) hierarchy backend.
+	 * Stores parent/child data in columns directly on participant rows.
+	 */
+	class FAdjacencyListBackedHierarchyAccess final : public FTedsHierarchyAccessInterface
+	{
+	public:
+		struct FConstructParams
+		{
+			const UScriptStruct* ChildTag = nullptr;
+			const UScriptStruct* ParentTag = nullptr;
+			const UScriptStruct* HierarchyData = nullptr;
+			const UScriptStruct* UnresolvedParentColumn = nullptr;
+			const UScriptStruct* ParentChangedColumn = nullptr;
+		};
+
+		explicit FAdjacencyListBackedHierarchyAccess(const FConstructParams& Params);
+
+		const UScriptStruct* GetChildTagType() const override;
+		const UScriptStruct* GetParentTagType() const override;
+		const UScriptStruct* GetHierarchyDataColumnType() const override;
+		const UScriptStruct* GetUnresolvedParentColumnType() const override;
+		const UScriptStruct* GetParentChangedColumnType() const override;
+
+		void SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const override;
+		void SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const override;
+		RowHandle GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const override;
+
+		bool HasChildren(const ICoreProvider& Context, RowHandle Row) const override;
+		void WalkDepthFirst(
+			const ICoreProvider& Context,
+			RowHandle Row,
+			TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> OnVisitedFn,
+			ICoreProvider::ETraversalOrder TraversalOrder) const override;
+		bool IterateChildren(
+			const ICoreProvider& Context,
+			RowHandle Row,
+			TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> OnVisitedFn) const override;
+
+		TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const override;
+
+	protected:
+		RowHandle GetParent(const ICommonQueryContext& Context, RowHandle Target) const override;
+
+	private:
+		const UScriptStruct* ChildTag = nullptr;
+		const UScriptStruct* ParentTag = nullptr;
+		const UScriptStruct* HierarchyDataColumnType = nullptr;
+		const UScriptStruct* UnresolvedParentColumnType = nullptr;
+		const UScriptStruct* ParentChangedColumn = nullptr;
+	};
+
+	/**
+	 * Relations-backed hierarchy backend.
+	 * Stores hierarchy data on dedicated relation rows, using interval encoding for O(1) descent queries.
+	 */
+	class FTedsRelationBackedHierarchyAccess final : public FTedsHierarchyAccessInterface
+	{
+	public:
+		FTedsRelationBackedHierarchyAccess(RelationTypeHandle InRelationType,
+			const UScriptStruct* InUnresolvedParentColumnType,
+			const UScriptStruct* InParentChangedColumn = nullptr);
+
+		// Relations backend doesn't use tag/data columns on participant rows.
+		const UScriptStruct* GetChildTagType() const override { return nullptr; }
+		const UScriptStruct* GetParentTagType() const override { return nullptr; }
+		const UScriptStruct* GetHierarchyDataColumnType() const override { return nullptr; }
+		const UScriptStruct* GetUnresolvedParentColumnType() const override { return UnresolvedParentColumnType; }
+		const UScriptStruct* GetParentChangedColumnType() const override { return ParentChangedColumnType; }
+
+		void SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const override;
+		void SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const override;
+		RowHandle GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const override;
+
+		bool HasChildren(const ICoreProvider& Context, RowHandle Row) const override;
+		void WalkDepthFirst(
+			const ICoreProvider& Context,
+			RowHandle Row,
+			TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> OnVisitedFn,
+			ICoreProvider::ETraversalOrder TraversalOrder) const override;
+		bool IterateChildren(
+			const ICoreProvider& Context,
+			RowHandle Row,
+			TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> OnVisitedFn) const override;
+
+		TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const override;
+
+	private:
+		RelationTypeHandle HierarchyRelationType;
+		const UScriptStruct* UnresolvedParentColumnType = nullptr;
+		const UScriptStruct* ParentChangedColumnType = nullptr;
+	};
+
+	// ──────────────────────────────────────────────────────────────────────────
+
+	// Interpretation for the opaque FHierarchyHandle.
+	// Backend field distinguishes Legacy (column-on-row) from Relations (relation-row) handles.
 	struct FHierarchyHandleInterpretation
 	{
 		int32 Index;
 		bool IsSet;
+		uint8 Backend;
 	};
 
 	static int32 GetHandleIndex(const FHierarchyHandle& Handle)
@@ -19,15 +120,22 @@ namespace UE::Editor::DataStorage
 		return Interp.IsSet ? Interp.Index : INDEX_NONE;
 	}
 
-	static FHierarchyHandle CreateHandle(int32 Index)
+	static EHierarchyBackend GetHandleBackend(const FHierarchyHandle& Handle)
+	{
+		const FHierarchyHandleInterpretation& Interp = reinterpret_cast<const FHierarchyHandleInterpretation&>(Handle);
+		return Interp.IsSet ? static_cast<EHierarchyBackend>(Interp.Backend) : EHierarchyBackend::Legacy;
+	}
+
+	static FHierarchyHandle CreateHandle(int32 Index, EHierarchyBackend Backend = EHierarchyBackend::Legacy)
 	{
 		FHierarchyHandle Handle;
-		
+
 		FHierarchyHandleInterpretation& Interp = reinterpret_cast<FHierarchyHandleInterpretation&>(Handle);
 		new (&Interp) FHierarchyHandleInterpretation();
 		Interp.Index = Index;
 		Interp.IsSet = true;
-		
+		Interp.Backend = static_cast<uint8>(Backend);
+
 		return Handle;
 	}
 
@@ -113,8 +221,16 @@ namespace UE::Editor::DataStorage
 
 	FHierarchyHandle FTedsHierarchyRegistrar::RegisterHierarchy(ICoreProvider* InProvider, const FHierarchyRegistrationParams& RegistrationParams)
 	{
-		// Create an access interface
-		
+		if (RegistrationParams.Backend == FHierarchyRegistrationParams::EBackend::Relations)
+		{
+			return RegisterHierarchyRelations(InProvider, RegistrationParams);
+		}
+
+		return RegisterHierarchyLegacy(InProvider, RegistrationParams);
+	}
+
+	FHierarchyHandle FTedsHierarchyRegistrar::RegisterHierarchyLegacy(ICoreProvider* InProvider, const FHierarchyRegistrationParams& RegistrationParams)
+	{
 		// Generate the tags and HierarchyData column per Hierarchy type
 		const UScriptStruct* HierarchyData = [InProvider, &RegistrationParams]()
 		{
@@ -125,7 +241,7 @@ namespace UE::Editor::DataStorage
 			};
 			return InProvider->GenerateDynamicColumn(Desc);
 		}();
-		
+
 		const UScriptStruct* ParentTag = [InProvider, &RegistrationParams]()
 		{
 			FDynamicColumnDescription Desc
@@ -135,7 +251,7 @@ namespace UE::Editor::DataStorage
 			};
 			return InProvider->GenerateDynamicColumn(Desc);
 		}();
-		
+
 		const UScriptStruct* ChildTag = [InProvider, &RegistrationParams]()
 		{
 			FDynamicColumnDescription Desc
@@ -155,16 +271,16 @@ namespace UE::Editor::DataStorage
 			};
 			return InProvider->GenerateDynamicColumn(Desc);
 		}();
-		
+
 		const UScriptStruct* ParentChangedColumn = nullptr;
-		
+
 		// If the old deprecated ParentChangedColumn arg was provided, keep using it for backwards compatibility
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (RegistrationParams.ParentChangedColumn)
 		{
 			ParentChangedColumn = RegistrationParams.ParentChangedColumn;
 		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS				
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		else if (RegistrationParams.bEnableParentChangedColumn)
 		{
 			ParentChangedColumn = [InProvider, &RegistrationParams]()
@@ -177,10 +293,10 @@ namespace UE::Editor::DataStorage
 				return InProvider->GenerateDynamicColumn(Desc);
 			}();
 		}
-		 
+
 		TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface = [&]()
 		{
-			FTedsHierarchyAccessInterface::FConstructParams Params
+			FAdjacencyListBackedHierarchyAccess::FConstructParams Params
 			{
 				.ChildTag = ChildTag,
 				.ParentTag = ParentTag,
@@ -188,9 +304,9 @@ namespace UE::Editor::DataStorage
 				.UnresolvedParentColumn = UnresolvedParentColumn,
 				.ParentChangedColumn = ParentChangedColumn
 			};
-			return MakeUnique<FTedsHierarchyAccessInterface>(Params);
+			return MakeUnique<FAdjacencyListBackedHierarchyAccess>(Params);
 		}();
-		
+
 		FRegisteredHierarchy RegisteredHierarchy
 		{
 			.Name = RegistrationParams.Name,
@@ -199,17 +315,86 @@ namespace UE::Editor::DataStorage
 			.HierarchyData = HierarchyData,
 			.UnresolvedParentColumn = UnresolvedParentColumn,
 			.ParentChangedColumn = ParentChangedColumn,
-			.AccessInterface = MoveTemp(AccessInterface)
+			.AccessInterface = MoveTemp(AccessInterface),
+			.Backend = EHierarchyBackend::Legacy
 		};
 
 		int32 Index = RegisteredHierarchies.Num();
 		RegisteredHierarchies.Emplace(MoveTemp(RegisteredHierarchy));
 
-		FHierarchyHandle HierarchyHandle = CreateHandle(Index);
-		
+		FHierarchyHandle HierarchyHandle = CreateHandle(Index, EHierarchyBackend::Legacy);
+
 		RegisterObservers(*InProvider, HierarchyHandle);
 		RegisterProcessors(*InProvider, HierarchyHandle);
-		
+
+		return HierarchyHandle;
+	}
+
+	FHierarchyHandle FTedsHierarchyRegistrar::RegisterHierarchyRelations(ICoreProvider* InProvider, const FHierarchyRegistrationParams& RegistrationParams)
+	{
+		// Register a hierarchical relation type with exclusive Object (one parent per child)
+		FRelationRegistrationParams RelationParams;
+		RelationParams.Name = RegistrationParams.Name;
+		RelationParams.Traits.HierarchyMode = EHierarchyMode::IntervalEncoded;
+		RelationParams.Traits.Subject.bExclusive = false; // A child can only have one parent, but this is enforced by Object exclusivity
+		RelationParams.Traits.Object.bExclusive = true;   // Each child has at most one parent
+		// CleanUp: only the relation row is destroyed when a parent row is removed.
+		// Children are NOT cascade-destroyed — they become roots, matching legacy hierarchy behaviour.
+		RelationParams.Traits.Object.DestructionPolicy = FTedsRelationRoleTraits::EDestructionPolicy::CleanUp;
+		// Propagate the parent-changed column opt-in: Subject = child, so bEnableSubjectChangedColumn
+		// is the correct side -- the child row gets stamped when its parent relation changes.
+		RelationParams.bEnableSubjectChangedColumn = RegistrationParams.bEnableParentChangedColumn;
+
+		const RelationTypeHandle RelationType = InProvider->RegisterRelationType(RelationParams);
+		if (RelationType == InvalidRelationTypeHandle)
+		{
+			return FHierarchyHandle();
+		}
+
+		// If requested, retrieve the generated subject-changed column to use as ParentChangedColumn.
+		const UScriptStruct* ParentChangedColumn =
+			RegistrationParams.bEnableParentChangedColumn
+				? InProvider->GetRelationSubjectChangedColumn(RelationType)
+				: nullptr;
+
+		// Generate a dynamic unresolved parent column for deferred relation creation.
+		// Same pattern as Legacy — column on Subject row, auto-cleaned on row destruction.
+		const UScriptStruct* UnresolvedParentColumn = [InProvider, &RegistrationParams]()
+		{
+			FDynamicColumnDescription Desc
+			{
+				.TemplateType = FEditorDataHierarchyUnresolvedParent_Template::StaticStruct(),
+				.Identifier = RegistrationParams.Name
+			};
+			return InProvider->GenerateDynamicColumn(Desc);
+		}();
+
+		// Create a Relations-backed access interface, forwarding the ParentChangedColumn.
+		TUniquePtr<FTedsHierarchyAccessInterface> AccessInterface =
+			MakeUnique<FTedsRelationBackedHierarchyAccess>(RelationType, UnresolvedParentColumn, ParentChangedColumn);
+
+		FRegisteredHierarchy RegisteredHierarchy
+		{
+			.Name = RegistrationParams.Name,
+			.ChildTag = nullptr,
+			.ParentTag = nullptr,
+			.HierarchyData = nullptr,
+			.UnresolvedParentColumn = UnresolvedParentColumn,
+			.ParentChangedColumn = ParentChangedColumn,
+			.AccessInterface = MoveTemp(AccessInterface),
+			.Backend = EHierarchyBackend::Relations,
+			.HierarchyRelationType = RelationType
+		};
+
+		int32 Index = RegisteredHierarchies.Num();
+		RegisteredHierarchies.Emplace(MoveTemp(RegisteredHierarchy));
+
+		FHierarchyHandle HierarchyHandle = CreateHandle(Index, EHierarchyBackend::Relations);
+
+		// Register processors for unresolved parent resolution.
+		// No observers needed — the relation system handles lifecycle.
+		RegisterProcessors(*InProvider, HierarchyHandle);
+
 		return HierarchyHandle;
 	}
 
@@ -219,7 +404,7 @@ namespace UE::Editor::DataStorage
 		{
 			if (RegisteredHierarchies[HierarchyIndex].Name == Name)
 			{
-				return CreateHandle(HierarchyIndex);
+				return CreateHandle(HierarchyIndex, RegisteredHierarchies[HierarchyIndex].Backend);
 			}
 		}
 		return FHierarchyHandle();
@@ -378,15 +563,14 @@ namespace UE::Editor::DataStorage
 
 		const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
 		checkf(Hierarchy, TEXT("Couldn't find hierarchy that was just registered, processors for the hierarchy could not be registered successfully"));
-		
-		CoreProvider.RegisterQuery(
-		Select(
+
+		auto ProcessorQuery = Select(
 			TEXT("Resolve hierarchy rows"),
 			FProcessor(EQueryTickPhase::PrePhysics, CoreProvider.GetQueryTickGroupName(EQueryTickGroups::Default)),
 			[this, Handle](IQueryContext& Context, RowHandle Row)
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
-				
+
 				FEditorDataHierarchyUnresolvedParent_Template* UnresolvedParentColumn;
 				{
 					const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, Row);
@@ -395,17 +579,27 @@ namespace UE::Editor::DataStorage
 					uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * Hierarchy->UnresolvedParentColumn->GetStructureSize());
 					UnresolvedParentColumn = reinterpret_cast<FEditorDataHierarchyUnresolvedParent_Template*>(HierarchyDataComponentObjectAddress);
 				}
-				
+
 				RowHandle ParentRow = Context.LookupMappedRow(UnresolvedParentColumn->MappingDomain, UnresolvedParentColumn->ParentId);
 				if (Context.IsRowAvailable(ParentRow))
 				{
+					// Routes through HierarchyAccessInterface -- each backend's SetParentRow
+					// handles the correct storage (Legacy: adjacency-list column; Relations: CreateRelation).
 					Context.SetParentRow(Row, ParentRow);
 					Context.RemoveColumns(Row, {Hierarchy->UnresolvedParentColumn});
 				}
-			})
-		.AccessesHierarchy(Hierarchy->Name)
-		.ReadWrite(Hierarchy->UnresolvedParentColumn)
-		.Compile());
+			});
+
+		// AccessesHierarchy wires HierarchyAccessInterface into the query context so
+		// Context.SetParentRow dispatches through the correct backend implementation.
+		// SetupHierarchyDependencies now skips null HierarchyDataColumnType, so this
+		// works for both Legacy and Relations backends without adding invalid requirements.
+		ProcessorQuery.AccessesHierarchy(Hierarchy->Name);
+
+		CoreProvider.RegisterQuery(
+			ProcessorQuery
+			.ReadWrite(Hierarchy->UnresolvedParentColumn)
+			.Compile());
 	}
 
 	const FTedsHierarchyRegistrar::FRegisteredHierarchy* FTedsHierarchyRegistrar::FindRegisteredHierarchy(const FHierarchyHandle& Handle)
@@ -418,48 +612,49 @@ namespace UE::Editor::DataStorage
 		return nullptr;
 	}
 
-	FTedsHierarchyAccessInterface::FTedsHierarchyAccessInterface(const FConstructParams& Params)
+	FAdjacencyListBackedHierarchyAccess::FAdjacencyListBackedHierarchyAccess(const FConstructParams& Params)
 		: ChildTag(Params.ChildTag)
 		, ParentTag(Params.ParentTag)
 		, HierarchyDataColumnType(Params.HierarchyData)
 		, UnresolvedParentColumnType(Params.UnresolvedParentColumn)
 		, ParentChangedColumn(Params.ParentChangedColumn)
 	{
-		check(HierarchyDataColumnType->IsChildOf(FEditorDataHierarchyData_Template::StaticStruct()));
+		// HierarchyData may be nullptr if GenerateDynamicColumn fails; the check below guards against that.
+		check(!HierarchyDataColumnType || HierarchyDataColumnType->IsChildOf(FEditorDataHierarchyData_Template::StaticStruct()));
 	}
 
-	const UScriptStruct* FTedsHierarchyAccessInterface::GetChildTagType() const
+	const UScriptStruct* FAdjacencyListBackedHierarchyAccess::GetChildTagType() const
 	{
 		return ChildTag;
 	}
 
-	const UScriptStruct* FTedsHierarchyAccessInterface::GetParentTagType() const
+	const UScriptStruct* FAdjacencyListBackedHierarchyAccess::GetParentTagType() const
 	{
 		return ParentTag;
 	}
 
-	const UScriptStruct* FTedsHierarchyAccessInterface::GetHierarchyDataColumnType() const
+	const UScriptStruct* FAdjacencyListBackedHierarchyAccess::GetHierarchyDataColumnType() const
 	{
 		return HierarchyDataColumnType;
 	}
 
-	const UScriptStruct* FTedsHierarchyAccessInterface::GetUnresolvedParentColumnType() const
+	const UScriptStruct* FAdjacencyListBackedHierarchyAccess::GetUnresolvedParentColumnType() const
 	{
 		return UnresolvedParentColumnType;
 	}
 
-	const UScriptStruct* FTedsHierarchyAccessInterface::GetParentChangedColumnType() const
+	const UScriptStruct* FAdjacencyListBackedHierarchyAccess::GetParentChangedColumnType() const
 	{
 		return ParentChangedColumn;
 	}
 
-	bool FTedsHierarchyAccessInterface::HasChildren(const ICoreProvider& Context, RowHandle Row) const
+	bool FAdjacencyListBackedHierarchyAccess::HasChildren(const ICoreProvider& Context, RowHandle Row) const
 	{
 		const FEditorDataHierarchyData_Template* Hierarchy = static_cast<const FEditorDataHierarchyData_Template*>(Context.GetColumnData(Row, HierarchyDataColumnType));
 		return Hierarchy && !Hierarchy->Children.IsEmpty();
 	}
 
-	void FTedsHierarchyAccessInterface::WalkDepthFirst(
+	void FAdjacencyListBackedHierarchyAccess::WalkDepthFirst(
 		const ICoreProvider& Context,
 		RowHandle Row,
 		TFunction<void(const ICoreProvider& Context, RowHandle Owner,RowHandle Target)> OnVisitedFn,
@@ -507,7 +702,7 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	bool FTedsHierarchyAccessInterface::IterateChildren(const ICoreProvider& Context, RowHandle Row, 
+	bool FAdjacencyListBackedHierarchyAccess::IterateChildren(const ICoreProvider& Context, RowHandle Row, 
 		TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> OnVisitedFn) const
 	{
 		if (!Context.IsRowAvailable(Row))
@@ -529,7 +724,7 @@ namespace UE::Editor::DataStorage
 		return true;
 	}
 
-	void FTedsHierarchyAccessInterface::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
+	void FAdjacencyListBackedHierarchyAccess::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
 	{
 		// The target is not assigned (ie. neither assigned to a table nor reserved)
 		// It will never be a valid row so appease TEDS philosophy of not crashing with invalid rows
@@ -537,6 +732,7 @@ namespace UE::Editor::DataStorage
 		{
 			return;
 		}
+
 		CoreProvider->RemoveColumn(Target, UnresolvedParentColumnType);
 
 		auto AddHierarchyDataColumn = [this](ICoreProvider* CoreProvider, RowHandle Row, RowHandle ParentRow)
@@ -645,7 +841,7 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
-	void FTedsHierarchyAccessInterface::SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+	void FAdjacencyListBackedHierarchyAccess::SetUnresolvedParent(ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
 	{
 		const UScriptStruct* UnresolvedParentColumn = GetUnresolvedParentColumnType();
 		
@@ -666,7 +862,7 @@ namespace UE::Editor::DataStorage
 			);
 	}
 
-	RowHandle FTedsHierarchyAccessInterface::GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const
+	RowHandle FAdjacencyListBackedHierarchyAccess::GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const
 	{
 		const UScriptStruct* HierarchyDataColumn = GetHierarchyDataColumnType();
 		const void* ColumnData = CoreProvider->GetColumnData(Target, HierarchyDataColumn);
@@ -678,7 +874,7 @@ namespace UE::Editor::DataStorage
 		return InvalidRowHandle;
 	}
 
-	TFunction<RowHandle(const void*, const UScriptStruct*)> FTedsHierarchyAccessInterface::CreateParentExtractionFunction() const
+	TFunction<RowHandle(const void*, const UScriptStruct*)> FAdjacencyListBackedHierarchyAccess::CreateParentExtractionFunction() const
 	{
 		return [this](const void* ColumnData, const UScriptStruct* ColumnType)->RowHandle
 		{
@@ -745,7 +941,12 @@ namespace UE::Editor::DataStorage
 		Context.PushCommand(MoveTemp(Command));	
 	}
 
-	RowHandle FTedsHierarchyAccessInterface::GetParent(const ICommonQueryContext& Context, RowHandle Target) const
+	RowHandle FTedsHierarchyAccessInterface::GetParent(const ICommonQueryContext& /*Context*/, RowHandle /*Target*/) const
+	{
+		return InvalidRowHandle;
+	}
+
+	RowHandle FAdjacencyListBackedHierarchyAccess::GetParent(const ICommonQueryContext& Context, RowHandle Target) const
 	{
 		// NOTE: It is not clear to the user that they will need to have registered the HierarchyDataColumnType as at least ReadOnly
 		// for this function to return the Parent.
@@ -812,26 +1013,142 @@ namespace UE::Editor::DataStorage
 
 	RowHandle FTedsHierarchyAccessInterface::GetParentRow(const IDirectQueryContext& Context, RowHandle Target) const
 	{
-		// NOTE: It is not clear to the user that they will need to have registered the HierarchyDataColumnType as at least ReadOnly
-		// for this function to return the Parent.
-		// This can be improved with a function on the the context (and other contexts) to check for the access requirements of a
-		// query and warn or ensure about a missing requirement - though this does not currently exist at time of writing.
-		const FEditorDataHierarchyData_Template* ParentHierarchyDataComponent;
+		return GetParent(static_cast<const ICommonQueryContext&>(Context), Target);
+	}
+
+	//
+	// FTedsRelationBackedHierarchyAccess
+	//
+
+	FTedsRelationBackedHierarchyAccess::FTedsRelationBackedHierarchyAccess(
+		RelationTypeHandle InRelationType,
+		const UScriptStruct* InUnresolvedParentColumnType,
+		const UScriptStruct* InParentChangedColumn)
+		: HierarchyRelationType(InRelationType)
+		, UnresolvedParentColumnType(InUnresolvedParentColumnType)
+		, ParentChangedColumnType(InParentChangedColumn)
+	{
+	}
+
+	void FTedsRelationBackedHierarchyAccess::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
+	{
+		check(CoreProvider != nullptr);
+
+		// Destroy existing parent relation first (C1: explicit destroy-before-create for re-parenting)
+		RowHandle CurrentParent = CoreProvider->GetRelationObject(HierarchyRelationType, Target);
+		if (CurrentParent != InvalidRowHandle)
 		{
-			const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, Target);
-			if (RowIndexInChunk == INDEX_NONE)
-			{
-				return InvalidRowHandle;
-			}
-			const void* HierarchyDataComponentArrayStart = Context.GetColumn(HierarchyDataColumnType);
-			if (HierarchyDataComponentArrayStart == nullptr)
-			{
-				return InvalidRowHandle;
-			}
-			const uint8* HierarchyDataComponentObjectAddress = static_cast<const uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * HierarchyDataColumnType->GetStructureSize());
-			ParentHierarchyDataComponent = reinterpret_cast<const FEditorDataHierarchyData_Template*>(HierarchyDataComponentObjectAddress);
+			CoreProvider->DestroyRelation(HierarchyRelationType, Target, CurrentParent);
 		}
 
-		return ParentHierarchyDataComponent->Parent;
+		// Create new parent relation (or orphan if Parent == InvalidRowHandle)
+		if (Parent != InvalidRowHandle)
+		{
+			CoreProvider->CreateRelation(HierarchyRelationType, Target, Parent);
+		}
+	}
+
+	void FTedsRelationBackedHierarchyAccess::SetUnresolvedParent(
+		ICoreProvider* CoreProvider, RowHandle Target, FMapKey ParentId, FName MappingDomain) const
+	{
+		check(CoreProvider != nullptr);
+
+		// Try to resolve immediately
+		RowHandle ParentRow = CoreProvider->LookupMappedRow(MappingDomain, ParentId);
+		if (CoreProvider->IsRowAvailable(ParentRow))
+		{
+			SetParentRow(CoreProvider, Target, ParentRow);
+			return;
+		}
+
+		// Store unresolved parent data as a column on the Target (child) row.
+		// The column auto-cleans when the Target row is destroyed.
+		// ResolveHierarchy picks these up each frame and attempts resolution.
+		const UScriptStruct* UnresolvedColumn = GetUnresolvedParentColumnType();
+		if (UnresolvedColumn)
+		{
+			CoreProvider->AddColumn(Target, UnresolvedColumn);
+			if (void* ColumnData = CoreProvider->GetColumnData(Target, UnresolvedColumn))
+			{
+				FEditorDataHierarchyUnresolvedParent_Template* Unresolved =
+					static_cast<FEditorDataHierarchyUnresolvedParent_Template*>(ColumnData);
+				Unresolved->ParentId = ParentId;
+				Unresolved->MappingDomain = MappingDomain;
+			}
+		}
+	}
+
+	RowHandle FTedsRelationBackedHierarchyAccess::GetParentRow(const ICoreProvider* CoreProvider, RowHandle Target) const
+	{
+		check(CoreProvider != nullptr);
+		return CoreProvider->GetRelationObject(HierarchyRelationType, Target);
+	}
+
+	bool FTedsRelationBackedHierarchyAccess::HasChildren(const ICoreProvider& Context, RowHandle Row) const
+	{
+		return Context.HasRelationSubject(HierarchyRelationType, Row);
+	}
+
+	void FTedsRelationBackedHierarchyAccess::WalkDepthFirst(
+		const ICoreProvider& Context,
+		RowHandle Row,
+		TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> OnVisitedFn,
+		ICoreProvider::ETraversalOrder TraversalOrder) const
+	{
+		if (Row == InvalidRowHandle || !OnVisitedFn)
+		{
+			return;
+		}
+
+		// Match Legacy behavior: visit the root node as well as all descendants.
+		// Legacy's WalkDepthFirst visits root first (PreOrder) or last (PostOrder).
+		if (TraversalOrder == ICoreProvider::ETraversalOrder::PreOrder)
+		{
+			OnVisitedFn(Context, InvalidRowHandle /*no parent*/, Row);
+		}
+
+		Context.TraverseDescendants(HierarchyRelationType, Row,
+			[&Context, &OnVisitedFn](RowHandle Current, RowHandle Parent, int32 /*Depth*/)
+			{
+				OnVisitedFn(Context, Parent, Current);
+			},
+			TraversalOrder);
+
+		if (TraversalOrder == ICoreProvider::ETraversalOrder::PostOrder)
+		{
+			OnVisitedFn(Context, InvalidRowHandle /*no parent*/, Row);
+		}
+	}
+
+	bool FTedsRelationBackedHierarchyAccess::IterateChildren(
+		const ICoreProvider& Context,
+		RowHandle Row,
+		TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> OnVisitedFn) const
+	{
+		if (!Context.IsRowAvailable(Row))
+		{
+			return false;
+		}
+
+		TArray<RowHandle> Children;
+		Context.GetRelationSubjects(HierarchyRelationType, Row, Children);
+		for (RowHandle Child : Children)
+		{
+			if (!OnVisitedFn(Context, Child))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	TFunction<RowHandle(const void*, const UScriptStruct*)> FTedsRelationBackedHierarchyAccess::CreateParentExtractionFunction() const
+	{
+		// Relations backend doesn't store parent data in a column on the participant row.
+		// Return a no-op function that always returns InvalidRowHandle.
+		return [](const void*, const UScriptStruct*) -> RowHandle
+		{
+			return InvalidRowHandle;
+		};
 	}
 }
