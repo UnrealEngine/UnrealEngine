@@ -11,7 +11,7 @@
 namespace UE::Virtualization
 {
 
-void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
+void LogPackageTrailerLoadingError(FArchive* Ar, const TCHAR* DebugName)
 {
 	if (Ar == nullptr)
 	{
@@ -44,19 +44,19 @@ void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
 	UE_LOGF(LogVirtualization, Error, "Package is tool old (version %d) to have a package trailer (version %d): '%ls'", PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
 }
 
-void LogPackageError(const FPackagePath& Path)
+void LogPackageTrailerLoadingError(const FPackagePath& Path)
 {
 	const FString DebugName = Path.GetPackageName();
 	TUniquePtr<FArchive> PackageAr = IPackageResourceManager::Get().OpenReadExternalResource(EPackageExternalResource::WorkspaceDomainFile, DebugName);
 
-	LogPackageError(PackageAr.Get(), *DebugName);
+	LogPackageTrailerLoadingError(PackageAr.Get(), *DebugName);
 }
 
-void LogPackageError(const FString& Path)
+void LogPackageTrailerLoadingError(const FString& Path)
 {
 	TUniquePtr<FArchive> PackageAr(IFileManager::Get().CreateFileReader(*Path));
 
-	LogPackageError(PackageAr.Get(), *Path);
+	LogPackageTrailerLoadingError(PackageAr.Get(), *Path);
 }
 
 TArray<TPair<FString, UE::FPackageTrailer>> LoadPackageTrailerFromArgs(const TArray<FString>& Args)
@@ -84,7 +84,7 @@ TArray<TPair<FString, UE::FPackageTrailer>> LoadPackageTrailerFromArgs(const TAr
 		{
 			if (!FPackageTrailer::TryLoadFromPackage(Path, Trailer))
 			{
-				LogPackageError(Path);
+				LogPackageTrailerLoadingError(Path);
 				continue;
 			}
 		}
@@ -95,7 +95,7 @@ TArray<TPair<FString, UE::FPackageTrailer>> LoadPackageTrailerFromArgs(const TAr
 
 			if (!FPackageTrailer::TryLoadFromFile(PathString, Trailer))
 			{
-				LogPackageError(PathString);
+				LogPackageTrailerLoadingError(PathString);
 				continue;
 			}
 		}
