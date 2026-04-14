@@ -700,13 +700,29 @@ const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBas
 template <typename TStringType>
 const TCHAR* ReadTerminatedPropertyToken(const TCHAR* Buffer, TStringType& Out, const TCHAR Terminator, const int32* MaxTokenLen)
 {
-	const TCHAR* BufferStart = Buffer;
-	while (*Buffer && *Buffer != Terminator && (!MaxTokenLen || UE_PTRDIFF_TO_INT32(Buffer - BufferStart) < *MaxTokenLen)) { ++Buffer; } // Walk to the Terminator, with an optional limit to guard against bad data
+	TStringBuilder<256> Temp;
+	while (*Buffer && *Buffer != Terminator && (!MaxTokenLen || Temp.Len() < *MaxTokenLen)) // Walk to the Terminator, with an optional limit to guard against bad data
+	{
+		if (*Buffer == TEXT('"'))
+		{
+			int32 NumCharsRead = 0;
+			if (!FParse::QuotedString(Buffer, Temp, &NumCharsRead))
+			{
+				UE_LOGF(LogProperty, Warning, "ReadTerminatedToken: Bad quoted string: %ls", Buffer);
+				return nullptr;
+			}
+			Buffer += NumCharsRead;
+		}
+		else
+		{
+			Temp += *Buffer++;
+		}
+	}
 	if (*Buffer != Terminator) // Verify we found the Terminator
 	{
 		return nullptr;
 	}
-	Out += FStringView(BufferStart, UE_PTRDIFF_TO_INT32(Buffer - BufferStart));
+	Out += Temp.ToView();
 	return Buffer;
 }
 

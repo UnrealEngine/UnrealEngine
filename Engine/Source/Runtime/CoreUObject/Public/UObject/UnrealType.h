@@ -1379,6 +1379,8 @@ public:
 
 	/**
 	 * Parse a token from the given buffer until we find the given terminating character, or we run out of buffer/hit the given limit.
+	 * @note This will also parse and unescape any quoted strings found prior to the terminating character, 
+	 *       however a terminating character within a quoted string is not considered as a termination point.
 	 * 
 	 * @param Buffer		The buffer to parse from.
 	 * @param Out			The value to append to on success.
