@@ -44,6 +44,7 @@ public:
 	virtual EPixelFormat GetFormat() const { return Format; }
 	virtual EPCGTextureFilter GetFilter() const { return Filter; }
 	virtual uint16 GetArraySize() const { return 1; }
+	virtual uint8 GetNumMips() const { return NumMips; }
 	virtual FIntPoint GetResolution() const PURE_VIRTUAL(UPCGTexture2DBaseData::GetResolution, return FIntPoint::ZeroValue;);
 	virtual TRefCountPtr<IPooledRenderTarget> GetRefCountedTexture() const { return TextureHandle; }
 
@@ -56,6 +57,9 @@ protected:
 protected:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
 	TEnumAsByte<EPixelFormat> Format = EPixelFormat::PF_Unknown;
+
+	UPROPERTY()
+	uint8 NumMips = 0;
 
 public:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = SpatialData)
