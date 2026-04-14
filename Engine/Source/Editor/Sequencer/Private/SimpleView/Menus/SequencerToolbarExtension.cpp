@@ -15,7 +15,6 @@
 #include "ToolMenus.h"
 #include "ToolableTimeline/Menus/ToolableTimelineMenuContext.h"
 #include "ToolableTimeline/ToolableTimelineCommands.h"
-#include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
 
 #define LOCTEXT_NAMESPACE "SequencerToolbarExtension"
 
@@ -92,11 +91,6 @@ void FSequencerToolbarExtension::CreateKeyTranslateSection(FToolMenuSection& InS
 	const TSharedRef<SValueStepper> ValueWidget = SNew(SValueStepper)
 		.NumericTypeInterface(Sequencer->GetNumericTypeInterface())
 		.MinFractionalDigits(0)
-		.IsEnabled_Lambda([WeakTimeline]()
-			{
-				const TSharedPtr<FSimpleViewTimeline> Timeline = WeakTimeline.Pin();
-				return Timeline.IsValid() && Utils::IsSimpleViewToolMenuVisible(WeakTimeline);
-			})
 		.IsVisible_Lambda([WeakTimeline]()
 			{
 				const TSharedPtr<FSimpleViewTimeline> Timeline = WeakTimeline.Pin();
@@ -218,24 +212,6 @@ TSharedPtr<FSequencer> FSequencerToolbarExtension::GetSequencerFromTimeline(cons
 {
 	const TSharedPtr<FSimpleViewTimeline> Timeline = InWeakTimeline.Pin();
 	return Timeline.IsValid() ? Timeline->GetSequencer() : nullptr;
-}
-
-void FSequencerToolbarExtension::TransformSelection(const TWeakPtr<FSimpleViewTimeline> InWeakTimeline
-	, const FFrameTime& InDeltaTime, const float InScale)
-{
-	const TSharedPtr<FSimpleViewTimeline> Timeline = InWeakTimeline.Pin();
-	if (!Timeline.IsValid())
-	{
-		return;
-	}
-
-	const TSharedPtr<FSequencer> Sequencer = GetSequencerFromTimeline(InWeakTimeline);
-	if (!Sequencer.IsValid())
-	{
-		return;
-	}
-
-	Sequencer->TransformSelection(InDeltaTime, InScale);
 }
 
 } // namespace UE::Sequencer::SimpleView
