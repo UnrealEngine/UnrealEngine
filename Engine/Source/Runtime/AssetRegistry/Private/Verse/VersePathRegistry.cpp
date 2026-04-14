@@ -1151,6 +1151,17 @@ void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutE
 	}
 }
 
+void FVersePathRegistry::ForEachPath(TFunctionRef<void(FPathHandle, const FPathData&)> Visitor) const
+{
+	UE::TReadScopeLock _(Lock);
+	for (const TPair<FString, uint32>& Pair : PathToPathDataIndex)
+	{
+		const uint32 Index = Pair.Value;
+		const FPathData& Data = PathDatas[Index];
+		Visitor(FPathHandle{ Index, Data.Generation }, Data);
+	}
+}
+
 void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, TUniquePtr<FArchive> Ar) const
 {
 	TStringBuilder<1024> Builder;
