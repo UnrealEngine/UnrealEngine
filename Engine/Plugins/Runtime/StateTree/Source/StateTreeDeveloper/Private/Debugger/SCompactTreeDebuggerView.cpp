@@ -9,7 +9,7 @@
 
 #if WITH_STATETREE_TRACE_DEBUGGER
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 
 void SCompactTreeDebuggerView::Construct(const FArguments& InArgs, const TNotNull<const UStateTree*> StateTree)
@@ -67,7 +67,7 @@ void SCompactTreeDebuggerView::CacheStateRecursive(
 			StateItem->StateID = StateTree->GetStateIdFromHandle(FStateTreeStateHandle(InStateIdx));
 			StateItem->TooltipText = FText::FromName(State.Name);
 			StateItem->bIsEnabled = State.bEnabled;
-			StateItem->CustomData.GetMutable<UE::StateTree::CompactTreeView::FStateItemDebuggerData>().bIsActive = bIsActiveState;
+			StateItem->CustomData.GetMutable<CompactTreeView::FStateItemDebuggerData>().bIsActive = bIsActiveState;
 			StateItem->Color = FStateTreeStyle::Get().GetSlateColor("StateTree.CompactView.State");
 			StateItem->Icon = FStateTreeStyle::GetBrushForSelectionBehaviorType(State.SelectionBehavior, State.HasChildren(), State.Type);
 
@@ -129,7 +129,7 @@ void SCompactTreeDebuggerView::CacheStateRecursive(
 TSharedRef<SCompactTreeView::FStateItem> SCompactTreeDebuggerView::CreateStateItemInternal() const
 {
 	const TSharedRef<FStateItem> StateItem = MakeShared<FStateItem>();
-	StateItem->CustomData = TInstancedStruct<UE::StateTree::CompactTreeView::FStateItemDebuggerData>::Make({});
+	StateItem->CustomData = TInstancedStruct<CompactTreeView::FStateItemDebuggerData>::Make({});
 	return StateItem;
 }
 
@@ -146,7 +146,7 @@ TSharedRef<SWidget> SCompactTreeDebuggerView::CreateNameWidgetInternal(TSharedPt
 				{
 					if (const FStateItem* StateItem = Item.Get())
 					{
-						if (StateItem->CustomData.Get<UE::StateTree::CompactTreeView::FStateItemDebuggerData>().bIsActive)
+						if (StateItem->CustomData.Get<CompactTreeView::FStateItemDebuggerData>().bIsActive)
 						{
 							return FStateTreeStyle::Get().GetSlateColor("StateTree.Debugger.State.Active");
 						}
@@ -170,5 +170,5 @@ TSharedRef<SWidget> SCompactTreeDebuggerView::CreateNameWidgetInternal(TSharedPt
 		];
 }
 
-} // UE::StateTree
+} // namespace UE::StateTree::Editor
 #endif // WITH_STATETREE_TRACE_DEBUGGER
