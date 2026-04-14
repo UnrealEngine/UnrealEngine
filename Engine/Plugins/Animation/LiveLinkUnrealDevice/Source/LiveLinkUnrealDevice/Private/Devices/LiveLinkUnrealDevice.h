@@ -25,9 +25,11 @@ class ULiveLinkUnrealDeviceSettings : public ULiveLinkDeviceSettings
 	GENERATED_BODY()
 
 public:
-	/** User specified display name for the device. */
-	UPROPERTY(EditAnywhere, Category="Unreal Device")
-	FString DisplayName = NSLOCTEXT("LiveLinkUnrealDevice", "DefaultDisplayName", "Unreal Editor").ToString();
+
+	ULiveLinkUnrealDeviceSettings()
+	{
+		DisplayName = NSLOCTEXT("LiveLinkUnrealDevice", "DefaultDisplayName", "Unreal Editor").ToString();
+	}
 
 	/** The editor client known to Live Link Hub to connect to. */
 	UPROPERTY(EditAnywhere, Category="Unreal Device")
@@ -67,7 +69,6 @@ public:
 public:
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override { return ULiveLinkUnrealDeviceSettings::StaticClass(); }
 
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 

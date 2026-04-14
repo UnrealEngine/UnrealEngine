@@ -60,6 +60,7 @@ public:
 
 protected:
 
+	void SetMediaSourceName(const FString& InName);
 	void SetMediaSource(class UMediaSource* InMediaSource);
 	void DeleteMediaSource();
 

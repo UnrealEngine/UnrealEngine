@@ -30,11 +30,6 @@ void ULiveLinkExampleDevice::OnDeviceRemoved()
 }
 
 
-FText ULiveLinkExampleDevice::GetDisplayName() const
-{
-	return FText::FromString(GetDeviceSettings<ULiveLinkExampleDeviceSettings>()->DisplayName);
-}
-
 EDeviceHealth ULiveLinkExampleDevice::GetDeviceHealth() const
 {
 	return EDeviceHealth::Nominal;

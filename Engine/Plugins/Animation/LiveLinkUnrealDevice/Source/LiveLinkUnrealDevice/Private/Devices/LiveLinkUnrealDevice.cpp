@@ -17,12 +17,6 @@ DEFINE_LOG_CATEGORY(LogLiveLinkUnrealDevice);
 #define LOCTEXT_NAMESPACE "LiveLinkUnrealDevice"
 
 
-FText ULiveLinkUnrealDevice::GetDisplayName() const
-{
-	return FText::FromString(GetSettings()->DisplayName);
-}
-
-
 EDeviceHealth ULiveLinkUnrealDevice::GetDeviceHealth() const
 {
 	return GetHealth().Key;

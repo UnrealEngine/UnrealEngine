@@ -27,7 +27,7 @@ FText ULiveLinkGenericRecordingDevice::GetHealthText() const
 
 FText ULiveLinkGenericRecordingDevice::GetDisplayNameHelper_Implementation() const
 {
-	return FText::FromString(TEXT("Python Recording Device"));
+	return FText::FromString(GetDeviceSettings()->DisplayName);
 }
 
 EDeviceHealth ULiveLinkGenericRecordingDevice::GetDeviceHealthHelper_Implementation() const

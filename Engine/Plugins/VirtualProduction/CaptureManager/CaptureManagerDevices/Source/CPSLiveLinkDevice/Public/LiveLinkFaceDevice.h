@@ -27,8 +27,11 @@ class CPSLIVELINKDEVICE_API ULiveLinkFaceDeviceSettings : public ULiveLinkDevice
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")
-	FString DisplayName = TEXT("Live Link Face");
+
+	ULiveLinkFaceDeviceSettings()
+	{
+		DisplayName = TEXT("Live Link Face");
+	}
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Live Link Face")
 	FDeviceIpAddress IpAddress;
@@ -55,12 +58,13 @@ public:
 
 	//~ Begin ULiveLinkDevice interface
 	virtual TSubclassOf<ULiveLinkDeviceSettings> GetSettingsClass() const override;
-	virtual FText GetDisplayName() const override;
 	virtual EDeviceHealth GetDeviceHealth() const override;
 	virtual FText GetHealthText() const override;
 
 	virtual void OnDeviceAdded() override;
 	virtual void OnDeviceRemoved() override;
+	virtual void OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent) override;
+
 	virtual TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> OnSaveDeviceCapabilityData() const override;
 	virtual void OnLoadDeviceCapabilityData(TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> InCapabilityDataMap) override;
 	//~ End ULiveLinkDevice interface

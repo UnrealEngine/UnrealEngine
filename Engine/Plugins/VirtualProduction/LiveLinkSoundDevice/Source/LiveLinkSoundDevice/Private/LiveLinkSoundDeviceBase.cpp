@@ -21,12 +21,6 @@ TSubclassOf<ULiveLinkDeviceSettings> ULiveLinkSoundDeviceBase::GetSettingsClass(
 	return SettingsClass ? SettingsClass : TSubclassOf<ULiveLinkDeviceSettings>(ULiveLinkSoundDeviceSettings::StaticClass());
 }
 
-FText ULiveLinkSoundDeviceBase::GetDisplayName() const
-{
-	const ULiveLinkSoundDeviceSettings* DeviceSettings = GetDeviceSettings<ULiveLinkSoundDeviceSettings>();
-	return FText::FromString(FString::Printf(TEXT("Sound Devices (%s)"), *DeviceSettings->IpAddress));
-}
-
 EDeviceHealth ULiveLinkSoundDeviceBase::GetDeviceHealth() const
 {
 	switch (ConnectionStatus)
@@ -71,6 +65,9 @@ void ULiveLinkSoundDeviceBase::OnDeviceAdded()
 		FTickerDelegate::CreateUObject(this, &ULiveLinkSoundDeviceBase::DeviceTick),
 		PollingIntervalSeconds
 	);
+
+	ULiveLinkSoundDeviceSettings* DeviceSettings = GetDeviceSettings<ULiveLinkSoundDeviceSettings>();
+	DeviceSettings->DisplayName = FString::Printf(TEXT("Sound Devices (%s)"), *DeviceSettings->IpAddress);
 }
 
 void ULiveLinkSoundDeviceBase::OnDeviceRemoved()
@@ -95,6 +92,11 @@ void ULiveLinkSoundDeviceBase::OnDeviceRemoved()
 
 void ULiveLinkSoundDeviceBase::OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent)
 {
+	if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(ULiveLinkDeviceSettings, DisplayName))
+	{
+		return;
+	}
+
 	// When settings change, attempt immediate reconnection if disconnected
 	if (ConnectionStatus == ELiveLinkDeviceConnectionStatus::Disconnected)
 	{
