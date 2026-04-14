@@ -12,6 +12,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"TimeManagement",
                     "SerializedRecorderInterface",
+					"SequenceRuntimeRecorder"
 
                 }
             );
