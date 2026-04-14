@@ -73,6 +73,10 @@ protected:
 	bool CanPasteModifier(FOperatorStackEditorItemPtr InItem) const;
 	void PasteModifierAction(FOperatorStackEditorItemPtr InItem) const;
 
+	/** Toggle the frozen state for a whole stack */
+	bool IsModifierStackFrozen(FOperatorStackEditorItemPtr InItem) const;
+	void ToggleModifierStackFrozenAction(FOperatorStackEditorItemPtr InItem) const;
+
 	/** Toggle the profiling for a whole stack */
 	bool IsModifierProfiling(FOperatorStackEditorItemPtr InItem) const;
 	void ToggleModifierProfilingAction(FOperatorStackEditorItemPtr InItem) const;

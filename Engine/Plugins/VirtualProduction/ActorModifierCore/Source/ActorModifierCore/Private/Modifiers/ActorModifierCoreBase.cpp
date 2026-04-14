@@ -356,7 +356,7 @@ bool UActorModifierCoreBase::IsModifierEnabled() const
 		return false;
 	}
 	const UActorModifierCoreStack* Stack = GetModifierStack();
-	return !Stack || Stack->IsModifierEnabled();
+	return !Stack || (Stack->IsModifierEnabled() && !Stack->IsModifierStackFrozen());
 }
 
 void UActorModifierCoreBase::ProcessLockFunction(TFunctionRef<void()> InFunction)
