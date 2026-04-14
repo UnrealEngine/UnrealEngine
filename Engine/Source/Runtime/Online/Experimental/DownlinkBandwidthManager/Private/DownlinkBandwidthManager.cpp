@@ -1,9 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DownlinkBandwidthManager.h"
+#include "DownlinkBandwidthManagerConfig.h"
+#include "BandwidthMeasurementTool.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
-#include "BandwidthMeasurementTool.h"
+#include "Misc/ConfigCacheIni.h"
+#include "UObject/UObjectGlobals.h"
+
+#include <random>
 
 DEFINE_LOG_CATEGORY(LogDownlinkBandwidthManager);
 
@@ -21,7 +26,7 @@ namespace DLBW
 	static FAutoConsoleVariableRef CVarDLBWMinRequiredBandwidthDuringGameplay(
 		TEXT("net.DLBW.MinGameplayBandwidth"),
 		GMinRequiredBandwidthDuringGameplay,
-		TEXT("Default value to use for bandwidth cap distribution in Kbps. Example: Average American home internet is 200-300Mbps, so we would use 200,000 - 300,000 for this value."),
+		TEXT("This is a failsafe value, meant to act as the reserved size minimum we want to set aside should the value collection from the UNetDriver be too small."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarDLBWPriorityWeightExponent(
@@ -36,11 +41,25 @@ namespace DLBW
 		TEXT("Delay Time, per frame cycle to poll for changes needed in distribution."),
 		ECVF_Default);
 
-	float GBandwidthPercentageToUse = 0.8f; 
+	static float GBandwidthPercentageToUse = 0.8f; 
 	static FAutoConsoleVariableRef CVarDLBWBandwidthPercentToUse(
 		TEXT("net.DLBW.BandwidthPercentage"),
 		GBandwidthPercentageToUse,
 		TEXT("0 - 1 value used to control the amount of measured bandwidth the manager will utilize."),
+		ECVF_Default);
+
+	static int32 GRolloutPercentage = -1;
+	static FAutoConsoleVariableRef CVarDLBWRolloutPercentage(
+		TEXT("net.DLBW.RolloutChance"),
+		GRolloutPercentage,
+		TEXT("A value from 0-100 that will be a percentage chance for the user to use values from the Distribution Manager. This is rolled per launch! For more guaranteed testing, enable the individual services for DLBW directly."),
+		ECVF_Default);
+
+	static bool GEnforceDistributionAllocation = false;
+	static FAutoConsoleVariableRef CVarDLBWEnforcement(
+		TEXT("net.DLBW.Enforcement"),
+		GEnforceDistributionAllocation,
+		TEXT("A true/false value used to denote whether we are in the rollout phase for applying the distributor's calculated allocations to subscribed systems."),
 		ECVF_Default);
 
 	// Command to print logging information
@@ -87,6 +106,18 @@ FDownlinkBandwidthManager& FDownlinkBandwidthManager::Get()
 	return *Instance.Get();
 }
 
+bool FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck()
+{
+	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
+	return static_cast<float>(DLBW::GRolloutPercentage) >= DLBWManager.RolloutPercentage;
+}
+
+bool FDownlinkBandwidthManager::HasValueEnforcementPassed()
+{
+	FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
+	return DLBW::GEnforceDistributionAllocation && HasLocalUserPassedRolloutCheck();
+}
+
 /// Member Functions
 FDownlinkBandwidthManager::FDownlinkBandwidthManager()
 {
@@ -100,6 +131,22 @@ FDownlinkBandwidthManager::~FDownlinkBandwidthManager()
 
 void FDownlinkBandwidthManager::Initialize()
 {
+	// Get Rollout Data
+	if (UClass* ConfigClass = UDownlinkBandwidthManagerConfig::StaticClass())
+	{
+		if (UDownlinkBandwidthManagerConfig* Config = ConfigClass->GetDefaultObject<UDownlinkBandwidthManagerConfig>())
+		{
+			Config->SetConsoleVariablesFromConfigurables();
+		}
+	}
+
+	std::random_device Device;
+	std::mt19937 Generator(Device());
+	std::uniform_real_distribution<float> Distribution(0.0f, 100.0f);
+
+	// A value in the range [0..100), EG. inclusive of 0, exclusive of 100.
+	RolloutPercentage = Distribution(Generator);
+
 	// Set an initial value
 	SetIncomingBandwidthCap(DLBW::GDefaultBandwidthToAllocate);
 	
@@ -423,7 +470,7 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 			// reduce total amount by amount distributed
 			BandwidthBudgetBytes -= ServiceRef.AllotedBandwidthKbps * UE::BandwidthManager::KilobitsToBytesConversionValue;
 
-			if (ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
+			if (DLBW::GEnforceDistributionAllocation && ServiceRef.OnBandwidthUpdate.IsSet() && ServiceRef.AllotedBandwidthKbps > 0)
 			{
 				ServiceRef.OnBandwidthUpdate(MoveTemp(ServiceRef.AllotedBandwidthKbps));
 			}
