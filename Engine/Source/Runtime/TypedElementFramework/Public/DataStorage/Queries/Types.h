@@ -4,6 +4,7 @@
 
 #include "HAL/Platform.h"
 #include "Misc/EnumClassFlags.h"
+#include <atomic>
 
 namespace UE::Editor::DataStorage
 {
@@ -135,7 +136,33 @@ namespace UE::Editor::DataStorage
 			MissingDependency
 		};
 
-		uint32 Count{ 0 }; /** The number of rows were processed. */
+		FQueryResult() = default;
+		FQueryResult(const FQueryResult& Other)
+			: Count(Other.Count.load())
+			, Completed(Other.Completed)
+		{}
+		
+		FQueryResult(FQueryResult&& Other) noexcept
+			: Count(Other.Count.load())
+			, Completed(Other.Completed)
+		{}
+		
+		FQueryResult& operator=(const FQueryResult& Other)
+		{
+			Count.store(Other.Count.load());
+			Completed = Other.Completed;
+			return *this;
+		}
+		
+		FQueryResult& operator=(FQueryResult&& Other) noexcept
+		{
+			Count.store(Other.Count.load());
+			Completed = Other.Completed;
+			return *this;
+		}
+
+		/** The number of rows that were processed. */
+		std::atomic<uint32> Count{ 0 };
 		ECompletion Completed{ ECompletion::Unavailable };
 	};
 } // namespace UE::Editor::DataStorage
