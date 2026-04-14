@@ -632,7 +632,7 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 	Performance->OnSourceDataChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleSourceDataChanged);
 	Performance->OnIdentityChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleIdentityChanged);
 	Performance->OnVisualizeObjectChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged);
-	Performance->OnControlRigClassChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged);
+	Performance->OnControlRigAssetReferenceChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged);
 	Performance->OnHeadMovementModeChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged);
 	Performance->OnHeadMovementReferenceFrameChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleHeadMovementReferenceFrameChanged);
 	Performance->OnNeutralPoseCalibrationChanged().AddSP(this, &FMetaHumanPerformanceEditorToolkit::HandleNeutralPoseCalibrationChanged);
@@ -1261,7 +1261,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 	HandleSequencerGlobalTimeChanged();
 
 	// This needs to be called as the performer actor binding changes when the mesh being visualized is replaced
-	HandleControlRigClassChanged(Performance->ControlRigClass);
+	HandleControlRigAssetReferenceChanged(Performance->ControlRigAssetReference);
 
 	// Updates the initial placement of the mesh
 	HandleHeadMovementModeChanged(Performance->HeadMovementMode);
@@ -1272,24 +1272,24 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 	TimelineSequencer->SetGlobalTime(CurrentGlobalTime);
 }
 
-void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassOf<UControlRig> InControlRigClass)
+void FMetaHumanPerformanceEditorToolkit::HandleControlRigAssetReferenceChanged(const FControlRigAssetStrongReference& InControlRigAssetReference)
 {
 	RecordControlRigFace = nullptr;
 	RecordControlRigBody = nullptr;
 
-	TArray<TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>> PerformerRigs;
+	TArray<TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>> PerformerRigs;
 
-	PerformerRigs.Add(TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerFaceBindingId, InControlRigClass, RecordControlRigFace, EFrameAnimationDataType::Face));
-	PerformerRigs.Add(TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, LoadClass<UControlRig>(nullptr, TEXT("/Game/MetaHumans/Common/Common/MetaHuman_ControlRig.MetaHuman_ControlRig_C")), RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable or read from MH rather than a hardwired path?
+	PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerFaceBindingId, InControlRigAssetReference, RecordControlRigFace, EFrameAnimationDataType::Face));
+	PerformerRigs.Add(TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>(PerformerBodyBindingId, FControlRigAssetStrongReference(LoadClass<UControlRig>(nullptr, TEXT("/Game/MetaHumans/Common/Common/MetaHuman_ControlRig.MetaHuman_ControlRig_C"))), RecordControlRigBody, EFrameAnimationDataType::Body)); // JGC Should this be selectable or read from MH rather than a hardwired path?
 
-	for (const TTuple<FGuid, TSubclassOf<UControlRig>, TObjectPtr<UControlRig>&, EFrameAnimationDataType>& Item : PerformerRigs)
+	for (const TTuple<FGuid, FControlRigAssetStrongReference, TObjectPtr<UControlRig>&, EFrameAnimationDataType>& Item : PerformerRigs)
 	{
 		const FGuid PerformerBindingId = Item.Get<0>();
-		const TSubclassOf<UControlRig> PerformerControlRigClass = Item.Get<1>();
+		const FControlRigAssetStrongReference& PerformerControlRigAssetRef = Item.Get<1>();
 		TObjectPtr<UControlRig>& PerformerControlRig = Item.Get<2>();
 		EFrameAnimationDataType AnimationDataType = Item.Get<3>();
 
-		if (PerformerControlRigClass != nullptr)
+		if (PerformerControlRigAssetRef.IsValid())
 		{
 			if (PerformerBindingId.IsValid())
 			{
@@ -1303,7 +1303,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 
 				// Create the ControlRig instance to generate sequencer keys
 				// Using this separate control rig instance prevents data races to evaluate the control rig stored in the sequencer section
-				PerformerControlRig = NewObject<UControlRig>(Performance, PerformerControlRigClass);
+				PerformerControlRig = NewObject<UControlRig>(Performance, PerformerControlRigAssetRef.GetRigClass());
 				if (PerformerControlRig != nullptr)
 				{
 					PerformerControlRig->Initialize();
@@ -1312,7 +1312,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleControlRigClassChanged(TSubclassO
 
 				if (UMovieSceneControlRigParameterTrack* ControlRigTrack = MovieScene->AddTrack<UMovieSceneControlRigParameterTrack>(PerformerBindingId))
 				{
-					UClass* ControlRigClass = PerformerControlRigClass;
+					UClass* ControlRigClass = PerformerControlRigAssetRef.GetRigClass();
 					FString ObjectName = (ControlRigClass->GetName());
 					ObjectName.RemoveFromEnd(TEXT("_C"));
 

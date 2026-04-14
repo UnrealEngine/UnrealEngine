@@ -7,12 +7,8 @@
 #include "FrameRangeArrayBuilder.h"
 #include "AudioDrivenAnimationMood.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "DetailLayoutBuilder.h"
-#include "PropertyCustomizationHelpers.h"
-#include "ControlRigBlueprintLegacy.h"
 #include "Animation/Skeleton.h"
-#include "AssetThumbnail.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/IConsoleManager.h"
 #include "Widgets/Input/SCheckBox.h"
@@ -336,57 +332,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 	ExcludedFramesCategory.SetSortOrder(1003);
 	DiagnosticsCategory.SetSortOrder(1004);
 
-	TSharedRef<IPropertyHandle> ControlRigClassProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, ControlRigClass));
-
-	IDetailPropertyRow& ControlRigClassRow = InDetailBuilder.AddPropertyToCategory(ControlRigClassProperty);
-	constexpr int32 NumImagesInPool = 16;
-	TSharedPtr<FAssetThumbnailPool> ThumbnailPool = MakeShared<FAssetThumbnailPool>(16);
-
-	ControlRigClassRow.GetDefaultWidgets(NameWidget, ValueWidget);
-
-	ControlRigClassRow.CustomWidget()
-		.NameContent()
-		[
-			NameWidget.ToSharedRef()
-		]
-		.ValueContent()
-		.MinDesiredWidth(250.0f)
-		.MaxDesiredWidth(0.0f)
-		[
-			SNew(SObjectPropertyEntryBox)
-			.PropertyHandle(ControlRigClassProperty)
-			.DisplayThumbnail(true)
-			.ThumbnailPool(ThumbnailPool)
-			.AllowCreate(false)
-			.AllowClear(false)
-			.AllowedClass(UControlRigBlueprint::StaticClass())
-			.OnObjectChanged_Lambda([ControlRigClassProperty](const FAssetData& InAssetData)
-			{
-				if (InAssetData.IsValid())
-				{ 
-					if (InAssetData.IsInstanceOf(UControlRigBlueprint::StaticClass()))
-					{
-						UControlRigBlueprint* Blueprint = Cast<UControlRigBlueprint>(InAssetData.GetAsset());
-						const FControlRigAssetStrongReference AssetReference = Blueprint->GetControlRigAssetReference();
-						ControlRigClassProperty->SetValue(AssetReference.GetRigClass());
-					}
-					else if (InAssetData.IsInstanceOf(URigVMBlueprintGeneratedClass::StaticClass()))
-					{
-						ControlRigClassProperty->SetValue(Cast<URigVMBlueprintGeneratedClass>(InAssetData.GetAsset()));
-					}
-					else
-					{
-						UE_LOGF(LogMetaHumanPerformance, Warning, "Unsupported ControlRig class");
-					}
-				}
-				else
-				{
-					UE_LOGF(LogMetaHumanPerformance, Warning, "Invalid ControlRig asset");
-				}
-			})
-			.OnShouldFilterAsset(this, &FMetaHumanPerformanceCustomization::ShouldFilterControlRigAsset)
-		];
-
 	TSharedRef<IPropertyHandle> FocalLengthProperty = InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaHumanPerformance, FocalLength));
 	IDetailPropertyRow& FocalLengthRow = InDetailBuilder.AddPropertyToCategory(FocalLengthProperty);
 
@@ -451,36 +396,6 @@ void FMetaHumanPerformanceCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 				})
 			]
 		];
-}
-
-bool FMetaHumanPerformanceCustomization::ShouldFilterControlRigAsset(const FAssetData& InAssetData) const
-{
-	const IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
-
-	// Using Tags to ready properties from the asset without actually loading it. This allows the dropdown to load
-	// without the penalty hit of loading every control rig asset in memory
-	const FAssetDataTagMapSharedView::FFindTagResult Tag = InAssetData.TagsAndValues.FindTag(TEXT("SupportedEventNames"));
-	if (Tag.IsSet())
-	{
-		TArray<FString> SupportedEventNames;
-		constexpr bool bCullEmpty = true;
-		Tag.GetValue().ParseIntoArray(SupportedEventNames, TEXT(","), bCullEmpty);
-
-		bool bSupportsBackwardsSolve = false;
-
-		for (const FString& EventName : SupportedEventNames)
-		{
-			if (EventName.Contains(TEXT("Backwards Solve")) || EventName.Contains(TEXT("Inverse")))
-			{
-				bSupportsBackwardsSolve = true;
-			}
-		}
-
-		return !bSupportsBackwardsSolve;
-	}
-
-	// Returning true means the asset will not be displayed in the dropdown menu
-	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

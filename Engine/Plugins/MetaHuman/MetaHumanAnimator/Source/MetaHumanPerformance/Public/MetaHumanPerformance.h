@@ -22,6 +22,7 @@
 #include "SequencedImageTrackInfo.h"
 
 #include "Rigs/RigHierarchyElements.h"
+#include "ControlRigAssetReference.h"
 #include "MetaHumanPerformance.generated.h"
 
 /////////////////////////////////////////////////////
@@ -132,7 +133,8 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFrameProcessed, int32 InFrame);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnProcessingFinished, TSharedPtr<const UE::MetaHuman::Pipeline::FPipelineData> InPipelineData);
 	DECLARE_MULTICAST_DELEGATE(FOnStage1ProcessingFinished);
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigClassChanged, TSubclassOf<class UControlRig> InControlRig);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigClassChanged, TSubclassOf<class UControlRig> InControlRigClass);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnControlRigAssetReferenceChanged, const FControlRigAssetStrongReference& InControlRigAssetReference);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHeadMovementModeChanged, EPerformanceHeadMovementMode InHeadMovementMode);
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnHeadMovementReferenceFrameChanged, bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
 	DECLARE_MULTICAST_DELEGATE(FOnNeutralPoseCalibrationChanged);
@@ -151,7 +153,9 @@ public:
 	FOnFrameProcessed& OnFrameProcessed() { return OnFrameProcessedDelegate; }
 	FOnProcessingFinished& OnProcessingFinished() { return OnProcessingFinishedDelegate; }
 	FOnStage1ProcessingFinished& OnStage1ProcessingFinished() { return OnStage1ProcessingFinishedDelegate; }
+	UE_DEPRECATED(5.8, "This function is deprecated. Please use OnControlRigAssetReferenceChanged instead.")
 	FOnControlRigClassChanged& OnControlRigClassChanged() { return OnControlRigClassChangedDelegate; }
+	FOnControlRigAssetReferenceChanged& OnControlRigAssetReferenceChanged() { return OnControlRigAssetReferenceChangedDelegate; }
 	FOnHeadMovementModeChanged& OnHeadMovementModeChanged() { return OnHeadMovementModeChangedDelegate; }
 	FOnHeadMovementReferenceFrameChanged& OnHeadMovementReferenceFrameChanged() { return OnHeadMovementReferenceFrameChangedDelegate; }
 	FOnNeutralPoseCalibrationChanged& OnNeutralPoseCalibrationChanged() { return OnNeutralPoseCalibrationChangedDelegate; }
@@ -208,8 +212,13 @@ public:
 	UPROPERTY()
 	TObjectPtr<class UControlRigBlueprint> ControlRig_DEPRECATED;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization", DisplayName = "Control Rig", BlueprintSetter = "SetControlRigClass")
-	TSubclassOf<class UControlRig> ControlRigClass;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(meta = (DeprecatedProperty))
+	TSubclassOf<class UControlRig> ControlRigClass_DEPRECATED;
+#endif
+
+	UPROPERTY(EditAnywhere, Category = "Visualization", DisplayName = "Control Rig", BlueprintSetter = "SetControlRigAssetReference", meta = (GetAssetFilter="ShouldFilterControlRigAsset"))
+	FControlRigAssetStrongReference ControlRigAssetReference;
 
 	/** Set a different object (e.g. head skel mesh or full MetaHuman) for visualizing the final animation */
 	UE_DEPRECATED(5.8, "This variable is deprecated. Please use VisualizationObject instead.")
@@ -431,9 +440,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Performance")
 	METAHUMANPERFORMANCE_API void SetProcessingRange(int32 InStartFrame, int32 InEndFrame);
 
-	/** Passing nullptr loads the default Control Rig. */
+	/** Sets the Control Rig asset reference directly. Passing an invalid reference loads the default Control Rig. */
 	UFUNCTION(BlueprintSetter)
-	METAHUMANPERFORMANCE_API void SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass);
+	METAHUMANPERFORMANCE_API void SetControlRigAssetReference(const FControlRigAssetStrongReference& InControlRigAssetReference);
 
 	/** Negatives clamped to zero; MinDistance clamped to not exceed MaxDistance. */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Performance")
@@ -539,6 +548,10 @@ public:
 #endif
 
 private:
+	/** Returns true if the given asset should be filtered out from the Control Rig asset picker. */
+	UFUNCTION()
+	static bool ShouldFilterControlRigAsset(const FAssetData& InAssetData);
+
 #if WITH_EDITOR
 	FOnDataInputTypeChanged OnDataInputTypeChangedDelegate;
 	FOnSourceDataChanged OnSourceDataChangedDelegate;
@@ -551,6 +564,7 @@ private:
 	FOnProcessingFinished OnProcessingFinishedDelegate;
 	FOnStage1ProcessingFinished OnStage1ProcessingFinishedDelegate;
 	FOnControlRigClassChanged OnControlRigClassChangedDelegate;
+	FOnControlRigAssetReferenceChanged OnControlRigAssetReferenceChangedDelegate;
 	FOnHeadMovementModeChanged OnHeadMovementModeChangedDelegate;
 	FOnHeadMovementReferenceFrameChanged OnHeadMovementReferenceFrameChangedDelegate;
 	FOnNeutralPoseCalibrationChanged OnNeutralPoseCalibrationChangedDelegate;

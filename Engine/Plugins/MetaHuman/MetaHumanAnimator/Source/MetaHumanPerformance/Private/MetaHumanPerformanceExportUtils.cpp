@@ -611,7 +611,7 @@ UMetaHumanPerformanceExportLevelSequenceSettings* UMetaHumanPerformanceExportUti
 	
 	if (ExportLevelSequenceSettings->bExportIdentity)
 	{
-		ExportLevelSequenceSettings->bExportControlRigTrack = InPerformance->ControlRigClass != nullptr;
+		ExportLevelSequenceSettings->bExportControlRigTrack = InPerformance->ControlRigAssetReference.IsValid();
 		ExportLevelSequenceSettings->bEnableControlRigHeadMovement = CanExportHeadMovement(InPerformance) && InPerformance->HeadMovementMode == EPerformanceHeadMovementMode::ControlRig;
 		ExportLevelSequenceSettings->bExportTransformTrack = InPerformance->HeadMovementMode == EPerformanceHeadMovementMode::TransformTrack;
 	}
@@ -890,7 +890,7 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigTrack(const FBakeControlRig
 	}
 	else
 	{
-		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to obtain Control Rig Blueprint class '%ls'", *(InParams.Performance->ControlRigClass->GetName()));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Failed to obtain Control Rig Blueprint class '%ls'", *InParams.Performance->ControlRigAssetReference.GetName());
 	}
 }
 
@@ -1290,16 +1290,19 @@ ULevelSequence* UMetaHumanPerformanceExportUtils::ExportLevelSequence(UMetaHuman
 
 				bool bEnableHeadMovement = InExportSettings->bEnableControlRigHeadMovement && CanExportHeadMovement(InPerformance);
 
-				BakeControlRigTrack({
-					.Performance = InPerformance,
-					.ExportSettings = InExportSettings,
-					.ProcessingRange = ProcessingRange,
-					.LevelSequence = NewLevelSequence,
-					.ControlRigClass = InPerformance->ControlRigClass,
-					.Binding = IdentityActorBinding,
-					.ObjectToBind = IdentityActor,
-					.bEnableHeadMovementSwitch = !!bEnableHeadMovement
-				});
+				if (UClass* IdentityControlRigClass = InPerformance->ControlRigAssetReference.GetRigClass())
+				{
+					BakeControlRigTrack({
+						.Performance = InPerformance,
+						.ExportSettings = InExportSettings,
+						.ProcessingRange = ProcessingRange,
+						.LevelSequence = NewLevelSequence,
+						.ControlRigClass = IdentityControlRigClass,
+						.Binding = IdentityActorBinding,
+						.ObjectToBind = IdentityActor,
+						.bEnableHeadMovementSwitch = !!bEnableHeadMovement
+					});
+				}
 			}
 
 			if (InExportSettings->bExportTransformTrack)
