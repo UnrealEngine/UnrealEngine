@@ -61,7 +61,11 @@ struct FPropertyFileHeader
 		if (Property != nullptr)
 		{
 			PropertyName = InPropertyName;
+
+		#if WITH_EDITOR
 			TrackDisplayName = *Property->GetDisplayNameText().ToString();
+		#endif // WITH_EDITOR
+
 			if (Property->IsA<FBoolProperty>())
 			{
 				PropertyType = (ESerializedPropertyType::BoolType);
@@ -124,7 +128,6 @@ struct FPropertyFileHeader
 	FName PropertyName;
 	ESerializedPropertyType PropertyType;
 	FString TrackDisplayName;
-
 };
 
 
