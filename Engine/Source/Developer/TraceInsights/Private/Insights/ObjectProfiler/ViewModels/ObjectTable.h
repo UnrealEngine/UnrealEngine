@@ -54,13 +54,17 @@ struct FObjectTableColumns
 class FObjectTable : public FTable
 {
 public:
-	FObjectTable();
+	FObjectTable(bool bInIsSimplifiedMode = false, bool bInCanShowReferencingActors = true);
 	virtual ~FObjectTable();
 
 	virtual void Reset();
 
 private:
 	void AddDefaultColumns();
+
+private:
+	bool bIsSimplifiedMode = false;
+	bool bCanShowReferencingActors = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
