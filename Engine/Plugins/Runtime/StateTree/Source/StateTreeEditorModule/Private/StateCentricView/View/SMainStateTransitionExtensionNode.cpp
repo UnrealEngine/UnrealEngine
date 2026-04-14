@@ -6,18 +6,63 @@
 #include "StateCentricView/StateCentricViewSettings.h"
 #include "StateCentricView/View/StateCentricViewUtils.h"
 #include "StateCentricView/View/STransitionNode.h"
+#include "Customizations/Widgets/SAddTransitionMenu.h"
 #include "StateTreeEditorStyle.h"
+
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "InputCoreTypes.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/SCompoundWidget.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SMainStateTransitionExtensionNode"
 
 namespace UE::StateTree::Editor::StateCentricView
 {
+
+/**
+ * Thin wrapper widget that intercepts right-mouse-button-down events in the transition body.
+ * Unhandled right-clicks from deeper widgets bubble up and are captured here so the parent
+ * can show the 'Add Transition' context menu without interfering with any left-click interactions
+ * on existing transition rows.
+ */
+class STransitionBodyMouseCapture : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(STransitionBodyMouseCapture) {}
+		SLATE_DEFAULT_SLOT(FArguments, Content)
+		SLATE_EVENT(FPointerEventHandler, OnRightMouseButtonDown)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		OnRightMouseButtonDownHandler = InArgs._OnRightMouseButtonDown;
+		ChildSlot
+		[ 
+			InArgs._Content.Widget 
+		];
+	}
+
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override
+	{
+		if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton
+			&& OnRightMouseButtonDownHandler.IsBound()
+			&& IsDirectlyHovered())
+		{
+			return OnRightMouseButtonDownHandler.Execute(MyGeometry, MouseEvent);
+		}
+		return FReply::Unhandled();
+	}
+
+private:
+	FPointerEventHandler OnRightMouseButtonDownHandler;
+};
 
 
 //////////////////////////////////////////////////////////////////////////
@@ -274,7 +319,21 @@ TSharedRef<SWidget> SMainStateTransitionExtensionNode::Construct_GenerateNodeBod
 			NodeBodySizeParam = FStretchContent(1.0f);
 		}
 
-		return FStateCentricViewUtils::GenerateTransitionsViewWidget(InLOD, ViewModel.ToSharedRef(), ViewState.Get(), TransitionDirection);
+		TSharedRef<SWidget> TransitionsView =
+			FStateCentricViewUtils::GenerateTransitionsViewWidget(InLOD, ViewModel.ToSharedRef(), ViewState.Get(), TransitionDirection);
+
+		// At Full LOD, wrap the body in a mouse-capture widget so right-clicking anywhere
+		// in the area (including behind existing transition rows) opens the Add Transition menu.
+		if (InLOD == EExtendableNodeLOD::Full)
+		{
+			return SNew(STransitionBodyMouseCapture)
+				.OnRightMouseButtonDown(this, &SMainStateTransitionExtensionNode::HandleTransitionAreaRightClick)
+				[ 
+					TransitionsView 
+				];
+		}
+
+		return TransitionsView;
 	}
 
 	return SNullWidget::NullWidget;
@@ -326,6 +385,43 @@ FReply SMainStateTransitionExtensionNode::HandleOnAddTransitionClicked()
 		ViewModel->AddTransition(ViewState.Get(), DefaultTransition.Trigger, EStateTreeTransitionType::None);
 	}
 	return FReply::Handled();
+}
+
+FReply SMainStateTransitionExtensionNode::HandleTransitionAreaRightClick(
+	const FGeometry& /*MyGeometry*/, const FPointerEvent& MouseEvent)
+{
+	if (!ViewState.IsValid())
+	{
+		return FReply::Unhandled();
+	}
+
+	FMenuBuilder MenuBuilder(/*bCloseAfterSelection=*/ true, /*InCommandList=*/ nullptr);
+	MenuBuilder.AddWidget(
+		SNew(SBox)
+			.MinDesiredWidth(300.f)
+			.MaxDesiredHeight(400.f)
+			[ 
+				BuildTransitionStatePicker() 
+			],
+		FText::GetEmpty(),
+		/*bNoIndent=*/ true);
+
+	const FWidgetPath WidgetPath = MouseEvent.GetEventPath() ? *MouseEvent.GetEventPath() : FWidgetPath();
+	FSlateApplication::Get().PushMenu(
+		AsShared(),
+		WidgetPath,
+		MenuBuilder.MakeWidget(),
+		MouseEvent.GetScreenSpacePosition(),
+		FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+
+	return FReply::Handled();
+}
+
+TSharedRef<SWidget> SMainStateTransitionExtensionNode::BuildTransitionStatePicker()
+{
+	return SNew(UE::StateTree::Editor::SAddTransitionMenu)
+		.OwnerState(ViewState.Get())
+		.ViewModel(ViewModel);
 }
 
 void SMainStateTransitionExtensionNode::HandleOnTransitionViewLOD_SettingsChanged(TOptional<EExtendableNodeLOD> InLOD)

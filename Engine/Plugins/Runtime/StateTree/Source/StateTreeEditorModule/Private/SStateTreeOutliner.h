@@ -11,7 +11,7 @@ struct FPropertyChangedEvent;
 class UStateTreeState;
 class FUICommandList;
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 class SCompactTreeEditorView;
 }
@@ -64,7 +64,7 @@ private:
 
 	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 
-	TSharedPtr<UE::StateTree::SCompactTreeEditorView> CompactTreeView;
+	TSharedPtr<UE::StateTree::Editor::SCompactTreeEditorView> CompactTreeView;
 
 	TSharedPtr<FUICommandList> CommandList;
 

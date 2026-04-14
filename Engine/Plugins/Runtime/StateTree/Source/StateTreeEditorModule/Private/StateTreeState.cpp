@@ -294,11 +294,18 @@ void UStateTreeState::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 			const int32 TransitionsIndex = ChangePropertyPath.GetPropertyArrayIndex(StateTransitionsPath);
 			if (Transitions.IsValidIndex(TransitionsIndex))
 			{
-				// Set default state to root and Id on new transitions.
 				FStateTreeTransition& Transition = Transitions[TransitionsIndex];
-				Transition.Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
-				const UStateTreeState* RootState = GetRootState();
-				Transition.State = RootState->GetLinkToState();
+
+				// Only reset Trigger and State to defaults if no explicit state was pre-set.
+				if (!Transition.State.ID.IsValid())
+				{
+					ensureMsgf(Transition.Trigger == EStateTreeTransitionTrigger::OnStateCompleted
+						, TEXT("Set transition trigger but did not set target state. Trigger will be overwritten."));
+
+					Transition.Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
+					const UStateTreeState* RootState = GetRootState();
+					Transition.State = RootState->GetLinkToState();
+				}
 				Transition.ID = FGuid::NewGuid();
 
 				// Notify Transtions ViewModel of new transtion

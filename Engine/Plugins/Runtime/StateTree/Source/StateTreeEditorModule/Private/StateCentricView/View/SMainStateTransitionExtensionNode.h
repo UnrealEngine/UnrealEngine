@@ -9,6 +9,7 @@
 struct FSlateBrush;
 
 class SButton;
+class UStateTreeEditorData;
 
 namespace UE::StateTree::Editor::StateCentricView
 {
@@ -44,6 +45,12 @@ private:
 
 	/** Callback for top right button */
 	FReply HandleOnAddTransitionClicked();
+
+	/** Callback for right-click anywhere in the body - opens an 'Add Transition' context menu. */
+	FReply HandleTransitionAreaRightClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+
+	/** Builds the state-picker widget embedded in the 'Add Transition' context menu. */
+	TSharedRef<SWidget> BuildTransitionStatePicker();
 
 	/** Callback for when LOD settings change */
 	void HandleOnTransitionViewLOD_SettingsChanged(TOptional<EExtendableNodeLOD> InLOD);

@@ -17,7 +17,7 @@ template <typename ItemType> class STreeView;
 
 #define UE_API STATETREEDEVELOPER_API
 
-namespace UE::StateTree
+namespace UE::StateTree::Editor
 {
 namespace CompactTreeView
 {
@@ -32,7 +32,7 @@ struct FStateItemCustomData
 {
 	GENERATED_BODY()
 };
-}
+} // namespace CompactTreeView
 
 
 /**
@@ -80,7 +80,7 @@ protected:
 		FText TooltipText;
 		FGuid StateID = {};
 		const FSlateBrush* Icon = nullptr;
-		TInstancedStruct<UE::StateTree::CompactTreeView::FStateItemCustomData> CustomData;
+		TInstancedStruct<CompactTreeView::FStateItemCustomData> CustomData;
 		TArray<TSharedPtr<FStateItem>> Children;
 		FSlateColor Color = FSlateColor(FLinearColor::White);
 		bool bIsEnabled = true;
@@ -166,6 +166,6 @@ private:
 	static TMap<FObjectKey, FStateExpansionState> StateExpansionStates;
 };
 
-} // UE::StateTree
+} // namespace UE::StateTree::Editor
 
 #undef UE_API
