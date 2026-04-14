@@ -233,6 +233,12 @@ public:
 	bool bRemoveOverscan = true;
 
 private:
+	/** Append specifically-included primitives for InActor to OutPrimitiveComponents. Empty if none are specifically included. */
+	void AppendIncludedPrimitivesForActor(const TSoftObjectPtr<AActor>& InActor, TArray<UPrimitiveComponent*>& OutPrimitiveComponents) const;
+
+	/** Append effective primitives for InActor to OutPrimitiveComponents (included, or all valid as fallback). */
+	void AppendPrimitivesForActor(const TSoftObjectPtr<AActor>& InActor, TArray<UPrimitiveComponent*>& OutPrimitiveComponents) const;
+
 	/** Condtionally register composite mesh primitives: active holdout and add to the scene view extension custom render pass. */
 	void TryRegisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;
 
