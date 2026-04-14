@@ -639,7 +639,7 @@ namespace Chaos
 
 	void FPBDCollisionConstraints::DisconnectConstraints(const TSet<FGeometryParticleHandle*>& ParticleHandles)
 	{
-		RemoveConstraints(ParticleHandles);
+		// Does nothing for collision constraints
 	}
 
 	void FPBDCollisionConstraints::RemoveConstraints(const TSet<FGeometryParticleHandle*>& ParticleHandles)

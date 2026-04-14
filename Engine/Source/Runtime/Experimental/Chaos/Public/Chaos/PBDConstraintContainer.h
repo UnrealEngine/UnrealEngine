@@ -73,7 +73,8 @@ namespace Chaos
 		*/
 		virtual void UnprepareTick() = 0;
 
-		// This is called when a particle is destroyed. The constraint should be disabled and the particle in the constraint set to null
+		// This is called when a particle is destroyed. The constraint should be disabled and the particle in the constraint set to null.
+		// NOTE: This should only act on persistent constraints (e.g. joints) and is a no-op for transient constraints (collisions)
 		// @todo(chaos): remove the set
 		virtual void DisconnectConstraints(const TSet<TGeometryParticleHandle<FReal, 3>*>&) {}
 

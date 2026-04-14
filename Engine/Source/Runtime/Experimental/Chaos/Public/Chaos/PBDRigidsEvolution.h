@@ -38,7 +38,6 @@ extern int32 ChaosNumContactIterationsOverride;
 namespace Chaos
 {
 extern CHAOS_API int32 ForceNoCollisionIntoSQ;
-extern CHAOS_API bool bSafeDisconnectConstraints;
 
 struct FBroadPhaseConfig
 {
@@ -619,7 +618,7 @@ public:
 		}
 
 		RemoveParticleFromAccelerationStructure(*Particle);
-		DisconnectConstraints(TSet<FGeometryParticleHandle*>({ Particle }));
+		DisconnectPersistentConstraints(TSet<FGeometryParticleHandle*>({ Particle }));
 		DestroyTransientConstraints(Particle);
 		IslandManager.RemoveParticle(Particle);
 		Particles.DestroyParticle(Particle);
@@ -673,26 +672,9 @@ public:
 	* @note This only applies to persistent constraints (joints etc), not transient constraints (collisions)
 	* @see DestroyTransientConstraints()
 	*/
-	void DisconnectConstraints(const TSet<FGeometryParticleHandle*>& RemovedParticles)
+	UE_DEPRECATED(5.8, "Use DisconnectPersistentConstraints") void DisconnectConstraints(const TSet<FGeometryParticleHandle*>& RemovedParticles) { DisconnectPersistentConstraints(RemovedParticles); }
+	void DisconnectPersistentConstraints(const TSet<FGeometryParticleHandle*>& RemovedParticles)
 	{
-		for (FGeometryParticleHandle* ParticleHandle : RemovedParticles)
-		{
-			RemoveConstraintsFromConstraintGraph(ParticleHandle->ParticleConstraints());
-
-			if (bSafeDisconnectConstraints)
-			{
-				for(int32 Index = 0; Index < ParticleHandle->ParticleCollisions().Num(); Index++)
-				{
-					FParticlePairMidPhase* MidPhase = ParticleHandle->ParticleCollisions().GetMidPhase(Index);
-					MidPhase->VisitCollisions([this](FPBDCollisionConstraint& Constraint)
-					{
-						RemoveConstraintsFromConstraintGraph({Constraint.GetConstraintHandle()});
-						return ECollisionVisitorResult::Continue;
-					}, ECollisionVisitorFlags::VisitAllCurrentAndExpired);
-				}
-			}
-		}
-
 		for (FPBDConstraintContainer* Container : ConstraintContainers)
 		{
 			Container->DisconnectConstraints(RemovedParticles);
@@ -700,12 +682,13 @@ public:
 
 		for (FGeometryParticleHandle* ParticleHandle : RemovedParticles)
 		{
+			RemoveConstraintsFromConstraintGraph(ParticleHandle->ParticleConstraints());
 			ParticleHandle->ParticleConstraints().Reset();
 		}
 	}
 
 	/** 
-	* Disconnect constraints (all types except collisions) from a particle to be removed (or destroyed)
+	* Disable constraints (all types except collisions) from a particle to be removed (or destroyed)
 	* this will set the constraints to Enabled = false, but leave connections to the particles to support
 	* re-enabling at a later time.
 	* @note This only applies to persistent constraints (joints etc), not transient constraints (collisions)
