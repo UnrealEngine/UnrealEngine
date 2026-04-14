@@ -1934,15 +1934,19 @@ namespace UE::Geometry::MedialAxis
 		{
 			return;
 		}
+		TArray<FVector3f> Normals;
+		Normals.SetNumUninitialized(Mesh.MaxVertexID());
+		auto NormalFn = [&Normals](int32 VID) -> FVector3d { return (FVector3d)Normals[VID]; };
 		TArray<int32> WeldIdx = ComputeWeldIdx(Mesh, OptionalBoundaryVertexFilter, ImplicitVertexNormalWeldThreshold);
-		auto NopNormals = [](int32) -> FVector3d { return FVector3d::ZeroVector; };
 		if (WeldIdx.IsEmpty())
 		{
-			Simplify(Skeleton, MeshBVH, NopNormals, [](int32 VID) -> int32 { return VID; });
+			MeshNormals::ComputeVertexNormals(Mesh, Normals);
+			Simplify(Skeleton, MeshBVH, NormalFn, [](int32 VID) -> int32 { return VID; });
 		}
 		else
 		{
-			Simplify(Skeleton, MeshBVH, NopNormals, [&WeldIdx](int32 VID) -> int32 { return WeldIdx[VID]; });
+			MeshNormals::ComputeWeldedVertexNormals(Mesh, [&WeldIdx](int32 VID) -> int32 { return WeldIdx[VID]; }, Normals);
+			Simplify(Skeleton, MeshBVH, NormalFn, [&WeldIdx](int32 VID) -> int32 { return WeldIdx[VID]; });
 		}
 	}
 
@@ -1971,6 +1975,35 @@ namespace UE::Geometry::MedialAxis
 		if (SubdivideSkeletonEdges(*this, Skeleton, StartNewClusters, ClusterCanRemapVertices))
 		{
 			ReclusterVerticesAfterSplit(Skeleton, Mesh, VtxSQEMs, VtxAreas, ReassignClusterPosErrorWt, StartNewClusters, ClusterCanRemapVertices);
+		}
+	}
+
+	template<typename MeshType>
+	void FSkeletonSubdivider::Subdivide(
+		FMedialSkeleton& Skeleton,
+		const TMeshAABBTree3<MeshType>& MeshBVH,
+		TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter,
+		double ImplicitVertexNormalWeldThreshold)
+	{
+		using namespace MeshMedialAxisSamplingLocals;
+		const MeshType& Mesh = *MeshBVH.GetMesh();
+		if (!ensure(Skeleton.IsCompatibleWithMesh(Mesh)))
+		{
+			return;
+		}
+		TArray<FVector3f> Normals;
+		Normals.SetNumUninitialized(Mesh.MaxVertexID());
+		auto NormalFn = [&Normals](int32 VID) -> FVector3d { return (FVector3d)Normals[VID]; };
+		TArray<int32> WeldIdx = ComputeWeldIdx(Mesh, OptionalBoundaryVertexFilter, ImplicitVertexNormalWeldThreshold);
+		if (WeldIdx.IsEmpty())
+		{
+			MeshNormals::ComputeVertexNormals(Mesh, Normals);
+			Subdivide(Skeleton, MeshBVH, NormalFn, [](int32 VID) -> int32 { return VID; });
+		}
+		else
+		{
+			MeshNormals::ComputeWeldedVertexNormals(Mesh, [&WeldIdx](int32 VID) -> int32 { return WeldIdx[VID]; }, Normals);
+			Subdivide(Skeleton, MeshBVH, NormalFn, [&WeldIdx](int32 VID) -> int32 { return WeldIdx[VID]; });
 		}
 	}
 
@@ -2339,6 +2372,8 @@ namespace UE::Geometry::MedialAxis
 
 	template GEOMETRYALGORITHMS_API void FSkeletonSubdivider::Subdivide<FDynamicMesh3>(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FDynamicMesh3>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
 	template GEOMETRYALGORITHMS_API void FSkeletonSubdivider::Subdivide<FTriangleMeshAdapterd>(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FTriangleMeshAdapterd>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
+	template GEOMETRYALGORITHMS_API void FSkeletonSubdivider::Subdivide<FDynamicMesh3>(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FDynamicMesh3>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter, double ImplicitVertexNormalWeldThreshold);
+	template GEOMETRYALGORITHMS_API void FSkeletonSubdivider::Subdivide<FTriangleMeshAdapterd>(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FTriangleMeshAdapterd>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter, double ImplicitVertexNormalWeldThreshold);
 
 	template GEOMETRYALGORITHMS_API void FMedialSkeletonToTreeSkeletonOptions::ToHierarchy<FDynamicMesh3>(const FMedialSkeleton& InMedialSkeleton, const TMeshAABBTree3<FDynamicMesh3>* AvoidIntersectingMeshBVH, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex, TArray<int32>* OutBoneIndexToMedialIndex, TArray<int32>* OutMedialIndexToBoneIndex);
 	template GEOMETRYALGORITHMS_API void FMedialSkeletonToTreeSkeletonOptions::ToHierarchy<FTriangleMeshAdapterd>(const FMedialSkeleton& InMedialSkeleton, const TMeshAABBTree3<FTriangleMeshAdapterd>* AvoidIntersectingMeshBVH, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex, TArray<int32>* OutBoneIndexToMedialIndex, TArray<int32>* OutMedialIndexToBoneIndex);
