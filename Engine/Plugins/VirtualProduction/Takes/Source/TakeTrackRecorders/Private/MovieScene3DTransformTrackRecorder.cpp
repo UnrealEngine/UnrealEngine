@@ -13,9 +13,9 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "SequenceRecorderUtils.h"
 #include "Animation/AnimData/IAnimationDataModel.h"
 #include "Evaluation/MovieSceneEvaluationState.h"
+#include "TakeTrackRecordersUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieScene3DTransformTrackRecorder)
 
@@ -125,7 +125,7 @@ void UMovieScene3DTransformTrackRecorder::FinalizeTrackImpl()
 	AActor* ActorToRecord = Cast<AActor>(ObjectToRecord.Get());
 	if (ActorToRecord)
 	{
-		AActor* AttachedToActor = SequenceRecorderUtils::GetAttachment(ActorToRecord, SocketName, ComponentName);
+		AActor* AttachedToActor = UE::TakeTrackRecordersUtils::Private::GetAttachment(ActorToRecord, SocketName, ComponentName);
 		//If attached to an actor that has an initial root transform(skeletal mesh) that we negated out when moving over the anim keys to the transform
 		//track we need to reapply that inverse here. But if it's attached to a socket we don't since we are in not in actor space but sill in component space.
 		if (AttachedToActor  && SocketName == NAME_None)
@@ -483,8 +483,11 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 	}
 	if (AnimTrackRecorder->RootWasRemoved())
 	{
+		// Only accessing AnimationKeys at editor time currently.
+	#if WITH_EDITOR
 		//Get All Animation Keys
 		UE::TrackRecorders::FBufferedTransformKeys  AnimationKeys;
+	#endif // WITH_EDITOR
 
 		USkeletalMeshComponent* SkeletalMeshComponent = AnimTrackRecorder->GetSkeletalMeshComponent();
 		bool bLayerCurrentBuffered = false;
@@ -518,7 +521,11 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 				USkeleton* AnimSkeleton = AnimSequence->GetSkeleton();
 
 				TArray<FName> TrackNames;
+
+			#if WITH_EDITOR
+				// Need to revisit this when implementing the runtime implementation.
 				AnimSequence->GetDataModelInterface()->GetBoneTrackNames(TrackNames);
+			#endif // WITH_EDITOR
 
 				FName RootBoneName = NAME_None;
 				for (const FName& TrackName : TrackNames)
@@ -550,6 +557,9 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 				const FFrameNumber StartTime = MovieSceneSection->GetInclusiveStartFrame();
 
 				FTransform InvComponentTransform = AnimTrackRecorder->GetComponentTransform().Inverse();
+
+			#if WITH_EDITOR
+				// Need to revisit this when implementing the runtime implementation.
 				for (int32 KeyIndex = 0; KeyIndex < AnimSequence->GetDataModelInterface()->GetNumberOfKeys(); KeyIndex++)
 				{
 					const FTransform Transform = AnimSequence->GetDataModelInterface()->GetBoneTrackTransform(RootBoneName, FFrameNumber(KeyIndex));
@@ -561,9 +571,12 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 						DefaultTransform = Total;
 					}
 				}
+			#endif // WITH_EDITOR
 			}
 		}
 
+		// As we only add to AnimationKeys in a WITH_EDITOR block, only access it from WITH_EDITOR as well.
+	#if WITH_EDITOR
 		if (!bLayerCurrentBuffered)
 		{
 			BufferedTransforms = MoveTemp(AnimationKeys);
@@ -573,6 +586,7 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 			//The current BufferedTransforms need to layer on top of the animation keys
 			BufferedTransforms = AnimationKeys.Collapse(BufferedTransforms);
 		}
+	#endif // WITH_EDITOR
 	}
 }
 

@@ -72,7 +72,11 @@ public:
 		}
 		else
 		{
-			FString TrackDisplayName = *Binding.GetProperty(*InObjectToRecord)->GetDisplayNameText().ToString();
+		#if WITH_EDITOR
+			const FString TrackDisplayName = *Binding.GetProperty(*InObjectToRecord)->GetDisplayNameText().ToString();
+		#else // WITH_EDITOR
+			const FString TrackDisplayName = Binding.GetProperty(*InObjectToRecord)->GetName();
+		#endif // WITH_EDITOR
 			MovieSceneSection = AddSection(TrackDisplayName, InMovieScene, InGuid, bOpenSerializer);
 			
 			// Disable the section after creation so that the track can't be evaluated by Sequencer while recording.
