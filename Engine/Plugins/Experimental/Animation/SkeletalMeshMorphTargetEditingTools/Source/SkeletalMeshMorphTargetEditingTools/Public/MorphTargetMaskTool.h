@@ -7,6 +7,7 @@
 #include "MeshVertexAttributePaintToolBase.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
+#include "SkeletalMesh/ISkeletalMeshGeometryIsolationAwareTool.h"
 
 #include "MorphTargetMaskTool.generated.h"
 
@@ -67,7 +68,8 @@ public:
 UCLASS()
 class  UMorphTargetMaskTool: 
 	public UMeshVertexAttributePaintToolBase,
-	public IMorphTargetEditingToolInterface
+	public IMorphTargetEditingToolInterface,
+	public ISkeletalMeshGeometryIsolationAwareTool 
 {
 	GENERATED_BODY()
 
@@ -87,6 +89,8 @@ public:
 	virtual void Shutdown(EToolShutdownType ShutdownType) override;
 	virtual void OnTick(float DeltaTime) override;
 
+	// ISkeletalMeshGeometryIsolationAwareTool
+	virtual bool IsInputIsolationValidOnOutput() const override;
 	
 protected:
 

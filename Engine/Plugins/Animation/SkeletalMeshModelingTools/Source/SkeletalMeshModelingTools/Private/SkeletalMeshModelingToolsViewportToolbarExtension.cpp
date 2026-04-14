@@ -243,7 +243,22 @@ namespace UE::SkeletalMeshModelingTools
 										FModelingToolsManagerCommands::Get().SelectionHitBackFaces, CommandList));
 							}
 							
-							// Section for Selection Filters
+							// Section for Geometry Isolation
+							{
+								FToolMenuSection& IsolationSection =
+								Submenu->FindOrAddSection("Geometry Isolation", LOCTEXT("GeometryIsolationLabel", "Geometry Isolation"));
+								IsolationSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FSkeletalMeshModelingToolsCommands::Get().IsolateSelection, CommandList));
+								IsolationSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FSkeletalMeshModelingToolsCommands::Get().HideSelection, CommandList));
+								IsolationSection.AddEntry(
+									FToolMenuEntry::InitMenuEntryWithCommandList(
+										FSkeletalMeshModelingToolsCommands::Get().ShowFullMesh, CommandList));
+							}
+
+							// Section for Soft Selection
 							{
 								FToolMenuSection& SoftSelectionSection =
 								Submenu->FindOrAddSection("Soft Selection", LOCTEXT("SoftSelectionLabel", "Soft Selection"));

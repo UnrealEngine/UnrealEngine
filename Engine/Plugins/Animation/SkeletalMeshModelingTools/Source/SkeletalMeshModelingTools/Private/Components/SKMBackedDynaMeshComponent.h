@@ -15,6 +15,8 @@
 namespace UE::Geometry
 {
 	class FMeshPlanarSymmetry;
+	struct FDynamicSubmesh3;
+	class FGroupTopology;
 }
 
 class USkeletonModifier;
@@ -85,7 +87,8 @@ public:
 		const FName EditingMorphTargetName,
 		const FDynamicMesh3& PosedMesh,
 		const TArray<FMatrix>& BoneMatrices,
-		const TMap<FName, float>& MorphTargetWeights
+		const TMap<FName, float>& MorphTargetWeights,
+		const UE::Geometry::FDynamicSubmesh3* InSubmesh = nullptr
 		);
 
 	FName AddMorphTarget(FName InName);
@@ -108,6 +111,8 @@ public:
 	
 
 	USkeletalMesh* GetSkeletalMesh() const;
+
+	const UE::Geometry::FGroupTopology& GetGroupTopology();
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestingVisibilityChange, bool);
 	FOnRequestingVisibilityChange& GetOnRequestingVisibilityChange() {return OnRequestingVisibilityChangeDelegate;}
@@ -199,6 +204,11 @@ protected:
 	TPimplPtr<UE::Geometry::FMeshPlanarSymmetry> ReadOnlySymmetry;
 	int32 BaseGeometryVersionForCurrentSymmetry = -1;
 	void UpdateSymmetryIfNeeded();
+
+	// Cached group topology, lazily built and invalidated when base geometry changes
+	TPimplPtr<UE::Geometry::FGroupTopology> CachedGroupTopology;
+	int32 BaseGeometryVersionForCurrentGroupTopology = -1;
+	void UpdateGroupTopologyIfNeeded();
 };
 
 #undef UE_API

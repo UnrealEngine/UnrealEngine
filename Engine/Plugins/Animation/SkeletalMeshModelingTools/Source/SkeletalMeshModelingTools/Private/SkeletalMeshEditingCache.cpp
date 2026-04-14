@@ -17,6 +17,9 @@
 #include "EditorViewportClient.h"
 #include "SceneView.h"
 #include "Engine/Engine.h"
+#include "Selections/GeometrySelectionUtil.h"
+#include "InteractiveToolChange.h"
+#include "ToolContextInterfaces.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshEditingCache)
@@ -51,11 +54,12 @@ void FSkeletalMeshEditingCacheNotifier::HandleNotification(const TArray<FName>& 
 	Notify(BoneNames, InNotifyType);
 }
 
-void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InSkeletalMeshComponent, EMeshLODIdentifier InLOD, const FDelegates& InDelegates)
+void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InSkeletalMeshComponent, EMeshLODIdentifier InLOD, const FDelegates& InDelegates, IToolsContextTransactionsAPI* InTransactionsAPI)
 {
 	SetFlags(RF_Transactional);
 	
 	Delegates = InDelegates;
+	TransactionsAPI = InTransactionsAPI;
 	SkeletalMeshComponent = InSkeletalMeshComponent;
 	
 	HostActor = World->SpawnActor(AActor::StaticClass());
@@ -122,18 +126,9 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 			{
 				return GetEditingMeshComponent()->GetChangeCount();
 			},
-		[this](int32 ChangeCount)
+		[this](int32)
 			{
-				
-				UDynamicMesh* DynamicMesh = EditingMeshComponent->GetDynamicMesh();
-				FDynamicMesh3 PreviewMeshObject;
-				DynamicMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
-					{
-						PreviewMeshObject.Copy(ReadMesh);
-					});
-
-				PreviewMesh->ReplaceMesh(MoveTemp(PreviewMeshObject));	
-				DeformPreviewMesh(GetComponentSpaceBoneTransforms(), GetMorphTargetWeights());
+				RebuildPreviewMesh();
 			},
 		GetEditingMeshComponent()->GetChangeCount());
 
@@ -765,7 +760,7 @@ void USkeletalMeshEditingCache::HandleGeometryUpdate(const FDynamicMesh3& InMesh
 
 	TMap<FName, float> MorphTargetWeights = GetMorphTargetWeights();
 
-	EditingMeshComponent->HandleGeometryUpdate(MorphTargetName, InMesh, BoneMatrices, MorphTargetWeights);
+	EditingMeshComponent->HandleGeometryUpdate(MorphTargetName, InMesh, BoneMatrices, MorphTargetWeights, GetIsolationSubmesh());
 }
 
 URefSkeletonPoser* USkeletalMeshEditingCache::GetSkeletonPoser() const
@@ -808,15 +803,32 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 	TArray<FMatrix> BoneMatrices = ComputeBoneMatrices(GetComponentSpaceBoneTransformsRefPose(), ComponentSpaceTransforms);
 			
 	FDynamicMesh3& EditingMesh = *EditingMeshComponent->GetMesh();
-				
+
+	// When isolated, only pose the vertices in the submesh and remap IDs to preview mesh space
+	const FDynamicSubmesh3* Submesh = GetIsolationSubmesh();
+	TArray<int32> IsolatedVertArray;
+	if (Submesh)
+	{
+		const int32 NumSubmeshVerts = Submesh->GetSubmesh().VertexCount();
+		IsolatedVertArray.Reserve(NumSubmeshVerts);
+		for (int32 SubVID : Submesh->GetSubmesh().VertexIndicesItr())
+		{
+			IsolatedVertArray.Add(Submesh->MapVertexToBaseMesh(SubVID));
+		}
+	}
+
 	auto DeformPreviewMeshFunc = [&](FDynamicMesh3& VisualMesh)
 		{
 			auto WriteFunc = [&](FVertInfo VertInfo, const FVector& PosedVertPos)
 				{
-					VisualMesh.SetVertex(VertInfo.VertID, PosedVertPos);
+					int32 PreviewVID = Submesh ? Submesh->MapVertexToSubmesh(VertInfo.VertID) : VertInfo.VertID;
+					if (PreviewVID != FDynamicMesh3::InvalidID)
+					{
+						VisualMesh.SetVertex(PreviewVID, PosedVertPos);
+					}
 				};
 					
-			GetPosedMesh(WriteFunc, EditingMesh, BoneMatrices, NAME_None, MorphTargetWeights);
+			GetPosedMesh(WriteFunc, EditingMesh, BoneMatrices, NAME_None, MorphTargetWeights, IsolatedVertArray);
 			FMeshNormals::QuickRecomputeOverlayNormals(VisualMesh);
 		};
 		
@@ -877,6 +889,267 @@ FLinearColor USkeletalMeshEditingCache::GetDefaultBoneColor(int32 InBoneIndex) c
 UDebugSkelMeshComponent* USkeletalMeshEditingCache::GetDebugSkelMeshComponent() const
 {
 	return Cast<UDebugSkelMeshComponent>(SkeletalMeshComponent);
+}
+
+
+// --- Geometry Isolation ---
+
+const TArray<int32>& USkeletalMeshEditingCache::GetIsolatedTriangles() const
+{
+	return IsolatedTrianglesFromFullMesh;
+}
+
+bool USkeletalMeshEditingCache::HasIsolation() const
+{
+	return !IsolatedTrianglesFromFullMesh.IsEmpty();
+}
+
+const UE::Geometry::FDynamicSubmesh3* USkeletalMeshEditingCache::GetIsolationSubmesh() const
+{
+	return IsolationSubmesh.IsSet() ? &IsolationSubmesh.GetValue() : nullptr;
+}
+
+// --- Pure isolation computation ---
+
+bool USkeletalMeshEditingCache::ComputeIsolatedTriangles(
+	EIsolationOperation Operation,
+	const UE::Geometry::FGeometrySelection& Selection,
+	TArray<int32>& OutFullMeshTriangles) const
+{
+	using namespace UE::Geometry;
+
+	// Selection IDs are in editing-mesh (full mesh) space — enumerate against the editing mesh
+	TSet<int32> SelectedTriIDs;
+	GetEditingMeshComponent()->ProcessMesh([&](const FDynamicMesh3& EditingMesh)
+	{
+		EnumerateSelectionTriangles(Selection, EditingMesh,
+			[&SelectedTriIDs](int32 TriangleID)
+			{
+				SelectedTriIDs.Add(TriangleID);
+			});
+	});
+
+	if (SelectedTriIDs.IsEmpty())
+	{
+		return false;
+	}
+
+	// Triangle IDs are already in full-mesh space — no remapping needed
+	OutFullMeshTriangles.Reset();
+
+	if (Operation == EIsolationOperation::Isolate)
+	{
+		OutFullMeshTriangles = SelectedTriIDs.Array();
+	}
+	else // Hide: all currently visible triangles that are NOT selected
+	{
+		if (IsolationSubmesh.IsSet())
+		{
+			// Currently isolated — hide from the isolated set
+			for (int32 TriID : IsolatedTrianglesFromFullMesh)
+			{
+				if (!SelectedTriIDs.Contains(TriID))
+				{
+					OutFullMeshTriangles.Add(TriID);
+				}
+			}
+		}
+		else
+		{
+			// Full mesh visible — hide from all triangles
+			GetEditingMeshComponent()->ProcessMesh([&](const FDynamicMesh3& EditingMesh)
+			{
+				for (int32 TriID : EditingMesh.TriangleIndicesItr())
+				{
+					if (!SelectedTriIDs.Contains(TriID))
+					{
+						OutFullMeshTriangles.Add(TriID);
+					}
+				}
+			});
+		}
+	}
+
+	return true;
+}
+
+// --- High-level isolation APIs ---
+
+bool USkeletalMeshEditingCache::IsolateSelection(const UE::Geometry::FGeometrySelection& InSelection)
+{
+	TArray<int32> NewTriangles;
+	if (!ComputeIsolatedTriangles(EIsolationOperation::Isolate, InSelection, NewTriangles))
+	{
+		return false;
+	}
+
+	SetTriangleIsolation(MoveTemp(NewTriangles));
+	return true;
+}
+
+bool USkeletalMeshEditingCache::HideSelection(const UE::Geometry::FGeometrySelection& InSelection)
+{
+	TArray<int32> NewTriangles;
+	if (!ComputeIsolatedTriangles(EIsolationOperation::Hide, InSelection, NewTriangles))
+	{
+		return false;
+	}
+
+	SetTriangleIsolation(MoveTemp(NewTriangles));
+
+	return true;
+}
+
+bool USkeletalMeshEditingCache::ShowFullMesh(bool bSaveIsolation)
+{
+	if (!HasIsolation())
+	{
+		return false;
+	}
+
+	if (bSaveIsolation)
+	{
+		SavedIsolationTriangles = IsolatedTrianglesFromFullMesh;
+	}
+
+	SetTriangleIsolation({});
+	return true;
+}
+
+bool USkeletalMeshEditingCache::HasSavedIsolation() const
+{
+	return SavedIsolationTriangles.IsSet();
+}
+
+void USkeletalMeshEditingCache::RestoreSavedIsolation()
+{
+	if (SavedIsolationTriangles.IsSet())
+	{
+		SetTriangleIsolation(MoveTemp(SavedIsolationTriangles.GetValue()));
+		SavedIsolationTriangles.Reset();
+	}
+}
+
+void USkeletalMeshEditingCache::DiscardSavedIsolation()
+{
+	SavedIsolationTriangles.Reset();
+}
+
+bool USkeletalMeshEditingCache::ConvertIsolationForTopologyMode(UE::Geometry::EGeometryTopologyType NewTopologyType)
+{
+	using namespace UE::Geometry;
+
+	if (!HasIsolation())
+	{
+		return false;
+	}
+
+	if (NewTopologyType != EGeometryTopologyType::Polygroup)
+	{
+		// Triangle mode is the finest granularity — no expansion needed
+		return false;
+	}
+
+	const FGroupTopology& FullMeshTopology = GetEditingMeshComponent()->GetGroupTopology();
+
+	// Collect all group IDs touched by currently isolated triangles
+	TSet<int32> TouchedGroupIDs;
+	for (int32 TriID : IsolatedTrianglesFromFullMesh)
+	{
+		TouchedGroupIDs.Add(FullMeshTopology.GetGroupID(TriID));
+	}
+
+	// Expand to all triangles in those groups
+	TArray<int32> ExpandedTriangles;
+	for (int32 GroupID : TouchedGroupIDs)
+	{
+		ExpandedTriangles.Append(FullMeshTopology.GetGroupTriangles(GroupID));
+	}
+
+	if (ExpandedTriangles.Num() == IsolatedTrianglesFromFullMesh.Num())
+	{
+		// Already aligned with polygroup boundaries — nothing to do
+		return false;
+	}
+
+	SetTriangleIsolation(MoveTemp(ExpandedTriangles));
+	return true;
+}
+
+// --- Isolation state mutation ---
+
+namespace
+{
+	class FGeometryIsolationChange : public FToolCommandChange
+	{
+	public:
+		TArray<int32> TrianglesBefore;
+		TArray<int32> TrianglesAfter;
+
+		virtual void Apply(UObject* Object) override
+		{
+			if (USkeletalMeshEditingCache* Cache = Cast<USkeletalMeshEditingCache>(Object))
+			{
+				Cache->SetTriangleIsolation(TrianglesAfter);
+			}
+		}
+
+		virtual void Revert(UObject* Object) override
+		{
+			if (USkeletalMeshEditingCache* Cache = Cast<USkeletalMeshEditingCache>(Object))
+			{
+				Cache->SetTriangleIsolation(TrianglesBefore);
+			}
+		}
+
+		virtual FString ToString() const override
+		{
+			return TEXT("Geometry Isolation Change");
+		}
+	};
+}
+
+void USkeletalMeshEditingCache::SetTriangleIsolation(TArray<int32> InFullMeshTriangles)
+{
+	using namespace UE::Geometry;
+
+	TArray<int32> OldTriangles = MoveTemp(IsolatedTrianglesFromFullMesh);
+
+	// Build new submesh from the incoming triangles
+	IsolatedTrianglesFromFullMesh = MoveTemp(InFullMeshTriangles);
+	IsolationSubmesh.Reset();
+	if (!IsolatedTrianglesFromFullMesh.IsEmpty())
+	{
+		GetEditingMeshComponent()->ProcessMesh([this](const FDynamicMesh3& FullMesh)
+		{
+			IsolationSubmesh = FDynamicSubmesh3(&FullMesh, IsolatedTrianglesFromFullMesh);
+		});
+	}
+
+	RebuildPreviewMesh();
+	OnIsolationChanged.Broadcast();
+
+	// Record undo
+	if (TransactionsAPI && !GIsTransacting)
+	{
+		TUniquePtr<FGeometryIsolationChange> Change = MakeUnique<FGeometryIsolationChange>();
+		Change->TrianglesBefore = MoveTemp(OldTriangles);
+		Change->TrianglesAfter = IsolatedTrianglesFromFullMesh;
+		TransactionsAPI->AppendChange(this, MoveTemp(Change), LOCTEXT("IsolationChange", "Isolation Change"));
+	}
+}
+
+void USkeletalMeshEditingCache::RebuildPreviewMesh()
+{
+	using namespace UE::Geometry;
+
+	GetEditingMeshComponent()->ProcessMesh([&](const FDynamicMesh3& FullMesh)
+	{
+			const FDynamicMesh3* NewPreviewMesh = IsolationSubmesh ? &IsolationSubmesh->GetSubmesh() : &FullMesh;
+			PreviewMesh->ReplaceMesh(*NewPreviewMesh);
+	});
+
+	DeformPreviewMesh(GetComponentSpaceBoneTransforms(), GetMorphTargetWeights());
 }
 
 

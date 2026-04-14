@@ -309,6 +309,16 @@ TUniquePtr<UE::Geometry::FDynamicMeshOperator> USkinWeightsBindingTool::MakeNewO
 	return Op;
 }
 
+bool USkinWeightsBindingTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
+bool USkinWeightsBindingTool::IsInputSelectionValidOnOutput()
+{
+	return true;
+}
+
 bool USkinWeightsBindingTool::UpdateSkinWeightsFromDynamicMesh(FDynamicMesh3& InResultMesh) const
 {
 	using namespace UE::AnimationCore;

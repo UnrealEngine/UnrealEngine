@@ -6,6 +6,7 @@
 
 #include "BoneContainer.h"
 #include "InteractiveToolBuilder.h"
+#include "ISkeletalMeshGeometryIsolationAwareTool.h"
 #include "ModelingOperators.h"
 #include "SkeletalMeshEditingInterface.h"
 #include "BaseTools/MultiSelectionMeshEditingTool.h"
@@ -85,7 +86,9 @@ UCLASS(MinimalAPI)
 class USkinWeightsBindingTool :
 	public UMultiSelectionMeshEditingTool,
 	public UE::Geometry::IDynamicMeshOperatorFactory,
-	public ISkeletalMeshEditingInterface
+	public ISkeletalMeshEditingInterface,
+	public ISkeletalMeshGeometryIsolationAwareTool,
+    public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 
@@ -108,6 +111,12 @@ public:
 	// IDynamicMeshOperatorFactory API
 	UE_API virtual TUniquePtr<UE::Geometry::FDynamicMeshOperator> MakeNewOperator() override;
 
+	// ISkeletalMeshGeometryIsolationAwareTool
+	UE_API virtual bool IsInputIsolationValidOnOutput() const override;
+	
+	// IInteractiveToolManageGeometrySelectionAPI
+	UE_API virtual bool IsInputSelectionValidOnOutput() override;
+	
 	UPROPERTY()
 	TObjectPtr<USkinWeightsBindingToolProperties> Properties = nullptr;
 	

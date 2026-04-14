@@ -3108,6 +3108,16 @@ float USkinWeightsPaintTool::CalculateBrushFalloff(float Distance) const
 	return w;
 }
 
+bool USkinWeightsPaintTool::IsInputIsolationValidOnOutput() const
+{
+	return true;
+}
+
+bool USkinWeightsPaintTool::IsInputSelectionValidOnOutput()
+{
+	return true;
+}
+
 void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
 	Super::RegisterActions(ActionSet);

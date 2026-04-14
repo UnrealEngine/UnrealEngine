@@ -37,6 +37,11 @@ public:
 
 	TSharedPtr<FUICommandInfo> FlipEditingMorphTarget;
 
+	// Geometry Isolation commands
+	TSharedPtr<FUICommandInfo> IsolateSelection;
+	TSharedPtr<FUICommandInfo> HideSelection;
+	TSharedPtr<FUICommandInfo> ShowFullMesh;
+
     /** Command to toggle show all local rotation axes */
 	TSharedPtr<FUICommandInfo> ToggleShowAllLocalRotationAxes;
 };
