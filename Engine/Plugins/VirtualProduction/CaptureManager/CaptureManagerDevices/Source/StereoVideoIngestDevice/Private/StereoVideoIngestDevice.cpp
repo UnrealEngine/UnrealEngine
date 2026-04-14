@@ -3,18 +3,14 @@
 #include "StereoVideoIngestDevice.h"
 
 #include "HAL/FileManager.h"
-#include "Settings/CaptureManagerSettings.h"
 #include "ImageUtils.h"
-#include "CaptureManagerMediaRWModule.h"
-#include "Asset/CaptureAssetSanitization.h"
 #include "Misc/FileHelper.h"
-#include "Engine/Texture2D.h"
+#include "Settings/CaptureManagerSettings.h"
+#include "StereoVideoMetadataExtractor.h"
 
-#include "Misc/MessageDialog.h"
+#include "Asset/CaptureAssetSanitization.h"
 #include "Utils/TakeDiscoveryExpressionParser.h"
 #include "Utils/VideoDeviceThumbnailExtractor.h"
-#include "Utils/CaptureExtractTimecode.h"
-#include "Utils/ParseTakeUtils.h"
 
 #include "VideoLiveLinkDeviceLog.h"
 
@@ -518,31 +514,7 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 {
 	using namespace UE::CaptureManager;
 
-	FTakeMetadata TakeMetadata;
-
-	int32 TakeNumber = InTakeWithComponents.TakeNumber;
-
-	if (TakeNumber == INDEX_NONE)
-	{
-		TakeNumber = 1;
-	}
-
-	TakeMetadata.Version.Major = 4;
-	TakeMetadata.Version.Minor = 1;
-
-	TakeMetadata.Slate = InTakeWithComponents.SlateName;
-	TakeMetadata.TakeNumber = TakeNumber;
-
-	// Create new guid
-	TakeMetadata.UniqueId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensLower);
-
-	FString InCurrentTakeFile = InTakeWithComponents.Components[0].Path;
-	FFileStatData FileData = IFileManager::Get().GetStatData(*InCurrentTakeFile);
-	TakeMetadata.DateTime = FileData.CreationTime;
-
-	TakeMetadata.Device.Model = TEXT("StereoHMC");
-
-
+	// Filter video and audio components
 	TArray<FTakeWithComponents::Component> VideoComponents = InTakeWithComponents.Components.FilterByPredicate([](const FTakeWithComponents::Component& Component)
 	{
 		return Component.Type == ETakeComponentType::VIDEO || Component.Type == ETakeComponentType::IMAGE_SEQUENCE;
@@ -550,170 +522,125 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 
 	check(VideoComponents.Num() == UE::StereoVideoLiveLinkDevice::Private::MaximumVideoFilesCountPerTake);
 
-	bool bVideoFrameRateSet = false;
-	FFrameRate VideoFrameRate;
-
-	for (const FTakeWithComponents::Component& VideoComponent : VideoComponents)
-	{
-		FTakeMetadata::FVideo Video;
-
-		FString Name = VideoComponent.Name;
-		if (Name.IsEmpty())
-		{
-			Name = VideoComponent.Path.Mid(InTakeWithComponents.TakePath.Len() + 1);
-			SanitizePackagePath(Name, '_');
-		}
-
-		Video.Name = MoveTemp(Name);
-
-		if (VideoComponent.Type == ETakeComponentType::VIDEO)
-		{
-			Video.Format = FPaths::GetExtension(VideoComponent.Path);
-			Video.PathType = FTakeMetadata::FVideo::EPathType::File;
-
-			if (!TakeMetadata.Thumbnail.GetRawImage().IsSet())
-			{
-				FVideoDeviceThumbnailExtractor ThumbnailExtractor;
-				TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(VideoComponent.Path);
-
-				if (RawImageOpt.IsSet())
-				{
-					TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
-				}
-			}
-
-			Video.Path = VideoComponent.Path;
-
-			FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Video.Path);
-
-			FCaptureExtractVideoInfo::FResult ExtractResult = FCaptureExtractVideoInfo::Create(MediaFilePath);
-			if (ExtractResult.IsValid())
-			{
-				FCaptureExtractVideoInfo VideoFileInfo = ExtractResult.StealValue();
-				Video.TimecodeStart = VideoFileInfo.GetTimecode().ToString();			
-				Video.FrameRate = static_cast<float>(VideoFileInfo.GetFrameRate().AsDecimal());
-				VideoFrameRate = VideoFileInfo.GetFrameRate();
-				bVideoFrameRateSet = true;
-
-				switch (VideoFileInfo.GetVideoOrientation())
-				{
-					case EMediaOrientation::CW90:
-						Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW90;
-						break;
-					case EMediaOrientation::CW180:
-						Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW180;
-						break;
-					case EMediaOrientation::CW270:
-						Video.Orientation = FTakeMetadata::FVideo::EOrientation::CW270;
-						break;
-					default:
-						Video.Orientation = FTakeMetadata::FVideo::EOrientation::Original;
-				}
-			}
-
-			if (!Video.TimecodeStart.IsSet())
-			{
-				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file %ls.", *VideoComponent.Path);
-			}
-
-			if (FMath::IsNearlyZero(Video.FrameRate))
-			{
-				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: %ls", *VideoComponent.Path);
-			}
-		}
-		else // ETakeComponentType::IMAGE_SEQUENCE
-		{
-			Video.PathType = FTakeMetadata::FVideo::EPathType::Folder;
-
-			int32 FramesCount = 0;
-			bool bFirstFrame = true;
-
-			bool bIterationResult = IFileManager::Get().IterateDirectoryRecursively(*VideoComponent.Path, [&](const TCHAR* InPath, bool bInIsDirectory)
-				{
-					if (!bInIsDirectory)
-					{
-						if (bFirstFrame)
-						{
-							bFirstFrame = false;
-
-							if (!TakeMetadata.Thumbnail.GetThumbnailData().IsSet())
-							{
-								TArray<uint8> ThumbnailData;
-								if (FFileHelper::LoadFileToArray(ThumbnailData, InPath))
-								{
-									TakeMetadata.Thumbnail = ThumbnailData;
-								}
-							}
-
-							FString Path, Filename, Extension;
-							FPaths::Split(InPath, Path, Filename, Extension);
-							Video.Format = Extension;
-
-							Video.Path = VideoComponent.Path;
-							{
-								FImage Image;
-								FImageUtils::LoadImage(InPath, Image);
-								if (Image.IsImageInfoValid())
-								{
-									Video.FrameWidth = Image.SizeX;
-									Video.FrameHeight = Image.SizeY;
-								}
-							}
-						}
-
-						// Assume found files are image files and increase frame count
-						FramesCount++;
-					}
-
-					return true;
-				});
-
-			Video.FramesCount = FramesCount;
-		}
-
-		TakeMetadata.Video.Add(MoveTemp(Video));
-	}
-
-
 	TArray<FTakeWithComponents::Component> AudioComponents = InTakeWithComponents.Components.FilterByPredicate([](const FTakeWithComponents::Component& Component)
 	{
 		return Component.Type == ETakeComponentType::AUDIO;
 	});
 
-	int32 AudioNameCounter = 1;
+	// Map component paths to extractor parameters
+	const FString& VideoPathA = VideoComponents[0].Path;
+	const FString& VideoPathB = VideoComponents[1].Path;
 
+	int32 TakeNumber = InTakeWithComponents.TakeNumber;
+	if (TakeNumber == INDEX_NONE)
+	{
+		TakeNumber = 1;
+	}
+
+	FExtractionConfig ExtractionConfig;
+	if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
+	{
+		if (CaptureManagerSettings->bEnableThirdPartyEncoder && !CaptureManagerSettings->ThirdPartyEncoder.FilePath.IsEmpty())
+		{
+			ExtractionConfig.bUseFFprobe = CaptureManagerSettings->bEnableThirdPartyEncoder;
+			ExtractionConfig.FFmpegPath = CaptureManagerSettings->ThirdPartyEncoder.FilePath;
+		}
+	}
+
+	FStereoVideoDescriptor Descriptor;
+	Descriptor.VideoPathA = VideoPathA;
+	Descriptor.VideoPathB = VideoPathB;
 	for (const FTakeWithComponents::Component& AudioComponent : AudioComponents)
-	{	
-		FTakeMetadata::FAudio Audio;
-		FString Name = AudioComponent.Name;
+	{
+		Descriptor.AudioFilePaths.Add(FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, AudioComponent.Path));
+	}
+	Descriptor.Slate = InTakeWithComponents.SlateName;
+	Descriptor.TakeNumber = TakeNumber;
+
+	TValueOrError<FTakeMetadata, EStereoVideoExtractionError> Result = ExtractStereoVideoMetadata(MoveTemp(Descriptor), ExtractionConfig);
+
+	if (Result.HasError())
+	{
+		UE_LOGF(LogVideoLiveLinkDevice, Error, "Failed to extract stereo metadata for take at '%ls'", *InTakeWithComponents.TakePath);
+		return {};
+	}
+
+	FTakeMetadata TakeMetadata = Result.StealValue();
+
+	// The Core extractor sets generic Video/Audio names from filesystem paths.
+	// Override with names from the device's discovery components.
+	for (int32 VideoIndex = 0; VideoIndex < VideoComponents.Num() && VideoIndex < TakeMetadata.Video.Num(); ++VideoIndex)
+	{
+		FString Name = VideoComponents[VideoIndex].Name;
 		if (Name.IsEmpty())
 		{
-			Name = TEXT("audio") + FString::FromInt(AudioNameCounter++);
+			Name = VideoComponents[VideoIndex].Path.Mid(InTakeWithComponents.TakePath.Len() + 1);
+			SanitizePackagePath(Name, '_');
 		}
-		Audio.Name = Name;
-		Audio.Path = AudioComponent.Path;
-		Audio.Duration = 0;
+		TakeMetadata.Video[VideoIndex].Name = MoveTemp(Name);
 
-		FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Audio.Path);
-		TSharedPtr<FCaptureExtractAudioTimecode> Extractor = MakeShareable(new FCaptureExtractAudioTimecode(MediaFilePath));
-
-		// The video frame rate will be used to calculate the timecode rate if the timecode rate cannot be extracted from the audio file
-		// This is why we need to iterate over the video and audio components independently
-		if (!bVideoFrameRateSet)
+		if (VideoComponents[VideoIndex].Type == ETakeComponentType::VIDEO)
 		{
-			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Target frame rate from the input video(s) not found. This is used to set the timecode rate for the audio. Audio timecode may be set incorrectly as a result.");
-		}
+			if (!TakeMetadata.Video[VideoIndex].TimecodeStart.IsSet())
+			{
+				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine the timecode for the video file %ls.", *VideoComponents[VideoIndex].Path);
+			}
 
-		FCaptureExtractAudioTimecode::FTimecodeInfoResult TimecodeInfoResult = Extractor->Extract(VideoFrameRate);
-		if (TimecodeInfoResult.IsValid())
+			if (FMath::IsNearlyZero(TakeMetadata.Video[VideoIndex].FrameRate))
+			{
+				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Failed to determine frame rate for video file: %ls", *VideoComponents[VideoIndex].Path);
+			}
+		}
+	}
+
+	// Override Audio.Name with the device's component-derived names
+	int32 AudioNameCounter = 1;
+	for (int32 AudioIndex = 0; AudioIndex < AudioComponents.Num() && AudioIndex < TakeMetadata.Audio.Num(); ++AudioIndex)
+	{
+		FString AudioName = AudioComponents[AudioIndex].Name;
+		if (AudioName.IsEmpty())
 		{
-			FTimecodeInfo TimecodeInfo = TimecodeInfoResult.GetValue();
-
-			Audio.TimecodeStart = TimecodeInfo.Timecode.ToString();
-			Audio.TimecodeRate = static_cast<float>(TimecodeInfo.TimecodeRate.AsDecimal());
+			AudioName = TEXT("audio") + FString::FromInt(AudioNameCounter);
 		}
+		++AudioNameCounter;
+		TakeMetadata.Audio[AudioIndex].Name = MoveTemp(AudioName);
+	}
 
-		TakeMetadata.Audio.Add(MoveTemp(Audio));
+	// Thumbnail extraction is device-specific (not part of the Core extractor)
+	for (int32 VideoIndex = 0; VideoIndex < VideoComponents.Num(); ++VideoIndex)
+	{
+		if (VideoComponents[VideoIndex].Type == ETakeComponentType::VIDEO)
+		{
+			FVideoDeviceThumbnailExtractor ThumbnailExtractor;
+			TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(VideoComponents[VideoIndex].Path);
+			if (RawImageOpt.IsSet())
+			{
+				TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
+				break;
+			}
+		}
+		else // IMAGE_SEQUENCE
+		{
+			bool bFound = false;
+			IFileManager::Get().IterateDirectoryRecursively(*VideoComponents[VideoIndex].Path, [&](const TCHAR* InPath, bool bInIsDirectory) -> bool
+			{
+				if (!bInIsDirectory)
+				{
+					TArray<uint8> ThumbnailData;
+					if (FFileHelper::LoadFileToArray(ThumbnailData, InPath))
+					{
+						TakeMetadata.Thumbnail = ThumbnailData;
+						bFound = true;
+					}
+					return false;
+				}
+				return true;
+			});
+			if (bFound)
+			{
+				break;
+			}
+		}
 	}
 
 	return TakeMetadata;
