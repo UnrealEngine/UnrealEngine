@@ -949,8 +949,7 @@ bool LoadBasePassPipeline(
 
 			MaterialShaderMap->GetEstimatedLWCFuncUsageComplexity(LWCComplexityVS, LWCComplexityPS, LWCComplexityCS);
 
-			// Set minimum complexity to 1, to differentiate between 0 cost and missing data
-			ShadingPipeline.LWCComplexity = static_cast<uint16>(FMath::Clamp(LWCComplexityCS++, 1, TNumericLimits<uint16>::Max()));
+			ShadingPipeline.LWCComplexity = static_cast<uint16>(FMath::Clamp(LWCComplexityCS + LWCComplexityPS, 1, TNumericLimits<uint16>::Max()));
 		}
 #endif
 #endif
