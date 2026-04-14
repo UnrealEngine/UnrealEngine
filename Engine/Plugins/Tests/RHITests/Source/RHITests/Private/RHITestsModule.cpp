@@ -14,6 +14,7 @@
 #include "RHIGraphicsUAVTests.h"
 #include "RHIAllocatorTests.h"
 #include "RHIBindlessTests.h"
+#include "RHIRootConstantsTests.h"
 #include "RHIShaderBundleTests.h"
 
 #define LOCTEXT_NAMESPACE "FRHITestsModule"
@@ -132,6 +133,14 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(RHICmdList));
 		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes(RHICmdList));
 		RUN_TEST(RHIBindlessTests::Test_BindlessAccessibleUniformBuffer(RHICmdList));
+	}
+
+	// ------------------------------------------------
+	// Root Constants
+	// ------------------------------------------------
+	{
+		RUN_TEST(RHIRootConstantsTests::Test_GraphicsShaderRootConstants(RHICmdList));
+		RUN_TEST(RHIRootConstantsTests::Test_ComputeShaderRootConstants(RHICmdList));
 	}
 
 	// ------------------------------------------------
