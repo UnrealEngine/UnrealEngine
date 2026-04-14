@@ -40,6 +40,13 @@ static FAutoConsoleVariableRef CVar_IaxAllowPartialContentRequests(
 	TEXT("Enable/disable the use of partial content http requests")
 );
 
+bool GHttpClientOptimizeRanges = true;
+static FAutoConsoleVariableRef CVar_IaxHttpClientOptimizeRanges(
+	TEXT("iax.HttpClientOptimizeRanges"),
+	GHttpClientOptimizeRanges,
+	TEXT("Should the http client attempt an optimization pass on ranged requests or process the requests as provided")
+);
+
 /**
  * Use CA root certificates from the system store if available.
  */
@@ -382,26 +389,26 @@ bool MergeOverlappingRanges(FIoOffsetAndLength& MergeDst, const FIoOffsetAndLeng
 	}
 }
 
-TArray<FIoOffsetAndLength> SortAndMergeRanges(TArray<FIoOffsetAndLength>& UnsortedRanges)
+TArray<FIoOffsetAndLength> SortAndMergeRanges(TArray<FIoOffsetAndLength>& RangesToMerge)
 {
-	if (UnsortedRanges.IsEmpty())
+	if (!GHttpClientOptimizeRanges || RangesToMerge.IsEmpty())
 	{
-		return TArray<FIoOffsetAndLength>();
+		return RangesToMerge;
 	}
 
-	UnsortedRanges.Sort([](const FIoOffsetAndLength& LHS, const FIoOffsetAndLength& RHS)
+	RangesToMerge.Sort([](const FIoOffsetAndLength& LHS, const FIoOffsetAndLength& RHS)
 	{
 		return LHS.GetOffset() < RHS.GetOffset();
 	});
 
 	TArray<FIoOffsetAndLength> SortedRanges;
-	SortedRanges.Add(UnsortedRanges[0]);
+	SortedRanges.Add(RangesToMerge[0]);
 
-	for (int32 Index = 1; Index < UnsortedRanges.Num(); ++Index)
+	for (int32 Index = 1; Index < RangesToMerge.Num(); ++Index)
 	{
-		if (!MergeOverlappingRanges(SortedRanges.Last(), UnsortedRanges[Index]))
+		if (!MergeOverlappingRanges(SortedRanges.Last(), RangesToMerge[Index]))
 		{
-			SortedRanges.Add(UnsortedRanges[Index]);
+			SortedRanges.Add(RangesToMerge[Index]);
 		}
 	}
 	return SortedRanges;
