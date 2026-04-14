@@ -97,7 +97,7 @@ protected:
 	 * (i.e. landing on a walkable surface would switch to the walking movement mode) 
 	 */
 	UFUNCTION(BlueprintCallable, Category=Mover)
-	UE_API virtual void ProcessLanded(const FFloorCheckResult& FloorResult, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const;
+	UE_API virtual void ProcessLanded(const FFloorCheckResult& FloorResult, FVector Location, FVector& Velocity, FRelativeBaseInfo& BaseInfo, FMoverTickEndData& TickEndData) const;
 	
 	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
 	UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
