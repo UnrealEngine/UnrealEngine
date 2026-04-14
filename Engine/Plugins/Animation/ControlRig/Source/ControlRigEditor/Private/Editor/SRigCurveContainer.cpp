@@ -4,12 +4,14 @@
 #include "Editor/SRigCurveContainer.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Graph/ControlRigGraphNode.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Input/STextEntryPopup.h"
 #include "PropertyCustomizationHelpers.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Editor/RigCurveContainerCommands.h"
+#include "Editor/RigVMEdGraphNodeRegistry.h"
 #include "Editor/ControlRigEditor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
@@ -17,6 +19,10 @@
 #include "ScopedTransaction.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Rigs/RigHierarchyController.h"
+#include "Units/Hierarchy/RigUnit_CurveExists.h"
+#include "Units/Hierarchy/RigUnit_GetCurveValue.h"
+#include "Units/Hierarchy/RigUnit_SetCurveValue.h"
+#include "Units/Hierarchy/RigUnit_UnsetCurveValue.h"
 
 #define LOCTEXT_NAMESPACE "SRigCurveContainer"
 
@@ -53,7 +59,7 @@ TSharedRef< SWidget > SRigCurveListRow::GenerateWidgetForColumn( const FName& Co
 			[
 				SAssignNew(Item->EditableText, SInlineEditableTextBlock)
 				.OnTextCommitted(OnTextCommitted)
-				.ColorAndOpacity(this, &SRigCurveListRow::GetItemTextColor)
+				.ColorAndOpacity(Item->TextColor)
 				.IsSelected(this, &SRigCurveListRow::IsSelected)
 				.Text(this, &SRigCurveListRow::GetItemName)
 				.HighlightText(this, &SRigCurveListRow::GetFilterText)
@@ -114,16 +120,6 @@ FText SRigCurveListRow::GetFilterText() const
 	}
 }
 
-FSlateColor SRigCurveListRow::GetItemTextColor() const
-{
-	// If row is selected, show text as black to make it easier to read
-	if (IsSelected())
-	{
-		return FLinearColor(0, 0, 0);
-	}
-
-	return FLinearColor(1, 1, 1);
-}
 
 float SRigCurveListRow::GetValue() const 
 { 
@@ -143,6 +139,13 @@ void SRigCurveContainer::Construct(const FArguments& InArgs, TSharedRef<IControl
 	ControlRigEditor = InControlRigEditor;
 	ControlRigBlueprint = InControlRigEditor.Get().GetControlRigAssetInterface();
 	bIsChangingRigHierarchy = false;
+	
+	const TSharedRef<IRigVMEditor> RigVMEditor = InControlRigEditor->SharedRigVMEditorRef();
+	const TScriptInterface<IRigVMEditorAssetInterface> AssetInterface = RigVMEditor->GetRigVMAssetInterface();
+	if (AssetInterface)
+	{
+		EdGraphNodeFunctionRegistry = FRigVMEdGraphNodeRegistry::GetOrCreateRegistry(AssetInterface, URigVMUnitNode::StaticClass());
+	}
 
 	ControlRigBlueprint->GetHierarchy()->OnModified().AddRaw(this, &SRigCurveContainer::OnHierarchyModified_AnyThread);
 	ControlRigBlueprint->GetRigVMAssetInterface()->OnSetObjectBeingDebugged().AddRaw(this, &SRigCurveContainer::HandleSetObjectBeingDebugged);
@@ -342,8 +345,11 @@ void SRigCurveContainer::OnEditorClose(IControlRigBaseEditor* InEditor, FControl
 void SRigCurveContainer::OnRenameClicked()
 {
 	TArray< FDisplayedRigCurveInfoPtr > SelectedItems = RigCurveListView->GetSelectedItems();
-
-	SelectedItems[0]->EditableText->EnterEditingMode();
+	
+	if (!SelectedItems.IsEmpty())
+	{
+		SelectedItems[0]->EditableText->EnterEditingMode();
+	}
 }
 
 bool SRigCurveContainer::CanRename()
@@ -402,7 +408,7 @@ void SRigCurveContainer::CreateRigCurveList( const FString& SearchText )
 	}
 	TGuardValue<bool> GuardReentry(bIsChangingRigHierarchy, true);
 
-	if(!ControlRigBlueprint.IsValid())
+	if (!ControlRigBlueprint.IsValid())
 	{
 		return;
 	}
@@ -423,7 +429,11 @@ void SRigCurveContainer::CreateRigCurveList( const FString& SearchText )
                 return true;
             }
 
-            TSharedRef<FDisplayedRigCurveInfo> NewItem = FDisplayedRigCurveInfo::Make(CurveElement->GetFName());
+			const FSlateColor ItemTextColor = IsCurveElementUsedInGraph(*CurveElement) ?
+				FSlateColor::UseForeground() :
+				FSlateColor::UseSubduedForeground();
+
+            const TSharedRef<FDisplayedRigCurveInfo> NewItem = FDisplayedRigCurveInfo::Make(CurveElement->GetFName(), ItemTextColor);
             RigCurveList.Add(NewItem);
 
 			return true;
@@ -453,7 +463,50 @@ void SRigCurveContainer::CreateRigCurveList( const FString& SearchText )
 			}
 		}
 	}
+}
 
+bool SRigCurveContainer::IsCurveElementUsedInGraph(const FRigCurveElement& CurveElement) const
+{
+	if (!ensure(EdGraphNodeFunctionRegistry.IsValid()))
+	{
+		return false;
+	}
+
+	const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& WeakConnectedEdGraphNodes = EdGraphNodeFunctionRegistry->GetConnectedEdGrapNodes();
+	
+	return 
+		WeakConnectedEdGraphNodes.ContainsByPredicate(
+			[&CurveElement](const TWeakObjectPtr<URigVMEdGraphNode>& WeakEdGraphNode)
+				{
+					const URigVMUnitNode* UnitNode = WeakEdGraphNode.IsValid() ? Cast<URigVMUnitNode>(WeakEdGraphNode->GetModelNode()) : nullptr;
+					const UScriptStruct* ScriptStruct = UnitNode ? UnitNode->GetScriptStruct() : nullptr;
+            					
+					if (UnitNode &&	ScriptStruct)
+					{
+						if (ScriptStruct == FRigUnit_CurveExists::StaticStruct())
+						{
+							const URigVMPin* CurvePin = UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_CurveExists, Curve));
+							return CurvePin && CurvePin->GetDefaultValue() == CurveElement.GetName();
+						}    
+						else if (ScriptStruct == FRigUnit_GetCurveValue::StaticStruct())
+						{
+							const URigVMPin* CurvePin = UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_GetCurveValue, Curve));
+							return CurvePin && CurvePin->GetDefaultValue() == CurveElement.GetName();
+						}
+						else if (ScriptStruct == FRigUnit_SetCurveValue::StaticStruct())
+						{
+							const URigVMPin* CurvePin = UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_SetCurveValue, Curve));
+							return CurvePin && CurvePin->GetDefaultValue() == CurveElement.GetName();
+						}            		
+						else if (ScriptStruct == FRigUnit_UnsetCurveValue::StaticStruct())
+						{
+							const URigVMPin* CurvePin = UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigUnit_UnsetCurveValue, Curve));
+							return CurvePin && CurvePin->GetDefaultValue() == CurveElement.GetName();
+						}
+					}
+					
+					return false;
+				});
 }
 
 void SRigCurveContainer::RefreshCurveList_AnyThread()

@@ -15,18 +15,22 @@ class URigVMEdGraphNode;
 class URigVMGraph;
 enum class ERigVMGraphNotifType : uint8;
 
+#define UE_API RIGVMEDITOR_API
+
 namespace UE::RigVMEditor
 {
 	/** Template to track existence of Rig VM Ed Graph Nodes for nodes of a specific Rig VM Node type in editor. */
 	class FRigVMEdGraphNodeRegistry
 		: public TSharedFromThis<FRigVMEdGraphNodeRegistry>
 	{
-		// Allow MakeShared with private constructor
-		friend class SharedPointerInternals::TIntrusiveReferenceController<FRigVMEdGraphNodeRegistry, ESPMode::ThreadSafe>;
+		struct FPrivateToken { explicit FPrivateToken() = default; };
 
 	public:
 		FRigVMEdGraphNodeRegistry() = default;
 		
+		/** Constructor, not ment to be used, instead use GetOrCreateRegistry to create instances. */
+		FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass, FPrivateToken);
+
 		/** 
 		 * Creates a registry instance. 
 		 * Note, The registry will be destroyed when the all references are released.
@@ -37,16 +41,16 @@ namespace UE::RigVMEditor
 		 * 
 		 * @return								The registry instance
 		 */
-		static TSharedRef<FRigVMEdGraphNodeRegistry> GetOrCreateRegistry(
+		UE_API static TSharedRef<FRigVMEdGraphNodeRegistry> GetOrCreateRegistry(
 			const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, 
 			UClass* InRigVMNodeClass,
 			const bool bForceUpdate = false);
 
 		/** Returns the currently registered ed graph nodes which correspond to the node type and have connected pins */
-		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetConnectedEdGrapNodes() const { return WeakConnectedEdGraphNodes; }
+		UE_API const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetConnectedEdGrapNodes() const { return WeakConnectedEdGraphNodes; }
 
 		/** Returns the currently registered ed graph nodes which correspond to the node type and do not have any connected pins */
-		const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetDisconnectedEdGrapNodes() const { return WeakDisconnectedEdGraphNodes; }
+		UE_API const TArray<TWeakObjectPtr<URigVMEdGraphNode>>& GetDisconnectedEdGrapNodes() const { return WeakDisconnectedEdGraphNodes; }
 
 		/** Delegate broadcasted when the registry was updated */
 		FSimpleMulticastDelegate OnPostRegistryUpdated;
@@ -55,9 +59,6 @@ namespace UE::RigVMEditor
 		const UClass* GetType() const { return RigVMNodeClass; }
 
 	private:
-		/** Private constructor, hidden on purpose. Use GetOrCreateRegistry to create instances. */
-		FRigVMEdGraphNodeRegistry(const TScriptInterface<IRigVMEditorAssetInterface>& InRigVMAssetInterface, UClass* InRigVMNodeClass);
-
 		/** Initializes the registry */
 		void Initialize();
 
@@ -95,3 +96,5 @@ namespace UE::RigVMEditor
 		static TMap<FName, TWeakPtr<FRigVMEdGraphNodeRegistry>> TypeIDToRegistryMap;
 	};
 }
+
+#undef UE_API

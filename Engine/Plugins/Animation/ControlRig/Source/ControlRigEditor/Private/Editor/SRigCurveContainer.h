@@ -20,17 +20,19 @@ class IControlRigBaseEditor;
 struct FAssetData;
 class URigVMBlueprint;
 class FRigVMEditorBase;
+namespace UE::RigVMEditor { class FRigVMEdGraphNodeRegistry; }
 
 class FDisplayedRigCurveInfo
 {
 public:
-	FName CurveName;
+	const FName CurveName;
+	const FSlateColor TextColor;
 	float Value;
 
 	/** Static function for creating a new item, but ensures that you can only have a TSharedRef to one */
-	static TSharedRef<FDisplayedRigCurveInfo> Make(const FName& InCurveName)
+	static TSharedRef<FDisplayedRigCurveInfo> Make(const FName& InCurveName, const FSlateColor& InTextColor)
 	{
-		return MakeShareable(new FDisplayedRigCurveInfo(InCurveName));
+		return MakeShareable(new FDisplayedRigCurveInfo(InCurveName, InTextColor));
 	}
 
 	// editable text
@@ -38,9 +40,10 @@ public:
 
 protected:
 	/** Hidden constructor, always use Make above */
-	FDisplayedRigCurveInfo(const FName& InCurveName)
+	FDisplayedRigCurveInfo(const FName& InCurveName, const FSlateColor& InTextColor)
 		: CurveName(InCurveName)
-		, Value( 0 )
+		, TextColor(InTextColor)
+		, Value(0.f)
 	{}
 };
 
@@ -108,8 +111,6 @@ private:
 	FText GetItemName() const;
 	/** Get text we are filtering for */
 	FText GetFilterText() const;
-	/** Return color for text of item */
-	FSlateColor GetItemTextColor() const;
 
 	/** The name and Value of the morph target */
 	FDisplayedRigCurveInfoPtr	Item;
@@ -125,6 +126,8 @@ private:
 
 class SRigCurveContainer : public SCompoundWidget, public FEditorUndoClient
 {
+	using FRigVMEdGraphNodeRegistry = UE::RigVMEditor::FRigVMEdGraphNodeRegistry;
+
 public:
 	SLATE_BEGIN_ARGS( SRigCurveContainer )
 	{}
@@ -224,6 +227,9 @@ private:
 	*
 	*/
 	void CreateRigCurveList( const FString& SearchText = FString() );
+	
+	/** Returns true if the curve is used in the graph */
+	bool IsCurveElementUsedInGraph(const FRigCurveElement& CurveElement) const;
 
 	void OnDeleteNameClicked();
 	bool CanDelete();
@@ -271,6 +277,9 @@ private:
 
 	/** Current text typed into NameFilterBox */
 	FText FilterText;
+
+	/** Function graph node registry to find coneected curves */
+	TSharedPtr<FRigVMEdGraphNodeRegistry> EdGraphNodeFunctionRegistry;
 
 	/** Commands that are bound to delegates*/
 	TSharedPtr<FUICommandList> UICommandList;
