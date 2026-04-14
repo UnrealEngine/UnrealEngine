@@ -3573,17 +3573,20 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 				});
 
 		const FMetaHumanCharacterSkinSettings& SkinSettings = CharacterData->SkinSettings.IsSet() ? CharacterData->SkinSettings.GetValue() : InCharacter->SkinSettings;
-		UpdateSkinTextures(CharacterData, SkinSettings.Skin, FinalSkinTextureSet);
+		if (SkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+		{
+			UpdateSkinTextures(CharacterData, SkinSettings.Skin, FinalSkinTextureSet);
 
-		const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
-		ApplyMakeupSettings(CharacterData, MakeupSettings);
+			const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
+			ApplyMakeupSettings(CharacterData, MakeupSettings);
 
-		const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
-		ApplyEyesSettings(CharacterData, EyesSettings);
+			const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
+			ApplyEyesSettings(CharacterData, EyesSettings);
 
-		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, SkinSettings);
-		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
-		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
+			FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(CharacterData->HeadMaterials, CharacterData->BodyMaterial, SkinSettings);
+			FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Eyelashes, InCharacter->ViewportSettings.bAlwaysUseHairCards);
+			FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
+		}
 	}
 
 	if(InPreviewMaterial != EMetaHumanCharacterSkinPreviewMaterial::Gray && CharacterData->OnPreviewMaterialChangedDelegate.IsBound())
@@ -4078,12 +4081,15 @@ void UMetaHumanCharacterEditorSubsystem::OnHighResolutionBodyTexturesRequestComp
 					.Body = InMetaHumanCharacter->BodyTextures
 				});
 
-		// Update the Body Material Parameters
-		FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials( InMetaHumanCharacter->SkinSettings.Skin,
-																		   FaceTextureSynthesizer,
-																		   FinalFaceTextureSet.Body,
-																		   CharacterData->HeadMaterials,
-																		   CharacterData->BodyMaterial);
+		if (InMetaHumanCharacter->SkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+		{
+			// Update the Body Material Parameters
+			FMetaHumanCharacterBodyTextureUtils::GetSkinToneAndUpdateMaterials( InMetaHumanCharacter->SkinSettings.Skin,
+																			   FaceTextureSynthesizer,
+																			   FinalFaceTextureSet.Body,
+																			   CharacterData->HeadMaterials,
+																			   CharacterData->BodyMaterial);
+		}
 	}
 
 	const FText Message = FText::Format(LOCTEXT("DownloadSourceBodyTexturesCompleted", "Download of source body textures finished in {0} seconds"), ElapsedTime);
@@ -4204,7 +4210,9 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 		// ensure that we only call EvaluateState once by combining eyelash and teeth updates
 		ApplyEyelashesAndTeethPropertiesToFaceState(CharacterData, InHeadModelSettings.Eyelashes, InHeadModelSettings.Teeth, bUpdateEyelashesVariant, bUpdateTeethVariant, GetUpdateOptionForEditing());
 	}
-	if (bUpdateEyelashesMaterials || bUpdateEyelashesVariant || bToggleEyelashesGrooms)
+	if ((bUpdateEyelashesMaterials || bUpdateEyelashesVariant || bToggleEyelashesGrooms)
+		&& CharacterData->SkinSettings.IsSet()
+		&& CharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 	{
 		FMetaHumanCharacterSkinMaterials::ApplyEyelashesPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Eyelashes, bAlwaysUseCards);
 	}
@@ -4212,7 +4220,9 @@ void UMetaHumanCharacterEditorSubsystem::ApplyHeadModelSettings(TNotNull<UMetaHu
 	{
 		ToggleEyelashesGrooms(InCharacter, InHeadModelSettings.Eyelashes);
 	}
-	if (bUpdateTeethMaterials)
+	if (bUpdateTeethMaterials
+		&& CharacterData->SkinSettings.IsSet()
+		&& CharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 	{
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InHeadModelSettings.Teeth);
 	}
@@ -4365,11 +4375,14 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		}
 	}	
 
-	const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
-	ApplyEyesSettings(CharacterData, EyesSettings);
+	if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	{
+		const FMetaHumanCharacterEyesSettings& EyesSettings = CharacterData->EyesSettings.IsSet() ? CharacterData->EyesSettings.GetValue() : InCharacter->EyesSettings;
+		ApplyEyesSettings(CharacterData, EyesSettings);
 
-	const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
-	ApplyMakeupSettings(CharacterData, MakeupSettings);
+		const FMetaHumanCharacterMakeupSettings& MakeupSettings = CharacterData->MakeupSettings.IsSet() ? CharacterData->MakeupSettings.GetValue() : InCharacter->MakeupSettings;
+		ApplyMakeupSettings(CharacterData, MakeupSettings);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
@@ -4391,6 +4404,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 			const FMetaHumanCharacterSkinSettings& OldSettings = InCharacterData->SkinSettings.GetValue();
 			bMaterialOverridesChanged =
 				(OldSettings.TextureMaterialOverrides.bEnableMaterialOverrides != InSkinSettings.TextureMaterialOverrides.bEnableMaterialOverrides)
+				|| (OldSettings.TextureMaterialOverrides.bInheritUIParamsAndSrcTextures != InSkinSettings.TextureMaterialOverrides.bInheritUIParamsAndSrcTextures)
 				|| (OldSettings.TextureMaterialOverrides.MaterialOverrides != InSkinSettings.TextureMaterialOverrides.MaterialOverrides);
 		}
 		else
@@ -4404,27 +4418,30 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 		}
 	}
 
-	// If the properties that affect texture synthesis have changed, re-run TS now. Any high
-	// res textures that have been downloaded will be discarded.
-	//
-	// Callers should detect when high res textures will be discarded and prompt the user to
-	// confirm before calling this function.
-	if (bInForceUseExistingTextures
-		|| (InCharacterData->SkinSettings.IsSet()
-			&& InCharacterData->SkinSettings.GetValue().Skin == InSkinSettings.Skin))
+	if (InSkinSettings.TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
 	{
-		UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, InFinalSkinTextureSet);
-	}
-	else if (FaceTextureSynthesizer.IsValid())
-	{
-		ApplySkinProperties(InCharacterData, InSkinSettings.Skin, InOutSynthesizedFaceTextures, InFinalSkinTextureSet.Body);
-		bOutTexturesHaveBeenRegenerated = true;
-	}
+		// If the properties that affect texture synthesis have changed, re-run TS now. Any high
+		// res textures that have been downloaded will be discarded.
+		//
+		// Callers should detect when high res textures will be discarded and prompt the user to
+		// confirm before calling this function.
+		if (bInForceUseExistingTextures
+			|| (InCharacterData->SkinSettings.IsSet()
+				&& InCharacterData->SkinSettings.GetValue().Skin == InSkinSettings.Skin))
+		{
+			UpdateSkinTextures(InCharacterData, InSkinSettings.Skin, InFinalSkinTextureSet);
+		}
+		else if (FaceTextureSynthesizer.IsValid())
+		{
+			ApplySkinProperties(InCharacterData, InSkinSettings.Skin, InOutSynthesizedFaceTextures, InFinalSkinTextureSet.Body);
+			bOutTexturesHaveBeenRegenerated = true;
+		}
 
-	// Apply the skin material parameters to the face and body materials
-	if (/*InCharacterData->HeadMaterials && */InCharacterData->BodyMaterial)
-	{
-		FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
+		// Apply the skin material parameters to the face and body materials
+		if (/*InCharacterData->HeadMaterials && */InCharacterData->BodyMaterial)
+		{
+			FMetaHumanCharacterSkinMaterials::ApplySkinParametersToMaterials(InCharacterData->HeadMaterials, InCharacterData->BodyMaterial, InSkinSettings);
+		}
 	}
 
 	InCharacterData->SkinSettings = InSkinSettings;
@@ -4458,6 +4475,12 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TSharedRef<FMetaHuman
 {
 	// Store the eye settings in the character data
 	InCharacterData->EyesSettings = InEyesSettings;
+
+	if (InCharacterData->SkinSettings.IsSet()
+		&& !InCharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	{
+		return;
+	}
 
 	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
 	{
@@ -4509,6 +4532,12 @@ void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TNotNull<UMetaHuman
 void UMetaHumanCharacterEditorSubsystem::ApplyMakeupSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterMakeupSettings& InMakeupSettings)
 {
 	InCharacterData->MakeupSettings = InMakeupSettings;
+
+	if (InCharacterData->SkinSettings.IsSet()
+		&& !InCharacterData->SkinSettings.GetValue().TextureMaterialOverrides.ShouldInheritUIParamsAndSrcTextures())
+	{
+		return;
+	}
 
 	if (!InCharacterData->HeadMaterials.Skin.IsEmpty())
 	{
