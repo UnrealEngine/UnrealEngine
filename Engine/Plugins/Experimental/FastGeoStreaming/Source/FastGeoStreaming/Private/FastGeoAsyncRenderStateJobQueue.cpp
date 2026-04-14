@@ -46,6 +46,14 @@ void FFastGeoAsyncRenderStateJobQueue::AddJob(const FJob& Job)
 		case EJobType::DestroyRenderState:
 			Job.FastGeo->OnDestroyRenderStateBegin_GameThread();
 			break;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		case EJobType::DeferredCreateRenderState:
+			Job.FastGeo->OnDeferredCreateRenderStateBegin_GameThread();
+			break;
+		case EJobType::RecreateRenderState:
+			Job.FastGeo->OnRecreateRenderStateBegin_GameThread();
+			break;
+#endif
 		}
 	}
 }
@@ -96,7 +104,6 @@ void FFastGeoAsyncRenderStateJobQueue::Launch()
 void FFastGeoAsyncRenderStateJobQueue::OnUpdateLevelStreamingDone()
 {
 	TriggerIsReadyToRunAsyncTasksEvent();
-
 }
 
 void FFastGeoAsyncRenderStateJobQueue::TriggerIsReadyToRunAsyncTasksEvent()
@@ -198,6 +205,20 @@ void FFastGeoAsyncRenderStateJobQueue::FJob::Execute() const
 			FastGeo->OnDestroyRenderState_Concurrent();
 		}
 		break;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		case EJobType::DeferredCreateRenderState:
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::DeferredCreateRenderState);
+			FastGeo->OnDeferredCreateRenderState_Concurrent();
+		}
+		break;
+		case EJobType::RecreateRenderState:
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoAsyncRenderStateJobQueue::RecreateRenderState);
+			FastGeo->OnRecreateRenderState_Concurrent();
+		}
+		break;
+#endif
 		}
 	}
 }
@@ -217,6 +238,14 @@ void FFastGeoAsyncRenderStateJobQueue::FJob::OnPostExecute_GameThread() const
 		case EJobType::DestroyRenderState:
 			FastGeo->OnDestroyRenderStateEnd_GameThread();
 			break;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		case EJobType::DeferredCreateRenderState:
+			FastGeo->OnDeferredCreateRenderStateEnd_GameThread();
+			break;
+		case EJobType::RecreateRenderState:
+			FastGeo->OnRecreateRenderStateEnd_GameThread();
+			break;
+#endif
 		}
 	}
 }

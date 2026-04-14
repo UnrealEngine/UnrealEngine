@@ -17,7 +17,11 @@ struct FFastGeoAsyncRenderStateJobQueue
 	{
 		PrecachePSOs,
 		CreateRenderState,
-		DestroyRenderState
+		DestroyRenderState,
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		DeferredCreateRenderState,
+		RecreateRenderState,
+#endif
 	};
 
 	struct FJob

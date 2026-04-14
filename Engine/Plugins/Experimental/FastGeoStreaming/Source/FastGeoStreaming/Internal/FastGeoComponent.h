@@ -95,6 +95,8 @@ public:
 	virtual void PrecachePSOs_Concurrent() {}
 	virtual FPSOPrecacheComponentData& GetPSOPrecacheComponentData() = 0;
 	virtual const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const = 0;
+	// Returns true if the proxy was created with a fallback material and needs recreation when PSO completes.
+	virtual bool NeedsPSORecreate() const { return false; }
 #endif
 
 protected:

@@ -118,6 +118,7 @@ public:
 	virtual void PrecachePSOs_Concurrent() override;
 	virtual FPSOPrecacheComponentData& GetPSOPrecacheComponentData() override { return PSOPrecacheComponentData; }
 	virtual const FPSOPrecacheComponentData& GetPSOPrecacheComponentData() const override { return PSOPrecacheComponentData; }
+	virtual bool NeedsPSORecreate() const override { return bCreatedWithPSOFallbackMaterial; }
 #endif
 	bool CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority NewPSOPrecachePriority = EPSOPrecachePriority::High);
 	//~End FFastGeoComponent interface
@@ -199,6 +200,10 @@ protected:
 
 	/** All PSO related data for the component */
 	FPSOPrecacheComponentData PSOPrecacheComponentData;
+
+	// True when the proxy was created with a fallback material (UseFallbackMaterialUntilPSOPrecached).
+	// Used by OnComponentPSOPrecacheCompleted to know this component needs a recreate when PSO completes.
+	bool bCreatedWithPSOFallbackMaterial = false;
 #endif
 	UFastGeoSurrogateComponent* GetSurrogateComponent() const;
 
