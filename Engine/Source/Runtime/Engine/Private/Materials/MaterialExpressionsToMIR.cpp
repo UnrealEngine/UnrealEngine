@@ -2209,8 +2209,15 @@ static FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffs
 					break;
 
 				default:
-					// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
-					Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_") << MIR::ExternTag_DD << TEXT(')');
+					// Camera-relative variants use float vectors others require promotion to LWC.
+					if (WorldPositionShaderOffset == WPT_Default || WorldPositionShaderOffset == WPT_ExcludeAllShaderOffsets)
+					{
+						Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_") << MIR::ExternTag_DD << TEXT(')');
+					}
+					else
+					{
+						Printer << TEXTVIEW("Parameters.WorldPosition_") << MIR::ExternTag_DD;
+					}
 					break;
 			}
 		}
