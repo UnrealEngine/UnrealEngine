@@ -2,14 +2,11 @@
 
 #include "TakesUtils.h"
 #include "AssetRegistry/AssetData.h"
-#include "TakesCoreLog.h"
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
-#include "ILevelSequenceEditorToolkit.h"
 #include "LevelSequence.h"
 #include "Math/Range.h"
-#include "MovieScene.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneTimeHelpers.h"
 #include "Sections/MovieSceneCameraCutSection.h"
@@ -20,6 +17,10 @@
 #include "ITakeRecorderSourcesManager.h"
 
 #include "Serialization/ArchiveReplaceOrClearExternalReferences.h"
+
+#if WITH_EDITOR
+#include "ILevelSequenceEditorToolkit.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "TakesUtils"
 
@@ -98,6 +99,54 @@ static void LogRemovedExternalObjects(UObject* ReferencingObject, const TArray<U
 }
 
 
+FString SanitizeInvalidChars(const FString& InText, const TCHAR* InvalidChars)
+{
+	FString SanitizedText = InText;
+
+	const TCHAR* InvalidChar = InvalidChars ? InvalidChars : TEXT("");
+	while (*InvalidChar)
+	{
+		SanitizedText.ReplaceCharInline(*InvalidChar, TCHAR('_'), ESearchCase::CaseSensitive);
+		++InvalidChar;
+	}
+
+	return SanitizedText;
+}
+
+FString SanitizeObjectName(const FString& InObjectName)
+{
+	return SanitizeInvalidChars(InObjectName, INVALID_OBJECTNAME_CHARACTERS);
+}
+
+FString SanitizePackageName(const FString& InPackageName)
+{
+	FString SanitizedName = SanitizeInvalidChars(InPackageName, INVALID_LONGPACKAGE_CHARACTERS);
+
+	// Coalesce multiple contiguous slashes into a single slash
+	int32 CharIndex = 0;
+	while (CharIndex < SanitizedName.Len())
+	{
+		if (SanitizedName[CharIndex] == TEXT('/'))
+		{
+			int32 SlashCount = 1;
+			while (CharIndex + SlashCount < SanitizedName.Len() &&
+				SanitizedName[CharIndex + SlashCount] == TEXT('/'))
+			{
+				SlashCount++;
+			}
+
+			if (SlashCount > 1)
+			{
+				SanitizedName.RemoveAt(CharIndex + 1, SlashCount - 1, EAllowShrinking::No);
+			}
+		}
+
+		CharIndex++;
+	}
+
+	return SanitizedName;
+}
+
 /** Helper function - get the first PIE world (or first PIE client world if there is more than one) */
 UWorld* GetFirstPIEWorld()
 {
@@ -162,10 +211,12 @@ void ResetViewAndWorkRange(UMovieScene* InMovieScene)
 	const double OutputViewSize = PlayRange.Size<FFrameNumber>() / TickResolution;
 	const double OutputChange = OutputViewSize * 0.1;
 
+#if WITH_EDITOR
 	TRange<double> NewRange = UE::MovieScene::ExpandRange(PlayRange / TickResolution, OutputChange);
 	FMovieSceneEditorData& EditorData = InMovieScene->GetEditorData();
 	EditorData.ViewStart = EditorData.WorkStart = NewRange.GetLowerBoundValue();
 	EditorData.ViewEnd = EditorData.WorkEnd = NewRange.GetUpperBoundValue();
+#endif // WITH_EDITOR
 }
 
 void CleanupExternalReferences(UObject* InObject, UPackage* InPackage)
@@ -290,6 +341,7 @@ UWorld* DiscoverSourceWorld()
 	return SourceWorld;
 }
 
+#if WITH_EDITOR
 TSharedPtr<ISequencer> OpenSequencer(ULevelSequence* LevelSequence, FText* OutError)
 {
 	TSharedPtr<ISequencer> Sequencer;
@@ -317,12 +369,21 @@ FQualifiedFrameTime GetRecordTime(TSharedPtr<ISequencer> Sequencer, ULevelSequen
 {
 	FQualifiedFrameTime RecordTime;
 
-	if (Sequencer.IsValid())
-	{
-		// Sequencer handles time dilation.
-		RecordTime = Sequencer->GetGlobalTime();
-	}
-	else if (SequenceAsset)
+	// Sequencer handles time dilation.
+	RecordTime = Sequencer.IsValid()
+		? Sequencer->GetGlobalTime()
+		: GetRecordTime(SequenceAsset, TimecodeAtStart, bStartAtCurrentTimecode, TimeDilation);
+
+	return RecordTime;
+}
+#endif // WITH_EDITOR
+
+FQualifiedFrameTime GetRecordTime(ULevelSequence* SequenceAsset,
+	const FTimecode& TimecodeAtStart, bool bStartAtCurrentTimecode, float TimeDilation)
+{
+	FQualifiedFrameTime RecordTime;
+
+	if (SequenceAsset)
 	{
 		if (UMovieScene* MovieScene = SequenceAsset->GetMovieScene())
 		{
@@ -359,7 +420,14 @@ FGuid ResolveActorFromSequence(const AActor* InActor, const ULevelSequence* Curr
 	for (int32 PossessableCount = 0; PossessableCount < MovieScene->GetPossessableCount(); ++PossessableCount)
 	{
 		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(PossessableCount);
+	#if WITH_EDITOR
+		// GetActorLabel is an editor only function, so for runtime, use just the name directly.
+		// When we have a better way of identifying actors without their labels, this will need updating.
 		if (Possessable.GetName() == InActor->GetActorLabel())
+	#else // WITH_EDITOR
+		if (Possessable.GetName() == InActor->GetName())
+	#endif // WITH_EDITOR
+
 		{
 			return Possessable.GetGuid();
 		}

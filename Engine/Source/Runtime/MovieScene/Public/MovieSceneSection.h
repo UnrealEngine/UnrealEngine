@@ -798,11 +798,9 @@ public:
 	UPROPERTY(EditAnywhere, Category="Section")
 	FMovieSceneFrameRange SectionRange;
 
-#if WITH_EDITORONLY_DATA
 	/** The timecode at which this movie scene section is based (ie. when it was recorded) */
 	UPROPERTY(EditAnywhere, Category="Section")
 	FMovieSceneTimecodeSource TimecodeSource;
-#endif
 
 	/** Optional dynamic condition for whether this section evaluates at runtime. */
 	UPROPERTY(EditAnywhere, Category="Section")

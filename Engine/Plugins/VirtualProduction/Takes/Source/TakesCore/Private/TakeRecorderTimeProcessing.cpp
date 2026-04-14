@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TakeRecorderTimeProcessing.h"
 
@@ -63,10 +63,12 @@ void ProcessRecordedTimes(ULevelSequence* InSequence, UMovieSceneTakeTrack* Take
 		TakeSection->TimecodeSource = EarliestTimecodeSource;
 	}
 
+#if WITH_EDITORONLY_DATA
 	if (UTakeMetaData* TakeMetaData = InSequence->FindMetaData<UTakeMetaData>())
 	{
 		TakeSection->Slate.SetDefault(FString::Printf(TEXT("%s_%d"), *TakeMetaData->GetSlate(), TakeMetaData->GetTakeNumber()));
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	if (TakeSection->GetAutoSizeRange().IsSet())
 	{
