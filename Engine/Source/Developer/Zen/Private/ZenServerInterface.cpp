@@ -684,6 +684,10 @@ static bool RunZenUtilityElevated(const FString& UtilityPath, const FString& Com
 	ElevatedCommandLine = UtilityPath + TEXT(" ") + CommandLine;
 	ElevatedUtilityPath = TEXT("pkexec");
 #endif
+#if PLATFORM_MAC
+	ElevatedUtilityPath = UtilityPath;
+	ElevatedCommandLine = CommandLine;
+#endif
 
 	if (PassthroughArgs != TEXT(""))
 	{
