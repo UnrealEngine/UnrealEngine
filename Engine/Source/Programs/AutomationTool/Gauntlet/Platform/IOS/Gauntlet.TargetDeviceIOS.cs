@@ -57,15 +57,13 @@ namespace Gauntlet
 			public string UUID;
 			public int IOSMajorVersion;
 			public bool bConnected;
-			public string IPAddress;
 			public ITargetDevice AssignedDevice;
 			public bool IsAssigned => AssignedDevice != null;
-			public ConnectedDevice(string UUID, int IOSMajorVersion, bool bConnected, string IPAddress = null)
+			public ConnectedDevice(string UUID, int IOSMajorVersion, bool bConnected)
 			{
 				this.UUID = UUID;
 				this.IOSMajorVersion = IOSMajorVersion;
 				this.bConnected = bConnected;
-				this.IPAddress = IPAddress;
 			}
 		}
 
@@ -104,8 +102,6 @@ namespace Gauntlet
 
 		#region ITargetDevice
 		public string Name { get; protected set; }
-
-		public string IPAddress { get; protected set; }
 
 		public UnrealTargetPlatform? Platform => UnrealTargetPlatform.IOS;
 
@@ -213,23 +209,6 @@ namespace Gauntlet
 			}
 
 			ConnectedDevices[UUID].AssignedDevice = this;
-			IPAddress = ConnectedDevices[UUID].IPAddress;
-
-			// If IP address is not available from device list, try to query it directly
-			if (string.IsNullOrEmpty(IPAddress) && UseDeviceCtl)
-			{
-				Log.Info("Attempting to query device {0} for WiFi IP address...", UUID);
-				IPAddress = QueryDeviceIPAddress(UUID);
-				if (!string.IsNullOrEmpty(IPAddress))
-				{
-					Log.Info("Found WiFi IP address for device {0}: {1}", UUID, IPAddress);
-					ConnectedDevices[UUID].IPAddress = IPAddress;
-				}
-				else
-				{
-					Log.Verbose("Could not determine WiFi IP address for device {0}", UUID);
-				}
-			}
 
 			if (XCodeMajorVersion < 15)
 			{
@@ -1482,33 +1461,6 @@ namespace Gauntlet
 			return bIsConnected;
 		}
 
-		/// <summary>
-		/// Query the IP address of an iOS device from Megazord API using its UUID
-		/// </summary>
-		/// <param name="DeviceUUID">The device UUID/serial number</param>
-		/// <returns>IP address string if found, null otherwise</returns>
-		private static string QueryDeviceIPAddress(string DeviceUUID)
-		{
-			try
-			{
-				// Call Megazord API asynchronously and wait for result
-				System.Threading.Tasks.Task<string> IPAddressTask = MegazordService.GetDeviceIPAddressAsync(DeviceUUID);
-				IPAddressTask.Wait();
-
-				return IPAddressTask.Result;
-			}
-			catch (System.AggregateException ex)
-			{
-				Log.Verbose("Failed to query Megazord for device IP address: {0}", ex.InnerException?.Message ?? ex.Message);
-				return null;
-			}
-			catch (Exception ex)
-			{
-				Log.Verbose("Failed to query Megazord for device IP address: {0}", ex.Message);
-				return null;
-			}
-		}
-
 		// DEPRECATED
 		public IAppInstall InstallApplication(UnrealAppConfig AppConfig)
 		{
@@ -1716,21 +1668,6 @@ namespace Gauntlet
 			catch (Exception Ex)
 			{
 				Log.Error(KnownLogEvents.Gauntlet_DeviceEvent, "Failed to move artifacts out of temp directory:\n{Exception}", Ex.Message);
-			}
-
-			// Copy Appium screenshots to artifact directory
-			if (IOSDevice.AppiumContainer != null && AppiumContainer.Enabled)
-			{
-				try
-				{
-					string ScreenshotsDir = Path.Combine(DestinationArtifactPath, "Screenshots");
-					Log.Info("Copying Appium screenshots to artifact directory: {0}", ScreenshotsDir);
-					IOSDevice.AppiumContainer.StopMonitorLoop(ScreenshotsDir);
-				}
-				catch (Exception Ex)
-				{
-					Log.Warning("Failed to copy Appium screenshots to artifact directory: {0}", Ex.Message);
-				}
 			}
 		}
 	}
