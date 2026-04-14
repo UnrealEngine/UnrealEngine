@@ -3,6 +3,7 @@
 #include "Verse/VersePathRegistry.h"
 
 #include "AssetRegistryPrivate.h"
+#include "Async/ParallelFor.h"
 #include "Containers/StringFwd.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
@@ -10,13 +11,15 @@
 #include "Misc/Paths.h"
 #include "Serialization/Archive.h"
 
+DEFINE_LOG_CATEGORY(LogVersePathRegistry);
+
 FAutoConsoleCommand StaticVersePathRegistryDump(
 	TEXT("VersePathRegistry.Dump"), 
 	TEXT("Dumps paths in the Verse Path Registry.\n")
 	TEXT("Args: [<Path>] [-children] [-file]\n")
 	TEXT("\tPath: Verse path to dump. If not provided, all registry paths are dumped\n")
 	TEXT("\t-children: Prints all child paths for the provided path\n")
-	TEXT("\t-file: Output is print to a file instead of console\n"),
+	TEXT("\t-file: Output is printed to a file instead of console\n"),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 	{
 		UE::VersePathRegistry::FVersePathRegistry& Registry = UE::VersePathRegistry::FVersePathRegistry::Get();
@@ -32,7 +35,7 @@ FAutoConsoleCommand StaticVersePathRegistryDump(
 		const int32 OptionCount = bPrintChildren + bPrintToFile;
 		if (Args.Num() > (OptionCount + 1 /*Path Argument*/))
 		{
-			UE_LOGF(LogAssetRegistry, Error, "Too many arguments passed. Expected: '[<Path>] [-children] [-file]'");
+			UE_LOGF(LogVersePathRegistry, Error, "Too many arguments passed. Expected: '[<Path>] [-children] [-file]'");
 			return;
 		}
 
@@ -45,7 +48,7 @@ FAutoConsoleCommand StaticVersePathRegistryDump(
 		
 		if (!Path.IsEmpty() && Path[0] != TEXT('/'))
 		{
-			UE_LOGF(LogAssetRegistry, Error, "The first argument must be the verse path to dump, which should always start with a '/'.");
+			UE_LOGF(LogVersePathRegistry, Error, "The first argument must be the verse path to dump, which should always start with a '/'.");
 			return;
 		}
 
@@ -56,10 +59,10 @@ FAutoConsoleCommand StaticVersePathRegistryDump(
 			Ar.Reset(IFileManager::Get().CreateFileWriter(*OutputPath));
 			if (!Ar)
 			{
-				UE_LOGF(LogAssetRegistry, Error, "Failed to create file %ls", *OutputPath);
+				UE_LOGF(LogVersePathRegistry, Error, "Failed to create file %ls", *OutputPath);
 				return;
 			}
-			UE_LOGF(LogAssetRegistry, Display, "Writing output to %ls", *OutputPath);
+			UE_LOGF(LogVersePathRegistry, Display, "Writing output to %ls", *OutputPath);
 		}
 		Registry.Dump(Path, bPrintChildren, MoveTemp(Ar));
 	}));
@@ -75,7 +78,7 @@ FAutoConsoleCommand StaticVersePathRegistryCanAccess(
 
 			if (Args.Num() < 2)
 			{
-				UE_LOGF(LogAssetRegistry, Error, "Two path arguments are expected to VersePathRegistry.CanAccess: <ContextPath> <TargetPath>");
+				UE_LOGF(LogVersePathRegistry, Error, "Two path arguments are expected to VersePathRegistry.CanAccess: <ContextPath> <TargetPath>");
 				return;
 			}
 			const FString& ContextPath = Args[0];
@@ -84,13 +87,13 @@ FAutoConsoleCommand StaticVersePathRegistryCanAccess(
 
 			if (Registry.FindPath(ContextPath).IsNull())
 			{
-				UE_LOGFMT(LogAssetRegistry, Error, "ContextPath path {ContextPath} isn't registered.", *ContextPath);
+				UE_LOGFMT(LogVersePathRegistry, Error, "ContextPath path {ContextPath} isn't registered.", *ContextPath);
 				return;
 			}
 			FPathData TargetData;
 			if (!Registry.TryGetPathData(TargetPath, TargetData))
 			{
-				UE_LOGFMT(LogAssetRegistry, Error, "TargetPath path {TargetPath} isn't registered.", *TargetPath);
+				UE_LOGFMT(LogVersePathRegistry, Error, "TargetPath path {TargetPath} isn't registered.", *TargetPath);
 				return;
 			}
 
@@ -106,7 +109,7 @@ FAutoConsoleCommand StaticVersePathRegistryCanAccess(
 				Builder.Appendf(TEXT(", CanConstruct: %s"), (Registry.CanConstruct(ContextPath, TargetPath) ? TEXT("true") : TEXT("false")));
 			}
 
-			UE_LOGFMT(LogAssetRegistry, Display, "{Builder}", Builder.ToString());
+			UE_LOGFMT(LogVersePathRegistry, Display, "{Builder}", Builder.ToString());
 		}));
 
 namespace UE::VersePathRegistry
@@ -190,7 +193,7 @@ const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const FString
 	const uint32* TargetIndex = PathToPathDataIndex.FindByHash(TargetHash, NormalizedTargetVersePath);
 	if (!ContextIndex)
 	{
-		UE_LOGFMT(LogAssetRegistry, Warning, "Context path {VersePath} does not exist in the Verse Path Registry.", ContextVersePath);
+		UE_LOGFMT(LogVersePathRegistry, Warning, "Context path {VersePath} does not exist in the Verse Path Registry.", ContextVersePath);
 		return false;
 	}
 	if (!TargetIndex)
@@ -199,8 +202,8 @@ const bool FVersePathRegistry::TryGetContextAndTargetIndicesNoLock(const FString
 		// path strings beyond using them as a key. If we end up with a mechanism to efficiently walk up a path's outer chain
 		// we could avoid storing some paths (e.g. private paths) in the registry and resolve access checks by walking path
 		// chains inside of CanAccess. This would mean we don't want to warn here since it's expected to be passed paths to things
-		// that might exist but the registry doesn't know about (but can deduce the access is simply Private by its non-existance)
-		UE_LOGFMT(LogAssetRegistry, Warning, "Target path {VersePath} does not exist in the Verse Path Registry.", TargetVersePath);
+		// that might exist but the registry doesn't know about (but can deduce the access is simply Private by its non-existence)
+		UE_LOGFMT(LogVersePathRegistry, Warning, "Target path {VersePath} does not exist in the Verse Path Registry.", TargetVersePath);
 		return false;
 	}
 
@@ -605,7 +608,7 @@ FPathHandle FVersePathRegistry::FindOrAddPath(const FStringView VersePath, bool*
 
 			if (Index)
 			{
-				return { *Index, Generations[*Index] };
+				return { *Index, PathDatas[*Index].Generation };
 			}
 			return FPathHandle::Null;
 		};
@@ -627,6 +630,7 @@ FPathHandle FVersePathRegistry::FindOrAddPath(const FStringView VersePath, bool*
 		return Handle;
 	}
 	Handle = AllocateHandleNoLock();
+	check(Handle.Index);
 	PathToPathDataIndex.EmplaceByHash(Hash, NormalizedVersePath, Handle.Index);
 	return Handle;
 }
@@ -669,235 +673,482 @@ FPathHandle FVersePathRegistry::FindPath(const FStringView VersePath) const
 	UE::TReadScopeLock _(Lock);
 	return FindPathNoLock(NormalizedVersePath);
 }
-
-void FVersePathRegistry::FixupInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle FixupHandle)
+void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle AddedHandle)
 {
-	FPathData& PathDataToFixup = PathDatas[FixupHandle.Index];
-	if (PathDataToFixup.Parent.IsBuilderHandle())
-	{
-		const FPathData& BuilderParent = Builder.GetPathData(PathDataToFixup.Parent);
-		PathDataToFixup.Parent = FindPathNoLock(BuilderParent.Path);
-	}
-	else if (!PathDataToFixup.Parent.IsNull())
-	{
-		// We have parent reference that doesn't come from the builder. Ensure our new path is marked as a child
-		// We might be adding a child for the first time so FindOrAdd to ensure the child array exists
-		ParentToChildren.FindOrAdd(PathDataToFixup.Parent.Index).Add(FixupHandle.Index);
-	}
+	FPathData& PathDataToFixup = PathDatas[AddedHandle.Index];
+	const FRegistryBuilder::FPathDesc& PathDesc = Builder.FindChecked(PathDataToFixup.Path);
 
-	if (PathDataToFixup.ClassSuper.IsBuilderHandle())
+	if (!PathDesc.Parent.IsEmpty())
 	{
-		check(PathDataToFixup.Kind == EPathKind::Class || PathDataToFixup.Kind == EPathKind::Alias);
-		const FPathData& BuilderSuper = Builder.GetPathData(PathDataToFixup.ClassSuper);
-		PathDataToFixup.ClassSuper = FindPathNoLock(BuilderSuper.Path);
-	}
-
-	for (FPathHandle& InterfaceHandle : PathDataToFixup.Interfaces)
-	{
-		check(!InterfaceHandle.IsNull());
-		if (InterfaceHandle.IsBuilderHandle())
+		PathDataToFixup.Parent = FindPathNoLock(PathDesc.Parent);
+		if (PathDataToFixup.Parent.IsNull())
 		{
-			const FPathData& BuilderInterface = Builder.GetPathData(InterfaceHandle);
-			InterfaceHandle = FindPathNoLock(BuilderInterface.Path);
-		}
-	}
-
-	for (FPathHandle& ScopeAccessHandle : PathDataToFixup.ReadScopeAccessPaths)
-	{
-		check(!ScopeAccessHandle.IsNull());
-		if (ScopeAccessHandle.IsBuilderHandle())
-		{
-			const FPathData& BuilderInterface = Builder.GetPathData(ScopeAccessHandle);
-			ScopeAccessHandle = FindPathNoLock(BuilderInterface.Path);
-		}
-	}
-
-	for (FPathHandle& ScopeAccessHandle : PathDataToFixup.WriteScopeAccessPaths)
-	{
-		check(!ScopeAccessHandle.IsNull());
-		if (ScopeAccessHandle.IsBuilderHandle())
-		{
-			const FPathData& BuilderInterface = Builder.GetPathData(ScopeAccessHandle);
-			ScopeAccessHandle = FindPathNoLock(BuilderInterface.Path);
-		}
-	}
-
-	for (FPathHandle& ScopeAccessHandle : PathDataToFixup.ConstructorScopeAccessPaths)
-	{
-		check(!ScopeAccessHandle.IsNull());
-		if (ScopeAccessHandle.IsBuilderHandle())
-		{
-			const FPathData& BuilderInterface = Builder.GetPathData(ScopeAccessHandle);
-			ScopeAccessHandle = FindPathNoLock(BuilderInterface.Path);
-		}
-	}
-}
-
-void FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Root, 
-	TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, FRegistryEvents* OutEvents)
-{
-	TSet<uint32>* ChildrenToRemove = ParentToChildren.Find(Root);
-	if (!ChildrenToRemove)
-	{
-		return;
-	}
-
-	if (OutEvents)
-	{
-		OutEvents->RemovedPaths.Reserve(OutEvents->RemovedPaths.Num() + ChildrenToRemove->Num());
-	}
-
-	for (const uint32 Child : *ChildrenToRemove)
-	{
-		RemoveSubtreeNoLock(Child, PathToUpdatedHandles, OutEvents);
-
-		if (OutEvents)
-		{
-			if (!PathToUpdatedHandles.Contains(PathDatas[Child].Path))
-			{
-				OutEvents->RemovedPaths.Emplace(Child, Generations[Child]);
-			}
-		}
-		PathToPathDataIndex.Remove(PathDatas[Child].Path);
-		FreeHandleNoLock(Child);
-	}
-
-	Roots.Remove(Root);
-	ParentToChildren.Remove(Root);
-}
-
-void FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, const uint32 BuilderRoot, const uint32 DestRoot,
-	TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles)
-{
-	const TSet<uint32>* ChildrenToAdd = Builder.Registry.ParentToChildren.Find(BuilderRoot);
-	if (!ChildrenToAdd)
-	{
-		return;
-	}
-
-	TSet<uint32> DestChildren;
-	DestChildren.Reserve(ChildrenToAdd->Num());
-	AddedHandles.Reserve(AddedHandles.Num() + ChildrenToAdd->Num());
-
-	for (const uint32 SrcChildIndex : *ChildrenToAdd)
-	{
-		const FPathData& SrcChildData = Builder.Registry.PathDatas[SrcChildIndex];
-		FPathHandle DestChildHandle = AllocateHandleNoLock();
-		if (TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(SrcChildData.Path))
-		{
-			UpdatePair->Value = DestChildHandle;
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has Parent path '%ls' that is not registered. Nulling out.",
+				*PathDesc.Path, *PathDesc.Parent);
 		}
 		else
 		{
-			AddedHandles.Add(DestChildHandle);
+			// The builder may have added a subtree that is rooted under a path already in the registry. 
+			// If so we haven't fixed up the hierarchy for this subtree's root yet so ensure that happens now.
+			ParentToChildren.FindOrAdd(PathDataToFixup.Parent.Index).Add(AddedHandle.Index);
 		}
-		
-		const uint32 DestChildIndex = DestChildHandle.Index;
-		PathDatas[DestChildIndex] = SrcChildData;
-		PathToPathDataIndex.Add(SrcChildData.Path, DestChildIndex);
-		DestChildren.Add(DestChildIndex);
-
-		AddSubtreeNoLock(Builder, SrcChildIndex, DestChildIndex, PathToUpdatedHandles, AddedHandles);
 	}
-	ParentToChildren.Add(DestRoot, MoveTemp(DestChildren));
+
+	PathDataToFixup.ClassSuper = FindPathNoLock(PathDesc.ClassSuper);
+	if (PathDataToFixup.ClassSuper.IsNull() && !PathDesc.ClassSuper.IsEmpty())
+	{
+		UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has ClassSuper path '%ls' that is not registered. Nulling out.",
+			*PathDesc.Path, *PathDesc.ClassSuper);
+	}
+
+	PathDataToFixup.Interfaces.Reset();
+	for (const FString& Path : PathDesc.Interfaces)
+	{
+		FPathHandle Handle = FindPathNoLock(Path);
+		if (Handle.IsNull())
+		{
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has Interface path '%ls' that is not registered. Nulling out.",
+				*PathDesc.Path, *Path);
+		}
+		else
+		{
+			PathDataToFixup.Interfaces.Add(Handle);
+		}
+	}
+	PathDataToFixup.Interfaces.Shrink();
+
+	PathDataToFixup.ReadScopeAccessPaths.Reset();
+	for (const FString& Path : PathDesc.ReadScopeAccessPaths)
+	{
+		FPathHandle Handle = FindPathNoLock(Path);
+		if (Handle.IsNull())
+		{
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has ReadScopeAccess path '%ls' that is not registered. Nulling out.",
+				*PathDesc.Path, *Path);
+		}
+		else
+		{
+			PathDataToFixup.ReadScopeAccessPaths.Add(Handle);
+		}
+	}
+	PathDataToFixup.ReadScopeAccessPaths.Shrink();
+
+	PathDataToFixup.WriteScopeAccessPaths.Reset();
+	for (const FString& Path : PathDesc.WriteScopeAccessPaths)
+	{
+		FPathHandle Handle = FindPathNoLock(Path);
+		if (Handle.IsNull())
+		{
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has WriteScopeAccess path '%ls' that is not registered. Nulling out.",
+				*PathDesc.Path, *Path);
+		}
+		else
+		{
+			PathDataToFixup.WriteScopeAccessPaths.Add(Handle);
+		}
+	}
+	PathDataToFixup.WriteScopeAccessPaths.Shrink();
+
+	PathDataToFixup.ConstructorScopeAccessPaths.Reset();
+	for (const FString& Path : PathDesc.ConstructorScopeAccessPaths)
+	{
+		FPathHandle Handle = FindPathNoLock(Path);
+		if (Handle.IsNull())
+		{
+			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%ls' has ConstructorScopeAccess path '%ls' that is not registered. Nulling out.",
+				*PathDesc.Path, *Path);
+		}
+		else
+		{
+			PathDataToFixup.ConstructorScopeAccessPaths.Add(Handle);
+		}
+	}
+	PathDataToFixup.ConstructorScopeAccessPaths.Shrink();
 }
 
-void FVersePathRegistry::Append(const FRegistryBuilder& Builder, FRegistryEvents* OutEvents)
+void FVersePathRegistry::FixupInternalReferencesNoLock(const uint32 IndexToFixup, const TMap<FPathHandle, FPathHandle>& UpdatedHandles)
+{
+	FPathData& PathDataToFixup = PathDatas[IndexToFixup];
+	PathDataToFixup.Parent = UpdatedHandles.FindRef(PathDataToFixup.Parent, PathDataToFixup.Parent);
+	PathDataToFixup.ClassSuper = UpdatedHandles.FindRef(PathDataToFixup.ClassSuper, PathDataToFixup.ClassSuper);
+
+	for (FPathHandle& Handle : PathDataToFixup.Interfaces)
+	{
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
+	}
+	for (FPathHandle& Handle : PathDataToFixup.ReadScopeAccessPaths)
+	{
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
+	}
+	for (FPathHandle& Handle : PathDataToFixup.WriteScopeAccessPaths)
+	{
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
+	}
+	for (FPathHandle& Handle : PathDataToFixup.ConstructorScopeAccessPaths)
+	{
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
+	}
+}
+
+bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, 
+	TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, FString>& RemovedHandlesToPath)
+{
+	bool bRemovePath = true;
+	FPathData& ParentData = PathDatas[Parent];
+	FString& ParentPath = ParentData.Path;
+	const bool bPathIsBeingUpdated = PathToUpdatedHandles.Contains(ParentPath);
+
+	// Don't change the ref-count for modules being updated
+	if (ParentData.Kind == EPathKind::Module)
+	{
+		if (bPathIsBeingUpdated)
+		{
+			bRemovePath = false;
+		}
+		else
+		{
+			// If we removed the last reference to the module remove it from the registry
+			if (int32* RefCount = ModuleToRefCount.Find(ParentData.Path))
+			{
+				if (--(*RefCount) == 0)
+				{
+					ModuleToRefCount.Remove(ParentData.Path);
+				}
+				else
+				{
+					bRemovePath = false;
+				}
+			}
+		}
+	}
+
+	if (!bRemovePath)
+	{
+		return false;
+	}
+
+	PathToPathDataIndex.Remove(ParentPath);
+	if (!bPathIsBeingUpdated)
+	{
+		const FPathHandle ParentHandle = { Parent, PathDatas[Parent].Generation };
+		const uint32 Hash = GetTypeHash(ParentHandle);
+		if (!RemovedHandlesToPath.ContainsByHash(Hash, ParentHandle))
+		{
+			RemovedHandlesToPath.AddByHash(Hash, ParentHandle, MoveTemp(ParentPath));
+		}
+	}
+	FreeHandleNoLock(Parent);
+
+	// Take a copy as we will be mutating ParentToChildren as we recurse
+	TSet<uint32> ChildrenToRemove;
+	if (!ParentToChildren.RemoveAndCopyValue(Parent, ChildrenToRemove))
+	{
+		return bRemovePath;
+	}
+
+	RemovedHandlesToPath.Reserve(RemovedHandlesToPath.Num() + ChildrenToRemove.Num());
+	for (const uint32 Child : ChildrenToRemove)
+	{
+		RemoveSubtreeNoLock(Child, PathToUpdatedHandles, RemovedHandlesToPath);
+	}
+
+	return bRemovePath;
+}
+
+uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
+	TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles)
+{
+	const FRegistryBuilder::FPathDesc& SrcParentData = Builder.PathDescs.Get(BuilderParentId);
+	TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(SrcParentData.Path);
+	const bool bPathIsBeingUpdated = !!UpdatePair;
+
+	// Special handling for modules. Modules are shared across packages, so we need to refcount them so we don't 
+	// remove them and their children unless there are no packages referring to them. Otherwise, removing a module might remove all valid 
+	// paths under it incorrectly. Even if we don't add a new Module path handle here, we still want to add all children the builder
+	// has specified as we are appending nodes for this package even if the module is shared amongst other packages.
+	bool bAddPath = true;
+	if (SrcParentData.Kind == EPathKind::Module)
+	{
+		if (bPathIsBeingUpdated)
+		{
+			bAddPath = false;
+		}
+		else
+		{
+			int32& RefCount = ModuleToRefCount.FindOrAdd(SrcParentData.Path);
+			if (RefCount++ != 0)
+			{
+				bAddPath = false;
+			}
+		}
+	}
+
+	FPathHandle DestParentHandle;
+	if (bPathIsBeingUpdated)
+	{
+		check(UpdatePair);
+		if (bAddPath)
+		{
+			DestParentHandle = AllocateHandleNoLock();
+			UpdatePair->Value = DestParentHandle;
+		}
+		else
+		{
+			DestParentHandle = UpdatePair->Key;
+			PathToUpdatedHandles.Remove(SrcParentData.Path);
+		}
+	}
+	else
+	{
+		DestParentHandle = AllocateHandleNoLock();
+		AddedHandles.Add(DestParentHandle);
+	}
+
+	const uint32 DestParentIndex = DestParentHandle.Index;
+	if (bAddPath)
+	{
+		// We can't assign all fields since we don't know the path handle for all paths yet
+		// but we can fill in all non-pathhandle fields and fixup the rest later
+		FPathData& DestParentData = PathDatas[DestParentIndex];
+		DestParentData.Path = SrcParentData.Path;
+		DestParentData.Kind = SrcParentData.Kind;
+		DestParentData.ReadAccess = SrcParentData.ReadAccess;
+		DestParentData.WriteAccess = SrcParentData.WriteAccess;
+		DestParentData.ConstructorAccess = SrcParentData.ConstructorAccess;
+		DestParentData.Flags = SrcParentData.Flags;
+
+		// We don't know the parent handle yet but we don't want to signal this is a root path either
+		// if the current Parent is Null, so set Parent to an invalid handle (0 index but > 0 generation).
+		// In append we will determine if the parent is Null or not to determine if this is a root.
+		DestParentData.Parent = SrcParentData.Parent.IsEmpty() ? FPathHandle::Null : FPathHandle{0, 1};
+
+		PathToPathDataIndex.Add(SrcParentData.Path, DestParentIndex);
+	}
+
+	const TSet<FSetElementId, FRegistryBuilder::FSetElementIdFuncs>* ChildrenToAdd = Builder.ParentToChildren.Find(BuilderParentId);
+	if (ChildrenToAdd)
+	{
+		TSet<uint32> DestChildren;
+		DestChildren.Reserve(ChildrenToAdd->Num());
+		AddedHandles.Reserve(AddedHandles.Num() + ChildrenToAdd->Num());
+
+		for (const FSetElementId SrcChildId : *ChildrenToAdd)
+		{
+			const uint32 DestChildIndex = AddSubtreeNoLock(Builder, SrcChildId, PathToUpdatedHandles, AddedHandles);
+			DestChildren.Add(DestChildIndex);
+		}
+		TSet<uint32>& ExistingDestChildren = ParentToChildren.FindOrAdd(DestParentIndex);
+		ExistingDestChildren.Append(MoveTemp(DestChildren));
+	}
+	return DestParentIndex;
+}
+
+void FVersePathRegistry::CollectPackageRoots(const FRegistryBuilder& Builder, TSet<uint32>& OutPackageRoots)
+{
+	check(!Builder.bRebuildHierarchy);
+	OutPackageRoots.Reset();
+	TArray<FSetElementId, TInlineAllocator<64>> Stack;
+	for (const FSetElementId Root : Builder.Roots)
+	{
+		Stack.Push(Root);
+	}
+
+	while (Stack.Num() > 0)
+	{
+		const FSetElementId ParentBuilderId = Stack.Pop();
+		check(Builder.PathDescs.IsValidId(ParentBuilderId));
+
+		const FRegistryBuilder::FPathDesc& ParentDesc = Builder.PathDescs.Get(ParentBuilderId);
+		// For now, roots will always be modules, but once dynamic field support is added
+		// this check will likely become invalid and need to be updated
+		check(ParentDesc.Kind == EPathKind::Module);
+
+		FPathHandle ParentHandle = FindPathNoLock(ParentDesc.Path);
+		check(!ParentHandle.IsNull());
+		OutPackageRoots.Add(ParentHandle.Index);
+
+		if (const TSet<FSetElementId, FRegistryBuilder::FSetElementIdFuncs>* Children = Builder.ParentToChildren.Find(ParentBuilderId))
+		{
+			for (FSetElementId ChildBuilderId : *Children)
+			{
+				const FRegistryBuilder::FPathDesc& ChildDesc = Builder.PathDescs.Get(ChildBuilderId);
+				if (ChildDesc.Kind == EPathKind::Module)
+				{
+					Stack.Push(ChildBuilderId);
+				}
+				else
+				{
+					FPathHandle ChildHandle = FindPathNoLock(ChildDesc.Path);
+					check(!ChildHandle.IsNull());
+					OutPackageRoots.Add(ChildHandle.Index);
+				}				
+			}
+		}
+	}
+	OutPackageRoots.Shrink();
+}
+
+void FVersePathRegistry::Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents)
 {
 	if (!Builder.Num())
 	{
 		return;
 	}
 
-	UE::TWriteScopeLock _(Lock);
-	TMap<FString, TPair<FPathHandle, FPathHandle>> PathToUpdatedHandles;
+	FRegistryEvents LocalEvents;
+	FRegistryEvents* Events = OutEvents ? OutEvents : &LocalEvents;
+
 	TArray<FPathHandle> AddedHandles;
-	AddedHandles.Reserve(Builder.Registry.Roots.Num());
-
-	for (const TPair<FString, uint32>& BuilderData : Builder.Registry.PathToPathDataIndex)
+	TMap<FPathHandle, FString> RemovedHandlesToPath;
+	TMap<FPathHandle, FPathHandle> UpdatedHandles;
 	{
-		if (uint32* Index = PathToPathDataIndex.Find(BuilderData.Key))
-		{
-			// Only store key as we don't know the updated handle value yet
-			TPair<FPathHandle, FPathHandle> UpdatePair;
-			UpdatePair.Key = { *Index, 0 };
-			PathToUpdatedHandles.Add(BuilderData.Key, MoveTemp(UpdatePair));
-		}
-	}
+		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append);
+		Builder.BuildHierarchy();
 
-	// Remove all paths under the roots we are about to add
-	for (const uint32 BuilderRootIndex : Builder.Registry.Roots)
-	{
-		const FPathData& BuilderRoot = Builder.Registry.PathDatas[BuilderRootIndex];
+		UE::TWriteScopeLock _(Lock);
+		TMap<FString, TPair<FPathHandle, FPathHandle>> PathToUpdatedHandles;
+		AddedHandles.Reserve(Builder.Roots.Num());
 
-		// Remove old root
-		uint32 RootIndexToRemove;
-		if (PathToPathDataIndex.RemoveAndCopyValue(BuilderRoot.Path, RootIndexToRemove))
+		// Determine which paths are being updated (i.e. exist in the builder and the registry)
+		int32 NumNewPaths = 0;
+		for (const FRegistryBuilder::FPathDesc& PathDesc : Builder.PathDescs)
 		{
-			if (OutEvents)
+			const uint32* Index = PathToPathDataIndex.Find(PathDesc.Path);
+			NumNewPaths += (Index == nullptr);
+			if (Index)
 			{
-				if (!PathToUpdatedHandles.Contains(BuilderRoot.Path))
+				// Only store key as we don't know the updated handle value yet.
+				// The updated handle value will be assigned during the calls to AddSubtreeNoLock.
+				TPair<FPathHandle, FPathHandle> UpdatePair;
+				UpdatePair.Key = { *Index, PathDatas[*Index].Generation };
+				PathToUpdatedHandles.Add(PathDesc.Path, MoveTemp(UpdatePair));
+			}
+		}
+
+		// If we are registering the builder for a package already registered, remove the roots added last time before proceeding.
+		TSet<uint32> EmptyPackageRoots;
+		TSet<uint32>* PackageRoots = &EmptyPackageRoots;
+		if (!Builder.GetPackageName().IsEmpty())
+		{
+			PackageRoots = &PackageToRoots.FindOrAdd(Builder.GetPackageName());
+			for (const uint32 RootIndex : *PackageRoots)
+			{
+				// Found a matching root. Remove the entire sub-tree from the registry
+				const FPathData& Data = PathDatas[RootIndex];
+				const uint32 ParentIndex = Data.Parent.Index;
+				if (RemoveSubtreeNoLock(RootIndex, PathToUpdatedHandles, RemovedHandlesToPath))
 				{
-					OutEvents->RemovedPaths.Emplace(RootIndexToRemove, Generations[RootIndexToRemove]);
+					Roots.Remove(RootIndex);
+
+					// Since we aren't guaranteed to have removed the package root's parent
+					// we need to ensure we remove ourselves from the parent to childen list
+					if (TSet<uint32>* Children = ParentToChildren.Find(ParentIndex))
+					{
+						Children->Remove(RootIndex);
+					}
 				}
 			}
-			PathToPathDataIndex.Remove(PathDatas[RootIndexToRemove].Path);
-			FreeHandleNoLock(RootIndexToRemove);
-
-			// Found a matching root. Remove the entire sub-tree from the registry
-			RemoveSubtreeNoLock(RootIndexToRemove, PathToUpdatedHandles, OutEvents);
 		}
-	}
 
-	// Add all subtrees under the new roots
-	for (const uint32 BuilderRootIndex : Builder.Registry.Roots)
-	{
-		// Add new root
-		FPathHandle NewRootHandle = AllocateHandleNoLock();
-		const FPathData& NewRootData = Builder.Registry.PathDatas[BuilderRootIndex];
-		if (TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(NewRootData.Path))
+		// We may have removed the package roots from the last time we registered the package above but the builder may have new paths
+		// that overlap something in the registry, so remove all paths under the builder roots we are about to add
+		for (const FSetElementId BuilderRootId : Builder.Roots)
 		{
-			UpdatePair->Value = NewRootHandle;
+			const FRegistryBuilder::FPathDesc& BuilderRoot = Builder.PathDescs.Get(BuilderRootId);
+			if (const uint32* pIndex = PathToPathDataIndex.Find(BuilderRoot.Path))
+			{
+				// Make a copy RemoveSubtreeNoLock will mutate PathToPathDataIndex
+				const uint32 RootIndexToRemove = *pIndex;
+
+				// If we attempted to remove this root because the package was registered before, 
+				// don't double free which is problematic for modules which are ref-counted
+				if (PackageRoots->Contains(RootIndexToRemove))
+				{
+					continue;
+				}
+
+				// Found a matching root. Remove the entire sub-tree from the registry
+				if (RemoveSubtreeNoLock(RootIndexToRemove, PathToUpdatedHandles, RemovedHandlesToPath))
+				{
+					Roots.Remove(RootIndexToRemove);
+				}
+			}
 		}
-		else
+
+		// Add all subtrees under the new roots
+		PathToPathDataIndex.Reserve(PathToPathDataIndex.Num() + NumNewPaths);
+		PathDatas.Reserve(PathDatas.Num() + NumNewPaths);
+		for (const FSetElementId BuilderRootId : Builder.Roots)
 		{
-			AddedHandles.Add(NewRootHandle);
+			// Add new root
+			const uint32 NewRootIndex = AddSubtreeNoLock(Builder, BuilderRootId, PathToUpdatedHandles, AddedHandles);
+
+			// If a "root" was added in the builder, it might actually be appending to an existing subtree in
+			// the global registry instead so only add it to the Roots list if it has no parent.
+			if (PathDatas[NewRootIndex].Parent.IsNull())
+			{
+				Roots.Add(NewRootIndex);
+			}
 		}
 
-		const uint32 NewRootIndex = NewRootHandle.Index;
-		PathDatas[NewRootIndex] = NewRootData;
-		PathToPathDataIndex.Add(NewRootData.Path, NewRootIndex);
-
-		// If a "root" was added in the builder, it might actually be a subtree instead so
-		// only add it to the Roots list if it has no parent.
-		if (PathDatas[NewRootIndex].Parent.IsNull())
+		if (PackageRoots != &EmptyPackageRoots)
 		{
-			Roots.Add(NewRootIndex);
+			// Now that all paths are registered collect the roots
+			CollectPackageRoots(Builder, *PackageRoots);
 		}
 
-		AddSubtreeNoLock(Builder, BuilderRootIndex, NewRootIndex, PathToUpdatedHandles, AddedHandles);
+		UpdatedHandles.Reserve(PathToUpdatedHandles.Num());
+		for (const TPair<FString, TPair<FPathHandle, FPathHandle>>& Pair : PathToUpdatedHandles)
+		{
+			const TPair<FPathHandle, FPathHandle>& OldToNewHandles = Pair.Value;
+			UpdatedHandles.Add(OldToNewHandles.Key, OldToNewHandles.Value);
+		}
+
+		// First correct all added/updated handles -- they were left partially initialized
+		for (FPathHandle AddedHandle : AddedHandles)
+		{
+			FixupAddedPathInternalReferencesNoLock(Builder, AddedHandle);
+		}
+		for (const TPair<FPathHandle, FPathHandle>& Pair : UpdatedHandles)
+		{
+			FPathHandle AddedHandle = Pair.Value;
+			FixupAddedPathInternalReferencesNoLock(Builder, AddedHandle);
+		}
+
+		// Now that we have fixed all added/updated paths we must walk all paths (the added ones can be 
+		// skipped but we don't currently) in the registry to fix up any internal references that may have been 
+		// invalidated. We can't walk only the added or updated paths since it's possible, for example, for a 
+		// class path to refer to a ClassSuper path that was updated but the class path itself was not updated.
+		const int32 MaxSizeForSingleThreadedFixup = 1024;
+		EParallelForFlags PFFlags = PathToPathDataIndex.GetMaxIndex() < MaxSizeForSingleThreadedFixup
+			? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
+		ParallelFor(TEXT("FVersePathRegistry_FixupInternalReferences_PF"), PathToPathDataIndex.GetMaxIndex(), 1,
+			[this, &UpdatedHandles](int32 Index)
+			{
+				FSetElementId Id = FSetElementId::FromInteger(Index);
+				if (!PathToPathDataIndex.IsValidId(Id))
+				{
+					return;
+				}
+
+				TPair<FString, uint32>& Pair = PathToPathDataIndex.Get(Id);
+				const uint32 PathDataIndex = Pair.Value;
+				FixupInternalReferencesNoLock(PathDataIndex, UpdatedHandles);
+			}, PFFlags);
+
+		ShrinkNoLock();
 	}
 
-	// Now that we have added/update all paths, fixup any internal references for the new FPathDatas
-	for (FPathHandle AddedHandle : AddedHandles)
+	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append_Broadcast);
+	UE::TReadScopeLock _(Lock);
+	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
+	Events->AddedPaths = MoveTemp(AddedHandles);
+	Events->UpdatedPaths = MoveTemp(UpdatedHandles);
+
+	if (Events->Num())
 	{
-		FixupInternalReferencesNoLock(Builder, AddedHandle);
+		OnRegistryUpdatedEvent.Broadcast(*Events);
 	}
-
-	for (const TPair<FString, TPair<FPathHandle, FPathHandle>>& Pair : PathToUpdatedHandles)
-	{
-		const TPair<FPathHandle, FPathHandle>& OldToNewHandles = Pair.Value;
-		FPathHandle NewHandle = OldToNewHandles.Value;
-		FixupInternalReferencesNoLock(Builder, NewHandle);
-	}
-
-	if (OutEvents)
-	{
-		OutEvents->AddedPaths = MoveTemp(AddedHandles);
-		PathToUpdatedHandles.GenerateValueArray(OutEvents->UpdatedPaths);
-	}
-
-	ShrinkNoLock();
 }
 
 void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, TUniquePtr<FArchive> Ar) const
@@ -1014,6 +1265,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 					for (FPathHandle InterfaceHandle : PathData.Interfaces)
 					{
 						const FPathData& InterfaceData = PathDatas[InterfaceHandle.Index];
+						check(!InterfaceData.Path.IsEmpty());
 						Builder.Appendf(TEXT("%s, "), *InterfaceData.Path);
 					}
 					Builder.RemoveSuffix(2);
@@ -1081,7 +1333,7 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 		FPathHandle PathHandle = FindPathNoLock(DumpPath);
 		if (PathHandle.IsNull())
 		{
-			UE_LOGFMT(LogAssetRegistry, Error, "Path '{DumpPath}' is not in the registry.", DumpPath);
+			UE_LOGFMT(LogVersePathRegistry, Error, "Path '{DumpPath}' is not in the registry.", DumpPath);
 		}
 		else if (bPrintChildren)
 		{
@@ -1100,13 +1352,33 @@ void FVersePathRegistry::Dump(const FStringView DumpPath, bool bPrintChildren, T
 	}
 	else
 	{
-		UE_LOGF(LogAssetRegistry, Display, "\n\n%ls", Builder.ToString());
+		UE_LOGF(LogVersePathRegistry, Display, "\n\n%ls", Builder.ToString());
 	}
+}
+
+void FVersePathRegistry::Empty()
+{
+	UE::TWriteScopeLock _(Lock);
+	PathDatas.Empty();
+	PathToPathDataIndex.Empty();
+	FreeList.Empty();
+	Roots.Empty();
+	ParentToChildren.Empty();
+	ModuleToRefCount.Empty();
+	PackageToRoots.Empty();
+
+	// Reserve 0 as invalid 
+	AllocateHandleNoLock();
 }
 
 ///////////////////////////////////////////////////////
 // FRegistryEvents
 ///////////////////////////////////////////////////////
+
+int32 FRegistryEvents::Num() const
+{
+	return RemovedPaths.Num() + AddedPaths.Num() + UpdatedPaths.Num();
+}
 
 void FRegistryEvents::Reset()
 {
@@ -1119,70 +1391,220 @@ void FRegistryEvents::Reset()
 // FRegistryBuilder
 ///////////////////////////////////////////////////////
 
-FPathHandle FRegistryBuilder::FindPath(const FStringView VersePath)
+FRegistryBuilder::FRegistryBuilder(const FStringView InPackageName)
+	: PackageName(InPackageName)
 {
-	FPathHandle Handle = Registry.FindPath(VersePath);
-	Handle.Generation |= (!Handle.IsNull() * FPathHandle::BuilderHandleFlag);
-	return Handle;
 }
 
-FPathHandle FRegistryBuilder::FindOrAddRootPath(const FStringView VersePath, bool* bAlreadyExisted)
+bool FRegistryBuilder::ValidatePath(const FPathDesc& PathDesc)
 {
-	bool bLocalAlreadyExists = false;
-	FPathHandle Handle = Registry.FindOrAddPath(VersePath, &bLocalAlreadyExists);
-	Handle.Generation |= (!Handle.IsNull() * FPathHandle::BuilderHandleFlag);
+	constexpr auto VerifyPath = [](const FString& Path)
+		{
+			if (Path.IsEmpty() || 
+				// We allow decorated names starting with '(' for functions until 
+				// Verse has a proper fix for identifying overloaded functions
+				(Path[0] != TEXT('/') && Path[0] != TEXT('(')))
+			{
+				return false;
+			}
+			return true;
+		};
 
-	if (bAlreadyExisted)
+	if (!VerifyPath(PathDesc.Path))
 	{
-		*bAlreadyExisted = bLocalAlreadyExists;
-	}
-	// We haven't seen this path before so add it as a root.
-	if (!bLocalAlreadyExists)
-	{
-		Registry.Roots.Add(Handle.Index);
-	}
-	return Handle;
-}
-
-FPathHandle FRegistryBuilder::FindOrAddPath(const FStringView VersePath, bool* bAlreadyExisted)
-{
-	FPathHandle Handle = Registry.FindOrAddPath(VersePath, bAlreadyExisted);
-	Handle.Generation |= (!Handle.IsNull() * FPathHandle::BuilderHandleFlag);
-	return Handle;
-}
-
-bool FRegistryBuilder::AddRoot(const FPathHandle PathHandle)
-{
-	checkf(PathHandle.IsBuilderHandle(),
-		TEXT("It is not valid to add handles from the global registry as a root of the FRegistryBuilder. ")
-		TEXT("Children to global registry handles should be added as a root in the builder with a reference to the external parent handle forming a new subtree in the builder."));
-	if (!Registry.IsValidHandleNoLock(PathHandle))
-	{
+		UE_LOGF(LogVersePathRegistry, Warning, "Failed to register invalid Verse path '%ls'", *PathDesc.Path);
 		return false;
 	}
-	Registry.Roots.Add(PathHandle.Index);	
+
+	if (!PathDesc.Parent.IsEmpty())
+	{
+		if (!VerifyPath(PathDesc.Parent))
+		{
+			UE_LOGF(LogVersePathRegistry, Warning,
+				"Failed to register Verse path '%ls' with invalid Parent Verse path '%ls'", *PathDesc.Path, *PathDesc.Parent);
+			return false;
+		}
+	}
+
+	if (PathDesc.Kind == EPathKind::Unknown || ((uint8)PathDesc.Kind >= (uint8)EPathKind::Count))
+	{
+		UE_LOGF(LogVersePathRegistry, Warning,
+			"Failed to register Verse Path '%ls' with invalid EPathKind '%ls'", *PathDesc.Path, LexToString(PathDesc.Kind));
+		return false;
+	}
+
+	if (!PathDesc.ClassSuper.IsEmpty())
+	{
+		if (PathDesc.Kind != EPathKind::Class)
+		{
+			UE_LOGF(LogVersePathRegistry, Warning,
+				"Failed to register Verse path '%ls' as EPathKind '%ls' with ClassSuper '%ls'. Only EPathKind::Class may have a ClassSuper",
+				*PathDesc.Path, LexToString(PathDesc.Kind), *PathDesc.ClassSuper);
+			return false;
+		}
+
+		if (!VerifyPath(PathDesc.ClassSuper))
+		{
+			UE_LOGF(LogVersePathRegistry, Warning,
+				"Failed to register Verse path '%ls' with invalid ClassSuper Verse path '%ls'", *PathDesc.Path, *PathDesc.ClassSuper);
+			return false;
+		}
+	}
+
+	if (!PathDesc.Interfaces.IsEmpty())
+	{
+		if (PathDesc.Kind != EPathKind::Class && PathDesc.Kind != EPathKind::Interface)
+		{
+			UE_LOGF(LogVersePathRegistry, Warning,
+				"Failed to register Verse path '%ls'. This path has Interfaces defined and thus must be a Class or Interface but is EPathKind '%ls'",
+				*PathDesc.Path, LexToString(PathDesc.Kind));
+			return false;
+		}
+
+		for (const FString& InterfacePath : PathDesc.Interfaces)
+		{
+			if (!VerifyPath(InterfacePath))
+			{
+				UE_LOGF(LogVersePathRegistry, Warning,
+					"Failed to register Verse path '%ls' with invalid Interface Verse path '%ls'", *PathDesc.Path, *InterfacePath);
+				return false;
+			}
+		}
+	}
+
+	for (const FString& ScopeAccessPath : PathDesc.ReadScopeAccessPaths)
+	{
+		if (!VerifyPath(ScopeAccessPath))
+		{
+			UE_LOGF(LogVersePathRegistry, Warning,
+				"Failed to register Verse path '%ls' with invalid ReadScopeAccess Verse path '%ls'", *PathDesc.Path, *ScopeAccessPath);
+			return false;
+		}
+
+		// If we have this path registered already we can confirm it matches what we will be writing
+		if (const FPathDesc* ScopeAccessDesc = PathDescs.Find(ScopeAccessPath))
+		{
+			if (ScopeAccessDesc->Kind != EPathKind::Module)
+			{
+				UE_LOGF(LogVersePathRegistry, Warning,
+					"Failed to register Verse path '%ls'. ReadScopeAccess Verse path '%ls' should be a Module but is instead a %ls ",
+					*PathDesc.Path, *ScopeAccessPath, LexToString(ScopeAccessDesc->Kind));
+				return false;
+			}
+		}
+	}
+	if (!PathDesc.WriteScopeAccessPaths.IsEmpty())
+	{
+		if (PathDesc.Kind != EPathKind::Data || !EnumHasAnyFlags(PathDesc.Flags, EFlags::Var))
+		{
+			UE_LOGF(LogVersePathRegistry, Warning,
+				"Failed to register Verse path '%ls'. Paths with WriteScopeAccessPaths must be EPathKind Data and be flagged as Var. EPathKind=%ls, Flags=%02x",
+				*PathDesc.Path, LexToString(PathDesc.Kind), (uint8)PathDesc.Flags);
+			return false;
+		}
+
+		for (const FString& ScopeAccessPath : PathDesc.WriteScopeAccessPaths)
+		{
+			if (!VerifyPath(ScopeAccessPath))
+			{
+				UE_LOGF(LogVersePathRegistry, Warning,
+					"Failed to register Verse path '%ls' with invalid WriteScopeAccess Verse path '%ls'", *PathDesc.Path, *ScopeAccessPath);
+				return false;
+			}
+
+			// If we have this path registered already we can confirm it matches what we will be writing
+			if (const FPathDesc* ScopeAccessDesc = PathDescs.Find(ScopeAccessPath))
+			{
+				if (ScopeAccessDesc->Kind != EPathKind::Module)
+				{
+					UE_LOGF(LogVersePathRegistry, Warning,
+						"Failed to register Verse path '%ls'. WriteScopeAccess Verse path '%ls' should be a Module but is instead a %ls ",
+						*PathDesc.Path, *ScopeAccessPath, LexToString(ScopeAccessDesc->Kind));
+					return false;
+				}
+			}
+		}
+	}
+	if (!PathDesc.ConstructorScopeAccessPaths.IsEmpty())
+	{
+		// Verse lets arbitrary functions be treated as constructors as long as they are decorated appropriately
+		if (PathDesc.Kind != EPathKind::Function && PathDesc.Kind != EPathKind::Class)
+		{
+			UE_LOGF(LogVersePathRegistry, Warning,
+				"Failed to register Verse path '%ls'. Paths with ConstructorScopeAccessPaths must be either Class or Function but is EPathKind '%ls'",
+				*PathDesc.Path, LexToString(PathDesc.Kind));
+			return false;
+		}
+
+		for (const FString& ScopeAccessPath : PathDesc.ConstructorScopeAccessPaths)
+		{
+			if (!VerifyPath(ScopeAccessPath))
+			{
+				UE_LOGF(LogVersePathRegistry, Warning,
+					"Failed to register Verse path '%ls' with invalid ConstructorScopeAccess Verse path '%ls'", *PathDesc.Path, *ScopeAccessPath);
+				return false;
+			}
+
+			// If we have this path registered already we can confirm it matches what we will be writing
+			if (const FPathDesc* ScopeAccessDesc = PathDescs.Find(ScopeAccessPath))
+			{
+				if (ScopeAccessDesc->Kind != EPathKind::Module)
+				{
+					UE_LOGF(LogVersePathRegistry, Warning,
+						"Failed to register Verse path '%ls'. ConstructorScopeAccess Verse path '%ls' should be a Module but is instead a %ls ",
+						*PathDesc.Path, *ScopeAccessPath, LexToString(ScopeAccessDesc->Kind));
+					return false;
+				}
+			}
+		}
+	}
+
 	return true;
 }
 
-bool FRegistryBuilder::AddChild(const FPathHandle ParentHandle, const FPathHandle ChildHandle)
+void FRegistryBuilder::BuildHierarchy()
 {
-	if (!Registry.IsValidHandleNoLock(ParentHandle))
+	if (!bRebuildHierarchy)
+	{
+		return;
+	}
+
+	Roots.Empty();
+	ParentToChildren.Empty();
+	for (TSet<FPathDesc, FPathDescKeyFuncs>::TConstIterator It = PathDescs.CreateConstIterator(); It; ++It)
+	{
+		const FSetElementId Id = It.GetId();
+		const FPathDesc& PathDesc = *It;
+		const FSetElementId ParentId = PathDescs.FindId(PathDesc.Parent);
+		if (!ParentId.IsValidId())
+		{
+			Roots.Add(Id);
+		}
+		else
+		{
+			const uint32 Hash = GetTypeHash(ParentId.AsInteger());
+			TSet<FSetElementId, FSetElementIdFuncs>* Children = ParentToChildren.FindByHash(Hash, ParentId);
+			if (!Children)
+			{
+				Children = &ParentToChildren.AddByHash(Hash, ParentId);
+			}
+			Children->Add(Id);
+		}
+	}
+	bRebuildHierarchy = false;
+}
+
+bool FRegistryBuilder::RegisterPath(const FPathDesc& PathDesc)
+{
+	// This type of validation is only necessary when in editor
+#if WITH_EDITOR
+	if (!ValidatePath(PathDesc))
 	{
 		return false;
 	}
-
-	if (!Registry.IsValidHandleNoLock(ChildHandle))
-	{
-		return false;
-	}
-
-	checkf(ParentHandle.IsBuilderHandle() && ChildHandle.IsBuilderHandle(),
-		TEXT("It is not valid to add handles from the global registry as a part of the FRegistryBuilder tree. ")
-		TEXT("Children to global registry handles should be added as a root in the builder with a reference to the external parent handle forming a new subtree in the builder."));
-
-	TSet<uint32>& Children = Registry.ParentToChildren.FindOrAdd(ParentHandle.Index);
-	Children.Add(ChildHandle.Index);
-
+#endif
+	bRebuildHierarchy = true;
+	PathDescs.Add(PathDesc);
 	return true;
 }
 
