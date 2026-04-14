@@ -26,9 +26,6 @@ private:
 	*/
 	TSharedRef<SWidget> MakeStringDefaultValueWidget(FAssemblyMetadataDesc& MetadataDesc, TSharedRef<IPropertyHandle> PropertyHandle);
 
-	/** Clears the metadata link if the linked asset's class is no longer compatible with the metadata field's AssetClass filter */
-	void ClearIncompatibleMetadataLink();
-
 	/** Customizes the metadata desc Key property */
 	void CustomizeKeyProperty(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, FAssemblyMetadataDesc& MetadataDesc);
 
@@ -37,6 +34,12 @@ private:
 
 	/** Returns a unique key name within the context of the schema */
 	FString MakeUniqueKeyName();
+
+	/** Validates the active metadata link against the current metadata field properties and removes the link if no longer valid */
+	void ValidateMetadataLink();
+
+	/** Whether the currently linked asset is compatible with the input metadata field properties */
+	bool IsLinkedAssetCompatible(const FGuid& InLinkedAssetID, const FAssemblyMetadataDesc& InMetadataDesc) const;
 
 private:
 	/** The schema that owns the metadata desc struct being customized */

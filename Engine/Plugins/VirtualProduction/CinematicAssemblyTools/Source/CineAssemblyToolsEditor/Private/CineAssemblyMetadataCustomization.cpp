@@ -10,6 +10,8 @@
 #include "CineAssemblyToolsStyle.h"
 #include "IDetailChildrenBuilder.h"
 #include "IPropertyUtilities.h"
+#include "MovieScene.h"
+#include "MovieSceneSubAssemblySection.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "PropertyCustomizationHelpers.h"
 #include "SNamingTokensEditableTextBox.h"
@@ -146,14 +148,17 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 		}
 
 		TSharedPtr<IPropertyHandle> MetadataAssetClassHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, AssetClass));
-		MetadataAssetClassHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FCineAssemblyMetadataCustomization::ClearIncompatibleMetadataLink));
+		MetadataAssetClassHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FCineAssemblyMetadataCustomization::ValidateMetadataLink));
+
+		TSharedPtr<IPropertyHandle> MetadataSchemaTypeHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, SchemaType));
+		MetadataSchemaTypeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateRaw(this, &FCineAssemblyMetadataCustomization::ValidateMetadataLink));
 
 		// Create a widget switcher that can display the appropriate widget based on the metadata type
 		TSharedPtr<IPropertyHandle> MetadataTypeHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAssemblyMetadataDesc, Type));
 
 		MetadataTypeHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([this, &MetadataDesc]()
 			{
-				ClearIncompatibleMetadataLink();
+				ValidateMetadataLink();
 
 				if ((MetadataDesc.Type == ECineAssemblyMetadataType::String) ||
 					(MetadataDesc.Type == ECineAssemblyMetadataType::AssetPath) ||
@@ -283,37 +288,40 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 
 		DefaultValueWidget->AddSlot((uint8)ECineAssemblyMetadataType::CineAssembly)
 			[
-				SNew(SObjectPropertyEntryBox)
-					.AllowedClass(UCineAssembly::StaticClass())
-					.ThumbnailPool(CustomizationUtils.GetThumbnailPool())
-					.AllowCreate(true)
-					.OnShouldFilterAsset_Lambda([&MetadataDesc](const FAssetData& InAssetData) -> bool
-						{
-							if (!MetadataDesc.SchemaType.IsValid())
-							{
-								return false;
-							}
+				SNew(SAssemblyMetadataLink, Schema->TemplateSequence, MetadataDesc.Key)
+					[
+						SNew(SObjectPropertyEntryBox)
+							.AllowedClass(UCineAssembly::StaticClass())
+							.ThumbnailPool(CustomizationUtils.GetThumbnailPool())
+							.AllowCreate(true)
+							.OnShouldFilterAsset_Lambda([&MetadataDesc](const FAssetData& InAssetData) -> bool
+								{
+									if (!MetadataDesc.SchemaType.IsValid())
+									{
+										return false;
+									}
 
-							// Filter out all Cine Assembly assets that do not match the selected Schema Type for this metadata struct
-							const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = InAssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
-							if (AssemblyType.IsSet())
-							{
-								return !AssemblyType.GetValue().Equals(MetadataDesc.SchemaType.GetAssetName());
-							}
-							return true;
-						})
-					.ObjectPath_Lambda([&MetadataDesc]() -> FString
-						{
-							if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
-							{
-								return *Value;
-							}
-							return FString();
-						})
-					.OnObjectChanged_Lambda([&MetadataDesc](const FAssetData& InAssetData)
-						{
-							MetadataDesc.DefaultValue.Set<FString>(InAssetData.GetObjectPathString());
-						})
+									// Filter out all Cine Assembly assets that do not match the selected Schema Type for this metadata struct
+									const FAssetDataTagMapSharedView::FFindTagResult AssemblyType = InAssetData.TagsAndValues.FindTag(UCineAssembly::AssetRegistryTag_AssemblyType);
+									if (AssemblyType.IsSet())
+									{
+										return !AssemblyType.GetValue().Equals(MetadataDesc.SchemaType.GetAssetName());
+									}
+									return true;
+								})
+							.ObjectPath_Lambda([&MetadataDesc]() -> FString
+								{
+									if (const FString* Value = MetadataDesc.DefaultValue.TryGet<FString>())
+									{
+										return *Value;
+									}
+									return FString();
+								})
+							.OnObjectChanged_Lambda([&MetadataDesc](const FAssetData& InAssetData)
+								{
+									MetadataDesc.DefaultValue.Set<FString>(InAssetData.GetObjectPathString());
+								})
+					]
 			];
 
 		ChildBuilder.AddCustomRow(FText::GetEmpty())
@@ -330,7 +338,7 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 	}
 }
 
-void FCineAssemblyMetadataCustomization::ClearIncompatibleMetadataLink()
+void FCineAssemblyMetadataCustomization::ValidateMetadataLink()
 {
 	if (!Schema || !Schema->TemplateSequence || !Schema->AssemblyMetadata.IsValidIndex(ArrayIndex))
 	{
@@ -338,35 +346,105 @@ void FCineAssemblyMetadataCustomization::ClearIncompatibleMetadataLink()
 	}
 
 	const FAssemblyMetadataDesc& MetadataDesc = Schema->AssemblyMetadata[ArrayIndex];
-	const FGuid* LinkedGuid = Schema->TemplateSequence->MetadataLinks.Find(MetadataDesc.Key);
-	if (!LinkedGuid)
+
+	// Get the ID of the currently linked Asset. Early-out if no asset is currently linked.
+	const FGuid* LinkedAssetID = Schema->TemplateSequence->MetadataLinks.Find(MetadataDesc.Key);
+	if (!LinkedAssetID)
 	{
 		return;
 	}
 
-	if (MetadataDesc.Type != ECineAssemblyMetadataType::AssetPath && MetadataDesc.Type != ECineAssemblyMetadataType::String)
+	// If the currently linked asset is no longer compatible with this metadata field, unlink it.
+	if (!IsLinkedAssetCompatible(*LinkedAssetID, MetadataDesc))
 	{
 		Schema->TemplateSequence->Modify();
 		Schema->TemplateSequence->MetadataLinks.Remove(MetadataDesc.Key);
-		return;
+	}
+}
+
+bool FCineAssemblyMetadataCustomization::IsLinkedAssetCompatible(const FGuid& InLinkedAssetID, const FAssemblyMetadataDesc& InMetadataDesc) const
+{
+	if (!Schema || !Schema->TemplateSequence)
+	{
+		return false;
 	}
 
-	const UClass* NewAllowedClass = MetadataDesc.AssetClass.ResolveClass();
-	if (!NewAllowedClass)
+	switch (InMetadataDesc.Type)
 	{
-		// No class filter means any asset is compatible — keep the link
-		return;
-	}
+	case ECineAssemblyMetadataType::String:
+		return true;
 
-	if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Schema->TemplateSequence->AssociatedAssets, *LinkedGuid, &FAssemblyAssociatedAssetDesc::AssetID))
-	{
-		UClass* AssetClass = AssetDesc->AssetClass.LoadSynchronous();
-		if (!AssetClass || !AssetClass->IsChildOf(NewAllowedClass))
+	case ECineAssemblyMetadataType::AssetPath:
 		{
-			Schema->TemplateSequence->Modify();
-			Schema->TemplateSequence->MetadataLinks.Remove(MetadataDesc.Key);
+			// If there is no class filter, then the link is valid
+			const UClass* AllowedClass = InMetadataDesc.AssetClass.ResolveClass();
+			if (!AllowedClass)
+			{
+				return true;
+			}
+
+			// If the linked asset is one of the TemplateSequence's associated assets, check that its class passes the current asset class filter
+			if (const FAssemblyAssociatedAssetDesc* AssetDesc = Algo::FindBy(Schema->TemplateSequence->AssociatedAssets, InLinkedAssetID, &FAssemblyAssociatedAssetDesc::AssetID))
+			{
+				UClass* AssetClass = AssetDesc->AssetClass.Get();
+				return AssetClass && AssetClass->IsChildOf(AllowedClass);
+			}
+
+			// If the linked asset is not an associated asset, we can assume it must be a SubAssembly, so check that it passes the class filter
+			return UCineAssembly::StaticClass()->IsChildOf(AllowedClass);
 		}
+
+	case ECineAssemblyMetadataType::CineAssembly:
+		{
+			// CineAssembly metadata can only link to SubAssemblies, not associated assets
+			if (Algo::FindBy(Schema->TemplateSequence->AssociatedAssets, InLinkedAssetID, &FAssemblyAssociatedAssetDesc::AssetID))
+			{
+				return false;
+			}
+
+			// If there is no Schema filter, then any SubAssembly is valid
+			if (InMetadataDesc.SchemaType.IsNull())
+			{
+				return true;
+			}
+
+			// Find a SubAssemblySection that matches the linked asset ID
+			UMovieSceneSubAssemblySection* LinkedSubAssemblySection = nullptr;
+			if (UMovieScene* MovieScene = Schema->TemplateSequence->GetMovieScene())
+			{
+				for (UMovieSceneSection* Section : MovieScene->GetAllSections())
+				{
+					if (UMovieSceneSubAssemblySection* SubAssemblySection = Cast<UMovieSceneSubAssemblySection>(Section))
+					{
+						if (SubAssemblySection->GetSectionID() == InLinkedAssetID)
+						{
+							LinkedSubAssemblySection = SubAssemblySection;
+							break;
+						}
+					}
+				}
+			}
+			
+			// Validate that the Schema of this SubAssembly passes the Schema filter
+			if (LinkedSubAssemblySection)
+			{
+				const UCineAssemblySchema* TemplateSchema = LinkedSubAssemblySection->GetTemplateSchema();
+				return TemplateSchema && InMetadataDesc.SchemaType == FSoftObjectPath(TemplateSchema);
+			}
+
+			return false;
+		}
+
+	case ECineAssemblyMetadataType::Bool:
+	case ECineAssemblyMetadataType::Integer:
+	case ECineAssemblyMetadataType::Float:
+		return false;
+
+	default:
+		checkNoEntry();
 	}
+
+	return false;
 }
 
 void FCineAssemblyMetadataCustomization::CustomizeKeyProperty(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, FAssemblyMetadataDesc& MetadataDesc)

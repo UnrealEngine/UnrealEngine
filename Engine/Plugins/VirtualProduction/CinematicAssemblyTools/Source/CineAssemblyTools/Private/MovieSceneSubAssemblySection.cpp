@@ -18,6 +18,57 @@ UMovieSceneSubAssemblySection::UMovieSceneSubAssemblySection(const FObjectInitia
 {
 }
 
+void UMovieSceneSubAssemblySection::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	if (!SectionID.IsValid())
+	{
+		SectionID = FGuid::NewGuid();
+	}
+}
+
+void UMovieSceneSubAssemblySection::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	// Assembly metadata linking depends on SubAssembly GUIDs being stable during Assembly initialization.
+	// During initialization, the Assembly will duplicate its MovieScene from a template sequence, and we want the duplicate section to have the same GUID.
+	// The transient duplicate check strongly suggests that this duplication is happening during Assembly initialization.
+	if (!bDuplicateForPIE && GetOutermost() != GetTransientPackage())
+	{
+		SectionID = FGuid::NewGuid();
+	}
+}
+
+void UMovieSceneSubAssemblySection::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	if (Ar.IsLoading() && !SectionID.IsValid())
+	{
+		SectionID = FGuid::NewGuid();
+	}
+}
+
+FGuid UMovieSceneSubAssemblySection::GetSectionID() const
+{
+	return SectionID;
+}
+
+const UCineAssemblySchema* UMovieSceneSubAssemblySection::GetTemplateSchema() const
+{
+	if (const UCineAssemblySchema* Schema = Cast<UCineAssemblySchema>(AssemblyTemplate))
+	{
+		return Schema;
+	}
+	if (const UCineAssembly* Assembly = Cast<UCineAssembly>(AssemblyTemplate))
+	{
+		return Assembly->GetSchema();
+	}
+	return nullptr;
+}
+
 bool UMovieSceneSubAssemblySection::IsReferenceSection() const
 { 
 	return SectionType == ESubAssemblySectionType::Reference; 
