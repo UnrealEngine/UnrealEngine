@@ -140,7 +140,7 @@ struct FEmitter::FPrivate
 
 // Creates a copy of specified array using the Module allocator and returns it.
 template <typename T>
-TConstArrayView<T> MakeArrayCopy(FEmitter& Emitter, TConstArrayView<T> Array)
+static TConstArrayView<T> MakeArrayCopy(FEmitter& Emitter, TConstArrayView<T> Array)
 {
 	T* Data = (T*)FEmitter::FPrivate::Allocate(Emitter, sizeof(T) * Array.Num(), alignof(T));
 	FMemory::Memcpy(Data, Array.GetData(), sizeof(T) * Array.Num());
@@ -533,15 +533,14 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 
 FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 {
-	if (bExpressionRequestsInputsOnDemand)
+	TOptional<FValue*> Result = Internal::RequestInputValue(BuilderImpl, InInput);
+	if (!Result.IsSet())
 	{
-		if (!Internal::RequestInputValue(BuilderImpl, InInput))
-		{
-			State = EState::Pending;
-			return { FPoison::Get(), InInput };
-		}
+		check(bExpressionRequestsInputsOnDemand);
+		State = EState::Pending;
+		return { FPoison::Get(), InInput };
 	}
-	return FValueRef{ Internal::FetchValueFromExpressionInput(BuilderImpl, InInput), InInput };
+	return FValueRef{ Result.GetValue(), InInput };
 }
 
 FValueRef FEmitter::Input(const FExpressionInput* InInput)
@@ -876,6 +875,41 @@ FEmitter& FEmitter::OutputsWithComponentMask(FValueRef Value)
 		Output(&ExpressionOutput, OutputValue);
 	}
 	return *this;
+}
+
+/*------------------------------- Subgraph management ------------------------------*/
+
+void FEmitter::Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs)
+{
+	Internal::DeclareSubgraph(BuilderImpl, NumInputs, Outputs);
+}
+
+FValueRef FEmitter::TrySubgraphInput(int32 InputIndex)
+{
+	TOptional<FValue*> Result = Internal::RequestSubgraphInputValue(BuilderImpl, InputIndex);
+	if (!Result.IsSet())
+	{
+		check(bExpressionRequestsInputsOnDemand);
+		State = EState::Pending;
+		return { FPoison::Get(), nullptr };
+	}
+	return FValueRef{ Result.GetValue(), nullptr };
+}
+
+FValueRef FEmitter::SubgraphInput(int32 InputIndex)
+{
+	FValueRef Value = TrySubgraphInput(InputIndex);
+	if (!Value)
+	{
+		Errorf(TEXT("Missing subgraph input %d."), InputIndex);
+		return Value.ToPoison();
+	}
+	return Value;
+}
+
+UMaterialExpression* FEmitter::GetSubgraphExpression()
+{
+	return Internal::GetSubgraphExpression(BuilderImpl);
 }
 
 /*------------------------------- Constants emission -------------------------------*/

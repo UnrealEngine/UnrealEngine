@@ -329,15 +329,49 @@ static void BuildMaterialExpressionExternalCodeBase(MIR::FEmitter& Em, UMaterial
 
 static FName NAME_CameraVector("CameraVector");
 
-/* Constants */
-
 void UMaterialExpression::Build(MIR::FEmitter& Em)
 {
 	Em.Error(TEXT("Unsupported material expression."));
 } 
 
+void UMaterialExpressionMaterialFunctionCall::Build(MIR::FEmitter& Em)
+{
+	MIR::TTemporaryArray<MIR::FSubgraphOutputMapping> OutputMappings{ FunctionOutputs.Num() };
+	for (int i = 0; i < FunctionOutputs.Num(); ++i)
+	{
+		OutputMappings[i].Expression  = FunctionOutputs[i].ExpressionOutput.Get();
+		OutputMappings[i].OutputIndex = 0; // Note: UMaterialExpressionFunctionOutput have a single bypass expression output
+	}
+	Em.Subgraph(FunctionInputs.Num(), OutputMappings);
+}
+
 void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 {
+	// When inside a function call, find our input index and fetch the caller-provided value.
+	if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Em.GetSubgraphExpression()))
+	{
+		int32 InputIndex = Call->FunctionInputs.IndexOfByPredicate([this](const FFunctionExpressionInput& FI) { return FI.ExpressionInput.Get() == this; });
+		if (InputIndex != INDEX_NONE)
+		{
+			FValueRef CallerValue = bUsePreviewValueAsDefault ? Em.TrySubgraphInput(InputIndex) : Em.SubgraphInput(InputIndex);
+			UE_MIR_CHECKPOINT(Em);
+
+			if (CallerValue)
+			{
+				MIR::FType Type = MIR::FType::FromMaterialValueType(GetInputValueType(0));
+				Em.Output(0, Em.Cast(CallerValue, Type));
+				return;
+			}
+			// Optional input not connected, fall through to preview/default.
+		}
+		else
+		{
+			Em.Errorf(TEXT("Function input '%s' not found in call '%s'."), *InputName.ToString(), Call->MaterialFunction ? *Call->MaterialFunction->GetName() : TEXT("<null>"));
+			return;
+		}
+	}
+
+	// Not inside a call, or function input not found. Use the preview connection or a default constant.
 	FValueRef OutputValue = Em.TryInput(&Preview);
 	if (OutputValue)
 	{
