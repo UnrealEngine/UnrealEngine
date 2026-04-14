@@ -28,7 +28,6 @@ class UOptimusSkinnedMeshReadDataInterface :
 	GENERATED_BODY()
 
 public:
-	static UE_API const TCHAR* ReadableOutputBufferPermutationName;
 	//~ Begin UOptimusComputeDataInterface Interface
 	UE_API FString GetDisplayName() const override;
 	UE_API FName GetCategory() const override;
@@ -45,7 +44,6 @@ public:
 	UE_API void GetShaderHash(FString& InOutKey) const override;
 	UE_API void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
 	UE_API void GetDefines(FComputeKernelDefinitionSet& OutDefinitionSet) const override;
-	UE_API void GetPermutations(FComputeKernelPermutationVector& OutPermutationVector) const override;
 	UE_API UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
@@ -86,7 +84,6 @@ public:
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
-	void GatherPermutations(FPermutationData& InOutPermutationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
