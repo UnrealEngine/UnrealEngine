@@ -193,9 +193,7 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 
 			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTabRef, true);
 
-			// This needs to be changed to the new API after that CL goes in
-			ExistingTabRef->SetShouldAutosize(true);
-			//ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::VerticalOnly);
+			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::VerticalOnly);
 
 			/*const bool bFloating = TabAutosizer.IsTabFloating(ExistingTabRef);
 			if (bFloating)
@@ -221,9 +219,7 @@ void FSimpleViewTimeline::EnableSimpleView(const bool bInEnable)
 
 			FSimpleViewTabAutosizeHelper::SetParentDockTabStackTabWellHiddenIfOnlyTab(ExistingTab.ToSharedRef(), false);
 
-			// This needs to be changed to the new API after that CL goes in
-			ExistingTab->SetShouldAutosize(false);
-			//ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::None);
+			ExistingTabRef->SetAutosizePolicy(EDockTabAutosizePolicy::None);
 
 			const TSharedRef<SWidget> WidgetToFucus = Sequencer->GetSequencerWidget();
 			FSlateApplication::Get().SetKeyboardFocus(WidgetToFucus);
