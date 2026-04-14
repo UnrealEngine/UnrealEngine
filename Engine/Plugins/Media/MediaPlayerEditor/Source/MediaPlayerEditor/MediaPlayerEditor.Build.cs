@@ -17,9 +17,10 @@ public class MediaPlayerEditor : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetDefinition",
 				"Core",
 				"Slate",
-				"SlateCore",
+				"SlateCore"
 			});
 
 		PrivateDependencyModuleNames.AddRange(

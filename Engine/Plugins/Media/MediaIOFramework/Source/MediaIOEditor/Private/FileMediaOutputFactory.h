@@ -18,8 +18,6 @@ class UFileMediaOutputFactory : public UFactory
 
 public:
 	UE_API virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn) override;
-	UE_API virtual uint32 GetMenuCategories() const override;
-	UE_API virtual bool ShouldShowInNewMenu() const override;
 };
 
 #undef UE_API

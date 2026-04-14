@@ -3,12 +3,9 @@
 #include "ImgMediaEditorModule.h"
 #include "Modules/ModuleManager.h"
 
-#include "AssetToolsModule.h"
-#include "AssetTools/ImgMediaSourceActions.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Customizations/ImgMediaSourceCustomization.h"
 #include "Framework/Application/SlateApplication.h"
-#include "IAssetTools.h"
 #include "ImgMediaEditorModule.h"
 #include "IImgMediaModule.h"
 #include "ImgMediaSource.h"
@@ -49,7 +46,6 @@ public:
 	virtual void StartupModule() override
 	{
 		RegisterCustomizations();
-		RegisterAssetTools();
 		RegisterTabSpawners();
 		ExtendContentMenu();
 
@@ -64,7 +60,6 @@ public:
 	virtual void ShutdownModule() override
 	{
 		UnregisterTabSpawners();
-		UnregisterAssetTools();
 		UnregisterCustomizations();
 	}
 
@@ -91,30 +86,6 @@ protected:
 #if WITH_EDITORONLY_DATA
 			PropertyModule.UnregisterCustomPropertyTypeLayout(CustomizedStructName);
 #endif // WITH_EDITORONLY_DATA
-		}
-	}
-
-	void RegisterAssetTools()
-	{
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-		TSharedRef<IAssetTypeActions> Action = MakeShared<FImgMediaSourceActions>();
-		AssetTools.RegisterAssetTypeActions(Action);
-		RegisteredAssetTypeActions.Add(Action);
-	}
-
-	void UnregisterAssetTools()
-	{
-		FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
-
-		if (AssetToolsModule != nullptr)
-		{
-			IAssetTools& AssetTools = AssetToolsModule->Get();
-
-			for (const TSharedRef<IAssetTypeActions>& Action : RegisteredAssetTypeActions)
-			{
-				AssetTools.UnregisterAssetTypeActions(Action);
-			}
 		}
 	}
 
@@ -293,9 +264,6 @@ private:
 
 	/** This will be passed to ProceessEXR and then cleared. */
 	static FString ProcessEXRInputPath;
-
-	/** The collection of registered asset type actions. */
-	TArray<TSharedRef<IAssetTypeActions>> RegisteredAssetTypeActions;
 
 	/** Array of all our players. */
 	TArray<TWeakPtr<FImgMediaPlayer>> MediaPlayers;
