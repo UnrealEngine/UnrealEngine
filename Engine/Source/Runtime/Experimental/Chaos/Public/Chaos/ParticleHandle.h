@@ -834,11 +834,17 @@ public:
 		return GeometryParticles->WeakParticleHandle(ParticleIdx);
 	}
 
+	/**
+	 * Only contains persistent constraints (joints, etc.), not transient constraints (collisions)
+	*/
 	FConstraintHandleArray& ParticleConstraints()
 	{
 		return GeometryParticles->ParticleConstraints(ParticleIdx);
 	}
 
+	/**
+	 * Only contains persistent constraints (joints, etc.), not transient constraints (collisions)
+	*/
 	const FConstraintHandleArray& ParticleConstraints() const
 	{
 		return GeometryParticles->ParticleConstraints(ParticleIdx);
