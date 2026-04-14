@@ -454,6 +454,10 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanDefaultEditorPipelineBase : p
 public:
 	UMetaHumanDefaultEditorPipelineBase();
 
+	//~Begin UObject interface
+	virtual void PostInitProperties() override;
+	//~End UObject interface
+
 	virtual void BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const override;
 
 	virtual bool CanBuild() const override;
@@ -575,6 +579,9 @@ private:
 	/** Get the list of available scalable normal type options */
 	UFUNCTION()
 	TArray<FName> GetScalableNormalsTypeOptions() const;
+
+	/** Ensures ScalableNormalsType is set to a valid key from settings. Assigns the first available option if None or invalid. */
+	void ResolveDefaultScalableNormalsType();
 
 protected:
 	/**
