@@ -197,7 +197,7 @@ public:
 #endif
 
 
-	/** Maps Pin Category To Pin Color */
+	UE_DEPRECATED(5.8, "Custom pin colors are now managed by FMetaSoundGraphPanelPinFactory. Use IMetaSoundGraphPanelPinFactory::GetPinColor instead.")
 	TMap<FName, FLinearColor> CustomPinTypeColors;
 	
 	/** Default pin type color */

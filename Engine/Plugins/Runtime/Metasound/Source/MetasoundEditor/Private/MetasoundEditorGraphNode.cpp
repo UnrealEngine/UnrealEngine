@@ -656,7 +656,7 @@ TSet<FString> UMetasoundEditorGraphNode::GetDisallowedPinClassNames(const UEdGra
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
-	const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
+	const IMetasoundEditorModule& EditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
 
 	const FDataTypeRegistryInfo DataTypeInfo = GetPinDataTypeInfo(InPin);
 	if (DataTypeInfo.PreferredLiteralType != Metasound::ELiteralType::UObjectProxy)

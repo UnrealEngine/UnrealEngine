@@ -10,6 +10,7 @@
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphSchema.h"
+#include "MetaSoundGraphPanelPinFactory.h"
 #include "MetasoundTrace.h"
 #include "Misc/App.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateReroute.h"
@@ -360,7 +361,7 @@ namespace Metasound
 			}
 			else if (AnyPin)
 			{
-				OutParams.WireColor = FGraphBuilder::GetPinCategoryColor(AnyPin->PinType);
+				OutParams.WireColor = FMetaSoundGraphPanelPinFactory::GetChecked()->GetPinColor(AnyPin->PinType);
 			}
 
 			bool bThicknessSet = false;
@@ -378,14 +379,14 @@ namespace Metasound
 								check(OutputNode);
 								const bool bIsPlaying = EditorPtr->IsPlaying();
 								const FGuid& NodeID = OutputNode->GetID();
-								if (AnyPin->PinType.PinCategory == FGraphBuilder::PinCategoryTrigger)
+								if (AnyPin->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryTrigger)
 								{
 									FGraphConnectionManager& ConnectionManager = EditorPtr->GetConnectionManager();
 									DrawingPolicyPrivate::DetermineWiringStyle_Envelope<FVertexAnalyzerTriggerDensity>(bIsPlaying, ConnectionManager, NodeID, OutputVertex->Name, InputPin, OutParams);
 									ScaleEnvelopeWireThickness(OutParams);
 									bThicknessSet = true;
 								}
-								else if (AnyPin->PinType.PinCategory == FGraphBuilder::PinCategoryAudio)
+								else if (AnyPin->PinType.PinCategory == FMetaSoundGraphPanelPinFactory::PinCategoryAudio)
 								{
 									FGraphConnectionManager& ConnectionManager = EditorPtr->GetConnectionManager();
 									DrawingPolicyPrivate::DetermineWiringStyle_Envelope<FVertexAnalyzerEnvelopeFollower>(bIsPlaying, ConnectionManager, NodeID, OutputVertex->Name, InputPin, OutParams);
