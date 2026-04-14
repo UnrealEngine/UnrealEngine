@@ -169,6 +169,11 @@ struct FIKRetargetBatchOperationInputs
 	/** Whether to overwrite any existing output files with the same name, or create new files with a unique name */
 	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
 	bool bOverwriteExistingFiles = false;
+
+	/** Keep the additive animation sequence attributes on the retargeted results.
+	 * NOTE: results may not be WYSIWYG with the editor, but the behavior should remain intact. */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	bool bRetainAdditiveFlags = true;
 };
 
 // Encapsulate ability to batch duplicate and retarget a set of animation assets

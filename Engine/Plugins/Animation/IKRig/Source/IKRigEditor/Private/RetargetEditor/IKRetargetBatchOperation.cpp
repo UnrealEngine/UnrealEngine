@@ -877,6 +877,7 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetarget
 	Context.bUseSourcePath = Inputs.bUseSourcePath;
 	Context.bIncludeReferencedAssets = Inputs.bIncludeReferencedAssets;
 	Context.bOverwriteExistingFiles = Inputs.bOverwriteExistingFiles;
+	Context.bRetainAdditiveFlags = Inputs.bRetainAdditiveFlags;
 	Context.OverrideSetNames = Inputs.InOverrideSetNames;
 
 	// actually run the batch operation
