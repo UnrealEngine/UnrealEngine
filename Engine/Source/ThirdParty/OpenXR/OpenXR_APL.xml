@@ -99,6 +99,7 @@
 				</loopElements>
 
 				<!-- Add Oculus Splash Screen -->
+				<setBoolFromProperty result="bShowLaunchImage" ini="Engine" section="/Script/AndroidRuntimeSettings.AndroidRuntimeSettings" property="bShowLaunchImage" default="false"/>
 				<if condition="bShowLaunchImage">
 					<true>
 						<setElement result="showOculusSplash" value="meta-data"/>
@@ -168,32 +169,34 @@
 	<gameActivityReadMetadataAdditions>
 		<if condition="bPackageForOpenXRImmersive">
 			<true>
-				<insert>					
-					boolean hasVR = false;
-
-					Intent vrIntent = new Intent(Intent.ACTION_MAIN, null);
-					vrIntent.addCategory("org.khronos.openxr.intent.category.IMMERSIVE_HMD");
-					vrIntent.addFlags(PackageManager.GET_INTENT_FILTERS);
-					vrIntent.setPackage(getApplicationContext().getPackageName());
-
-					PackageManager pkgManager = getApplicationContext().getPackageManager();
-					if (pkgManager != null)
+				<insert>
 					{
-						if(!pkgManager.queryIntentActivities(vrIntent, PackageManager.GET_INTENT_FILTERS).isEmpty())
+						boolean hasVR = false;
+
+						Intent vrIntent = new Intent(Intent.ACTION_MAIN, null);
+						vrIntent.addCategory("org.khronos.openxr.intent.category.IMMERSIVE_HMD");
+						vrIntent.addFlags(PackageManager.GET_INTENT_FILTERS);
+						vrIntent.setPackage(getApplicationContext().getPackageName());
+
+						PackageManager pkgManager = getApplicationContext().getPackageManager();
+						if (pkgManager != null)
 						{
-							hasVR = true;
+							if(!pkgManager.queryIntentActivities(vrIntent, PackageManager.GET_INTENT_FILTERS).isEmpty())
+							{
+								hasVR = true;
+							}
 						}
-					}
 
-					if (hasVR)
-					{
-						PackagedForAndroidOpenXRImmersiveHMD = true;
-						Log.debug("OpenXR_APL Found OpenXRImmersiveHMD mode.");
-					}
-					else
-					{
-						PackagedForAndroidOpenXRImmersiveHMD = false;
-						Log.debug("OpenXR_APL No OpenXRImmersiveHMD mode detected.");
+						if (hasVR)
+						{
+							PackagedForAndroidOpenXRImmersiveHMD = true;
+							Log.debug("OpenXR_APL Found OpenXRImmersiveHMD mode.");
+						}
+						else
+						{
+							PackagedForAndroidOpenXRImmersiveHMD = false;
+							Log.debug("OpenXR_APL No OpenXRImmersiveHMD mode detected.");
+						}
 					}
 				</insert>
 			</true>
@@ -201,32 +204,34 @@
 	
 		<if condition="bPackageForMetaQuest">
 			<true>
-				<insert>					
-					boolean hasVR = false;
-
-					Intent vrIntent = new Intent(Intent.ACTION_MAIN, null);
-					vrIntent.addCategory("com.oculus.intent.category.VR");
-					vrIntent.addFlags(PackageManager.GET_INTENT_FILTERS);
-					vrIntent.setPackage(getApplicationContext().getPackageName());
-
-					PackageManager pkgManager = getApplicationContext().getPackageManager();
-					if (pkgManager != null)
+				<insert>			
 					{
-						if(!pkgManager.queryIntentActivities(vrIntent, PackageManager.GET_INTENT_FILTERS).isEmpty())
+						boolean hasVR = false;
+
+						Intent vrIntent = new Intent(Intent.ACTION_MAIN, null);
+						vrIntent.addCategory("com.oculus.intent.category.VR");
+						vrIntent.addFlags(PackageManager.GET_INTENT_FILTERS);
+						vrIntent.setPackage(getApplicationContext().getPackageName());
+
+						PackageManager pkgManager = getApplicationContext().getPackageManager();
+						if (pkgManager != null)
 						{
-							hasVR = true;
+							if(!pkgManager.queryIntentActivities(vrIntent, PackageManager.GET_INTENT_FILTERS).isEmpty())
+							{
+								hasVR = true;
+							}
 						}
-					}
 
-					if (hasVR)
-					{
-						PackagedForMetaQuest = true;
-						Log.debug("OpenXR_APL Found OpenXR Oculus Mobile mode.");
-					}
-					else
-					{
-						PackagedForMetaQuest = false;
-						Log.debug("OpenXR_APL No OpenXR Oculus Mobile mode detected.");
+						if (hasVR)
+						{
+							PackagedForMetaQuest = true;
+							Log.debug("OpenXR_APL Found OpenXR Oculus Mobile mode.");
+						}
+						else
+						{
+							PackagedForMetaQuest = false;
+							Log.debug("OpenXR_APL No OpenXR Oculus Mobile mode detected.");
+						}
 					}
 				</insert>
 			</true>
