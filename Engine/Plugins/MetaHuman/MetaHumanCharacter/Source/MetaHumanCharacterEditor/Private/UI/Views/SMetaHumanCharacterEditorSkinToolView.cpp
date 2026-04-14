@@ -798,31 +798,22 @@ const void* SMetaHumanCharacterEditorSkinToolView::GetAccentRegionDefaultPropert
 	{
 	case EMetaHumanCharacterAccentRegion::Scalp:
 		return &SkinPropertiesDefault->Accents.Scalp;
-		break;
 	case EMetaHumanCharacterAccentRegion::Forehead:
 		return &SkinPropertiesDefault->Accents.Forehead;
-		break;
 	case EMetaHumanCharacterAccentRegion::Nose:
 		return &SkinPropertiesDefault->Accents.Nose;
-		break;
 	case EMetaHumanCharacterAccentRegion::UnderEye:
 		return &SkinPropertiesDefault->Accents.UnderEye;
-		break;
 	case EMetaHumanCharacterAccentRegion::Ears:
 		return &SkinPropertiesDefault->Accents.Ears;
-		break;
 	case EMetaHumanCharacterAccentRegion::Cheeks:
 		return &SkinPropertiesDefault->Accents.Cheeks;
-		break;
 	case EMetaHumanCharacterAccentRegion::Lips:
 		return &SkinPropertiesDefault->Accents.Lips;
-		break;
 	case EMetaHumanCharacterAccentRegion::Chin:
 		return &SkinPropertiesDefault->Accents.Chin;
-		break;
 	default:
 		return nullptr;
-		break;
 	}
 }
 
