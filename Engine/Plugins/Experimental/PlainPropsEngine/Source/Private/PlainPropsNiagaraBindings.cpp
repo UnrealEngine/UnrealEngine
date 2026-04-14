@@ -45,7 +45,7 @@ struct FNiagaraTypeDefinitionBinding : ICustomBinding
 	, TypeFlagsId(GetEnumId<Ids, FTypeFlags>())
 	, MemberIds{Ids::IndexMember("ClassStructOrEnum"), Ids::IndexMember("UnderlyingType"), Ids::IndexMember("Flags")}
 	{
-		Spec.Members[0] = FDeclId(GUE.Structs.ObjectPtr);
+		Spec.Members[0] = GUE.Structs.ObjectPtr;
 		Spec.Members[1] = Specify<FUnderlyingType>(UnderlyingTypeId);
 		Spec.Members[2] = Specify<FTypeFlags>(TypeFlagsId);
 	}
@@ -90,7 +90,7 @@ struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
 	: NiagaraTypeDefinitionId(GUE.DynamicIds.GetStruct(FNiagaraTypeDefinition::StaticStruct()))
 	, MemberIds{Ids::IndexMember("TypeDef")}
 	{
-		Spec.Members[0] = FDeclId(NiagaraTypeDefinitionId);
+		Spec.Members[0] = NiagaraTypeDefinitionId;
 	}
 
 	void Save(FMemberBuilder& Dst, const FNiagaraTypeDefinitionHandle& Src, const FNiagaraTypeDefinitionHandle* Default, const FSaveContext& Ctx) const

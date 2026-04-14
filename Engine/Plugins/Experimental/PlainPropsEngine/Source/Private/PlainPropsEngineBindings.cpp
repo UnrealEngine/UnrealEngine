@@ -72,7 +72,7 @@ struct FTexture2DCook : ICustomBinding
 		Spec.Members[1] = Specify<TextureAddress>(TextureAddressId);
 		Spec.Members[2] = FMemberSpec(IntPointId);
 		Spec.Members[3] = DefaultRangeOf(Specify<EPixelFormat>(GUE.EnumIds.PixelFormat));
-		Spec.Members[4] = DefaultRangeOf(FDeclId(PlatformTextureDataId));
+		Spec.Members[4] = DefaultRangeOf(PlatformTextureDataId);
 	}
 	
 	inline void Save(FMemberBuilder& Dst, const UTexture2D& Src, const UTexture2D* Default, const FSaveContext& Ctx) const

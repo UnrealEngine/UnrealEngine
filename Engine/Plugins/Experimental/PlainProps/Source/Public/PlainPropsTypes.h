@@ -312,7 +312,12 @@ class TOptionalId : public FOptionalId
 public:
 	constexpr TOptionalId() = default;
 	constexpr TOptionalId(FNoId) {}
-    constexpr TOptionalId(T Id) { Idx = ToIdx(Id); }
+
+	template<typename U>
+	constexpr TOptionalId(U Id) requires (std::is_convertible_v<U, T>)
+	{
+		Idx = ToIdx(static_cast<T>(Id));
+	}
 
 	template<typename U>
 	constexpr explicit TOptionalId(TOptionalId<U> In) requires (std::is_constructible_v<T,U>)
