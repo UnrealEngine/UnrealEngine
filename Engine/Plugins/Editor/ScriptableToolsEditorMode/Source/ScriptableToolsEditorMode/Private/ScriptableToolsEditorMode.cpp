@@ -39,6 +39,10 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Slate/SceneViewport.h"
 
+#if WITH_UNREAL_DEVELOPER_TOOLS
+#include "Overlay/SDraggableBoxOverlay.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ScriptableToolsEditorMode)
 
 
@@ -420,6 +424,15 @@ void UScriptableToolsEditorMode::InitializeModeContexts()
 			}
 		}
 		);
+#if WITH_UNREAL_DEVELOPER_TOOLS
+	ViewportWidgetAPI->MakeDraggableWidgetFunc = [](TSharedRef<SWidget> Content)
+		{
+			return SNew(UE::ToolWidgets::SDraggableBoxOverlay)
+				[
+					Content
+				];
+		};
+#endif
 	AddContextObject(ViewportWidgetAPI);
 
 	UScriptableToolViewportFocusAPI* ViewportFocusAPI = NewObject<UScriptableToolViewportFocusAPI>();

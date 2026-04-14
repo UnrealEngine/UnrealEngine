@@ -47,16 +47,6 @@ public class ScriptableToolsFramework : ModuleRules
 				"SlateCore",
 			}
 			);
-		
-		if (Target.bBuildDeveloperTools)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"ToolWidgets"
-				}
-				);
-		}
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
