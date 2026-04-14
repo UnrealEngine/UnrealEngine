@@ -37,10 +37,13 @@ public:
 	 * montages, materials, textures), a thumbnail is rendered.
 	 * @param AssetPath The path to the asset, e.g. '/Game/Meshes/SM_Cube'.
 	 *   Pass empty string or the current level path to capture a viewport screenshot instead.
+	 * @param bShowUI If true, hides editor UI overlays such as transform gizmos and selection
+	 *   outlines when capturing the image.
 	 * @return An image of the asset.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "EditorAppToolset")
-	static UToolCallAsyncResultImage* CaptureAssetImage(const FString& AssetPath);
+	static UToolCallAsyncResultImage* CaptureAssetImage(
+		const FString& AssetPath, bool bShowUI = false);
 
 	/*
 	 * Captures an image of the entire editor application as the user sees it.
