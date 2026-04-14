@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimpleViewTimeline.h"
 #include "Framework/Docking/SDockingTabStack.h"
@@ -6,6 +6,7 @@
 #include "Sequencer.h"
 #include "SequencerSettings.h"
 #include "SequencerSimpleViewSettings.h"
+#include "Misc/KeyHelperUtils.h"
 #include "MVVM/Selection/Selection.h"
 #include "SimpleView/Menus/ToolableTimelineMenuExtension.h"
 #include "SimpleView/SimpleViewCommands.h"
@@ -113,11 +114,9 @@ void FSimpleViewTimeline::BindSimpleViewCommands()
 		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::ToggleToolbarVisible));
 
 	CommandList->MapAction(SimpleViewEditorCommands.TranslateKeyLeft
-		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::TranslateKeyLeft)
-		, FCanExecuteAction::CreateSP(this, &FSimpleViewTimeline::HasSequencerKeySelection));
+		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::TranslateKeyLeft));
 	CommandList->MapAction(SimpleViewEditorCommands.TranslateKeyRight
-		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::TranslateKeyRight)
-		, FCanExecuteAction::CreateSP(this, &FSimpleViewTimeline::HasSequencerKeySelection));
+		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::TranslateKeyRight));
 
 	CommandList->MapAction(SimpleViewEditorCommands.ScaleKeyMultiply
 		, FExecuteAction::CreateSP(this, &FSimpleViewTimeline::ScaleKeyMultiply)
@@ -314,10 +313,13 @@ void FSimpleViewTimeline::TranslateKeyLeft()
 	}
 
 	const FFrameNumber DeltaTime = FFrameTime::FromDecimal(KeyTranslateDelta).GetFrame();
-	if (DeltaTime != 0)
+	if (DeltaTime == 0)
 	{
-		Sequencer->TransformSelection(-DeltaTime, 1.f);
+		return;
 	}
+
+	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
+		, GetChannelModels(), KeySelection.GetSelectedKeys(), -DeltaTime, 1.f);
 }
 
 void FSimpleViewTimeline::TranslateKeyRight()
@@ -329,10 +331,13 @@ void FSimpleViewTimeline::TranslateKeyRight()
 	}
 
 	const FFrameNumber DeltaTime = FFrameTime::FromDecimal(KeyTranslateDelta).GetFrame();
-	if (DeltaTime != 0)
+	if (DeltaTime == 0)
 	{
-		Sequencer->TransformSelection(DeltaTime, 1.f);
+		return;
 	}
+
+	KeyHelperUtils::TransformSelectedOrRelativeKeys(*Sequencer
+		, GetChannelModels(), KeySelection.GetSelectedKeys(), DeltaTime, 1.f);
 }
 
 void FSimpleViewTimeline::ScaleKeyDivide()

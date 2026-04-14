@@ -7,7 +7,6 @@
 class FSequencer;
 class FUICommandInfo;
 class UToolableTimelineMenuContext;
-struct FFrameTime;
 struct FToolMenuSection;
 
 namespace UE::Sequencer::SimpleView
@@ -38,9 +37,6 @@ protected:
 		, const TArray<TSharedPtr<FUICommandInfo>> InActions);
 
 	static TSharedPtr<FSequencer> GetSequencerFromTimeline(const TWeakPtr<FSimpleViewTimeline>& InWeakTimeline);
-
-	static void TransformSelection(const TWeakPtr<FSimpleViewTimeline> InWeakTimeline
-		, const FFrameTime& InDeltaTime, const float InScale);
 };
 
 } // namespace UE::Sequencer::SimpleView
