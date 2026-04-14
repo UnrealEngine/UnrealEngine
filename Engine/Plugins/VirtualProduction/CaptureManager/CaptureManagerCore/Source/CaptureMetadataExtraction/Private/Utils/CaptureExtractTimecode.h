@@ -7,6 +7,7 @@
 #include "MediaSample.h"
 #include "MediaPlayer.h"
 
+#include "ProcessRunner/ProcessRunner.h"
 #include "Templates/ValueOrError.h"
 
 #include "IMediaClock.h"
@@ -15,7 +16,7 @@
 
 #include "CaptureExtractTimecode.generated.h"
 
-#define UE_API INGESTLIVELINKDEVICE_API
+#define UE_API CAPTUREMETADATAEXTRACTION_API
 
 namespace UE::CaptureManager
 {
@@ -60,13 +61,27 @@ public:
 };
 #endif // WITH_EDITOR
 
+namespace UE::CaptureManager::Private
+{
+class FFProbeCommand
+{
+public:
+	FFProbeCommand(FString InFfmpegPath);
+
+	FProcessRunnerResult Execute(const FString& InFilePath, int32 InTimeoutSeconds, const FStopToken* InStopToken = nullptr) const;
+
+private:
+	const FString ProbePath;
+};
+}
+
 class FCaptureExtractVideoInfo final
 {
 public:
 
 	using FResult = TValueOrError<FCaptureExtractVideoInfo, UE::CaptureManager::ECaptureExtractInfoError>;
 
-	UE_API static FResult Create(const FString& InFilePath);
+	UE_API static FResult Create(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand /*= {}*/);
 
 	UE_API FFrameRate GetFrameRate() const;
 	UE_API FTimecode GetTimecode() const;
@@ -80,9 +95,9 @@ private:
 	FCaptureExtractVideoInfo();
 
 	using FExtractResult = TValueOrError<void, UE::CaptureManager::ECaptureExtractInfoError>;
-	FExtractResult ExtractInfo(const FString& InFilePath);
+	FExtractResult ExtractInfo(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand);
 	FExtractResult ExtractInfoUsingElectraPlayer(const FString& InFilePath);
-	FExtractResult ExtractInfoUsingFFProbe(const FString& InFilePath, const FString& InEncoderPath);
+	FExtractResult ExtractInfoUsingFFProbe(const FString& InFilePath, const UE::CaptureManager::Private::FFProbeCommand& InProbeCommand);
 
 	TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractInfoError> ParseTimecodeRate(FString TimecodeRateString);
 

@@ -130,14 +130,14 @@ struct FLiveLinkFaceTakeInfo
 	// The path to the folder where the files for this take are
 	FString TakeOriginDirectory;
 
-	// If set, overrides the name-derived video path (used when the .mov filename doesn't follow the expected convention)
-	TOptional<FString> VideoFilePathOverride;
-
 	TArray<uint8> RawThumbnailData;
 	FLiveLinkFaceTakeMetadata TakeMetadata;
 	FLiveLinkFaceVideoMetadata VideoMetadata;
 	FLiveLinkFaceDepthMetadata DepthMetadata;
 	FLiveLinkFaceAudioMetadata AudioMetadata;
+
+	// Set by TryResolveVideoFilePath when the metadata-derived filename does not match the actual file on disk.
+	TOptional<FString> VideoFilePathOverride;
 
 	FString GetTakeName() const;
 	FString GetVideoFilePath() const;
@@ -171,7 +171,6 @@ private:
 	static FLiveLinkTakeMetadataVoidResult ParseBool(const TSharedPtr<FJsonObject> JsonObject, const FString& Key, bool& OutBool);
 	static FLiveLinkTakeMetadataError CreateErrorForMissingJsonKey(const FString& Key);
 	static TArray<TSharedPtr<class FJsonValue>> ParseJsonArrayFromFile(const FString& InFilePath);
-	//static TSharedPtr<class FJsonObject> ParseJsonObjectFromFile(const FString& InFilePath);
 	static const FString ParseJsonStringFromFile(const FString& InFilePath);
 	static TSharedPtr<class FJsonObject> ParseJsonObjectFromString(const FString& InJsonString);
 };
@@ -1037,8 +1036,8 @@ TOptional<FText> TakeDurationExceedsLimit(const float InDurationInSeconds)
 	return FText::Format(Message, FText::AsNumber(InDurationInSeconds, &Options), FText::AsNumber(Limit, &Options));
 }
 
-// Resolves the video file path for a take. If the expected file (named from the take metadata) is not found,
-// falls back to scanning the take directory for a single .mov file. Returns false if multiple .mov files are
+// If the video file derived from take.json metadata does not exist on disk, scan the directory
+// for a single .mov file and use it instead. Returns false only when multiple .mov files are
 // found, as the correct one cannot be determined.
 static bool TryResolveVideoFilePath(const FString& InTakeDirectory, FLiveLinkFaceTakeInfo& OutTakeInfo)
 {
@@ -1049,7 +1048,7 @@ static bool TryResolveVideoFilePath(const FString& InTakeDirectory, FLiveLinkFac
 	}
 
 	TArray<FString> MovFiles;
-	IFileManager::Get().FindFiles(MovFiles, *(InTakeDirectory / (TEXT("*") + FLiveLinkFaceStaticFileNames::VideoExt)), /*bFiles=*/true, /*bDirectories=*/false);
+	IFileManager::Get().FindFiles(MovFiles, *(InTakeDirectory / (TEXT("*") + FLiveLinkFaceStaticFileNames::VideoExt)), true, false);
 
 	if (MovFiles.Num() > 1)
 	{
@@ -1112,7 +1111,7 @@ TOptional<FTakeMetadata> ParseOldLiveLinkTakeMetadata(const FString& InTakeDirec
 	return ConvertOldToNewTakeMetadata(TakeInfo);
 }
 
-LIVELINKFACEMETADATA_API TArray<FTakeMetadata::FVideo> ParseOldLiveLinkVideoMetadataFromString(const FString& InJsonString, TArray<FText>& OutValidationErrors)
+TArray<FTakeMetadata::FVideo> ParseOldLiveLinkVideoMetadataFromString(const FString& InJsonString, TArray<FText>& OutValidationErrors)
 {
 	FLiveLinkFaceTakeInfo TakeInfo;
 	REPORT_IF_ERROR_AND_RETURN(FLiveLinkFaceMetadataParser::ParseVideoMetadataFromString(InJsonString, TakeInfo.VideoMetadata), LOCTEXT("ParseOldTakeMetadata_ParseVideoInfoFailed", "Failed to parse take video metadata"));

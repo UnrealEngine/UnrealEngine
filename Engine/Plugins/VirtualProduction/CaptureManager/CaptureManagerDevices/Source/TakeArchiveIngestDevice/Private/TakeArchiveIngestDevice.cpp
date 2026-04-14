@@ -7,11 +7,9 @@
 
 #include "Utils/TakeArchiveIngestDeviceLog.h"
 
-#include "LiveLinkFaceMetadata.h"
-#include "StereoCameraMetadataParseUtils.h"
+#include "TakeArchiveMetadataExtractor.h"
 
 #include "Utils/IngestLiveLinkDeviceUtils.h"
-#include "Utils/CaptureExtractTimecode.h"
 #include "Utils/ParseTakeUtils.h"
 
 DEFINE_LOG_CATEGORY(LogTakeArchiveIngestDevice);
@@ -112,6 +110,8 @@ void UTakeArchiveIngestDevice::RunConvertAndUploadTake(const UIngestCapability_P
 
 void UTakeArchiveIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeListCallback* InCallback)
 {
+	using namespace UE::CaptureManager;
+
 	RemoveAllTakes();
 
 	FString StoragePath = GetSettings()->TakeDirectory.Path;
@@ -140,6 +140,17 @@ void UTakeArchiveIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeLis
 			return true;
 		});
 
+	FExtractionConfig ExtractionConfig;
+
+	if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
+	{
+		if (CaptureManagerSettings->bEnableThirdPartyEncoder && !CaptureManagerSettings->ThirdPartyEncoder.FilePath.IsEmpty())
+		{
+			ExtractionConfig.bUseFFprobe = CaptureManagerSettings->bEnableThirdPartyEncoder;
+			ExtractionConfig.FFmpegPath = CaptureManagerSettings->ThirdPartyEncoder.FilePath;
+		}
+	}
+
 	for (const FString& CurrentTakeFile : TakeMetadataFiles)
 	{
 		if (IsUpdateTakeListAbortRequested())
@@ -148,11 +159,11 @@ void UTakeArchiveIngestDevice::RunUpdateTakeList(UIngestCapability_UpdateTakeLis
 			return;
 		}
 
-		TOptional<FTakeMetadata> TakeInfoResult = ReadTake(CurrentTakeFile);
+		TValueOrError<FTakeMetadata, ETakeArchiveExtractionError> TakeMetadata = ExtractTakeArchiveMetadata(CurrentTakeFile, ExtractionConfig);
 
-		if (TakeInfoResult.IsSet())
+		if (TakeMetadata.HasValue())
 		{
-			int32 TakeId = AddTake(TakeInfoResult.GetValue());
+			int32 TakeId = AddTake(TakeMetadata.StealValue());
 			FString CurrentDirectory = FPaths::GetPath(CurrentTakeFile);
 
 			FString TakePath = CurrentDirectory.Right(CurrentDirectory.Len() - StoragePath.Len());
@@ -209,123 +220,3 @@ bool UTakeArchiveIngestDevice::Disconnect_Implementation()
 	return true;
 }
 
-TOptional<FTakeMetadata> UTakeArchiveIngestDevice::ReadTake(const FString& InCurrentTakeFile)
-{
-	using namespace UE::CaptureManager;
-
-	FTakeMetadataParser TakeMetadataParser;
-	TValueOrError<FTakeMetadata, FTakeMetadataParserError> TakeMetadataResult = TakeMetadataParser.Parse(InCurrentTakeFile);
-	FString CurrentDirectory = FPaths::GetPath(InCurrentTakeFile);
-
-	if (TakeMetadataResult.HasError())
-	{
-		FTakeMetadataParserError ParserError = TakeMetadataResult.StealError();
-		FString OriginName = UE::CaptureManager::ErrorOriginToString(ParserError.Origin);
-
-		FString Message =
-			FString::Format(TEXT("Unable to parse take metadata file - {0} (Error origin: {1}): {2}"),
-							{
-								InCurrentTakeFile,
-								ParserError.Message.ToString(),
-								OriginName
-							});
-
-		UE_LOGF(LogTakeArchiveIngestDevice, Warning, "%ls", *Message);
-
-		UE_LOGF(LogTakeArchiveIngestDevice, Display, "Checking backwards compatible take metadata formats");
-
-		TArray<FText> ValidationFailures;
-
-		UE_LOGF(LogTakeArchiveIngestDevice, Display, "Checking directory (%ls) for pre UE 5.6 LiveLink take metadata format", *CurrentDirectory);
-		TOptional<FTakeMetadata> ParseOldMetadataResult = LiveLinkMetadata::ParseOldLiveLinkTakeMetadata(CurrentDirectory, ValidationFailures);
-
-		if (ParseOldMetadataResult.IsSet())
-		{
-			return ParseOldMetadataResult.GetValue();
-		}
-
-		UE_LOGF(LogTakeArchiveIngestDevice, Display, "Checking directory (%ls) for pre UE 5.6 StereoCamera take metadata format", *CurrentDirectory);
-		ParseOldMetadataResult = StereoCameraMetadata::ParseOldStereoCameraMetadata(CurrentDirectory, ValidationFailures);
-
-		if (ParseOldMetadataResult.IsSet())
-		{
-			return ParseOldMetadataResult.GetValue();
-		}
-
-		UE_LOGF(LogTakeArchiveIngestDevice, Error, "Failed to parse take metadata file: %ls", *CurrentDirectory);
-
-		return {};
-	}
-
-	FTakeMetadata& TakeMetadata = TakeMetadataResult.GetValue();
-
-	TOptional<FString> ThumbnailPath = TakeMetadata.Thumbnail.GetThumbnailPath();
-	if (ThumbnailPath.IsSet())
-	{
-		if (FPaths::IsRelative(*ThumbnailPath))
-		{
-			TakeMetadata.Thumbnail = FTakeThumbnailData(FPaths::ConvertRelativePathToFull(CurrentDirectory, *ThumbnailPath));
-		}
-	}
-	
-	bool bVideoFrameRateSet = false;
-	FFrameRate VideoFrameRate;
-	for (FTakeMetadata::FVideo& Video : TakeMetadata.Video)
-	{
-		if (FPaths::IsRelative(*Video.Path))
-		{
-			Video.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Video.Path);
-		}
-
-		// Check if this is a file (and not an image sequence directory)
-		if (FPaths::FileExists(Video.Path) && !Video.TimecodeStart.IsSet())
-		{
-			FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(Video.Path);
-			if (ExtractorOpt.IsValid())
-			{
-				FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
-				Video.TimecodeStart = Extractor.GetTimecode().ToString();
-				if (FMath::IsNearlyZero(Video.FrameRate))
-				{
-					Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
-				}
-			}
-		}
-
-		if (!bVideoFrameRateSet)
-		{
-			VideoFrameRate = UE::CaptureManager::ParseFrameRate(Video.FrameRate);
-		}
-	}
-
-	for (FTakeMetadata::FAudio& Audio : TakeMetadata.Audio)
-	{
-		if (FPaths::IsRelative(*Audio.Path))
-		{
-			Audio.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Audio.Path);
-		}
-
-		TSharedPtr<FCaptureExtractAudioTimecode> Extractor = MakeShareable(new FCaptureExtractAudioTimecode(Audio.Path));
-
-		// The video frame rate will be used to calculate the timecode rate if the timecode rate cannot be extracted from the audio file
-		// If the VideoFrameRate is not set, the timecode rate may be set to the audio sample rate
-		FCaptureExtractAudioTimecode::FTimecodeInfoResult TimecodeInfoResult = Extractor->Extract(VideoFrameRate);
-		if (TimecodeInfoResult.IsValid())
-		{
-			FTimecodeInfo TimecodeInfo = TimecodeInfoResult.GetValue();
-
-			Audio.TimecodeStart = TimecodeInfo.Timecode.ToString();
-			Audio.TimecodeRate = static_cast<float>(TimecodeInfo.TimecodeRate.AsDecimal());
-		}
-	}
-	
-	for (FTakeMetadata::FCalibration& Calib : TakeMetadata.Calibration)
-	{
-		if (FPaths::IsRelative(*Calib.Path))
-		{
-			Calib.Path = FPaths::ConvertRelativePathToFull(CurrentDirectory, *Calib.Path);
-		}
-	}
-
-	return TakeMetadataResult.StealValue();
-}

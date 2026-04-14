@@ -102,14 +102,11 @@ private:
 						  TStrongObjectPtr<const UIngestCapability_ProcessHandle> InProcessHandle,
 						  TStrongObjectPtr<const UIngestCapability_Options> InIngestOptions);
 
-	TOptional<FTakeMetadata> ParseTake(const FString& InTakeDirectory, const FString& InTakeName);
 	FTakeMetadata ParseTakeMetadata(const UE::CaptureManager::FGetTakeMetadataResponse::FTakeObject& InTake);
 
 	void FetchPreIngestFiles(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap);
 
 	void RemoveDownloadedTakeData(const UE::CaptureManager::FTakeId InTakeId);
-
-	void ExtractTimecodeIfNotSet(FTakeMetadata& InOutTakeMetadata);
 
 	TSharedPtr<UE::CaptureManager::FCPSDevice> Device;
 

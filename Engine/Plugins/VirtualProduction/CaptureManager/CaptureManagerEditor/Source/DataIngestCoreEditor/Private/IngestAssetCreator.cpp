@@ -7,6 +7,7 @@
 #include "AssetToolsModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "FileHelpers.h"
 #include "ImgMediaSource.h"
 #include "Sound/SoundWave.h"
 #include "AssetImportTask.h"
@@ -700,7 +701,7 @@ FIngestAssetCreator::FAssetCreationResult FIngestAssetCreator::CheckTakeAssets(c
 	return MakeValue();
 }
 
-void FIngestAssetCreator::RemoveAssetsByPath(const FString& InPackagePath)
+bool FIngestAssetCreator::RemoveAssetsByPath(const FString& InPackagePath)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 
@@ -709,13 +710,19 @@ void FIngestAssetCreator::RemoveAssetsByPath(const FString& InPackagePath)
 
 	if (AssetData.IsEmpty())
 	{
-		return;
+		return true;
 	}
 
-	if (ObjectTools::DeleteAssets(AssetData, false) != AssetData.Num())
+	const int32 DeletedCount = ObjectTools::DeleteAssets(AssetData, false);
+	if (DeletedCount != AssetData.Num())
 	{
-		UE_LOGF(LogIngestAssetCreator, Warning, "Not all assets are deleted");
+		UE_LOGF(LogIngestAssetCreator, Warning, "RemoveAssetsByPath: deleted %d of %d assets at '%ls'",
+			DeletedCount, AssetData.Num(), *InPackagePath
+		);
+		return false;
 	}
+
+	return true;
 }
 
 UObject* FIngestAssetCreator::GetAssetIfExists(const FString& InTargetPackagePath, const FString& InAssetName)

@@ -9,7 +9,7 @@
 #include "MediaPlaylist.h"
 #include "Sound/SoundWaveTimecodeInfo.h"
 #include "UObject/Package.h"
-#include "Settings/CaptureManagerSettings.h"
+//#include "Settings/CaptureManagerSettings.h"
 #include "Logging/LogMacros.h"
 #include "IElectraPlayerPluginModule.h"
 #include "IMediaPlayer.h"
@@ -26,6 +26,8 @@
 #define LOCTEXT_NAMESPACE "CaptureExtractTimecode"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureExtractTimecode, Log, All);
+
+
 
 static bool IsEncoderFFmpeg(const FString& InEncoderPath)
 {
@@ -46,13 +48,13 @@ static FString GetFFprobePath(const FString& InEncoderPath)
 	return FFprobePath;
 }
 
-FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString& InFilePath)
+FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand)
 {
 	using namespace UE::CaptureManager;
 
 	FCaptureExtractVideoInfo VideoInfoExtractor;
 
-	FExtractResult Result = VideoInfoExtractor.ExtractInfo(InFilePath);
+	FExtractResult Result = VideoInfoExtractor.ExtractInfo(InFilePath, InProbeCommand);
 
 	if (Result.HasError())
 	{
@@ -99,9 +101,10 @@ FCaptureExtractVideoInfo::FCaptureExtractVideoInfo()
 {
 }
 
-FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(const FString& InFilePath)
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(const FString& InFilePath, TOptional<UE::CaptureManager::Private::FFProbeCommand> InProbeCommand)
 {
 	using namespace UE::CaptureManager;
+	using namespace UE::CaptureManager::Private;
 
 	// Replace any backslashes to avoid escape code issues while logging the file path
 	const FString FilePath = InFilePath.Replace(TEXT("\\"), TEXT("/"));
@@ -110,21 +113,9 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(c
 		return MakeError(ECaptureExtractInfoError::InternalError);
 	}
 
-	const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
-
-	if (Settings->bEnableThirdPartyEncoder)
+	if (InProbeCommand)
 	{
-		FString EncoderPath = Settings->ThirdPartyEncoder.FilePath;
-		FString FFprobePath = GetFFprobePath(EncoderPath);
-		if (FPaths::FileExists(FFprobePath))
-		{
-			return ExtractInfoUsingFFProbe(InFilePath, FFprobePath);
-		}
-		else
-		{
-			UE_LOGF(LogCaptureExtractTimecode, Warning, "Could not extract timecode for '%ls' using ffprobe. ffprobe could not be found at path %ls. ffprobe is expected to be found in the same directory as ffmpeg", *InFilePath, *EncoderPath);
-			return MakeError(ECaptureExtractInfoError::FfprobeNotFound);
-		}
+		return ExtractInfoUsingFFProbe(InFilePath, *InProbeCommand);
 	}
 	else
 	{
@@ -315,14 +306,12 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 	return MakeValue();
 }
 
-FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingFFProbe(const FString& InFilePath, const FString& InFFProbePath)
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingFFProbe(const FString& InFilePath, const UE::CaptureManager::Private::FFProbeCommand& InProbeCommand)
 {
 	using namespace UE::CaptureManager;
 
-	FString CommandArgs = FString::Format(TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:stream_tags=timecode:format_tags=timecode:stream_side_data=rotation -of json \"{0}\""), { InFilePath });
+	FProcessRunnerResult RunnerResult = InProbeCommand.Execute(InFilePath, TimeoutPeriod);
 
-	FProcessRunnerResult RunnerResult = FProcessRunner::Run(InFFProbePath, CommandArgs, nullptr, TimeoutPeriod);
-	
 	if (!RunnerResult.HasValue())
 	{
 		return MakeError(ECaptureExtractInfoError::InternalError);
@@ -337,8 +326,6 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 		UE_LOGF(LogCaptureExtractTimecode, Error, "Failed to parse ffprobe output for file \"%ls\". Ensure ffprobe is up to date.", *FPaths::GetCleanFilename(InFilePath));
 		return MakeError(ECaptureExtractInfoError::FailedToParseJson);
 	}
-
-	bool bTimecodeFoundInStreamTags = false;
 
 	// Streams
 	const TArray<TSharedPtr<FJsonValue>>* StreamsArray;
@@ -382,30 +369,6 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 						}
 					}
 
-					// Stream-level timecode tag (e.g. MOV video track written by ffmpeg -metadata timecode=)
-					// Only use the first stream that has a parseable timecode tag.
-					if (!bTimecodeFoundInStreamTags)
-					{
-						const TSharedPtr<FJsonObject>* StreamTagsObject;
-						if (StreamObject->TryGetObjectField(TEXT("tags"), StreamTagsObject))
-						{
-							FString StreamTimecodeString;
-							if ((*StreamTagsObject)->TryGetStringField(TEXT("timecode"), StreamTimecodeString))
-							{
-								TOptional<FTimecode> TimecodeOpt = FTimecode::ParseTimecode(*StreamTimecodeString);
-								if (TimecodeOpt)
-								{
-									TimecodeInfo.Timecode = TimecodeOpt.GetValue();
-									bTimecodeFoundInStreamTags = true;
-								}
-								else
-								{
-									UE_LOGF(LogCaptureExtractTimecode, Verbose, "Failed to parse stream timecode string %ls, will attempt format-level fallback", *StreamTimecodeString);
-								}
-							}
-						}
-					}
-
 					// Video Orientation
 					int32 Rotation = 0;
 					const TArray<TSharedPtr<FJsonValue>>* SideDataArrayPointer;
@@ -440,28 +403,27 @@ FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUs
 		}
 	}
 
-	// Timecode - fall back to format-level tags if not found in stream tags
-	if (!bTimecodeFoundInStreamTags)
+	// Timecode
+	const TSharedPtr<FJsonObject>* FormatObject;
+	if (JsonObject->TryGetObjectField(TEXT("format"), FormatObject)) 
 	{
-		const TSharedPtr<FJsonObject>* FormatObject;
-		if (JsonObject->TryGetObjectField(TEXT("format"), FormatObject)) 
+		const TSharedPtr<FJsonObject>* TagsObject;
+		if ((*FormatObject)->TryGetObjectField(TEXT("tags"), TagsObject)) 
 		{
-			const TSharedPtr<FJsonObject>* TagsObject;
-			if ((*FormatObject)->TryGetObjectField(TEXT("tags"), TagsObject)) 
+			FString TimecodeString;
+			if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
 			{
-				FString TimecodeString;
-				if ((*TagsObject)->TryGetStringField(TEXT("timecode"), TimecodeString))
+				TArray<FString> TimecodeComponents;
+				TimecodeString.ParseIntoArray(TimecodeComponents, TEXT(":")); // We don't support DF timecode
+				if (TimecodeComponents.Num() == 4)
 				{
-					TOptional<FTimecode> TimecodeOpt = FTimecode::ParseTimecode(*TimecodeString);
-					if (TimecodeOpt)
-					{
-						TimecodeInfo.Timecode = TimecodeOpt.GetValue();
-					}
-					else
-					{
-						UE_LOGF(LogCaptureExtractTimecode, Error, "Failed to parse timecode string %ls", *TimecodeString);
-						return MakeError(ECaptureExtractInfoError::UnableToParseTimecode);
-					}
+					int32 Hours = FCString::Atoi(*TimecodeComponents[0]);
+					int32 Minutes = FCString::Atoi(*TimecodeComponents[1]);
+					int32 Seconds = FCString::Atoi(*TimecodeComponents[2]);
+					int32 Frames = FCString::Atoi(*TimecodeComponents[3]);
+
+					constexpr bool bIsDropFrame = false;
+					TimecodeInfo.Timecode = FTimecode(Hours, Minutes, Seconds, Frames, bIsDropFrame);
 				}
 			}
 		}
@@ -489,7 +451,7 @@ TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractInfoError> FCapture
 		FString Right;
 		TimecodeRateString.Split(" ", &Left, &Right);
 
-		double Number = FCString::Atof(*Left);
+		double Number = FCString::Atoi(*Left);
 		uint32 IntNumber;
 		uint32 Multiplier = 1;
 
@@ -583,8 +545,8 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 					UE_LOGF(
 						LogCaptureExtractTimecode,
 						Log,
-							"Embedded timecode rate is %.2f fps (the sample rate). "
-							"This usually indicates there is no timecode rate information in the wav file: %ls",
+						"Embedded timecode rate is %.2f fps (the sample rate). "
+						"This usually indicates there is no timecode rate information in the wav file: %ls",
 						TimecodeInfo.TimecodeRate.AsDecimal(),
 						*FilePath
 					);
@@ -597,8 +559,8 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 						UE_LOGF(
 							LogCaptureExtractTimecode,
 							Log,
-								"Taking the embedded audio timecode but estimating an SMPTE audio timecode rate. "
-								"Timecode rate for %ls set to %.2f",
+							"Taking the embedded audio timecode but estimating an SMPTE audio timecode rate. "
+							"Timecode rate for %ls set to %.2f",
 							*FilePath,
 							TimecodeRate.AsDecimal()
 						);
@@ -620,4 +582,30 @@ FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::
 	return MakeError(ECaptureExtractInfoError::TimecodeNotFound);
 }
 
+namespace UE::CaptureManager::Private
+{
+
+FFProbeCommand::FFProbeCommand(FString InFfmpegPath) :
+	ProbePath(GetFFprobePath(InFfmpegPath))
+{
+}
+
+FProcessRunnerResult FFProbeCommand::Execute(const FString& InFilePath, int32 InTimeoutSeconds, const FStopToken* InStopToken) const
+{
+	static constexpr TCHAR ArgsFmt[] = TEXT("-v error -show_entries stream=codec_type,r_frame_rate,duration:format_tags=timecode:stream_side_data=rotation -of json \"{0}\"");
+
+	if (!FPaths::FileExists(ProbePath))
+	{
+		UE_LOGF(LogCaptureExtractTimecode, Warning, "Could not extract timecode for '%ls' using ffprobe. ffprobe could not be found at path '%ls'. ffprobe is expected to be found in the same directory as ffmpeg.", *InFilePath, *ProbePath);
+		return MakeError(EProcessRunnerError::LaunchFailed);
+	}
+
+	const FString Args = FString::Format(ArgsFmt, { InFilePath });
+	return FProcessRunner::Run(ProbePath, Args, InStopToken, InTimeoutSeconds);
+}
+
+}
+
 #undef LOCTEXT_NAMESPACE
+
+
