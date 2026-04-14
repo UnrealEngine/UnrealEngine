@@ -14,6 +14,8 @@
 #include "LevelSequence.h"
 #include "Recorder/TakeRecorderPanel.h"
 #include "Recorder/TakeRecorderBlueprintLibrary.h"
+#include "LevelEditor.h"
+#include "Modules/ModuleManager.h"
 #include "ITakeRecorderSourcesManager.h"
 
 // Analytics
@@ -163,24 +165,33 @@ void STakeRecorderTabContent::OnPresetClosed()
 	IconAttribute = FTakeRecorderStyle::Get().GetBrush("TakeRecorder.TabIcon");
 }
 
+void STakeRecorderTabContent::SetupForEditing(UTakePreset* TakePreset)
+{
+	TSharedPtr<ILevelEditor> OpenedFromLevelEditor = FModuleManager::LoadModuleChecked< FLevelEditorModule >("LevelEditor").GetFirstLevelEditor();
+	TSharedPtr<FTakePresetToolkit> Toolkit = MakeShared<FTakePresetToolkit>();
+	Toolkit->Initialize(EToolkitMode::WorldCentric, OpenedFromLevelEditor, TakePreset);
+
+	SetupForEditing(Toolkit);
+}
+
 void STakeRecorderTabContent::SetupForEditing(TSharedPtr<FTakePresetToolkit> InToolkit)
 {
 	WeakPanel = nullptr;
 
 	TitleAttribute = MakeAttributeSP(InToolkit.Get(), &FTakePresetToolkit::GetToolkitName);
-	IconAttribute  = MakeAttributeSP(InToolkit.Get(), &FTakePresetToolkit::GetTabIcon);
+	IconAttribute = MakeAttributeSP(InToolkit.Get(), &FTakePresetToolkit::GetTabIcon);
 
 	InToolkit->OnClosed().AddRaw(this, &STakeRecorderTabContent::OnPresetClosed);
 
 	// Null out the tab content to ensure that all references have been cleaned up before constructing the new one
-	ChildSlot [ SNullWidget::NullWidget ];
+	ChildSlot[SNullWidget::NullWidget];
 
 	ChildSlot
-	.HAlign(HAlign_Fill)
-	.VAlign(VAlign_Fill)
-	[
-		SAssignNew(WeakAssetEditor, STakePresetAssetEditor, InToolkit, SharedThis(this))
-	];
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		[
+			SAssignNew(WeakAssetEditor, STakePresetAssetEditor, InToolkit, SharedThis(this))
+		];
 
 	if (FEngineAnalytics::IsAvailable())
 	{

@@ -3,13 +3,15 @@
 #include "Recorder/TakeRecorderBlueprintLibrary.h"
 #include "Recorder/TakeRecorder.h"
 #include "Recorder/TakeRecorderPanel.h"
-#include "Widgets/STakeRecorderTabContent.h"
 #include "ITakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
 #include "UObject/Package.h"
 
 #include "Modules/ModuleManager.h"
+
+#if WITH_EDITOR
 #include "LevelEditor.h"
+#endif // WITH_EDITOR
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderBlueprintLibrary)
 
@@ -126,12 +128,14 @@ UTakeRecorderPanel* UTakeRecorderBlueprintLibrary::OpenTakeRecorderPanel()
 		return Existing;
 	}
 
+#if WITH_EDITOR
 	if (!IsRunningGame())
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");
 		LevelEditorModule.GetLevelEditorTabManager()->TryInvokeTab(ITakeRecorderModule::TakeRecorderTabName);
 	}
 	else
+#endif // WITH_EDITOR
 	{
 		FFrame::KismetExecutionMessage(TEXT("The Take Recorder Panel will not open because the game is running."), ELogVerbosity::Log);
 	}
