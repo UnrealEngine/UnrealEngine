@@ -147,7 +147,8 @@ public:
 	CHAOS_API void RemoveConstraints(const TSet<FGeometryParticleHandle*>&  ParticleHandle);
 
 	/**
-	 * @brief Remove all constraints associated with the particles - called when particles are destroyed
+	 * Does nothing for transient constraints such as collision constraints.
+	 * Use RemoveConstraints for removing collision constraints.
 	*/
 	CHAOS_API virtual void DisconnectConstraints(const TSet<FGeometryParticleHandle*>& ParticleHandles) override;
 
