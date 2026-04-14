@@ -9,6 +9,7 @@ public class VirtualTexturingEditor : ModuleRules
 	{
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"AssetDefinition",
 				"AppFramework",
 				"AssetRegistry",
 				"ContentBrowser",
@@ -27,6 +28,7 @@ public class VirtualTexturingEditor : ModuleRules
 				"RHI",
 				"Slate",
 				"SlateCore",
+				"ToolMenus",
 				"UnrealEd",
 			}
 		);
