@@ -21,3 +21,13 @@ bool FSequencerFilterAreaConfig::GetPreserveFiltersOnUnlink() const
 {
 	return bPreserveFiltersOnUnlink;
 }
+
+void FSequencerFilterAreaConfig::SetIsLinkedFiltering(bool bValue)
+{
+	bIsLinkedFiltering = bValue;
+}
+
+bool FSequencerFilterAreaConfig::IsLinkedFiltering() const
+{
+	return bIsLinkedFiltering;
+}
