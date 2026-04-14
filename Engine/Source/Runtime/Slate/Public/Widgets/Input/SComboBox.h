@@ -207,7 +207,6 @@ public:
 		ItemStyle = InArgs._ItemStyle;
 		ComboBoxStyle = InArgs._ComboBoxStyle;
 		MenuRowPadding = ComboBoxStyle->MenuRowPadding;
-		bShowMenuBackground = false;
 
 		// Work out which values we should use based on whether we were given an override, or should use the style's version
 		const FComboButtonStyle& OurComboButtonStyle = ComboBoxStyle->ComboButtonStyle;
@@ -269,6 +268,8 @@ public:
 			.CollapseMenuOnParentFocus(InArgs._CollapseMenuOnParentFocus)
 		);
 		SetMenuContentWidgetToFocus(ComboListView);
+
+		bShowMenuBackground = false;
 
 		// Need to establish the selected item at point of construction so its available for querying
 		// NB: If you need a selection to fire use SetItemSelection rather than setting an IntiallySelectedItem
