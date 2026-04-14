@@ -13,8 +13,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsSolverExecution)
 
 TAutoConsoleVariable<int> CVarControlRigPhysicsVisualizationOverride(
-	TEXT("ControlRig.Physics.VisualizationOveride"), -1,
-	TEXT("-1 uses the Step Physics Solver setting, 0 forces visualization to be disabled, 1 forces it to be enabled."));
+	TEXT("ControlRig.Physics.VisualizationOverride"), -1,
+	TEXT("-1 uses the visualization settings from Step Physics Solver, 0 forces visualization to be disabled, 1 forces it to be enabled."));
 
 TAutoConsoleVariable<int> CVarControlRigPhysicsEnableStepSolver(
 	TEXT("ControlRig.Physics.EnableStepSolver"), 1,
