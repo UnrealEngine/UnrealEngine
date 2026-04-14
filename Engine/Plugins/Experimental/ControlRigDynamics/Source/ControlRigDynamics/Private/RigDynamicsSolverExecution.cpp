@@ -1,0 +1,191 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RigDynamicsSolverExecution.h"
+#include "RigDynamicsSolver.h"
+
+#include "RigDynamicsHelpers.h"
+
+#include "ControlRig.h"
+#include "Rigs/RigHierarchyController.h"
+#include "Units/RigUnitContext.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigDynamicsSolverExecution)
+
+TAutoConsoleVariable<int> CVarControlRigDynamicsVisualizationOverride(
+	TEXT("ControlRig.Dynamics.VisualizationOverride"), -1,
+	TEXT("-1 uses the visualization settings from Step Dynamics Solver, 0 forces visualization to be disabled, 1 forces it to be enabled."));
+
+
+//======================================================================================================================
+// Macros to reduce boilerplate for the Get/Set solver property nodes. Note that these can't
+// be used in the header because UHT scans raw source before C++ preprocessing, so it would
+// never see the USTRUCT/UPROPERTY/RIGVM_METHOD markers inside a macro expansion.
+//======================================================================================================================
+
+#define IMPLEMENT_SET_DYNAMICS_SOLVER(PropName)                                   \
+FRigUnit_HierarchySetDynamicsSolver##PropName##_Execute()                         \
+{                                                                                 \
+	if (!ExecuteContext.Hierarchy) { return; }                                    \
+	if (FRigDynamicsSolverComponent* Component =                                  \
+		GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))         \
+	{                                                                             \
+		Component->PropName = PropName;                                           \
+	}                                                                             \
+}
+
+#define IMPLEMENT_GET_DYNAMICS_SOLVER(PropName)                                   \
+FRigUnit_HierarchyGetDynamicsSolver##PropName##_Execute()                         \
+{                                                                                 \
+	if (!ExecuteContext.Hierarchy) { return; }                                    \
+	if (const FRigDynamicsSolverComponent* Component =                            \
+		GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))         \
+	{                                                                             \
+		PropName = Component->PropName;                                           \
+	}                                                                             \
+}
+
+#define IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(PropName)                           \
+FRigUnit_HierarchySetDynamicsSolver##PropName##_Execute()                         \
+{                                                                                 \
+	if (!ExecuteContext.Hierarchy) { return; }                                    \
+	if (FRigDynamicsSolverComponent* Component =                                  \
+		GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))         \
+	{                                                                             \
+		Component->Settings.PropName = PropName;                                  \
+	}                                                                             \
+}
+
+#define IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(PropName)                           \
+FRigUnit_HierarchyGetDynamicsSolver##PropName##_Execute()                         \
+{                                                                                 \
+	if (!ExecuteContext.Hierarchy) { return; }                                    \
+	if (const FRigDynamicsSolverComponent* Component =                            \
+		GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))         \
+	{                                                                             \
+		PropName = Component->Settings.PropName;                                  \
+	}                                                                             \
+}
+
+//======================================================================================================================
+FRigUnit_SpawnDynamicsSolver_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SpawnDynamicsSolver can only be used during Setup"));
+		return;
+	}
+
+	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
+	{
+		FRigHierarchyControllerInstructionBracket InstructionBracket(
+			Controller, ExecuteContext.GetInstructionIndex());
+		DynamicsSolverComponentKey = Controller->AddComponent(
+			FRigDynamicsSolverComponent::StaticStruct(), FRigDynamicsSolverComponent::GetDefaultName(), Owner);
+		if (DynamicsSolverComponentKey.IsValid())
+		{
+			if (FRigDynamicsSolverComponent* Component =
+				GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))
+			{
+				Component->Particles = Particles;
+				Component->Colliders = Colliders;
+				Component->Settings = Settings;
+				Component->SimulationSpaceSettings = SimulationSpaceSettings;
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_InstantiateDynamics_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	SCOPED_NAMED_EVENT(RigDynamicsSolver_Instantiate, FColor::Yellow);
+
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+
+	const FRigDynamicsSolverComponent* SolverComponent = GetSolver(Hierarchy, DynamicsSolverComponentKey);
+
+	if (SolverComponent)
+	{
+		if (FRigDynamicsSolver* Solver = SolverComponent->GetDynamicsSolver())
+		{
+			Solver->Instantiate(ExecuteContext, Hierarchy, *SolverComponent);
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_StepDynamicsSolver_Execute()
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
+	SCOPED_NAMED_EVENT(RigDynamicsSolver_StepSimulation, FColor::Yellow);
+
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
+
+	const FRigDynamicsSolverComponent* SolverComponent = GetSolver(Hierarchy, CachedSolverComponent);
+		
+	if (!SolverComponent || (SolverComponent->GetKey() != DynamicsSolverComponentKey))
+	{
+		CachedSolverComponent = FCachedRigComponent(DynamicsSolverComponentKey, &Hierarchy, true);
+		SolverComponent = GetSolver(Hierarchy, CachedSolverComponent);
+	}
+
+	if (SolverComponent)
+	{
+		if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy.GetOuter()))
+		{
+			// We only set this flag once we start executing, because that's when it matters.
+			// Control rig is responsible for clearing it when the rig is constructed.
+			ControlRig->SetContainsSimulation();
+
+			if (FRigDynamicsSolver* Solver = SolverComponent->GetDynamicsSolver())
+			{
+				const USceneComponent* OwningSceneComponent = ControlRig->GetOwningSceneComponent();
+				const AActor* OwningActorPtr = OwningSceneComponent ? OwningSceneComponent->GetOwner() : nullptr;
+
+				Solver->StepSimulation(
+					ExecuteContext, Hierarchy, *SolverComponent, OwningActorPtr, DeltaTimeOverride, Alpha);
+
+				int32 VisualizationOverride = CVarControlRigDynamicsVisualizationOverride.GetValueOnAnyThread();
+				if (VisualizationOverride == 1 || 
+					(VisualizationOverride < 0 && VisualizationSettings.bEnableVisualization))
+				{
+					Solver->Draw(
+						ExecuteContext.GetDrawInterface(), Hierarchy, ExecuteContext.GetWorld(), VisualizationSettings);
+				}
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER(Settings)
+IMPLEMENT_GET_DYNAMICS_SOLVER(Settings)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(Gravity)
+IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(Gravity)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(MaxTimeStep)
+IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(MaxTimeStep)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(MaxNumSteps)
+IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(MaxNumSteps)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(NumIterations)
+IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(NumIterations)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_SOLVER_SETTING(NumConstraintSubIterations)
+IMPLEMENT_GET_DYNAMICS_SOLVER_SETTING(NumConstraintSubIterations)

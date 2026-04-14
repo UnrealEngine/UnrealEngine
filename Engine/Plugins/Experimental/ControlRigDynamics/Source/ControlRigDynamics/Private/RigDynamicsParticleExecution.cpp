@@ -1,0 +1,150 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RigDynamicsParticleExecution.h"
+
+#include "RigDynamicsHelpers.h"
+
+#include "Rigs/RigHierarchyController.h"
+#include "Units/RigUnitContext.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigDynamicsParticleExecution)
+
+//======================================================================================================================
+// Macros to reduce boilerplate for the Get/Set particle property nodes. Note that these can't
+// be used in the header because UHT scans raw source before C++ preprocessing, so it would
+// never see the USTRUCT/UPROPERTY/RIGVM_METHOD markers inside a macro expansion.
+//======================================================================================================================
+
+#define IMPLEMENT_SET_DYNAMICS_PARTICLE(PropName)                                \
+FRigUnit_HierarchySetDynamicsParticle##PropName##_Execute()                      \
+{                                                                                \
+	if (!ExecuteContext.Hierarchy) { return; }                                   \
+	if (FRigDynamicsParticleComponent* Component =                               \
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))    \
+	{                                                                            \
+		Component->ParticleProperties.PropName = PropName;                       \
+	}                                                                            \
+}
+
+#define IMPLEMENT_GET_DYNAMICS_PARTICLE(PropName)                                \
+FRigUnit_HierarchyGetDynamicsParticle##PropName##_Execute()                      \
+{                                                                                \
+	if (!ExecuteContext.Hierarchy) { return; }                                   \
+	if (const FRigDynamicsParticleComponent* Component =                         \
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))    \
+	{                                                                            \
+		PropName = Component->ParticleProperties.PropName;                       \
+	}                                                                            \
+}
+
+//======================================================================================================================
+FRigUnit_SpawnDynamicsParticle_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("SpawnDynamicsParticle can only be used during Setup"));
+		return;
+	}
+
+	if (URigHierarchyController* Controller = ExecuteContext.Hierarchy->GetController())
+	{
+		FRigHierarchyControllerInstructionBracket InstructionBracket(
+			Controller, ExecuteContext.GetInstructionIndex());
+		DynamicsParticleComponentKey = Controller->AddComponent(
+			FRigDynamicsParticleComponent::StaticStruct(), FRigDynamicsParticleComponent::GetDefaultName(), Owner);
+		if (DynamicsParticleComponentKey.IsValid())
+		{
+			if (FRigDynamicsParticleComponent* Component =
+				GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+			{
+				Component->ParticleProperties = ParticleProperties;
+			}
+
+			if (FRigDynamicsSolverComponent* Solver = GetSolver(*ExecuteContext.Hierarchy, DynamicsSolverComponentKey))
+			{
+				Solver->Particles.Add(DynamicsParticleComponentKey);
+			}
+		}
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyDisableDynamicsCollisionWithCollider_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("DisableDynamicsCollisionWithCollider can only be used during Setup"));
+		return;
+	}
+
+	if (FRigDynamicsParticleComponent* ParticleComponent = 
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		ParticleComponent->ParticleProperties.NoCollisionColliders.AddUnique(DynamicsColliderComponentKey);
+	}
+	else
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("DisableDynamicsCollisionWithCollider Unable to find particle"));
+	}
+}
+
+//======================================================================================================================
+FRigUnit_HierarchyEnableDynamicsCollisionWithParticle_Execute()
+{
+	if (!ExecuteContext.Hierarchy)
+	{
+		return;
+	}
+	if (ExecuteContext.GetEventName() != FRigUnit_PrepareForExecution::EventName)
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_ERROR(TEXT("EnableDynamicsCollisionWithParticle can only be used during Setup"));
+		return;
+	}
+
+	if (FRigDynamicsParticleComponent* ParticleComponent = 
+		GetParticle(*ExecuteContext.Hierarchy, DynamicsParticleComponentKey))
+	{
+		ParticleComponent->ParticleProperties.CollisionParticles.AddUnique(OtherDynamicsParticleComponentKey);
+	}
+	else
+	{
+		UE_CONTROLRIG_RIGUNIT_REPORT_WARNING(TEXT("EnableDynamicsCollisionWithParticle Unable to find particle"));
+	}
+}
+
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(Radius)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(Radius)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(Mass)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(Mass)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(MovementType)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(MovementType)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(GravityMultiplier)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(GravityMultiplier)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(Strength)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(Strength)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(DampingRatio)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(DampingRatio)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(ExtraDamping)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(ExtraDamping)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(TargetVelocityInfluence)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(TargetVelocityInfluence)
+//======================================================================================================================
+IMPLEMENT_SET_DYNAMICS_PARTICLE(TargetMode)
+IMPLEMENT_GET_DYNAMICS_PARTICLE(TargetMode)

@@ -1,0 +1,279 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RigDynamicsExecution.h"
+#include "RigDynamicsConstraintComponent.h"
+#include "RigDynamicsSolverComponent.h"
+#include "RigDynamicsParticleComponent.h"
+
+#include "RigParticleSimulation.h"
+
+#include "RigDynamicsConstraintExecution.generated.h"
+
+#define UE_API CONTROLRIGDYNAMICS_API
+
+//======================================================================================================================
+// Spawns a new dynamics constraint component.
+// Note: This node only runs as part of the construction event.
+//======================================================================================================================
+USTRUCT(meta = (DisplayName = "Spawn Dynamics Constraint", Keywords = "Add,Construction,Create,New,Rod,Distance", Varying))
+struct FRigUnit_SpawnDynamicsConstraint : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The owner of the newly created component (must be set/valid)
+	UPROPERTY(meta = (Input, BoneName))
+	FRigElementKey Owner = FRigElementKey(TEXT(""), ERigElementType::Bone);
+
+	// Optional solver - if set, it will be added to this solver component
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsSolverComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsSolverComponent::GetDefaultName());
+
+	// The parent particle for the constraint
+	UPROPERTY(meta = (Input))
+	FRigComponentKey ParentComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// The child particle for the constraint
+	UPROPERTY(meta = (Input))
+	FRigComponentKey ChildComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsParticleComponent::GetDefaultName());
+
+	// If the constraint is marked as "hard", then the system will try as hard as possible to
+	// enforce it. This will also be a little cheaper than making a soft constraint.
+	UPROPERTY(meta = (Input))
+	ERigParticleSimulationConstraintType ConstraintType = ERigParticleSimulationConstraintType::Hard;
+
+	// The strength which we drive towards the target length. This is the oscillation frequency, so
+	// low values will be soft and springy, but values significantly above 1/timestep will track
+	// the target very accurately.
+	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	float Strength = 2.0;
+
+	// DampingRatio for the constraint
+	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	float DampingRatio = 1.0;
+
+	// Additional damping for the constraint
+	UPROPERTY(meta = (Input, ClampMin = "0.0", EditCondition = "ConstraintType != ERigParticleSimulationConstraintType::Hard"))
+	float ExtraDamping = 0.0;
+
+	// The target length will be calculated automatically, multiplied by this
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float LengthMultiplier = 1.0f;
+
+	// This will be added on to the target length after the automatic/multiplication
+	UPROPERTY(meta = (Input))
+	float ExtraLength = 0.0f;
+
+	// The Dynamics Constraint component key that was created
+	UPROPERTY(meta = (Output))
+	FRigComponentKey DynamicsConstraintComponentKey;
+};
+
+//======================================================================================================================
+// Sets the strength of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Set Dynamics Constraint Strength", Varying))
+struct FRigUnit_HierarchySetDynamicsConstraintStrength : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// The strength which drives towards the target length (oscillation frequency)
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float Strength = 2.0;
+};
+
+//======================================================================================================================
+// Gets the strength of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Get Dynamics Constraint Strength", Varying))
+struct FRigUnit_HierarchyGetDynamicsConstraintStrength : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// The strength which drives towards the target length (oscillation frequency)
+	UPROPERTY(meta = (Output))
+	float Strength = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the damping ratio of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Set Dynamics Constraint Damping Ratio", Varying))
+struct FRigUnit_HierarchySetDynamicsConstraintDampingRatio : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// Damping ratio for the constraint
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float DampingRatio = 1.0;
+};
+
+//======================================================================================================================
+// Gets the damping ratio of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Get Dynamics Constraint Damping Ratio", Varying))
+struct FRigUnit_HierarchyGetDynamicsConstraintDampingRatio : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// Damping ratio for the constraint
+	UPROPERTY(meta = (Output))
+	float DampingRatio = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the extra damping of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Set Dynamics Constraint Extra Damping", Varying))
+struct FRigUnit_HierarchySetDynamicsConstraintExtraDamping : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// Additional damping for the constraint
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float ExtraDamping = 0.0;
+};
+
+//======================================================================================================================
+// Gets the extra damping of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Get Dynamics Constraint Extra Damping", Varying))
+struct FRigUnit_HierarchyGetDynamicsConstraintExtraDamping : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// Additional damping for the constraint
+	UPROPERTY(meta = (Output))
+	float ExtraDamping = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the length multiplier of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Set Dynamics Constraint Length Multiplier", Varying))
+struct FRigUnit_HierarchySetDynamicsConstraintLengthMultiplier : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// The target length will be calculated automatically, multiplied by this
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float LengthMultiplier = 1.0f;
+};
+
+//======================================================================================================================
+// Gets the length multiplier of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Get Dynamics Constraint Length Multiplier", Varying))
+struct FRigUnit_HierarchyGetDynamicsConstraintLengthMultiplier : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// The target length will be calculated automatically, multiplied by this
+	UPROPERTY(meta = (Output))
+	float LengthMultiplier = 0.0f;
+};
+
+//======================================================================================================================
+// Sets the extra length of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Set Dynamics Constraint Extra Length", Varying))
+struct FRigUnit_HierarchySetDynamicsConstraintExtraLength : public FRigUnit_DynamicsBaseMutable
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// Added on to the target length after the automatic/multiplication
+	UPROPERTY(meta = (Input))
+	float ExtraLength = 0.0f;
+};
+
+//======================================================================================================================
+// Gets the extra length of a Dynamics constraint
+USTRUCT(meta = (DisplayName = "Get Dynamics Constraint Extra Length", Varying))
+struct FRigUnit_HierarchyGetDynamicsConstraintExtraLength : public FRigUnit_DynamicsBase
+{
+	GENERATED_BODY()
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Dynamics Constraint to query
+	UPROPERTY(meta = (Input))
+	FRigComponentKey DynamicsConstraintComponentKey = FRigComponentKey(
+		FRigElementKey(TEXT(""), ERigElementType::Bone), FRigDynamicsConstraintComponent::GetDefaultName());
+
+	// Added on to the target length after the automatic/multiplication
+	UPROPERTY(meta = (Output))
+	float ExtraLength = 0.0f;
+};
+
+#undef UE_API

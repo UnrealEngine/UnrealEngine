@@ -1,0 +1,115 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+#include "RigDynamicsSolverComponent.h"
+#include "RigParticleSimulation.h"
+
+#define UE_API CONTROLRIGDYNAMICS_API
+
+//======================================================================================================================
+// This represents the simulation space, specified in world space. It will be associated with
+// functions that allow conversion between the spaces. 
+struct FRigDynamicsSimulationSpaceState
+{
+public:
+	// If DeltaTime > 0 then this does a full update, calculating new velocities etc. If DeltaTime
+	// <= 0 then this just updates the current position and orientation - no changes to velocity etc.
+	void Update(const FTransform& InComponentTM, const FTransform& InSimulationSpaceTM, float DeltaTime);
+
+	// This sets the position/orientation, and resets everything else.
+	void Reset(const FTransform& InComponentTM, const FTransform& InSimulationSpaceTM);
+
+	// Calculates the simulation space motion data from the current state and settings, ready
+	// to be passed to RigParticleSimulation::Simulate.
+	RigParticleSimulation::FSimulationSpaceMotion CalculateMotion(
+		const FRigDynamicsSimulationSpaceSettings& Settings, double AbsoluteTime) const;
+
+	// Convert a position from component space (where the hierarchy lives) into simulation
+	// space (where particles live). Identity when SimulationSpace=Component.
+	FVector ConvertComponentSpacePositionToSimSpace(const FVector& ComponentSpacePosition) const;
+
+	// Convert a position from simulation space back to component space.
+	FVector ConvertSimSpacePositionToComponentSpace(const FVector& SimSpacePosition) const;
+
+	// Convert a transform from component space into simulation space (rotation + translation, no scale).
+	FTransform ConvertComponentSpaceTransformToSimSpace(const FTransform& ComponentSpaceTransform) const;
+
+	// Convert a transform from simulation space back to component space.
+	FTransform ConvertSimSpaceTransformToComponentSpace(const FTransform& SimSpaceTransform) const;
+
+	// Convert a direction/velocity vector from world space into simulation space.
+	FVector ConvertWorldVectorToSimSpace(const FVector& WorldVector) const;
+
+	// The world-space component (owner of the simulation) transform
+	FTransform ComponentTM;
+
+	// World-space linear velocity of the simulation space
+	FVector LinearVelocity = FVector::ZeroVector;
+	// World-space angular velocity of the simulation space
+	FVector AngularVelocity = FVector::ZeroVector; // rad/s
+
+	// World-space linear acceleration of the simulation space
+	FVector LinearAcceleration = FVector::ZeroVector;
+	// World-space angular acceleration of the simulation space
+	FVector AngularAcceleration = FVector::ZeroVector; // rad/s/s
+
+	// The world-space simulation space TM
+	FTransform SimulationSpaceTM;
+	FTransform PrevSimulationSpaceTM;
+	FTransform PrevPrevSimulationSpaceTM;
+
+	// The time between SimulationSpaceTM and PrevSimulationSpaceTM
+	float DeltaTime = 0.0f;
+	// The time between PrevSimulationSpaceTM and PrevPrevSimulationSpaceTM
+	float PrevDeltaTime = 0.0f;
+
+	// When we are reset, then the position (and orientation) is correct
+	// On the next update (with a non-zero delta time), the velocity is correct (acceleration will be zero)
+	// On the next update, the acceleration will be correct
+	int64 UpdatesSinceReset = 0;
+};
+
+//======================================================================================================================
+// Inline implementations
+//======================================================================================================================
+
+inline FVector FRigDynamicsSimulationSpaceState::ConvertComponentSpacePositionToSimSpace(
+	const FVector& ComponentSpacePosition) const
+{
+	return SimulationSpaceTM.InverseTransformPositionNoScale(
+		ComponentTM.TransformPositionNoScale(ComponentSpacePosition));
+}
+
+inline FVector FRigDynamicsSimulationSpaceState::ConvertSimSpacePositionToComponentSpace(
+	const FVector& SimSpacePosition) const
+{
+	return ComponentTM.InverseTransformPositionNoScale(
+		SimulationSpaceTM.TransformPositionNoScale(SimSpacePosition));
+}
+
+inline FTransform FRigDynamicsSimulationSpaceState::ConvertComponentSpaceTransformToSimSpace(
+	const FTransform& ComponentSpaceTransform) const
+{
+	FTransform Result = ComponentSpaceTransform * ComponentTM * SimulationSpaceTM.Inverse();
+	Result.SetScale3D(FVector::OneVector);
+	return Result;
+}
+
+inline FTransform FRigDynamicsSimulationSpaceState::ConvertSimSpaceTransformToComponentSpace(
+	const FTransform& SimSpaceTransform) const
+{
+	FTransform Result = SimSpaceTransform * SimulationSpaceTM * ComponentTM.Inverse();
+	Result.SetScale3D(FVector::OneVector);
+	return Result;
+}
+
+inline FVector FRigDynamicsSimulationSpaceState::ConvertWorldVectorToSimSpace(
+	const FVector& WorldVector) const
+{
+	return SimulationSpaceTM.InverseTransformVectorNoScale(WorldVector);
+}
+
+#undef UE_API
