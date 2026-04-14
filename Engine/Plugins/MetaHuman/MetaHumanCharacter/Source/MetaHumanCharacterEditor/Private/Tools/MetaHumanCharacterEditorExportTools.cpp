@@ -3,6 +3,7 @@
 #include "MetaHumanCharacterEditorExportTools.h"
 
 #include "DNA.h"
+#include "DNAUtils.h"
 #include "SkelMeshDNAUtils.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Logging/MessageLog.h"
@@ -11,6 +12,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanSDKEditor.h"
 #include "DCC/MetaHumanCharacterDCCExport.h"
@@ -103,6 +105,133 @@ FText UMetaHumanCharacterEditorDNAExportTool::GetExportToolDisplayName() const
 FText UMetaHumanCharacterEditorDNAExportTool::GetExportButtonText() const
 {
 	return LOCTEXT("DNAExportButtonText", "Export DNA");
+}
+
+bool UMetaHumanCharacterEditorDNAExportTool::CanExport(FText& OutErrorMsg) const
+{
+	const UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+
+	if (!IsValid(MetaHumanCharacter) || !MetaHumanCharacter->IsCharacterValid())
+	{
+		OutErrorMsg = LOCTEXT("DNAExportDisabled_InvalidCharacter", "Character is not valid.");
+		return false;
+	}
+
+	const UMetaHumanCharacterEditorDNAExportProperties* DNAExportProperties = CastChecked<UMetaHumanCharacterEditorDNAExportProperties>(GetExportProperties());
+
+	if (DNAExportProperties->ProjectPath.Path.IsEmpty())
+	{
+		OutErrorMsg = LOCTEXT("DNAExportDisabled_NoPath", "Please specify a project path for the DNA export.");
+		return false;
+	}
+
+	if (!DNAExportProperties->bDNAHead && !DNAExportProperties->bDNABody)
+	{
+		OutErrorMsg = LOCTEXT("DNAExportDisabled_NothingSelected", "Please enable at least one export option.");
+		return false;
+	}
+
+	if (DNAExportProperties->bDNAHead && !MetaHumanCharacter->HasFaceDNA())
+	{
+		OutErrorMsg = LOCTEXT("DNAExportDisabled_NoFaceDNA", "Character does not have face DNA. Create a rig before exporting.");
+		return false;
+	}
+
+	return true;
+}
+
+namespace UE::MetaHuman::DNAExport
+{
+
+/**
+ * Creates a standalone UDNA asset at the given package path from the provided DNA reader.
+ */
+static UDNA* CreateDNAAsset(const FString& InPackagePath, const FString& InAssetName, TSharedPtr<IDNAReader> InDNAReader)
+{
+	UPackage* NewPackage = CreatePackage(*InPackagePath);
+	UDNA* NewDNA = NewObject<UDNA>(NewPackage, FName(*InAssetName));
+	NewDNA->SetDNAReader(InDNAReader);
+	NewDNA->ConvertDNAReaderToInitialSource();
+	NewDNA->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
+
+	FAssetRegistryModule::AssetCreated(NewDNA);
+	NewDNA->MarkPackageDirty();
+
+	return NewDNA;
+}
+
+} // namespace UE::MetaHuman::DNAExport
+
+void UMetaHumanCharacterEditorDNAExportTool::Export() const
+{
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+	const UMetaHumanCharacterEditorDNAExportProperties* DNAExportProperties = Cast<UMetaHumanCharacterEditorDNAExportProperties>(GetExportProperties());
+
+	// These are validated by CanExport() which gates the Export button
+	check(IsValid(MetaHumanCharacter) && MetaHumanCharacter->IsCharacterValid());
+	check(DNAExportProperties);
+
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	check(Subsystem);
+
+	const FString CharacterName = MetaHumanCharacter->GetName();
+	const FString ExportPath = DNAExportProperties->ProjectPath.Path / FString::Printf(TEXT("%s_DNAExport"), *CharacterName);
+
+	bool bHasErrors = false;
+
+	// Export Head DNA
+	if (DNAExportProperties->bDNAHead)
+	{
+		TArray<uint8> FaceDNABuffer = MetaHumanCharacter->GetFaceDNABuffer();
+		if (TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer))
+		{
+			const FString HeadAssetName = FString::Printf(TEXT("%s_Head"), *CharacterName);
+			UE::MetaHuman::DNAExport::CreateDNAAsset(ExportPath / HeadAssetName, HeadAssetName, FaceDNAReader);
+			UE::MetaHuman::Analytics::RecordSaveFaceDNAEvent(MetaHumanCharacter);
+		}
+		else
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DNAExportFailure_Head", "Failed to read face DNA buffer."));
+			bHasErrors = true;
+		}
+	}
+
+	// Export Body DNA
+	if (DNAExportProperties->bDNABody)
+	{
+		const USkeletalMesh* ConstBodySkeletalMesh = Subsystem->GetBodyEditMesh(MetaHumanCharacter);
+		USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
+		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
+		{
+			TSharedRef<IDNAReader> BodyDnaReader = Subsystem->GetBodyState(MetaHumanCharacter)->StateToDna(DNAReader->Unwrap());
+			const FString BodyAssetName = FString::Printf(TEXT("%s_Body"), *CharacterName);
+			UE::MetaHuman::DNAExport::CreateDNAAsset(ExportPath / BodyAssetName, BodyAssetName, BodyDnaReader);
+			UE::MetaHuman::Analytics::RecordSaveBodyDNAEvent(MetaHumanCharacter);
+		}
+		else
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("DNAExportFailure_Body", "Failed to read body DNA from skeletal mesh."));
+			bHasErrors = true;
+		}
+	}
+
+	if (bHasErrors)
+	{
+		FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, /*bForce=*/ false);
+	}
+	else
+	{
+		FNotificationInfo Info(LOCTEXT("DNAExportSuccess", "DNA export completed successfully."));
+		Info.ExpireDuration = 5.0f;
+		Info.bFireAndForget = true;
+		Info.bUseSuccessFailIcons = true;
+
+		const TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (Notification)
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Success);
+		}
+	}
 }
 
 // Geometry Export

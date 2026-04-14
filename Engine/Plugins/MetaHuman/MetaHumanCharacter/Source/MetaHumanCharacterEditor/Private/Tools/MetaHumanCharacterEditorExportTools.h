@@ -78,6 +78,12 @@ protected:
 	virtual FText GetExportToolDisplayName() const override;
 	virtual FText GetExportButtonText() const override;
 	//~End UMetaHumanCharacterEditorExportToolBase interface
+
+public:
+	//~Begin UMetaHumanCharacterEditorExportToolBase interface
+	virtual bool CanExport(FText& OutErrorMsg) const override;
+	virtual void Export() const override;
+	//~End UMetaHumanCharacterEditorExportToolBase interface
 };
 
 // Geometry Export
