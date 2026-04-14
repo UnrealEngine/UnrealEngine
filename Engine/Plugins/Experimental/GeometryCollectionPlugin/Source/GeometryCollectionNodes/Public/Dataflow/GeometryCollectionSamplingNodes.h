@@ -457,19 +457,19 @@ private:
 	bool bPreventEdgeSurfaceIntersections = true;
 
 	// Regularization weight encouraging skeleton clusters to keep their original positions and radii
-	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0))
+	//~ Not exposed to users currently
 	float ClusterRegularizeWeight = 1e-6f;
 
 	// Whether to split edges attached to skinny triangles before simplifying, which can add useful degrees of freedom to the simplifier
-	UPROPERTY(EditAnywhere, Category = SplitEdges, AdvancedDisplay, meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput))
 	bool bSplitThinTriEdges = true;
 
 	// Minimum angle (degrees) at the opposite vertex for an edge to be a split candidate
-	UPROPERTY(EditAnywhere, Category = SplitEdges, AdvancedDisplay, meta = (EditCondition="bSplitThinTriEdges", DataflowInput, ClampMin = 90, ClampMax = 180))
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (EditCondition="bSplitThinTriEdges", DataflowInput, ClampMin = 90, ClampMax = 180))
 	float SplitThinTriEdgeAngleThresholdDeg = 120.f;
 
 	// Position error weight used when re-clustering vertices after thin-triangle edge splits
-	UPROPERTY(EditAnywhere, Category = SplitEdges, AdvancedDisplay, meta = (EditCondition="bSplitThinTriEdges", DataflowInput, ClampMin = 0, ClampMax = 1))
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (EditCondition="bSplitThinTriEdges", DataflowInput, ClampMin = 0, ClampMax = 1))
 	float SplitThinTriEdgePosErrorWt = .2f;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
