@@ -47,9 +47,19 @@ public:
 
 	virtual void Reset();
 
+	TWeakPtr<SSegmentedBarGraph> GetSegmentedBarGraph() const
+	{
+		return WeakSegmentedBarGraph;
+	}
+
 	void SetSegmentedBarGraph(TWeakPtr<SSegmentedBarGraph> InSegmentedBarGraph)
 	{
 		WeakSegmentedBarGraph = InSegmentedBarGraph;
+	}
+
+	TWeakPtr<SObjectDetailsView> GetObjectDetailsView() const
+	{
+		return WeakObjectDetailsView;
 	}
 
 	void SetObjectDetailsView(TWeakPtr<SObjectDetailsView> InObjectDetailsView)
@@ -76,6 +86,9 @@ public:
 	{
 		WeakAssetInfoProvider = InAssetInfoProvider.ToWeakPtr();
 	}
+
+	TSharedPtr<FObjectNode> GetObjectNode(uint32 ObjectId);
+	void SelectObjectNode(uint32 ObjectId);
 
 protected:
 	virtual void InternalCreateGroupings() override;
@@ -105,9 +118,6 @@ private:
 
 	void InitAvailableViewPresets();
 
-	TSharedPtr<FObjectNode> GetObjectNode(uint32 ObjectId);
-	void SelectObjectNode(uint32 ObjectId);
-
 private:
 	uint32 CurrentSnapshotId = uint32(-1);
 	uint32 PendingSnapshotId = 0;
@@ -134,6 +144,8 @@ private:
 	bool bShowOnlyFunctionObjects = false; // shows only the UFunction objects
 	bool bShowOnlyPackageObjects = false; // shows only the UPackage objects
 
+	bool bIsSimplifiedMode = false;
+	bool bCanShowReferencingActors = false;
 	bool bIsAdvancedFilterConfiguratorVisible = false;
 	bool bIsHierarchyBreadcrumbTrailVisible = false;
 

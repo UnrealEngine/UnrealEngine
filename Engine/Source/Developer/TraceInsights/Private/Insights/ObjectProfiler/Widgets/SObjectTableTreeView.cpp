@@ -28,12 +28,15 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByClassCategory.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByOuter.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTableViewPresets.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectDetailsView.h"
+
+#define INSIGHTS_SHOW_FOOTER 0
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::SObjectTableTreeView"
 
@@ -46,8 +49,19 @@ SObjectTableTreeView::SObjectTableTreeView()
 {
 	bRunInAsyncMode = true;
 
+	MaxNodesToAutoExpand = 8;
+	MaxDepthToAutoExpand = 1;
+	MaxNodesToExpand = 1000000;
+	MaxDepthToExpand = 100;
+
+	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("Insights.EnableUEFNMode")))
+	{
+		bIsSimplifiedMode = CVar->GetBool();
+	}
+
 #if WITH_EDITOR
 	bHideObjectsWithZeroReferencingActors = true;
+	bCanShowReferencingActors = true;
 #endif
 }
 
@@ -61,7 +75,7 @@ SObjectTableTreeView::~SObjectTableTreeView()
 
 void SObjectTableTreeView::Construct(const FArguments& InArgs)
 {
-	TSharedRef<FObjectTable> TablePtr = MakeShared<FObjectTable>();
+	TSharedRef<FObjectTable> TablePtr = MakeShared<FObjectTable>(bIsSimplifiedMode, bCanShowReferencingActors);
 	TablePtr->Reset();
 	TablePtr->SetDisplayName(LOCTEXT("ObjectsTableName", "Objects"));
 
@@ -83,29 +97,32 @@ void SObjectTableTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBo
 	//////////////////////////////////////////////////
 	// View Presets
 
-	TSharedRef<SHorizontalBox> TopLine = SNew(SHorizontalBox);
-	TopLine->AddSlot()
-		.FillWidth(1.0f)
-		.Padding(0.0f, 0.0f, 6.0f, 0.0f)
-		.VAlign(VAlign_Center)
-		[
-			SNew(SBox)
-		];
-	ConstructViewPreset(TopLine, 140.0f);
+	if (!bIsSimplifiedMode)
+	{
+		TSharedRef<SHorizontalBox> TopLine = SNew(SHorizontalBox);
+		TopLine->AddSlot()
+			.FillWidth(1.0f)
+			.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SBox)
+			];
+		ConstructViewPreset(TopLine, 140.0f);
 
-	InHostBox->AddSlot()
-		.AutoHeight()
-		.Padding(4.0f, 2.0f, 4.0f, 4.0f)
-		[
-			TopLine
-		];
+		InHostBox->AddSlot()
+			.AutoHeight()
+			.Padding(4.0f, 6.0f, 4.0f, 0.0f)
+			[
+				TopLine
+			];
+	}
 
 	//////////////////////////////////////////////////
 	// Filters
 
 	InHostBox->AddSlot()
 		.AutoHeight()
-		.Padding(4.0f, 2.0f, 4.0f, 2.0f)
+		.Padding(4.0f, 6.0f, 4.0f, 2.0f)
 		[
 			SNew(SHorizontalBox)
 
@@ -197,6 +214,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SObjectTableTreeView::ConstructFooter()
 {
+#if INSIGHTS_SHOW_FOOTER
 	return SNew(SHorizontalBox)
 
 	+ SHorizontalBox::Slot()
@@ -285,6 +303,9 @@ TSharedPtr<SWidget> SObjectTableTreeView::ConstructFooter()
 
 	+ SHorizontalBox::Slot()
 	.FillWidth(1.0f);
+#else // INSIGHTS_SHOW_FOOTER
+	return nullptr;
+#endif // INSIGHTS_SHOW_FOOTER
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -309,6 +330,7 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 	TArray<FTableTreeNodePtr> SelectedNodes;
 	const int32 NumSelectedNodes = TreeView->GetSelectedItems(SelectedNodes);
 
+#if INSIGHTS_SHOW_FOOTER
 	if (NumSelectedNodes > 0)
 	{
 		int64 TotalCount = 0;
@@ -344,6 +366,7 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 		SelectionSystemMemSizeText = FText::GetEmpty();
 		SelectionVideoMemSizeText = FText::GetEmpty();
 	}
+#endif // INSIGHTS_SHOW_FOOTER
 
 	if (TSharedPtr<SObjectDetailsView> ObjectDetailsView = WeakObjectDetailsView.Pin())
 	{
@@ -383,25 +406,28 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 
 	MenuBuilder.BeginSection("Filters", LOCTEXT("ContextMenu_Section_Filters", "Filters"));
 
-	MenuBuilder.AddMenuEntry(
-		LOCTEXT("HideObjectsWithZeroReferencingActors", "Hide objects with No Referencing Actors"),
-		LOCTEXT("HideObjectsWithZeroReferencingActors_TT", "Hides the objects that are not referenced by any Actor."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda(
-				[this]
-				{
-					bHideObjectsWithZeroReferencingActors = !bHideObjectsWithZeroReferencingActors;
-					OnNodeFilteringChanged();
-				}),
-			FCanExecuteAction(),
-			FIsActionChecked::CreateLambda(
-				[this]() -> bool
-				{
-					return bHideObjectsWithZeroReferencingActors;
-				})),
-		NAME_None,
-		EUserInterfaceActionType::ToggleButton);
+	if (bCanShowReferencingActors)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("HideObjectsWithZeroReferencingActors", "Hide objects with No Referencing Actors"),
+			LOCTEXT("HideObjectsWithZeroReferencingActors_TT", "Hides the objects that are not referenced by any Actor."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda(
+					[this]
+					{
+						bHideObjectsWithZeroReferencingActors = !bHideObjectsWithZeroReferencingActors;
+						OnNodeFilteringChanged();
+					}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda(
+					[this]() -> bool
+					{
+						return bHideObjectsWithZeroReferencingActors;
+					})),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton);
+	}
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("HideObjectsWithZeroEstimatedMemory", "Hide objects with No Estimated Memory"),
@@ -484,6 +510,11 @@ TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
 				})),
 		NAME_None,
 		EUserInterfaceActionType::ToggleButton);
+
+	if (bIsSimplifiedMode)
+	{
+		return MenuBuilder.MakeWidget();
+	}
 
 	MenuBuilder.AddMenuSeparator();
 
@@ -649,6 +680,7 @@ void SObjectTableTreeView::InternalCreateGroupings()
 
 	int32 Index = 1; // after the Flat ("All") grouping
 
+	AvailableGroupings.Insert(MakeShared<FObjectGroupingByClassCategory>(SharedThis(this)), Index++);
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByObjectName>(), Index++);
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByOuter>(), Index++);
 }
@@ -1096,3 +1128,4 @@ void SObjectTableTreeView::SelectObjectNode(uint32 ObjectId)
 } // namespace UE::Insights::ObjectProfiler
 
 #undef LOCTEXT_NAMESPACE
+#undef INSIGHTS_SHOW_FOOTER
