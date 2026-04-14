@@ -36,7 +36,7 @@ void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::UAF::FEvaluationVM& V
 				break;
 			}
 
-			Transformers::FBoneSpace::LocalToMeshRotation(**Collection, **Collection);
+			Transformers::FBoneSpace::LocalToMeshRotation(FPoseValueBundle::From(**Collection), FPoseValueBundle::From(**Collection));
 		}
 	}
 	else

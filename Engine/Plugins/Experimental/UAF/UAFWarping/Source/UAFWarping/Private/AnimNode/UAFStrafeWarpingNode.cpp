@@ -79,8 +79,8 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpRootMotion(FUAFAnimOpValueEvaluator& Eva
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 	const USkeleton* Skeleton = AnimOpEvaluationContext.GetSkeleton();
-	FValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
-	FValueBundle& ValueBundle = InputRef->GetMutable();
+	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+	FPoseValueBundle& ValueBundle = InputRef->GetMutable();
 
 	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
 	const FAttributeTypedSetPtr AttributeTypedSet = NamedSet->FindTypedSet<FTransformAnimationAttribute>();
@@ -334,24 +334,22 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 	const USkeleton* Skeleton = AnimOpEvaluationContext.GetSkeleton();
-	FValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
-	FValueBundle& ValueBundle = InputRef->GetMutable();
+	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+	FPoseValueBundle& ValueBundle = InputRef->GetMutable();
 
-	const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
-
-	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = ValueBundle.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(MappingKey);
+	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = ValueBundle.FindBoneTransforms();
 	if (!BoneTransforms)
 	{
 		return;
 	}
 
-	FValueBundleStack ComponentSpaceCollection(Evaluator.GetActiveNamedSet());
+	FPoseValueBundleStack ComponentSpaceCollection(Evaluator.GetActiveNamedSet());
 	ComponentSpaceCollection.InitWithValueSpace(FValueSpace(EValueSpaceType::Local));
 
 	// @todo: add a LocalToComponent evaluating transforms in a lazy way to avoid having to compute the entire pose in component space!
 	FBoneSpace::LocalToComponent(ValueBundle, ComponentSpaceCollection);
 
-	TBoundValueMap<FBoneTransformAnimationAttribute>* ComponentSpaceBoneTransforms = ComponentSpaceCollection.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(MappingKey);
+	TBoundValueMap<FBoneTransformAnimationAttribute>* ComponentSpaceBoneTransforms = ComponentSpaceCollection.FindBoneTransforms();
 	if (!ComponentSpaceBoneTransforms)
 	{
 		return;

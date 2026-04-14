@@ -45,7 +45,7 @@ namespace UE::UAF
 	{
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
-		FValueBundleStack ValueBundle(AnimOpEvaluationContext.GetNamedSet());
+		FPoseValueBundleStack ValueBundle(AnimOpEvaluationContext.GetNamedSet());
 
 		const UAnimSequence* AnimSequencePtr = AnimSequence.Get();
 		if (AnimSequencePtr && AnimSequencePtr->GetSkeleton())
@@ -98,7 +98,7 @@ namespace UE::UAF
 			}
 		}
 
-		Evaluator.GetEvaluationStack().Push(FValueBundleCoWRef::MakeFrom(MoveTemp(ValueBundle)));
+		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(ValueBundle)));
 	}
 
 	void FUAFDecompressAnimSequenceAnimOp::EvaluateNotifies(FUAFAnimOpNotifyEvaluator& Evaluator)

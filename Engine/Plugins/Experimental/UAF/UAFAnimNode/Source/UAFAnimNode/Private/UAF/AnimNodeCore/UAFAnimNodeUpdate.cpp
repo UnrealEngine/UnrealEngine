@@ -309,7 +309,7 @@ namespace UE::UAF
 
 		FUAFAnimOpValueEvaluator Evaluator(Binding, SkeletalMesh, SetName, LOD);
 
-		TUAFStack<FValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
+		TUAFStack<FPoseValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
 
 		for (FUAFAnimOp* AnimOp : AnimOps)
 		{
@@ -323,7 +323,7 @@ namespace UE::UAF
 		}
 
 		const FValueSpace ExpectedValueSpace(EValueSpaceType::Local);
-		const FValueBundle* BundleToConvert = nullptr;
+		const FPoseValueBundle* BundleToConvert = nullptr;
 
 		if (!EvaluationStack.IsEmpty()) [[likely]]
 		{
@@ -332,8 +332,8 @@ namespace UE::UAF
 				UE_LOGF(LogAnimation, Warning, "Value evaluation produced too many results, first one will be used.");
 			}
 
-			const FValueBundleCoWRef* OutputBundleRef = EvaluationStack.Peek();
-			const FValueBundle& OutputBundle = OutputBundleRef->Get();
+			const FPoseValueBundleCoWRef* OutputBundleRef = EvaluationStack.Peek();
+			const FPoseValueBundle& OutputBundle = OutputBundleRef->Get();
 			
 			if (!OutputBundle.IsEmpty()) [[likely]]
 			{
@@ -352,7 +352,7 @@ namespace UE::UAF
 			}
 		}
 
-		FValueBundleStack DefaultValueBundle;
+		FPoseValueBundleStack DefaultValueBundle;
 		if (BundleToConvert == nullptr)
 		{
 			DefaultValueBundle.InitWithValueSpace(ExpectedValueSpace);

@@ -27,7 +27,7 @@ namespace UE::UAF
 	{
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
-		FValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
-		Evaluator.GetEvaluationStack().Push(FValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
+		FPoseValueBundleStack EmptyBundle(AnimOpEvaluationContext.GetNamedSet());
+		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(EmptyBundle)));
 	}
 }

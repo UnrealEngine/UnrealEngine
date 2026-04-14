@@ -49,7 +49,7 @@ void FUAFSteeringAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	// Feedback: Would not have been able to discover this API myself, had to read UAFDecompressAnimSequenceAnimOp
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
-	FValueBundleCoWRef* ValueBundle = Evaluator.GetEvaluationStack().PeekMutable();
+	FPoseValueBundleCoWRef* ValueBundle = Evaluator.GetEvaluationStack().PeekMutable();
 	check (ValueBundle != nullptr)
 	
 	FAttributeNamedSetPtr NamedSet = ValueBundle->Get().GetNamedSet();

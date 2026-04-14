@@ -16,7 +16,7 @@ namespace UE::UAF
 
 	void FUAFAnimOpArrayView::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
-		TUAFStack<FValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
+		TUAFStack<FPoseValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
 
 		for (FUAFAnimOp* AnimOp : AnimOps)
 		{

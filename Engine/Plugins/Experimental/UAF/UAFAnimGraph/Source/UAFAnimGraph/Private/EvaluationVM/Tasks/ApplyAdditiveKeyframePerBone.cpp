@@ -138,14 +138,14 @@ void FUAFApplyAdditiveKeyframePerBoneTask::Execute(UE::UAF::FEvaluationVM& VM) c
 
 		if (bConvertBaseToMeshSpace)
 		{
-			Transformers::FBoneSpace::LocalToMeshRotation(*BaseInput, *BaseInput);
+			Transformers::FBoneSpace::LocalToMeshRotation(FPoseValueBundle::From(*BaseInput), FPoseValueBundle::From(*BaseInput));
 		}
 
 		Transformers::FApplyAdditiveSpace::Apply(VM.GetTransformerMap(), *BaseInput, *AdditiveInput, PerValueWeights, AdditiveWeight, *BaseInput);
 
 		if (bConvertBaseToMeshSpace)
 		{
-			Transformers::FBoneSpace::MeshRotationToLocal(*BaseInput, *BaseInput);
+			Transformers::FBoneSpace::MeshRotationToLocal(FPoseValueBundle::From(*BaseInput), FPoseValueBundle::From(*BaseInput));
 		}
 
 		VM.PushValue(ATTRIBUTE_STACK_NAME, MoveTemp(BaseInput));
@@ -392,14 +392,14 @@ void FUAFApplyAdditiveKeyframeWithBlendMaskTask::Execute(UE::UAF::FEvaluationVM&
 
 		if (bConvertBaseToMeshSpace)
 		{
-			Transformers::FBoneSpace::LocalToMeshRotation(*BaseInput, *BaseInput);
+			Transformers::FBoneSpace::LocalToMeshRotation(FPoseValueBundle::From(*BaseInput), FPoseValueBundle::From(*BaseInput));
 		}
 
 		Transformers::FApplyAdditiveSpace::Apply(VM.GetTransformerMap(), *BaseInput, *AdditiveInput, PerValueWeights, AdditiveWeight, *BaseInput);
 
 		if (bConvertBaseToMeshSpace)
 		{
-			Transformers::FBoneSpace::MeshRotationToLocal(*BaseInput, *BaseInput);
+			Transformers::FBoneSpace::MeshRotationToLocal(FPoseValueBundle::From(*BaseInput), FPoseValueBundle::From(*BaseInput));
 		}
 
 		VM.PushValue(ATTRIBUTE_STACK_NAME, MoveTemp(BaseInput));

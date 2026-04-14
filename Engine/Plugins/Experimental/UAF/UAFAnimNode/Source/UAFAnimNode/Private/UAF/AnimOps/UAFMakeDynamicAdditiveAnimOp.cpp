@@ -21,8 +21,8 @@ namespace UE::UAF
 	{
 		// Stack order: Base (bottom), Source (top)
 		// Pop Source first (top of stack), then Base (underneath)
-		FValueBundleCoWRef SourceInput = Evaluator.GetEvaluationStack().Pop();
-		FValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef SourceInput = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();
 
 		const FValueSpace AdditiveSpace = bMeshSpaceAdditive
 			? FValueSpace(EMixedSpaceFlags::MeshRotation, true)
@@ -53,9 +53,9 @@ namespace UE::UAF
 
 		if (bInvalidSetup)
 		{
-			FValueBundleStack Output(Evaluator.GetActiveNamedSet());
+			FPoseValueBundleStack Output(Evaluator.GetActiveNamedSet());
 			Output.InitWithValueSpace(AdditiveSpace);
-			Evaluator.GetEvaluationStack().Push(FValueBundleCoWRef::MakeFrom(MoveTemp(Output)));
+			Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Output)));
 			return;
 		}
 
@@ -68,12 +68,12 @@ namespace UE::UAF
 			Transformers::FBoneSpace::LocalToMeshRotation(SourceInput.GetMutable(), SourceInput.GetMutable());
 		}
 
-		FValueBundleStack Output(Evaluator.GetActiveNamedSet());
+		FPoseValueBundleStack Output(Evaluator.GetActiveNamedSet());
 		Output.InitWithValueSpace(AdditiveSpace);
 
 		Transformers::FMakeAdditiveSpace::Apply(Evaluator.GetTransformerMap(), BaseInput.Get(), SourceInput.Get(), Output);
 
-		Evaluator.GetEvaluationStack().Push(FValueBundleCoWRef::MakeFrom(MoveTemp(Output)));
+		Evaluator.GetEvaluationStack().Push(FPoseValueBundleCoWRef::MakeFrom(MoveTemp(Output)));
 	}
 
 	void FUAFMakeDynamicAdditiveAnimOp::SetMeshSpaceAdditive(const bool bInMeshSpaceAdditive)

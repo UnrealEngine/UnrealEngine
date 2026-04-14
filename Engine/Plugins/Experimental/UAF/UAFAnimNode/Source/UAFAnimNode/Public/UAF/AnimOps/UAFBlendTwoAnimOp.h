@@ -12,7 +12,7 @@
 
 namespace UE::UAF
 {
-	class FValueBundle;
+	class FPoseValueBundle;
 }
 
 namespace UE::UAF
@@ -47,7 +47,7 @@ namespace UE::UAF
 
 	protected:
 		// Compute the current alpha value for curves or return the interpolation alpha otherwise
-		[[nodiscard]] UE_API float GetInterpolationAlpha(const FValueBundle& InputA, const FValueBundle& InputB) const;
+		[[nodiscard]] UE_API float GetInterpolationAlpha(const FPoseValueBundle& InputA, const FPoseValueBundle& InputB) const;
 
 		// The desired interpolation alpha between the two input keyframes
 		UPROPERTY(VisibleAnywhere, Category = Properties)
