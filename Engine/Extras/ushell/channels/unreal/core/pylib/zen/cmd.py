@@ -516,7 +516,6 @@ class ZenBaseCmd(unrealcmd.Cmd):
         "oplog-import",
         self.get_project_or_default(projectid),
         oplogid or snapshot['targetplatform'],
-        "--ignore-missing-attachments",
         "--clean"
         ]
 
