@@ -11,21 +11,26 @@ namespace MIR::Internal {
 // Returns the material value type of the specified UTexture or URuntimeVirtualTexture.
 EMaterialValueType GetTextureMaterialValueType(const UObject* TextureObject);
 
-// @massimo.tristano expose an internal "Context" struct between the builder and the emitter, and move these methods
-// to the context itself
+// Resolves the value for a given expression input, following through call scope boundaries.
+// Returns an empty TOptional if a dependency was pushed (caller should defer).
+// Returns TOptional with the value (possibly nullptr for disconnected inputs) when available.
+TOptional<FValue*> RequestInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input);
 
-// Requests the value for the given input, pushing its source expression as a dependency if not yet built.
-// Returns true if the value is already available, false if a new dependency was pushed.
-bool RequestInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input);
-
-// Returns the value flowing into given expression input (previously set through `BindValueToExpressionInput`).
-FValue* FetchValueFromExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input);
-
-// Flows a value into given expression input.
-void BindValueToExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input, FValue* Value);
-
-// Flows a value int given expression output.
+// Flows a value into a given expression output.
 void BindValueToExpressionOutput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
+
+// Registers the current expression as a subgraph with its own scope.
+// NumInputs is the number of input expressions in this subgraph.
+// Outputs[i] is the inner expression that produces output i.
+void DeclareSubgraph(FMaterialIRModuleBuilderImpl* Builder, int32 NumInputs, TConstArrayView<FSubgraphOutputMapping> Outputs);
+
+// Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
+// Returns an empty TOptional if a dependency was pushed (caller should defer).
+// Returns nullptr if not inside a subgraph scope or if the index is invalid.
+TOptional<FValue*> RequestSubgraphInputValue(FMaterialIRModuleBuilderImpl* Builder, int32 InputIndex);
+
+// Returns the expression that declared the current subgraph scope, or null if at root level.
+UMaterialExpression* GetSubgraphExpression(FMaterialIRModuleBuilderImpl* Builder);
 
 } // namespace MIR::Internal
 

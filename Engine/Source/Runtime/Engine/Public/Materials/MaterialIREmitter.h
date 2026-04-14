@@ -199,6 +199,17 @@ struct FTextureSampleAttributes
 	bool bIsAdaptive : 1 { false };
 };
 
+//
+struct FSubgraphOutputMapping
+{
+	//
+	UMaterialExpression* Expression;
+	
+	//
+	int32 OutputIndex;
+};
+
+// @massimo.tristano all Substrate should be moved out to a separate module
 struct FSubstrateShadingModelsDesc
 {
 	FValueRef BaseColor;
@@ -352,19 +363,23 @@ public:
 
 	// Retrieves the value from the given input, if present. A null reference otherwise.
 	// Note: it does not report an error if the value is missing.
+	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
+	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
 	// It is safe to pass returned value to other Emitter functions as argument even if null.
 	// For instance, the following is safe and idiomatic
-	//     
+	//
 	//    FValueRef Value = Emitter.CheckIsArithmetic(Emitter.TryInput(&A));
 	//    UE_MIR_CHECKPOINT(Emitter);
 	//    if (Value) { /* handle case when value is provided */ }
-	// 
+	//
 	// Keep in mind that a reference can be null (its Value is null) or invalid (which means
 	// that it's null OR poison).
 	FValueRef TryInput(const FExpressionInput* Input);
 
 	// Retrieves the value flowing into given input.
 	// If the value is missing, it reports an error and returns poison.
+	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
+	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
 	FValueRef Input(const FExpressionInput* Input);
 
 	// If the input has no value flowing in (e.g., because the input is disconnected),
@@ -445,6 +460,29 @@ public:
 
 	// Flows given `Value` out of all outputs in the current expression.
 	FEmitter& OutputsWithComponentMask(FValueRef Value);
+
+	/*------------------------------- Subgraph management ------------------------------*/
+	
+	// Registers the current expression as a subgraph.
+	// - NumInputs is the number of input pins on this expression, used for connection insight deduplication.
+	// - Outputs[i] is the inner expression that produces output i. When something later connects to
+	//   this expression's output, resolution redirects to the mapped inner expression in the subgraph scope.
+	void Subgraph(int32 NumInputs, TArrayView<FSubgraphOutputMapping> Outputs);
+
+	// Retrieves the value from the subgraph expression's input pin at the given index, if present.
+	// A null reference otherwise. Does not report an error if the value is missing.
+	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
+	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
+	FValueRef TrySubgraphInput(int32 InputIndex);
+
+	// Retrieves the value from the subgraph expression's input pin at the given index.
+	// If the value is missing, it reports an error and returns poison.
+	// If the expression is marked MIR_OnDemandInputRequest and the dependency hasn't been
+	// built yet, sets Pending and returns poison, use UE_MIR_CHECKPOINT to defer.
+	FValueRef SubgraphInput(int32 InputIndex);
+
+	// Returns the expression that declared the current subgraph scope, or null if at root level.
+	UMaterialExpression* GetSubgraphExpression();
 	
 	/*------------------------------- Constants emission -------------------------------*/
 
@@ -977,7 +1015,6 @@ private:
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;
 };
-
 
 //------------------------------------------------------------------------
 //                        IMPLEMENTATION DETAILS
