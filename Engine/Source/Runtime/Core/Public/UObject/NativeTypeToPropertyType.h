@@ -82,7 +82,7 @@ template <>                                         struct TNativeTypeToProperty
 template <>                                         struct TNativeTypeToPropertyType<FText>                                 { using Type = FTextProperty; };
 template <typename T>                               struct TNativeTypeToPropertyType<TArray<T, FDefaultAllocator>>          { using Type = FArrayProperty; };
 template <UE::CDynamicDelegate T>                   struct TNativeTypeToPropertyType<T>                                     { using Type = FDelegateProperty; };
-template <UE::CDynamicMulticastDelegate T>          struct TNativeTypeToPropertyType<T>                                     { using Type = FMulticastDelegateProperty; };
+template <UE::CDynamicMulticastDelegate T>          struct TNativeTypeToPropertyType<T>                                     { using Type = FMulticastInlineDelegateProperty; };
 template <UE::CSparseDynamicMulticastDelegate T>    struct TNativeTypeToPropertyType<T>                                     { using Type = FMulticastSparseDelegateProperty; };
 template <typename InKeyType, typename InValueType> struct TNativeTypeToPropertyType<TMap<InKeyType, InValueType>>          { using Type = FMapProperty; };
 template <typename InElementType>                   struct TNativeTypeToPropertyType<TSet<InElementType>>                   { using Type = FSetProperty; };

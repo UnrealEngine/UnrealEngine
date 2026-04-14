@@ -56,6 +56,7 @@ REGISTER_NAME(37,AnsiStrProperty)
 REGISTER_NAME(38,WeakObjectProperty)
 REGISTER_NAME(39,MulticastSparseDelegateProperty)
 REGISTER_NAME(40,FieldPathProperty)
+REGISTER_NAME(41,MulticastInlineDelegateProperty)
 
 
 // Special types.
