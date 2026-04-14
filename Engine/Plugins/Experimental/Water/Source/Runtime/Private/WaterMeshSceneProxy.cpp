@@ -1080,7 +1080,7 @@ void FWaterMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceColl
 
 				FRayTracingInstance RayTracingInstance;
 				RayTracingInstance.Geometry = &WaterInstanceRayTracingData.Geometry;
-				RayTracingInstance.InstanceTransforms.Add(GetLocalToWorld());
+				RayTracingInstance.InstanceTransforms.Add(FMatrix::Identity);
 				RayTracingInstance.Materials.Add(BaseMesh);
 
 				Collector.AddRayTracingGeometryUpdate(
