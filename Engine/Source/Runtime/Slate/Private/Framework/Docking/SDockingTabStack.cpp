@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/Docking/SDockingTabStack.h"
+#include "Algo/AllOf.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Widgets/Text/STextBlock.h"
@@ -1320,23 +1321,45 @@ TSharedPtr<SDockTab> SDockingTabStack::GetSelectedTabFromWell()
 
 SSplitter::ESizeRule SDockingTabStack::GetSizeRule() const
 {
-	int32 NumTabs = this->GetNumTabs();
-	if (NumTabs > 0)
-	{
-		for (int32 Index = 0; Index < NumTabs; ++Index)
-		{
-			if (!this->GetTabs()[Index]->ShouldAutosize())
-			{
-				return SSplitter::FractionOfParent;
-			}
-		}
-		// If all tabs in this stack are sized to content, then the stack's cell should size to Content.
-		return SSplitter::SizeToContent;
-	}
-	else
+	const TSlotlessChildren<SDockTab> ChildTabs = GetTabs();
+
+	const int32 NumTabs = ChildTabs.Num();
+	if (NumTabs <= 0)
 	{
 		return SSplitter::FractionOfParent;
 	}
+
+	const TSharedPtr<SDockingSplitter> ParentSplitter = ParentNodePtr.Pin();
+	const TArrayView<const TSharedRef<SDockTab>> ChildTabsArray = MakeArrayView(&ChildTabs[0], ChildTabs.Num());
+
+	const bool bAllTabsAllowAutosize = Algo::AllOf(ChildTabsArray
+		,[&ParentSplitter](const TSharedRef<SDockTab>& InTab)
+	{
+		const EDockTabAutosizePolicy Policy = InTab->GetAutosizePolicy();
+
+		// No parent splitter: treat like generic autosize check
+		if (!ParentSplitter.IsValid())
+		{
+			return Policy != EDockTabAutosizePolicy::None;
+		}
+
+		const EOrientation ParentOrientation = ParentSplitter->GetOrientation();
+
+		switch (Policy)
+		{
+		default:
+		case EDockTabAutosizePolicy::None:
+			return false;
+		case EDockTabAutosizePolicy::LayoutAxis:
+			return true;
+		case EDockTabAutosizePolicy::HorizontalOnly:
+			return ParentOrientation == Orient_Horizontal;
+		case EDockTabAutosizePolicy::VerticalOnly:
+			return ParentOrientation == Orient_Vertical;
+		}
+	});
+
+	return bAllTabsAllowAutosize ? SSplitter::SizeToContent : SSplitter::FractionOfParent;
 }
 
 void SDockingTabStack::SetTabWellHidden( bool bShouldHideTabWell )

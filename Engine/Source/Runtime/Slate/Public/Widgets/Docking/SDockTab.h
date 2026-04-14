@@ -33,11 +33,24 @@ enum ETabRole : uint8
 	NumRoles
 };
 
-	/** The cause of a tab activation */
+/** The cause of a tab activation */
 enum ETabActivationCause : uint8
 {
 	UserClickedOnTab,
 	SetDirectly
+};
+
+/** Defines the policy for automatically sizing dock tabs. */
+enum class EDockTabAutosizePolicy : uint8
+{
+	/** No autosize */
+	None,
+	/** Autosize on whatever axis the layout is using (old ShouldAutosize(true) behavior) */
+	LayoutAxis,
+	/** Autosize only when the parent splitter is horizontal (width axis) */
+	HorizontalOnly,
+	/** Autosize only when the parent splitter is vertical (height axis) */
+	VerticalOnly
 };
 
 class FMenuBuilder;
@@ -90,6 +103,7 @@ public:
 		, _OnTabRelocated()
 		, _OnTabDraggedOverDockArea()
 		, _ShouldAutosize(false)
+		, _AutosizePolicy(EDockTabAutosizePolicy::None)
 		, _OnCanCloseTab()
 		, _CanEverClose(true)
 		, _OnPersistVisualState()
@@ -117,6 +131,8 @@ public:
 		SLATE_EVENT( FSimpleDelegate, OnTabRelocated )
 		SLATE_EVENT( FSimpleDelegate, OnTabDraggedOverDockArea )
 		SLATE_ARGUMENT( bool, ShouldAutosize )
+		/** Overrides and acts as a replacement for ShouldAutosize to allow more auto-sizing policies */
+		SLATE_ARGUMENT( EDockTabAutosizePolicy, AutosizePolicy )
 		/** When the close button is pressed, checks whether the tab can be closed in that moment. Example: Show dialog and ask user whether they're sure to close. */
 		SLATE_EVENT( FCanCloseTab, OnCanCloseTab )
 		/** Whether this tab can ever be closed. Example: certain programs may want to show tabs for the lifetime of the program. */
@@ -251,6 +267,12 @@ public:
 
 	/** Set whether this tab should be sized based on its content. */
 	SLATE_API void SetShouldAutosize(const bool bNewShouldAutosize);
+
+	/** Gets the policy for how its content is auto-sized */
+	SLATE_API EDockTabAutosizePolicy GetAutosizePolicy() const;
+
+	/** Overrides ShouldAutosize() and sets the policy for how the tab should be auto-sized to its content. */
+	SLATE_API void SetAutosizePolicy(const EDockTabAutosizePolicy InNewPolicy);
 
 	/** @return true if the tab can be closed right now. Example: Callback could ask user via dialog. */
 	SLATE_API bool CanCloseTab() const;
@@ -512,8 +534,8 @@ protected:
 
 	TAttribute<FMargin> ContentAreaPadding;
 
-	/** Should this tab be auto-sized based on its content? */
-	bool bShouldAutosize;
+	/** How should this tab be auto-sized based on its content? */
+	EDockTabAutosizePolicy AutosizePolicy;
 
 	/** Color of this tab */
 	TAttribute<FLinearColor> TabColorScale;
