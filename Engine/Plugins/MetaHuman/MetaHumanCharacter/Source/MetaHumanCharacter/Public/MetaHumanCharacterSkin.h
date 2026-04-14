@@ -320,6 +320,16 @@ struct FMetaHumanCharacterTextureMaterialOverrides
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides", meta = (EditCondition = "bEnableMaterialOverrides"))
 	FMetaHumanCharacterMaterialOverrideSet MaterialOverrides;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Material Overrides", DisplayName = "Inherit UI Parameters and Source Textures", meta = (EditCondition = "bEnableMaterialOverrides",
+		ToolTip = "When enabled, UI material parameters (Skin, Eyes, Makeup, Teeth & Eyelashes) and source textures are applied on top of the override materials. When disabled, override materials are used as-is."))
+	bool bInheritUIParamsAndSrcTextures = false;
+
+	/** Returns true if UI material parameters and source textures should be applied to the current materials. */
+	bool ShouldInheritUIParamsAndSrcTextures() const
+	{
+		return !bEnableMaterialOverrides || bInheritUIParamsAndSrcTextures;
+	}
 };
 
 USTRUCT(BlueprintType)
