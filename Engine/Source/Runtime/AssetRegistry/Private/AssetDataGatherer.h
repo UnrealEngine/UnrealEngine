@@ -428,12 +428,6 @@ private:
 	int64 SaveCacheFileInternal(const FString& CacheFilename,
 		const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave);
 	/**
-	 * Get the list of FDiskCachedAssetData* that have been loaded in the gatherer, for saving into a cachefile.
-	 * Filters the list of assets by child paths of the elements in SaveCacheLongPackageNameDirs, if it is non-empty.
-	 */
-	void GetAssetsToSave(TArrayView<const FString> SaveCacheLongPackageNameDirs,
-		TArray<TPair<FName,FDiskCachedAssetData*>>& OutAssetsToSave);
-	/**
 	 * Get the list of FDiskCachedAssetData* for saving into the cache.
 	 * Includes both assets that were loaded in the gatherer and assets which were loaded from the cache and have not been pruned.
 	 */
