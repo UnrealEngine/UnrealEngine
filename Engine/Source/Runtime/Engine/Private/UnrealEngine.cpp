@@ -83,6 +83,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "SystemSettings.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "Widgets/Input/SButton.h"
@@ -12310,6 +12311,62 @@ void UEngine::HandleUnifiedStreaming(float DeltaSeconds)
 		constexpr bool bUseTimeLimit = true;
 		constexpr bool bUseFullTimeLimit = false;
 		ProcessAsyncLoading(bUseTimeLimit, bUseFullTimeLimit, RemainingTime);
+	}
+}
+
+void UEngine::RegisterViewport(TSharedRef<FViewport> Viewport)
+{
+	using namespace UE;
+
+	TUniqueLock Lock(ActiveViewportsMutex);
+	for (const TSharedRef<FViewport>& Existing : ActiveViewports)
+	{
+		if (&Existing.Get() == &Viewport.Get())
+		{
+			return;
+		}
+	}
+	ActiveViewports.Add(Viewport);
+}
+
+void UEngine::UnregisterViewport(TSharedRef<FViewport> Viewport)
+{
+	using namespace UE;
+
+	TUniqueLock Lock(ActiveViewportsMutex);
+	int32 ToRemoveIdx = ActiveViewports.IndexOfByPredicate([&Viewport](const TSharedRef<FViewport>& Existing)
+	{
+		return &Existing.Get() == &Viewport.Get();
+	});
+	if (ToRemoveIdx != INDEX_NONE)
+	{
+		ActiveViewports.RemoveAtSwap(ToRemoveIdx);
+	}
+}
+
+void UEngine::RedrawViewports(bool bShouldPresent)
+{
+	using namespace UE;
+
+	TArray<TSharedRef<FViewport>> ViewportsCopy;
+	{
+		TUniqueLock Lock(ActiveViewportsMutex);
+		ViewportsCopy = ActiveViewports;
+	}
+
+	if (ViewportsCopy.Num() == 0)
+	{
+		return;
+	}
+
+	// Make sure we don't attempt to render a frame in parallel with the loading screen, which might deadlock because of interleaving two different
+	// frames.  It could happen because the Game thread invokes RedrawViewports right after blocking loads when the loading thread is still spinning.
+	FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
+	FScopeLock ScopeLock(SlateRenderer->GetResourceCriticalSection());
+
+	for (const TSharedRef<FViewport>& Viewport : ViewportsCopy)
+	{
+		Viewport->Draw(bShouldPresent);
 	}
 }
 

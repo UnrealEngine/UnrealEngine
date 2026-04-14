@@ -280,6 +280,7 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 
 	SceneViewport = MakeShareable( GameViewportClient->CreateGameViewport(GameViewportWidgetRef) );
 	GameViewportClient->Viewport = SceneViewport.Get();
+	RegisterViewport(SceneViewport.ToSharedRef());
 	//GameViewportClient->CreateHighresScreenshotCaptureRegionWidget(); //  Disabled until mouse based input system can be made to work correctly.
 
 	// The viewport widget needs an interface so it knows what should render
@@ -822,21 +823,11 @@ void UGameEngine::OnGameWindowMoved(const TSharedRef<SWindow>& WindowBeingMoved)
 
 void UGameEngine::RedrawViewports( bool bShouldPresent /*= true*/ )
 {
-	SCOPE_CYCLE_COUNTER(STAT_RedrawViewports);
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewportMisc);
 	if ( GameViewport != NULL )
 	{
 		GameViewport->LayoutPlayers();
-		if ( GameViewport->Viewport != NULL )
-		{
-			// Make sure we don't attempt to render a frame in parallel with the loading screen, which might deadlock because of interleaving two different frames.
-			// It could happen because the Game thread invokes RedrawViewports right after blocking loads when the loading thread is still spinning.
-			FSlateRenderer* SlateRenderer = FSlateApplication::Get().GetRenderer();
-			FScopeLock ScopeLock(SlateRenderer->GetResourceCriticalSection());
-
-			GameViewport->Viewport->Draw(bShouldPresent);
-		}
 	}
+	Super::RedrawViewports(bShouldPresent);
 }
 
 void UGameEngine::OnViewportResized(FViewport* Viewport, uint32 Unused)
@@ -2056,6 +2047,8 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 	if (bIsRenderingScene && !bRenderingSuspended)
 	{
+		SCOPE_CYCLE_COUNTER(STAT_RedrawViewports);
+		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(ViewportMisc);
 		RedrawViewports();
 	}
 
@@ -2092,18 +2085,15 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 				GetRendererModule().PostRenderAllViewports();
 			}
 		}
-		else if (!GUseUnifiedTimeBudgetForStreaming)
+
+		if (!GUseUnifiedTimeBudgetForStreaming && !GIsServer && WorldList.Num() > 0)
 		{
-			// Still need to call UpdateLevelStreaming() even when not rendering
-			// unless we are using the unified streaming budget
-			if (GameViewport && GameViewport->Viewport)
+			SCOPE_CYCLE_COUNTER(STAT_UpdateLevelStreaming);
+			for (FWorldContext& Context : WorldList)
 			{
-				if (FViewportClient* ViewportClient = GameViewport->Viewport->GetClient())
+				if (Context.World())
 				{
-					if (UWorld* World = ViewportClient->GetWorld())
-					{
-						World->UpdateLevelStreaming();
-					}
+					Context.World()->UpdateLevelStreaming();
 				}
 			}
 		}
