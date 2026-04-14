@@ -81,6 +81,7 @@ public:
 	
 	void Clear();
 	void RemoveAllKeyPoints();
+	void DeleteSelectedKeyPoint();
 	void DeselectAll();
 
 	void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI);

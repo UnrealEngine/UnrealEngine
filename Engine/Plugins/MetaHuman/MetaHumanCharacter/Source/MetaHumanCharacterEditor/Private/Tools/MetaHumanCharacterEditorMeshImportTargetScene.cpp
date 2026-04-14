@@ -16,31 +16,6 @@
 
 namespace UE::MetaHuman
 {
-	FDynamicMesh3 BuildDynamicMesh(UObject* InMesh)
-	{
-		FDynamicMesh3 OutMesh;
-
-		FMeshDescription* MeshDescription = nullptr;
-		constexpr int32 LODIndex = 0;
-
-		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
-		{
-			MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
-		}
-		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InMesh))
-		{
-			MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
-		}
-
-		if (MeshDescription)
-		{
-			FMeshDescriptionToDynamicMesh Converter;
-			Converter.Convert(MeshDescription, OutMesh);
-		}
-
-		return OutMesh;
-	}
-	
 	bool HitTestAABBTree(const FDynamicMesh3* InMesh, UE::Geometry::FDynamicMeshAABBTree3* InAABBTree, const FTransform& InMeshTransform, const FRay& InRay, FHitResult& OutHitResult)
 	{
 		OutHitResult = FHitResult();
@@ -250,85 +225,81 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::BuildCharacterDynamicMeshes
 		}
 	}
 }
-
-bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UObject* InCombinedMesh, const FVector& InLocation, bool bSetTranslucentMaterial)
+bool UMetaHumanCharacterEditorMeshImportTargetScene::ApplyBuiltDynamicMeshes(
+	bool bInUseCharacterParts,
+	TSharedPtr<UE::Geometry::FDynamicMesh3> InBodyDynamicMesh,
+	TSharedPtr<UE::Geometry::FDynamicMesh3> InHeadDynamicMesh,
+	UObject* InBodyMesh, UObject* InHeadMesh, UObject* InCombinedMesh,
+	const FVector& InLocation)
 {
 	if (!BodyDynamicMeshComponent)
 	{
 		return false;
 	}
-	
-	bUsingCharacterParts = false;
-	if (HeadDynamicMeshComponent)
-	{
-		HeadDynamicMeshComponent->GetDynamicMesh()->Reset();
-	}
 
-	FDynamicMesh3 DynamicMesh = UE::MetaHuman::BuildDynamicMesh(InCombinedMesh);	
-	if (DynamicMesh.VertexCount() == 0)
-	{
-		BodyDynamicMeshComponent->GetDynamicMesh()->Reset();
-		return false;
-	}
-	
-	BodyDynamicMeshComponent->SetMesh(MoveTemp(DynamicMesh));
-	SetMeshLocation(InLocation);
+	bUsingCharacterParts = bInUseCharacterParts;
 
-	TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
-		
-	SetTargetMaterialFromMesh(InCombinedMesh);
-
-	if (bSetTranslucentMaterial)
+	if (bInUseCharacterParts)
 	{
-		SetTargetTranslucentMaterial();
-	}
-	
-	return true;
-}
+		if (!HeadDynamicMeshComponent)
+		{
+			return false;
+		}
 
-bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UObject* InBodyMesh, UObject* InHeadMesh, const FVector& InLocation, bool bSetTranslucentMaterial)
-{
-	if (!BodyDynamicMeshComponent || !HeadDynamicMeshComponent)
-	{
-		return false;
-	}
-	
-	bUsingCharacterParts = true;	
-		
-	FDynamicMesh3 BodyDynamicMesh = UE::MetaHuman::BuildDynamicMesh(InBodyMesh);
+		bool bBodyMeshValid = false;
+		if (InBodyDynamicMesh.IsValid() && InBodyDynamicMesh->VertexCount() > 0)
+		{
+			BodyDynamicMeshComponent->SetMesh(MoveTemp(*InBodyDynamicMesh));
+			bBodyMeshValid = true;
+		}
+		else
+		{
+			BodyDynamicMeshComponent->GetDynamicMesh()->Reset();
+		}
 
-	bool bBodyMeshValid = true;
-	if (BodyDynamicMesh.VertexCount() == 0)
-	{
-		bBodyMeshValid = false;
-		BodyDynamicMeshComponent->GetDynamicMesh()->Reset();
-	}
-	
-	FDynamicMesh3 HeadDynamicMesh = UE::MetaHuman::BuildDynamicMesh(InHeadMesh);
-	bool bHeadMeshValid = true;
-	if (HeadDynamicMesh.VertexCount() == 0)
-	{
-		bHeadMeshValid = false;
-		HeadDynamicMeshComponent->GetDynamicMesh()->Reset();
-	}
-	
-	BodyDynamicMeshComponent->SetMesh(MoveTemp(BodyDynamicMesh));
-	BodyDynamicMeshComponent->SetWorldLocation(InLocation);
-	
-	HeadDynamicMeshComponent->SetMesh(MoveTemp(HeadDynamicMesh));
-	HeadDynamicMeshComponent->SetWorldLocation(InLocation);
+		bool bHeadMeshValid = false;
+		if (InHeadDynamicMesh.IsValid() && InHeadDynamicMesh->VertexCount() > 0)
+		{
+			HeadDynamicMeshComponent->SetMesh(MoveTemp(*InHeadDynamicMesh));
+			bHeadMeshValid = true;
+		}
+		else
+		{
+			HeadDynamicMeshComponent->GetDynamicMesh()->Reset();
+		}
 
-	TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
-	TargetHeadMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(HeadDynamicMeshComponent->GetMesh());
-	
-	SetTargetMaterialsFromMeshes(InBodyMesh, InHeadMesh);
+		BodyDynamicMeshComponent->SetWorldLocation(InLocation);
+		HeadDynamicMeshComponent->SetWorldLocation(InLocation);
 
-	if(bSetTranslucentMaterial)
-	{
-		SetTargetTranslucentMaterial();
+		TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
+		TargetHeadMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(HeadDynamicMeshComponent->GetMesh());
+
+		SetTargetMaterialsFromMeshes(InBodyMesh, InHeadMesh);
+
+		return bBodyMeshValid || bHeadMeshValid;
 	}
-	
-	return bBodyMeshValid || bHeadMeshValid;
+	else
+	{
+		if (HeadDynamicMeshComponent)
+		{
+			HeadDynamicMeshComponent->GetDynamicMesh()->Reset();
+		}
+
+		if (!InBodyDynamicMesh.IsValid() || InBodyDynamicMesh->VertexCount() == 0)
+		{
+			BodyDynamicMeshComponent->GetDynamicMesh()->Reset();
+			return false;
+		}
+
+		BodyDynamicMeshComponent->SetMesh(MoveTemp(*InBodyDynamicMesh));
+		SetMeshLocation(InLocation);
+
+		TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
+
+		SetTargetMaterialFromMesh(InCombinedMesh);
+
+		return true;
+	}
 }
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetTranslucentMaterial()

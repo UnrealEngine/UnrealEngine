@@ -79,14 +79,27 @@ private:
 	/** Called when the Reset Body button is clicked. */
 	FReply OnResetBodyButtonClicked();
 
+	/** True if the Reset Body button is enabled. */
+	bool IsResetBodyButtonEnabled() const;
+
 	/** Called when the Reset Head button is clicked. */
 	FReply OnResetHeadButtonClicked();
+
+	/** True if the Reset Head button is enabled. */
+	bool IsResetHeadButtonEnabled() const;
+
 
 	/** Called when the Save Pose button is clicked. */
 	FReply OnSavePoseButtonClicked();
 
+	/** True if the Save Pose button is enabled. */
+	bool IsSavePoseButtonEnabled() const;
+
 	/** Called when the Delete Key Points button is clicked. */
 	FReply OnDeleteKeyPointsButtonClicked();
+
+	/** True if the Delete Key Points button is enabled. */
+	bool IsDeleteKeyPointsButtonEnabled() const;
 
 	/** True if the Trace Facial Features button is enabled. */
 	bool IsTraceFacialFeaturesButtonEnabled() const;

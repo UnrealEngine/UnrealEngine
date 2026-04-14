@@ -3,6 +3,7 @@
 #pragma once
 
 #include "InteractiveToolBuilder.h"
+#include "BaseBehaviors/KeyInputBehavior.h"
 #include "MetaHumanConformSolverSettings.h"
 #include "MetaHumanCharacterEditorSubTools.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
@@ -11,6 +12,8 @@
 #include "Tools/MetaHumanCharacterEditorMeshTarget3DKeyPointMechanic.h"
 #include "Tools/MetaHumanCharacterEditorMeshTargetContourMechanic.h"
 #include "MetaHumanCharacterEditorMeshImportTargetScene.h"
+#include "Engine/StreamableManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 #include "MetaHumanCharacterEditorMeshImportTool.generated.h"
 
@@ -168,11 +171,12 @@ public:
 	void StartBodyStepMeshConform();
 	void StartFaceStepMeshConform();
 	void StartAutoMeshConform();
-	bool CanStartMeshConform() const;
+	bool CanProcess() const;
+	bool CanReset() const;
 	
 	void RefineVertices();
 	
-	void OnAsyncConformComplete(bool bInSuccess);
+	void OnAsyncConformComplete(bool bInSuccess, bool bWasCancelled);
 
 	TMap<int32, FVector3f> GetKeyPointCorrespondencesFromCharacter() const;
 	FMetaHumanCharacterTargetTrackingResults GetFaceTrackingFromCharacter() const;
@@ -183,6 +187,7 @@ public:
 	bool CanTrackFace() const;
 	void ResetBody();
 	void ResetHead();
+
 
 	void UpdateKeyPointVisibility();
 
@@ -237,13 +242,18 @@ protected:
 	virtual void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI) override;
 	
 private:
+	friend class FMeshImportToolInputProcessor;
+
 	void OnTargetMeshChange();
+	void OnTargetMeshLoaded();
+	void UpdateTargetMeshMaterial();
 	void UpdateMeshLocationFromOffset() const;
 	void Initialize3DKeyPoints();
 	void UpdateSelectedPointFromMechanic();
 	void OnCharacterStateChanged(bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void OnCharacterVerticesChanged(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 
+	TSharedPtr<class FMeshImportToolInputProcessor> InputProcessor;
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorMeshImportToolProperties> MeshImportProperties;
@@ -273,6 +283,10 @@ private:
 	TOptional<EMetaHumanCharacterSkinPreviewMaterial> LastUsedPreviewMaterial;
 	
 	bool bNeedsFullUpdate = false;
+	bool bTargetMeshChangePending = false;
+	bool bIsLoadingTargetMesh = false;
+	TWeakPtr<SNotificationItem> TargetMeshLoadNotification;
+	TSharedPtr<FStreamableHandle> TargetMeshStreamableHandle;
 
 	bool bRightClickActive = false;
 

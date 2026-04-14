@@ -13,14 +13,16 @@
 class FMeshImportTaskRunner : public TSharedFromThis<FMeshImportTaskRunner, ESPMode::ThreadSafe>
 {
 public:
-	DECLARE_DELEGATE_FiveParams(FOnMeshImportIteration, 
+	DECLARE_DELEGATE_SixParams(FOnMeshImportIteration, 
 		float /*Percentage*/,
 		const FMetaHumanRigEvaluatedState& /*BodyVerticesAndNormals*/,
 		const FMetaHumanRigEvaluatedState& /*FaceVerticesAndNormals*/,
 		const TArray<FVector3f>& /*LocalBodyJointPositions*/,
-		const TArray<FRotator3f>& /*LocalBodyJointRotations*/)
-	DECLARE_DELEGATE_FourParams(FOnMeshImportFinish, 
-		bool /* bSuccess*/, 
+		const TArray<FRotator3f>& /*LocalBodyJointRotations*/,
+		const FText& /*SolveMessage*/)
+	DECLARE_DELEGATE_FiveParams(FOnMeshImportFinish, 
+		bool /* bSuccess*/,
+		bool /* bWasCancelled*/,
 		const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& /*BodyState*/, 
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& /*FaceState*/,
 		const FMetaHumanCharacterTargetMeshKey& /*TargetMeshKey*/)
@@ -55,14 +57,13 @@ public:
 	void CancelUpdates();
 
 private:
-	void OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFaceIteration);
+	bool OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, ESolveStepType InSolveStepType);
 	static void OnProcessComplete(const TWeakPtr<FMeshImportTaskRunner>& TaskRunnerWeakPtr);	
 	
 private:
 	FOnMeshImportIteration MeshImportIterationDelegate;
 	FOnMeshImportFinish MeshImportFinishDelegate;
 
-	FDelegateHandle BodyStateIterationHandle;
 
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState;
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
@@ -77,4 +78,5 @@ private:
 	FMetaHumanRigEvaluatedState IterationFaceVerticesAndNormals;
 	TArray<FVector3f> IterationLocalJointPositions;
 	TArray<FRotator3f> IterationLocalJointRotations;
+	FText IterationSolveMessage;
 };

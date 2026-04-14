@@ -19,6 +19,7 @@ struct BodySolveConfiguration {
     Eigen::VectorXf vertexMask;
     Eigen::VectorXf jointMask;
     Eigen::VectorXf faceIcpMask;
+    Eigen::VectorXf targetVertexMask;
 
     BodySolveConfiguration();
     BodySolveConfiguration(Configuration body, Configuration face, Configuration refinement);

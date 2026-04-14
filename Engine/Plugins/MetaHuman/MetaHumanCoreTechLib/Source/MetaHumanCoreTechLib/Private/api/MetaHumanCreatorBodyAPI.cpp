@@ -907,6 +907,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
 
 bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations, IterationFunc iterationFunc) const
 {
+	struct FCancelled {};
     try
     {
         TITAN_RESET_ERROR;
@@ -931,9 +932,11 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
             if (iterationFunc)
             {
                 av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
-            	constexpr bool bIsFaceIteration = false;
-                iterationFunc(vertices, normals, bindPose, iterationCount, bIsFaceIteration);
-            }
+            	if (!iterationFunc(vertices, normals, bindPose, iterationCount, ESolveStepType::BodySolve))
+            	{
+            		throw FCancelled{};
+            	}
+            }	
         };
         m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions, jointRotations, {}, iterationCallback);
 
@@ -944,6 +947,10 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         state.m->ptr = newState;
         return true;
     }
+	catch (const FCancelled&)
+	{
+		return false;
+	}
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
@@ -1091,6 +1098,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
        const MetaShapeCamera<float>& cameraView,
        IterationFunc iterationFunc) const
 {
+	struct FCancelled {};
     try
     {
         TITAN_RESET_ERROR;
@@ -1101,8 +1109,10 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
             if (iterationFunc)
             {
                 av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
-                constexpr bool bIsFaceIteration = false;
-                iterationFunc(vertices, normals, bindPose, iterationCount, bIsFaceIteration);
+                if (!iterationFunc(vertices, normals, bindPose, iterationCount, ESolveStepType::BodySolve))
+                {
+                	throw FCancelled{};
+                }
             }
         };
         
@@ -1160,6 +1170,10 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
         state.m->ptr = newState;
         return true;
     }
+    catch (const FCancelled&)
+    {
+    	return false;
+    }
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
@@ -1175,6 +1189,7 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
 	   const MetaShapeCamera<float>& cameraView,
        IterationFunc iterationFunc) const
 {
+	struct FCancelled {};
     try
     {
         TITAN_RESET_ERROR;
@@ -1185,11 +1200,13 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
     		if (iterationFunc)
     		{
     			av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
-    			constexpr bool bIsFaceIteration = true;
-    			iterationFunc(vertices, normals, bindPose, iterationCount, bIsFaceIteration);
+    			if (!iterationFunc(vertices, normals, bindPose, iterationCount, ESolveStepType::FaceSolve))
+    			{
+    				throw FCancelled{};
+    			}
     		}
     	};
-        
+
         auto TargetMesh = std::make_shared<Mesh<float>>();
         TargetMesh->SetTriangles(InTriangleIndices);
         TargetMesh->SetVertices(InVertices);
@@ -1242,6 +1259,10 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
         state.m->ptr = newState;
         return true;
     }
+	catch (const FCancelled&)
+	{
+		return false;
+	}
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
@@ -1301,24 +1322,35 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
 	   const MetaShapeCamera<float>& cameraView,
        IterationFunc iterationFunc) const
 {
+	struct FCancelled {};
     try
     {
         TITAN_RESET_ERROR;
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
-        bool bIsFaceIteration = false;
+        ESolveStepType solveStepType = ESolveStepType::BodySolve;
     
-        auto iterationCallback = [iterationFunc, &bIsFaceIteration](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
+        auto iterationCallback = [iterationFunc, &solveStepType](const Eigen::Matrix<float, 3, -1>& vertices, const Eigen::Matrix<float, 3, -1>& normals, int iterationCount, float, const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices)
         {
             if (iterationFunc)
             {
                 av::ConstArrayView<float> bindPose((const float*)jointMatrices.data(), sizeof(Eigen::Transform<float, 3, Eigen::Affine>) / sizeof(float) *jointMatrices.size());
-                iterationFunc(vertices, normals, bindPose, iterationCount, bIsFaceIteration);
+            	if (!iterationFunc(vertices, normals, bindPose, iterationCount, solveStepType))
+            	{
+            		throw FCancelled{};
+            	}
             }
         };
-        
-        auto progresCallback = [&bIsFaceIteration](int, int, bool isFaceStep, const std::string&)
+    
+        auto progressCallback = [&solveStepType](int, int, const std::string& stepMessage)
         {
-            bIsFaceIteration = isFaceStep;
+            if (stepMessage == "Scale Solve")
+                solveStepType = ESolveStepType::ScaleSolve;
+            else if (stepMessage == "Face Solve")
+                solveStepType = ESolveStepType::FaceSolve;
+            else if (stepMessage == "Refine Vertices")
+                solveStepType = ESolveStepType::RefineVerticesSolve;
+            else
+                solveStepType = ESolveStepType::BodySolve;
         };
         
         auto TargetMesh = std::make_shared<Mesh<float>>();
@@ -1379,7 +1411,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
 			m->maskPresets,
 			m->controlGroups,
 			iterationCallback,
-			progresCallback);
+			progressCallback);
         
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
 		{
@@ -1389,6 +1421,10 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
         state.m->ptr = newState;
         return true;
     }
+	catch (const FCancelled&)
+	{
+		return false;
+	}
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
