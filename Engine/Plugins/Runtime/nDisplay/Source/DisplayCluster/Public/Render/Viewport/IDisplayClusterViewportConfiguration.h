@@ -44,21 +44,31 @@ public:
 	* Update\Create\Delete local node viewports
 	* Updating the configuration to render a ClusterNode in the specified mode
 	*
-	* @param InRenderMode     - Render mode
-	* @param InWorld          - ptr to the world to be rendered
-	* @param InClusterNodeId  - cluster node for rendering
+	* @param InRenderMode          - Render mode
+	* @param InWorld               - ptr to the world to be rendered
+	* @param InClusterNodeId       - cluster node for rendering
+	* @param InFrameNumberOverride - (opt) If set, use this value instead of GFrameNumber.
 	*/
-	virtual bool UpdateConfigurationForClusterNode(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId) = 0;
+	virtual bool UpdateConfigurationForClusterNode(
+		EDisplayClusterRenderFrameMode InRenderMode,
+		const UWorld* InWorld,
+		const FString& InClusterNodeId,
+		const uint32* InFrameNumberOverride = nullptr) = 0;
 
 	/**
 	* Update\Create\Delete local node viewports
 	* Updating the configuration to render a list of viewports in a given mode
 	*
-	* @param InRenderMode    - Render mode
-	* @param InWorld         - ptr to the world to be rendered
-	* @param InViewportNames - Viewports names for next frame
+	* @param InRenderMode          - Render mode
+	* @param InWorld               - ptr to the world to be rendered
+	* @param InViewportNames       - Viewports names for next frame
+	* @param InFrameNumberOverride - (opt) If set, use this value instead of GFrameNumber.
 	*/
-	virtual bool UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const TArray<FString>& InViewportNames) = 0;
+	virtual bool UpdateConfigurationForViewportsList(
+		EDisplayClusterRenderFrameMode InRenderMode,
+		const UWorld* InWorld,
+		const TArray<FString>& InViewportNames,
+		const uint32* InFrameNumberOverride = nullptr) = 0;
 
 	/** Release the current configuration and free resources. */
 	virtual void ReleaseConfiguration() = 0;
@@ -138,6 +148,9 @@ public:
 
 	/** Returns true if this DCRA is using cluster rendering. */
 	virtual bool IsClusterRendering() const = 0;
+
+	/** Returns true if MoviePipeline is used for rendering. */
+	virtual bool IsMoviePipelineRendering() const = 0;
 
 	/** Returns true, if Techvis is used. */
 	virtual bool IsTechvisEnabled() const = 0;

@@ -438,10 +438,8 @@ void UDisplayClusterMoviePipelineViewportPassBase::ReleaseDisplayCluster()
 		// Delete all used rendering resources
 		DCRootActor->RemoveViewportManager();
 
-#if WITH_EDITORONLY_DATA
-		// Exit from the exclusive mode for MRQ rendering.
-		DCRootActor->bMoviePipelineRenderPass = false;
-#endif
+		// Unlock DCRA when MRQ rendering done.
+		DCRootActor->RemoveExclusiveLockOwner(this);
 	}
 
 	// Reset all runtime values
@@ -493,10 +491,8 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 				if (ViewportManager->GetConfiguration().UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode::MRQ_Mono, GetWorld(), DisplayClusterViewports))
 				{
 
-#if WITH_EDITORONLY_DATA
-					// Enter to the exclusive mode for MRQ rendering.
-					DCRootActor->bMoviePipelineRenderPass = true;
-#endif
+					// Disable preview/PIE rendering for this DCRA.
+					DCRootActor->AddExclusiveLockOwner(this);
 
 					// Finally set this DCRA for rendering
 					RootActorWeakPtr = DCRootActor;

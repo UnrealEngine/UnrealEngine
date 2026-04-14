@@ -26,6 +26,12 @@ struct FDisplayClusterRenderFrameTargetViewFamily;
 class DISPLAYCLUSTER_API IDisplayClusterViewportManager
 {
 public:
+	/**
+	* Must be called before the destructor.
+	* Because all subsystems connected to this class via WeakPtr will not work when we are in destructor.
+	*/
+	virtual void Release() = 0;
+
 	virtual ~IDisplayClusterViewportManager() = default;
 
 public:

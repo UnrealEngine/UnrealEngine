@@ -47,14 +47,14 @@ public:
 		return RenderFrameSettings.PreviewSettings;
 	}
 
-	virtual bool UpdateConfigurationForClusterNode(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId) override
+	virtual bool UpdateConfigurationForClusterNode(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId, const uint32* InFrameNumberOverride = nullptr) override
 	{
-		return ImplUpdateConfiguration(InRenderMode, InWorld, InClusterNodeId, nullptr);
+		return ImplUpdateConfiguration(InRenderMode, InWorld, InClusterNodeId, nullptr, InFrameNumberOverride);
 	}
 
-	virtual bool UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const TArray<FString>& InViewportNames) override
+	virtual bool UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const TArray<FString>& InViewportNames, const uint32* InFrameNumberOverride = nullptr) override
 	{
-		return ImplUpdateConfiguration(InRenderMode, InWorld, TEXT(""), &InViewportNames);
+		return ImplUpdateConfiguration(InRenderMode, InWorld, TEXT(""), &InViewportNames, InFrameNumberOverride);
 	}
 
 	virtual void ReleaseConfiguration() override;
@@ -97,6 +97,23 @@ public:
 	virtual bool IsClusterRendering() const override
 	{
 		return RenderFrameSettings.IsClusterRendering();
+	}
+
+	virtual bool IsMoviePipelineRendering() const override
+	{
+		switch (RenderFrameSettings.RenderMode)
+		{
+		case EDisplayClusterRenderFrameMode::MRQ_Mono:
+		case EDisplayClusterRenderFrameMode::MRG_Mono:
+		case EDisplayClusterRenderFrameMode::MRQ_Stereo:
+		case EDisplayClusterRenderFrameMode::MRG_Stereo:
+			return true;
+
+		default:
+			break;
+		}
+
+		return false;
 	}
 
 	virtual bool IsTechvisEnabled() const override
@@ -269,12 +286,18 @@ public:
 private:
 	/** Update configuration implementation.
 	* 
-	* @param InRenderMode    - rendering mode.
-	* @param InWorld         - ptr to the world to be rendered
-	* @param InClusterNodeId - (opt) Configuring rendering for a cluster node.
-	* @param InViewportNames - (opt) Configuring rendering for a list of viewports.
+	* @param InRenderMode          - rendering mode.
+	* @param InWorld               - ptr to the world to be rendered
+	* @param InClusterNodeId       - (opt) Configuring rendering for a cluster node.
+	* @param InViewportNames       - (opt) Configuring rendering for a list of viewports.
+	* @param InFrameNumberOverride - (opt) If set, use this value instead of GFrameNumber.
 	*/
-	bool ImplUpdateConfiguration(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId, const TArray<FString>* InViewportNames);
+	bool ImplUpdateConfiguration(
+		EDisplayClusterRenderFrameMode InRenderMode,
+		const UWorld* InWorld,
+		const FString& InClusterNodeId,
+		const TArray<FString>* InViewportNames,
+		const uint32* InFrameNumberOverride);
 
 	/** Hide DCRA components for nDisplay rendering.*/
 	void ImplUpdateConfigurationVisibility();

@@ -4,6 +4,7 @@
 #include "Render/Viewport/DisplayClusterViewportManager.h"
 
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
+#include "Math/DisplayClusterProjectionMath.h"
 
 #include "DisplayClusterRootActor.h"
 #include "Components/DisplayClusterCameraComponent.h"
@@ -72,15 +73,35 @@ bool IDisplayClusterViewport::GetCameraComponentView(UCameraComponent* InCameraC
 	return true;
 }
 
-bool IDisplayClusterViewport::GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo)
+bool IDisplayClusterViewport::GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane)
 {
 	if (InWorld)
 	{
-		if (APlayerController* const CurPlayerController = InWorld->GetFirstPlayerController())
+		if (APlayerController* const LocalPlayerController = InWorld->GetFirstPlayerController())
 		{
-			if (APlayerCameraManager* const CurPlayerCameraManager = CurPlayerController->PlayerCameraManager)
+			if (APlayerCameraManager* const LocalPlayerCameraManager = LocalPlayerController->PlayerCameraManager)
 			{
-				InOutViewInfo = CurPlayerCameraManager->GetCameraCacheView(); // Get desired view with postprocess from player camera
+				if (OutCustomNearClippingPlane)
+				{
+					*OutCustomNearClippingPlane = -1;
+
+					if (AActor* ViewActor = LocalPlayerController->GetViewTarget())
+					{
+						TArray<UCineCameraComponent*> CineCameraComponents;
+						ViewActor->GetComponents<UCineCameraComponent>(CineCameraComponents, true);
+
+						// Get settings from this cinecamera component
+						if (UCineCameraComponent* CineCameraComponent = !CineCameraComponents.IsEmpty() ? CineCameraComponents[0] : nullptr)
+						{
+							if (CineCameraComponent->bOverride_CustomNearClippingPlane)
+							{
+								*OutCustomNearClippingPlane = CineCameraComponent->CustomNearClippingPlane;
+							}
+						}
+					}
+				}
+
+				InOutViewInfo = LocalPlayerCameraManager->GetCameraCacheView(); // Get desired view with postprocess from player camera
 
 				if (!bUseCameraPostprocess)
 				{
@@ -88,8 +109,10 @@ bool IDisplayClusterViewport::GetPlayerCameraView(UWorld* InWorld, const bool bU
 					InOutViewInfo.PostProcessBlendWeight = 0.0f;
 				}
 
-				InOutViewInfo.FOV = CurPlayerCameraManager->GetFOVAngle();
-				CurPlayerCameraManager->GetCameraViewPoint(/*out*/ InOutViewInfo.Location, /*out*/ InOutViewInfo.Rotation);
+				const float ActualFOV = LocalPlayerCameraManager->GetFOVAngle();
+				InOutViewInfo.FOV = ActualFOV;
+
+				LocalPlayerCameraManager->GetCameraViewPoint(/*out*/ InOutViewInfo.Location, /*out*/ InOutViewInfo.Rotation);
 
 				if (!bUseCameraPostprocess)
 				{
@@ -167,45 +190,104 @@ UDisplayClusterCameraComponent* FDisplayClusterViewport::GetViewPointCameraCompo
 
 bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimalViewInfo& InOutViewInfo)
 {
-	if (UDisplayClusterCameraComponent* SceneCameraComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Scene))
+	if (!Contexts.IsValidIndex(InContextNum))
 	{
-		// Get ViewPoint from DCRA component
-		SceneCameraComponent->GetDesiredView(*Configuration, InOutViewInfo, &CustomNearClippingPlane);
+		return false;
+	}
 
-		// The projection policy can override these ViewPoint data.
+	const FDisplayClusterViewport_Context& SrcContext = Contexts[InContextNum];
+
+	// Get DCRA ViewPoint component (required).
+	UDisplayClusterCameraComponent* ViewPointComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Scene);
+	if (!ViewPointComponent)
+	{
+		return false;
+	}
+
+	// Get ViewInfo
+	{
+		// Get ViewInfo from the ViewPoint component
+		ViewPointComponent->GetDesiredView(*Configuration, InOutViewInfo, &CustomNearClippingPlane);
+
+		// Apply projection policy overrides (policy type 'camera', etc)
 		if (ProjectionPolicy.IsValid())
 		{
 			ProjectionPolicy->SetupProjectionViewPoint(this, Configuration->GetRootActorWorldDeltaSeconds(), InOutViewInfo, &CustomNearClippingPlane);
 		}
 
-		// Save additional data at this point:
-		if (Contexts.IsValidIndex(InContextNum))
+		// Calculate View data for the current viewport context.
+		if (!CalculateView(InContextNum, InOutViewInfo.Location, InOutViewInfo.Rotation, 0.f))
 		{
-			FDisplayClusterViewport_Context& DestContext = Contexts[InContextNum];
-
-			// DoF FocalLength
-			if (InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f)
-			{
-				// Convert FOV to focal length,
-				// 
-				// fov = 2 * atan(d/(2*f))
-				// where,
-				//   d = sensor dimension (APS-C 24.576 mm)
-				//   f = focal length
-				// 
-				// f = 0.5 * d * (1/tan(fov/2))
-				const FMatrix ProjectionMatrix = InOutViewInfo.CalculateProjectionMatrix();
-				DestContext.DepthOfField.SensorFocalLength = 0.5f * InOutViewInfo.PostProcessSettings.DepthOfFieldSensorWidth * ProjectionMatrix.M[0][0];
-
-				// Save actual squeeze factor value
-				DestContext.DepthOfField.SqueezeFactor = FMath::Clamp(InOutViewInfo.PostProcessSettings.DepthOfFieldSqueezeFactor, 1.0f, 2.0f);
-			}
+			return false;
 		}
 
-		return true;
+		// SetupViewPoint() should return Origin for ULocalPlayer::GetProjectionData()
+		InOutViewInfo.Location = SrcContext.ViewData.RenderCameraLocation;
 	}
 
-	return false;
+	// Override FMinimalViewInfo fields with nDisplay-specific values.
+	{
+		// nDisplay always uses its own overscan - ignore camera overscan settings.
+		InOutViewInfo.ClearOverscan();
+
+		// Override near clipping plane from nDisplay viewport.
+		InOutViewInfo.PerspectiveNearClipPlane = GetClippingPlanes().X;
+
+		// Encode the nDisplay projection matrix into FMinimalViewInfo so that
+		// CalculateProjectionMatrix() reproduces it exactly.
+		// Note: FMinimalViewInfo carries no far-plane distance,
+		//       so the recovered matrix always uses an infinite far plane.
+		{
+			const FMatrix& P = SrcContext.GetRenderProjectionMatrix();
+			const float mx = P.M[0][0];   // horizontal scale
+			const float my = P.M[1][1];   // vertical scale
+
+			// Recover horizontal FOV and aspect ratio from the projection scale factors.
+			InOutViewInfo.FOV         = 2.f * FMath::RadiansToDegrees(FMath::Atan(1.f / mx));
+			InOutViewInfo.AspectRatio = my / mx;
+
+			// Force CalculateProjectionMatrix() which uses FOV/AspectRatio directly,
+			// bypassing the viewport pixel dimensions used by the unconstrained path.
+			InOutViewInfo.bConstrainAspectRatio = true;
+			InOutViewInfo.AspectRatioAxisConstraint.Reset();
+
+			// Recover the off-center shift from the projection matrix.
+			InOutViewInfo.OffCenterProjectionOffset.X = -P.M[2][0];
+			InOutViewInfo.OffCenterProjectionOffset.Y = -P.M[2][1];
+		}
+
+		// Optionally set the previous-frame view transform for motion blur.
+		if (PrevFrameContexts.IsValidIndex(InContextNum))
+		{
+			const FDisplayClusterViewport_Context& PrevFrameContext = PrevFrameContexts[InContextNum];
+			InOutViewInfo.PreviousViewTransform = FTransform(
+				PrevFrameContext.ViewData.RenderRotation,
+				PrevFrameContext.ViewData.RenderCameraLocation);
+		}
+	}
+
+	// Save additional data at this point: DoF FocalLength
+	if (InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f)
+	{
+		// Convert FOV to focal length,
+		// 
+		// fov = 2 * atan(d/(2*f))
+		// where,
+		//   d = sensor dimension (APS-C 24.576 mm)
+		//   f = focal length
+		// 
+		// f = 0.5 * d * (1/tan(fov/2))
+		const FMatrix ProjectionMatrix = InOutViewInfo.CalculateProjectionMatrix();
+
+		FDisplayClusterViewport_Context& DestContext = Contexts[InContextNum];
+
+		DestContext.DepthOfField.SensorFocalLength = 0.5f * InOutViewInfo.PostProcessSettings.DepthOfFieldSensorWidth * ProjectionMatrix.M[0][0];
+
+		// Save actual squeeze factor value
+		DestContext.DepthOfField.SqueezeFactor = FMath::Clamp(InOutViewInfo.PostProcessSettings.DepthOfFieldSqueezeFactor, 1.0f, 2.0f);
+	}
+
+	return true;
 }
 
 bool FDisplayClusterViewport::PreCalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters)

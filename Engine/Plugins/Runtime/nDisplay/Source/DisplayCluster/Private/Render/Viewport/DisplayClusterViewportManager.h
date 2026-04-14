@@ -38,12 +38,6 @@ public:
 
 	void Initialize();
 
-	/** 
-	* Must be called before the destructor.
-	* Because all subsystems connected to this class via WeakPtr will not work when we are in destructor.
-	*/
-	void Release();
-
 	/** Release all resources.
 	* After that, the BeginNewFrame() function should be called for a new resource allocation.
 	*
@@ -52,6 +46,9 @@ public:
 	void ReleaseAllResources();
 
 	//~ Begin IDisplayClusterViewportManager
+
+	virtual void Release() override;
+
 	virtual TSharedPtr<IDisplayClusterViewportManager, ESPMode::ThreadSafe> ToSharedPtr() override
 	{
 		return AsShared();

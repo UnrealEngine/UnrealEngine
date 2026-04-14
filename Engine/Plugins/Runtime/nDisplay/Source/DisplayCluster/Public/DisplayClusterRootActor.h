@@ -557,10 +557,6 @@ public:
 	bool bPreviewInGameRenderFrustum = true;
 
 #if WITH_EDITORONLY_DATA
-	/** When the MRQ is rendered, this flag is raised. */
-	UPROPERTY(Transient, NonTransactional)
-	bool bMoviePipelineRenderPass = false;
-
 	/** Selectively preview a specific viewport or show all/none. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Preview", meta = (DisplayName = "Preview Node"))
 	FString PreviewNodeId = DisplayClusterConfigurationStrings::gui::preview::PreviewNodeNone;
@@ -767,4 +763,51 @@ private:
 	// UE_DEPRECATED 5.4
 	FOnPreviewUpdated DeprecatedPreviewDelegate;
 #endif
+
+public:
+	/**
+	 * Registers an owner acquiring an exclusive lock on this DCRA.
+	 * While exclusively locked:
+	 *  - No proxy actors may use this DCRA simultaneously (ICVFX panel, StageApp, etc).
+	 *  - Default scene preview rendering is disabled.
+	 *  - PIE rendering is disabled.
+	 *
+	 * Intended for scenarios where a system (e.g. Movie Pipeline) requires
+	 * sole ownership of the DCRA without interference.
+	 */
+	void AddExclusiveLockOwner(const void* InOwner)
+	{
+		FScopeLock Lock(&ExclusiveLockOwnersMutex);
+		ExclusiveLockOwners.Add(InOwner);
+	}
+
+	/**
+	 * Unregisters an owner previously registered via AddExclusiveLockOwner().
+	 */
+	void RemoveExclusiveLockOwner(const void* InOwner)
+	{
+		FScopeLock Lock(&ExclusiveLockOwnersMutex);
+		ExclusiveLockOwners.Remove(InOwner);
+	}
+
+	/**
+	 * Returns true if this DCRA is under an exclusive lock.
+	 * 
+	 * While exclusively locked:
+	 *  - No proxy actors may use this DCRA simultaneously (ICVFX panel, StageApp, etc).
+	 *  - Default scene preview rendering is disabled.
+	 *  - PIE rendering is disabled.
+	 */
+	bool IsExclusiveLocked() const
+	{
+		FScopeLock Lock(&ExclusiveLockOwnersMutex);
+		return !ExclusiveLockOwners.IsEmpty();
+	}
+
+private:
+	/** Owners holding an exclusive lock on this DCRA. See AddExclusiveLockOwner(). */
+	TSet<const void*> ExclusiveLockOwners;
+
+	/** Mutex for ExclusiveLockOwners. */
+	mutable FCriticalSection ExclusiveLockOwnersMutex;
 };
