@@ -603,18 +603,7 @@ TSharedPtr<SWidget> FSettingsDetailRootObjectCustomization::CustomizeObjectHeade
 
 bool FSettingsDetailRootObjectCustomization::AreObjectsVisible(const FDetailsObjectSet& InRootObjectSet) const
 {
-	if (SelectedSectionObject == nullptr)
-	{
-		// When viewing "All settings", do not show keyboard shortcut settings...
-		if (InRootObjectSet.RootObjects[0]->GetClass()->GetName() == TEXT("EditorKeyboardShortcutSettings"))
-		{
-			return false;
-		}
-		
-		return true;
-	}
-
-	return SelectedSectionObject == InRootObjectSet.RootObjects[0];
+	return !SelectedSectionObject.IsValid() || (!InRootObjectSet.RootObjects.IsEmpty() && SelectedSectionObject == InRootObjectSet.RootObjects[0]);
 }
 
 bool FSettingsDetailRootObjectCustomization::ShouldDisplayHeader(const FDetailsObjectSet& InRootObjects) const

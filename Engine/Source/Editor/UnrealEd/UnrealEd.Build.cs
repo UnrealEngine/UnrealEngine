@@ -210,6 +210,7 @@ public class UnrealEd : ModuleRules
 				"CurveTableEditor",
 				"DataTableEditor",
 				"EditorSettingsViewer",
+				"InputBindingSettingsViewer",
 				"LandscapeEditor",
 				"KismetCompiler",
 				"DetailCustomizations",

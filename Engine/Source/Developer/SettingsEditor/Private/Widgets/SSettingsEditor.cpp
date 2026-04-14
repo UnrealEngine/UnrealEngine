@@ -34,13 +34,35 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Models/SettingsEditorMenuContext.h"
+#include "Sidebar/ISidebarDrawerContent.h"
+#include "Sidebar/SSidebarContainer.h"
 #include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "SSettingsEditor"
 
 FLazyName SSettingsEditor::SettingsEditorToolbarName = TEXT("SettingsEditor.SearchToolbar");
+FLazyName SSettingsEditor::SettingsEditorSidebarId = TEXT("CategoryTree");
 const FTextFormat SSettingsEditor::TokenCombineFormat = INVTEXT("{0} {1}");
 const FTextFormat SSettingsEditor::TokenDelimiter = INVTEXT("\"{0}\"");
+
+/** For the category tree sidebar */
+class FSettingsEditorDrawerContent : public ISidebarDrawerContent
+{
+public:
+	explicit FSettingsEditorDrawerContent(TSharedRef<SWidget> InSidebarContent)
+		: SidebarContent(InSidebarContent)
+	{}
+
+	//~ Begin ISidebarDrawerContent
+	virtual FName GetUniqueId() const override { return SSettingsEditor::SettingsEditorSidebarId; }
+	virtual FName GetSectionId() const override { return TEXT("Settings"); }
+	virtual FText GetSectionDisplayText() const override { return LOCTEXT("SettingsSection", "Settings"); }
+	virtual TSharedRef<SWidget> CreateContentWidget() override { return SidebarContent; }
+	//~ End ISidebarDrawerContent
+
+private:
+	TSharedRef<SWidget> SidebarContent;
+};
 
 /* SSettingsEditor structors
  *****************************************************************************/
@@ -123,110 +145,125 @@ void SSettingsEditor::Construct( const FArguments& InArgs, const ISettingsEditor
 		);
 	}
 
-	TSharedPtr<SBorder> CategoryTreeBorder;
+	// Register sidebar
+	{
+		SidebarContainer = SNew(SSidebarContainer);
+		Sidebar = SNew(SSidebar, SidebarContainer.ToSharedRef())
+			.Visibility(EVisibility::SelfHitTestInvisible)
+			.TabLocation(ESidebarTabLocation::Left)
+			.InitialDrawerSize(0.20f)
+			.DisablePin(true)
+			.OnGetContent(FOnGetContent::CreateSPLambda(this, [this]()
+			{
+				return SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					.AutoHeight()
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(0.0f)
+						[
+							SAssignNew(MenuToolbarBox, SBox)
+							.MinDesiredHeight(24.f)
+							[
+								// Menu toolbar goes here
+								SNullWidget::NullWidget
+							]
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.0f)
+						.VAlign(VAlign_Center)
+						.Padding(0.f)
+						[
+							SAssignNew(SearchBox, SAssetSearchBox)
+							.SuggestionListHeight(60.f)
+							.ShowSearchHistory(false) // Only suggest, otherwise its confusing
+							.DelayChangeNotificationsWhileTyping(true)
+							.ToolTipText(FText::GetEmpty()) // Do not show any tooltip, it's showing when suggestions are listed...
+							.HintText(this, &SSettingsEditor::GetSearchHintText)
+							.OnTextChanged(this, &SSettingsEditor::OnSearchTextChanged)
+							.OnTextCommitted(this, &SSettingsEditor::OnSearchTextCommitted)
+							.OnAssetSearchBoxSuggestionFilter(this, &SSettingsEditor::OnAssetSearchSuggestionFilter)
+							.OnAssetSearchBoxSuggestionChosen(this, &SSettingsEditor::OnAssetSearchSuggestionChosen)
+							.OnKeyDownHandler(this, &SSettingsEditor::OnSearchKeyDownHandler)
+							.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SettingsEditorSearchBox")))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+						[
+							// Import button
+							SNew(SButton)
+							.OnClicked(this, &SSettingsEditor::HandleImportButtonClicked)
+							.Text(LOCTEXT("ImportAllButtonText", "Import All..."))
+							.ToolTipText(LOCTEXT("ImportAllButtonTooltip", "Import all editor settings from a file on your computer"))
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(8.0f, 0.0f)
+						[
+							// Export button
+							SNew(SButton)
+							.OnClicked(this, &SSettingsEditor::HandleExportButtonClicked)
+							.Text(LOCTEXT("ExportAllButtonText", "Export All..."))
+							.ToolTipText(LOCTEXT("ExportAllButtonTooltip", "Export all editor settings to a file on your computer"))
+						]
+					]
+					+ SVerticalBox::Slot()
+					.Padding(4.f)
+					.FillHeight(1.f)
+					[
+						// settings area
+						SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							SettingsView.ToSharedRef()
+						]
+						+ SOverlay::Slot()
+						.Expose(CustomWidgetSlot)
+					];
+			}));
+		SidebarContainer->RebuildSidebar(Sidebar.ToSharedRef(), FSidebarState());
+		
+		// Create category tree later so everything is initialized when callback is triggered
+		TSharedRef<SWidget> CategoryTreeWidget = SNew(SBorder)
+		  .BorderImage(FAppStyle::Get().GetBrush("SettingsEditor.ListBorder"))
+		  .Padding(8.f)
+		  [
+			  SAssignNew(CategoryTree, SSettingsEditorCategoryTree, SettingsContainer)
+			  .InitialSelection(Model->GetSelectedSection())
+			  .OnSelectionChanged(this, &SSettingsEditor::OnSectionSelectionChanged)
+		  ];
+
+		FSidebarDrawerConfig SidebarDrawerConfig;
+		SidebarDrawerConfig.UniqueId = SettingsEditorSidebarId;
+		SidebarDrawerConfig.ButtonText = LOCTEXT("SidebarButtonText", "Settings");
+		SidebarDrawerConfig.ToolTipText = LOCTEXT("SidebarToolTipText", "Toggle the settings category tree sidebar");
+		SidebarDrawerConfig.Icon = FAppStyle::Get().GetBrush("Icons.Settings");
+		SidebarDrawerConfig.InitialState.bIsDocked = true;
+		Sidebar->RegisterDrawer(MoveTemp(SidebarDrawerConfig));
+		Sidebar->RegisterDrawerSection(
+			SettingsEditorSidebarId,
+			MakeShared<FSettingsEditorDrawerContent>(CategoryTreeWidget)
+		);
+	}
+
 	ChildSlot
 	[
 		SNew(SBorder)
 		.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
 		.Padding(0.f)
 		[
-			SNew(SSplitter)
-			.Style(FAppStyle::Get(), "SplitterPanel")
-			+ SSplitter::Slot()
-			.Value(.35f)
-			[
-				SAssignNew(CategoryTreeBorder, SBorder)
-				.VAlign(VAlign_Fill)
-				.BorderImage(FAppStyle::Get().GetBrush("SettingsEditor.ListBorder"))
-				.Padding(8.f)
-			]
-			+ SSplitter::Slot()
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(0.0f)
-					[
-						SAssignNew(MenuToolbarBox, SBox)
-						.MinDesiredHeight(24.f)
-						[
-							// Menu toolbar goes here
-							SNullWidget::NullWidget
-						]
-					]
-					+ SHorizontalBox::Slot()
-					.FillWidth(1.0f)
-					.VAlign(VAlign_Center)
-					.Padding(0.f)
-					[
-						SAssignNew(SearchBox, SAssetSearchBox)
-						.SuggestionListHeight(60.f)
-						.ShowSearchHistory(false) // Only suggest, otherwise its confusing
-						.DelayChangeNotificationsWhileTyping(true)
-						.ToolTipText(FText::GetEmpty()) // Do not show any tooltip, it's showing when suggestions are listed...
-						.HintText(this, &SSettingsEditor::GetSearchHintText)
-						.OnTextChanged(this, &SSettingsEditor::OnSearchTextChanged)
-						.OnTextCommitted(this, &SSettingsEditor::OnSearchTextCommitted)
-						.OnAssetSearchBoxSuggestionFilter(this, &SSettingsEditor::OnAssetSearchSuggestionFilter)
-						.OnAssetSearchBoxSuggestionChosen(this, &SSettingsEditor::OnAssetSearchSuggestionChosen)
-						.OnKeyDownHandler(this, &SSettingsEditor::OnSearchKeyDownHandler)
-						.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SettingsEditorSearchBox")))
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(8.0f, 0.0f, 0.0f, 0.0f)
-					[
-						// Import button
-						SNew(SButton)
-						.OnClicked(this, &SSettingsEditor::HandleImportButtonClicked)
-						.Text(LOCTEXT("ImportAllButtonText", "Import All..."))
-						.ToolTipText(LOCTEXT("ImportAllButtonTooltip", "Import all editor settings from a file on your computer"))
-					]
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					.Padding(8.0f, 0.0f)
-					[
-						// Export button
-						SNew(SButton)
-						.OnClicked(this, &SSettingsEditor::HandleExportButtonClicked)
-						.Text(LOCTEXT("ExportAllButtonText", "Export All..."))
-						.ToolTipText(LOCTEXT("ExportAllButtonTooltip", "Export all editor settings to a file on your computer"))
-					]
-				]
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.FillHeight(1.f)
-				[
-					// settings area
-					SNew(SOverlay)
-					+ SOverlay::Slot()
-					[
-						SettingsView.ToSharedRef()
-					]
-					+ SOverlay::Slot()
-					.Expose(CustomWidgetSlot)
-				]
-			]
+			SidebarContainer.ToSharedRef()
 		]
 	];
 
 	Model->OnSelectionChanged().AddSP(this, &SSettingsEditor::HandleModelSelectionChanged);
-
-	// Create category tree later so everything is initialized when callback is triggered
-	CategoryTreeBorder->SetContent(
-		SAssignNew(CategoryTree, SSettingsEditorCategoryTree, SettingsContainer)
-		.InitialSelection(Model->GetSelectedSection())
-		.OnSelectionChanged(this, &SSettingsEditor::OnSectionSelectionChanged)
-	);
-
 	HandleModelSelectionChanged();
 
 	// Update toolbar menu
@@ -460,6 +497,8 @@ void SSettingsEditor::HandleModelSelectionChanged()
 	// Set all settings object to preview them,
 	// they will get filtered base on the active section selection in the customization
 	{
+		const bool bInit = SettingsView->GetSelectedObjects().IsEmpty();
+
 		TArray<UObject*> SettingsObjects;
 		CategoryTree->ForEachSection([&SettingsObjects](const TSharedPtr<ISettingsSection>& Section)
 			{
@@ -472,6 +511,14 @@ void SSettingsEditor::HandleModelSelectionChanged()
 			}
 		);
 		SettingsView->SetObjects(SettingsObjects);
+		
+		// Settings view will be populated with all settings objects and hide them internally through a customization
+		// Show sidebar if more than 1 settings object
+		const bool bDockSidebar = SettingsObjects.Num() > 1;
+		if (bInit && bDockSidebar != Sidebar->IsDrawerDocked(SettingsEditorSidebarId))
+		{
+			Sidebar->SetDrawerDocked(SettingsEditorSidebarId, bDockSidebar);
+		}
 	}
 }
 

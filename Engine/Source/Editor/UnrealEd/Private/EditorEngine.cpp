@@ -1515,6 +1515,7 @@ void UEditorEngine::LoadDefaultEditorModules()
 			TEXT("LegacyProjectLauncher"),
 			TEXT("SettingsEditor"),
 			TEXT("EditorSettingsViewer"),
+			TEXT("InputBindingSettingsViewer"),
 			TEXT("ProjectSettingsViewer"),
 			TEXT("Blutility"),
 			TEXT("ScriptableEditorWidgets"),
