@@ -1624,4 +1624,37 @@ IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Cach
 	return bCompressed ? new FCompressedPakFileCacheStore(Name, CachePath, bWriting, Owner) : new FPakFileCacheStore(Name, CachePath, bWriting, Owner);
 }
 
+ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+{
+	FString NodeType;
+	FParse::Value(Config, TEXT("Type="), NodeType);
+	const bool bWriting = (NodeType == TEXT("WritePak"));
+
+	FString Filename;
+	if (!FParse::Value(Config, TEXT("Filename="), Filename))
+	{
+		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Pak cache Filename not found, will not use a pak cache."), Name);
+		return nullptr;
+	}
+
+	bool bCompressed = false;
+	FParse::Bool(Config, TEXT("Compressed="), bCompressed);
+
+	if (bWriting)
+	{
+		FGuid TempGuid = FGuid::NewGuid();
+		FString WriteFilename = Filename + TEXT(".") + TempGuid.ToString();
+		return CreatePakFileCacheStore(Name, *WriteFilename, /*bWriting*/ true, bCompressed, Owner);
+	}
+	else
+	{
+		if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*Filename))
+		{
+			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Pak cache file %s not found, will not use a pak cache."), Name, *Filename);
+			return nullptr;
+		}
+		return CreatePakFileCacheStore(Name, *Filename, /*bWriting*/ false, bCompressed, Owner);
+	}
+}
+
 } // UE::DerivedData

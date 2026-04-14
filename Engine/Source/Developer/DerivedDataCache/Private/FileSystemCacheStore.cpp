@@ -862,9 +862,7 @@ public:
 	static ILegacyCacheStore* TryCreate(
 		const FFileSystemCacheStoreParams& Params,
 		ICacheStoreOwner& Owner,
-		ICacheStoreGraph* Graph,
-		FString& OutPath,
-		bool& bOutRedirected);
+		ICacheStoreGraph* Graph);
 
 private:
 	FFileSystemCacheStore(
@@ -1032,9 +1030,7 @@ private:
 ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 	const FFileSystemCacheStoreParams& Params,
 	ICacheStoreOwner& Owner,
-	ICacheStoreGraph* Graph,
-	FString& OutPath,
-	bool& bOutRedirected)
+	ICacheStoreGraph* Graph)
 {
 	// If we find a platform that has more stringent limits, this needs to be rethought.
 	checkf(GMaxCacheRootLen + GMaxCacheKeyLen <= FPlatformMisc::GetMaxPathLength(),
@@ -1072,7 +1068,6 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 		{
 			if (ILegacyCacheStore* RedirectedStore = TryRedirection(Params, Owner, Graph))
 			{
-				bOutRedirected = true;
 				return RedirectedStore;
 			}
 
@@ -1089,7 +1084,6 @@ ILegacyCacheStore* FFileSystemCacheStore::TryCreate(
 					TUniqueLock Lock(ActiveStoresMutex);
 					ActiveStores.Add(CacheStore);
 				}
-				OutPath = CacheStore->CachePath;
 				return CacheStore;
 			}
 
@@ -2523,7 +2517,7 @@ bool FFileSystemCacheStore::GetCacheContent(
 			}
 			UE_LOGF(LogDerivedDataCache, Display,
 				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
-				*CachePath, *WriteToString<16>(Id), *WriteToString<48>(RawHash),
+				*CachePath, *WriteToString<32>(Id), *WriteToString<48>(RawHash),
 				*WriteToString<96>(Key), Name.Len(), Name.GetData());
 			DeleteCacheContent(Name, Value);
 			return false;
@@ -3182,17 +3176,11 @@ void FFileSystemCacheStoreParams::Parse(const TCHAR* Name, const TCHAR* Config)
 	FParse::Value(Config, TEXT("RedirectionKeyName="), RedirectionKeyName);
 }
 
-ILegacyCacheStore* CreateFileSystemCacheStore(
-	const TCHAR* Name,
-	const TCHAR* Config,
-	ICacheStoreOwner& Owner,
-	ICacheStoreGraph* Graph,
-	FString& OutPath,
-	bool& bOutRedirected)
+ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
 {
 	FFileSystemCacheStoreParams Params;
 	Params.Parse(Name, Config);
-	return FFileSystemCacheStore::TryCreate(Params, Owner, Graph, OutPath, bOutRedirected);
+	return FFileSystemCacheStore::TryCreate(Params, *Owner, Graph);
 }
 
 } // UE::DerivedData
