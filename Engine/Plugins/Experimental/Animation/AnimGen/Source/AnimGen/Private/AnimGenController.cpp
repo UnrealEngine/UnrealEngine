@@ -14,6 +14,8 @@
 
 #include "Animation/Skeleton.h"
 
+#include "LearningNeuralNetwork.h"
+
 #include "DrawDebugLibrary.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGenController)
@@ -271,10 +273,10 @@ bool UAnimGenController::IsValid() const
 		AutoEncoder->IsValid() &&
 		ControlSchema.IsValid() &&
 		ControlSchema.IsElementValid(ControlSchemaElement) &&
-		ControlEncoderNetwork &&
-		LOD0Network &&
-		LOD1Network &&
-		LOD2Network;
+		ControlEncoderNetwork && ControlEncoderNetwork->GetUpdateNumber() > 0 &&
+		LOD0Network && LOD0Network->GetUpdateNumber() > 0 &&
+		LOD1Network && LOD1Network->GetUpdateNumber() > 0 &&
+		LOD2Network && LOD2Network->GetUpdateNumber() > 0;
 }
 
 void UAnimGenController::Invalidate()
