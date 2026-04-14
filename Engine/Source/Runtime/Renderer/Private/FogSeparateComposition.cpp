@@ -255,7 +255,7 @@ class FUpsampleHalfResTexturePS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FIntVector4, HalfResDepthMinMaxCoord)
-		SHADER_PARAMETER(FVector4f, HalfResSourceResolutionAndInv)
+		SHADER_PARAMETER(FVector2f, TexelCoordToUVs)
 		SHADER_PARAMETER(float, FullResToFogResScale)
 		SHADER_PARAMETER(float, FSSSSpreadScale)
 
@@ -310,7 +310,7 @@ void FogSeparateCompositionAllocateResources(
 	FogSeparateCompositionViewResources.ResolutionDivider = ShouldRenderFogUsingSeparateCompositionHalfRes() ? 2 : 1;
 
 	FogSeparateCompositionViewResources.ViewRect = GetDownscaledRect(View.ViewRect, FIntPoint(FogSeparateCompositionViewResources.ResolutionDivider, FogSeparateCompositionViewResources.ResolutionDivider));
-	const FIntPoint FogViewExtent = FogSeparateCompositionViewResources	.ViewRect.Size();
+	const FIntPoint FogViewExtent = FogSeparateCompositionViewResources.ViewRect.Size();
 
 	const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
 	const uint32 MipCount = bSceneRequestsFSSS ? GetViewBlurMipChainMipCount(FogViewExtent) : 1;
@@ -358,7 +358,11 @@ void UpsampleFogSeparateCompositionTextureForView(
 	const bool bSceneRequestsFSSS = SceneRequestsFSSS(Scene);
 
 	PassParameters->HalfResDepthMinMaxCoord = FIntVector4(HalfResViewRect.Min.X, HalfResViewRect.Min.Y, HalfResViewRect.Max.X, HalfResViewRect.Max.Y);
-	PassParameters->HalfResSourceResolutionAndInv = FVector4f(SourceTextureResolution.X, SourceTextureResolution.Y, 1.0f / SourceTextureResolution.X, 1.0f / SourceTextureResolution.Y);
+
+	const FVector2f TextureFullResolution = FVector2f(FogSeparateCompositionViewResources.FogSeparateCompositionTexture0->Desc.Extent);
+	const FVector2f TextureViewResolution = FVector2f(View.ViewRect.Size());
+	PassParameters->TexelCoordToUVs = (TextureViewResolution / TextureFullResolution) / TextureFullResolution;
+	
 	PassParameters->FullResToFogResScale = 1.0f / float(ResolutionDivider);
 	PassParameters->FSSSSpreadScale = bSceneRequestsFSSS ? FogInfo.FSSSSpreadScale : 0.0f; // Spread of 0 if FSSS is not enabled and mip chain not generated.
 
@@ -388,6 +392,6 @@ void UpsampleFogSeparateCompositionTextureForView(
 		RDG_EVENT_NAME("Fog::UpsampleSeparateCompositionTextures"),
 		PixelShader,
 		PassParameters,
-		FullResViewport.Rect,
+		View.ViewRect,
 		BlendState);
 }
