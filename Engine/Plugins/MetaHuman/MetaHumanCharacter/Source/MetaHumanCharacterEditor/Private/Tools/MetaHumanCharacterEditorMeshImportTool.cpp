@@ -4,7 +4,6 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "ContextObjectStore.h"
-#include "EditorViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "InteractiveToolObjects.h"
@@ -711,22 +710,6 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 	MeshImportProperties->UpdateKeyPointVisibility();
 
-	// Update shortcuts in viewport client
-	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
-	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
-	if (MetaHumanCharacterViewportClient)
-	{
-		MetaHumanCharacterViewportClient->SetShortcuts
-		(
-			{
-				{ LOCTEXT("AddKeyPointMH_ShortcutKey", "Add Key Point (MetaHuman)"), LOCTEXT("AddKeyPointMH_ShortcutValue", "CTRL + LMB Click") },
-				{ LOCTEXT("AddKeyPointMesh_ShortcutKey", "Add Key Point (TargetMesh)"), LOCTEXT("AddKeyPointMesh_ShortcutValue", "CTRL + RMB Click") },
-				{ LOCTEXT("RemoveKeyPointMH_ShortcutKey", "Remove Key Point (MetaHuman)"), LOCTEXT("RemoveKeyPointMH_ShortcutValue", "CTRL + SHIFT + LMB Click") },
-				{ LOCTEXT("RemoveKeyPointMesh_ShortcutKey", "Remove Key Point (TargetMesh)"), LOCTEXT("RemoveKeyPointMesh_ShortcutValue", "CTRL + SHIFT + RMB Click") }
-			}
-		);
-	}
-
 	// Update MH Materials
 	if(MeshImportProperties->bUseGrayMaterialOnMesh)
 	{
@@ -814,6 +797,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
         LastWorldRay = ReleasePos.WorldRay;
         KeyPointsMechanic3D->OnEndDrag(LastHitResult);
 		bRightClickActive = false;
+		UpdateSelectedPointFromMechanic();
     };
 
     RightClickBehavior->Initialize();
@@ -822,6 +806,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
+
 	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
 	if (OnAsyncConformIterationDelegateHandle.IsValid())
@@ -868,14 +853,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	
 	GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	
-	// Update shortcuts in viewport client
-	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
-	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
-	if (MetaHumanCharacterViewportClient)
-	{
-		MetaHumanCharacterViewportClient->ClearShortcuts();
-	}
-
+	SetViewportClient(nullptr);
+	
 	// Update MH materials
 	if(LastUsedPreviewMaterial.IsSet() && MetaHumanCharacter->PreviewMaterialType != LastUsedPreviewMaterial)
 	{
@@ -995,9 +974,10 @@ void UMetaHumanCharacterEditorMeshImportTool::OnUpdateDrag(const FRay& InRay)
 
 void UMetaHumanCharacterEditorMeshImportTool::OnEndDrag(const FRay& InRay)
 {
-	if (KeyPointsMechanic3D->OnEndDrag(LastHitResult))
+	if (!FSlateApplication::Get().GetModifierKeys().IsAltDown())
 	{
-		return;
+		KeyPointsMechanic3D->OnEndDrag(LastHitResult);
+		UpdateSelectedPointFromMechanic();
 	}
 }
 
@@ -1194,6 +1174,87 @@ void UMetaHumanCharacterEditorMeshImportTool::RemoveAllKeyPoints()
 	}
 }
 
+void UMetaHumanCharacterEditorMeshImportTool::UpdateSelectedPointFromMechanic()
+{
+	FVector SelectedPos;
+	if (KeyPointsMechanic3D->GetSelectedManipulatorWorldPosition(SelectedPos))
+	{
+		if (TSharedPtr<FMetaHumanCharacterViewportClient> Client = ViewportClient.Pin())
+		{
+			Client->SetSelectedPoint(SelectedPos);
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::DeselectAllKeyPoints()
+{
+	if (KeyPointsMechanic3D)
+	{
+		KeyPointsMechanic3D->DeselectAll();
+	}
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::SetViewportClient(const TSharedPtr<FMetaHumanCharacterViewportClient>& InViewportClient)
+{
+	if (ViewportClient.IsValid())
+	{
+		TSharedPtr<FMetaHumanCharacterViewportClient> OldClient = ViewportClient.Pin();
+		OldClient->SelectPointHitProvider = nullptr;
+		OldClient->OnSelectPointOrbitStarted.RemoveAll(this);
+		OldClient->ClearShortcuts();
+	}
+
+	ViewportClient = InViewportClient;
+
+	if (ViewportClient.IsValid())
+	{
+		TSharedPtr<FMetaHumanCharacterViewportClient> Client = ViewportClient.Pin();
+
+		Client->OnSelectPointOrbitStarted.AddUObject(this, &UMetaHumanCharacterEditorMeshImportTool::DeselectAllKeyPoints);
+
+		TWeakObjectPtr<UMetaHumanCharacterEditorMeshImportTool> WeakThis = this;
+		Client->SelectPointHitProvider = [WeakThis](const FRay& InRay, FVector& OutPoint) -> bool
+		{
+			UMetaHumanCharacterEditorMeshImportTool* Tool = WeakThis.Get();
+			if (!Tool)
+			{
+				return false;
+			}
+
+			// Try MetaHuman mesh first
+			if (const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get())
+			{
+				FVector HitNormal;
+				if (Subsystem->SelectBodyVertex(Tool->MetaHumanCharacter, InRay, OutPoint, HitNormal) != INDEX_NONE)
+				{
+					return true;
+				}
+			}
+
+			// Fall back to custom target mesh
+			FMetaHumanTargetHitResult HitResult;
+			if (Tool->MeshTargetScene && Tool->MeshTargetScene->HitTestMesh(InRay, /*bTestTarget*/true, /*bTestChar*/false, /*bSelectVertexId*/false, HitResult))
+			{
+				OutPoint = HitResult.HitResult.Location;
+				return true;
+			}
+
+			return false;
+		};
+		// Update shortcuts in viewport client
+
+		ViewportClient.Pin()->SetShortcuts
+		(
+			{
+				{ LOCTEXT("AddKeyPointMH_ShortcutKey", "Add Key Point (MetaHuman)"), LOCTEXT("AddKeyPointMH_ShortcutValue", "CTRL + LMB Click") },
+				{ LOCTEXT("AddKeyPointMesh_ShortcutKey", "Add Key Point (TargetMesh)"), LOCTEXT("AddKeyPointMesh_ShortcutValue", "CTRL + RMB Click") },
+				{ LOCTEXT("RemoveKeyPointMH_ShortcutKey", "Remove Key Point (MetaHuman)"), LOCTEXT("RemoveKeyPointMH_ShortcutValue", "CTRL + SHIFT + LMB Click") },
+				{ LOCTEXT("RemoveKeyPointMesh_ShortcutKey", "Remove Key Point (TargetMesh)"), LOCTEXT("RemoveKeyPointMesh_ShortcutValue", "CTRL + SHIFT + RMB Click") }
+			}
+		);
+	}
+}
+
 void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
 {
 	if (KeyPointsMechanic3D->IsDraggingManipulator())
@@ -1207,6 +1268,10 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
 		{
 			LastHitResult = HitResult;
 			KeyPointsMechanic3D->UpdateDraggingManipulatorPosition(LastHitResult);
+			if (TSharedPtr<FMetaHumanCharacterViewportClient> Client = ViewportClient.Pin())
+			{
+				Client->SetSelectedPoint(LastHitResult.HitResult.Location);
+			}
 		}
 	}
 }

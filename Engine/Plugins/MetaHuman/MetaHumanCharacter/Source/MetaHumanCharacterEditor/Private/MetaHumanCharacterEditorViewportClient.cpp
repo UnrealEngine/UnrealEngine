@@ -33,10 +33,10 @@ namespace UE::MetaHuman::Private
 {
 	static const TArray<TPair<FText, FText>> DefaultShortcuts =
 	{
-		{ LOCTEXT("FocusPoint_ShortcutKey", "Focus Point"), LOCTEXT("FocusCamera_ShortcutValue", "RMB Click")},
-		{ LOCTEXT("OrbitCamera_ShortcutKey", "Orbit"), LOCTEXT("OrbitCamera_ShortcutValue", "RMB Drag")},
+		{ LOCTEXT("FocusPoint_ShortcutKey", "Focus Point"), LOCTEXT("FocusCamera_ShortcutValue", "CTRL + ALT + LMB Click")},
+		{ LOCTEXT("OrbitCamera_ShortcutKey", "Orbit"), LOCTEXT("OrbitCamera_ShortcutValue", "LMB Drag")},
 		{ LOCTEXT("PanCamera_ShortcutKey", "Pan"), LOCTEXT("PanCamera_ShortcutValue", "MMB")},
-		{ LOCTEXT("ZoomCamera_ShortcutKey", "Zoom"), LOCTEXT("ZoomCamera_ShortcutValue", "Alt + RMB")}
+		{ LOCTEXT("ZoomCamera_ShortcutKey", "Zoom"), LOCTEXT("ZoomCamera_ShortcutValue", "RMB Drag")}
 	};
 }
 
@@ -175,8 +175,99 @@ bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEve
 	{
 		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 		{
-			FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ Viewport->KeyState(EKeys::LeftShift) || Viewport->KeyState(EKeys::RightShift));
+			EMetaHumanCharacterCameraFrame NextFrame;
+			switch (Character->ViewportSettings.CameraFrame)
+			{
+				case EMetaHumanCharacterCameraFrame::Face:
+					NextFrame = EMetaHumanCharacterCameraFrame::Body;          break;
+				case EMetaHumanCharacterCameraFrame::Body:
+					if (SelectedPointFocusTarget.IsSet())
+					{
+						NextFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
+					}
+					else
+					{
+						NextFrame = EMetaHumanCharacterCameraFrame::Face;
+					}
+				break;
+				case EMetaHumanCharacterCameraFrame::SelectedPoint:
+					NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
+				default:
+					NextFrame = EMetaHumanCharacterCameraFrame::Face;          break;
+			}
+			FocusOnSelectedFrame(NextFrame, /*bInRotate*/ true);
 			return true;
+		}
+	}
+
+	if (InEventArgs.Key == EKeys::LeftMouseButton && InEventArgs.Event == IE_Pressed)
+	{
+		const bool bCtrl = Viewport->KeyState(EKeys::LeftControl) || Viewport->KeyState(EKeys::RightControl);
+		const bool bAlt  = Viewport->KeyState(EKeys::LeftAlt)     || Viewport->KeyState(EKeys::RightAlt);
+		if (bCtrl && bAlt)
+		{
+			FViewportCursorLocation CursorLoc = GetCursorWorldLocationFromMousePos();
+			const FRay Ray(CursorLoc.GetOrigin(), CursorLoc.GetDirection(), true);
+
+			FVector HitPoint;
+			bool bHit = false;
+
+			if (SelectPointHitProvider)
+			{
+				bHit = SelectPointHitProvider(Ray, HitPoint);
+			}
+			else if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+			{
+				if (const UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get())
+				{
+					FVector HitNormal;
+					bHit = Subsystem->SelectBodyVertex(Character, Ray, HitPoint, HitNormal) != INDEX_NONE;
+				}
+			}
+
+			if (bHit)
+			{
+				SetSelectedPoint(HitPoint);
+				GetViewTransform().SetLookAt(HitPoint);
+				OnSelectPointOrbitStarted.Broadcast();
+			}
+			// Don't consume, let base class start orbit tracking for Alt+LMB
+		}
+	}
+
+	// Camera bookmarks: Ctrl+1..4 saves, 1..4 recalls
+	if (InEventArgs.Event == IE_Pressed)
+	{
+		const FKey NumberKeys[4] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+		for (int32 SlotIndex = 0; SlotIndex < 4; ++SlotIndex)
+		{
+			if (InEventArgs.Key == NumberKeys[SlotIndex])
+			{
+				const bool bCtrl = Viewport->KeyState(EKeys::LeftControl) || Viewport->KeyState(EKeys::RightControl);
+				if (bCtrl)
+				{
+					CameraBookmarks[SlotIndex] = FCameraBookmark{
+						GetViewTransform().GetLocation(),
+						GetViewTransform().GetLookAt(),
+						GetViewRotation(),
+						FOVAngle
+					};
+					return true;
+				}
+				else if (CameraBookmarks[SlotIndex].IsSet())
+				{
+					const FCameraBookmark& Bookmark = CameraBookmarks[SlotIndex].GetValue();
+					ToggleOrbitCamera(true);
+					GetViewTransform().SetLocation(Bookmark.Location);
+					GetViewTransform().SetLookAt(Bookmark.LookAt);
+					SetViewRotation(Bookmark.Rotation);
+					ViewFOV = Bookmark.FOV;
+					FOVAngle = Bookmark.FOV;
+					Invalidate();
+					return true;
+				}
+				break;
+			}
 		}
 	}
 
@@ -334,6 +425,18 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 			SetViewRotation(FRotator{ -45, 180, 0 });
 		}
 		FocusOnFeet(1.f, FVector{ 0, 0, 0 }, /*bInInstant*/ false);
+		break;
+	case EMetaHumanCharacterCameraFrame::SelectedPoint:
+		if (SelectedPointFocusTarget.IsSet())
+		{
+			if (bInRotate)
+			{
+				SetViewRotation(FRotator{ 0, 180, 0 });
+			}
+			constexpr float FocusBoxHalfExtent = 10.0f;
+			const FBox PointBox = FBox(SelectedPointFocusTarget.GetValue() - FocusBoxHalfExtent, SelectedPointFocusTarget.GetValue() + FocusBoxHalfExtent);
+			FocusViewportOnBox(PointBox, /*bInInstant*/ false);
+		}
 		break;
 	default:
 		break;
@@ -663,7 +766,6 @@ void FMetaHumanCharacterViewportClient::Draw(const FSceneView* View, FPrimitiveD
 			DrawDebugBones(WeakCharacterActor.Get()->GetBodyComponent(), /*bIsFace*/ false, PDI);
 		}
 	}
-
 }
 
 void FMetaHumanCharacterViewportClient::ClearShortcuts()
@@ -816,6 +918,15 @@ void FMetaHumanCharacterViewportClient::ShowBodyBinormalsOnCharacter(const bool 
 {
 	WeakCharacterActor.Get()->SetShowBinormalsOnBody(InShowBodyBinormals);
 	Invalidate();
+}
+
+void FMetaHumanCharacterViewportClient::SetSelectedPoint(const FVector& InPoint)
+{
+	SelectedPointFocusTarget = InPoint;
+	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
+	{
+		Character->ViewportSettings.CameraFrame = EMetaHumanCharacterCameraFrame::SelectedPoint;
+	}
 }
 
 void FMetaHumanCharacterViewportClient::HandleCameraFocusRequest(UMetaHumanCharacter* InCharacter, EMetaHumanCharacterCameraFrame InFrameToFocus)

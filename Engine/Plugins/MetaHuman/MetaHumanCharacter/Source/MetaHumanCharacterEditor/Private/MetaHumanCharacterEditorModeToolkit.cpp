@@ -655,6 +655,8 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateViewport(UInteractiveTool* Tool
 
 	InitializeViewport();
 
+	TSharedPtr<FMetaHumanCharacterViewportClient> MHCViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(Viewport->GetViewportClient());
+
 	TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> TrackerImageViewer = Viewport->GetTrackerImageViewer();
 	if (bOnToolEnded)
 	{
@@ -685,6 +687,8 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateViewport(UInteractiveTool* Tool
 		{
 			MeshImportTool->OnUpdateFacialTrackingCurvesDelegate.AddSP(this, &FMetaHumanCharacterEditorModeToolkit::UpdateTrackerImageViewer);
 		}
+
+		MeshImportTool->SetViewportClient(MHCViewportClient);
 
 		const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = MeshImportTool->GetMeshImportProperties();
 		if (MeshImportProperties)

@@ -15,6 +15,7 @@
 #include "MetaHumanCharacterEditorMeshImportTool.generated.h"
 
 class AInternalToolFrameworkActor;
+class FMetaHumanCharacterViewportClient;
 class FMetaHumanCurveDataController;
 class UDynamicMeshComponent;
 enum class EMetaHumanCharacterSkinPreviewMaterial : uint8;
@@ -223,6 +224,8 @@ public:
 	UTexture* GetTrackingImageTexture() const;
 	FIntPoint GetTrackingImageSize() const;
 	void RemoveAllKeyPoints();
+	void DeselectAllKeyPoints();
+	void SetViewportClient(const TSharedPtr<FMetaHumanCharacterViewportClient>& InViewportClient);
 
 	FSimpleMulticastDelegate OnUpdateFacialTrackingCurvesDelegate;
 
@@ -237,6 +240,7 @@ private:
 	void OnTargetMeshChange();
 	void UpdateMeshLocationFromOffset() const;
 	void Initialize3DKeyPoints();
+	void UpdateSelectedPointFromMechanic();
 	void OnCharacterStateChanged(bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 	void OnCharacterVerticesChanged(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bRebuildKeyPoints, bool bRebuildDynamicMeshes = true);
 
@@ -271,6 +275,8 @@ private:
 	bool bNeedsFullUpdate = false;
 
 	bool bRightClickActive = false;
+
+	TWeakPtr<FMetaHumanCharacterViewportClient> ViewportClient = nullptr;
 
 	friend class UMetaHumanCharacterEditorMeshImportToolProperties;
 };
