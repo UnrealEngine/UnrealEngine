@@ -19,10 +19,15 @@
 #define CPUPROFILER_DEBUG_LOGF(Format, ...) //{ if (ThreadState.ThreadId == 2) FPlatformMisc::LowLevelOutputDebugStringf(Format, __VA_ARGS__); }
 #define CPUPROFILER_DEBUG_BEGIN_EVENT(Time, Event) { ++TotalScopeCount; }
 #define CPUPROFILER_DEBUG_END_EVENT(Time)
-#define CPUPROFILER_LOG_API_L1(Format, ...) UE_LOG(LogTraceServices, Log, Format, ##__VA_ARGS__)
-#define CPUPROFILER_LOG_API_L2(Format, ...) //UE_LOG(LogTraceServices, Verbose, Format, ##__VA_ARGS__)
-#define CPUPROFILER_LOG_API_L3(Format, ...) //UE_LOG(LogTraceServices, VeryVerbose, Format, ##__VA_ARGS__)
+#define CPUPROFILER_LOG_API_L1(Format, ...) UE_LOGF(LogTraceServices, Log, Format, ##__VA_ARGS__)
+#define CPUPROFILER_LOG_API_L2(Format, ...) //UE_LOGF(LogTraceServices, Verbose, Format, ##__VA_ARGS__)
+#define CPUPROFILER_LOG_API_L3(Format, ...) //UE_LOGF(LogTraceServices, VeryVerbose, Format, ##__VA_ARGS__)
+
+// debug functionality; adds detection and extra logging for timer name changes
 #define CPUPROFILER_DETECT_TIMER_NAME_CHANGE 0
+
+// debug functionality; filters the trace events by ThreadId
+#define CPUPROFILER_FILTER_BY_THREAD(ThreadId, ReturnOrBreak) //{ if (ThreadId != 2) { ReturnOrBreak; } }
 
 namespace TraceServices
 {
@@ -149,6 +154,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	case RouteId_EndThread:
 	{
 		const uint32 ThreadId = FTraceAnalyzerUtils::GetThreadIdField(Context);
+		CPUPROFILER_FILTER_BY_THREAD(ThreadId, break);
 		FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 		if (ThreadState.LastCycle == ~0ull)
@@ -183,6 +189,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	case RouteId_EventBatchV2: // backward compatibility
 	{
 		const uint32 ThreadId = Context.ThreadInfo.GetId();
+		CPUPROFILER_FILTER_BY_THREAD(ThreadId, break);
 		FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 		if (ThreadState.LastCycle == ~0ull)
@@ -212,6 +219,7 @@ bool FCpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	case RouteId_EndCapture: // backward compatibility
 	{
 		const uint32 ThreadId = FTraceAnalyzerUtils::GetThreadIdField(Context);
+		CPUPROFILER_FILTER_BY_THREAD(ThreadId, break);
 		FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 		if (ThreadState.LastCycle == ~0ull)
@@ -734,6 +742,7 @@ void FCpuProfilerAnalyzer::OnCpuScopeEnter(const FOnEventContext& Context)
 	}
 
 	uint32 ThreadId = Context.ThreadInfo.GetId();
+	CPUPROFILER_FILTER_BY_THREAD(ThreadId, return);
 	FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 	if (ThreadState.bShouldIgnorePendingEvents)
@@ -795,6 +804,7 @@ void FCpuProfilerAnalyzer::OnCpuScopeLeave(const FOnEventContext& Context)
 	}
 
 	uint32 ThreadId = Context.ThreadInfo.GetId();
+	CPUPROFILER_FILTER_BY_THREAD(ThreadId, return);
 	FThreadState& ThreadState = GetOrAddThreadState(ThreadId);
 
 	if (ThreadState.bShouldIgnorePendingEvents)
@@ -870,7 +880,7 @@ void FCpuProfilerAnalyzer::OnEventSpec(const FOnEventContext& Context)
 	}
 	const TCHAR* FileName = !File.IsEmpty() ? *File : nullptr;
 
-	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] EventSpec Id=%u Name=\"%s\" File=\"%s\" Line=%u"),
+	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] EventSpec Id=%u Name=\"%ls\" File=\"%ls\" Line=%u"),
 		SpecId, TimerName, FileName ? FileName : TEXT("N/A"), Line);
 
 	const TCHAR* StoredTimerName = Session.StoreString(TimerName);
@@ -890,7 +900,7 @@ void FCpuProfilerAnalyzer::OnMetadataSpec(const FOnEventContext& Context)
 	EventData.GetString("NameFormat", NameFormat);
 	TArrayView<const uint8> FieldNames = EventData.GetArrayView<uint8>("FieldNames");
 
-	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] MetadataSpec Id=%u Name=\"%s\" NameFormat=\"%s\" Fields[]={%u bytes}"),
+	CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] MetadataSpec Id=%u Name=\"%ls\" NameFormat=\"%ls\" Fields[]={%u bytes}"),
 		SpecId, *Name, *NameFormat, FieldNames.Num());
 
 	if (Name.Compare(NameFormat) == 0)
@@ -1041,7 +1051,7 @@ uint32 FCpuProfilerAnalyzer::AddCpuTimer(uint32 SpecId, const TCHAR* TimerName, 
 	// Map the SpecId to the timer.
 	SpecIdToTimerIdMap.Add(SpecId, TimerId);
 
-	CPUPROFILER_LOG_API_L3(TEXT("[CpuProfiler] --> AddCpuTimer(SpecId=%u, Name=\"%s\") --> TimerId=%u"), SpecId, TimerName, TimerId);
+	CPUPROFILER_LOG_API_L3(TEXT("[CpuProfiler] --> AddCpuTimer(SpecId=%u, Name=\"%ls\") --> TimerId=%u"), SpecId, TimerName, TimerId);
 
 	return TimerId;
 }
@@ -1166,7 +1176,7 @@ void FCpuProfilerAnalyzer::SetTimerName(uint32 SpecId, uint32 TimerId, const TCH
 	}
 	else
 	{
-		CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%s\""), SpecId, TimerId, TimerName);
+		CPUPROFILER_LOG_API_L2(TEXT("[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%ls\""), SpecId, TimerId, TimerName);
 	}
 #endif
 }
@@ -1196,6 +1206,7 @@ FCpuProfilerAnalyzer::FThreadState& FCpuProfilerAnalyzer::GetOrAddThreadState(ui
 
 } // namespace TraceServices
 
+#undef CPUPROFILER_FILTER_BY_THREAD
 #undef CPUPROFILER_DETECT_TIMER_NAME_CHANGE
 #undef CPUPROFILER_LOG_API_L3
 #undef CPUPROFILER_LOG_API_L2
