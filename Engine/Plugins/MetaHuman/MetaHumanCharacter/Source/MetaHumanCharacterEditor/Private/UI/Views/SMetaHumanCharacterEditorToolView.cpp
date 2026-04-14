@@ -196,7 +196,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyNumericEntr
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidget(const FText& LabelText, FProperty* Property, void* PropertyContainerPtr, const int32 FractionalDigits)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidget(const FText& LabelText, FProperty* Property, void* PropertyContainerPtr, const void* DefaultContainerPtr, const int32 FractionalDigits)
 {
 	if (!Property || !PropertyContainerPtr)
 	{
@@ -222,6 +222,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.FillWidth(.3f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
@@ -234,13 +235,22 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.Padding(42.f, 2.f, 4.f, 2.f)
+			.Padding(40.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SBox)
 				.WidthOverride(CustomPropertyWidgetWidth)
 				[
 					CreatePropertyNumericEntry(Property, PropertyContainerPtr, LabelText.ToString(), FractionalDigits)
 				]
+			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				CreatePropertyResetButton(Property, PropertyContainerPtr, DefaultContainerPtr)
 			]
 		]
 		
@@ -252,26 +262,26 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidgetNormalized(FProperty* InProperty, void* InPropertyContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidgetNormalized(FProperty* Property, void* PropertyContainerPtr, const void* DefaultContainerPtr, float InMinValue, float InMaxValue, const FText& InLabelOverride)
 {
-	if (!InProperty || !InPropertyContainerPtr)
+	if (!Property || !PropertyContainerPtr)
 	{
 		return SNullWidget::NullWidget;
 	}
 
 	if (InMinValue == InMaxValue)
 	{
-		const bool bHasRangeMin = InProperty->HasMetaData(TEXT("ClampMin"));
-		const bool bHasRangeMax = InProperty->HasMetaData(TEXT("ClampMax"));
+		const bool bHasRangeMin = Property->HasMetaData(TEXT("ClampMin"));
+		const bool bHasRangeMax = Property->HasMetaData(TEXT("ClampMax"));
 
 		if (bHasRangeMin && bHasRangeMax)
 		{
-			InMinValue = InProperty->GetFloatMetaData(TEXT("ClampMin"));
-			InMaxValue = InProperty->GetFloatMetaData(TEXT("ClampMax"));
+			InMinValue = Property->GetFloatMetaData(TEXT("ClampMin"));
+			InMaxValue = Property->GetFloatMetaData(TEXT("ClampMax"));
 		}
 		else
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Property {Property} is trying to create a normalized spinbox widget but it doesn't define ClampMin and ClampMax metadata in its declaration. Default range [0,1] will be used", InProperty->GetName());
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Property {Property} is trying to create a normalized spinbox widget but it doesn't define ClampMin and ClampMax metadata in its declaration. Default range [0,1] will be used", Property->GetName());
 
 			InMinValue = 0.0f;
 			InMaxValue = 1.0f;
@@ -295,10 +305,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.FillWidth(.3f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
-				.Text(InLabelOverride.IsEmptyOrWhitespace() ? InProperty->GetDisplayNameText() : InLabelOverride)
+				.Text(InLabelOverride.IsEmptyOrWhitespace() ? Property->GetDisplayNameText() : InLabelOverride)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
@@ -307,13 +318,22 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.Padding(42.f, 2.f, 4.f, 2.f)
+			.Padding(40.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SBox)
 				.WidthOverride(CustomPropertyWidgetWidth)
 				[
-					CreatePropertyNumericEntryNormalized(InProperty, InPropertyContainerPtr, InMinValue, InMaxValue, InLabelOverride)
+					CreatePropertyNumericEntryNormalized(Property, PropertyContainerPtr, InMinValue, InMaxValue, InLabelOverride)
 				]
+			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				CreatePropertyResetButton(Property, PropertyContainerPtr, DefaultContainerPtr)
 			]
 		]
 
@@ -325,7 +345,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWidget(const FText& LabelText, FProperty* Property, void* PropertyContainerPtr)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWidget(const FText& LabelText, FProperty* Property, void* PropertyContainerPtr, const void* DefaultContainerPtr)
 {
 	if (!Property || !PropertyContainerPtr)
 	{
@@ -348,6 +368,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.FillWidth(.3f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
@@ -359,11 +380,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.Padding(42.f, 2.f, 4.f, 2.f)
+			.Padding(40.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SCheckBox)
 				.IsChecked(this, &SMetaHumanCharacterEditorToolView::IsPropertyCheckBoxChecked, Property, PropertyContainerPtr)
 				.OnCheckStateChanged(this, &SMetaHumanCharacterEditorToolView::OnPropertyCheckStateChanged, Property, PropertyContainerPtr)
+			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				CreatePropertyResetButton(Property, PropertyContainerPtr, DefaultContainerPtr)
 			]
 		]
 
@@ -375,7 +405,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPickerWidget(const FText& LabelText, FProperty * Property, void* PropertyContainerPtr)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPickerWidget(const FText& LabelText, FProperty * Property, void* PropertyContainerPtr, const void* DefaultContainerPtr)
 {
 	if (!Property || !PropertyContainerPtr)
 	{
@@ -397,18 +427,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.FillWidth(.3f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
 				.Text(LabelText)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			// Color Picker block section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.Padding(42.f, 2.f, 4.f, 2.f)
+			.Padding(40.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SBox)
 				.WidthOverride(CustomPropertyWidgetWidth)
@@ -421,6 +453,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 					.ShowBackgroundForAlpha(true)
 					.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
 				]
+			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				CreatePropertyResetButton(Property, PropertyContainerPtr, DefaultContainerPtr)
 			]
 		]
 
@@ -435,21 +476,22 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePickerWidget(FProperty* ColorProperty,
 																						 FProperty* ColorIndexProperty,
 																						 void* PropertyContainerPtr,
+																						 const void* DefaultContainerPtr,
 																						 int32 NumPaletteColumns,
 																						 int32 NumPaletteRows,
 																						 const FText& LabelText,
 																						 const FLinearColor& DefaultColor,
 																						 UTexture2D* CustomPickerTexture,
-																						 const FText& InULabelOverride,
-																						 const FText& InVLabelOverride)
+																						 const FText& ULabelOverride,
+																						 const FText& VLabelOverride)
 {
 	if (!ColorProperty || !PropertyContainerPtr)
 	{
 		return SNullWidget::NullWidget;
 	}
 
-	const FText ULabel = InULabelOverride.IsEmpty() ? LOCTEXT("ULabelOverride", "U") : InULabelOverride;
-	const FText VLabel = InVLabelOverride.IsEmpty() ? LOCTEXT("VLabelOverride", "V") : InVLabelOverride;
+	const FText ULabel = ULabelOverride.IsEmpty() ? LOCTEXT("ULabelOverride", "U") : ULabelOverride;
+	const FText VLabel = VLabelOverride.IsEmpty() ? LOCTEXT("VLabelOverride", "V") : VLabelOverride;
 
 	using namespace UE::MetaHuman::Private;
 
@@ -466,18 +508,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePick
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.FillWidth(.3f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
 				.Text(LabelText)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			// Color Picker block section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.Padding(42.f, 2.f, 4.f, 2.f)
+			.Padding(40.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SBox)
 				.WidthOverride(CustomPropertyWidgetWidth)
@@ -501,6 +545,38 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePick
 					.OnComputeVariantColor_Static(&FMetaHumanCharacterSkinMaterials::ShiftFoundationColor)
 				]
 			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.WidthOverride(22.0f)
+				.HeightOverride(22.0f)
+				.Visibility(this, &SMetaHumanCharacterEditorToolView::GetPropertyResetVisibility, ColorProperty, PropertyContainerPtr, DefaultContainerPtr)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.OnClicked_Lambda([this, ColorProperty, ColorIndexProperty, PropertyContainerPtr, DefaultContainerPtr]()
+						{
+							OnPropertyResetToDefaultClicked(ColorProperty, PropertyContainerPtr, DefaultContainerPtr);
+							OnPropertyResetToDefaultClicked(ColorIndexProperty, PropertyContainerPtr, DefaultContainerPtr);
+
+							return FReply::Handled();
+						})
+					.ContentPadding(0.0f)
+					.IsFocusable(false)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
+			]
 		]
 
 		+ SVerticalBox::Slot()
@@ -511,15 +587,16 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePick
 		];
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPickerWidget(FProperty* InPropertyU,
-																						 FProperty* InPropertyV,
-																						 void* InPropertyContainerPtr,
-																						 const FText& InColorPickerLabel,
-																						 TNotNull<UTexture2D*> InColorPickerTexture,
-																						 const FText& InULabelOverride /*= FText::GetEmpty()*/,
-																						 const FText& InVLabelOverride /*= FText::GetEmpty()*/)
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPickerWidget(FProperty* PropertyU,
+																						 FProperty* PropertyV,
+																						 void* PropertyContainerPtr,
+																						 const void* DefaultContainerPtr,
+																						 const FText& ColorPickerLabel,
+																						 TNotNull<UTexture2D*> ColorPickerTexture,
+																						 const FText& ULabelOverride /*= FText::GetEmpty()*/,
+																						 const FText& VLabelOverride /*= FText::GetEmpty()*/)
 {
-	if (!InPropertyU || !InPropertyV || !InPropertyContainerPtr)
+	if (!PropertyU || !PropertyV || !PropertyContainerPtr)
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -538,42 +615,83 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPick
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.FillWidth(.3f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
-				.Text(InColorPickerLabel)
+				.Text(ColorPickerLabel)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.Padding(42.f, 2.f, 4.f, 2.f)
+			.Padding(40.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SBox)
 				.WidthOverride(CustomPropertyWidgetWidth)
 				[
 					SNew(SUVColorPicker)
-					.UV_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr]
+					.UV_Lambda([this, PropertyU, PropertyV, PropertyContainerPtr]
 					{
 						return FVector2f
 						(
-							GetFloatPropertyValue(InPropertyU, InPropertyContainerPtr).GetValue(),
-							GetFloatPropertyValue(InPropertyV, InPropertyContainerPtr).GetValue()
+							GetFloatPropertyValue(PropertyU, PropertyContainerPtr).GetValue(),
+							GetFloatPropertyValue(PropertyV, PropertyContainerPtr).GetValue()
 						);
 					})
-					.OnUVChanged_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr](const FVector2f& InUV, bool bIsDragging)
+					.OnUVChanged_Lambda([this, PropertyU, PropertyV, PropertyContainerPtr](const FVector2f& InUV, bool bIsDragging)
 					{
-						OnPreEditChangeProperty(InPropertyU);
-						OnPreEditChangeProperty(InPropertyV);
-						OnFloatPropertyValueChanged(InUV.X, bIsDragging, InPropertyU, InPropertyContainerPtr);
-						OnFloatPropertyValueChanged(InUV.Y, bIsDragging, InPropertyV, InPropertyContainerPtr);
+						OnPreEditChangeProperty(PropertyU);
+						OnPreEditChangeProperty(PropertyV);
+						OnFloatPropertyValueChanged(InUV.X, bIsDragging, PropertyU, PropertyContainerPtr);
+						OnFloatPropertyValueChanged(InUV.Y, bIsDragging, PropertyV, PropertyContainerPtr);
 					})
-					.ColorPickerLabel(InColorPickerLabel)
-					.ULabelOverride(InULabelOverride)
-					.VLabelOverride(InVLabelOverride)
-					.ColorPickerTexture(InColorPickerTexture)
+					.ColorPickerLabel(ColorPickerLabel)
+					.ULabelOverride(ULabelOverride)
+					.VLabelOverride(VLabelOverride)
+					.ColorPickerTexture(ColorPickerTexture)
 				]		
+			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.WidthOverride(22.0f)
+				.HeightOverride(22.0f)
+				.Visibility_Lambda([this, PropertyU, PropertyV, PropertyContainerPtr, DefaultContainerPtr]()
+				{
+					const bool bIsVisible = 
+						GetPropertyResetVisibility(PropertyU, PropertyContainerPtr, DefaultContainerPtr) == EVisibility::Visible ||
+						GetPropertyResetVisibility(PropertyV, PropertyContainerPtr, DefaultContainerPtr) == EVisibility::Visible;
+
+					return bIsVisible ? EVisibility::Visible : EVisibility::Hidden;
+				})
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.OnClicked_Lambda([this, PropertyU, PropertyV, PropertyContainerPtr, DefaultContainerPtr]()
+					{
+						OnPropertyResetToDefaultClicked(PropertyU, PropertyContainerPtr, DefaultContainerPtr);
+						OnPropertyResetToDefaultClicked(PropertyV, PropertyContainerPtr, DefaultContainerPtr);
+						
+						return FReply::Handled();
+					})
+					.ContentPadding(0.0f)
+					.IsFocusable(false)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+				]
 			]
 		]
 		
@@ -595,6 +713,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyDefaultWidg
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FSinglePropertyParams PropertyParams;
 	PropertyParams.NamePlacement = EPropertyNamePlacement::Hidden;
+	PropertyParams.bHideResetToDefault = true;
 	PropertyParams.NotifyHook = NotifyHook;
 
 	const TSharedPtr<ISinglePropertyView> PropertyView = PropertyEditorModule.CreateSingleProperty(PropertyContainerObject, Property->NamePrivate, PropertyParams);
@@ -618,18 +737,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyDefaultWidg
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
 			.FillWidth(.3f)
+			.MinWidth(120.f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
 				.Text(LabelText)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			// Single Property view section
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.Padding(42.f, 2.f, 4.f, 2.f)
+			.Padding(40.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SBox)
 				.WidthOverride(DefaultPropertyWidgetWidth)
@@ -637,12 +758,44 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyDefaultWidg
 					PropertyView.ToSharedRef()
 				]
 			]
+
+			// Reset to default button section
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				CreatePropertyResetButton(Property, PropertyContainerObject, PropertyContainerObject->GetClass()->GetDefaultObject())
+			]
 		]
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
 			SNew(SSeparator)
 			.Thickness(1.f)
+		];
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyResetButton(FProperty* Property, void* PropertyContainerPtr, const void* DefaultContainerPtr)
+{
+	return
+		SNew(SBox)
+		.HAlign(HAlign_Center)
+		.VAlign(VAlign_Center)
+		.WidthOverride(22.0f)
+		.HeightOverride(22.0f)
+		.Visibility(this, &SMetaHumanCharacterEditorToolView::GetPropertyResetVisibility, Property, PropertyContainerPtr, DefaultContainerPtr)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.OnClicked(this, &SMetaHumanCharacterEditorToolView::OnPropertyResetToDefaultClicked, Property, PropertyContainerPtr, DefaultContainerPtr)
+			.ContentPadding(0.0f)
+			.IsFocusable(false)
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
 		];
 }
 
@@ -997,6 +1150,29 @@ void SMetaHumanCharacterEditorToolView::OnColorPropertyValueChanged(FLinearColor
 
 		OnPostEditChangeProperty(Property, bIsInteractive);
 	}
+}
+
+FReply SMetaHumanCharacterEditorToolView::OnPropertyResetToDefaultClicked(FProperty* Property, void* PropertyContainerPtr, const void* DefaultContainerPtr)
+{
+	if (Property && PropertyContainerPtr && DefaultContainerPtr)
+	{
+		OnPreEditChangeProperty(Property, Property->GetName());
+		Property->CopyCompleteValue_InContainer(PropertyContainerPtr, DefaultContainerPtr);
+		OnPostEditChangeProperty(Property, /* bIsInteractive */ false);
+	}
+
+	return FReply::Handled();
+}
+
+EVisibility SMetaHumanCharacterEditorToolView::GetPropertyResetVisibility(FProperty* Property, void* PropertyContainerPtr, const void* DefaultContainerPtr) const
+{
+	bool bIsVisible = false;
+	if (Property && PropertyContainerPtr && DefaultContainerPtr)
+	{
+		bIsVisible = !Property->Identical_InContainer(PropertyContainerPtr, DefaultContainerPtr, 0, 0);
+	}
+
+	return bIsVisible ? EVisibility::Visible : EVisibility::Hidden;
 }
 
 EVisibility SMetaHumanCharacterEditorToolView::GetPropertyVisibility(FProperty* Property, void* PropertyContainerPtr) const

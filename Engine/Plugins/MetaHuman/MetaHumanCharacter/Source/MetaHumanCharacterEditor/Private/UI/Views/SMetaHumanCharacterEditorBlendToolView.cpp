@@ -293,6 +293,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateParametersView
 	FProperty* SizeProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, Size));
 	FProperty* ShowManipulatorsProperty = UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties, bShowManipulators));
 
+	const void* BlendToolPropertiesDefault = BlendToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>();
+	const void* ManipulatorPropertiesDefault = ManipulatorProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorMeshEditingToolProperties>();
+
 	return
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("BodyBlendToolParametersSection", "Parameters"))
@@ -304,13 +307,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateParametersView
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(LOCTEXT("ManipulatorSize", "Manipulator Size"), SizeProperty, ManipulatorProperties)
+				CreatePropertySpinBoxWidget(LOCTEXT("ManipulatorSize", "Manipulator Size"), SizeProperty, ManipulatorProperties, ManipulatorPropertiesDefault)
 			]
 
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyCheckBoxWidget(ShowManipulatorsProperty->GetDisplayNameText(), ShowManipulatorsProperty, BlendToolProperties)
+				CreatePropertyCheckBoxWidget(ShowManipulatorsProperty->GetDisplayNameText(), ShowManipulatorsProperty, BlendToolProperties, BlendToolPropertiesDefault)
 			]
 		];
 }
@@ -337,6 +340,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateHeadParameters
 	FProperty* DeltaProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, FaceDelta));
 	FProperty* HeadScaleProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, HeadScale));
 
+	const void* BlendToolPropertiesDefault = BlendToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>();
+	const void* ManipulatorPropertiesDefault = ManipulatorProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorMeshEditingToolProperties>();
+	const void* HeadParameterPropertiesDefault = HeadParameterProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>();
+
 	TSharedRef<SVerticalBox> ContentBox = SNew(SVerticalBox);
 
 	ContentBox->AddSlot()
@@ -344,25 +351,25 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateHeadParameters
 		.Padding(2.f, 0.f)
 		.AutoHeight()
 		[
-			CreatePropertyComboBoxWidget<EBlendOptions>(FaceBlendOptionsProperty->GetDisplayNameText(), BlendToolProperties->FaceBlendOptions, FaceBlendOptionsProperty, BlendToolProperties)
+			CreatePropertyComboBoxWidget<EBlendOptions>(FaceBlendOptionsProperty->GetDisplayNameText(), BlendToolProperties->FaceBlendOptions, FaceBlendOptionsProperty, BlendToolProperties, BlendToolPropertiesDefault)
 		];
 
 	ContentBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertyCheckBoxWidget(SymmetricProperty->GetDisplayNameText(), SymmetricProperty, ManipulatorProperties)
+			CreatePropertyCheckBoxWidget(SymmetricProperty->GetDisplayNameText(), SymmetricProperty, ManipulatorProperties, ManipulatorPropertiesDefault)
 		];
 
 	ContentBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(LOCTEXT("FaceDelta", "Delta"), DeltaProperty, HeadParameterProperties)
+			CreatePropertySpinBoxWidget(LOCTEXT("FaceDelta", "Delta"), DeltaProperty, HeadParameterProperties, HeadParameterPropertiesDefault)
 		];
 
 	ContentBox->AddSlot()
 		.AutoHeight()
 		[
-			CreatePropertySpinBoxWidget(HeadScaleProperty->GetDisplayNameText(), HeadScaleProperty, HeadParameterProperties)
+			CreatePropertySpinBoxWidget(HeadScaleProperty->GetDisplayNameText(), HeadScaleProperty, HeadParameterProperties, HeadParameterPropertiesDefault)
 		];
 
 	ContentBox->AddSlot()
@@ -409,6 +416,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateBodyParameters
 	FProperty* BlendOptionsProperty = UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties, BodyBlendOptions));
 	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, BodyDelta));
 
+	const void* BlendToolPropertiesDefault = BlendToolProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>();
+	const void* BodyParameterPropertiesDefault = BodyParameterProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>();
+	
 	return
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("BodyBlendToolBodyParametersSection", "Body Blend Settings"))
@@ -422,13 +432,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateBodyParameters
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertyComboBoxWidget<EBodyBlendOptions>(BlendOptionsProperty->GetDisplayNameText(), BlendToolProperties->BodyBlendOptions, BlendOptionsProperty, BlendToolProperties)
+				CreatePropertyComboBoxWidget<EBodyBlendOptions>(BlendOptionsProperty->GetDisplayNameText(), BlendToolProperties->BodyBlendOptions, BlendOptionsProperty, BlendToolProperties, BlendToolPropertiesDefault)
 			]
 			
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(LOCTEXT("BodyDelta", "Delta"), GlobalDeltaProperty, BodyParameterProperties)
+				CreatePropertySpinBoxWidget(LOCTEXT("BodyDelta", "Delta"), GlobalDeltaProperty, BodyParameterProperties, BodyParameterPropertiesDefault)
 			]
 		];
 }
