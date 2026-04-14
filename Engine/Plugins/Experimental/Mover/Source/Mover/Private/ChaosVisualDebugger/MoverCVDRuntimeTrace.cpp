@@ -49,7 +49,7 @@ public:
 		UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Value.Get());
 		bool bIsScriptStruct = (ScriptStruct != nullptr);
 		*this << bIsScriptStruct;
-		if (bIsScriptStruct)
+		if (ScriptStruct)
 		{
 			// The FullName of the script struct will be something like "ScriptStruct /Script/Mover.FCharacterDefaultInputs"
 			FString FullStructName = ScriptStruct->GetFullName(nullptr);
