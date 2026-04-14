@@ -9,6 +9,22 @@
 
 #define LOCTEXT_NAMESPACE "StateTree"
 
+void FStateTreeRunParallelStateTreeTaskInstanceData::UpdateGlobalParameters()
+{
+	if (RunningStateTree->GetDefaultParameters().GetPropertyBagStruct() == StateTree.GetGlobalParameters().GetScriptStruct())
+	{
+		TreeInstanceData.GetMutableStorage().SetGlobalParameters(StateTree.GetGlobalParameters());
+	}
+	else
+	{
+		UE_LOGF(LogStateTree
+			, Verbose
+			, "StateTree '%ls' global parameters struct doesn't match the one of the parallel tree '%ls', global parameters won't be copied."
+			, *GetPathNameSafe(StateTree.GetStateTree())
+			, *RunningStateTree->GetPathName());
+	}
+}
+
 void FStateTreeRunParallelStateTreeExecutionExtension::ScheduleNextTick(const FContextParameters& Context, const FNextTickArguments& Args)
 {
 	const FStateTreeMinimalExecutionContext ExecutionContext(&Context.Owner, &Context.StateTree, Context.InstanceData);
@@ -18,8 +34,8 @@ void FStateTreeRunParallelStateTreeExecutionExtension::ScheduleNextTick(const FC
 
 FStateTreeRunParallelStateTreeTask::FStateTreeRunParallelStateTreeTask()
 {
-	bShouldCopyBoundPropertiesOnTick = false;
-	bShouldCopyBoundPropertiesOnExitState = false;
+	// some flags are set in FStateTreeRunParallelStateTreeTask::Compile
+
 	bShouldAffectTransitions = true;
 	bConsideredForScheduling = false;
 }
@@ -27,9 +43,17 @@ FStateTreeRunParallelStateTreeTask::FStateTreeRunParallelStateTreeTask()
 EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transitions) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	const UStateTree* CurrentlyProcessedTree = Context.GetCurrentlyProcessedFrame() != nullptr ? Context.GetCurrentlyProcessedFrame()->StateTree : nullptr;
+	if (CurrentlyProcessedTree == nullptr)
+	{
+		UE_LOGF(LogStateTree, Warning, "Trying to start a parallel tree from an invalid context.");
+		return EStateTreeRunStatus::Failed;
+	}
+
 	const FStateTreeReference& StateTreeToRun = GetStateTreeToRun(Context, InstanceData);
 	if (!StateTreeToRun.IsValid())
 	{
+		UE_LOGF(LogStateTree, Warning, "Trying to start an invalid parallel tree from the tree '%ls'", *CurrentlyProcessedTree->GetPathName());
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -38,10 +62,10 @@ EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::EnterState(FStateTreeExe
 		{
 			return Frame.StateTree == NewTree;
 		});
-	const bool bFromParentProcessedFrame = Context.GetCurrentlyProcessedFrame() != nullptr ? Context.GetCurrentlyProcessedFrame()->StateTree == StateTreeToRun.GetStateTree() : false;
+	const bool bFromParentProcessedFrame = CurrentlyProcessedTree == StateTreeToRun.GetStateTree();
 	if (bInParentContext || bFromParentProcessedFrame)
 	{
-		UE_LOGF(LogStateTree, Warning, "Trying to start a new parallel tree from the same tree '%ls'", *StateTreeToRun.GetStateTree()->GetName());
+		UE_LOGF(LogStateTree, Warning, "Trying to start a new parallel tree from the same tree '%ls'", *StateTreeToRun.GetStateTree()->GetPathName());
 		return EStateTreeRunStatus::Failed;
 	}
 
@@ -86,6 +110,11 @@ EStateTreeRunStatus FStateTreeRunParallelStateTreeTask::Tick(FStateTreeExecution
 	if (!ParallelTreeContext.IsValid())
 	{
 		return EStateTreeRunStatus::Failed;
+	}
+
+	if (bShouldCopyInstanceDataOnTick)
+	{
+		InstanceData.UpdateGlobalParameters();
 	}
 
 	const EStateTreeRunStatus RunStatus = ParallelTreeContext.TickUpdateTasks(DeltaTime);
@@ -150,6 +179,11 @@ void FStateTreeRunParallelStateTreeTask::ExitState(FStateTreeExecutionContext& C
 		return;
 	}
 
+	if (bShouldCopyInstanceDataOnExitState)
+	{
+		InstanceData.UpdateGlobalParameters();
+	}
+
 	ParallelTreeContext.Stop();
 }
 
@@ -170,6 +204,8 @@ const FStateTreeReference& FStateTreeRunParallelStateTreeTask::GetStateTreeToRun
 EDataValidationResult FStateTreeRunParallelStateTreeTask::Compile(UE::StateTree::ICompileNodeContext& Context)
 {
 	TransitionHandlingPriority = EventHandlingPriority;
+	bShouldCopyBoundPropertiesOnTick = bShouldCopyInstanceDataOnTick;
+	bShouldCopyBoundPropertiesOnExitState = bShouldCopyInstanceDataOnExitState;
 
 	return EDataValidationResult::Valid;
 }
