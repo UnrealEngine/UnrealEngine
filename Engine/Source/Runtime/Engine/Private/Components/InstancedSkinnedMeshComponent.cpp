@@ -1440,10 +1440,36 @@ bool UInstancedSkinnedMeshComponent::SetInstanceTransform(FPrimitiveInstanceId I
 		return false;
 	}
 
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	InstanceData[InstanceIndex].Transform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
 	InstanceDataManager.TransformChanged(InstanceIndex);
 	return true;
+}
+
+void UInstancedSkinnedMeshComponent::SetHasPerInstancePrevTransforms(bool bInHasPreviousTransforms)
+{
+	if (bHasPreviousTransforms == bInHasPreviousTransforms)
+	{
+		return;
+	}
+
+	bHasPreviousTransforms = bInHasPreviousTransforms;
+
+	if (bHasPreviousTransforms)
+	{
+		PerInstancePrevTransform.SetNum(InstanceData.Num());
+
+		for (int32 Index = 0; Index < InstanceData.Num(); Index++)
+		{
+			PerInstancePrevTransform[Index] = InstanceData[Index].Transform;
+		}
+	}
+	else
+	{
+		PerInstancePrevTransform.Empty();
+	}
+
+	MarkRenderInstancesDirty();
 }
 
 bool UInstancedSkinnedMeshComponent::SetInstancePrevTransform(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, bool bWorldSpace)

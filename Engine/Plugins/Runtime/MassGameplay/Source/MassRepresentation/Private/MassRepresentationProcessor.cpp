@@ -248,6 +248,9 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 					}
  
 					Representation.CurrentRepresentation = EMassRepresentationType::StaticMeshInstance;
+					// Seed PrevTransform so the first frame of ISM rendering has a valid
+					// previous transform (avoids motion vector pop from stale data).
+					Representation.PrevTransform = TransformFragment.GetTransform();
 					break;
 				case EMassRepresentationType::SkinnedMeshInstance:
 					if (!bDoKeepActorExtraFrame || !UE::Mass::Representation::IsValidActorRepresentation(Representation.PrevRepresentation))
@@ -256,6 +259,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 					}
 
 					Representation.CurrentRepresentation = EMassRepresentationType::SkinnedMeshInstance;
+					Representation.PrevTransform = TransformFragment.GetTransform();
 					break;
 				case EMassRepresentationType::None:
 					if (!Actor || ActorInfo.IsOwnedByMass())
