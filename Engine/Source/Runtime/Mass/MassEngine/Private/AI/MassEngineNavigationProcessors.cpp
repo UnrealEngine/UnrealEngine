@@ -22,7 +22,7 @@
 namespace UE::NavigationRelevant
 {
 
-bool IsNavigationRelevant(const FMassColliderFragment& ColliderFragment,
+bool IsNavigationRelevant(const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment,
 	const FMassStaticMeshFragment& MeshFragment,
 	const FTransformFragment& TransformFragment)
 {
@@ -33,12 +33,12 @@ bool IsNavigationRelevant(const FMassColliderFragment& ColliderFragment,
 
 	// @see UPrimitiveComponent::IsNavigationRelevant()
 	{
-		if (!CollisionEnabledHasQuery(ColliderFragment.CollisionType))
+		if (!CollisionEnabledHasQuery(CollisionSettingsFragment.CollisionType))
 		{
 			return false;
 		}
 
-		const FCollisionResponseContainer& ResponseToChannels = ColliderFragment.CollisionResponse;
+		const FCollisionResponseContainer& ResponseToChannels = CollisionSettingsFragment.CollisionResponse;
 		if (!(ResponseToChannels.GetResponse(ECC_Pawn) == ECR_Block
 			|| ResponseToChannels.GetResponse(ECC_Vehicle) == ECR_Block))
 		{
@@ -157,7 +157,7 @@ UMassNavigationElementProcessor::UMassNavigationElementProcessor(const FObjectIn
 
 void UMassNavigationElementProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	NewRelevantEntityQuery.AddConstSharedRequirement<FMassColliderFragment>();
+	NewRelevantEntityQuery.AddConstSharedRequirement<FMassPhysicsCollisionSettingsFragment>();
 	NewRelevantEntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>();
 	NewRelevantEntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	NewRelevantEntityQuery.AddRequirement<FMassNavigationRelevantFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::None);
@@ -180,20 +180,21 @@ void UMassNavigationElementProcessor::Execute(FMassEntityManager& EntityManager,
 		{
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
-			const FMassColliderFragment& ColliderFragment = Context.GetConstSharedFragment<FMassColliderFragment>();
+			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
 
 			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 			{
 				const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 				FNavigationElementHandle NavigationElementHandle = FNavigationElementHandle::Invalid;
 
-				if (IsNavigationRelevant(ColliderFragment, MeshFragment, TransformFragments[EntityIt]))
+				if (!IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
 				{
-					FNavigationElement Element(*EntityManagerOwner, EntityHandle.AsNumber());
-					ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], ParametersSharedFragment.Get<const FMassNavigationRelevantParameters>());
-					NavigationElementHandle = FNavigationSystem::AddNavigationElement(EntityManagerOwner->GetWorld(), MoveTemp(Element));
+					continue;
 				}
 
+				FNavigationElement Element(*EntityManagerOwner, EntityHandle.AsNumber());
+				ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], ParametersSharedFragment.Get<const FMassNavigationRelevantParameters>());
+				NavigationElementHandle = FNavigationSystem::AddNavigationElement(EntityManagerOwner->GetWorld(), MoveTemp(Element));
 				Context.Defer().PushCommand<FMassCommandAddFragmentInstances>(EntityHandle, FMassNavigationRelevantFragment(NavigationElementHandle));
 				Context.Defer().PushCommand<FMassDeferredAddCommand>([EntityHandle, ParametersSharedFragment](FMassEntityManager& InEntityManager)
 					{
@@ -236,7 +237,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::InitializeInternal(UObject& Ow
 
 void UMassDirtyNavigationRelevantUpdateProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddConstSharedRequirement<FMassColliderFragment>();
+	EntityQuery.AddConstSharedRequirement<FMassPhysicsCollisionSettingsFragment>();
 	EntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>();
 	EntityQuery.AddConstSharedRequirement<FMassNavigationRelevantParameters>();
 	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
@@ -259,7 +260,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 			const TConstArrayView<FTransformFragment> TransformFragments = Context.GetFragmentView<FTransformFragment>();
 			const TArrayView<FMassNavigationRelevantFragment> NavigationRelevantFragments = Context.GetMutableFragmentView<FMassNavigationRelevantFragment>();
 
-			const FMassColliderFragment& ColliderFragment = Context.GetConstSharedFragment<FMassColliderFragment>();
+			const FMassPhysicsCollisionSettingsFragment& CollisionSettingsFragment = Context.GetConstSharedFragment<FMassPhysicsCollisionSettingsFragment>();
 			const FMassStaticMeshFragment& MeshFragment = Context.GetConstSharedFragment<FMassStaticMeshFragment>();
 			const FMassNavigationRelevantParameters& NavigationRelevantParameters = Context.GetConstSharedFragment<FMassNavigationRelevantParameters>();
 
@@ -267,7 +268,7 @@ void UMassDirtyNavigationRelevantUpdateProcessor::SignalEntities(
 			{
 				const bool bWasRelevant = NavigationRelevantFragments[EntityIt].Handle.IsValid();
 
-				if (IsNavigationRelevant(ColliderFragment, MeshFragment, TransformFragments[EntityIt]))
+				if (IsNavigationRelevant(CollisionSettingsFragment, MeshFragment, TransformFragments[EntityIt]))
 				{
 					FNavigationElement Element(*EntityManagerOwner, Context.GetEntity(EntityIt).AsNumber());
 					ConfigureElement(EntityManagerOwner, Element, MeshFragment, TransformFragments[EntityIt], NavigationRelevantParameters);
@@ -296,13 +297,19 @@ UMassNavigationRelevantMassDeinitializer::UMassNavigationRelevantMassDeinitializ
 	: EntityQuery(*this)
 {
 	ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllWorldModes);
-	ObservedTypes.Add(FMassNavigationRelevantFragment::StaticStruct());
+	ObservedTypes.Append({
+		FMassStaticMeshFragment::StaticStruct(),
+		FTransformFragment::StaticStruct(),
+		FMassPhysicsCollisionSettingsFragment::StaticStruct()});
 	ObservedOperations = EMassObservedOperationFlags::Remove;
 	bRequiresGameThreadExecution = true;
 }
 
 void UMassNavigationRelevantMassDeinitializer::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
+	EntityQuery.AddConstSharedRequirement<FMassStaticMeshFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddConstSharedRequirement<FMassPhysicsCollisionSettingsFragment>(EMassFragmentPresence::All);
+	EntityQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadOnly);
 	EntityQuery.AddRequirement<FMassNavigationRelevantFragment>(EMassFragmentAccess::ReadOnly);
 }
 
@@ -319,5 +326,7 @@ void UMassNavigationRelevantMassDeinitializer::Execute(FMassEntityManager& Entit
 					FNavigationSystem::RemoveNavigationElement(World, NavigationRelevantFragments[EntityIt].Handle);
 				}
 			}
+
+			Context.Defer().PushCommand<FMassCommandRemoveElements<FMassNavigationRelevantFragment, FMassNavigationRelevantParameters>>(Context.GetEntities());
 		});
 }
