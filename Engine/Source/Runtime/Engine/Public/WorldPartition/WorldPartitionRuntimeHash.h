@@ -192,6 +192,7 @@ class UWorldPartitionRuntimeHash : public UObject
 
 	friend class UWorldPartition;
 	friend class URuntimePartition;
+	friend class UWorldPartitionStreamingPolicy;
 
 #if WITH_EDITOR
 	virtual void SetDefaultValues() {}
@@ -296,6 +297,9 @@ protected:
 #endif
 
 	TSet<TWeakObjectPtr<URuntimeHashExternalStreamingObjectBase>> InjectedExternalStreamingObjects;
+
+	// Variable set in scoped guard to skip non spatials cells in repeated queries
+	mutable bool bQueryNonSpatialCells = true;
 
 	virtual bool SupportsWorldAssetStreaming(const FName& InTargetGrid) { return false; }
 	virtual FGuid RegisterWorldAssetStreaming(const UWorldPartition::FRegisterWorldAssetStreamingParams& InParams) { return FGuid(); }

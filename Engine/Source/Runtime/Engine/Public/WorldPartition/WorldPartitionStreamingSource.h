@@ -281,7 +281,7 @@ struct FWorldPartitionStreamingQuerySource
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
 	bool bDataLayersOnly;
 
-	/* If False, Location/Radius will not be used to find the cells. Only AlwaysLoaded cells will be returned by the query. */
+	/* If False, Location/Radius will not be used to find spatial cells. Non-spatial cells are always returned by the query, but can be further filtered by bDataLayersOnly. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Query")
 	bool bSpatialQuery;
 
