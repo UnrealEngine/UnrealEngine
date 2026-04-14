@@ -435,6 +435,42 @@ namespace UE::Learning::Observation
 		return { Index, Generation };
 	}
 
+	FSchemaElement FSchema::CreateSparse(const FSchemaSparseParameters Parameters, const FName Tag)
+	{
+		FSparseData ElementData;
+		ElementData.Num = Parameters.Num;
+
+		const int32 Index = Types.Add(EType::Sparse);
+		Tags.Add(Tag);
+		ObservationVectorSizes.Add(Parameters.Num);
+		EncodedVectorSizes.Add(Parameters.Num);
+		ObservationDistributionVectorSizes.Add(Parameters.Num);
+		TypeDataIndices.Add(SparseData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
+	FSchemaElement FSchema::CreateNamedSparse(const FSchemaNamedSparseParameters Parameters, const FName Tag)
+	{
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+
+		FNamedSparseData ElementData;
+		ElementData.Num = Parameters.ElementNames.Num();
+		ElementData.ElementsOffset = SubElementObjects.Num();
+
+		SubElementNames.Append(Parameters.ElementNames);
+		for (int32 Idx = 0; Idx < ElementData.Num; Idx++) { SubElementObjects.Add(FSchemaElement()); }
+
+		const int32 Index = Types.Add(EType::NamedSparse);
+		Tags.Add(Tag);
+		ObservationVectorSizes.Add(Parameters.ElementNames.Num());
+		EncodedVectorSizes.Add(Parameters.ElementNames.Num());
+		ObservationDistributionVectorSizes.Add(Parameters.ElementNames.Num());
+		TypeDataIndices.Add(NamedSparseData.Add(ElementData));
+
+		return { Index, Generation };
+	}
+
 	bool FSchema::IsValid(const FSchemaElement Element) const
 	{
 		return Element.Generation == Generation && Element.Index != INDEX_NONE;
@@ -639,6 +675,26 @@ namespace UE::Learning::Observation
 		return Parameters;
 	}
 
+	FSchemaSparseParameters FSchema::GetSparse(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::Sparse);
+		const FSparseData& ElementData = SparseData[TypeDataIndices[Element.Index]];
+
+		FSchemaSparseParameters Parameters;
+		Parameters.Num = ElementData.Num;
+		return Parameters;
+	}
+
+	FSchemaNamedSparseParameters FSchema::GetNamedSparse(const FSchemaElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedSparse);
+		const FNamedSparseData& ElementData = NamedSparseData[TypeDataIndices[Element.Index]];
+
+		FSchemaNamedSparseParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementData.ElementsOffset, ElementData.Num);
+		return Parameters;
+	}
+
 	void FSchema::SetGeneration(const uint32 InGeneration)
 	{
 		Generation = InGeneration;
@@ -671,6 +727,8 @@ namespace UE::Learning::Observation
 		EncodingData.Empty();
 		Conv1dData.Empty();
 		Conv2dData.Empty();
+		SparseData.Empty();
+		NamedSparseData.Empty();
 
 		SubElementNames.Empty();
 		SubElementObjects.Empty();
@@ -708,6 +766,8 @@ namespace UE::Learning::Observation
 		EncodingData.Reset();
 		Conv1dData.Reset();
 		Conv2dData.Reset();
+		SparseData.Reset();
+		NamedSparseData.Reset();
 
 		SubElementNames.Reset();
 		SubElementObjects.Reset();
@@ -721,21 +781,19 @@ namespace UE::Learning::Observation
 	bool FSchema::Serialize(FArchive& Ar)
 	{
 		static constexpr int32 Magic = 0x7db41964;
-		static constexpr int32 Version = 1;
+		static constexpr int32 Version = 2;
 
-		bool bSerializeDeprecatedContinuousData = false;
+		int32 LoadMagic = 0;
+		int32 LoadVersion = Version;
 
 		if (Ar.IsLoading())
 		{
 			int64 Offset = Ar.Tell();
-			int32 LoadMagic = 0;
-			int32 LoadVersion = 0;
 			Ar << LoadMagic;
 			if (!ensure(LoadMagic == Magic)) { Ar.Seek(Offset); Empty(); return false; }
 			Ar << LoadVersion;
 
-			if (LoadVersion == 0) { bSerializeDeprecatedContinuousData = true; }
-			else if (!ensure(LoadVersion == Version)) { Ar.Seek(Offset); Empty(); return false; }
+			if (LoadVersion > Version) { Ar.Seek(Offset); Empty(); return false; }
 		}
 		else
 		{
@@ -754,26 +812,34 @@ namespace UE::Learning::Observation
 		Ar << ObservationDistributionVectorSizes;
 		Ar << TypeDataIndices;
 
-		if (bSerializeDeprecatedContinuousData)
+		if (LoadVersion == 0)
 		{
 			TArray<Private::FContinuousDataDeprecated> DeprecatedContinuousData;
 			Private::ArraySerializeRaw(Ar, DeprecatedContinuousData);
 
+			int32 TotalSize = 0;
+			for (const Private::FContinuousDataDeprecated& DeprecatedData : DeprecatedContinuousData)
+			{
+				TotalSize += DeprecatedData.Num;
+			}
+
+			ContinuousData.Reserve(DeprecatedContinuousData.Num());
+			NormalizationScales.Reserve(TotalSize);
+			NormalizationOffsets.Reserve(TotalSize);
+
 			for (const Private::FContinuousDataDeprecated& DeprecatedData : DeprecatedContinuousData)
 			{
 				FContinuousData CurrentData;
-
 				CurrentData.Num = DeprecatedData.Num;
 				CurrentData.NormalizationOption = ENormalization::Manual;
 				CurrentData.NormalizationIndexOffset = NormalizationScales.Num();
+				ContinuousData.Add(CurrentData);
 
-				for (int32 i = 0; i < DeprecatedData.Num; ++i)
+				for (int32 Idx = 0; Idx < DeprecatedData.Num; Idx++)
 				{
 					NormalizationScales.Add(DeprecatedData.Scale);
 					NormalizationOffsets.Add(0.0f);
 				}
-
-				ContinuousData.Add(CurrentData);
 			}
 		}
 		else
@@ -794,10 +860,16 @@ namespace UE::Learning::Observation
 		Private::ArraySerializeRaw(Ar, Conv1dData);
 		Private::ArraySerializeRaw(Ar, Conv2dData);
 
+		if (LoadVersion > 1)
+		{
+			Private::ArraySerializeRaw(Ar, SparseData);
+			Private::ArraySerializeRaw(Ar, NamedSparseData);
+		}
+
 		Ar << SubElementNames;
 		Ar << SubElementObjects;
 
-		if (!bSerializeDeprecatedContinuousData)
+		if (LoadVersion > 0)
 		{
 			Private::ArraySerializeRaw(Ar, NormalizationScales);
 			Private::ArraySerializeRaw(Ar, NormalizationOffsets);
@@ -1108,6 +1180,54 @@ namespace UE::Learning::Observation
 		return { Index, Generation };
 	}
 
+
+	FObjectElement FObject::CreateSparse(const FObjectSparseParameters Parameters, const FName Tag)
+	{
+		check(Parameters.DiscreteIndices.Num() == Parameters.Values.Num());
+
+		const int32 Index = Types.Add(EType::Sparse);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(Parameters.Values.Num());
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(Parameters.DiscreteIndices.Num());
+
+		SubElementDataOffsets.Add(SubElementObjects.Num());
+		SubElementDataNums.Add(0);
+
+		DiscreteValues.Append(Parameters.DiscreteIndices);
+		ContinuousValues.Append(Parameters.Values);
+
+		return { Index, Generation };
+	}
+
+	FObjectElement FObject::CreateNamedSparse(const FObjectNamedSparseParameters Parameters, const FName Tag)
+	{
+		check(Parameters.ElementNames.Num() == Parameters.Values.Num());
+		check(!Private::ContainsDuplicates(Parameters.ElementNames));
+
+		const int32 Index = Types.Add(EType::NamedSparse);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousValues.Num());
+		ContinuousDataNums.Add(Parameters.Values.Num());
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		SubElementDataOffsets.Add(SubElementObjects.Num());
+		SubElementDataNums.Add(Parameters.ElementNames.Num());
+
+		SubElementNames.Append(Parameters.ElementNames);
+		for (int32 Idx = 0; Idx < Parameters.ElementNames.Num(); Idx++) { SubElementObjects.Add(FObjectElement()); }
+
+		ContinuousValues.Append(Parameters.Values);
+
+		return { Index, Generation };
+	}
+
 	bool FObject::IsValid(const FObjectElement Element) const
 	{
 		return Element.Generation == Generation && Element.Index != INDEX_NONE;
@@ -1242,6 +1362,26 @@ namespace UE::Learning::Observation
 
 		FObjectConv2dParameters Parameters;
 		Parameters.Element = SubElementObjects[SubElementDataOffsets[Element.Index]];
+		return Parameters;
+	}
+
+	FObjectSparseParameters FObject::GetSparse(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::Sparse);
+
+		FObjectSparseParameters Parameters;
+		Parameters.DiscreteIndices = TArrayView<const int32>(DiscreteValues.GetData() + DiscreteDataOffsets[Element.Index], DiscreteDataNums[Element.Index]);
+		Parameters.Values = TArrayView<const float>(ContinuousValues.GetData() + ContinuousDataOffsets[Element.Index], ContinuousDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FObjectNamedSparseParameters FObject::GetNamedSparse(const FObjectElement Element) const
+	{
+		check(IsValid(Element) && GetType(Element) == EType::NamedSparse);
+
+		FObjectNamedSparseParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + SubElementDataOffsets[Element.Index], SubElementDataNums[Element.Index]);
+		Parameters.Values = TArrayView<const float>(ContinuousValues.GetData() + ContinuousDataOffsets[Element.Index], ContinuousDataNums[Element.Index]);
 		return Parameters;
 	}
 
@@ -1525,6 +1665,17 @@ namespace UE::Learning::Observation
 				GetSchemaObjectsCompatibilityHash(Schema, Parameters.Element, Salt) });
 		}
 
+		case EType::Sparse:
+		{
+			return Private::HashCombine({ Hash, Private::HashInt(Schema.GetSparse(SchemaElement).Num) });
+		}
+
+		case EType::NamedSparse:
+		{
+			const FSchemaNamedSparseParameters Parameters = Schema.GetNamedSparse(SchemaElement);
+			return Private::HashCombine({ Hash, Private::HashElements(Schema, Parameters.ElementNames, Salt) });
+		}
+
 		default:
 		{
 			checkNoEntry();
@@ -1697,6 +1848,24 @@ namespace UE::Learning::Observation
 				&& (ParametersA.Stride == ParametersB.Stride)
 				&& (ParametersA.Padding == ParametersB.Padding)
 				&& AreSchemaObjectsCompatible(SchemaA, ParametersA.Element, SchemaB, ParametersB.Element);
+		}
+
+		case EType::Sparse: return SchemaA.GetSparse(SchemaElementA).Num == SchemaB.GetSparse(SchemaElementB).Num;
+
+		case EType::NamedSparse:
+		{
+			const FSchemaNamedSparseParameters ParametersA = SchemaA.GetNamedSparse(SchemaElementA);
+			const FSchemaNamedSparseParameters ParametersB = SchemaB.GetNamedSparse(SchemaElementB);
+
+			if (ParametersA.ElementNames.Num() != ParametersB.ElementNames.Num()) { return false; }
+
+			for (int32 SchemaElementAIdx = 0; SchemaElementAIdx < ParametersA.ElementNames.Num(); SchemaElementAIdx++)
+			{
+				const int32 SchemaElementBIdx = ParametersB.ElementNames.Find(ParametersA.ElementNames[SchemaElementAIdx]);
+				if (SchemaElementBIdx == INDEX_NONE) { return false; }
+			}
+
+			return true;
 		}
 
 		default:
@@ -2037,6 +2206,28 @@ namespace UE::Learning::Observation
 				Builder.MakeActivation(Conv2dLayer.GetOutputSize(), Private::GetNNEActivationFunction(Parameters.ActivationFunction))
 			});
 
+			break;
+		}
+
+		case EType::Sparse:
+		{
+			const int32 ValueNum = Schema.GetSparse(SchemaElement).Num;
+
+			OutElement = Builder.MakeDenormalize(
+				ValueNum,
+				Builder.MakeValuesZero(ValueNum),
+				Builder.MakeValuesOne(ValueNum));
+			break;
+		}
+
+		case EType::NamedSparse:
+		{
+			const int32 ValueNum = Schema.GetNamedSparse(SchemaElement).ElementNames.Num();
+
+			OutElement = Builder.MakeDenormalize(
+				ValueNum,
+				Builder.MakeValuesZero(ValueNum),
+				Builder.MakeValuesOne(ValueNum));
 			break;
 		}
 
@@ -2402,6 +2593,46 @@ namespace UE::Learning::Observation
 				Object,
 				ObjectParameters.Element);
 
+			return;
+		}
+
+
+		case EType::Sparse:
+		{
+			const TArrayView<const int32> ObservationValues = Object.GetSparse(ObjectElement).DiscreteIndices;
+			const TArrayView<const float> ObservationWeights = Object.GetSparse(ObjectElement).Values;
+			check(ObservationValues.Num() == ObservationWeights.Num());
+			check(Schema.GetObservationVectorSize(SchemaElement) >= ObservationValues.Num());
+			check(Schema.GetObservationVectorSize(SchemaElement) >= ObservationWeights.Num());
+			check(Schema.GetObservationVectorSize(SchemaElement) == OutObservationVector.Num());
+
+			// Set values in the observation vector
+
+			for (int32 ObservationValueIdx = 0; ObservationValueIdx < ObservationValues.Num(); ObservationValueIdx++)
+			{
+				check(Schema.GetObservationVectorSize(SchemaElement) > ObservationValues[ObservationValueIdx] && ObservationValues[ObservationValueIdx] >= 0);
+				OutObservationVector[ObservationValues[ObservationValueIdx]] = ObservationWeights[ObservationValueIdx];
+			}
+
+			return;
+		}
+
+		case EType::NamedSparse:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedSparse(SchemaElement).ElementNames;
+			const TArrayView<const FName> ObservationValues = Object.GetNamedSparse(ObjectElement).ElementNames;
+			const TArrayView<const float> ObservationWeights = Object.GetNamedSparse(ObjectElement).Values;
+			check(ObservationValues.Num() == ObservationWeights.Num());
+			check(Schema.GetObservationVectorSize(SchemaElement) >= ObservationValues.Num());
+			check(Schema.GetObservationVectorSize(SchemaElement) == OutObservationVector.Num());
+
+			// Set values in the observation vector
+			for (int32 ObservationValueIdx = 0; ObservationValueIdx < ObservationValues.Num(); ObservationValueIdx++)
+			{
+				const int32 ObservationIndex = SchemaNames.Find(ObservationValues[ObservationValueIdx]);
+				check(ObservationIndex != INDEX_NONE);
+				OutObservationVector[ObservationIndex] = ObservationWeights[ObservationValueIdx];
+			}
 			return;
 		}
 
@@ -2778,6 +3009,52 @@ namespace UE::Learning::Observation
 			return;
 		}
 
+
+		case EType::Sparse:
+		{
+			check(ObservationVectorSize == Schema.GetSparse(SchemaElement).Num);
+
+			// Find Indices
+			TArray<int32, TInlineAllocator<8>> InclusiveIndices;
+			TArray<float, TInlineAllocator<8>> InclusiveValues;
+			InclusiveIndices.Reserve(ObservationVectorSize);
+			InclusiveValues.Reserve(ObservationVectorSize);
+			for (int32 Idx = 0; Idx < ObservationVectorSize; Idx++)
+			{
+				if (ObservationVector[Idx] != 0.0f)
+				{
+					InclusiveIndices.Add(Idx);
+					InclusiveValues.Add(ObservationVector[Idx]);
+				}
+			}
+
+			OutObjectElement = OutObject.CreateSparse({ InclusiveIndices, InclusiveValues }, SchemaElementTag);
+			return;
+		}
+
+		case EType::NamedSparse:
+		{
+			const TArrayView<const FName> SchemaNames = Schema.GetNamedSparse(SchemaElement).ElementNames;
+			check(ObservationVectorSize == Schema.GetNamedSparse(SchemaElement).ElementNames.Num());
+
+			// Find Names
+			TArray<FName, TInlineAllocator<8>> InclusiveNames;
+			TArray<float, TInlineAllocator<8>> InclusiveValues;
+			InclusiveNames.Reserve(ObservationVectorSize);
+			InclusiveValues.Reserve(ObservationVectorSize);
+			for (int32 Idx = 0; Idx < ObservationVectorSize; Idx++)
+			{
+				if (ObservationVector[Idx] != 0.0f)
+				{
+					InclusiveNames.Add(SchemaNames[Idx]);
+					InclusiveValues.Add(ObservationVector[Idx]);
+				}
+			}
+
+			OutObjectElement = OutObject.CreateNamedSparse({ InclusiveNames, InclusiveValues }, SchemaElementTag);
+			return;
+		}
+
 		default:
 		{
 			checkNoEntry();
@@ -2787,7 +3064,7 @@ namespace UE::Learning::Observation
 		}
 	}
 
-	void GetContinuousActionVectorMask(
+	void GetContinuousObservationVectorMask(
 		TLearningArrayView<1, bool> OutObservationVectorMask,
 		const TLearningArrayView<1, const float> InObservationVector,
 		const FSchema& Schema,
@@ -2846,7 +3123,7 @@ namespace UE::Learning::Observation
 			{
 				const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Elements[SchemaElementIdx]);
 
-				GetContinuousActionVectorMask(
+				GetContinuousObservationVectorMask(
 					OutObservationVectorMask.Slice(SubElementOffset, SubElementSize),
 					InObservationVector.Slice(SubElementOffset, SubElementSize),
 					Schema,
@@ -2878,7 +3155,7 @@ namespace UE::Learning::Observation
 
 			const int32 SubElementSize = Schema.GetObservationVectorSize(Parameters.Elements[SchemaElementIndex]);
 
-			GetContinuousActionVectorMask(
+			GetContinuousObservationVectorMask(
 				OutObservationVectorMask.Slice(0, SubElementSize),
 				InObservationVector.Slice(0, SubElementSize),
 				Schema,
@@ -2903,7 +3180,7 @@ namespace UE::Learning::Observation
 
 				if (InObservationVector[TotalSubElementSize + SubElementIdx] == 1.0f)
 				{
-					GetContinuousActionVectorMask(
+					GetContinuousObservationVectorMask(
 						OutObservationVectorMask.Slice(SubElementOffset, SubElementSize),
 						InObservationVector.Slice(SubElementOffset, SubElementSize),
 						Schema,
@@ -2924,7 +3201,7 @@ namespace UE::Learning::Observation
 
 			for (int32 ElementIdx = 0; ElementIdx < Parameters.Num; ElementIdx++)
 			{
-				GetContinuousActionVectorMask(
+				GetContinuousObservationVectorMask(
 					OutObservationVectorMask.Slice(ElementIdx * SubElementSize, SubElementSize),
 					InObservationVector.Slice(ElementIdx * SubElementSize, SubElementSize),
 					Schema,
@@ -2950,7 +3227,7 @@ namespace UE::Learning::Observation
 					break;
 				}
 
-				GetContinuousActionVectorMask(
+				GetContinuousObservationVectorMask(
 					OutObservationVectorMask.Slice(SubElementIdx* SubElementSize, SubElementSize),
 					InObservationVector.Slice(SubElementIdx* SubElementSize, SubElementSize),
 					Schema,
@@ -2962,7 +3239,7 @@ namespace UE::Learning::Observation
 
 		case EType::Encoding:
 		{
-			GetContinuousActionVectorMask(
+			GetContinuousObservationVectorMask(
 				OutObservationVectorMask,
 				InObservationVector,
 				Schema,
@@ -2973,7 +3250,7 @@ namespace UE::Learning::Observation
 
 		case EType::Conv1d:
 		{
-			GetContinuousActionVectorMask(
+			GetContinuousObservationVectorMask(
 				OutObservationVectorMask,
 				InObservationVector,
 				Schema,
@@ -2984,12 +3261,26 @@ namespace UE::Learning::Observation
 
 		case EType::Conv2d:
 		{
-			GetContinuousActionVectorMask(
+			GetContinuousObservationVectorMask(
 				OutObservationVectorMask,
 				InObservationVector,
 				Schema,
 				Schema.GetConv2d(SchemaElement).Element);
 
+			return;
+		}
+
+		case EType::Sparse:
+		{
+			check(ObservationVectorSize == Schema.GetSparse(SchemaElement).Num);
+			Array::Set(OutObservationVectorMask, true);
+			return;
+		}
+
+		case EType::NamedSparse:
+		{
+			check(ObservationVectorSize == Schema.GetNamedSparse(SchemaElement).ElementNames.Num());
+			Array::Set(OutObservationVectorMask, true);
 			return;
 		}
 
@@ -3224,6 +3515,30 @@ namespace UE::Learning::Observation
 			return;
 		}
 
+		case EType::Sparse:
+		{
+			check(ObservationVectorSize == Schema.GetSparse(SchemaElement).Num);
+			check(ObservationVectorSize == ObservationDistributionVectorSize);
+			for (int32 Idx = 0; Idx < ObservationVectorSize; Idx++)
+			{
+				InOutObservationDistributionMin[Idx] = FMath::Min(InOutObservationDistributionMin[Idx], InObservationVector[Idx]);
+				InOutObservationDistributionMax[Idx] = FMath::Max(InOutObservationDistributionMax[Idx], InObservationVector[Idx]);
+			}
+			return;
+		}
+
+		case EType::NamedSparse:
+		{
+			check(ObservationVectorSize == Schema.GetNamedSparse(SchemaElement).ElementNames.Num());
+			check(ObservationVectorSize == ObservationDistributionVectorSize);
+			for (int32 Idx = 0; Idx < ObservationVectorSize; Idx++)
+			{
+				InOutObservationDistributionMin[Idx] = FMath::Min(InOutObservationDistributionMin[Idx], InObservationVector[Idx]);
+				InOutObservationDistributionMax[Idx] = FMath::Max(InOutObservationDistributionMax[Idx], InObservationVector[Idx]);
+			}
+			return;
+		}
+
 		default:
 		{
 			checkNoEntry();
@@ -3446,6 +3761,34 @@ namespace UE::Learning::Observation
 				Schema,
 				Schema.GetConv2d(SchemaElement).Element);
 
+			return;
+		}
+
+		case EType::Sparse:
+		{
+			check(ObservationVectorSize == Schema.GetSparse(SchemaElement).Num);
+			check(ObservationVectorSize == ObservationDistributionVectorSize);
+			for (int32 Idx = 0; Idx < ObservationVectorSize; Idx++)
+			{
+				InOutObservationVector[Idx] = FMath::Clamp(
+					InOutObservationVector[Idx],
+					ObservationDistributionMin[Idx],
+					ObservationDistributionMax[Idx]);
+			}
+			return;
+		}
+
+		case EType::NamedSparse:
+		{
+			check(ObservationVectorSize == Schema.GetNamedSparse(SchemaElement).ElementNames.Num());
+			check(ObservationVectorSize == ObservationDistributionVectorSize);
+			for (int32 Idx = 0; Idx < ObservationVectorSize; Idx++)
+			{
+				InOutObservationVector[Idx] = FMath::Clamp(
+					InOutObservationVector[Idx],
+					ObservationDistributionMin[Idx],
+					ObservationDistributionMax[Idx]);
+			}
 			return;
 		}
 

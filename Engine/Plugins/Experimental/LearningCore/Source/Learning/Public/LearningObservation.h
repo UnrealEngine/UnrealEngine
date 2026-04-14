@@ -29,16 +29,16 @@ namespace UE::Learning::Observation
 		// Vector of continuous float observations
 		Continuous = 1,
 
-		// Set of exclusive discrete actions
+		// Set of exclusive discrete observations
 		DiscreteExclusive = 2,
 
-		// Set of inclusive discrete actions
+		// Set of inclusive discrete observations
 		DiscreteInclusive = 3,
 
-		// Set of named exclusive discrete actions
+		// Set of named exclusive discrete observations
 		NamedDiscreteExclusive = 4,
 
-		// Set of named inclusive discrete actions
+		// Set of named inclusive discrete observations
 		NamedDiscreteInclusive = 5,
 
 		// Combination of multiple observations
@@ -64,6 +64,12 @@ namespace UE::Learning::Observation
 
 		// 2d convolution of another observation 
 		Conv2d = 13,
+
+		// Sparse continuous observation indexed by integers
+		Sparse = 14,
+
+		// Sparse continuous observation indexed by names
+		NamedSparse = 15,
 	};
 
 	enum class ENormalization : uint8
@@ -208,13 +214,6 @@ namespace UE::Learning::Observation
 		GELU = 3,
 	};
 
-	/** Enum of Padding Mode */
-	enum class EPaddingMode : uint8
-	{
-		Zeros = 0,
-		Circular = 1,
-	};
-
 	struct FSchemaEncodingParameters
 	{
 		// The sub-element.
@@ -228,6 +227,13 @@ namespace UE::Learning::Observation
 
 		// The activation function to use for encoding
 		EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ELU;
+	};
+
+	/** Enum of Padding Mode */
+	enum class EPaddingMode : uint8
+	{
+		Zeros = 0,
+		Circular = 1,
 	};
 
 	struct FSchemaConv1dParameters
@@ -290,6 +296,18 @@ namespace UE::Learning::Observation
 		EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ReLU;
 	};
 
+	struct FSchemaSparseParameters
+	{
+		// Number of values in the sparse observation
+		int32 Num = 0;
+	};
+
+	struct FSchemaNamedSparseParameters
+	{
+		// Names of the sparse observation elements.
+		TArrayView<const FName> ElementNames;
+	};
+
 	/**
 	 * Observation Schema
 	 *
@@ -313,6 +331,8 @@ namespace UE::Learning::Observation
 		UE_API FSchemaElement CreateEncoding(const FSchemaEncodingParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateConv1d(const FSchemaConv1dParameters Parameters, const FName Tag = NAME_None);
 		UE_API FSchemaElement CreateConv2d(const FSchemaConv2dParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateSparse(const FSchemaSparseParameters Parameters, const FName Tag = NAME_None);
+		UE_API FSchemaElement CreateNamedSparse(const FSchemaNamedSparseParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FSchemaContinuousParameters GetContinuous(const FSchemaElement Element) const;
 		UE_API FSchemaDiscreteExclusiveParameters GetDiscreteExclusive(const FSchemaElement Element) const;
@@ -327,6 +347,8 @@ namespace UE::Learning::Observation
 		UE_API FSchemaEncodingParameters GetEncoding(const FSchemaElement Element) const;
 		UE_API FSchemaConv1dParameters GetConv1d(const FSchemaElement Element) const;
 		UE_API FSchemaConv2dParameters GetConv2d(const FSchemaElement Element) const;
+		UE_API FSchemaSparseParameters GetSparse(const FSchemaElement Element) const;
+		UE_API FSchemaNamedSparseParameters GetNamedSparse(const FSchemaElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FSchemaElement Element) const;
@@ -466,6 +488,17 @@ namespace UE::Learning::Observation
 			EEncodingActivationFunction ActivationFunction = EEncodingActivationFunction::ReLU;
 		};
 
+		struct FSparseData
+		{
+			int32 Num = INDEX_NONE;
+		};
+
+		struct FNamedSparseData
+		{
+			int32 Num = INDEX_NONE;
+			int32 ElementsOffset = INDEX_NONE;
+		};
+
 		uint32 Generation = 0;
 
 		/** These have entries for each Schema Element */
@@ -490,6 +523,8 @@ namespace UE::Learning::Observation
 		TArray<FEncodingData> EncodingData;
 		TArray<FConv1dData> Conv1dData;
 		TArray<FConv2dData> Conv2dData;
+		TArray<FSparseData> SparseData;
+		TArray<FNamedSparseData> NamedSparseData;
 
 		/** This is an array of all the SubElements and their names, referenced by other elements */
 		TArray<FName> SubElementNames;
@@ -595,6 +630,24 @@ namespace UE::Learning::Observation
 		FObjectElement Element;
 	};
 
+	struct FObjectSparseParameters
+	{
+		// Indices of the sparse observations.
+		TArrayView<const int32> DiscreteIndices;
+
+		// Sparse observation values
+		TArrayView<const float> Values;
+	};
+
+	struct FObjectNamedSparseParameters
+	{
+		// Names of the sparse observations.
+		TArrayView<const FName> ElementNames;
+
+		// Sparse observation values
+		TArrayView<const float> Values;
+	};
+
 	/**
 	 * Observation Object
 	 *
@@ -618,6 +671,8 @@ namespace UE::Learning::Observation
 		UE_API FObjectElement CreateEncoding(const FObjectEncodingParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateConv1d(const FObjectConv1dParameters Parameters, const FName Tag = NAME_None);
 		UE_API FObjectElement CreateConv2d(const FObjectConv2dParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateSparse(const FObjectSparseParameters Parameters, const FName Tag = NAME_None);
+		UE_API FObjectElement CreateNamedSparse(const FObjectNamedSparseParameters Parameters, const FName Tag = NAME_None);
 
 		UE_API FObjectContinuousParameters GetContinuous(const FObjectElement Element) const;
 		UE_API FObjectDiscreteExclusiveParameters GetDiscreteExclusive(const FObjectElement Element) const;
@@ -632,6 +687,8 @@ namespace UE::Learning::Observation
 		UE_API FObjectEncodingParameters GetEncoding(const FObjectElement Element) const;
 		UE_API FObjectConv1dParameters GetConv1d(const FObjectElement Element) const;
 		UE_API FObjectConv2dParameters GetConv2d(const FObjectElement Element) const;
+		UE_API FObjectSparseParameters GetSparse(const FObjectElement Element) const;
+		UE_API FObjectNamedSparseParameters GetNamedSparse(const FObjectElement Element) const;
 
 		// Checks if the given element is valid
 		UE_API bool IsValid(const FObjectElement Element) const;
@@ -807,7 +864,7 @@ namespace UE::Learning::Observation
 	 * @param Schema					Observation Schema
 	 * @param SchemaElement				Observation Schema Element
 	 */
-	UE_API void GetContinuousActionVectorMask(
+	UE_API void GetContinuousObservationVectorMask(
 		TLearningArrayView<1, bool> OutObservationVectorMask,
 		const TLearningArrayView<1, const float> InObservationVector,
 		const FSchema& Schema,
