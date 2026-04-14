@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Features/FilterAreaCommandBinder.h"
+#include "Features/FilterModeConfigManager.h"
 #include "Features/LinkedFilterStatePreserver.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Templates/SharedPointer.h"
@@ -43,10 +44,13 @@ private:
 	const TSharedRef<FLinkedFilterViewModel> FilterModel;
 	
 	/** Handles the commands that operate on the filter area on a whole. */
-	FFilterAreaCommandBinder CommandBinder;
+	const FFilterAreaCommandBinder CommandBinder;
 	
 	/** Copies the filter state from the linked to the unlinked filter bar on switch. */
-	FLinkedFilterStatePreserver LinkedToUnlinkedCopier;
+	const FLinkedFilterStatePreserver LinkedToUnlinkedCopier;
+	
+	/** Saves and loads the filter mode. Example: if you had UI in instanced mode, when you restart the editor, it will be in instanced mode again. */
+	const FFilterModeConfigManager FilterModeConfigManager;
 };
 }
 
