@@ -27,365 +27,306 @@ public:
 		FAutomationTestBase::AddError(InError, StackOffset);
 	}
 
+	void VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
+		const TArrayView<const FStringView> PathsToAdd, const TArrayView<const FStringView> PathsToRemove = {}, const TArrayView<const FStringView> PathsToUpdate = {},
+		const TArrayView<UE::VersePathRegistry::FPathHandle> PathHandlesToRemove = {}, const TArrayView<UE::VersePathRegistry::FPathHandle> PathHandlesToUpdate = {});
+
 	void RunBuilderTests();
 	void RunAccessibilityTests();
+};
+
+void FVersePathRegistryTestsBase::VerifyAppendEvents(const UE::VersePathRegistry::FVersePathRegistry& Registry, const UE::VersePathRegistry::FRegistryEvents& Events,
+	const TArrayView<const FStringView> PathsToAdd, const TArrayView<const FStringView> PathsToRemove, const TArrayView<const FStringView> PathsToUpdate,
+	const TArrayView<UE::VersePathRegistry::FPathHandle> PathHandlesToRemove, const TArrayView<UE::VersePathRegistry::FPathHandle> PathHandlesToUpdate)
+{
+	using namespace UE::VersePathRegistry;
+
+	if (TestEqual(TEXT("Expected added path events"), Events.AddedPaths.Num(), PathsToAdd.Num()))
+	{
+		for (FPathHandle AddedPathHandle : Events.AddedPaths)
+		{
+			FPathData AddedPath;
+			TestTrue(TEXT("Added handles should be valid"), Registry.IsValidHandle(AddedPathHandle));
+			TestTrue(TEXT("Expect to be able to find added path data by event path handle"), Registry.TryGetPathData(AddedPathHandle, AddedPath));
+			TestTrue(TEXT("Expect added path data to match something that was added via builder"), PathsToAdd.Contains(AddedPath.Path));
+		}
+	}
+
+	if (TestEqual(TEXT("Expected removed path events"), Events.RemovedPaths.Num(), PathsToRemove.Num()))
+	{
+		for (const TPair<FPathHandle, FString>& Pair : Events.RemovedPaths)
+		{
+			const FPathHandle RemovedPathHandle = Pair.Key;
+			const FString RemovedPath = Pair.Value;
+			FPathData RemovedPathData;
+			TestTrue(TEXT("Expected to be able to find removed handle from registry"), PathHandlesToRemove.Contains(RemovedPathHandle));
+			TestFalse(TEXT("Removed handles should not be valid"), Registry.IsValidHandle(RemovedPathHandle));
+			TestFalse(TEXT("Expect to not be able to find a removed path data by event path handle"), Registry.TryGetPathData(RemovedPathHandle, RemovedPathData));
+			TestEqual(TEXT("Expect to not be able to find a removed path by event path"), Registry.FindPath(RemovedPath), FPathHandle::Null);
+		}
+	}
+	
+	if (TestEqual(TEXT("Expected updated path events"), Events.UpdatedPaths.Num(), PathsToUpdate.Num()))
+	{
+		for (TPair<FPathHandle, FPathHandle> UpdatedPathPair : Events.UpdatedPaths)
+		{
+			FPathData UpdatedPath;
+			const FPathHandle OldHandle = UpdatedPathPair.Key;
+			TestTrue(TEXT("Expected to be able to find old updated handle from registry"), PathHandlesToUpdate.Contains(OldHandle));
+			TestFalse(TEXT("Old updated handles should not be valid"), Registry.IsValidHandle(OldHandle));
+			TestFalse(TEXT("Expect to not be able to find a an old updated path data by event path handle"), Registry.TryGetPathData(OldHandle, UpdatedPath));
+
+			const FPathHandle NewHandle = UpdatedPathPair.Value;
+			TestTrue(TEXT("New updated handles should be valid"), Registry.IsValidHandle(NewHandle));
+			TestTrue(TEXT("Expect to be able to find added path data by event path handle"), Registry.TryGetPathData(NewHandle, UpdatedPath));
+			TestTrue(TEXT("Expect added path data to match something that was added via builder"), PathsToUpdate.Contains(UpdatedPath.Path));
+		}
+	}
 };
 
 void FVersePathRegistryTestsBase::RunBuilderTests()
 {
 	using namespace UE::VersePathRegistry;
-	struct FPathArgs
+
+	auto VerifyBuilderPathsAreRegistered = [this](const FVersePathRegistry& Registry, const FRegistryBuilder& RegistryBuilder)
+		{
+			for (const FRegistryBuilder::FPathDesc& Desc : RegistryBuilder.PathDescs)
+			{
+				FPathData PathData;
+				TestTrue(TEXT("Expected to find registered path data"), Registry.TryGetPathData(Desc.Path, PathData));
+				TestEqual(TEXT("Expected paths to match"), PathData.Path, Desc.Path);
+				TestEqual(TEXT("Expected Kinds to match"), PathData.Kind, Desc.Kind);
+
+				if (TestEqual(TEXT("Expected Parents to match"), PathData.Parent.IsNull(), Desc.Parent.IsEmpty()) && !Desc.Parent.IsEmpty())
+				{
+					FPathData ParentPathData;
+					TestTrue(TEXT("Expected to find registered parent data"), Registry.TryGetPathData(Desc.Parent, ParentPathData));
+					TestEqual(TEXT("Expected Parent paths to match"), ParentPathData.Path, Desc.Parent);
+				}
+			}
+		};
+
+	// Confirm that we can maintain builder per package and use those to rebuild a registry
+	const TCHAR* PackageA_ClassPath = TEXT("/Verse.org/Class");
+	const TCHAR* PackageA_ClassDataPath = TEXT("/Verse.org/Class/Data");
+	const TCHAR* PackageA_ClassFunctionPath = TEXT("/Verse.org/Class/Function");
+	const TCHAR* PackageA_ModulePath = TEXT("/Verse.org/Module");
+	const TCHAR* PackageA_ModuleFunctionPath = TEXT("/Verse.org/Module/Function");
+
+	// Theoretically, Verse won't let users publish code where two packages define the same verse paths. However,
+	// this isn't restricted by the language or compilation toolchain, and Epic internally does provide packages 
+	// with overlapping paths (i.e. two packages that define the same module) so the registry needs to support this 
+	// usecase, even if it will be minimalized in the future.
+	const TCHAR* SharedRootModulePath = TEXT("/Verse.org");
+	const TCHAR* SharedModulePath = TEXT("/Verse.org/SharedModule");
+
+	const TCHAR* PackageA_SharedModuleSubModulePath = TEXT("/Verse.org/SharedModule/PackageASubModule");
+	const TCHAR* PackageA_SharedModuleSubModuleClassPath = TEXT("/Verse.org/SharedModule/PackageASubModule/Class");
+	const TCHAR* PackageA_SharedModuleFunctionPath = TEXT("/Verse.org/SharedModule/PackageAFunction");
+	const TCHAR* PackageA_SharedModuleClassPath = TEXT("/Verse.org/SharedModule/PackageAClass");
+	const TCHAR* PackageA_SharedModuleClassDataPath = TEXT("/Verse.org/SharedModule/PackageAClass/Data");
+
+	FRegistryBuilder PackageABuilder(TEXT("PackageA"));
 	{
-		FStringView Path;
-		EPathKind Kind;
-		EAccess ReadAccess;
-		FPathHandle Parent = FPathHandle::Null;
-		FPathHandle ClassSuper = FPathHandle::Null;
-		TArrayView<FPathHandle> Interfaces = {};
-		EFlags Flags = EFlags::None;
-		TArrayView<FPathHandle> ReadScopeAccessPaths = {};
-	};
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = SharedRootModulePath, .Parent = {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_ClassPath, .Parent = SharedRootModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_ClassDataPath, .Parent = PackageA_ClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_ClassFunctionPath, .Parent = PackageA_ClassPath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal }));
 
-	// To consider: may make sense to move something like this into the Builder API directly so usage of the builder
-	// is more controlled and more easily identifies if someone accidentally pushes in invalid FPathData state.
-	auto RegisterPath = [this](const FVersePathRegistry& Registry, FRegistryBuilder& Builder, FPathArgs&& Args)
-		{
-			bool bAlreadyExists = false;
-			FPathHandle Handle;
-			if (Args.Parent.IsNull())
-			{
-				Handle = Builder.FindOrAddRootPath(Args.Path, &bAlreadyExists);
-			}
-			else if (!Args.Parent.IsBuilderHandle())
-			{
-				// If the parent is external, then still make this node a root, 
-				// as it implies a change to an external subtree
-				FPathData RegistryParent;
-				ensureMsgf(Registry.TryGetPathData(Args.Parent, RegistryParent), TEXT("If we are referring to a handle external to the builder then we must be certain it exists in the registry."));
-				Handle = Builder.FindOrAddRootPath(Args.Path, &bAlreadyExists);
-			}
-			else
-			{
-				Handle = Builder.FindOrAddPath(Args.Path, &bAlreadyExists);
-			}
-			TestFalse(TEXT("The test harness should only ever be registering new paths"), bAlreadyExists);
-			TestNotEqual(TEXT("Expected a valid PathHandle for registed path"), Handle, FPathHandle::Null);
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_ModulePath, .Parent = SharedRootModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_ModuleFunctionPath, .Parent = PackageA_ModulePath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal }));
 
-			FPathData& Data = Builder.GetPathDataForWrite(Handle);
-			Data.Path = Args.Path;
-			Data.Kind = Args.Kind;
-			Data.ReadAccess = Args.ReadAccess;
-			Data.Parent = Args.Parent;
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = SharedModulePath, .Parent = SharedRootModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_SharedModuleSubModulePath, .Parent = SharedModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_SharedModuleSubModuleClassPath, .Parent = PackageA_SharedModuleSubModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal }));
 
-			if (Data.Parent.IsBuilderHandle())
-			{
-				Builder.AddChild(Data.Parent, Handle);
-			}
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_SharedModuleFunctionPath, .Parent = SharedModulePath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_SharedModuleClassPath, .Parent = SharedModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageABuilder.RegisterPath(
+			{ .Path = PackageA_SharedModuleClassDataPath, .Parent = PackageA_SharedModuleClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal }));
+	}
 
-			check(Args.Interfaces.IsEmpty() || (Args.Kind == EPathKind::Class || Args.Kind == EPathKind::Interface));
-			Data.Interfaces = MoveTemp(Args.Interfaces);
+	const TCHAR* PackageB_ClassPath = TEXT("/Verse.org/ClassB");
+	const TCHAR* PackageB_ClassDataPath = TEXT("/Verse.org/ClassB/Data");
+	const TCHAR* PackageB_ClassFunctionPath = TEXT("/Verse.org/ClassB/Function");
+	const TCHAR* PackageB_ModulePath = TEXT("/Verse.org/ModuleB");
+	const TCHAR* PackageB_ModuleFunctionPath = TEXT("/Verse.org/ModuleB/Function");
 
-			check(!Args.ReadScopeAccessPaths.IsEmpty() || Args.ReadAccess != EAccess::Scoped);
-			Data.ClassSuper = Args.ClassSuper;
-			Data.ReadScopeAccessPaths = MoveTemp(Args.ReadScopeAccessPaths);
-			Data.Flags = Args.Flags;
-			return Handle;
-		};
+	const TCHAR* PackageB_SharedModuleSubModulePath = TEXT("/Verse.org/SharedModule/PackageBSubModule");
+	const TCHAR* PackageB_SharedModuleSubModuleClassPath = TEXT("/Verse.org/SharedModule/PackageBSubModule/Class");
+	const TCHAR* PackageB_SharedModuleFunctionPath = TEXT("/Verse.org/SharedModule/PackageBFunction");
+	const TCHAR* PackageB_SharedModuleClassPath = TEXT("/Verse.org/SharedModule/PackageBClass");
+	const TCHAR* PackageB_SharedModuleClassDataPath = TEXT("/Verse.org/SharedModule/PackageBClass/Data");
 
-	auto VerifyAppendedData = [this](FVersePathRegistry& Registry, FRegistryBuilder& RegistryBuilder)
-		{
-			TestGreaterEqual(TEXT("Appended to registry should have at least as many paths as we appended"), Registry.Num(), RegistryBuilder.Num());
-			for (int32 i = 0; i < RegistryBuilder.Registry.PathDatas.Num(); ++i)
-			{
-				if (i == 0)
-				{
-					// Reserved as invalid path data
-					continue;
-				}
-				const FPathData& BuilderPathData = RegistryBuilder.Registry.PathDatas[i];
-				TestNotEqual("PathData should never be EPathKind::Unknown", BuilderPathData.Kind, EPathKind::Unknown);
+	FRegistryBuilder PackageBBuilder(TEXT("PackageB"));
+	{
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = SharedRootModulePath, .Parent = {}, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_ClassPath, .Parent = SharedRootModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_ClassDataPath, .Parent = PackageB_ClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_ClassFunctionPath, .Parent = PackageB_ClassPath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal }));
 
-				FPathHandle RegistryPathHandle = Registry.FindPath(BuilderPathData.Path);
-				TestNotEqual(TEXT("Expect to find appended path data by path"), RegistryPathHandle, FPathHandle::Null);
-				FPathData RegistryPathData;
-				TestTrue(TEXT("Expect to be able to find PathData for appended paths"), Registry.TryGetPathData(RegistryPathHandle, RegistryPathData));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_ModulePath, .Parent = SharedRootModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_ModuleFunctionPath, .Parent = PackageB_ModulePath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal }));
 
-				TestEqual(TEXT("PathData::Path should match"), RegistryPathData.Path, BuilderPathData.Path);
-				TestEqual(TEXT("PathData::Access should match"), RegistryPathData.ReadAccess, BuilderPathData.ReadAccess);
-				TestEqual(TEXT("PathData::Kind should match"), RegistryPathData.Kind, BuilderPathData.Kind);
-				TestEqual(TEXT("PathData::Flags should match"), RegistryPathData.Flags, BuilderPathData.Flags);
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = SharedModulePath, .Parent = SharedRootModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_SharedModuleSubModulePath, .Parent = SharedModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_SharedModuleSubModuleClassPath, .Parent = PackageB_SharedModuleSubModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal }));
 
-				if (TestEqual(TEXT("PathData::Parent's nullness should match"),
-					!BuilderPathData.Parent.IsNull(), !RegistryPathData.Parent.IsNull())
-					&& !RegistryPathData.Parent.IsNull())
-				{
-					if (BuilderPathData.Parent.IsBuilderHandle())
-					{
-						FPathData RegistryParent;
-						const FPathData& BuilderParent = RegistryBuilder.GetPathData(BuilderPathData.Parent);
-						TestTrue(TEXT("Expect to find Parent from Registry"), Registry.TryGetPathData(RegistryPathData.Parent, RegistryParent));
-						TestEqual(TEXT("Parent's Path should match"), RegistryParent.Path, BuilderParent.Path);
-					}
-					else
-					{
-						TestEqual(TEXT("Parent handle should match identically when using an external handle"), BuilderPathData.Parent, RegistryPathData.Parent);
-					}
-				}
-
-				if (TestEqual(TEXT("PathData::UnionHandle's nullness should match"),
-					!BuilderPathData.ClassSuper.IsNull(), !RegistryPathData.ClassSuper.IsNull())
-					&& !RegistryPathData.ClassSuper.IsNull())
-				{
-					if (BuilderPathData.ClassSuper.IsBuilderHandle())
-					{
-						FPathData RegistryClassSuper;
-						const FPathData& BuilderClassSuper = RegistryBuilder.GetPathData(BuilderPathData.ClassSuper);
-						TestTrue(TEXT("Expect to find ClassSuper from Registry"), Registry.TryGetPathData(RegistryPathData.ClassSuper, RegistryClassSuper));
-						TestEqual(TEXT("Class Super's Path should match"), RegistryClassSuper.Path, BuilderClassSuper.Path);
-					}
-					else
-					{
-						TestEqual(TEXT("ClassSuper handle should match identically when using an external handle"), BuilderPathData.ClassSuper, RegistryPathData.ClassSuper);
-					}
-				}
-
-				if (TestEqual(TEXT("PathData::Interface.Num() should match"), RegistryPathData.Interfaces.Num(), BuilderPathData.Interfaces.Num()))
-				{
-					for (FPathHandle BuilderInterfaceHandle : BuilderPathData.Interfaces)
-					{
-						if (BuilderInterfaceHandle.IsBuilderHandle())
-						{
-							const FPathData& BuilderInterface = RegistryBuilder.GetPathData(BuilderInterfaceHandle);
-							FPathHandle RegistryInterfaceHandle = Registry.FindPath(BuilderInterface.Path);
-							TestTrue(TEXT("Expect to be able to find Interface handle"), RegistryPathData.Interfaces.Contains(RegistryInterfaceHandle));
-						}
-						else
-						{
-							TestTrue(TEXT("Interface handle should match identically when using an external handle"), RegistryPathData.Interfaces.Contains(BuilderInterfaceHandle));
-						}
-					}
-				}
-
-				if (TestEqual(TEXT("PathData::ScopeAccessPaths.Num() should match"), RegistryPathData.ReadScopeAccessPaths.Num(), BuilderPathData.ReadScopeAccessPaths.Num()))
-				{
-					for (const FPathHandle BuilderScopeAccessHandle : BuilderPathData.ReadScopeAccessPaths)
-					{
-						if (BuilderScopeAccessHandle.IsBuilderHandle())
-						{
-							const FPathData& BuilderScopeAccess = RegistryBuilder.GetPathData(BuilderScopeAccessHandle);
-							FPathHandle RegistryScopeAccessHandle = Registry.FindPath(BuilderScopeAccess.Path);
-							TestTrue(TEXT("Expect to be able to find ScopeAccessPaths handle"), RegistryPathData.ReadScopeAccessPaths.Contains(RegistryScopeAccessHandle));
-						}
-						else
-						{
-							TestTrue(TEXT("ScopeAccessPaths handle should match identically when using an external handle"), RegistryPathData.ReadScopeAccessPaths.Contains(BuilderScopeAccessHandle));
-						}
-					}
-				}
-			}
-		};
-
-	auto VerifyAppendEvents = [this](const FVersePathRegistry& Registry, const FRegistryEvents& Events,
-		const TArrayView<const FStringView> PathsToAdd, const TArrayView<const FStringView> PathsToRemove = {}, const TArrayView<const FStringView> PathsToUpdate = {},
-		const TArrayView<FPathHandle> PathHandlesToRemove = {}, const TArrayView<FPathHandle> PathHandlesToUpdate = {})
-		{
-			TestEqual(TEXT("Expected added path events"), Events.AddedPaths.Num(), PathsToAdd.Num());
-			for (FPathHandle AddedPathHandle : Events.AddedPaths)
-			{
-				FPathData AddedPath;
-				TestTrue(TEXT("Added handles should be valid"), Registry.IsValidHandle(AddedPathHandle));
-				TestTrue(TEXT("Expect to be able to find added path data by event path handle"), Registry.TryGetPathData(AddedPathHandle, AddedPath));
-				TestTrue(TEXT("Expect added path data to match something that was added via builder"), PathsToAdd.Contains(AddedPath.Path));
-			}
-			TestEqual(TEXT("Expected removed path events"), Events.RemovedPaths.Num(), PathsToRemove.Num());
-			for (FPathHandle RemovedPathHandle : Events.RemovedPaths)
-			{
-				FPathData RemovedPath;
-				TestTrue(TEXT("Expected to be able to find removed handle from registry"), PathHandlesToRemove.Contains(RemovedPathHandle));
-				TestFalse(TEXT("Removed handles should not be valid"), Registry.IsValidHandle(RemovedPathHandle));
-				TestFalse(TEXT("Expect to not be able to find a removed path data by event path handle"), Registry.TryGetPathData(RemovedPathHandle, RemovedPath));
-			}
-			TestEqual(TEXT("Expected updated path events"), Events.UpdatedPaths.Num(), PathsToUpdate.Num());
-			for (TPair<FPathHandle, FPathHandle> UpdatedPathPair : Events.UpdatedPaths)
-			{
-				FPathData UpdatedPath;
-				const FPathHandle OldHandle = UpdatedPathPair.Key;
-				TestTrue(TEXT("Expected to be able to find old updated handle from registry"), PathHandlesToUpdate.Contains(OldHandle));
-				TestFalse(TEXT("Old updated handles should not be valid"), Registry.IsValidHandle(OldHandle));
-				TestFalse(TEXT("Expect to not be able to find a an old updated path data by event path handle"), Registry.TryGetPathData(OldHandle, UpdatedPath));
-
-				const FPathHandle NewHandle = UpdatedPathPair.Value;
-				TestTrue(TEXT("New updated handles should be valid"), Registry.IsValidHandle(NewHandle));
-				TestTrue(TEXT("Expect to be able to find added path data by event path handle"), Registry.TryGetPathData(NewHandle, UpdatedPath));
-				TestTrue(TEXT("Expect added path data to match something that was added via builder"), PathsToUpdate.Contains(UpdatedPath.Path));
-			}
-		};
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_SharedModuleFunctionPath, .Parent = SharedModulePath, .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_SharedModuleClassPath, .Parent = SharedModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal }));
+		TestTrue(TEXT("Expect path registration to succeed"), PackageBBuilder.RegisterPath(
+			{ .Path = PackageB_SharedModuleClassDataPath, .Parent = PackageB_SharedModuleClassPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal }));
+	}
 
 	{
 		FRegistryEvents Events;
 		FVersePathRegistry Registry;
 		{
-			const TCHAR* ModulePath = TEXT("/Verse.org/Module");
-			const TCHAR* ModuleParentClassPath = TEXT("/Verse.org/Module/ParentClass");
-			const TCHAR* ModuleChildClassPath = TEXT("/Verse.org/Module/ChildClass");
-			const TCHAR* NestedModulePath = TEXT("/Verse.org/Module/NestedModule");
-			const TCHAR* NestedModuleParentClassPath = TEXT("/Verse.org/Module/NestedModule/ParentClass");
-			const TCHAR* NestedModuleChildClassPath = TEXT("/Verse.org/Module/NestedModule/ChildClass");
-			const TCHAR* OtherModulePath = TEXT("/Verse.org/OtherModule");
-			const TCHAR* OtherModuleParentClassPath = TEXT("/Verse.org/OtherModule/ParentClass");
-			const TCHAR* OtherModuleChildClassPath = TEXT("/Verse.org/OtherModule/ChildClass");
-			const TCHAR* OtherNestedModuleToUpdatePath = TEXT("/Verse.org/OtherModule/ModuleToUpdate");
-			const TCHAR* OtherNestedModuleClassToRemovePath = TEXT("/Verse.org/OtherModule/ModuleToUpdate/ClassToRemove");
+			Registry.Append(PackageABuilder, &Events);
+			VerifyBuilderPathsAreRegistered(Registry, PackageABuilder);
 
-			// Add to an empty registry
+			TArray<const FStringView> ExpectedAddedPackages =
 			{
-				TArray<const FStringView> PathsToAdd = { ModulePath, ModuleParentClassPath, ModuleChildClassPath,
-				NestedModulePath, NestedModuleParentClassPath, NestedModuleChildClassPath };
+				PackageA_ClassPath, PackageA_ClassDataPath, PackageA_ClassFunctionPath,
+				PackageA_ModulePath, PackageA_ModuleFunctionPath,
+				SharedRootModulePath, SharedModulePath,
+				PackageA_SharedModuleSubModulePath, PackageA_SharedModuleSubModuleClassPath, PackageA_SharedModuleFunctionPath,
+				PackageA_SharedModuleClassPath, PackageA_SharedModuleClassDataPath
+			};
+			VerifyAppendEvents(Registry, Events, ExpectedAddedPackages);
 
-				FRegistryBuilder RegistryBuilder;
-				FPathHandle Module = RegisterPath(Registry, RegistryBuilder, { .Path = ModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-				FPathHandle ModuleParentClass = RegisterPath(Registry, RegistryBuilder, { .Path = ModuleParentClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = Module });
-				RegisterPath(Registry, RegistryBuilder, { .Path = ModuleChildClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = Module, .ClassSuper = ModuleParentClass });
-
-				FPathHandle NestedModule = RegisterPath(Registry, RegistryBuilder, { .Path = NestedModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public, .Parent = Module });
-				FPathHandle NestedParentClass = RegisterPath(Registry, RegistryBuilder, { .Path = NestedModuleParentClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = NestedModule });
-				RegisterPath(Registry, RegistryBuilder, { .Path = NestedModuleChildClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = NestedModule, .ClassSuper = NestedParentClass });
-
-				TestEqual(TEXT("Empty registry should have no paths"), Registry.Num(), 0);
-				for (FStringView PathToAdd : PathsToAdd)
-				{
-					TestEqual(TEXT("Expect to not find path in empty registry"), Registry.FindPath(PathToAdd), FPathHandle::Null);
-				}
-
-				Events.Reset();
-				Registry.Append(RegistryBuilder, &Events);
-
-				VerifyAppendedData(Registry, RegistryBuilder);
-				VerifyAppendEvents(Registry, Events, PathsToAdd);
-			}
-
-			// Add to existing registry only new paths and confirm no mutations
-			{
-				TArray<const FStringView> PathsToAdd =
-				{ OtherModulePath, OtherModuleParentClassPath, OtherNestedModuleToUpdatePath, OtherNestedModuleClassToRemovePath };
-
-				FRegistryBuilder RegistryBuilder;
-				FPathHandle OtherModule = RegisterPath(Registry, RegistryBuilder, { .Path = OtherModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-				RegisterPath(Registry, RegistryBuilder, { .Path = OtherModuleParentClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = OtherModule });
-				FPathHandle NestedModuleToUpdate = RegisterPath(Registry, RegistryBuilder, { .Path = OtherNestedModuleToUpdatePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public, .Parent = OtherModule });
-				RegisterPath(Registry, RegistryBuilder, { .Path = OtherNestedModuleClassToRemovePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = NestedModuleToUpdate });
-
-				TestNotEqual(TEXT("Registry should have paths from previous append"), Registry.Num(), 0);
-				for (FStringView PathToAdd : PathsToAdd)
-				{
-					TestEqual(TEXT("Expect to not find path in empty registry"), Registry.FindPath(PathToAdd), FPathHandle::Null);
-				}
-
-				Events.Reset();
-				Registry.Append(RegistryBuilder, &Events);
-
-				VerifyAppendedData(Registry, RegistryBuilder);
-				VerifyAppendEvents(Registry, Events, PathsToAdd);
-			}
-
-			// Mutate existing paths
-			// - Adds new parent and child classes to existing modules
-			// - Adds new new child class to existing parent in existing module
-			// - Adds new nested module and parent and child class within an existing module
-			// - Add new global module and data member
-			{
-				// Adding /Verse.org/Module will trim everything underneath it if not re-added to the builder
-				const TCHAR* NewModuleParentClassPath = TEXT("/Verse.org/Module/NewParentClass");
-				const TCHAR* NewModuleChildClassPath = TEXT("/Verse.org/Module/NewChildClass");
-				const TCHAR* NewOtherModuleChildClassPath = TEXT("/Verse.org/OtherModule/OtherChildClass");
-				const TCHAR* NewOtherNestedModulePath = TEXT("/Verse.org/OtherModule/OtherNestedModule");
-				const TCHAR* NewOtherNestedParentClassPath = TEXT("/Verse.org/OtherModule/OtherNestedModule/ParentClass");
-				const TCHAR* NewOtherNestedChildClassPath = TEXT("/Verse.org/OtherModule/OtherNestedModule/ChildClass");
-				const TCHAR* NewClassUnderUpdatedModulePath = TEXT("/Verse.org/OtherModule/ModuleToUpdate/NewClass");
-				const TCHAR* NewGlobalModulePath = TEXT("/Verse.org/Globals");
-				const TCHAR* NewGlobalModuleDataPath = TEXT("/Verse.org/Globals/GlobalData");
-
-				TArray<const FStringView> PathsToUpdate = { OtherNestedModuleToUpdatePath };
-				TArray<const FStringView> PathsToRemove = { OtherNestedModuleClassToRemovePath };
-				TArray<const FStringView> PathsToAdd = { NewModuleParentClassPath, NewModuleChildClassPath, NewOtherModuleChildClassPath,
-					NewOtherNestedModulePath, NewOtherNestedParentClassPath, NewOtherNestedChildClassPath, NewGlobalModulePath,
-					NewGlobalModuleDataPath, NewClassUnderUpdatedModulePath };
-
-				// We have special cases marked below. In those cases we push non-builder handles into builder FPathData. This way we can create new paths with 
-				// references to existing paths without causing the existing paths to be updated when appending.
-				FRegistryBuilder RegistryBuilder;
-				FPathHandle Module = Registry.FindPath(ModulePath); // special case, handle from registry mixed into builder
-				FPathHandle NewModuleParentClass = RegisterPath(Registry, RegistryBuilder, { .Path = NewModuleParentClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = Module });
-				FPathHandle NewModuleChildClass = RegisterPath(Registry, RegistryBuilder, { .Path = NewModuleChildClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = Module, .ClassSuper = NewModuleParentClass });
-				FPathHandle OtherModule = Registry.FindPath(OtherModulePath); // special case, handle from registry mixed into builder
-				FPathHandle OtherModuleParentClass = Registry.FindPath(OtherModuleParentClassPath); // special case, handle from registry mixed into builder
-
-				// Update a module, but add in a new class. The updated module will cull all nodes under it causing a removal
-				FPathHandle OtherNestedModuleToUpdate = RegisterPath(Registry, RegistryBuilder, { .Path = OtherNestedModuleToUpdatePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public, .Parent = Module });
-				RegisterPath(Registry, RegistryBuilder, { .Path = NewClassUnderUpdatedModulePath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = OtherNestedModuleToUpdate });
-
-				FPathHandle NewOtherModuleOtherChildClass = RegisterPath(Registry, RegistryBuilder,
-					{ .Path = NewOtherModuleChildClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = OtherModule,
-					.ClassSuper = OtherModuleParentClass // special case, handle from registry mixed into builder (OtherModule and OtherModuleParentClass)
-					});
-
-				FPathHandle NewOtherNestedModule = RegisterPath(Registry, RegistryBuilder, { .Path = NewOtherNestedModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public, .Parent = OtherModule });
-				FPathHandle NewOtherModuleParentClass = RegisterPath(Registry, RegistryBuilder, { .Path = NewOtherNestedParentClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = NewOtherNestedModule });
-				RegisterPath(Registry, RegistryBuilder, { .Path = NewOtherNestedChildClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = NewOtherNestedModule, .ClassSuper = NewOtherModuleParentClass });
-				FPathHandle NewGlobalModule = RegisterPath(Registry, RegistryBuilder, { .Path = NewGlobalModulePath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-				RegisterPath(Registry, RegistryBuilder, { .Path = NewGlobalModuleDataPath, .Kind = EPathKind::Data, .ReadAccess = EAccess::Public, .Parent = NewGlobalModule });
-
-
-				TestNotEqual(TEXT("Registry should have paths from previous append"), Registry.Num(), 0);
-				for (FStringView PathToAdd : PathsToAdd)
-				{
-					TestEqual(TEXT("Expect to not find path in empty registry"), Registry.FindPath(PathToAdd), FPathHandle::Null);
-				}
-				TArray<FPathHandle> PathHandlesToBeRemoved;
-				PathHandlesToBeRemoved.Reserve(PathsToRemove.Num());
-				for (FStringView PathToRemove : PathsToRemove)
-				{
-					PathHandlesToBeRemoved.Add(Registry.FindPath(PathToRemove));
-					TestNotEqual(TEXT("Expected to find path to remove in registry"), PathHandlesToBeRemoved.Last(), FPathHandle::Null);
-				}
-				TArray<FPathHandle> PathHandlesToBeUpdated;
-				PathHandlesToBeUpdated.Reserve(PathsToUpdate.Num());
-				for (FStringView PathToUpdate : PathsToUpdate)
-				{
-					PathHandlesToBeUpdated.Add(Registry.FindPath(PathToUpdate));
-					TestNotEqual(TEXT("Expected to find path to remove in registry"), PathHandlesToBeUpdated.Last(), FPathHandle::Null);
-				}
-
-				Events.Reset();
-				Registry.Append(RegistryBuilder, &Events);
-
-				VerifyAppendedData(Registry, RegistryBuilder);
-				VerifyAppendEvents(Registry, Events, PathsToAdd, PathsToRemove, PathsToUpdate, PathHandlesToBeRemoved, PathHandlesToBeUpdated);
-			}
+			// Register the same package on top of the same registry should produce the same results
+			Registry.Append(PackageABuilder, &Events);
+			VerifyBuilderPathsAreRegistered(Registry, PackageABuilder);
+			TestEqual(TEXT("Expected to have the exact same number of paths registered as the builder."), Registry.Num(), PackageABuilder.Num());
 		}
 	}
 
-	// Confirm we can append to the registry when we have FPathData that refer to 
+	// Appending two package builders in different orders shouldn't matter when rebuilding a registry from builders
 	{
-		FVersePathRegistry Registry;
+		FRegistryEvents Events;
+		FVersePathRegistry RegistryAThenB;
+		{
+			RegistryAThenB.Append(PackageABuilder, &Events);
+			VerifyBuilderPathsAreRegistered(RegistryAThenB, PackageABuilder);
 
-		const TCHAR* ModuleAPath = TEXT("/Verse.org/ModuleA");
-		const TCHAR* ModuleAParentClassPath = TEXT("/Verse.org/ModuleA/ParentClass");
-		const TCHAR* ModuleBPath = TEXT("/Verse.org/ModuleB");
-		const TCHAR* ModuleBChildClassPath = TEXT("/Verse.org/ModuleB/ChildClass");
+			TArray<const FStringView> ExpectedAddedPackages =
+			{
+				PackageA_ClassPath, PackageA_ClassDataPath, PackageA_ClassFunctionPath,
+				PackageA_ModulePath, PackageA_ModuleFunctionPath,
+				SharedRootModulePath, SharedModulePath,
+				PackageA_SharedModuleSubModulePath, PackageA_SharedModuleSubModuleClassPath, PackageA_SharedModuleFunctionPath,
+				PackageA_SharedModuleClassPath, PackageA_SharedModuleClassDataPath
+			};
+			VerifyAppendEvents(RegistryAThenB, Events, ExpectedAddedPackages);
+		}
+		{
+			RegistryAThenB.Append(PackageBBuilder, &Events);
+			VerifyBuilderPathsAreRegistered(RegistryAThenB, PackageBBuilder);
+			TArray<const FStringView> ExpectedAddedPackages =
+			{
+				PackageB_ClassPath, PackageB_ClassDataPath, PackageB_ClassFunctionPath,
+				PackageB_ModulePath, PackageB_ModuleFunctionPath,
+				// SharedRootModulePath, SharedModulePath, <-- Should already have been registered
+				PackageB_SharedModuleSubModulePath, PackageB_SharedModuleSubModuleClassPath, PackageB_SharedModuleFunctionPath,
+				PackageB_SharedModuleClassPath, PackageB_SharedModuleClassDataPath
+			};
+			TArray<const FStringView> ExpectedRemovedPackages = { };
+			TArray<const FStringView> ExpectedUpdatedPackages = { };
+			VerifyAppendEvents(RegistryAThenB, Events, ExpectedAddedPackages, ExpectedRemovedPackages, ExpectedUpdatedPackages);
 
-		FRegistryBuilder RegistryBuilder;
-		// Register the child class's root first so when we append, we will deal with all paths here first and see the internal reference to 
-		// the child class's parent which we won't have processed yet. Confirms that the Registry.Append function can properly handle fixing up
-		// internal references that appear in an order that doesn't match root subtree iteration order.
-		FPathHandle ModuleB = RegisterPath(Registry, RegistryBuilder, { .Path = ModuleBPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		FPathHandle ModuleA = RegisterPath(Registry, RegistryBuilder, { .Path = ModuleAPath, .Kind = EPathKind::Module, .ReadAccess = EAccess::Public });
-		FPathHandle ParentClass = RegisterPath(Registry, RegistryBuilder, { .Path = ModuleAParentClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = ModuleA });
-		RegisterPath(Registry, RegistryBuilder, { .Path = ModuleBChildClassPath, .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Parent = ModuleB, .ClassSuper = ParentClass });
+			// Since we expect no packages to have been removed, ensure we still have all the first builders packages in the registry
+			VerifyBuilderPathsAreRegistered(RegistryAThenB, PackageABuilder);
+		}
 
-		Registry.Append(RegistryBuilder);
+		FVersePathRegistry RegistryBThenA;
+		{
+			RegistryBThenA.Append(PackageBBuilder, &Events);
+			VerifyBuilderPathsAreRegistered(RegistryBThenA, PackageBBuilder);
 
-		VerifyAppendedData(Registry, RegistryBuilder);
+			TArray<const FStringView> ExpectedAddedPackages =
+			{
+				PackageB_ClassPath, PackageB_ClassDataPath, PackageB_ClassFunctionPath,
+				PackageB_ModulePath, PackageB_ModuleFunctionPath,
+				SharedRootModulePath, SharedModulePath,
+				PackageB_SharedModuleSubModulePath, PackageB_SharedModuleSubModuleClassPath, PackageB_SharedModuleFunctionPath,
+				PackageB_SharedModuleClassPath, PackageB_SharedModuleClassDataPath
+			};
+			VerifyAppendEvents(RegistryBThenA, Events, ExpectedAddedPackages);
+		}
+		{
+			RegistryBThenA.Append(PackageABuilder, &Events);
+			VerifyBuilderPathsAreRegistered(RegistryBThenA, PackageABuilder);
+			TArray<const FStringView> ExpectedAddedPackages =
+			{
+				PackageA_ClassPath, PackageA_ClassDataPath, PackageA_ClassFunctionPath,
+				PackageA_ModulePath, PackageA_ModuleFunctionPath,
+				// SharedRootModulePath, SharedModulePath, <-- Should already have been registered
+				PackageA_SharedModuleSubModulePath, PackageA_SharedModuleSubModuleClassPath, PackageA_SharedModuleFunctionPath,
+				PackageA_SharedModuleClassPath, PackageA_SharedModuleClassDataPath
+			};
+			TArray<const FStringView> ExpectedRemovedPackages = { };
+			TArray<const FStringView> ExpectedUpdatedPackages =	{ };
+			VerifyAppendEvents(RegistryBThenA, Events, ExpectedAddedPackages, ExpectedRemovedPackages, ExpectedUpdatedPackages);
+
+			// Since we expect no packages to have been removed, ensure we still have all the first builders packages in the registry
+			VerifyBuilderPathsAreRegistered(RegistryBThenA, PackageBBuilder);
+		}
+
+		if (TestEqual(TEXT("The order of appends should not affect the final path count"), RegistryAThenB.Num(), RegistryBThenA.Num()))
+		{
+			for (const TPair<FString, uint32>& Pair : RegistryAThenB.PathToPathDataIndex)
+			{
+				const FString& PathA = Pair.Key;
+				const FPathData& PathDataA = RegistryAThenB.PathDatas[Pair.Value];
+
+				FPathData PathDataB;
+				if (TestTrue(TEXT("Expected to find registered path data"), RegistryBThenA.TryGetPathData(PathA, PathDataB)))
+				{
+					TestEqual(TEXT("Expected Path to match"), PathDataA.Path, PathDataB.Path);
+					TestEqual(TEXT("Expected Kind to match"), PathDataA.Kind, PathDataB.Kind);
+					TestEqual(TEXT("Expected ReadAccess to match"), PathDataA.ReadAccess, PathDataB.ReadAccess);
+					TestEqual(TEXT("Expected WriteAccess to match"), PathDataA.WriteAccess, PathDataB.WriteAccess);
+					TestEqual(TEXT("Expected ConstructorAccess to match"), PathDataA.ConstructorAccess, PathDataB.ConstructorAccess);
+
+					if (TestEqual(TEXT("Expected Parent nullness to match"), PathDataA.Parent.IsNull(), PathDataB.Parent.IsNull()) && !PathDataA.Parent.IsNull())
+					{
+						FPathData ParentDataA;
+						TestTrue(TEXT("Expected to find registered parent path data"), RegistryAThenB.TryGetPathData(PathDataA.Parent, ParentDataA));
+						FPathData ParentDataB;
+						TestTrue(TEXT("Expected to find registered parent path data"), RegistryBThenA.TryGetPathData(PathDataB.Parent, ParentDataB));
+						TestEqual(TEXT("Expected Path to match"), ParentDataA.Path, ParentDataB.Path);
+						TestEqual(TEXT("Expected Kind to match"), ParentDataA.Kind, ParentDataB.Kind);
+						TestEqual(TEXT("Expected ReadAccess to match"), ParentDataA.ReadAccess, ParentDataB.ReadAccess);
+						TestEqual(TEXT("Expected WriteAccess to match"), ParentDataA.WriteAccess, ParentDataB.WriteAccess);
+						TestEqual(TEXT("Expected ConstructorAccess to match"), ParentDataA.ConstructorAccess, ParentDataB.ConstructorAccess);
+						TestEqual(TEXT("Expected Parent to match"), ParentDataA.Parent.IsNull(), ParentDataB.Parent.IsNull());
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -402,23 +343,7 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 			TOptional<bool> bCanWrite;
 			TOptional<bool> bCanConstruct;
 		};
-		struct FTestPathData
-		{
-			FString Path;
-			FString Parent;
-			EPathKind Kind;
-			EAccess ReadAccess = EAccess::Private; // ReadAccess when IsVar(), otherwise ReadWrite
-			EAccess WriteAccess = EAccess::Private;
-			EAccess ConstructorAccess = EAccess::Private;
-			TArray<FString> ReadScopeAccessPaths;
-			TArray<FString> WriteScopeAccessPaths;
-			TArray<FString> ConstructorScopeAccessPaths;
-			FString ClassSuper;
-			FString TypeAliasTarget;
-			TArray<FString> Interfaces;
-			EFlags Flags;
-		};
-		TArray<FTestPathData> RegisteredPaths;
+		TArray<FRegistryBuilder::FPathDesc> RegisteredPaths;
 		TArray<FTest> Tests;
 	};
 
@@ -427,23 +352,24 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 		{
 			.RegisteredPaths =
 			{
-					/*
-						A := class:
-							myMember<public>:int
-						B := class:
-							myFunction(param:A):int=
-								param.myMember
-					*/
-					{ .Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
-					{ .Path = TEXT("/Verse.org/A/myMember"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Public },
-					{ .Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
-					{ .Path = TEXT("/Verse.org/B/myFunction"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
-				},
-				.Tests =
-				{
-					{ .Context = TEXT("/Verse.org/A"), .Target = TEXT("/Verse.org/A/myMember"), .bCanRead = true },
-					{ .Context = TEXT("/Verse.org/B/myFunction"), .Target = TEXT("/Verse.org/A/myMember"), .bCanRead = true },
-				}
+				/*
+					A := class:
+						myMember<public>:int
+					B := class:
+						myFunction(param:A):int=
+							param.myMember
+				*/
+				{ .Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{ .Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path = TEXT("/Verse.org/A/myMember"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Public },
+				{ .Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{ .Path = TEXT("/Verse.org/B/myFunction"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
+			},
+			.Tests =
+			{
+				{ .Context = TEXT("/Verse.org/A"), .Target = TEXT("/Verse.org/A/myMember"), .bCanRead = true },
+				{ .Context = TEXT("/Verse.org/B/myFunction"), .Target = TEXT("/Verse.org/A/myMember"), .bCanRead = true },
+			}
 		},
 		{
 			.RegisteredPaths =
@@ -455,9 +381,10 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						myFunction():int=
 							myMember1
 				*/
-				{.Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal  },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/A/myMember"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Private  },
-				{.Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"), },
+				{.Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"), },
 				{.Path = TEXT("/Verse.org/B/myFunction"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
 			.Tests =
@@ -476,9 +403,10 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						myFunction():int=
 							myMember
 				*/
-				{.Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/A/myMember"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Private },
-				{.Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"),  },
+				{.Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"),  },
 				{.Path = TEXT("/Verse.org/B/myFunction"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
 			.Tests =
@@ -498,9 +426,10 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						myFunction():int=
 							myFunction()
 				*/
-				{.Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/A/myFunction"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Private },
-				{.Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"), },
+				{.Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"), },
 				{.Path = TEXT("/Verse.org/B/myFunction"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
 			.Tests =
@@ -519,9 +448,10 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						myFunction():int=
 							myMember
 				*/
-				{.Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/A/myMember"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Protected },
-				{.Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"),  },
+				{.Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/A"),  },
 				{.Path = TEXT("/Verse.org/B/myFunction"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
 			.Tests =
@@ -540,9 +470,10 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 		                myFunction(param:A):int=
 		                    param.myMember
 		        */
-		        { .Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+		        { .Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 		        { .Path = TEXT("/Verse.org/A/myMember"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Protected },
-		        { .Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
+		        { .Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{ .Path = TEXT("/Verse.org/B/myFunction"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 		    },
 		    .Tests = 
@@ -564,7 +495,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 								myFunction(a:A):int=
 									a.myMember
 				*/
-				{.Path = TEXT("/Verse.org/X"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal,  },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/X"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal,  },
 				{.Path = TEXT("/Verse.org/X/A"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal},
 				{.Path = TEXT("/Verse.org/X/A/myMember"), .Parent = TEXT("/Verse.org/X/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/B"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, },
@@ -594,10 +526,11 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 								myFunction(a:A):int=
 									a.myMember
 				*/
-				{.Path = TEXT("/Verse.org/X"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/X"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A/myMember"), .Parent = TEXT("/Verse.org/X/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal },
-				{.Path = TEXT("/Verse.org/Y"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org/Y"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B"), .Parent = TEXT("/Verse.org/Y"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B/myFunction"), .Parent = TEXT("/Verse.org/Y/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
@@ -622,7 +555,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 								myOtherFunction():int=
 									myFunction()
 				*/
-				{.Path = TEXT("/Verse.org/X"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/X"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A/myFunction"), .Parent = TEXT("/Verse.org/X/A"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/B"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/X/A") },
@@ -646,10 +580,11 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 					B<public> := module:
 						class_in_B<scoped{A}> := class:
 				*/
-				{.Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/A/class_in_A"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/A/class_in_A/myB"), .Parent = TEXT("/Verse.org/A/class_in_A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Private },
-				{.Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/B/class_in_B"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Scoped, .ReadScopeAccessPaths = {TEXT("/Verse.org/A")}},
 			},
 			.Tests =
@@ -681,10 +616,11 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 					B<public> := module:
 						class_in_B := class:
 				*/
-				{.Path = TEXT("/Verse.org/A"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/A"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/A/class_in_A"), .Parent = TEXT("/Verse.org/A"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/A/class_in_A/myB"), .Parent = TEXT("/Verse.org/A/class_in_A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Private },
-				{.Path = TEXT("/Verse.org/B"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org/B"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/B/class_in_B"), .Parent = TEXT("/Verse.org/B"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 			},
 			.Tests =
@@ -718,7 +654,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							X := A { }
 							set X.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Public, .WriteAccess = EAccess::Public, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/foo"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
@@ -740,7 +677,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							X := A { }
 							set X.IntArray = array{1,2,3} # V3509: This assignment expects a value of type false, but the assigned value is an incompatible value of type []type{_X:int where 1 <= _X, _X <= 3}.
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Public, .WriteAccess = EAccess::Private, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/foo"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
@@ -761,7 +699,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							X := A { }
 							set X.IntArray = array{1,2,3} # V3593: Invalid access of private data 
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Private, .WriteAccess = EAccess::Public, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/foo"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
@@ -783,7 +722,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							X := A { }
 							set X.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal, .WriteAccess = EAccess::Public, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/foo"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
@@ -803,7 +743,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							foo():void =
 								set A{}.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Private, .WriteAccess = EAccess::Public, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/A/foo"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
@@ -823,7 +764,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						foo():void =
 							set A{}.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal, .WriteAccess = EAccess::Protected, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/foo"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
@@ -843,7 +785,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							foo():void =
 								set A{}.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal, .WriteAccess = EAccess::Protected, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/A/foo"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
@@ -864,7 +807,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							foo():void =
 								set A{}.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/Module"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/Module"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/Module/A/IntArray"), .Parent = TEXT("/Verse.org/Module/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal, .WriteAccess = EAccess::Protected, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/Module/B"), .Parent = TEXT("/Verse.org/Module"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal, .ClassSuper = TEXT("/Verse.org/Module/A") },
@@ -886,7 +830,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						foo():void =
 							set ModuleA.A{}.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/ModuleA"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/ModuleA"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/ModuleA/A"), .Parent = TEXT("/Verse.org/ModuleA"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/ModuleA/A/IntArray"), .Parent = TEXT("/Verse.org/ModuleA/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Public, .WriteAccess = EAccess::Internal, .Flags = EFlags::Var },
 				{.Path = TEXT("/Verse.org/ModuleB"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
@@ -908,10 +853,11 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						foo():void =
 							set ModuleA.A{}.IntArray = array{1,2,3}
 				*/
-				{.Path = TEXT("/Verse.org/ModuleA"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/ModuleA"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/ModuleA/A"), .Parent = TEXT("/Verse.org/ModuleA"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/ModuleA/A/IntArray"), .Parent = TEXT("/Verse.org/ModuleA/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal, .WriteAccess = EAccess::Public, .Flags = EFlags::Var },
-				{.Path = TEXT("/Verse.org/ModuleB"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
+				{.Path = TEXT("/Verse.org/ModuleB"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/ModuleB/foo"), .Parent = TEXT("/Verse.org/ModuleB"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
 			.Tests =
@@ -933,10 +879,11 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							myFunction(a:X.A):void=
 								X.A{}
 				*/
-				{.Path = TEXT("/Verse.org/X"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/X"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Public },
 				{.Path = TEXT("/Verse.org/X/A/myMember"), .Parent = TEXT("/Verse.org/X/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal },
-				{.Path = TEXT("/Verse.org/Y"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org/Y"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B"), .Parent = TEXT("/Verse.org/Y"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B/myFunction"), .Parent = TEXT("/Verse.org/Y/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
@@ -962,10 +909,11 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							myFunction(a:X.A):void=
 								X.A{}
 				*/
-				{.Path = TEXT("/Verse.org/X"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/X"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A/myMember"), .Parent = TEXT("/Verse.org/X/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal },
-				{.Path = TEXT("/Verse.org/Y"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org/Y"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B"), .Parent = TEXT("/Verse.org/Y"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B/myFunction"), .Parent = TEXT("/Verse.org/Y/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
@@ -989,10 +937,11 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 							myFunction(a:X.A):void=
 								X.A{}
 				*/
-				{.Path = TEXT("/Verse.org/X"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/X"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .ConstructorAccess = EAccess::Scoped, .ConstructorScopeAccessPaths = {TEXT("/Verse.org/Y")}},
 				{.Path = TEXT("/Verse.org/X/A/myMember"), .Parent = TEXT("/Verse.org/X/A"), .Kind = EPathKind::Data, .ReadAccess = EAccess::Internal },
-				{.Path = TEXT("/Verse.org/Y"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org/Y"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B"), .Parent = TEXT("/Verse.org/Y"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/Y/B/myFunction"), .Parent = TEXT("/Verse.org/Y/B"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 			},
@@ -1013,7 +962,8 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 						myFunction():void=
 							A{}
 				*/
-				{.Path = TEXT("/Verse.org/X"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
+				{.Path = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Public  },
+				{.Path = TEXT("/Verse.org/X"), .Parent = TEXT("/Verse.org"), .Kind = EPathKind::Module, .ReadAccess = EAccess::Internal },
 				{.Path = TEXT("/Verse.org/X/A"), .Parent = TEXT("/Verse.org/X"), .Kind = EPathKind::Class, .ReadAccess = EAccess::Public, .Flags = EFlags::Abstract },
 				{.Path = TEXT("/Verse.org/X/myFunction"), .Parent = TEXT("/Verse.org/X/A"), .Kind = EPathKind::Function, .ReadAccess = EAccess::Internal },
 
@@ -1029,78 +979,33 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 	{
 		for (FAccessibilityTestCase& TestCase : TestCases)
 		{
-			FRegistryBuilder RegistryBuilder;
+			FVersePathRegistry Registry;
 
-			// Populate registry - For tests we will inspect the builder's registry directly 
-			// so we do not pollute the global registry instance with test data.
-			for (const FAccessibilityTestCase::FTestPathData& TestPathData : TestCase.RegisteredPaths)
+			// Populate registry
+			FRegistryBuilder RegistryBuilder(TEXT("AccessibilityTestPackage"));
+			for (const FRegistryBuilder::FPathDesc& PathDesc : TestCase.RegisteredPaths)
 			{
-				FPathHandle ParentHandle = FPathHandle::Null;
-				if(!TestPathData.Parent.IsEmpty())
-				{ 
-					ParentHandle = RegistryBuilder.FindOrAddPath(TestPathData.Parent);
-				}
-
-				FPathHandle Handle = RegistryBuilder.FindOrAddPath(TestPathData.Path);
-				FPathData& RegisteredPathData = RegistryBuilder.GetPathDataForWrite(Handle);
-				RegisteredPathData.Path = TestPathData.Path;
-				RegisteredPathData.Parent = ParentHandle;
-				RegisteredPathData.Kind = TestPathData.Kind;
-				RegisteredPathData.ReadAccess = TestPathData.ReadAccess;
-				RegisteredPathData.WriteAccess = TestPathData.WriteAccess;
-				RegisteredPathData.ConstructorAccess = TestPathData.ConstructorAccess;
-				RegisteredPathData.Flags = TestPathData.Flags;
-				if (!TestPathData.ClassSuper.IsEmpty())
-				{
-					check(TestPathData.Kind == EPathKind::Class 
-						||TestPathData.Kind == EPathKind::Alias
-						||TestPathData.Kind == EPathKind::Data);
-					FPathHandle UnionHandle = RegistryBuilder.FindOrAddPath(TestPathData.ClassSuper);
-					checkf(!UnionHandle.IsNull(), TEXT("Ensure any depended upon path (i.e. '%s') is registered before use in the test case"), *TestPathData.ClassSuper);
-					RegisteredPathData.ClassSuper = UnionHandle;
-				}
-				for (const FString& InterfacePath : TestPathData.Interfaces)
-				{
-					FPathHandle InterfaceHandle = RegistryBuilder.FindOrAddPath(InterfacePath);
-					checkf(!InterfaceHandle.IsNull(), TEXT("Ensure any depended upon path (i.e. '%s') is registered before use in the test case"), *InterfacePath);
-					RegisteredPathData.Interfaces.Add(InterfaceHandle);
-				}
-				for (const FString& ScopeAccessPaths : TestPathData.ReadScopeAccessPaths)
-				{
-					FPathHandle ScopeAccessHandle = RegistryBuilder.FindOrAddPath(ScopeAccessPaths);
-					checkf(!ScopeAccessHandle.IsNull(), TEXT("Ensure any depended upon path (i.e. '%s') is registered before use in the test case"), *ScopeAccessPaths);
-					RegisteredPathData.ReadScopeAccessPaths.Add(ScopeAccessHandle);
-				}
-				for (const FString& ScopeAccessPaths : TestPathData.WriteScopeAccessPaths)
-				{
-					FPathHandle ScopeAccessHandle = RegistryBuilder.FindOrAddPath(ScopeAccessPaths);
-					checkf(!ScopeAccessHandle.IsNull(), TEXT("Ensure any depended upon path (i.e. '%s') is registered before use in the test case"), *ScopeAccessPaths);
-					RegisteredPathData.WriteScopeAccessPaths.Add(ScopeAccessHandle);
-				}
-				for (const FString& ScopeAccessPaths : TestPathData.ConstructorScopeAccessPaths)
-				{
-					FPathHandle ScopeAccessHandle = RegistryBuilder.FindOrAddPath(ScopeAccessPaths);
-					checkf(!ScopeAccessHandle.IsNull(), TEXT("Ensure any depended upon path (i.e. '%s') is registered before use in the test case"), *ScopeAccessPaths);
-					RegisteredPathData.ConstructorScopeAccessPaths.Add(ScopeAccessHandle);
-				}
+				check(RegistryBuilder.RegisterPath(PathDesc));
 			}
+
+			Registry.Append(RegistryBuilder);
 
 			// Run Tests
 			for (const FAccessibilityTestCase::FTest& Test : TestCase.Tests)
 			{
 				if (Test.bCanWrite.IsSet())
 				{
-					bool bActualResult = RegistryBuilder.Registry.CanWrite(Test.Context, Test.Target);
+					bool bActualResult = Registry.CanWrite(Test.Context, Test.Target);
 					TestTrue(FString::Printf(TEXT("%s %s be writable from %s"), *Test.Target, (*Test.bCanWrite ? TEXT("should") : TEXT("should not")), *Test.Context), bActualResult == *Test.bCanWrite);
 				}
 				if (Test.bCanRead.IsSet())
 				{
-					bool bActualResult = RegistryBuilder.Registry.CanRead(Test.Context, Test.Target);
+					bool bActualResult = Registry.CanRead(Test.Context, Test.Target);
 					TestTrue(FString::Printf(TEXT("%s %s be readable from %s"), *Test.Target, (*Test.bCanRead ? TEXT("should") : TEXT("should not")), *Test.Context), bActualResult == *Test.bCanRead);
 				}
 				if (Test.bCanConstruct.IsSet())
 				{
-					bool bActualResult = RegistryBuilder.Registry.CanConstruct(Test.Context, Test.Target);
+					bool bActualResult = Registry.CanConstruct(Test.Context, Test.Target);
 					TestTrue(FString::Printf(TEXT("%s %s be constructable from %s"), *Test.Target, (*Test.bCanConstruct ? TEXT("should") : TEXT("should not")), *Test.Context), bActualResult == *Test.bCanConstruct);
 				}
 			}
@@ -1110,7 +1015,6 @@ void FVersePathRegistryTestsBase::RunAccessibilityTests()
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FVersePathRegistryBuilderTests, FVersePathRegistryTestsBase, "System.AssetRegistry.VersePathRegistry",
 	EAutomationTestFlags_ApplicationContextMask | TestFilter);
-
 bool FVersePathRegistryBuilderTests::RunTest(const FString& Parameters)
 {
 	RunBuilderTests();
