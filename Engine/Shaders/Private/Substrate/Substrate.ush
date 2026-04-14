@@ -317,6 +317,8 @@ struct FSubstrateBSDF
 	void SubstrateBakeSpecularProfileToReflectivity(in float NoV);
 
 	void SubstrateBakeGlintToReflectivity();
+
+	void SubstrateBakeHazinessToSingleRoughness();
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -3710,6 +3712,26 @@ void FSubstrateBSDF::SubstrateBakeGlintToReflectivity()
 		SLAB_F0(this) *= GlintCoverage;
 		SLAB_F90(this) *= GlintCoverage;
 		BSDF_SETHASGLINT(this, 0);
+	}
+#endif
+}
+
+void FSubstrateBSDF::SubstrateBakeHazinessToSingleRoughness()
+{
+#if !SUBSTRATE_FASTPATH
+	if (BSDF_GETHASHAZINESS(this))
+	{
+		FHaziness LocalHaziness = UnpackHaziness(SLAB_HAZINESS(this));
+
+		// Only blend roughness when we are not in the simple clear coat mode, otherwise we want to keep the original roughness for the legacy clear coat shading model.
+		if (!LocalHaziness.bSimpleClearCoat)
+		{
+			const float SlabRoughess = SLAB_ROUGHNESS(this);
+			SLAB_ROUGHNESS(this) = lerp(SlabRoughess, LocalHaziness.Roughness, LocalHaziness.Weight);
+			BSDF_SETHASHAZINESS(this, 0);
+
+			SLAB_HAZINESS(this) = PackHaziness(LocalHaziness);
+		}
 	}
 #endif
 }
