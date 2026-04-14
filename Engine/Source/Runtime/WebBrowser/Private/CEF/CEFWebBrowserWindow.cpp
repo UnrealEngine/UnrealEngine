@@ -1619,7 +1619,7 @@ FReply FCEFWebBrowserWindow::OnMouseMove(const FGeometry& MyGeometry, const FPoi
 
 		if (!bEventConsumedByDragCallback)
 		{
-			InternalCefBrowser->GetHost()->SendMouseMoveEvent(Event, false);
+			InternalCefBrowser->GetHost()->SendMouseMoveEvent(Event, false /*mouseLeave*/);
 		}
 		
 		Reply = FReply::Handled();
@@ -1631,13 +1631,15 @@ void FCEFWebBrowserWindow::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	// Ensure we clear any tooltips if the mouse leaves the window.
 	SetToolTip(CefString());
-	// We have no geometry here to convert our mouse event to local space so we just make a dummy event and set the moueLeave param to true
-	CefMouseEvent DummyEvent;
-	if (IsValid() && !BlockInputInDirectHwndMode())
-	{
-		InternalCefBrowser->GetHost()->SendMouseMoveEvent(DummyEvent, true);
-	}
 
+	// Don't send mouseLeave if we still have mouse buttons pressed, it indicates an outgoing drag with the mouse captured.
+	// We'll receive another OnMouseLeave if we're still outside when the last button has been released.
+	if (IsValid() && !BlockInputInDirectHwndMode() && MouseEvent.GetPressedButtons().IsEmpty())
+	{
+		// We have no geometry here to convert our mouse event to local space so we just make a dummy event and set the mouseLeave param to true
+		CefMouseEvent DummyEvent;
+		InternalCefBrowser->GetHost()->SendMouseMoveEvent(DummyEvent, true /*mouseLeave*/);
+	}
 }
 
 void FCEFWebBrowserWindow::SetSupportsMouseWheel(bool bValue)
