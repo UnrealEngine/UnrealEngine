@@ -14,6 +14,8 @@
 #include "UObject/Package.h"
 #include "Misc/ScopedSlowTask.h"
 
+#include "LearningNeuralNetwork.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGenAutoEncoder)
 
 #define LOCTEXT_NAMESPACE "AnimDatabase"
@@ -264,7 +266,10 @@ UAnimGenAutoEncoder::UAnimGenAutoEncoder(const FObjectInitializer& ObjectInitial
 
 bool UAnimGenAutoEncoder::IsValid() const
 {
-	return !BoneNames.IsEmpty() && EncoderNetwork && DecoderNetwork;
+	return 
+		!BoneNames.IsEmpty() && 
+		EncoderNetwork && EncoderNetwork->GetUpdateNumber() > 0 &&
+		DecoderNetwork && DecoderNetwork->GetUpdateNumber() > 0;
 }
 
 void UAnimGenAutoEncoder::Invalidate()

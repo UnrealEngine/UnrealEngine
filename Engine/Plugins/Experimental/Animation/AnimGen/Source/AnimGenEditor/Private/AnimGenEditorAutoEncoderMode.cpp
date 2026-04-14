@@ -747,6 +747,7 @@ namespace UE::AnimGen::Editor
 			// Integrate root
 
 			AutoEncoder->DenormalizePoseVectors(ReconstructedPoseVector);
+			AutoEncoder->ClampPoseVectors(ReconstructedPoseVector);
 
 			if (AutoEncoder->ViewportSettings->bIntegrateRootOnReconstruction && EditorToolKit->TimelineModel->GetTransportPlaybackMode() == EPlaybackMode::Type::PlayingForward)
 			{
