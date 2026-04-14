@@ -59,8 +59,8 @@ public:
 	TWeakObjectPtr<UNamingTokens> TakeRecorderNamingTokens;
 
 	/** Find or add an array given a field name. The array will be a list of token keys for this specific field. */
-	TArray<FString>& FindOrAddTokenKeysForField(const FString& InFieldName);
+	TAKERECORDER_API TArray<FString>& FindOrAddTokenKeysForField(const FString& InFieldName);
 
 	/** Checks if a token key is in our undefined list. */
-	bool IsTokenKeyUndefined(const FString& InTokenKey) const;
+	TAKERECORDER_API bool IsTokenKeyUndefined(const FString& InTokenKey) const;
 };

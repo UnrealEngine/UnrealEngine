@@ -15,7 +15,7 @@
 #include "TakeRecorderSources.h"
 #include "TakeRecorderStyle.h"
 #include "Widgets/STakeRecorderSources.h"
-#include "TakeRecorderModule.h"
+#include "ITakeRecorderModule.h"
 #include "LevelSequence.h"
 #include "ITakeRecorderSourcesManager.h"
 
@@ -232,7 +232,7 @@ TSharedRef<SWidget> SLevelSequenceTakeEditor::OnGenerateSourcesMenu()
 
 		if (Sources)
 		{
-			FTakeRecorderModule& TakeRecorderModule = FModuleManager::GetModuleChecked<FTakeRecorderModule>("TakeRecorder");
+			ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 			TakeRecorderModule.PopulateSourcesMenu(Extender, Sources);
 		}
 	}

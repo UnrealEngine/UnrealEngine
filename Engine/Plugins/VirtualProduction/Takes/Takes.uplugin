@@ -56,6 +56,12 @@
 			"LoadingPhase": "PostDefault"
 		},
 		{
+			"Name": "TakeRecorderEditor",
+			"Type": "UncookedOnly",
+			"ProgramAllowList": [ "LiveLinkHub" ],
+			"LoadingPhase": "PostDefault"
+		},
+		{
 			"Name": "TakeMovieScene",
 			"Type": "Runtime",
 			"ProgramAllowList": [ "LiveLinkHub" ],
