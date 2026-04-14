@@ -58,8 +58,10 @@ private:
 	UPROPERTY()
 	mutable FSoftObjectPath ObjectPtr;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
-	mutable TLazyObjectPtr<UObject> LazyObjectPtr;
+	mutable TLazyObjectPtr<UObject> LazyObjectPtr_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	TArray<TObjectPtr<UPropertyValue>> CapturedProperties;
