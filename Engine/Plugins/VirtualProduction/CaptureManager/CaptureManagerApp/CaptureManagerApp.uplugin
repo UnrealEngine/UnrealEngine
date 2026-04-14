@@ -24,6 +24,16 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "LiveLinkFaceMetadata",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "StereoCameraMetadata",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "CaptureManagerUnrealEndpoint",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

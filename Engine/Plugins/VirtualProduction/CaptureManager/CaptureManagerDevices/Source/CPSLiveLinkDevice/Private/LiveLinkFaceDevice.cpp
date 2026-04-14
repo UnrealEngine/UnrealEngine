@@ -13,8 +13,10 @@
 #include "Protocol/CPSFileStream.h"
 
 #include "LiveLinkFaceMetadata.h"
-#include "LiveLinkFaceMetadataExtractor.h"
 #include "Settings/CaptureManagerSettings.h"
+#include "StereoCameraMetadataParseUtils.h"
+#include "Utils/CaptureExtractTimecode.h"
+#include "Utils/ParseTakeUtils.h"
 
 #include "RtspMediaSource.h"
 
@@ -493,19 +495,9 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 
 	if (InResult.HasValue())
 	{
-		FExtractionConfig ExtractionConfig;
-		if (const UCaptureManagerSettings* CaptureManagerSettings = GetDefault<UCaptureManagerSettings>())
-		{
-			if (CaptureManagerSettings->bEnableThirdPartyEncoder && !CaptureManagerSettings->ThirdPartyEncoder.FilePath.IsEmpty())
-			{
-				ExtractionConfig.bUseFFprobe = CaptureManagerSettings->bEnableThirdPartyEncoder;
-				ExtractionConfig.FFmpegPath = CaptureManagerSettings->ThirdPartyEncoder.FilePath;
-			}
-		}
-
-		TValueOrError<FTakeMetadata, ELiveLinkFaceExtractionError> ExtractResult = ExtractLiveLinkFaceMetadata(DownloadedTake, ExtractionConfig);
-
-		if (ExtractResult.HasValue())
+		// Blocking function
+		TOptional<FTakeMetadata> MaybeTakeMetadata = ParseTake(DownloadedStorage, InTakeName);
+		if (MaybeTakeMetadata.IsSet())
 		{
 			FTakeId TakeId = InProcessHandle->GetTakeId();
 
@@ -513,7 +505,11 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 			DownloadedTakes.Add(TakeId, DownloadedTake);
 			Lock.Unlock();
 
-			UpdateTake(TakeId, ExtractResult.StealValue());
+			FTakeMetadata TakeMetadata = MaybeTakeMetadata.GetValue();
+			
+			ExtractTimecodeIfNotSet(TakeMetadata);
+			
+			UpdateTake(TakeId, MoveTemp(TakeMetadata));
 
 			ExecuteProcessFinishedReporter(InProcessHandle.Get(), MakeValue());
 		}
@@ -532,6 +528,44 @@ void ULiveLinkFaceDevice::OnExportFinished(UE::CaptureManager::TProtocolResult<v
 	}
 }
 
+TOptional<FTakeMetadata> ULiveLinkFaceDevice::ParseTake(const FString& InTakeDirectory, const FString& InTakeName)
+{
+	using namespace UE::CaptureManager;
+
+	const FString TakeDirectory = InTakeDirectory;
+	const FString TakePath = FPaths::Combine(TakeDirectory, InTakeName);
+
+	TArray<FString> TakeFiles;
+	IFileManager::Get().FindFiles(TakeFiles, *TakePath, *FTakeMetadata::FileExtension);
+	if (!TakeFiles.IsEmpty())
+	{
+		check(TakeFiles.Num() == 1);
+
+		FTakeMetadataParser TakeMetadataParser;
+		TValueOrError<FTakeMetadata, FTakeMetadataParserError> TakeMetadataResult = TakeMetadataParser.Parse(TakePath / TakeFiles[0]);
+		if (!TakeMetadataResult.HasError())
+		{
+			return TakeMetadataResult.StealValue();
+		}
+	}
+
+	TArray<FText> ValidationFailures;
+	TOptional<FTakeMetadata> ParseOldMetadataResult = LiveLinkMetadata::ParseOldLiveLinkTakeMetadata(TakePath, ValidationFailures);
+
+	if (ParseOldMetadataResult.IsSet())
+	{
+		return ParseOldMetadataResult.GetValue();
+	}
+
+	ParseOldMetadataResult = StereoCameraMetadata::ParseOldStereoCameraMetadata(TakePath, ValidationFailures);
+
+	if (ParseOldMetadataResult.IsSet())
+	{
+		return ParseOldMetadataResult.GetValue();
+	}
+
+	return {};
+}
 
 void ULiveLinkFaceDevice::FetchPreIngestFiles(TMap<FString, UE::CaptureManager::FTakeId> InNameToIdMap)
 {
@@ -606,3 +640,48 @@ void ULiveLinkFaceDevice::RemoveDownloadedTakeData(const UE::CaptureManager::FTa
 	IFileManager::Get().DeleteDirectory(**DownloadedTake, false, true);
 }
 
+void ULiveLinkFaceDevice::ExtractTimecodeIfNotSet(FTakeMetadata& InOutTakeMetadata)
+{
+	using namespace UE::CaptureManager;
+
+	bool bVideoFrameRateSet = false;
+	FFrameRate VideoFrameRate;
+	for (FTakeMetadata::FVideo& Video : InOutTakeMetadata.Video)
+	{
+		if (!Video.TimecodeStart.IsSet())
+		{
+			FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(Video.Path);
+			if (ExtractorOpt.IsValid())
+			{
+				FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
+				Video.TimecodeStart = Extractor.GetTimecode().ToString();
+				if (FMath::IsNearlyZero(Video.FrameRate))
+				{
+					Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
+				}
+			}
+		}
+
+		if (!bVideoFrameRateSet)
+		{
+			VideoFrameRate = UE::CaptureManager::ParseFrameRate(Video.FrameRate);
+		}
+	}
+
+	for (FTakeMetadata::FAudio& Audio : InOutTakeMetadata.Audio)
+	{
+		if (!Audio.TimecodeStart.IsSet() && !Audio.TimecodeRate.IsSet())
+		{
+			TSharedPtr<FCaptureExtractAudioTimecode> Extractor = MakeShareable(new FCaptureExtractAudioTimecode(Audio.Path));
+
+			// The video frame rate will be used to calculate the timecode rate if the timecode rate cannot be extracted from the audio file
+			FCaptureExtractAudioTimecode::FTimecodeInfoResult TimecodeInfoResult = Extractor->Extract(VideoFrameRate);
+			if (TimecodeInfoResult.IsValid())
+			{
+				FTimecodeInfo TimecodeInfo = TimecodeInfoResult.GetValue();
+				Audio.TimecodeStart = TimecodeInfo.Timecode.ToString();
+				Audio.TimecodeRate = static_cast<float>(TimecodeInfo.TimecodeRate.AsDecimal());
+			}
+		}
+	}
+}

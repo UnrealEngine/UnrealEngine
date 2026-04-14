@@ -15,8 +15,7 @@ public class LiveLinkCapabilities : ModuleRules
 			"CaptureUtils",
 			"Core",
 			"CaptureManagerUnrealEndpoint", // TODO: Only needed for the ULiveLinkHubIngestClientInfo definition, move it and remove this dependency
-			"CaptureManagerTakeMetadata",
-			"CaptureDataConverter"
+			"CaptureManagerTakeMetadata"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

@@ -66,7 +66,7 @@ struct FCreateAssetsData
 	FString CaptureDataAssetName;
 
 	/** Unique identifier for this take. */
-	int32 TakeId = 0;
+	int32 TakeId;
 	FString PackagePath;
 	TArray<FImageSequenceData> ImageSequences;
 	TArray<FImageSequenceData> DepthSequences;
@@ -166,9 +166,9 @@ private:
 												 const TObjectPtr<UAssetImportTask>& InAssetImportTask,
 												 FCaptureDataAssetInfo& OutTake);
 
-	/** Deletes all assets at the specified package path.
-	 *  Returns true if all assets were deleted (or none existed), false if any deletion failed. */
-	static UE_API bool RemoveAssetsByPath(const FString& InPackagePath);
+
+	/** Deletes all assets at specified package path. */
+	static UE_API void RemoveAssetsByPath(const FString& InPackagePath);
 
 	/** Converts timecode to string. */
 	static UE_API FString CreateTimecodeString(FTimecode InTimecode, FFrameRate InFrameRate);
@@ -195,6 +195,7 @@ private:
 
 	/** Checks validity of assets in the take. */
 	static UE_API FAssetCreationResult CheckTakeAssets(const FCaptureDataAssetInfo& InTake);
+
 
 	static UE_API UObject* GetOrCreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
 	static UE_API UObject* CreateAsset(const FString& InTargetPackagePath, const FString& InAssetName, UClass* InClass);
