@@ -29,28 +29,29 @@
 			"Enabled": true
 		}
 	],
-	"Modules": [
+	"Modules": 
+	[
 		{
 			"Name": "TakesCore",
-			"Type": "Runtime",
+			"Type": "UncookedOnly",
 			"ProgramAllowList": [ "LiveLinkHub" ],
 			"LoadingPhase": "PostDefault"
 		},
 		{
 			"Name": "TakeTrackRecorders",
-			"Type": "Runtime",
+			"Type": "UncookedOnly",
 			"ProgramAllowList": [ "LiveLinkHub" ],
 			"LoadingPhase": "PostDefault"
 		},
 		{
 			"Name": "TakeRecorderSources",
 			"ProgramAllowList": [ "LiveLinkHub" ],
-			"Type": "Runtime",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "PostDefault"
 		},
 		{
 			"Name": "TakeRecorder",
-			"Type": "Runtime",
+			"Type": "UncookedOnly",
 			"ProgramAllowList": [ "LiveLinkHub" ],
 			"LoadingPhase": "PostDefault"
 		},
@@ -81,7 +82,7 @@
 		{
 			"Name": "TakeRecorderNamingTokens",
 			"ProgramAllowList": [ "LiveLinkHub" ],
-			"Type": "Runtime",
+			"Type": "UncookedOnly",
 			"LoadingPhase": "PostDefault"
 		}
 	]

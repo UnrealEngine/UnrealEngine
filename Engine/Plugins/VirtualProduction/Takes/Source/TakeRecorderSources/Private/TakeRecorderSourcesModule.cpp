@@ -27,8 +27,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
-#include "Engine/Level.h"
-#include "Engine/GameInstance.h"
 #include "Widgets/Layout/SBox.h"
 #include "Styling/SlateIconFinder.h"
 
