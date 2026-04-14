@@ -518,6 +518,10 @@ float FDisplayClusterViewport::GetCustomBufferRatio(const FDisplayClusterRenderF
 void FDisplayClusterViewport::ResetFrameContexts()
 {
 	Resources.ReleaseAllResources();
+	Contexts.Empty();
+
+	PrevFrameContextsFrameNumber = 0;
+	PrevFrameContexts.Empty();
 }
 
 bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex)
@@ -531,6 +535,18 @@ bool FDisplayClusterViewport::UpdateFrameContexts(const uint32 InStereoViewIndex
 		ResetFrameContexts();
 
 		return false;
+	}
+
+	// Snapshot the current contexts as the previous frame's contexts once per frame.
+	// The frame number guard prevents redundant copies when this function is called multiple times per frame.
+	if (!Contexts.IsEmpty())
+	{
+		uint32 CurrentFrameNumber = Configuration->GetRenderFrameSettings().GetFrameNumber();
+		if (PrevFrameContextsFrameNumber != CurrentFrameNumber)
+		{
+			PrevFrameContextsFrameNumber = CurrentFrameNumber;
+			PrevFrameContexts = Contexts;
+		}
 	}
 
 	FIntRect DesiredFrameTargetRect = RenderSettings.Rect;

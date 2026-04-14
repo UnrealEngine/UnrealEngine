@@ -63,10 +63,7 @@ namespace UE::DisplayClusterViewport::CustomPostProcess
 			return false;
 		}
 
-		const FMatrix& ProjectionMatrix =
-			ViewportContext.ProjectionData.bUseOverscan ?
-			ViewportContext.OverscanProjectionMatrix :
-			ViewportContext.ProjectionMatrix;
+		const FMatrix& ProjectionMatrix = ViewportContext.GetRenderProjectionMatrix();
 
 		// Ignore if the projection matrix is invalid.
 		if (ProjectionMatrix.M[0][0] == 0.0f || ProjectionMatrix.M[1][1] == 0.0f)
