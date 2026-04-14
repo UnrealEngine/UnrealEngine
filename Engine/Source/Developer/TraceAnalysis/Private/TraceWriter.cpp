@@ -2,6 +2,7 @@
 
 #include "Trace/TraceWriter.h"
 
+#include "Analysis/Transport/TidPacketTransport.h"
 #include "HAL/PlatformTime.h"
 
 // TraceLog
@@ -495,9 +496,10 @@ void FTraceWriter::Begin(ETraceWriterBeginOptions Options)
 	Threads.Reset();
 	Threads.Add({ 0, FAnsiString("NewEvents") });
 	Threads.Add({ 1, FAnsiString("Importants") });
+	Threads.Add({ 2, FAnsiString("OnConnect") });
 	static_assert(ETransportTid::Events == 0);
 	static_assert(ETransportTid::Importants == 1);
-	check(Threads.Num() == ETransportTid::Bias);
+	check(Threads.Num() == (uint32)FTidPacketTransport::EThreadStreamIndex::RealThreadsStart);
 
 	constexpr uint16 GControlPort = 0;
 
@@ -1106,7 +1108,7 @@ void FTraceWriter::WriteEvent(const FTraceWriterEventBuilder& Builder)
 		if (CurrentThreadId == uint32(ETransportTid::Importants))
 		{
 			SetError(TEXT("Non-important events can not be emitted on the Importants thread!"));
-			SetCurrentThread(uint32(ETransportTid::Bias));
+			SetCurrentThread(uint32(FTidPacketTransport::EThreadStreamIndex::RealThreadsStart));
 		}
 	}
 
