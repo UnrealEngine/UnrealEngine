@@ -1084,6 +1084,16 @@ void FPythonScriptPlugin::PostChange(const UUserDefinedEnum* Enum, FEnumEditorUt
 #endif //WITH_PYTHON
 }
 
+void FPythonScriptPlugin::AddStartupScriptAllowPath(const FName Owner, const FString& Path)
+{
+	StartupScriptAllowedPaths.AddAllowListItem(Owner, Path);
+}
+
+void FPythonScriptPlugin::RemoveStartupScriptAllowPath(const FName Owner)
+{
+	StartupScriptAllowedPaths.UnregisterOwner(Owner);
+}
+
 #if WITH_PYTHON
 
 bool FPythonScriptPlugin::InitializePython()
@@ -1628,8 +1638,11 @@ void FPythonScriptPlugin::RunStartupScripts()
 		}
 	};
 
-	TSharedRef<FPathPermissionList>& WritableFolderPermissionList = IAssetTools::Get().GetWritableFolderPermissionList();
-	auto FilePathPassPermisionList = [WritableFolderPermissionList](const FString& FilenamePath) -> bool
+	FPathPermissionList FolderPermissionList;
+	FolderPermissionList.Append(StartupScriptAllowedPaths);
+	FolderPermissionList.Append(IAssetTools::Get().GetFolderPermissionList().Get());
+
+	auto FilePathPassPermissionList = [FolderPermissionList](const FString& FilenamePath) -> bool
 		{
 #if WITH_EDITOR
 			if (!UE::Python::Private::bIsPythonInRestrictiveMode)
@@ -1643,7 +1656,7 @@ void FPythonScriptPlugin::RunStartupScripts()
 			if (FPackageName::TryConvertFilenameToLongPackageName(FilenamePath, OutPackagePath))
 			{
 				// Writable content folders sort of act as a working user space.
-				bIsPathPermitted = WritableFolderPermissionList->PassesStartsWithFilter(OutPackagePath);
+				bIsPathPermitted = FolderPermissionList.PassesStartsWithFilter(OutPackagePath);
 			}
 
 			return bIsPathPermitted;
@@ -1659,7 +1672,7 @@ void FPythonScriptPlugin::RunStartupScripts()
 	for (const FString& PySysPath : PySysPaths)
 	{
 		const FString PotentialFilePath = PySysPath / TEXT("init_unreal.py");
-		if (FilePathPassPermisionList(PotentialFilePath) && FPaths::FileExists(PotentialFilePath))
+		if (FilePathPassPermissionList(PotentialFilePath) && FPaths::FileExists(PotentialFilePath))
 		{
 			FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(PotentialFilePath));
 			Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
@@ -1675,8 +1688,7 @@ void FPythonScriptPlugin::RunStartupScripts()
 
 	for (const FString& StartupScript : GetDefault<UPythonScriptPluginSettings>()->StartupScripts)
 	{
-		// We will probably need to extend the permission list to include something like a allowlist for those startup if they get added to the shipping version of UEFN
-		if (FilePathPassPermisionList(StartupScript))
+		if (FilePathPassPermissionList(StartupScript))
 		{
 			FText StartupScriptInfoText = FText::Format(LOCTEXT("PythonScriptPluginInitScripts_Running", "Running start-up script {0}..."), FText::FromString(StartupScript));
 			Progress.EnterProgressFrame(1.0f, StartupScriptInfoText);
