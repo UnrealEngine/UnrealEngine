@@ -73,10 +73,6 @@ class UEditorPerformanceSettings : public UDeveloperSettings
 	UPROPERTY(EditAnywhere, config, Category=EditorPerformance, meta=(DisplayName="Use Less CPU when in Background") )
 	uint32 bThrottleCPUWhenNotForeground:1;
 
-	/** When enabled, the editor throttles background processing (world ticking, viewport updates) during UI interactions to keep menus and panels responsive. Disable this to keep viewports and simulations running at full speed while interacting with the editor. */
-	UPROPERTY(EditAnywhere, config, Category=EditorPerformance, meta=(DisplayName="Allow Editor (Slate) Throttling", ConsoleVariable="Slate.bAllowThrottling"))
-	uint32 bAllowSlateThrottling:1;
-
 	/** Disables realtime viewports by default when connected via a remote session */
 	UPROPERTY(EditAnywhere, config, Category = EditorPerformance, meta = (DisplayName = "Disable realtime viewports by default in Remote Sessions"))
 	uint32 bDisableRealtimeViewportsInRemoteSessions : 1;
