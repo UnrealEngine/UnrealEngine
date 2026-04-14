@@ -370,11 +370,14 @@ void FDataflowSimulationScene::CreateSimulationScene()
 			AddSceneObject(PreviewActor, false);
 		}
 		AddSceneObject(RootSceneActor, false);
-		
-		// Enable the simulation by default
-		GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(!IsSimulationLocked());
 
-		// Pause the animation 
+		// Note: Do not force-enable simulation here. The simulation enabled state is managed by:
+		// - The constructor (applies bIsSimulationPlayingByDefault after CreateSimulationScene)
+		// - User actions (play/pause/step buttons, cache recording)
+		// Force-enabling here would auto-start simulation on every property change (e.g. setting CacheAsset),
+		// overriding the user's current play/pause state.
+
+		// Pause the animation
 		UE::Dataflow::PauseSkeletonAnimation(PreviewActor);
 	}
 
