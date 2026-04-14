@@ -29,12 +29,9 @@
   <!-- For design-time builds (IDE), use Link attribute to organize files in Solution Explorer. -->
   <ItemGroup Condition="'$(DesignTimeBuild)' == 'true'">
     <!-- Platform extension and Restricted source files -->
-    <Compile Include="../../../Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs"
-             Link="Platform/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
-    <Compile Include="../../../Restricted/*/Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs"
-             Link="Platform/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
-    <Compile Include="../../../Restricted/*/Source/Programs/UnrealBuildTool/**/*.cs"
-             Link="Restricted/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
+    <Compile Include="../../../Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" Link="Platform/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
+    <Compile Include="../../../Restricted/*/Platforms/*/Source/Programs/UnrealBuildTool/**/*.cs" Link="Platform/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
+    <Compile Include="../../../Restricted/*/Source/Programs/UnrealBuildTool/**/*.cs" Link="Restricted/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/').Replace('Source/Programs/UnrealBuildTool/', ''))%(Filename)%(Extension)" />
 
     <!-- SDK config files -->
     <None Include="../../../Platforms/*/Config/*_SDK.json" Link="Platform/%(RecursiveDir)%(Filename)%(Extension)" />
@@ -69,16 +66,16 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.13.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.5" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.6" />
     <PackageReference Include="Microsoft.VisualStudio.Setup.Configuration.Interop" Version="3.14.2075" />
     <PackageReference Include="Microsoft.VisualStudio.SolutionPersistence" Version="1.0.52" />
     <PackageReference Include="OpenTracing" Version="0.12.1" />
-    <PackageReference Include="System.CodeDom" Version="10.0.5" />
-    <PackageReference Include="System.Management" Version="10.0.5" />
-    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.5" />
+    <PackageReference Include="System.CodeDom" Version="10.0.6" />
+    <PackageReference Include="System.Management" Version="10.0.6" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.6" />
 
     <!-- Required by Ionic -->
-    <PackageReference Include="System.Security.Permissions" Version="10.0.5" />
+    <PackageReference Include="System.Security.Permissions" Version="10.0.6" />
   </ItemGroup>
 
 </Project>
