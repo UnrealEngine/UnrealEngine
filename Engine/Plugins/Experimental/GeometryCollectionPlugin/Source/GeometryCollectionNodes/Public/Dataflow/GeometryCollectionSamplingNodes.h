@@ -485,6 +485,76 @@ public:
 };
 
 
+/** Which sphere radius to use when computing radius-based target edge lengths */
+UENUM()
+enum class ESubdivideEdgeRadiusReference : uint8
+{
+	// Use the larger of the two sphere radii on the edge
+	Larger,
+	// Use the smaller of the two sphere radii on the edge
+	Smaller,
+	// Use the average of the two sphere radii on the edge
+	Average
+};
+
+/**
+ *
+ * Subdivide a medial skeleton by splitting edges that exceed a target length
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSubdivideMedialSkeletonDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSubdivideMedialSkeletonDataflowNode, "SubdivideMedialSkeleton", "MedialSkeletonSampling", "Subdivide Refine Split")
+
+private:
+	/** Medial skeleton to subdivide */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowIntrinsic))
+	FDataflowMedialSkeleton MedialSkeleton;
+
+	/** Mesh the skeleton was sampled from, used to re-cluster vertices after subdivision */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDynamicMesh> TargetMesh;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FSphere> MedialSpheres;
+
+	// If positive, target edge length as a fraction of a medial sphere radius on the edge (see Radius Reference)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0))
+	float TargetEdgeLengthRadiusFraction = 0.f;
+
+	// Which sphere radius to reference when computing radius-based target edge lengths
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, EditCondition = "TargetEdgeLengthRadiusFraction > 0"))
+	ESubdivideEdgeRadiusReference RadiusReference = ESubdivideEdgeRadiusReference::Average;
+
+	// If positive, minimum target edge length
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float MinTargetEdgeLength = 0.f;
+
+	// If positive, maximum target edge length. Also used as the target directly when Radius Fraction and Min are both 0
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float MaxTargetEdgeLength = 0.f;
+
+	// If true, also subdivide edges that have associated triangles (splitting those triangles)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bSubdivideOnSurfaces = false;
+
+	// Position error weight for re-clustering vertices after edge splits
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0, ClampMax = 1))
+	float ReassignClusterPosErrorWt = .2f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+public:
+	FSubdivideMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
 
 namespace UE::Dataflow
 {
