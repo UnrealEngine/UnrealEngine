@@ -615,8 +615,14 @@ void SScrollBox::ScrollToEnd()
 
 void SScrollBox::ScrollDescendantIntoView(const TSharedPtr<SWidget>& WidgetToScrollIntoView, bool InAnimateScroll, EDescendantScrollDestination InDestination, float InScrollPadding)
 {
-	ScrollIntoViewRequest = [this, WidgetToScrollIntoView, InAnimateScroll, InDestination, InScrollPadding] (FGeometry AllottedGeometry) {
-		InternalScrollDescendantIntoView(AllottedGeometry, WidgetToScrollIntoView, InAnimateScroll, InDestination, InScrollPadding);
+	TWeakPtr<SWidget> WidgetWeak = WidgetToScrollIntoView;
+
+	ScrollIntoViewRequest = [this, WidgetWeak, InAnimateScroll, InDestination, InScrollPadding](FGeometry AllottedGeometry)
+	{
+		if (WidgetWeak.IsValid())
+		{
+			InternalScrollDescendantIntoView(AllottedGeometry, WidgetWeak.Pin(), InAnimateScroll, InDestination, InScrollPadding);
+		}
 	};
 
 	BeginInertialScrolling();
