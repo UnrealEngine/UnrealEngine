@@ -149,7 +149,7 @@ void FGlobalEditorCommonCommands::MapActions(TSharedRef<FUICommandList>& Toolkit
 
 	ToolkitCommands->MapAction(
 		GlobalEditorCommands.OpenKeyboardShortcuts,
-		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("Editor"), FName("Shortcuts"), FName("InputBindings")));
+		FExecuteAction::CreateStatic(&FGlobalEditorCommonCommands::OpenSettings, FName("InputBinding"), FName("Shortcuts"), FName("InputBindings")));
 
 	CategoryName = NAME_None; // "All settings"
 	SectionName = NAME_None; // "All settings"

@@ -254,7 +254,6 @@ public:
 					KeybindSearchTerm->Tooltip = LOCTEXT("SearchKeyKeybindTooltip", "Filters by the pressed key combination");
 					KeybindSearchTerm->IconStyleSetName = FAppStyle::GetAppStyleSetName();
 					KeybindSearchTerm->IconStyleName = TEXT("GraphEditor.KeyEvent_16x");
-					KeybindSearchTerm->AllowedSections.Add(TEXT("InputBindings")); // Only Keyboard Shortcuts
 				}
 
 				if (bContextRegistered)
@@ -264,7 +263,6 @@ public:
 					ContextSearchTerm->Tooltip = LOCTEXT("SearchKeyContextTooltip", "Filters by the command context");
 					// Hide this option from being shown in filter buttons but allow it to be suggested
 					ContextSearchTerm->bShowFilter = false;
-					ContextSearchTerm->AllowedSections.Add(TEXT("InputBindings")); // Only Keyboard Shortcuts
 				}
 			}
 		}
@@ -521,7 +519,7 @@ public:
 		PropertyEditor.RegisterCustomClassLayout(EditorKeyboardShortcutSettingsName, FOnGetDetailCustomizationInstance::CreateStatic(&FEditorKeyboardShortcutSettings::MakeInstance));
 
 		// input bindings
-		const FName ContainerName = "Editor";
+		const FName ContainerName = "InputBinding";
 		const FName CategoryName = "Shortcuts";
 		const ISettingsSectionPtr InputBindingSettingsSection = SettingsModule.RegisterSettings(
 			ContainerName, 

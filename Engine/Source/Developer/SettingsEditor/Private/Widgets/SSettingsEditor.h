@@ -21,6 +21,8 @@ class SAssetSearchBox;
 class SBox;
 class SScrollBox;
 class SSettingsEditorCategoryTree;
+class SSidebar;
+class SSidebarContainer;
 class USettingsEditorMenuContext;
 class UToolMenu;
 enum class ECheckBoxState : uint8;
@@ -38,6 +40,7 @@ class SSettingsEditor
 public:
 	/** Menu toolbar Identifier */
 	static FLazyName SettingsEditorToolbarName;
+	static FLazyName SettingsEditorSidebarId;
 
 	SLATE_BEGIN_ARGS(SSettingsEditor) { }
 		SLATE_EVENT( FSimpleDelegate, OnApplicationRestartRequired )
@@ -173,4 +176,8 @@ private:
 	 * Note that these objects can be settings objects as well as sub-objects of a settings object.
 	 */
 	TSet<TWeakObjectPtr<UObject>> ModifiedObjectCache;
+
+	/** Sidebar for left panel (category tree) and right panel (details view) */
+	TSharedPtr<SSidebarContainer> SidebarContainer;
+	TSharedPtr<SSidebar> Sidebar;
 };

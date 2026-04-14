@@ -76,8 +76,8 @@ void FSettingsEditorCustomization::CustomizeDetails(IDetailLayoutBuilder& InDeta
 				CVarSearchTerm->IconStyleName = "DebugConsole.Icon";
 				CVarSearchTerm->DisallowedSections.Add(TEXT("InputBindings")); // Keyboard Shortcuts
 				CVarSearchTerm->AllowedSections.Add(NAME_None); // All section
-				// No need to show filter buttons in Editor settings
-				CVarSearchTerm->bShowFilter = !SearchContext.IsEqual("Editor");
+				// Only show filter buttons in Project settings
+				CVarSearchTerm->bShowFilter = SearchContext.IsEqual("Project");
 			}
 		}
 	}
