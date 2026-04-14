@@ -873,6 +873,7 @@ void FCompositeFontCache::Update()
 			AsyncTask(ENamedThreads::GameThread, [NumLoadFontFaceTasks, NumCompletedFontFaceTasks, CurrentThreadString]() {
 				if (FSlateApplicationBase::IsInitialized())
 				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FCompositFontCache_InvalidateAfterAsyncLoad);
 					UE_LOGF(LogSlate, Display, "Invalidating all widgets from %d/%d async loading font faces completing loading on %ls thread.", NumCompletedFontFaceTasks, NumLoadFontFaceTasks, CurrentThreadString);
 					FSlateApplicationBase::Get().InvalidateAllWidgets(false);
 					GSlateLayoutGeneration++;
