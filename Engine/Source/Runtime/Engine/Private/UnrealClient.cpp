@@ -3,7 +3,6 @@
 
 #include "UnrealClient.h"
 #include "BatchedElements.h"
-#include "ContentStreaming.h"
 #include "Engine/GameViewportClient.h"
 #include "Misc/FileHelper.h"
 #include "DummyViewport.h"
@@ -29,7 +28,6 @@
 #include "Performance/EnginePerformanceTargets.h"
 #include "Elements/Framework/TypedElementList.h"
 #include "EngineUtils.h"
-#include "SceneView.h"
 #include "RenderCounters.h"
 #include "RenderGraphUtils.h"
 #include "DynamicResolutionState.h"
@@ -1772,24 +1770,6 @@ FRHIGPUMask FViewport::GetGPUMask(FRHICommandListImmediate& RHICmdList) const
 	return FRHIGPUMask::GPU0();//RHIGetViewportNextPresentGPUIndex(GetViewportRHI()));
 }
 
-void AddStreamingViewInfo(UWorld& World, const FSceneView& View)
-{
-	const float StreamingScale = 1.f / FMath::Clamp(View.LODDistanceFactor, 0.2f, 1.f);
-	IStreamingManager::Get().AddViewInformation(
-		View.ViewMatrices.GetViewOrigin(),
-		View.UnscaledViewRect.Width(),
-		View.UnscaledViewRect.Width() * View.ViewMatrices.GetViewToClip().M[0][0],
-		StreamingScale, false, 0, nullptr, &World);
-
-	World.ViewLocationsRenderedLastFrame.Add(View.ViewMatrices.GetViewOrigin());
-
-	FWorldCachedViewInfo& Info = World.CachedViewInfoRenderedLastFrame.AddDefaulted_GetRef();
-	Info.ViewMatrix = View.ViewMatrices.GetWorldToView();
-	Info.ProjectionMatrix = View.ViewMatrices.GetViewToClip();
-	Info.ViewProjectionMatrix = View.ViewMatrices.GetWorldToClip();
-	Info.ViewToWorld = View.ViewMatrices.GetViewToWorld();
-}
-
 void FViewport::Draw( bool bShouldPresent /*= true */)
 {
 	SCOPED_NAMED_EVENT(FViewport_Draw, FColor::Red);
@@ -1803,7 +1783,15 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 	bool bBufferVisualizationDumpingRequired = bAnyScreenshotsRequired && CVarDumpFrames && CVarDumpFrames->GetValueOnGameThread();
 
 	// if this is a game viewport, and game rendering is disabled, then we don't want to actually draw anything
-	if (!(World && World->IsGameWorld() && !bIsGameRenderingEnabled))
+	if ( World && World->IsGameWorld() && !bIsGameRenderingEnabled)
+	{
+		if (!GUseUnifiedTimeBudgetForStreaming)
+		{
+			// since we aren't drawing the viewport, we still need to update streaming
+			World->UpdateLevelStreaming(); 
+		}
+	}
+	else
 	{
 		if( GIsHighResScreenshot )
 		{
@@ -1825,10 +1813,12 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 		{
 			static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.VSync"));
 			bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
+			bool bCameraCut = false;
 			ULocalPlayer* Player = (GEngine && World) ? GEngine->GetFirstGamePlayer(World) : NULL;
 			if (Player && Player->PlayerController)
 			{
 				bLockToVsync |= (Player->PlayerController->bCinematicMode);
+				bCameraCut |= (Player->PlayerController->PlayerCameraManager && Player->PlayerController->PlayerCameraManager->bGameCameraCutThisFrame);
 			}
 	 		EnqueueBeginRenderFrame(bShouldPresent);
 
@@ -1877,7 +1867,26 @@ void FViewport::Draw( bool bShouldPresent /*= true */)
 	
 			// Slate doesn't present immediately. Tag the viewport as requiring vsync so that it happens.
 			SetRequiresVsync(bLockToVsync);
+			SetCameraCut(bCameraCut);
 			EnqueueEndRenderFrame(bLockToVsync, bShouldPresent);
+		}
+		else if (World && World->IsGameWorld() && !GUseUnifiedTimeBudgetForStreaming)
+		{
+			// since we aren't drawing the viewport, we still need to update streaming
+			World->UpdateLevelStreaming();
+		}
+	}
+
+	// Reset the camera cut flags if we are in a viewport that has a world
+	if (World)
+	{
+		for( FConstPlayerControllerIterator Iterator = World->GetPlayerControllerIterator(); Iterator; ++Iterator )
+		{
+			APlayerController* PlayerController = Iterator->Get();
+			if (PlayerController && PlayerController->PlayerCameraManager)
+			{
+				PlayerController->PlayerCameraManager->bGameCameraCutThisFrame = false;
+			}
 		}
 	}
 

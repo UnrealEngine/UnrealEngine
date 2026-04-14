@@ -172,7 +172,6 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 	}
 
 	TArray<FSceneView*> Views;
-	bool bAnyPlayerCameraCut = false;
 
 	for (FLocalPlayerIterator PlayerIterator(GEngine, World); PlayerIterator; ++PlayerIterator)
 	{
@@ -230,19 +229,11 @@ void UAvaGameViewportClient::Draw(FViewport* InViewport, FCanvas* InCanvas)
 				World->LastRenderTime = World->GetTimeSeconds();
 			}
 		}
-
-		if (const APlayerController* const PlayerController = LocalPlayer->PlayerController)
-		{
-			if (APlayerCameraManager* const CameraManager = PlayerController->PlayerCameraManager)
-			{
-				bAnyPlayerCameraCut = bAnyPlayerCameraCut || CameraManager->bGameCameraCutThisFrame;
-				// Assumes any other systems that call ULocalPlayer::CalcSceneView(...) and care about camera cuts will do so before this happens.
-				CameraManager->bGameCameraCutThisFrame = false;
-			}
-		}
 	}
 
-	InViewport->SetCameraCut(bAnyPlayerCameraCut);
+	// Update level streaming.
+	World->UpdateLevelStreaming();
+
 	InCanvas->Clear(FLinearColor::Transparent);
 
 	// If a screen percentage interface was not set by one of the view extension, then set the legacy one.
