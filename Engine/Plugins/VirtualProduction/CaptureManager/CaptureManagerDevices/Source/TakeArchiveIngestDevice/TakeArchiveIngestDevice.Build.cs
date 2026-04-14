@@ -28,12 +28,13 @@ public class TakeArchiveIngestDevice : ModuleRules
 			"Media",
 			"LiveLinkHubCaptureMessaging",
 			"LiveLinkHub",
+			"LiveLinkFaceMetadata",
 			"ToolWidgets",
 			"Slate",
 			"SlateCore",
+			"StereoCameraMetadata",
 			"CaptureManagerTakeMetadata",
 			"CaptureManagerSettings",
-			"CaptureMetadataExtraction",
 			"CoreUObject",
 			"UnrealEd"
 		});

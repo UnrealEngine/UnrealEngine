@@ -26,31 +26,31 @@ DEFINE_LOG_CATEGORY_STATIC(LogCaptureManagerIngestJobExecutor, Log, All);
 namespace UE::CaptureManager
 {
 
-static ECaptureManagerPixelFormat ConvertImagePixelFormat(::EImagePixelFormat InImagePixelFormat)
+static EIngestCapability_ImagePixelFormat ConvertImagePixelFormat(::EImagePixelFormat InImagePixelFormat)
 {
 	switch (InImagePixelFormat)
 	{
 		case ::EImagePixelFormat::U8_Mono:
-			return ECaptureManagerPixelFormat::U8_Mono;
+			return EIngestCapability_ImagePixelFormat::U8_Mono;
 		case ::EImagePixelFormat::U8_BGRA:
 		default:
-			return ECaptureManagerPixelFormat::U8_BGRA;
+			return EIngestCapability_ImagePixelFormat::U8_BGRA;
 	}
 }
 
-static ECaptureManagerRotation ConvertImageRotation(::EImageRotation InImageRotation)
+static EIngestCapability_ImageRotation ConvertImageRotation(::EImageRotation InImageRotation)
 {
 	switch (InImageRotation)
 	{
 		case ::EImageRotation::CW_90:
-			return ECaptureManagerRotation::CW_90;
+			return EIngestCapability_ImageRotation::CW_90;
 		case ::EImageRotation::CW_180:
-			return ECaptureManagerRotation::CW_180;
+			return EIngestCapability_ImageRotation::CW_180;
 		case ::EImageRotation::CW_270:
-			return ECaptureManagerRotation::CW_270;
+			return EIngestCapability_ImageRotation::CW_270;
 		case ::EImageRotation::None:
 		default:
-			return ECaptureManagerRotation::None;
+			return EIngestCapability_ImageRotation::None;
 	}
 }
 

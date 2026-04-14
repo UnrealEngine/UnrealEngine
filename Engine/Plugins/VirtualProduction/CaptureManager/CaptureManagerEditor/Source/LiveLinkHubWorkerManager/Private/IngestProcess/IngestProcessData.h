@@ -2,11 +2,19 @@
 
 #pragma once
 
-#include "CaptureManagerIngestPreparation.h"
+#include "IngestAssetCreator.h"
+
+struct FCaptureDataTakeInfo
+{
+	FString Name;
+	double FrameRate = 0.0;
+	FIntPoint Resolution;
+	FString DeviceModel;
+};
 
 struct FIngestProcessResult
 {
 	FString TakeIngestPackagePath;
-	UE::CaptureManager::FCaptureDataTakeInfo CaptureDataTakeInfo;
+	FCaptureDataTakeInfo CaptureDataTakeInfo;
 	TArray<UE::CaptureManager::FCreateAssetsData> AssetsData;
 };

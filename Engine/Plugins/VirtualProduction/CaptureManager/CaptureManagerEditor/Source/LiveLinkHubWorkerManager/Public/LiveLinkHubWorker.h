@@ -17,7 +17,13 @@
 
 #include "Async/TaskProgress.h"
 
-namespace UE::CaptureManager::Private
+struct FCaptureDataTakeInfo;
+
+namespace UE::CaptureManager
+{
+struct FCaptureDataAssetInfo;
+
+namespace Private
 {
 
 class FLiveLinkHubImportWorker : public TSharedFromThis<FLiveLinkHubImportWorker>
@@ -60,7 +66,14 @@ private:
 		const FGuid& InTakeUploadId,
 		TSharedPtr<UE::CaptureManager::FTaskProgress> InTaskProgress);
 
+	static bool CreateCaptureAsset(const FString& InAssetPath,
+		const UE::CaptureManager::FCaptureDataAssetInfo& InResult,
+		const FCaptureDataTakeInfo& InTakeInfo);
+
+	static void SaveCaptureCreatedAssets(const FString& InAssetPath);
+
 	TWeakPtr<FEditorMessenger> Messenger;
 };
 
+}
 }
