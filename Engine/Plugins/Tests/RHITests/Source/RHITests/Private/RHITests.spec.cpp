@@ -13,6 +13,7 @@
 #include "RHIGraphicsUAVTests.h"
 #include "RHIAllocatorTests.h"
 #include "RHIBindlessTests.h"
+#include "RHIRootConstantsTests.h"
 
 BEGIN_DEFINE_SPEC(FAutomationRHITest, "Rendering.RHI", EAutomationTestFlags::EngineFilter | EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::NonNullRHI)
 END_DEFINE_SPEC(FAutomationRHITest)
@@ -248,6 +249,22 @@ void FAutomationRHITest::Define()
 		{
 			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_BindlessAccessibleUniformBuffer);
 			TestEqual("Bindless Accessible Uniform Buffer failed", bResult, 1);
+		});
+
+	});
+
+	Describe("Root Constants", [this]
+	{
+		It("RHI Graphics Shader Root Constants", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIRootConstantsTests::Test_GraphicsShaderRootConstants);
+			TestEqual("Graphics Shader Root Constants failed", bResult, 1);
+		});
+
+		It("RHI Compute Shader Root Constants", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIRootConstantsTests::Test_ComputeShaderRootConstants);
+			TestEqual("Compute Shader Root Constants failed", bResult, 1);
 		});
 	});
 }
