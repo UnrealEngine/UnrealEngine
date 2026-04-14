@@ -674,21 +674,21 @@ void FNavRegenTimeSliceManager::SetMinTimeSliceDuration(double NewMinTimeSliceDu
 {
 	MinTimeSliceDuration = NewMinTimeSliceDuration;
 
-	UE_LOG(LogNavigationDataBuild, Verbose, TEXT("Navigation System: MinTimeSliceDuration = %f"), MinTimeSliceDuration);
+	UE_LOGF(LogNavigationDataBuild, Verbose, "Navigation System: MinTimeSliceDuration = %f", MinTimeSliceDuration);
 }
 
 void FNavRegenTimeSliceManager::SetMaxTimeSliceDuration(double NewMaxTimeSliceDuration)
 {
 	MaxTimeSliceDuration = NewMaxTimeSliceDuration;
 
-	UE_LOG(LogNavigationDataBuild, Verbose, TEXT("Navigation System: MaxTimeSliceDuration = %f"), MaxTimeSliceDuration);
+	UE_LOGF(LogNavigationDataBuild, Verbose, "Navigation System: MaxTimeSliceDuration = %f", MaxTimeSliceDuration);
 }
 
 void FNavRegenTimeSliceManager::SetMaxDesiredTileRegenDuration(float NewMaxDesiredTileRegenDuration)
 {
 	MaxDesiredTileRegenDuration = NewMaxDesiredTileRegenDuration;
 
-	UE_LOG(LogNavigationDataBuild, Verbose, TEXT("Navigation System: MaxDesiredTileRegenDuration = %f"), MaxDesiredTileRegenDuration);
+	UE_LOGF(LogNavigationDataBuild, Verbose, "Navigation System: MaxDesiredTileRegenDuration = %f", MaxDesiredTileRegenDuration);
 }
 
 #if !UE_BUILD_SHIPPING
@@ -718,7 +718,7 @@ void FNavRegenTimeSliceManager::LogTileStatistics(const TArray<TObjectPtr<ANavig
 					const double MedianWaitTimeMs = HistoryData[MedianIndex].TileWaitTime * 1000.f;
 					const double HighWaitTimeMs = HistoryData[HighIndex].TileWaitTime * 1000.f;
 					
-					UE_LOG(LogNavigationHistory, Log, TEXT("%-35s Median tile stats: regen time: %2.2f ms, regen frames %lld, wait time: %4.f ms (high regen time: %2.2f ms, high wait time: %4.f ms) regen count: %i, regen/s: %0.2f"),
+					UE_LOGF(LogNavigationHistory, Log, "%-35ls Median tile stats: regen time: %2.2f ms, regen frames %lld, wait time: %4.f ms (high regen time: %2.2f ms, high wait time: %4.f ms) regen count: %i, regen/s: %0.2f",
 						*GetNameSafe(NavDataSet[NavDataIndex]), MedianRegenTimeMs, MedianRegenFrames, MedianWaitTimeMs, HighRegenTimeMs, HighWaitTimeMs,
 						HistoryData.Num(), HistoryData.Num()/HistoryDuration);
 				}
@@ -958,7 +958,7 @@ UNavigationSystemV1::UNavigationSystemV1(const FObjectInitializer& ObjectInitial
 
 		if (Repository == nullptr)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("UNavigationObjectRepository is required for navigation system operations."));
+			UE_LOGF(LogNavigation, Warning, "UNavigationObjectRepository is required for navigation system operations.");
 		}
 	}
 	else if (GetClass() == UNavigationSystemV1::StaticClass())
@@ -1049,7 +1049,7 @@ void UNavigationSystemV1::DoInitialSetup()
 		return;
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs"), __FUNCTION__);
+	UE_LOGF(LogNavigation, Verbose, "%s", __FUNCTION__);
 	
 	UpdateAbstractNavData();
 	CreateCrowdManager();
@@ -1059,7 +1059,7 @@ void UNavigationSystemV1::DoInitialSetup()
 #if WITH_EDITOR		
 	if (bWaitForAsyncLoadingBeforeBuildingNavigationAutomatically && GetIsAutoUpdateEnabled() && OperationMode == FNavigationSystemRunMode::EditorMode)
 	{
-		UE_LOG(LogNavigation, Verbose, TEXT("%hs    Adding ENavigationBuildLock::AsyncLoadLock."), __FUNCTION__);
+		UE_LOGF(LogNavigation, Verbose, "%s    Adding ENavigationBuildLock::AsyncLoadLock.", __FUNCTION__);
 		AddNavigationBuildLock(ENavigationBuildLock::AsyncLoadLock);
 
 		OnAssetPostCompileEventHandle = FAssetCompilingManager::Get().OnAssetPostCompileEvent().AddUObject(this, &UNavigationSystemV1::UpdateDelayedUnlockeRegistration);
@@ -1214,7 +1214,7 @@ void UNavigationSystemV1::ConstructNavOctree()
 bool UNavigationSystemV1::ConditionalPopulateNavOctree()
 {
 	// Discard all navigation updates caused by octree construction
-	UE_LOG(LogNavigationDirtyArea, VeryVerbose, TEXT("%hs: Reseting Dirty Areas added during octree construction. DirtyAreas.Num = [%d]."), __FUNCTION__, DefaultDirtyAreasController.DirtyAreas.Num());
+	UE_LOGF(LogNavigationDirtyArea, VeryVerbose, "%s: Reseting Dirty Areas added during octree construction. DirtyAreas.Num = [%d].", __FUNCTION__, DefaultDirtyAreasController.DirtyAreas.Num());
 	TGuardValue<TArray<FNavigationDirtyArea>> DirtyGuard(DefaultDirtyAreasController.DirtyAreas, TArray<FNavigationDirtyArea>());
 
 	// See if any of registered navigation data need navoctree
@@ -1354,7 +1354,7 @@ void UNavigationSystemV1::OnBeginTearingDown(UWorld* World)
 
 void UNavigationSystemV1::OnWorldInitDone(FNavigationSystemRunMode Mode)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs, Mode: %s"), __FUNCTION__, *UEnum::GetValueAsString(Mode));
+	UE_LOGF(LogNavigation, Verbose, "%s, Mode: %ls", __FUNCTION__, *UEnum::GetValueAsString(Mode));
 	
 	UNavigationSystemBase::OnNavigationInitStartStaticDelegate().Broadcast(*this);
 
@@ -1852,7 +1852,7 @@ void UNavigationSystemV1::AddReferencedObjects(UObject* InThis, FReferenceCollec
 #if WITH_EDITOR
 void UNavigationSystemV1::SetNavigationAutoUpdateEnabled(bool bNewEnable, UNavigationSystemBase* InNavigationSystemBase)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs bNewEnable: %i"), __FUNCTION__, bNewEnable);
+	UE_LOGF(LogNavigation, Verbose, "%s bNewEnable: %i", __FUNCTION__, bNewEnable);
 	
 	if (bNewEnable != bNavigationAutoUpdateEnabled)
 	{
@@ -2100,7 +2100,7 @@ void UNavigationSystemV1::PerformAsyncQueries(TArray<FAsyncPathFindingQuery> Pat
 	// Append to list of completed queries to dispatch results in main thread
 	AsyncPathFindingCompletedQueries.Append(PathFindingQueries.GetData(), NumProcessed);
 
-	UE_LOG(LogNavigation, Log, TEXT("Async pathfinding queries: %d completed, %d postponed to next frame"), NumProcessed, NumPostponed);
+	UE_LOGF(LogNavigation, Log, "Async pathfinding queries: %d completed, %d postponed to next frame", NumProcessed, NumPostponed);
 }
 
 bool UNavigationSystemV1::GetRandomPoint(FNavLocation& ResultLocation, ANavigationData* NavData, FSharedConstNavQueryFilter QueryFilter)
@@ -2346,7 +2346,7 @@ const ANavigationData* UNavigationSystemV1::GetNavDataForProps(const FNavAgentPr
 	}
 
 	// Because an invalid AgentProperties uses -1 values the code below is able to match the PreferredNavData.
-	UE_CLOG(!(AgentProperties.IsValid() || AgentProperties.PreferredNavData.IsValid()), LogNavigation, Warning, TEXT("Looking for NavData using invalid FNavAgentProperties."));
+	UE_CLOGF(!(AgentProperties.IsValid() || AgentProperties.PreferredNavData.IsValid()), LogNavigation, Warning, "Looking for NavData using invalid FNavAgentProperties.");
 	
 	const TWeakObjectPtr<ANavigationData>* NavDataForAgent = AgentToNavDataMap.Find(AgentProperties);
 	const ANavigationData* NavDataInstance = NavDataForAgent ? NavDataForAgent->Get() : nullptr;
@@ -2660,7 +2660,7 @@ FBox UNavigationSystemV1::GetWorldBounds() const
 			{
 				if (IsNavigationRelevant(*It))
 				{
-					UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs %s is NavRelevant with bounds %s (%s)."),
+					UE_LOGF(LogNavigation, VeryVerbose, "%s %ls is NavRelevant with bounds %ls (%ls).",
 						__FUNCTION__, *It->GetName(), *(*It)->GetComponentsBoundingBox().ToCompactString(), *It->GetFullName());
 					NavigableWorldBounds += (*It)->GetComponentsBoundingBox();
 				}
@@ -2668,7 +2668,7 @@ FBox UNavigationSystemV1::GetWorldBounds() const
 		}
 	}
 
-	UE_LOG(LogNavigation, Log, TEXT("%hs NavigableWorldBounds: %s."), __FUNCTION__, *NavigableWorldBounds.ToCompactString());
+	UE_LOGF(LogNavigation, Log, "%s NavigableWorldBounds: %ls.", __FUNCTION__, *NavigableWorldBounds.ToCompactString());
 	return NavigableWorldBounds;
 }
 
@@ -2783,7 +2783,7 @@ void UNavigationSystemV1::ProcessRegistrationCandidates()
 
 			if (Result != RegistrationSuccessful && Result != RegistrationFailed_DataPendingKill)
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("%hs %s will be removed. This warning will disapear once the map is saved."), 
+				UE_LOGF(LogNavigation, Warning, "%s %ls will be removed. This warning will disapear once the map is saved.", 
 					__FUNCTION__, *GetNameSafe(NavDataPtr));
 				
 #if WITH_EDITOR				
@@ -2842,7 +2842,7 @@ void UNavigationSystemV1::ProcessCustomLinkPendingRegistration()
 
 UNavigationSystemV1::ERegistrationResult UNavigationSystemV1::RegisterNavData(ANavigationData* NavData)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs %s"), __FUNCTION__, *GetFullNameSafe(NavData));
+	UE_LOGF(LogNavigation, Verbose, "%s %ls", __FUNCTION__, *GetFullNameSafe(NavData));
 	
 	if (NavData == nullptr)
 	{
@@ -2970,7 +2970,7 @@ UNavigationSystemV1::ERegistrationResult UNavigationSystemV1::RegisterNavData(AN
 
 void UNavigationSystemV1::UnregisterNavData(ANavigationData* NavData)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs %s"), __FUNCTION__, *GetFullNameSafe(NavData));
+	UE_LOGF(LogNavigation, Verbose, "%s %ls", __FUNCTION__, *GetFullNameSafe(NavData));
 	
 	NavDataSet.RemoveSingle(NavData);
 
@@ -3028,10 +3028,10 @@ void UNavigationSystemV1::RegisterCustomLink(INavLinkCustomInterface& CustomLink
 			}
 			
 			// This should be very unlikely to occur, if its causing issues we should add code to handle this being careful to account for the editor world being run as a commandlet to cook and build paths on separate runs.
-			UE_CLOG(!bGenerateNewId, LogNavLink, Warning, TEXT("%hs navlink ID %llu is clashing with existing ID (Owner: %s). "
+			UE_CLOGF(!bGenerateNewId, LogNavLink, Warning, "%s navlink ID %llu is clashing with existing ID (Owner: %ls). "
 				"This will not be regenerated automatically in editor although for dynamic navmesh this will be handled at run time in game. "
 				"For static mesh in the editor world the INavLinkCustomInterface implementor should regenerate the ID, "
-				"deleting the owning actor and or component and placing again should fix this."), __FUNCTION__, CustomLink.GetId().GetId(), *GetFullNameSafe(CustomLink.GetLinkOwner()));
+				"deleting the owning actor and or component and placing again should fix this.", __FUNCTION__, CustomLink.GetId().GetId(), *GetFullNameSafe(CustomLink.GetLinkOwner()));
 		}
 		else
 		{
@@ -3045,7 +3045,7 @@ void UNavigationSystemV1::RegisterCustomLink(INavLinkCustomInterface& CustomLink
 		if (NewId != OldId)
 		{
 			CustomLink.UpdateLinkId(NewId);
-			UE_LOG(LogNavLink, VeryVerbose, TEXT("%hs new navlink ID %llu."), __FUNCTION__, CustomLink.GetId().GetId());
+			UE_LOGF(LogNavLink, VeryVerbose, "%s new navlink ID %llu.", __FUNCTION__, CustomLink.GetId().GetId());
 
 			const FBox LinkBounds = ComputeCustomLinkBounds(CustomLink);
 			if (LinkBounds.IsValid)
@@ -3057,7 +3057,7 @@ void UNavigationSystemV1::RegisterCustomLink(INavLinkCustomInterface& CustomLink
 
 	ensureMsgf(CustomLink.GetId().IsValid(), TEXT("%hs, registering a CustomLink with an invalid id."), __FUNCTION__);
 	
-	UE_CLOG(bGenerateNewId && CustomNavLinksMap.Contains(CustomLink.GetId()), LogNavLink, Warning, TEXT("%hs New navlink ID %llu is clashing with existing ID (Owner: %s)."),
+	UE_CLOGF(bGenerateNewId && CustomNavLinksMap.Contains(CustomLink.GetId()), LogNavLink, Warning, "%s New navlink ID %llu is clashing with existing ID (Owner: %ls).",
 		__FUNCTION__, CustomLink.GetId().GetId(), *GetFullNameSafe(CustomLink.GetLinkOwner()));
 	CustomNavLinksMap.Add(CustomLink.GetId(), FNavigationSystem::FCustomLinkOwnerInfo(&CustomLink));
 }
@@ -3093,7 +3093,7 @@ void UNavigationSystemV1::RequestCustomLinkRegistering(INavLinkCustomInterface& 
 	{
 		if (UNavigationObjectRepository* Repository = UWorld::GetSubsystem<UNavigationObjectRepository>(Owner->GetWorld()))
 		{
-			UE_LOG(LogNavLink, Log, TEXT("%hs 0x%p"), __FUNCTION__, &CustomLink);
+			UE_LOGF(LogNavLink, Log, "%s 0x%p", __FUNCTION__, &CustomLink);
 			Repository->RegisterCustomNavLinkObject(CustomLink);
 		}
 	}
@@ -3107,7 +3107,7 @@ void UNavigationSystemV1::RequestCustomLinkUnregistering(INavLinkCustomInterface
 	{
 		if (UNavigationObjectRepository* Repository = UWorld::GetSubsystem<UNavigationObjectRepository>(Owner->GetWorld()))
 		{
-			UE_LOG(LogNavLink, Log, TEXT("%hs 0x%p"), __FUNCTION__, &CustomLink);
+			UE_LOGF(LogNavLink, Log, "%s 0x%p", __FUNCTION__, &CustomLink);
 			Repository->UnregisterCustomNavLinkObject(CustomLink);
 		}
 	}
@@ -3445,8 +3445,8 @@ void UNavigationSystemV1::RegisterComponentToNavOctree(UActorComponent* Comp)
 
 	if (UE::Navigation::Private::ShouldComponentWaitForActorToRegister(Comp))
 	{
-		UE_LOG(LogNavigation, VeryVerbose
-			, TEXT("%hs: %s registration skipped (waiting for actor to register)"), __FUNCTION__, *GetNameSafe(Comp));
+		UE_LOGF(LogNavigation, VeryVerbose
+			, "%s: %ls registration skipped (waiting for actor to register)", __FUNCTION__, *GetNameSafe(Comp));
 		return;
 	}
 
@@ -3715,8 +3715,8 @@ void UNavigationSystemV1::UpdateNavRelevantObjectInNavOctreeStatic(
 	{
 		// Navigation system not available so use the static registration to be stored in the repository
 		// so the navigation system will gather it on initialization.
-		UE_LOG(LogNavigation, VeryVerbose,
-			TEXT("%hs: %s Registering to the repository (NavigationSystem not available)"), __FUNCTION__, *InObject.GetName());
+		UE_LOGF(LogNavigation, VeryVerbose,
+			"%s: %ls Registering to the repository (NavigationSystem not available)", __FUNCTION__, *InObject.GetName());
 
 		RegisterNavRelevantObjectStatic(InNavRelevantObject, InObject);
 	}
@@ -4317,7 +4317,7 @@ void UNavigationSystemV1::PerformNavigationBoundsUpdate(const TArray<FNavigation
 			{
 				if (ExistingElementId.IsValidId())
 				{
-					UE_LOG(LogNavigation, Log, TEXT("%hs Remove bounds %s"), __FUNCTION__, *RegisteredNavBounds[ExistingElementId].AreaBox.ToCompactString());
+					UE_LOGF(LogNavigation, Log, "%s Remove bounds %ls", __FUNCTION__, *RegisteredNavBounds[ExistingElementId].AreaBox.ToCompactString());
 					UpdatedAreas.Add(RegisteredNavBounds[ExistingElementId].AreaBox);
 					RegisteredNavBounds.Remove(ExistingElementId);
 				}
@@ -4329,7 +4329,7 @@ void UNavigationSystemV1::PerformNavigationBoundsUpdate(const TArray<FNavigation
 			{
 				if (ExistingElementId.IsValidId())
 				{
-					UE_LOG(LogNavigation, Log, TEXT("%hs Update bounds %s"), __FUNCTION__, *RegisteredNavBounds[ExistingElementId].AreaBox.ToCompactString());
+					UE_LOGF(LogNavigation, Log, "%s Update bounds %ls", __FUNCTION__, *RegisteredNavBounds[ExistingElementId].AreaBox.ToCompactString());
 					const FBox ExistingBox = RegisteredNavBounds[ExistingElementId].AreaBox;
 					const bool bSameArea = (Request.NavBounds.AreaBox == ExistingBox);
 					if (!bSameArea)
@@ -4342,7 +4342,7 @@ void UNavigationSystemV1::PerformNavigationBoundsUpdate(const TArray<FNavigation
 				}
 				else
 				{
-					UE_LOG(LogNavigation, Log, TEXT("%hs Add bounds %s"), __FUNCTION__, *Request.NavBounds.AreaBox.ToCompactString());
+					UE_LOGF(LogNavigation, Log, "%s Add bounds %ls", __FUNCTION__, *Request.NavBounds.AreaBox.ToCompactString());
 					AddNavigationBounds(Request.NavBounds);
 				}
 
@@ -4442,12 +4442,12 @@ void UNavigationSystemV1::Build()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UNavigationSystemV1::Build);
 	
-	UE_LOG(LogNavigationDataBuild, Display, TEXT("UNavigationSystemV1::Build started..."));
+	UE_LOGF(LogNavigationDataBuild, Display, "UNavigationSystemV1::Build started...");
 
 	UWorld* World = GetWorld();
 	if (!World)
 	{
-		UE_LOG(LogNavigation, Error, TEXT("Unable to build navigation due to missing World pointer"));
+		UE_LOGF(LogNavigation, Error, "Unable to build navigation due to missing World pointer");
 		return;
 	}
 
@@ -4457,7 +4457,7 @@ void UNavigationSystemV1::Build()
 	const bool bLockedIgnoreEditor = (NavBuildingLockFlags & ~ENavigationBuildLock::NoUpdateInEditor) != 0;
 	if (!bHasWork || bLockedIgnoreEditor)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("%hs Navigation NOT building because navigation build is locked (flags: 0x%x)."), __FUNCTION__, NavBuildingLockFlags);
+		UE_LOGF(LogNavigation, Warning, "%s Navigation NOT building because navigation build is locked (flags: 0x%x).", __FUNCTION__, NavBuildingLockFlags);
 		return;
 	}
 
@@ -4505,8 +4505,8 @@ void UNavigationSystemV1::Build()
 	DefaultDirtyAreasController.bDirtyAreasReportedWhileAccumulationLocked = false;
 #endif // !UE_BUILD_SHIPPING
 
-	UE_LOG(LogNavigationDataBuild, Display, TEXT("UNavigationSystemV1::Build total execution time: %.2fs"), float(FPlatformTime::Seconds() - BuildStartTime));
-	UE_LOG(LogNavigation, Display, TEXT("UNavigationSystemV1::Build total execution time: %.5fs"), float(FPlatformTime::Seconds() - BuildStartTime));
+	UE_LOGF(LogNavigationDataBuild, Display, "UNavigationSystemV1::Build total execution time: %.2fs", float(FPlatformTime::Seconds() - BuildStartTime));
+	UE_LOGF(LogNavigation, Display, "UNavigationSystemV1::Build total execution time: %.5fs", float(FPlatformTime::Seconds() - BuildStartTime));
 }
 
 void UNavigationSystemV1::CancelBuild()
@@ -4639,7 +4639,7 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 				// to be static, and there're no navigation bounds present, then we don't want to create an instance	
 				if (!IsThereAnywhereToBuildNavigation())
 				{
-					UE_LOG(LogNavigation, Log, TEXT("Not spawning navigation data for %s since indicated NavigationData type is not configured for dynamic generation"),
+					UE_LOGF(LogNavigation, Log, "Not spawning navigation data for %ls since indicated NavigationData type is not configured for dynamic generation",
 						*NavConfig.Name.ToString());
 					continue;
 				}
@@ -4662,9 +4662,9 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 			// The level author should rebuild navigation in the editor and resave the level to prevent this.
 			if (NavWorld->IsGameWorld() && NavDataCDO->GetRuntimeGenerationMode() == ERuntimeGenerationType::Static)
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("SpawnMissingNavigationData: No saved navigation data found for '%s' in level '%s'. "
+				UE_LOGF(LogNavigation, Warning, "SpawnMissingNavigationData: No saved navigation data found for '%ls' in level '%ls'. "
 					"Spawning and rebuilding at runtime to recover - this has a performance cost. "
-					"Rebuild navigation and resave the level to fix this."),
+					"Rebuild navigation and resave the level to fix this.",
 					*NavConfig.Name.ToString(), *GetNameSafe(InLevel ? InLevel : NavWorld->PersistentLevel.Get()));
 			}
 			ANavigationData* Instance = CreateNavigationDataInstanceInLevel(NavConfig, InLevel);
@@ -4698,7 +4698,7 @@ ANavigationData* UNavigationSystemV1::CreateNavigationDataInstanceInLevel(const 
 	if (NavSupportedAgents == INDEX_NONE
 		&& NavConfig.GetNavDataClass<AAbstractNavData>() == nullptr)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("Unable to create NavigationData instance for config \'%s\' as this agent is not supported by current NavigationSystem instance")
+		UE_LOGF(LogNavigation, Warning, "Unable to create NavigationData instance for config \'%ls\' as this agent is not supported by current NavigationSystem instance"
 			, *NavConfig.GetDescription());
 		return nullptr;
 	}
@@ -4802,7 +4802,7 @@ void UNavigationSystemV1::AddNavigationBuildLock(uint8 Flags)
 	NavBuildingLockFlags |= Flags;
 
 	const bool bIsLocked = IsNavigationBuildingLocked();
-	UE_LOG(LogNavigation, Verbose, TEXT("UNavigationSystemV1::AddNavigationBuildLock WasLocked=%s IsLocked=%s (flags: 0x%x)"),
+	UE_LOGF(LogNavigation, Verbose, "UNavigationSystemV1::AddNavigationBuildLock WasLocked=%ls IsLocked=%ls (flags: 0x%x)",
 		*LexToString(bWasLocked), *LexToString(bIsLocked), NavBuildingLockFlags);
 	
 	if (!bWasLocked && bIsLocked)
@@ -4818,7 +4818,7 @@ void UNavigationSystemV1::RemoveNavigationBuildLock(uint8 Flags, const ELockRemo
 	NavBuildingLockFlags &= ~Flags;
 
 	const bool bIsLocked = IsNavigationBuildingLocked();
-	UE_LOG(LogNavigation, Verbose, TEXT("UNavigationSystemV1::RemoveNavigationBuildLock WasLocked=%s IsLocked=%s (flags: 0x%x)"),
+	UE_LOGF(LogNavigation, Verbose, "UNavigationSystemV1::RemoveNavigationBuildLock WasLocked=%ls IsLocked=%ls (flags: 0x%x)",
 		*LexToString(bWasLocked), *LexToString(bIsLocked), NavBuildingLockFlags);
 	if (bWasLocked && !bIsLocked)
 	{
@@ -4837,7 +4837,7 @@ void UNavigationSystemV1::RemoveNavigationBuildLock(uint8 Flags, const ELockRemo
 
 void UNavigationSystemV1::SetNavigationOctreeLock(bool bLock)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("UNavigationSystemV1::SetNavigationOctreeLock IsLocked=%s"), *LexToString(bLock));
+	UE_LOGF(LogNavigation, Verbose, "UNavigationSystemV1::SetNavigationOctreeLock IsLocked=%ls", *LexToString(bLock));
 
 	DefaultOctreeController.SetNavigationOctreeLock(bLock);
 }
@@ -4845,7 +4845,7 @@ void UNavigationSystemV1::SetNavigationOctreeLock(bool bLock)
 
 void UNavigationSystemV1::RebuildAll(bool bIsLoadTime)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("UNavigationSystemV1::RebuildAll"));
+	UE_LOGF(LogNavigation, Verbose, "UNavigationSystemV1::RebuildAll");
 
 	const bool bIsInGame = GetWorld()->IsGameWorld();
 	
@@ -4860,8 +4860,8 @@ void UNavigationSystemV1::RebuildAll(bool bIsLoadTime)
 			const bool bShouldRebuildAll = (!bIsLoadTime || NavData->NeedsRebuildOnLoad()) && (!bIsInGame || NavData->SupportsRuntimeGeneration()) && (BuildBounds.IsValid == 0);
 			if (bShouldRebuildAll)
 			{
-				UE_LOG(LogNavigationDataBuild, Display, TEXT("   RebuildAll building NavData:  %s."), *NavData->GetConfig().GetDescription());
-				UE_LOG(LogNavigationDataBuild, Verbose, TEXT("   RebuildAll bIsLoadTime=%s, NavData->NeedsRebuildOnLoad()=%s, bIsInGame=%s, NavData->SupportsRuntimeGeneration()=%s, BuildBounds.IsValid=%s"),
+				UE_LOGF(LogNavigationDataBuild, Display, "   RebuildAll building NavData:  %ls.", *NavData->GetConfig().GetDescription());
+				UE_LOGF(LogNavigationDataBuild, Verbose, "   RebuildAll bIsLoadTime=%ls, NavData->NeedsRebuildOnLoad()=%ls, bIsInGame=%ls, NavData->SupportsRuntimeGeneration()=%ls, BuildBounds.IsValid=%ls",
 					*LexToString(bIsLoadTime), *LexToString(NavData->NeedsRebuildOnLoad()), *LexToString(bIsInGame), *LexToString(NavData->SupportsRuntimeGeneration()), *LexToString(BuildBounds.IsValid));
 
 #if	WITH_EDITOR
@@ -4871,7 +4871,7 @@ void UNavigationSystemV1::RebuildAll(bool bIsLoadTime)
 			}
 			else
 			{
-				UE_LOG(LogNavigationDataBuild, Verbose, TEXT("   RebuildAll skipped.  bIsLoadTime=%s, NavData->NeedsRebuildOnLoad()=%s, bIsInGame=%s, NavData->SupportsRuntimeGeneration()=%s, BuildBounds.IsValid=%s"),
+				UE_LOGF(LogNavigationDataBuild, Verbose, "   RebuildAll skipped.  bIsLoadTime=%ls, NavData->NeedsRebuildOnLoad()=%ls, bIsInGame=%ls, NavData->SupportsRuntimeGeneration()=%ls, BuildBounds.IsValid=%ls",
 					*LexToString(bIsLoadTime), *LexToString(NavData->NeedsRebuildOnLoad()), *LexToString(bIsInGame), *LexToString(NavData->SupportsRuntimeGeneration()), *LexToString(BuildBounds.IsValid));
 			}
 		}
@@ -4922,7 +4922,7 @@ void UNavigationSystemV1::OnNavigationGenerationFinished(ANavigationData& NavDat
 			NavData.MarkPackageDirty();
 		}
 		
-		UE_LOG(LogNavigationDataBuild, Verbose, TEXT("Navigation data generation finished for %s (%s)."), *NavData.GetActorLabel(), *NavData.GetFullName());
+		UE_LOGF(LogNavigationDataBuild, Verbose, "Navigation data generation finished for %ls (%ls).", *NavData.GetActorLabel(), *NavData.GetFullName());
 	}
 
 	// Reset bIsBuildingOnLoad
@@ -5008,11 +5008,11 @@ void UNavigationSystemV1::OnLevelAddedToWorld(ULevel* InLevel, UWorld* InWorld)
 		// While streaming multiple levels it is possible that NavigationData and NavMeshBoundsVolume from different levels gets
 		// loaded in different order so we need to wait navigation system initialization to make sure everything is registered properly.
 		// Otherwise the register may fail and discard the navigation data since navbounds are not registered.
-		UE_LOG(LogNavigation, Log, TEXT("%hs won't process navigation data registration candidates until OperationMode is set. Waiting for OnWorldInitDone."), __FUNCTION__);
+		UE_LOGF(LogNavigation, Log, "%s won't process navigation data registration candidates until OperationMode is set. Waiting for OnWorldInitDone.", __FUNCTION__);
 	}
 	else if (NavDataRegistrationQueue.Num() > 0)
 	{
-		UE_LOG(LogNavigation, Log, TEXT("%hs Calling ProcessRegistrationCandidates (level: %s, world: %s)."), __FUNCTION__, *GetFullNameSafe(InLevel), *GetFullNameSafe(InWorld));
+		UE_LOGF(LogNavigation, Log, "%s Calling ProcessRegistrationCandidates (level: %ls, world: %ls).", __FUNCTION__, *GetFullNameSafe(InLevel), *GetFullNameSafe(InWorld));
 		ProcessRegistrationCandidates();
 	}
 }
@@ -5079,7 +5079,7 @@ void UNavigationSystemV1::OnPostLoadMap(UWorld* LoadedWorld)
 		return;
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs (Package: %s)"), __FUNCTION__, *GetNameSafe(LoadedWorld->GetOuter()));
+	UE_LOGF(LogNavigation, Verbose, "%s (Package: %ls)", __FUNCTION__, *GetNameSafe(LoadedWorld->GetOuter()));
 
 	// If map has been loaded and there are some navigation bounds volumes 
 	// then create appropriate navigation structure.
@@ -5092,7 +5092,7 @@ void UNavigationSystemV1::OnPostLoadMap(UWorld* LoadedWorld)
 		 (GetRuntimeGenerationType() != ERuntimeGenerationType::Static) )	// Prevent creating a static default nav instance out of the editor (GetRuntimeGenerationType() is always dynamic in editor).
 	{
 		NavData = GetDefaultNavDataInstance(FNavigationSystem::Create);
-		UE_LOG(LogNavigation, Verbose, TEXT("%hs Created DefaultNavDataInstance %s"), __FUNCTION__, *GetNameSafe(NavData));
+		UE_LOGF(LogNavigation, Verbose, "%s Created DefaultNavDataInstance %ls", __FUNCTION__, *GetNameSafe(NavData));
 	}
 }
 
@@ -5122,7 +5122,7 @@ void UNavigationSystemV1::OnMapOpened(const FString& Filename, bool bAsTemplate)
 				}	
 			}
 			
-			UE_LOG(LogNavigation, Verbose, TEXT("%hs Destroying %s because it failed to register."), __FUNCTION__, *NavigationDataPtr->GetFullName());
+			UE_LOGF(LogNavigation, Verbose, "%s Destroying %ls because it failed to register.", __FUNCTION__, *NavigationDataPtr->GetFullName());
 			NavigationDataPtr->DestroyActor();
 
 			if (bIsUsingExternalActor && Package)
@@ -5146,7 +5146,7 @@ void UNavigationSystemV1::OnMapOpened(const FString& Filename, bool bAsTemplate)
 
 				if (bDeleted)
 				{
-					UE_LOG(LogNavigation, Verbose, TEXT("%hs File deleted (%s)."), __FUNCTION__, *PackageName);
+					UE_LOGF(LogNavigation, Verbose, "%s File deleted (%ls).", __FUNCTION__, *PackageName);
 				}
 			}
 		}
@@ -5195,7 +5195,7 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 		return;
 	}
 
-	UE_LOG(LogNavigation, Log, TEXT("UNavigationSystemV1::CleanUp"));
+	UE_LOGF(LogNavigation, Log, "UNavigationSystemV1::CleanUp");
 
 #if WITH_EDITOR
 	if (GIsEditor && GEngine)
@@ -5205,7 +5205,7 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 		GEngine->OnActorMoved().RemoveAll(this);
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs Removing functions from OnAssetPostCompileEvent delegate."), __FUNCTION__);
+	UE_LOGF(LogNavigation, Verbose, "%s Removing functions from OnAssetPostCompileEvent delegate.", __FUNCTION__);
 	FAssetCompilingManager::Get().OnAssetPostCompileEvent().Remove(OnAssetPostCompileEventHandle);
 	OnAssetPostCompileEventHandle.Reset();
 	UnregisterDelayedUnlock();
@@ -5249,13 +5249,13 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 
 	if (NavDataSet.Num())
 	{
-		UE_LOG(LogNavigation, Error, TEXT("UNavigationSystemV1::CleanUp still has data in NavDataSet after unregister them all"));
+		UE_LOGF(LogNavigation, Error, "UNavigationSystemV1::CleanUp still has data in NavDataSet after unregister them all");
 		NavDataSet.Reset();
 	}
 
 	if (AgentToNavDataMap.Num())
 	{
-		UE_LOG(LogNavigation, Error, TEXT("UNavigationSystemV1::CleanUp still has agents mapped to navigation data after clean up"));
+		UE_LOGF(LogNavigation, Error, "UNavigationSystemV1::CleanUp still has agents mapped to navigation data after clean up");
 		AgentToNavDataMap.Reset();
 	}
 	
@@ -5272,7 +5272,7 @@ void UNavigationSystemV1::CleanUp(FNavigationSystem::ECleanupMode Mode)
 		// reset unique link Id for new map
 		if (MyWorld->WorldType == EWorldType::Game || MyWorld->WorldType == EWorldType::Editor)
 		{
-			UE_LOG(LogNavLink, VeryVerbose, TEXT("Reset navlink id on cleanup."));
+			UE_LOGF(LogNavLink, VeryVerbose, "Reset navlink id on cleanup.");
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			INavLinkCustomInterface::ResetUniqueId();
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -5617,11 +5617,11 @@ bool UNavigationSystemV1::HandleCycleNavDrawnCommand( const TCHAR* Cmd, FOutputD
 
 bool UNavigationSystemV1::HandleCountNavMemCommand()
 {
-	UE_LOG(LogNavigation, Warning, TEXT("Logging NavigationSystem memory usage:"));
+	UE_LOGF(LogNavigation, Warning, "Logging NavigationSystem memory usage:");
 
 	if (DefaultOctreeController.NavOctree.IsValid())
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("NavOctree memory: %llu"), DefaultOctreeController.NavOctree->GetSizeBytes());
+		UE_LOGF(LogNavigation, Warning, "NavOctree memory: %llu", DefaultOctreeController.NavOctree->GetSizeBytes());
 	}
 
 	for (int32 NavDataIndex = 0; NavDataIndex < NavDataSet.Num(); ++NavDataIndex)
@@ -5838,7 +5838,7 @@ namespace UE::Navigation::Private
 
 			const FString RegisterText = FString::Printf(TEXT("Register invoker r: %.0f, r area: %.0f m2, removal r: %.0f, priority: %s, (%s %s) "),
 				Data.GenerationRadius, UE_PI*FMath::Square(Data.GenerationRadius/100.f), Data.RemovalRadius, *UEnum::GetDisplayValueAsText(Data.Priority).ToString(), *Data.GetName(), *InvokerNavData);
-			UE_LOG(LogNavInvokers, Log, TEXT("%s"), *RegisterText);
+			UE_LOGF(LogNavInvokers, Log, "%ls", *RegisterText);
 
 			FVector InvokerLocation = FVector::ZeroVector;
 			Data.GetLocation(InvokerLocation);
@@ -5952,7 +5952,7 @@ void UNavigationSystemV1::UnregisterFromRepositoryDelegates() const
 #if WITH_EDITOR
 void UNavigationSystemV1::UpdateDelayedUnlockeRegistration(const TArray<FAssetCompileData>& AssetCompileData)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs Assests remaining %i."), __FUNCTION__, FAssetCompilingManager::Get().GetNumRemainingAssets());
+	UE_LOGF(LogNavigation, Verbose, "%s Assests remaining %i.", __FUNCTION__, FAssetCompilingManager::Get().GetNumRemainingAssets());
 	
 	// Register a delayed unlock navigation when all assets are finished compiling.
 	if (FAssetCompilingManager::Get().GetNumRemainingAssets() == 0)
@@ -5983,16 +5983,16 @@ void UNavigationSystemV1::RegisterDelayedUnlock(float DelayInSeconds)
 		0.f,
 		[this, FireInTickCount = 16, DelayInSeconds](float DeltaTime) mutable
 		{
-			UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs    Time remaining %f."), __FUNCTION__, DelayInSeconds);
+			UE_LOGF(LogNavigation, VeryVerbose, "%s    Time remaining %f.", __FUNCTION__, DelayInSeconds);
 				
 			DelayInSeconds -= DeltaTime;
 			if (--FireInTickCount <= 0 && DelayInSeconds <= 0.f && FAssetCompilingManager::Get().GetNumRemainingAssets() == 0)
 			{
-				UE_LOG(LogNavigation, Verbose, TEXT("%hs    Removing functions from OnAssetPostCompileEvent delegate."), __FUNCTION__);
+				UE_LOGF(LogNavigation, Verbose, "%s    Removing functions from OnAssetPostCompileEvent delegate.", __FUNCTION__);
 				FAssetCompilingManager::Get().OnAssetPostCompileEvent().RemoveAll(this);
 				
 				// Cleared initial async load dirty areas and remove AsyncLoadLock
-				UE_LOG(LogNavigation, Verbose, TEXT("%hs    Done with assets. Removing ENavigationBuildLock::AsyncLoadLock."), __FUNCTION__);
+				UE_LOGF(LogNavigation, Verbose, "%s    Done with assets. Removing ENavigationBuildLock::AsyncLoadLock.", __FUNCTION__);
 				DefaultDirtyAreasController.Reset();
 				RemoveNavigationBuildLock(ENavigationBuildLock::AsyncLoadLock, ELockRemovalRebuildAction::NoRebuild);
 				
@@ -6008,7 +6008,7 @@ void UNavigationSystemV1::UnregisterDelayedUnlock()
 {
 	if (DelayedUnlockHandle.IsValid())
 	{
-		UE_LOG(LogNavigation, Verbose, TEXT("%hs"), __FUNCTION__);
+		UE_LOGF(LogNavigation, Verbose, "%s", __FUNCTION__);
 		
 		FTSTicker::RemoveTicker(DelayedUnlockHandle);
 		DelayedUnlockHandle.Reset();
@@ -6092,7 +6092,7 @@ void UNavigationSystemV1::UpdateInvokers()
 				}
 				else
 				{
-					UE_LOG(LogNavInvokers, Verbose, TEXT("Invoker %s ignored because it's too far from any seed location. Closest seed at %.0f."),
+					UE_LOGF(LogNavInvokers, Verbose, "Invoker %ls ignored because it's too far from any seed location. Closest seed at %.0f.",
 						*ItemIterator->Value.GetName(), FMath::Sqrt(ClosestDistanceSq));
 				}
 			}
@@ -6230,7 +6230,7 @@ void UNavigationSystemV1::VerifyNavigationRenderingComponents(const bool bShow)
 
 	if (NavData == nullptr)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("No NavData found when calling UNavigationSystemV1::VerifyNavigationRenderingComponents()"));
+		UE_LOGF(LogNavigation, Warning, "No NavData found when calling UNavigationSystemV1::VerifyNavigationRenderingComponents()");
 	}
 }
 
@@ -6385,7 +6385,7 @@ const FNavDataConfig& UNavigationSystemV1::GetDefaultSupportedAgentConfig() cons
 
 void UNavigationSystemV1::OverrideSupportedAgents(const TArray<FNavDataConfig>& NewSupportedAgents)
 {
-	UE_CLOG(bWorldInitDone, LogNavigation, Warning, TEXT("Trying to override NavigationSystem\'s SupportedAgents past the World\'s initialization"));
+	UE_CLOGF(bWorldInitDone, LogNavigation, Warning, "Trying to override NavigationSystem\'s SupportedAgents past the World\'s initialization");
 
 	SupportedAgentsMask.Empty();
 
@@ -6556,8 +6556,8 @@ UNavigationSystemBase* UNavigationSystemModuleConfig::CreateAndConfigureNavigati
 
 	UNavigationSystemBase* NewNavSys = Super::CreateAndConfigureNavigationSystem(World);
 	UNavigationSystemV1* NavSysInstance = Cast<UNavigationSystemV1>(NewNavSys);
-	UE_CLOG(NavSysInstance == nullptr && NewNavSys != nullptr, LogNavigation, Error
-		, TEXT("Unable to spawn navigation system instance of class %s - unable to cast to UNavigationSystemV1")
+	UE_CLOGF(NavSysInstance == nullptr && NewNavSys != nullptr, LogNavigation, Error
+		, "Unable to spawn navigation system instance of class %ls - unable to cast to UNavigationSystemV1"
 		, *NavigationSystemClass.GetAssetName()
 	);
 	

@@ -489,7 +489,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 	{
 		if (!InReadFunctionMap.Contains(InDefinition.DataFunctionName))
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Data function %s given for pin %s in %s does not exist"),
+			UE_LOGF(LogOptimusCore, Error, "Data function %ls given for pin %ls in %ls does not exist",
 				*InDefinition.DataFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName());
 			return;
 		}
@@ -497,7 +497,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 		const FShaderFunctionDefinition* FuncDef = InReadFunctionMap[InDefinition.DataFunctionName];
 		if (!FuncDef->bHasReturnType || FuncDef->ParamTypes.Num() != 1)
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Data function %s given for pin %s in %s does not return a single value"),
+			UE_LOGF(LogOptimusCore, Error, "Data function %ls given for pin %ls in %ls does not return a single value",
 				*InDefinition.DataFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName());
 			return;
 		}
@@ -506,7 +506,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 		const FOptimusDataTypeRef PinDataType = TypeRegistry.FindType(ValueTypeHandle);
 		if (!PinDataType.IsValid())
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Data function %s given for pin %s in %s uses unsupported type '%s'"),
+			UE_LOGF(LogOptimusCore, Error, "Data function %ls given for pin %ls in %ls uses unsupported type '%ls'",
 				*InDefinition.DataFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName(),
 				*ValueTypeHandle->ToString());
 			return;
@@ -528,7 +528,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 		{
 			if (!InReadFunctionMap.Contains(ContextInfo.CountFunctionName))
 			{
-				UE_LOG(LogOptimusCore, Error, TEXT("Count function %s given for pin %s in %s does not exist"),
+				UE_LOGF(LogOptimusCore, Error, "Count function %ls given for pin %ls in %ls does not exist",
 					*ContextInfo.CountFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName());
 				return;
 			}
@@ -545,7 +545,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 			// FIXME: Ensure it takes a scalar uint/int as input index.
 			if (!FuncDef->bHasReturnType || FuncDef->ParamTypes.Num() != (1 + InDefinition.DataDimensions.Num()))
 			{
-				UE_LOG(LogOptimusCore, Error, TEXT("Data read function %s given for pin %s in %s is not properly declared."),
+				UE_LOGF(LogOptimusCore, Error, "Data read function %ls given for pin %ls in %ls is not properly declared.",
 					*InDefinition.DataFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName());
 				return;
 			}
@@ -562,7 +562,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 			// FIXME: Ensure it takes a scalar uint/int as input index.
 			if (FuncDef->bHasReturnType || FuncDef->ParamTypes.Num() != (1 + InDefinition.DataDimensions.Num()))
 			{
-				UE_LOG(LogOptimusCore, Error, TEXT("Data write function %s given for pin %s in %s is not properly declared."),
+				UE_LOGF(LogOptimusCore, Error, "Data write function %ls given for pin %ls in %ls is not properly declared.",
 					*InDefinition.DataFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName());
 				return;
 			}
@@ -572,7 +572,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 		}
 		else
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Data function %s given for pin %s in %s does not exist"),
+			UE_LOGF(LogOptimusCore, Error, "Data function %ls given for pin %ls in %ls does not exist",
 				*InDefinition.DataFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName());
 			return;
 		}
@@ -580,7 +580,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 		const FOptimusDataTypeRef PinDataType = TypeRegistry.FindType(ValueTypeHandle);
 		if (!PinDataType.IsValid())
 		{
-			UE_LOG(LogOptimusCore, Error, TEXT("Data function %s given for pin %s in %s uses unsupported type '%s'"),
+			UE_LOGF(LogOptimusCore, Error, "Data function %ls given for pin %ls in %ls uses unsupported type '%ls'",
 				*InDefinition.DataFunctionName, *InDefinition.PinName.ToString(), *DataInterfaceClass->GetName(),
 				*ValueTypeHandle->ToString());
 			return;
@@ -604,7 +604,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 	}
 	else
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("No data function given for pin %s in %s"),
+		UE_LOGF(LogOptimusCore, Error, "No data function given for pin %ls in %ls",
 			*InDefinition.PinName.ToString(), *DataInterfaceClass->GetName());
 	}
 }

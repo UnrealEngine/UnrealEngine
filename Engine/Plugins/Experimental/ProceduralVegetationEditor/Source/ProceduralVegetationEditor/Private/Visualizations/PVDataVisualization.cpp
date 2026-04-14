@@ -93,7 +93,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			
 		if (!WeakData.IsValid() || RenderSettings == nullptr)
 		{
-			UE_LOG(LogProceduralVegetationDataVisualization, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
+			UE_LOGF(LogProceduralVegetationDataVisualization, Error, "Failed to setup data viewport, the data was lost or invalid.");
 			return;
 		}
  
@@ -557,7 +557,7 @@ void FPVDataVisualization::TexturesRenderer(const UPVData* Data, const FManagedA
 	const UPVTextureSetupData* TextureData = Cast<UPVTextureSetupData>(Data);
 	if (!ensure(TextureData))
 	{
-		UE_LOG(LogProceduralVegetationDataVisualization, Warning, TEXT("Cannot visualize Textures, Texture Data is not valid."));
+		UE_LOGF(LogProceduralVegetationDataVisualization, Warning, "Cannot visualize Textures, Texture Data is not valid.");
 		return;
 	}
 

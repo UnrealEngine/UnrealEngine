@@ -40,7 +40,7 @@ namespace UE::Private::CameraCalibration::AutomatedTests
 		{
 			if (ensure(DistortionParameters.Num() == 5))
 			{
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("\t\t(%lf, %lf, %lf, %lf, %lf)"),
+				UE_LOGF(LogTestCameraCalibration, Log, "\t\t(%lf, %lf, %lf, %lf, %lf)",
 					DistortionParameters[0], // K1
 					DistortionParameters[1], // K2
 					DistortionParameters[3], // P1
@@ -58,9 +58,9 @@ namespace UE::Private::CameraCalibration::AutomatedTests
 				const FVector Location = Pose.GetTranslation();
 				const FRotator Rotation = Pose.GetRotation().Rotator();
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Pose %d:"), PoseIndex);
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("\t\tLocation: (%lf, %lf, %lf)"), Location.X, Location.Y, Location.Z);
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("\t\tRotation: (%lf, %lf, %lf)"), Rotation.Roll, Rotation.Pitch, Rotation.Yaw);
+				UE_LOGF(LogTestCameraCalibration, Log, "Pose %d:", PoseIndex);
+				UE_LOGF(LogTestCameraCalibration, Log, "\t\tLocation: (%lf, %lf, %lf)", Location.X, Location.Y, Location.Z);
+				UE_LOGF(LogTestCameraCalibration, Log, "\t\tRotation: (%lf, %lf, %lf)", Rotation.Roll, Rotation.Pitch, Rotation.Yaw);
 			}
 		}
 
@@ -70,82 +70,82 @@ namespace UE::Private::CameraCalibration::AutomatedTests
 			{
 				const FLocationRotation& Pose = Poses[PoseIndex];
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Pose %d:"), PoseIndex);
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("\t\tLocation: (%lf, %lf, %lf)"), Pose.Location.X, Pose.Location.Y, Pose.Location.Z);
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("\t\tRotation: (%lf, %lf, %lf)"), Pose.Rotation.Roll, Pose.Rotation.Pitch, Pose.Rotation.Yaw);
+				UE_LOGF(LogTestCameraCalibration, Log, "Pose %d:", PoseIndex);
+				UE_LOGF(LogTestCameraCalibration, Log, "\t\tLocation: (%lf, %lf, %lf)", Pose.Location.X, Pose.Location.Y, Pose.Location.Z);
+				UE_LOGF(LogTestCameraCalibration, Log, "\t\tRotation: (%lf, %lf, %lf)", Pose.Rotation.Roll, Pose.Rotation.Pitch, Pose.Rotation.Yaw);
 			}
 		}
 
 		void LogTestDescription(const FCalibrationTest& Test)
 		{
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Test #%d:"), Test.TestIndex);
+			UE_LOGF(LogTestCameraCalibration, Log, "Test #%d:", Test.TestIndex);
 
-			UE_LOG(LogTestCameraCalibration, Log, TEXT(" "));
+			UE_LOGF(LogTestCameraCalibration, Log, " ");
 
 			if (Test.DatasetPath.IsEmpty())
 			{
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Camera Profile:"));
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Sensor Dimensions: (%.3lfmm x %.3lfmm)"), Test.CameraProfile.SensorSize.X, Test.CameraProfile.SensorSize.Y);
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Image Resolution: (%d, %d)"), Test.CameraProfile.ImageSize.X, Test.CameraProfile.ImageSize.Y);
+				UE_LOGF(LogTestCameraCalibration, Log, "Camera Profile:");
+				UE_LOGF(LogTestCameraCalibration, Log, "Sensor Dimensions: (%.3lfmm x %.3lfmm)", Test.CameraProfile.SensorSize.X, Test.CameraProfile.SensorSize.Y);
+				UE_LOGF(LogTestCameraCalibration, Log, "Image Resolution: (%d, %d)", Test.CameraProfile.ImageSize.X, Test.CameraProfile.ImageSize.Y);
 
 				const FVector2D FxFyInPixels = Test.CameraProfile.GetFxFyInPixels();
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Focal Length: %lf mm (%lf pixels)"), Test.CameraProfile.FocalLengthInMM, FxFyInPixels.X);
+				UE_LOGF(LogTestCameraCalibration, Log, "Focal Length: %lf mm (%lf pixels)", Test.CameraProfile.FocalLengthInMM, FxFyInPixels.X);
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Image Center: (%lf, %lf)"), Test.CameraProfile.ImageCenter.X, Test.CameraProfile.ImageCenter.Y);
+				UE_LOGF(LogTestCameraCalibration, Log, "Image Center: (%lf, %lf)", Test.CameraProfile.ImageCenter.X, Test.CameraProfile.ImageCenter.Y);
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Distortion Parameters:"));
+				UE_LOGF(LogTestCameraCalibration, Log, "Distortion Parameters:");
 				LogDistortionParameters(Test.CameraProfile.DistortionParameters);
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT(" "));
+				UE_LOGF(LogTestCameraCalibration, Log, " ");
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Checkerboard Profile:"));
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Checkerboard Dimensions: %d columns by %d rows"), Test.CheckerboardProfile.CheckerboardDimensions.X, Test.CheckerboardProfile.CheckerboardDimensions.Y);
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Checkerboard Square Size: %.2lfcm"), Test.CheckerboardProfile.SquareSize);
+				UE_LOGF(LogTestCameraCalibration, Log, "Checkerboard Profile:");
+				UE_LOGF(LogTestCameraCalibration, Log, "Checkerboard Dimensions: %d columns by %d rows", Test.CheckerboardProfile.CheckerboardDimensions.X, Test.CheckerboardProfile.CheckerboardDimensions.Y);
+				UE_LOGF(LogTestCameraCalibration, Log, "Checkerboard Square Size: %.2lfcm", Test.CheckerboardProfile.SquareSize);
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT(" "));
+				UE_LOGF(LogTestCameraCalibration, Log, " ");
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Camera Poses:"));
+				UE_LOGF(LogTestCameraCalibration, Log, "Camera Poses:");
 				LogPoses(Test.CameraPoses);
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT(" "));
+				UE_LOGF(LogTestCameraCalibration, Log, " ");
 
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Checkerboard Poses:"));
+				UE_LOGF(LogTestCameraCalibration, Log, "Checkerboard Poses:");
 				LogPoses(Test.CheckerboardPoses);
 			}
 			else
 			{
-				UE_LOG(LogTestCameraCalibration, Log, TEXT("Using dataset: %s"), *Test.DatasetPath);
+				UE_LOGF(LogTestCameraCalibration, Log, "Using dataset: %ls", *Test.DatasetPath);
 			}
 
-			UE_LOG(LogTestCameraCalibration, Log, TEXT(" "));
+			UE_LOGF(LogTestCameraCalibration, Log, " ");
 
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Solver Settings:"));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Focal Length Guess: %lf mm"), Test.SolverSettings.FocalLengthGuess);
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Image Center Guess: (%lf, %lf)"), Test.SolverSettings.ImageCenterGuess.X, Test.SolverSettings.ImageCenterGuess.Y);
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Use Intrinsic Guess: %s"), *GetSolverFlagString(Test.SolverSettings.bUseIntrinsicGuess));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Use Extrinsic Guess: %s"), *GetSolverFlagString(Test.SolverSettings.bUseExtrinsicGuess));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Fix Focal Length: %s"), *GetSolverFlagString(Test.SolverSettings.bFixFocalLength));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Fix Image Center: %s"), *GetSolverFlagString(Test.SolverSettings.bFixPrincipalPoint));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Fix Extrinsics: %s"), *GetSolverFlagString(Test.SolverSettings.bFixExtrinsics));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Fix Distortion: %s"), *GetSolverFlagString(Test.SolverSettings.bFixDistortion));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Fix Aspect Ratio: %s"), *GetSolverFlagString(Test.SolverSettings.bFixAspectRatio));
+			UE_LOGF(LogTestCameraCalibration, Log, "Solver Settings:");
+			UE_LOGF(LogTestCameraCalibration, Log, "Focal Length Guess: %lf mm", Test.SolverSettings.FocalLengthGuess);
+			UE_LOGF(LogTestCameraCalibration, Log, "Image Center Guess: (%lf, %lf)", Test.SolverSettings.ImageCenterGuess.X, Test.SolverSettings.ImageCenterGuess.Y);
+			UE_LOGF(LogTestCameraCalibration, Log, "Use Intrinsic Guess: %ls", *GetSolverFlagString(Test.SolverSettings.bUseIntrinsicGuess));
+			UE_LOGF(LogTestCameraCalibration, Log, "Use Extrinsic Guess: %ls", *GetSolverFlagString(Test.SolverSettings.bUseExtrinsicGuess));
+			UE_LOGF(LogTestCameraCalibration, Log, "Fix Focal Length: %ls", *GetSolverFlagString(Test.SolverSettings.bFixFocalLength));
+			UE_LOGF(LogTestCameraCalibration, Log, "Fix Image Center: %ls", *GetSolverFlagString(Test.SolverSettings.bFixPrincipalPoint));
+			UE_LOGF(LogTestCameraCalibration, Log, "Fix Extrinsics: %ls", *GetSolverFlagString(Test.SolverSettings.bFixExtrinsics));
+			UE_LOGF(LogTestCameraCalibration, Log, "Fix Distortion: %ls", *GetSolverFlagString(Test.SolverSettings.bFixDistortion));
+			UE_LOGF(LogTestCameraCalibration, Log, "Fix Aspect Ratio: %ls", *GetSolverFlagString(Test.SolverSettings.bFixAspectRatio));
 		}
 
 		void LogCalibrationResult(const FDistortionCalibrationResult& Result, double FocalLengthInMM)
 		{
-			UE_LOG(LogTestCameraCalibration, Log, TEXT(" "));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Calibration Result:"));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT(" "));
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("FxFy: (%lf, %lf) pixels (%lf mm)"), Result.FocalLength.FxFy.X, Result.FocalLength.FxFy.Y, FocalLengthInMM);
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Image Center: (%lf, %lf)"), Result.ImageCenter.PrincipalPoint.X, Result.ImageCenter.PrincipalPoint.Y);
+			UE_LOGF(LogTestCameraCalibration, Log, " ");
+			UE_LOGF(LogTestCameraCalibration, Log, "Calibration Result:");
+			UE_LOGF(LogTestCameraCalibration, Log, " ");
+			UE_LOGF(LogTestCameraCalibration, Log, "FxFy: (%lf, %lf) pixels (%lf mm)", Result.FocalLength.FxFy.X, Result.FocalLength.FxFy.Y, FocalLengthInMM);
+			UE_LOGF(LogTestCameraCalibration, Log, "Image Center: (%lf, %lf)", Result.ImageCenter.PrincipalPoint.X, Result.ImageCenter.PrincipalPoint.Y);
 
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Distortion Parameters:"));
+			UE_LOGF(LogTestCameraCalibration, Log, "Distortion Parameters:");
 			LogDistortionParameters(Result.Parameters.Parameters);
 
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("Camera Poses:"));
+			UE_LOGF(LogTestCameraCalibration, Log, "Camera Poses:");
 			LogPoses(Result.CameraPoses);
 
-			UE_LOG(LogTestCameraCalibration, Log, TEXT("RMSE: %.9lf"), Result.ReprojectionError);
+			UE_LOGF(LogTestCameraCalibration, Log, "RMSE: %.9lf", Result.ReprojectionError);
 		}
 	}
 
@@ -602,17 +602,17 @@ namespace UE::Private::CameraCalibration::AutomatedTests
 				}
 				else
 				{
-					UE_LOG(LogTestCameraCalibration, Error, TEXT("Failed to convert json object to Calibration Test Set structure."));
+					UE_LOGF(LogTestCameraCalibration, Error, "Failed to convert json object to Calibration Test Set structure.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogTestCameraCalibration, Error, TEXT("Failed to deserialize json file. Check that it is properly formatted."));
+				UE_LOGF(LogTestCameraCalibration, Error, "Failed to deserialize json file. Check that it is properly formatted.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogTestCameraCalibration, Error, TEXT("Failed to read test filename"));
+			UE_LOGF(LogTestCameraCalibration, Error, "Failed to read test filename");
 		}
 	}
 
@@ -632,7 +632,7 @@ namespace UE::Private::CameraCalibration::AutomatedTests
 		// Early-out if selected directory has no json files to import
 		if (FoundFiles.Num() < 1)
 		{
-			UE_LOG(LogTestCameraCalibration, Error, TEXT("The following dataset had no json files to import: %s"), *CalibrationTest.DatasetPath);
+			UE_LOGF(LogTestCameraCalibration, Error, "The following dataset had no json files to import: %ls", *CalibrationTest.DatasetPath);
 			return;
 		}
 

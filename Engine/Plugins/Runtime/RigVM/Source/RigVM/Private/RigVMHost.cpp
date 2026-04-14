@@ -188,7 +188,7 @@ void URigVMHost::PostLoad()
 
 			if (!ensure(VM->ValidateBytecode()))
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("%s: Invalid bytecode detected. VM will be reset."), *GetPathName());
+				UE_LOGF(LogRigVM, Warning, "%ls: Invalid bytecode detected. VM will be reset.", *GetPathName());
 				VM->Reset(ExtendedExecuteContext);
 			}
 		}
@@ -268,7 +268,7 @@ void URigVMHost::Initialize(bool bRequestInit)
 
 	if(IsInitializing())
 	{
-		UE_LOG(LogRigVM, Warning, TEXT("%s: Initialize is being called recursively."), *GetPathName());
+		UE_LOGF(LogRigVM, Warning, "%ls: Initialize is being called recursively.", *GetPathName());
 		return;
 	}
 
@@ -639,7 +639,7 @@ bool URigVMHost::Execute(const FName& InEventName)
 	// guard against recursion
 	if(IsExecuting())
 	{
-		UE_LOG(LogRigVM, Warning, TEXT("%s: Execute is being called recursively."), *GetPathName());
+		UE_LOGF(LogRigVM, Warning, "%ls: Execute is being called recursively.", *GetPathName());
 		return false;
 	}
 
@@ -827,7 +827,7 @@ bool URigVMHost::Execute_Internal(const FName& InEventName)
 	if(ProfilingRunsLeft == 0)
 	{
 		const double Milliseconds = FPlatformTime::ToMilliseconds64(AccumulatedCycles);
-		UE_LOG(LogRigVM, Display, TEXT("%s: %d runs took %.03lfms."), *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
+		UE_LOGF(LogRigVM, Display, "%ls: %d runs took %.03lfms.", *GetClass()->GetName(), UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM, Milliseconds);
 	}
 #endif
 
@@ -1442,7 +1442,7 @@ TArray<FRigVMExternalVariable> URigVMHost::GetExternalVariablesImpl(bool bFallba
 			FRigVMExternalVariable ExternalVariable = FRigVMExternalVariable::Make(Guid, Property, (UObject*)this);
 			if(!ExternalVariable.IsValid())
 			{
-				UE_LOG(LogRigVM, Warning, TEXT("%s: Property '%s' of type '%s' is not supported."), *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());
+				UE_LOGF(LogRigVM, Warning, "%ls: Property '%ls' of type '%ls' is not supported.", *GetClass()->GetName(), *Property->GetName(), *Property->GetCPPType());
 				continue;
 			}
 
@@ -1695,18 +1695,18 @@ void URigVMHost::LogOnce(EMessageSeverity::Type InSeverity, int32 InInstructionI
 	{
 		case EMessageSeverity::Error:
 		{
-			UE_LOG(LogRigVM, Error, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVM, Error, "%ls", *InMessage);
 			break;
 		}
 		case EMessageSeverity::PerformanceWarning:
 		case EMessageSeverity::Warning:
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVM, Warning, "%ls", *InMessage);
 			break;
 		}
 		case EMessageSeverity::Info:
 		{
-			UE_LOG(LogRigVM, Display, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVM, Display, "%ls", *InMessage);
 			break;
 		}
 		default:

@@ -108,7 +108,7 @@ FNiagaraEmitterViewModel::~FNiagaraEmitterViewModel()
 	Cleanup();
 	UnregisterViewModelWithMap(RegisteredHandle);
 
-	//UE_LOG(LogNiagaraEditor, Warning, TEXT("Deleting Emitter view model %p"), this);
+	//UE_LOGF(LogNiagaraEditor, Warning, "Deleting Emitter view model %p", this);
 }
 
 void FNiagaraEmitterViewModel::SetEmitter(FVersionedNiagaraEmitter InEmitter)

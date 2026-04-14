@@ -367,8 +367,8 @@ const FSceneStateMetadata* FSceneStateExecutionContext::GetStateMetadata(const F
 
 	if (!StateMetadataView.IsValidIndex(StateIndex))
 	{
-		UE_LOG(LogSceneState, Error, TEXT("[Context: %s] Metadata for State Index %d is not available!"
-			"Be sure to have compiled the Scene State Object. Metadata count: %d")
+		UE_LOGF(LogSceneState, Error, "[Context: %ls] Metadata for State Index %d is not available!"
+			"Be sure to have compiled the Scene State Object. Metadata count: %d"
 			, *GetExecutionContextName()
 			, StateIndex
 			, StateMetadataView.Num());

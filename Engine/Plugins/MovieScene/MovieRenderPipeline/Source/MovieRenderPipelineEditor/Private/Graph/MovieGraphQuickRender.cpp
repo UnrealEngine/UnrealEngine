@@ -72,7 +72,7 @@ namespace
 	{
 		if (!IsValid(InTargetLevelSequence))
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("[%hs]: Need a valid, non-null level sequence to save/open."), __FUNCTION__);
+			UE_LOGF(LogMovieRenderPipeline, Error, "[%s]: Need a valid, non-null level sequence to save/open.", __FUNCTION__);
 			return;
 		}
 
@@ -82,7 +82,7 @@ namespace
 		UPackage* NewPackage = CreatePackage(*InAssetPath);
 		if (!NewPackage)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("[%hs]: Could not create new package."), __FUNCTION__);
+			UE_LOGF(LogMovieRenderPipeline, Error, "[%s]: Could not create new package.", __FUNCTION__);
 			return;
 		}
 
@@ -90,7 +90,7 @@ namespace
 		ULevelSequence* NewLevelSequence = CastChecked<ULevelSequence>(StaticDuplicateObject(InTargetLevelSequence, NewPackage));
 		if (!NewLevelSequence)
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("[%hs]: Unable to duplicate target sequence."), __FUNCTION__);
+			UE_LOGF(LogMovieRenderPipeline, Error, "[%s]: Unable to duplicate target sequence.", __FUNCTION__);
 			return;
 		}
 
@@ -139,7 +139,7 @@ namespace
 	{
 		if (!InActor)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid camera detected in Quick Render. The render may not appear correct."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid camera detected in Quick Render. The render may not appear correct.");
 			return FTransform();
 		}
 
@@ -181,14 +181,14 @@ namespace
 		UMovieScene3DTransformTrack* TransformTrack = InMovieScene->AddTrack<UMovieScene3DTransformTrack>(InCameraBindingGuid);
 		if (!TransformTrack)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to add Transform track for one or more cameras being used in Quick Render. The render may not appear correct."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to add Transform track for one or more cameras being used in Quick Render. The render may not appear correct.");
 			return;
 		}
 
 		UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TransformTrack->CreateNewSection());
 		if (!TransformSection)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to add transforms for one or more cameras being used in Quick Render. The render may not appear correct."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to add transforms for one or more cameras being used in Quick Render. The render may not appear correct.");
 			return;
 		}
 
@@ -247,7 +247,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 
 	if (Subsystem->IsRendering())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Rendering already in progress."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Rendering already in progress.");
 		return;
 	}
 
@@ -260,7 +260,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	UWorld* EditorWorld = GetWorldOfType(EWorldType::Editor);
 	if (!EditorWorld)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Could not find a currently active editor world."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Could not find a currently active editor world.");
 		return;
 	}
 	
@@ -299,7 +299,7 @@ void UMovieGraphQuickRenderSubsystem::BeginQuickRender(const EMovieGraphQuickRen
 	TemporaryEvaluatedGraph = TemporaryGraph->CreateFlattenedGraph(Context, OutError);
 	if (!TemporaryEvaluatedGraph)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Could not create an evaluated graph. Reason: %s"), *OutError);
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Could not create an evaluated graph. Reason: %ls", *OutError);
 		return;
 	}
 
@@ -382,20 +382,20 @@ UMovieGraphConfig* UMovieGraphQuickRenderSubsystem::GetQuickRenderGraph(UMovieGr
 			QuickRenderGraph = MoviePipelineProjectSettings->DefaultQuickRenderGraph.LoadSynchronous();
 			if (!QuickRenderGraph)
 			{
-				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: The default graph specified in project settings could not be loaded."));
+				UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: The default graph specified in project settings could not be loaded.");
 				return nullptr;
 			}
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: Could not get the movie pipeline project settings."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: Could not get the movie pipeline project settings.");
 			return nullptr;
 		}
 	}
 
 	if (!QuickRenderGraph)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Unable to Quick Render: No valid graph could be loaded."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Unable to Quick Render: No valid graph could be loaded.");
 		return nullptr;
 	}
 
@@ -410,14 +410,14 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 {
 	if (!InQuickRenderSettings)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Invalid mode settings provided."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Invalid mode settings provided.");
 		return false;
 	}
 	
 	UWorld* EditorWorld = GetWorldOfType(EWorldType::Editor);
 	if (!EditorWorld)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Could not find an editor world."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Could not find an editor world.");
 		return false;
 	}
 	
@@ -447,7 +447,7 @@ bool UMovieGraphQuickRenderSubsystem::GenerateAndPopulateQueue(TObjectPtr<UMovie
 		const TObjectPtr<UMovieGraphConfig>* DuplicateGraph = OriginalGraphToDupeMap.Find(AssignmentGraph);
 		if (!DuplicateGraph)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Unable to properly set variable overrides for graph [%s]."), *AssignmentGraph->GetName());
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Unable to properly set variable overrides for graph [%ls].", *AssignmentGraph->GetName());
 			continue;
 		}
 
@@ -511,7 +511,7 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph(co
 			SetStartFrame(StartFrame);
 			SetEndFrame(EndFrame);
 			
-			UE_LOG(LogMovieRenderPipeline, Display, TEXT("Quick Render Start Frame: %d, End Frame: %d"), StartFrame, EndFrame);
+			UE_LOGF(LogMovieRenderPipeline, Display, "Quick Render Start Frame: %d, End Frame: %d", StartFrame, EndFrame);
 		}
 	}
 
@@ -737,7 +737,7 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Ap
 			AllowOcioProp->GetValue_InContainer(ImagePassNode, &AllowOcioValue);
 			if (!AllowOcioValue)
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render was set to apply viewport OCIO, but the renderer node [%s] has Allow OCIO turned off. OCIO will not be applied in this node's render."), *ImagePassNode->GetName());
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render was set to apply viewport OCIO, but the renderer node [%ls] has Allow OCIO turned off. OCIO will not be applied in this node's render.", *ImagePassNode->GetName());
 				continue;
 			}
 
@@ -793,14 +793,14 @@ void UMovieGraphQuickRenderSubsystem::ApplyQuickRenderUpdatesToDuplicateGraph_Sc
 		}
 		else if (MinQualityLevel != -1)
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Scalability settings are not all set to the same level, which is not supported by Quick Render. Using the minimum from all settings, which is [%s]."),
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Scalability settings are not all set to the same level, which is not supported by Quick Render. Using the minimum from all settings, which is [%ls].",
 				*Scalability::GetScalabilityNameFromQualityLevel(MinQualityLevel).ToString());
 
 			QualityLevelToUse = MinQualityLevel;
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("One or more scalability settings are set to custom, which is not supported by Quick Render. Defaulting to High scalability"));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "One or more scalability settings are set to custom, which is not supported by Quick Render. Defaulting to High scalability");
 
 			QualityLevelToUse = 2;	// High
 		}
@@ -846,7 +846,7 @@ UMovieGraphNode* UMovieGraphQuickRenderSubsystem::InjectNodeIntoBranch(const TSu
 	UMovieGraphNode* OutputNode = TemporaryGraph->GetOutputNode();
 	if (!OutputNode->GetInputPin(InBranchName))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Quick Render: Could not find branch [%s] to inject a node override into. The render may look different than expected."), *InBranchName.ToString());
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Quick Render: Could not find branch [%ls] to inject a node override into. The render may look different than expected.", *InBranchName.ToString());
 		return nullptr;
 	}
 
@@ -1202,7 +1202,7 @@ FFrameNumber UMovieGraphQuickRenderSubsystem::ConvertSubSequenceFrameToRootFrame
 		if (!SubSection)
 		{
 			// GetSubSequenceHierarchy() can return nullptr for sections in some cases
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Quick Render: Found an invalid subsequence; rendered frame ranges may be incorrect."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Quick Render: Found an invalid subsequence; rendered frame ranges may be incorrect.");
 			continue;
 		}
 
@@ -1362,7 +1362,7 @@ void UMovieGraphQuickRenderSubsystem::PerformPreRenderSetup(UWorld* InEditorWorl
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Quick Render: Could not determine the active viewport to render from, so the camera used will be incorrect."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "Quick Render: Could not determine the active viewport to render from, so the camera used will be incorrect.");
 		}
 
 		return NewCamera;

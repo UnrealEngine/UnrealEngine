@@ -56,7 +56,7 @@ void FGeometryCollectionCommands::WriteToHeaderFile(const TArray<FString>& Args,
 					{
 						Path = "";
 					}
-					UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("... %s %s"), *Name, *Path);
+					UE_LOGF(UGeometryCollectionCommandsLogging, Log, "... %ls %ls", *Name, *Path);
 
 					const UGeometryCollection* RestCollection = Actor->GetGeometryCollectionComponent()->GetRestCollection();
 					RestCollection->GetGeometryCollection().Get()->WriteDataToHeaderFile(Name, Path);
@@ -85,7 +85,7 @@ void FGeometryCollectionCommands::WriteToOBJFile(const TArray<FString>& Args, UW
 					{
 						Path = "";
 					}
-					UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("... %s %s"), *Name, *Path);
+					UE_LOGF(UGeometryCollectionCommandsLogging, Log, "... %ls %ls", *Name, *Path);
 
 					const UGeometryCollection* RestCollection = Actor->GetGeometryCollectionComponent()->GetRestCollection();
 					RestCollection->GetGeometryCollection().Get()->WriteDataToOBJFile(Name, Path);
@@ -170,7 +170,7 @@ void FGeometryCollectionCommands::DeleteCoincidentVertices(const TArray<FString>
 				if (Args.Num() > 0)
 					Tol = FCString::Atof(*Args[0]);
 				ensure(Tol > 0.f);
-				UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("... %f"), Tol);
+				UE_LOGF(UGeometryCollectionCommandsLogging, Log, "... %f", Tol);
 
 				const UGeometryCollection* RestCollection = Actor->GetGeometryCollectionComponent()->GetRestCollection();
 				GeometryCollectionAlgo::DeleteCoincidentVertices(RestCollection->GetGeometryCollection().Get(), Tol);
@@ -360,7 +360,7 @@ void FGeometryCollectionCommands::SetNamedAttributeValues(const TArray<FString>&
 							}
 							else
 							{
-								UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("Error Unknown Array Type %s"), *InType);
+								UE_LOGF(UGeometryCollectionCommandsLogging, Log, "Error Unknown Array Type %ls", *InType);
 							}
 						}
 					}
@@ -384,7 +384,7 @@ void FGeometryCollectionCommands::DeleteZeroAreaFaces(const TArray<FString>& Arg
 				if (Args.Num() > 0)
 					Tol = FCString::Atof(*Args[0]);
 				ensure(Tol > 0.f);
-				UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("... %f"), Tol);
+				UE_LOGF(UGeometryCollectionCommandsLogging, Log, "... %f", Tol);
 
 				const UGeometryCollection* RestCollection = Actor->GetGeometryCollectionComponent()->GetRestCollection();
 				GeometryCollectionAlgo::DeleteZeroAreaFaces(RestCollection->GetGeometryCollection().Get(), Tol);
@@ -477,7 +477,7 @@ void SplitAcrossYZPlaneRecursive(uint32 RootIndex, const FTransform & ParentTran
 		}
 
 		FVector Translation = (FTransform(Transform[ChildIndex])*ParentTransform).GetTranslation();
-		UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("... [%d] global:(%3.5f,%3.5f,%3.5f) local:(%3.5f,%3.5f,%3.5f)"),
+		UE_LOGF(UGeometryCollectionCommandsLogging, Log, "... [%d] global:(%3.5f,%3.5f,%3.5f) local:(%3.5f,%3.5f,%3.5f)",
 			ChildIndex, Translation.X, Translation.Y, Translation.Z, Transform[ChildIndex].GetTranslation().X,
 			Transform[ChildIndex].GetTranslation().Y, Transform[ChildIndex].GetTranslation().Z );
 
@@ -507,7 +507,7 @@ void SplitAcrossYZPlaneRecursive(uint32 RootIndex, const FTransform & ParentTran
 
 void FGeometryCollectionCommands::SplitAcrossYZPlane(UWorld * World)
 {
-	UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("FGeometryCollectionCommands::SplitAcrossXZPlane"));
+	UE_LOGF(UGeometryCollectionCommandsLogging, Log, "FGeometryCollectionCommands::SplitAcrossXZPlane");
 	if (USelection* SelectedActors = GEditor->GetSelectedActors())
 	{
 		for (FSelectionIterator Iter(*SelectedActors); Iter; ++Iter)
@@ -536,7 +536,7 @@ void FGeometryCollectionCommands::SplitAcrossYZPlane(UWorld * World)
 					{
 						if (LocalActor->GetGeometryCollectionComponent()->GetRestCollection() == RestCollection)
 						{
-							UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("...%s"), *LocalActor->GetActorLabel());
+							UE_LOGF(UGeometryCollectionCommandsLogging, Log, "...%ls", *LocalActor->GetActorLabel());
 							//LocalActor->GetGeometryCollectionComponent()->ResetDynamicCollection();
 						}
 					}
@@ -550,7 +550,7 @@ void FGeometryCollectionCommands::SplitAcrossYZPlane(UWorld * World)
 
 void FGeometryCollectionCommands::DeleteGeometry(const TArray<FString>& Args, UWorld* World)
 {
-	UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("FGeometryCollectionCommands::SplitAcrossXZPlane"));
+	UE_LOGF(UGeometryCollectionCommandsLogging, Log, "FGeometryCollectionCommands::SplitAcrossXZPlane");
 	if (Args.Num() > 0)
 	{
 		TArray<FAssetData> SelectedAssets;
@@ -565,7 +565,7 @@ void FGeometryCollectionCommands::DeleteGeometry(const TArray<FString>& Args, UW
 					for (int32 i = 0; i < Args.Num(); i++)
 					{
 						FString EntryName(Args[i]);
-						UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("... %s"), *EntryName);
+						UE_LOGF(UGeometryCollectionCommandsLogging, Log, "... %ls", *EntryName);
 
 						int32 IndexToRemove = Collection->GetGeometryCollection()->BoneName.Find(EntryName);
 						if (0 <= IndexToRemove)
@@ -662,7 +662,7 @@ void FGeometryCollectionCommands::SelectLessThenVolume(const TArray<FString>& Ar
 			}
 		}
 	}
-	UE_LOG(UGeometryCollectionCommandsLogging, Log, TEXT("Selected %d Bones"), SelectedBoneCount);
+	UE_LOGF(UGeometryCollectionCommandsLogging, Log, "Selected %d Bones", SelectedBoneCount);
 
 	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 }

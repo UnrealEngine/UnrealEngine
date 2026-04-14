@@ -779,7 +779,7 @@ void UPCGSurfaceSamplerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 {
 	if (DataVersion < FPCGCustomVersion::SplitSamplerNodesInputs && ensure(InOutNode && InOutNode->GetInputPins().Num() >= 2))
 	{
-		UE_LOG(LogPCG, Log, TEXT("Surface Sampler node migrated from an older version. Review edges on the input pins and then save this graph to upgrade the data."));
+		UE_LOGF(LogPCG, Log, "Surface Sampler node migrated from an older version. Review edges on the input pins and then save this graph to upgrade the data.");
 
 		UPCGPin* SurfacePin = InOutNode->GetInputPin(FName(TEXT("Surface")));
 		UPCGPin* BoundingShapePin = InOutNode->GetInputPin(FName(TEXT("Bounding Shape")));

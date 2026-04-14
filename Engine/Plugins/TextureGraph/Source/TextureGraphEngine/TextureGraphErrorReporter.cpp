@@ -9,7 +9,7 @@ DEFINE_LOG_CATEGORY(LogTextureGraphError);
 FTextureGraphErrorReport FTextureGraphErrorReporter::ReportLog(int32 ErrorId, const FString& ErrorMsg, UObject* ReferenceObj /*= nullptr*/)
 {
 	FTextureGraphErrorReport Report{ErrorId, ErrorMsg, ReferenceObj};
-	UE_LOG(LogTextureGraphError, Log, TEXT("ErrorReporter: %s"), *Report.GetFormattedMessage());
+	UE_LOGF(LogTextureGraphError, Log, "ErrorReporter: %ls", *Report.GetFormattedMessage());
 	return Report;
 }
 
@@ -19,7 +19,7 @@ FTextureGraphErrorReport FTextureGraphErrorReporter::ReportWarning(int32 ErrorId
 	// Don't throw Warning assert when in test mode
 	if (!TextureGraphEngine::IsTestMode())
 	{
-		UE_LOG(LogTextureGraphError, Warning, TEXT("ErrorReporter: %s"), *Report.GetFormattedMessage());
+		UE_LOGF(LogTextureGraphError, Warning, "ErrorReporter: %ls", *Report.GetFormattedMessage());
 	}
 	return Report; 
 }
@@ -30,7 +30,7 @@ FTextureGraphErrorReport FTextureGraphErrorReporter::ReportError(int32 ErrorId, 
 	// Don't throw Error assert when in test mode
 	if (!TextureGraphEngine::IsTestMode())
 	{
-		UE_LOG(LogTextureGraphError, Error, TEXT("ErrorReporter: %s"), *Report.GetFormattedMessage());
+		UE_LOGF(LogTextureGraphError, Error, "ErrorReporter: %ls", *Report.GetFormattedMessage());
 	}
 	return Report; 
 }

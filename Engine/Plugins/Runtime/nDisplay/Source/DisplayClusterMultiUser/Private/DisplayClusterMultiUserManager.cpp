@@ -64,7 +64,7 @@ ETransactionFilterResult FDisplayClusterMultiUserManager::ShouldObjectBeTransact
 		if ((bIsValidObjectType && bIsPersistent)
 			|| ObjectToFilter->GetClass()->HasMetaData(TEXT("DisplayClusterMultiUserInclude")))
 		{
-			UE_LOG(LogDisplayClusterMultiUser, Log, TEXT("FDisplayClusterMultiUser transaction for object: %s"), *ObjectToFilter->GetName());
+			UE_LOGF(LogDisplayClusterMultiUser, Log, "FDisplayClusterMultiUser transaction for object: %ls", *ObjectToFilter->GetName());
 			return ETransactionFilterResult::IncludeObject;
 		}
 	}

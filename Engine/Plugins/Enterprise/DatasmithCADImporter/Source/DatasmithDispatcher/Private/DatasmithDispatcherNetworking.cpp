@@ -30,27 +30,27 @@ bool FNetworkNode::SendMessage(const TArray<uint8>& Message, double Timeout_s)
 {
 	if (bWriteError)
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("bWriteError flag raised, can't write"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "bWriteError flag raised, can't write");
 		return false;
 	}
 
 	if (ConnectedSocket == nullptr)
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("node not connected, can't write"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "node not connected, can't write");
 		return false;
 	}
 
 	ESocketConnectionState State = ConnectedSocket->GetConnectionState();
 	if (State == ESocketConnectionState::SCS_ConnectionError)
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("connection state error"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "connection state error");
 		return false;
 	}
 
 	bool bCanWrite = ConnectedSocket->Wait(ESocketWaitConditions::WaitForWrite, TimespanFromSeconds(Timeout_s));
 	if (!bCanWrite)
 	{
-		UE_LOG(LogDatasmithDispatcher, Warning, TEXT("can't write on socket"));
+		UE_LOGF(LogDatasmithDispatcher, Warning, "can't write on socket");
 		return false;
 	}
 
@@ -82,7 +82,7 @@ bool FNetworkNode::SendMessage(const TArray<uint8>& Message, double Timeout_s)
 
 	if (!SendBuffer(HeaderBuffer))
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("can't write header on socket"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "can't write header on socket");
 		bWriteError = true;
 		return false;
 	}
@@ -90,7 +90,7 @@ bool FNetworkNode::SendMessage(const TArray<uint8>& Message, double Timeout_s)
 	// Send the content
 	if (!SendBuffer(Message))
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("can't write content on socket"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "can't write content on socket");
 		bWriteError = true;
 		return false;
 	}
@@ -102,13 +102,13 @@ bool FNetworkNode::ReceiveMessage(TArray<uint8>& OutMessage, double Timeout_s)
 {
 	if (bReadError)
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("ReadError flag raised, can't read"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "ReadError flag raised, can't read");
 		return false;
 	}
 
 	if (ConnectedSocket == nullptr)
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("node not connected, can't read"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "node not connected, can't read");
 		return false;
 	}
 
@@ -144,7 +144,7 @@ bool FNetworkNode::ReceiveMessage(TArray<uint8>& OutMessage, double Timeout_s)
 		bool bRecvSucceed = ConnectedSocket->Recv(HeaderBuffer.GetData(), HeaderBuffer.Num(), BytesRead);
 		if (!bRecvSucceed || BytesRead != HeaderByteSize)
 		{
-			UE_LOG(LogDatasmithDispatcher, Error, TEXT("Parsed header failed"));
+			UE_LOGF(LogDatasmithDispatcher, Error, "Parsed header failed");
 			bReadError = true;
 			return false;
 		}
@@ -154,7 +154,7 @@ bool FNetworkNode::ReceiveMessage(TArray<uint8>& OutMessage, double Timeout_s)
 
 		if (IncommingMessage.Header.ByteSize < 0)
 		{
-			UE_LOG(LogDatasmithDispatcher, Error, TEXT("Parsed header failed: bad message size %d"), IncommingMessage.Header.ByteSize);
+			UE_LOGF(LogDatasmithDispatcher, Error, "Parsed header failed: bad message size %d", IncommingMessage.Header.ByteSize);
 			bReadError = true;
 			return false;
 		}
@@ -176,7 +176,7 @@ bool FNetworkNode::ReceiveMessage(TArray<uint8>& OutMessage, double Timeout_s)
 		if (BytesRead != ReadTarget)
 		{
 			bReadError = true;
-			UE_LOG(LogDatasmithDispatcher, Error, TEXT("Recv issue"));
+			UE_LOGF(LogDatasmithDispatcher, Error, "Recv issue");
 			return false;
 		}
 
@@ -208,7 +208,7 @@ FSocket* FNetworkNode::CreateInternalSocket(const FString& Description)
 		Protocol = InternetAddress->GetProtocolType();
 	}
 	FSocket* NewSocket = SocketSubsystem->CreateSocket(NAME_Stream, *Description, Protocol);
-	UE_CLOG(!NewSocket, LogDatasmithDispatcher, Error, TEXT("Socket creation failure"));
+	UE_CLOGF(!NewSocket, LogDatasmithDispatcher, Error, "Socket creation failure");
 	return NewSocket;
 }
 
@@ -245,7 +245,7 @@ FNetworkServerNode::FNetworkServerNode()
 	if (BoundPort == 0)
 	{
 		ConnectedSocketError = SocketErrorCode::Error_Bind;
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("Socket binding failure"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "Socket binding failure");
 		return;
 	}
 	ensure(BoundPort == ListeningSocket->GetPortNo());
@@ -253,7 +253,7 @@ FNetworkServerNode::FNetworkServerNode()
 	if (!ListeningSocket->Listen(0))
 	{
 		ConnectedSocketError = SocketErrorCode::Error_Listen;
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("Socket listen failure"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "Socket listen failure");
 		return;
 	}
 }
@@ -311,13 +311,13 @@ bool FNetworkClientNode::Connect(const FString& Description, int32 ServerPort, d
 	{
 		if (ConnectedSocket->Connect(*InternetAddress))
 		{
-			UE_LOG(LogDatasmithDispatcher, Verbose, TEXT("Client Node is connected"));
+			UE_LOGF(LogDatasmithDispatcher, Verbose, "Client Node is connected");
 			return true;
 		}
 	}
 	while(FPlatformTime::Seconds() < ConnectTimeout_s);
 
-	UE_LOG(LogDatasmithDispatcher, Error, TEXT("Client socket failed to connect"));
+	UE_LOGF(LogDatasmithDispatcher, Error, "Client socket failed to connect");
 	CloseSocket(ConnectedSocket);
 	return false;
 }

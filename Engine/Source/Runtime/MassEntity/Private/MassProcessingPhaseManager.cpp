@@ -328,7 +328,7 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 
 	bIsAllowedToTick = true;
 
-	UE_LOG(LogMass, Log, TEXT("FMassProcessingPhaseManager::Initialize complete. bUseProcessingQueue=%s"), UE::Mass::Tweakables::bUseProcessingQueue ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogMass, Log, "FMassProcessingPhaseManager::Initialize complete. bUseProcessingQueue=%ls", UE::Mass::Tweakables::bUseProcessingQueue ? TEXT("true") : TEXT("false"));
 }
 
 void FMassProcessingPhaseManager::Deinitialize()
@@ -605,10 +605,10 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 			{
 				UE::Mass::FProcessingQueue& PhaseQueue = ProcessingPhases[PhaseAsInt].ProcessingQueue;
 				TConstArrayView<UMassProcessor*> Processors = PhaseProcessor->GetChildProcessorsView();
-				UE_LOG(LogMass, Log, TEXT("FMassProcessingPhaseManager::OnPhaseStart SetProcessors: Phase=%d ProcessorCount=%d"), PhaseAsInt, Processors.Num());
+				UE_LOGF(LogMass, Log, "FMassProcessingPhaseManager::OnPhaseStart SetProcessors: Phase=%d ProcessorCount=%d", PhaseAsInt, Processors.Num());
 				for (int32 i = 0; i < Processors.Num(); ++i)
 				{
-					UE_LOG(LogMass, Log, TEXT("  [%d] %s"), i, Processors[i] ? *Processors[i]->GetName() : TEXT("null"));
+					UE_LOGF(LogMass, Log, "  [%d] %ls", i, Processors[i] ? *Processors[i]->GetName() : TEXT("null"));
 				}
 				PhaseQueue.SetProcessors(Processors);
 			}

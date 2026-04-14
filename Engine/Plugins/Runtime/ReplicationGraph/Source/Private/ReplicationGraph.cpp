@@ -241,7 +241,7 @@ void UpdateActorConnectionCounter(AActor* InActor, UNetConnection* InConnection,
 		Count++;
 		if (Count > CVar_RepGraph_WarnThreshold)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("Setting WARN Pair: %s - %s"), *GetPathNameSafe(InActor), *InConnection->Describe());
+			UE_LOGF(LogReplicationGraph, Warning, "Setting WARN Pair: %ls - %ls", *GetPathNameSafe(InActor), *InConnection->Describe());
 			DebugActorConnectionPair = FActorConnectionPair(InActor, InConnection);
 		}
 	}
@@ -264,11 +264,11 @@ void LogMoreInfoOnIsActorValidFailure(const FActorRepListType& In)
 		if (Actor)
 		{
 			// Actor pointer is valid, but some of its properties may not be.
-			UE_LOG(LogReplicationGraph, Error, TEXT("Actor not valid for replication (BeingDestroyed:%d) (IsValid:%d) (Unreachable:%d) (TearOff:%d)! Actor = %s"),
+			UE_LOGF(LogReplicationGraph, Error, "Actor not valid for replication (BeingDestroyed:%d) (IsValid:%d) (Unreachable:%d) (TearOff:%d)! Actor = %ls",
 				Actor->IsActorBeingDestroyed(), IsValid(Actor), Actor->IsUnreachable(), Actor->GetTearOff(),
 				*Actor->GetFullName());
 #if UE_ACTOR_REPLIST_TYPE_EXTRA_SAFETY
-			UE_LOG(LogReplicationGraph, Error, TEXT("More info about invalid actor '%s': Owner='%s', OuterPackage='%s'"),
+			UE_LOGF(LogReplicationGraph, Error, "More info about invalid actor '%ls': Owner='%ls', OuterPackage='%ls'",
 				*In.ActorName.ToString(), *In.OwnerName.ToString(), *In.OuterPackageName.ToString());
 #endif
 
@@ -277,15 +277,15 @@ void LogMoreInfoOnIsActorValidFailure(const FActorRepListType& In)
 		else
 		{
 #if UE_ACTOR_REPLIST_TYPE_EXTRA_SAFETY
-			UE_LOG(LogReplicationGraph, Error, TEXT("Invalid actor pointer detected during replication: Name='%s', Owner='%s', OuterPackage='%s'"),
+			UE_LOGF(LogReplicationGraph, Error, "Invalid actor pointer detected during replication: Name='%ls', Owner='%ls', OuterPackage='%ls'",
 				*In.ActorName.ToString(), *In.OwnerName.ToString(), *In.OuterPackageName.ToString()
 				);
 #else
-			UE_LOG(LogReplicationGraph, Error, TEXT("Invalid actor pointer detected during replication"));
+			UE_LOGF(LogReplicationGraph, Error, "Invalid actor pointer detected during replication");
 #endif
 		}
 
-		UE_LOG(LogReplicationGraph, Log, TEXT("Invalid actor found at the last moment, printing (game-specific) current routing:"));
+		UE_LOGF(LogReplicationGraph, Log, "Invalid actor found at the last moment, printing (game-specific) current routing:");
 		for (TObjectIterator<UReplicationGraph> It; It; ++It)
 		{
 			It->PrintGraphDebugInfo_OnInvalidActor();
@@ -368,11 +368,11 @@ void UReplicationGraph::BeginDestroy()
 	// Must occur in BeginDestroy() because by FinishDestroy() the actors have been destroyed.
 	if (!ActiveNetworkActors.IsEmpty())
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("%d actors were not removed from ReplicationGraph"), ActiveNetworkActors.Num());
+		UE_LOGF(LogReplicationGraph, Warning, "%d actors were not removed from ReplicationGraph", ActiveNetworkActors.Num());
 
 		for (AActor* Actor : ActiveNetworkActors)
 		{
-			UE_LOG(LogReplicationGraph, Log, TEXT("  Leaked actor: %s"), *GetFullNameSafe(Actor));
+			UE_LOGF(LogReplicationGraph, Log, "  Leaked actor: %ls", *GetFullNameSafe(Actor));
 		}
 	}
 
@@ -515,7 +515,7 @@ UNetReplicationGraphConnection* UReplicationGraph::FindConnectionManager(UNetCon
 	if (NetConnection->GetUChildConnection() != nullptr)
 	{
 		NetConnection = ((UChildConnection*)NetConnection)->Parent;
-		UE_LOG(LogReplicationGraph, Verbose, TEXT("UReplicationGraph::FindOrAddConnectionManager was called with a child connection, redirecting to parent"));
+		UE_LOGF(LogReplicationGraph, Verbose, "UReplicationGraph::FindOrAddConnectionManager was called with a child connection, redirecting to parent");
 		check(NetConnection != nullptr);
 	}
 
@@ -551,7 +551,7 @@ UNetReplicationGraphConnection* UReplicationGraph::FindOrAddConnectionManager(UN
 	if (NetConnection->GetUChildConnection() != nullptr)
 	{
 		NetConnection = ((UChildConnection*)NetConnection)->Parent;
-		UE_LOG(LogReplicationGraph, Verbose, TEXT("UReplicationGraph::FindOrAddConnectionManager was called with a child connection, redirecting to parent"));
+		UE_LOGF(LogReplicationGraph, Verbose, "UReplicationGraph::FindOrAddConnectionManager was called with a child connection, redirecting to parent");
 		check(NetConnection != nullptr);
 	}
 
@@ -591,7 +591,7 @@ void UReplicationGraph::AddClientConnection(UNetConnection* NetConnection)
 	// Default behavior never calls this function with child connections anyways, so this is really only here for protection.
 	if (NetConnection->GetUChildConnection() != nullptr)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraph::AddClientConnection was called with a child connection, dropping."));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraph::AddClientConnection was called with a child connection, dropping.");
 		return;
 	}
 
@@ -672,7 +672,7 @@ void UReplicationGraph::RemoveClientConnection(UNetConnection* NetConnection)
 	// Default behavior never calls this function with child connections anyways, so this is really only here for protection.
 	if (NetConnection->GetUChildConnection() != nullptr)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraph::RemoveClientConnection was called with a child connection!"));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraph::RemoveClientConnection was called with a child connection!");
 		return;
 	}
 
@@ -696,7 +696,7 @@ void UReplicationGraph::RemoveClientConnection(UNetConnection* NetConnection)
 	if (!ActiveGraphConnectionRemoved && !PendingGraphConnectionRemoved)
 	{
 		// At least one list should have found the connection
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraph::RemoveClientConnection could not find connection %s in Connections (%d) or PendingConnections (%d) lists"), *GetNameSafe(NetConnection), Connections.Num(), PendingConnections.Num());
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraph::RemoveClientConnection could not find connection %ls in Connections (%d) or PendingConnections (%d) lists", *GetNameSafe(NetConnection), Connections.Num(), PendingConnections.Num());
 	}
 }
 
@@ -819,10 +819,10 @@ void UReplicationGraph::RemoveNetworkActor(AActor* Actor)
 
 	if (UNLIKELY(!IsValid(Actor)))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogReplicationGraph,
 			Warning,
-			TEXT("Actor should still be valid during removal from networking: %s"),
+			"Actor should still be valid during removal from networking: %ls",
 			*GetFullNameSafe(Actor));
 
 		if (!Actor)
@@ -834,10 +834,10 @@ void UReplicationGraph::RemoveNetworkActor(AActor* Actor)
 	const bool bWasInActiveSet = ActiveNetworkActors.Remove(Actor) > 0;
 	if (UNLIKELY(!bWasInActiveSet))
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogReplicationGraph,
 			Verbose,
-			TEXT("Removing Actor that was not in the active set: %s"),
+			"Removing Actor that was not in the active set: %ls",
 			*GetFullNameSafe(Actor));
 	}
 	else
@@ -845,11 +845,11 @@ void UReplicationGraph::RemoveNetworkActor(AActor* Actor)
 		// Tear off actors have already been removed from the nodes, so we don't need to route them again.
 		if (Actor->GetTearOff() == false)
 		{
-			UE_CLOG(
+			UE_CLOGF(
 				CVar_RepGraph_LogActorRemove > 0,
 				LogReplicationGraph,
 				Display,
-				TEXT("UReplicationGraph::RemoveNetworkActor %s"),
+				"UReplicationGraph::RemoveNetworkActor %ls",
 				*GetFullNameSafe(Actor));
 			RouteRemoveNetworkActorToNodes(FNewReplicatedActorInfo(Actor));
 		}
@@ -871,10 +871,10 @@ void UReplicationGraph::RemoveNetworkActor(AActor* Actor)
 	{
 		// Actor info found for an actor that was not in the active set, likely to crash if the actor is garbage collected while there is still a
 		// record of it. Perhaps a replication node inadvertently created the record via GlobalActorReplicationInfoMap.Get().
-		UE_LOG(
+		UE_LOGF(
 			LogReplicationGraph,
 			Warning,
-			TEXT("Actor replication info found for actor that was not in the active set: %s"),
+			"Actor replication info found for actor that was not in the active set: %ls",
 			*GetFullNameSafe(Actor));
 	}
 }
@@ -919,24 +919,24 @@ void UReplicationGraph::FlushNetDormancy(AActor* Actor, bool bWasDormInitial)
 
 	if (Actor->IsActorInitialized() == false)
 	{
-		UE_CLOG(CVar_RepGraph_LogActorAdd > 0, LogReplicationGraph, Display, TEXT("UReplicationGraph::FlushNetDormancy called on %s but not fully initiailized yet. Discarding."), *Actor->GetPathName());
+		UE_CLOGF(CVar_RepGraph_LogActorAdd > 0, LogReplicationGraph, Display, "UReplicationGraph::FlushNetDormancy called on %ls but not fully initiailized yet. Discarding.", *Actor->GetPathName());
 		return;
 	}
 
 	if (IsActorValidForReplication(Actor) == false)
 	{
-		UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, TEXT("UReplicationGraph::FlushNetDormancy called on %s. Ignored since actor is destroyed or about to be"), *Actor->GetPathName());
+		UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, "UReplicationGraph::FlushNetDormancy called on %ls. Ignored since actor is destroyed or about to be", *Actor->GetPathName());
 		return;
 	}
 
 	FGlobalActorReplicationInfo& GlobalInfo = GlobalActorReplicationInfoMap.Get(Actor);
 	const bool bNewWantsToBeDormant = (Actor->NetDormancy > DORM_Awake);
 
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, TEXT("UReplicationGraph::FlushNetDormancy %s. Old WantsToBeDormant: %d. New WantsToBeDormant: %d"), *Actor->GetPathName(), GlobalInfo.bWantsToBeDormant, bNewWantsToBeDormant);
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, "UReplicationGraph::FlushNetDormancy %ls. Old WantsToBeDormant: %d. New WantsToBeDormant: %d", *Actor->GetPathName(), GlobalInfo.bWantsToBeDormant, bNewWantsToBeDormant);
 
 	if (GlobalInfo.bWantsToBeDormant != bNewWantsToBeDormant)
 	{
-		UE_LOG(LogReplicationGraph, Verbose, TEXT("UReplicationGraph::FlushNetDormancy %s. WantsToBeDormant is changing (%d -> %d) from a Flush! We expect NotifyActorDormancyChange to be called first."), *Actor->GetPathName(), (bool)GlobalInfo.bWantsToBeDormant, bNewWantsToBeDormant);
+		UE_LOGF(LogReplicationGraph, Verbose, "UReplicationGraph::FlushNetDormancy %ls. WantsToBeDormant is changing (%d -> %d) from a Flush! We expect NotifyActorDormancyChange to be called first.", *Actor->GetPathName(), (bool)GlobalInfo.bWantsToBeDormant, bNewWantsToBeDormant);
 		GlobalInfo.bWantsToBeDormant = Actor->NetDormancy > DORM_Awake;
 	}
 
@@ -999,7 +999,7 @@ void UReplicationGraph::NotifyActorFullyDormantForConnection(AActor* Actor, UNet
 	if (Connection->GetUChildConnection() != nullptr)
 	{
 		Connection = ((UChildConnection*)Connection)->Parent;
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraph::NotifyActorFullyDormantForConnection was called for a child connection %s on actor %s"), *Connection->GetName(), *Actor->GetName());
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraph::NotifyActorFullyDormantForConnection was called for a child connection %ls on actor %ls", *Connection->GetName(), *Actor->GetName());
 		check(Connection != nullptr);
 	}
 
@@ -1024,19 +1024,19 @@ void UReplicationGraph::NotifyActorDormancyChange(AActor* Actor, ENetDormancy Ol
 	FGlobalActorReplicationInfo* ActorRepInfo = GlobalActorReplicationInfoMap.Find(Actor);
 	if (!ActorRepInfo)
 	{
-		UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, TEXT("UReplicationGraph::NotifyActorDormancyChange %s. Ignoring change since actor is not registered yet."), *Actor->GetPathName());
+		UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, "UReplicationGraph::NotifyActorDormancyChange %ls. Ignoring change since actor is not registered yet.", *Actor->GetPathName());
 		return;
 	}
 
 	if (IsActorValidForReplication(Actor) == false)
 	{
-		UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, TEXT("UReplicationGraph::NotifyActorDormancyChange %s. Ignoring change since actor is destroyed or about to be."), *Actor->GetPathName());
+		UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, "UReplicationGraph::NotifyActorDormancyChange %ls. Ignoring change since actor is destroyed or about to be.", *Actor->GetPathName());
 		return;
 	}
 
 	ENetDormancy CurrentDormancy = Actor->NetDormancy;
 
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, TEXT("UReplicationGraph::NotifyActorDormancyChange %s. Old WantsToBeDormant: %d. New WantsToBeDormant: %d"), *Actor->GetPathName(), ActorRepInfo->bWantsToBeDormant, CurrentDormancy > DORM_Awake ? 1 : 0);
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, "UReplicationGraph::NotifyActorDormancyChange %ls. Old WantsToBeDormant: %d. New WantsToBeDormant: %d", *Actor->GetPathName(), ActorRepInfo->bWantsToBeDormant, CurrentDormancy > DORM_Awake ? 1 : 0);
 
 	const bool bOldWantsToBeDormant = OldDormancyState > DORM_Awake;
 	const bool bNewWantsToBeDormant = CurrentDormancy > DORM_Awake;
@@ -1063,7 +1063,7 @@ void UReplicationGraph::NotifyActorRenamed(AActor* Actor, UObject* PreviousOuter
 
 	if (!IsActorValidForReplication(Actor))
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraph::NotifyActorRenamed %s. Actor invalid for replication."), *GetFullNameSafe(Actor));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraph::NotifyActorRenamed %ls. Actor invalid for replication.", *GetFullNameSafe(Actor));
 		return;
 	}
 
@@ -1301,7 +1301,7 @@ int32 UReplicationGraph::ServerReplicateActors(float DeltaSeconds)
 
 			if (GatheredReplicationListsForConnection.NumLists() == 0)
 			{
-				UE_LOG(LogReplicationGraph, Verbose, TEXT("No Replication Lists were returned for connection"));
+				UE_LOGF(LogReplicationGraph, Verbose, "No Replication Lists were returned for connection");
 				continue;
 			}
 
@@ -1345,12 +1345,12 @@ int32 UReplicationGraph::ServerReplicateActors(float DeltaSeconds)
 					// before the original Cleaned Up.
 					if (Channel->Closing)
 					{
-						UE_LOG(LogReplicationGraph, Verbose, TEXT("NET_ReplicateActors_LookForNonRelevantChannels (key) Channel %s is closing. Skipping."), *Channel->Describe());
+						UE_LOGF(LogReplicationGraph, Verbose, "NET_ReplicateActors_LookForNonRelevantChannels (key) Channel %ls is closing. Skipping.", *Channel->Describe());
 						continue;
 					}
 					else if (ConnectionActorInfo.Channel->Closing)
 					{
-						UE_LOG(LogReplicationGraph, Verbose, TEXT("NET_ReplicateActors_LookForNonRelevantChannels (value) Channel %s is closing. Skipping."), *ConnectionActorInfo.Channel->Describe());
+						UE_LOGF(LogReplicationGraph, Verbose, "NET_ReplicateActors_LookForNonRelevantChannels (value) Channel %ls is closing. Skipping.", *ConnectionActorInfo.Channel->Describe());
 						continue;
 					}
 
@@ -1370,10 +1370,10 @@ int32 UReplicationGraph::ServerReplicateActors(float DeltaSeconds)
 
 							UpdateActorConnectionCounter(Actor, Channel->Connection, ActorChannelDestroyCounter);
 
-							//UE_CLOG(DebugConnection, LogReplicationGraph, Display, TEXT("Closing Actor Channel:0x%x 0x%X0x%X, %s %d <= %d"), ConnectionActorInfo.Channel, Actor, NetConnection, *GetNameSafe(ConnectionActorInfo.Channel->Actor), ConnectionActorInfo.ActorChannelCloseFrameNum, FrameNum);
+							//UE_CLOGF(DebugConnection, LogReplicationGraph, Display, "Closing Actor Channel:0x%x 0x%X0x%X, %ls %d <= %d", ConnectionActorInfo.Channel, Actor, NetConnection, *GetNameSafe(ConnectionActorInfo.Channel->Actor), ConnectionActorInfo.ActorChannelCloseFrameNum, FrameNum);
 							if (RepGraphConditionalActorBreakpoint(Actor, NetConnection))
 							{
-								UE_LOG(LogReplicationGraph, Display, TEXT("Closing Actor Channel due to timeout: %s. %d <= %d (%s)"), *(ConnectionActorInfo.Channel->Describe()), ConnectionActorInfo.ActorChannelCloseFrameNum, FrameNum, *NetConnection->Describe());
+								UE_LOGF(LogReplicationGraph, Display, "Closing Actor Channel due to timeout: %ls. %d <= %d (%ls)", *(ConnectionActorInfo.Channel->Describe()), ConnectionActorInfo.ActorChannelCloseFrameNum, FrameNum, *NetConnection->Describe());
 							}
 
 							INC_DWORD_STAT_BY( STAT_NetActorChannelsClosed, 1 );
@@ -1433,8 +1433,8 @@ int32 UReplicationGraph::ServerReplicateActors(float DeltaSeconds)
 	if (CVar_RepGraph_PrintTrackClassReplication)
 	{
 		CVar_RepGraph_PrintTrackClassReplication = 0;
-		UE_LOG(LogReplicationGraph, Display, TEXT("Changed Classes: %s"), *ChangeClassAccumulator.BuildString());
-		UE_LOG(LogReplicationGraph, Display, TEXT("No Change Classes: %s"), *NoChangeClassAccumulator.BuildString());
+		UE_LOGF(LogReplicationGraph, Display, "Changed Classes: %ls", *ChangeClassAccumulator.BuildString());
+		UE_LOGF(LogReplicationGraph, Display, "No Change Classes: %ls", *NoChangeClassAccumulator.BuildString());
 	}
 #endif
 
@@ -1512,7 +1512,7 @@ void UReplicationGraph::ReplicateActorListsForConnections_Default(UNetReplicatio
 
 			if (RepGraphConditionalActorBreakpoint(Actor, NetConnection))
 			{
-				UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraph PrioritizeActor: %s"), *Actor->GetName());
+				UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph PrioritizeActor: %ls", *Actor->GetName());
 			}
 
 			FConnectionReplicationActorInfo& ConnectionData = ConnectionActorInfoMap.FindOrAdd(Actor);
@@ -1603,7 +1603,7 @@ void UReplicationGraph::ReplicateActorListsForConnections_Default(UNetReplicatio
 			// Update the timeout frame number here. (Since this was returned by the graph, regardless if we end up replicating or not, we bump up the timeout frame num. This has to be done here because Distance Scaling can cull the actor
 			UpdateActorChannelCloseFrameNum(Actor, ConnectionData, GlobalData, FrameNum, NetConnection);
 
-			//UE_CLOG(DebugConnection, LogReplicationGraph, Display, TEXT("0x%X0x%X ConnectionData.ActorChannelCloseFrameNum=%d on %d"), Actor, NetConnection, ConnectionData.ActorChannelCloseFrameNum, FrameNum);
+			//UE_CLOGF(DebugConnection, LogReplicationGraph, Display, "0x%X0x%X ConnectionData.ActorChannelCloseFrameNum=%d on %d", Actor, NetConnection, ConnectionData.ActorChannelCloseFrameNum, FrameNum);
 
 			// -------------------
 			// Starvation Scaling
@@ -1692,13 +1692,13 @@ void UReplicationGraph::ReplicateActorListsForConnections_Default(UNetReplicatio
 
 	if (bDoCulledOnConnectionCount)
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("Dormant Culled classes: %s"), *DormancyClassAccumulator.BuildString());
-		UE_LOG(LogReplicationGraph, Display, TEXT("Dist Culled classes: %s"), *DistanceClassAccumulator.BuildString());
-		UE_LOG(LogReplicationGraph, Display, TEXT("Saturated Connections: %d"), GNumSaturatedConnections);
-		UE_LOG(LogReplicationGraph, Display, TEXT(""));
+		UE_LOGF(LogReplicationGraph, Display, "Dormant Culled classes: %ls", *DormancyClassAccumulator.BuildString());
+		UE_LOGF(LogReplicationGraph, Display, "Dist Culled classes: %ls", *DistanceClassAccumulator.BuildString());
+		UE_LOGF(LogReplicationGraph, Display, "Saturated Connections: %d", GNumSaturatedConnections);
+		UE_LOGF(LogReplicationGraph, Display, "");
 
-		UE_LOG(LogReplicationGraph, Display, TEXT("Gathered Actors: %d, PrioritizedActors: %d"), NumGatheredActorsOnConnection, NumPrioritizedActorsOnConnection);
-		UE_LOG(LogReplicationGraph, Display, TEXT("Connection Loaded Streaming Levels: %d"), NetConnection->ClientVisibleLevelNames.Num());
+		UE_LOGF(LogReplicationGraph, Display, "Gathered Actors: %d, PrioritizedActors: %d", NumGatheredActorsOnConnection, NumPrioritizedActorsOnConnection);
+		UE_LOGF(LogReplicationGraph, Display, "Connection Loaded Streaming Levels: %d", NetConnection->ClientVisibleLevelNames.Num());
 	}
 #endif // WITH_SERVER_CODE
 }
@@ -1827,7 +1827,7 @@ void UReplicationGraph::ReplicateActorListsForConnections_FastShared(UNetReplica
 
 		if (RepGraphConditionalActorBreakpoint(Actor, NetConnection))
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraph FastShared Path Replication: %s"), *Actor->GetName());
+			UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph FastShared Path Replication: %ls", *Actor->GetName());
 		}
 
 		FConnectionReplicationActorInfo& ConnectionData = ConnectionActorInfoMap.FindOrAdd(Actor);
@@ -1967,7 +1967,7 @@ int64 UReplicationGraph::ReplicateSingleActor_FastShared(AActor* Actor, FConnect
 			if (WarnedClasses.Contains(FObjectKey(Actor->GetClass())) == false)
 			{
 				WarnedClasses.Add(FObjectKey(Actor->GetClass()));
-				UE_LOG(LogReplicationGraph, Warning, TEXT("::ReplicateSingleActor_FastShared called on %s (%s) when it doesn't have a FastSharedReplicationFunc defined, skipping actor. This is ineffecient."), *GetPathNameSafe(Actor), *Actor->GetClass()->GetName());
+				UE_LOGF(LogReplicationGraph, Warning, "::ReplicateSingleActor_FastShared called on %ls (%ls) when it doesn't have a FastSharedReplicationFunc defined, skipping actor. This is ineffecient.", *GetPathNameSafe(Actor), *Actor->GetClass()->GetName());
 			}
 #endif
 			return 0;
@@ -2058,7 +2058,7 @@ int64 UReplicationGraph::ReplicateSingleActor(const FActorRepListType& Actor, FC
 
 	if (RepGraphConditionalActorBreakpoint(Actor, NetConnection))
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraph::ReplicateSingleActor: %s. NetConnection: %s"), *Actor->GetName(), *NetConnection->Describe());
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::ReplicateSingleActor: %ls. NetConnection: %ls", *Actor->GetName(), *NetConnection->Describe());
 	}
 
 	if (!ensureMsgf(IsActorValidForReplication_LogMoreInfo(Actor), TEXT("Actor not valid for replication")))
@@ -2130,7 +2130,7 @@ int64 UReplicationGraph::ReplicateSingleActor(const FActorRepListType& Actor, FC
 
 		CSVTracker.PostActorChannelCreated(ActorClass);
 
-		//UE_LOG(LogReplicationGraph, Display, TEXT("Created Actor Channel:0x%x 0x%X0x%X, %d"), ActorInfo.Channel, Actor, NetConnection, FrameNum);
+		//UE_LOGF(LogReplicationGraph, Display, "Created Actor Channel:0x%x 0x%X0x%X, %d", ActorInfo.Channel, Actor, NetConnection, FrameNum);
 					
 		// This will unfortunately cause a callback to this  UNetReplicationGraphConnection and will relook up the ActorInfoMap and set the channel that we already have set.
 		// This is currently unavoidable because channels are created from different code paths (some outside of this loop)
@@ -2228,7 +2228,7 @@ int64 UReplicationGraph::ReplicateSingleActor(const FActorRepListType& Actor, FC
 				continue;
 			}
 
-			//UE_LOG(LogReplicationGraph, Display, TEXT("DependentActor %s %s. NextReplicationFrameNum: %d. FrameNum: %d. ForceNetUpdateFrame: %d. LastRepFrameNum: %d."), *DependentActor->GetPathName(), *NetConnection->GetName(), DependentActorConnectionInfo.NextReplicationFrameNum, FrameNum, DependentActorGlobalData.ForceNetUpdateFrame, DependentActorConnectionInfo.LastRepFrameNum);
+			//UE_LOGF(LogReplicationGraph, Display, "DependentActor %ls %ls. NextReplicationFrameNum: %d. FrameNum: %d. ForceNetUpdateFrame: %d. LastRepFrameNum: %d.", *DependentActor->GetPathName(), *NetConnection->GetName(), DependentActorConnectionInfo.NextReplicationFrameNum, FrameNum, DependentActorGlobalData.ForceNetUpdateFrame, DependentActorConnectionInfo.LastRepFrameNum);
 			BitsWritten += ReplicateSingleActor(DependentActor, DependentActorConnectionInfo, DependentActorGlobalData, ConnectionActorInfoMap, ConnectionManager, FrameNum);
 		}
 	}
@@ -2279,7 +2279,7 @@ void UReplicationGraph::UpdateActorChannelCloseFrameNum(AActor* Actor, FConnecti
 {
 	if (RepGraphConditionalActorBreakpoint(Actor, NetConnection))
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraph::UpdateActorChannelCloseFrameNum: %s. Channel: %s FrameNum: %d ActorChannelFrameTimeout: %d."), *Actor->GetName(), *(ConnectionData.Channel ? ConnectionData.Channel->Describe() : FString(TEXT("None"))), FrameNum, GlobalData.Settings.ActorChannelFrameTimeout);
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::UpdateActorChannelCloseFrameNum: %ls. Channel: %ls FrameNum: %d ActorChannelFrameTimeout: %d.", *Actor->GetName(), *(ConnectionData.Channel ? ConnectionData.Channel->Describe() : FString(TEXT("None"))), FrameNum, GlobalData.Settings.ActorChannelFrameTimeout);
 	}
 
 	// Only update if the actor has a timeout set
@@ -2299,12 +2299,12 @@ bool UReplicationGraph::ProcessRemoteFunction(class AActor* Actor, UFunction* Fu
 
 	if (RepGraphConditionalActorBreakpoint(Actor, nullptr))
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraph::ProcessRemoteFunction: %s. Function: %s."), *GetNameSafe(Actor), *GetNameSafe(Function));
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::ProcessRemoteFunction: %ls. Function: %ls.", *GetNameSafe(Actor), *GetNameSafe(Function));
 	}
 
 	if (IsActorValidForReplication(Actor) == false || Actor->IsActorBeingDestroyed())
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraph::ProcessRemoteFunction: Actor %s destroyed or not ready! Function: %s."), *GetNameSafe(Actor), *GetNameSafe(Function));
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraph::ProcessRemoteFunction: Actor %ls destroyed or not ready! Function: %ls.", *GetNameSafe(Actor), *GetNameSafe(Function));
 		return true;
 	}
 
@@ -2321,14 +2321,14 @@ bool UReplicationGraph::ProcessRemoteFunction(class AActor* Actor, UFunction* Fu
 	const FClassNetCache* ClassCache = NetDriver->NetCache->GetClassNetCache( TargetObj->GetClass() );
 	if (!ClassCache)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("ClassNetCache empty, not calling %s::%s"), *Actor->GetName(), *Function->GetName());
+		UE_LOGF(LogReplicationGraph, Warning, "ClassNetCache empty, not calling %ls::%ls", *Actor->GetName(), *Function->GetName());
 		return true;
 	}
 		
 	const FFieldNetCache* FieldCache = ClassCache->GetFromField( Function );
 	if ( !FieldCache )
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("FieldCache empty, not calling %s::%s"), *Actor->GetName(), *Function->GetName());
+		UE_LOGF(LogReplicationGraph, Warning, "FieldCache empty, not calling %ls::%ls", *Actor->GetName(), *Function->GetName());
 		return true;
 	}
 
@@ -2463,7 +2463,7 @@ bool UReplicationGraph::ProcessRemoteFunction(class AActor* Actor, UFunction* Fu
 				continue;
 			}
 			
-			//UE_CLOG(ConnectionActorInfo.Channel == nullptr, LogReplicationGraph, Display, TEXT("Null channel on %s for %s"), *GetPathNameSafe(Actor), *GetNameSafe(Function));
+			//UE_CLOGF(ConnectionActorInfo.Channel == nullptr, LogReplicationGraph, Display, "Null channel on %ls for %ls", *GetPathNameSafe(Actor), *GetNameSafe(Function));
 			if (ConnectionActorInfo.Channel == nullptr && (RPC_Multicast_OpenChannelForClass.GetChecked(Actor->GetClass()) == true))
 			{
 				// There is no actor channel here. Ideally we would just ignore this but in the case of net dormancy, this may be an actor that will replicate on the next frame.
@@ -2511,7 +2511,7 @@ bool UReplicationGraph::ProcessRemoteFunction(class AActor* Actor, UFunction* Fu
 #if !UE_BUILD_SHIPPING
 						if (Actor->bOnlyRelevantToOwner && (!Actor->GetNetOwner() || (Actor->GetNetOwner() != NetConnection->PlayerController)))
 						{
-							UE_LOG(LogReplicationGraph, Warning, TEXT("Multicast RPC opening channel for bOnlyRelevantToOwner actor, check RPC_Multicast_OpenChannelForClass: Actor: %s Target: %s Function: %s"), *GetNameSafe(Actor), *GetNameSafe(TargetObj), *GetNameSafe(Function));
+							UE_LOGF(LogReplicationGraph, Warning, "Multicast RPC opening channel for bOnlyRelevantToOwner actor, check RPC_Multicast_OpenChannelForClass: Actor: %ls Target: %ls Function: %ls", *GetNameSafe(Actor), *GetNameSafe(TargetObj), *GetNameSafe(Function));
 							ensureMsgf(Cast<APlayerController>(Actor) == nullptr, TEXT("MulticastRPC %s will open a channel for %s to a non-owner. This will break the PlayerController replication."), *Function->GetName(), *GetNameSafe(Actor));
 						}
 #endif
@@ -2620,7 +2620,7 @@ bool UReplicationGraph::ProcessRemoteFunction(class AActor* Actor, UFunction* Fu
 	}
 	else
 	{
-		UE_LOG(LogNet, Warning, TEXT("UReplicationGraph::ProcessRemoteFunction: No owning connection for actor %s. Function %s will not be processed."), *Actor->GetName(), *Function->GetName());
+		UE_LOGF(LogNet, Warning, "UReplicationGraph::ProcessRemoteFunction: No owning connection for actor %ls. Function %ls will not be processed.", *Actor->GetName(), *Function->GetName());
 	}
 #endif // WITH_SERVER_CODE
 
@@ -2658,20 +2658,20 @@ void UReplicationGraph::SetActorDiscoveryBudget(int32 ActorDiscoveryBudgetInKByt
 	if (ActorDiscoveryBudgetInKBytesPerSec <= 0)
 	{
 		ActorDiscoveryMaxBitsPerFrame = 0;
-		UE_LOG(LogReplicationGraph, Display, TEXT("SetActorDiscoveryBudget disabled the ActorDiscovery budget."));
+		UE_LOGF(LogReplicationGraph, Display, "SetActorDiscoveryBudget disabled the ActorDiscovery budget.");
 		return;
 	}
 
 	if (NetDriver == nullptr)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("SetActorDiscoveryBudget ignored since NetDriver was not initialized."));
+		UE_LOGF(LogReplicationGraph, Warning, "SetActorDiscoveryBudget ignored since NetDriver was not initialized.");
 		return;
 	}
 
 	int32 MaxNetworkFPS = NetDriver->GetNetServerMaxTickRate();
 
 	ActorDiscoveryMaxBitsPerFrame = (ActorDiscoveryBudgetInKBytesPerSec * 1000 * 8) / MaxNetworkFPS;
-	UE_LOG(LogReplicationGraph, Display, TEXT("SetActorDiscoveryBudget set to %d kBps (%d bits per network tick)."), ActorDiscoveryBudgetInKBytesPerSec, ActorDiscoveryMaxBitsPerFrame);
+	UE_LOGF(LogReplicationGraph, Display, "SetActorDiscoveryBudget set to %d kBps (%d bits per network tick).", ActorDiscoveryBudgetInKBytesPerSec, ActorDiscoveryMaxBitsPerFrame);
 }
 
 void UReplicationGraph::SetAllCullDistanceSettingsForActor(const FActorRepListType& Actor, float CullDistanceSquared)
@@ -2711,7 +2711,7 @@ void UReplicationGraph::SetActorDestructionInfoToIgnoreDistanceCulling(AActor* D
 			
 	if (NetGUID.IsDefault())
 	{
-		UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Warning, TEXT("SetActorDestructionInfoToIgnoreDistanceCulling ignored for %s. No NetGUID assigned to the actor"), *GetNameSafe(DestroyedActor));
+		UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Warning, "SetActorDestructionInfoToIgnoreDistanceCulling ignored for %ls. No NetGUID assigned to the actor", *GetNameSafe(DestroyedActor));
 		return;
 	}
 
@@ -2792,7 +2792,7 @@ void UNetReplicationGraphConnection::NotifyActorChannelAdded(AActor* Actor, clas
 
 	if (RepGraphConditionalActorBreakpoint(Actor, Channel->Connection))
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("::NotifyActorChannelAdded. %s. Channel: %s. Connection: %s"), *GetPathNameSafe(Actor), *Channel->Describe(), *Channel->Connection->Describe());
+		UE_LOGF(LogReplicationGraph, Display, "::NotifyActorChannelAdded. %ls. Channel: %ls. Connection: %ls", *GetPathNameSafe(Actor), *Channel->Describe(), *Channel->Connection->Describe());
 	}
 
 	FConnectionReplicationActorInfo& ActorInfo = ActorInfoMap.FindOrAdd(Actor);
@@ -2802,7 +2802,7 @@ void UNetReplicationGraphConnection::NotifyActorChannelAdded(AActor* Actor, clas
 	// closed multiple times for the same Actor, potentially before receiving CleanUp calls.
 	if (ActorInfo.Channel && Channel != ActorInfo.Channel)
 	{
-		UE_LOG(LogReplicationGraph, Log, TEXT("::NotifyActorChannelAdded. Fixing up stale channel reference Old: %s New: %s"), *ActorInfo.Channel->Describe(), *Channel->Describe());
+		UE_LOGF(LogReplicationGraph, Log, "::NotifyActorChannelAdded. Fixing up stale channel reference Old: %ls New: %ls", *ActorInfo.Channel->Describe(), *Channel->Describe());
 		ensureMsgf(ActorInfo.Channel->Closing, TEXT("Attempted to add an Actor Channel when a valid channel already exists for the actor. Actor=%s, OldChannel=%s, NewChannel=%s"),
 			*GetPathNameSafe(Actor), *ActorInfo.Channel->Describe(), *Channel->Describe());
 
@@ -2841,7 +2841,7 @@ void UNetReplicationGraphConnection::NotifyActorChannelCleanedUp(UActorChannel* 
 			}
 			else
 			{
-				UE_LOG(LogReplicationGraph, Log, TEXT("::NotifyActorChannelCleanedUp. CleanUp for stale channel reference Old: %s New: %s"), *Channel->Describe(), *DescribeSafe(ActorInfo->Channel));
+				UE_LOGF(LogReplicationGraph, Log, "::NotifyActorChannelCleanedUp. CleanUp for stale channel reference Old: %ls New: %ls", *Channel->Describe(), *DescribeSafe(ActorInfo->Channel));
 			}
 
 			// Remove reference from channel map
@@ -2985,7 +2985,7 @@ void UNetReplicationGraphConnection::NotifyAddDestructionInfo(FActorDestructionI
 #endif
 
 	PendingDestructInfoList.Emplace( FCachedDestructInfo(DestructInfo) );
-	//UE_LOG(LogReplicationGraph, Display, TEXT("::NotifyAddDestructionInfo. Connection: %s. DestructInfo: %s. NewTotal: %d"), *NetConnection->Describe(), *DestructInfo->PathName, PendingDestructInfoList.Num());
+	//UE_LOGF(LogReplicationGraph, Display, "::NotifyAddDestructionInfo. Connection: %ls. DestructInfo: %ls. NewTotal: %d", *NetConnection->Describe(), *DestructInfo->PathName, PendingDestructInfoList.Num());
 #endif // WITH_SERVER_CODE
 }
 
@@ -3002,7 +3002,7 @@ void UNetReplicationGraphConnection::NotifyAddDormantDestructionInfo(AActor* Act
 
 			if (NetConnection->ClientVisibleLevelNames.Contains(StreamingLevelName) == false)
 			{
-				UE_LOG(LogReplicationGraph, Verbose, TEXT("NotifyAddDormantDestructionInfo skipping actor [%s] because streaming level [%s] is no longer visible."), *GetNameSafe(Actor), *StreamingLevelName.ToString());
+				UE_LOGF(LogReplicationGraph, Verbose, "NotifyAddDormantDestructionInfo skipping actor [%ls] because streaming level [%ls] is no longer visible.", *GetNameSafe(Actor), *StreamingLevelName.ToString());
 				return;
 			}
 		}
@@ -3440,7 +3440,7 @@ bool FStreamingLevelActorListCollection::RemoveActor(const FNewReplicatedActorIn
 			bRemovedSomething = StreamingList.ReplicationActorList.RemoveSlow(ActorInfo.Actor);
 			if (!bRemovedSomething && bWarnIfNotFound)
 			{
-				UE_LOG(LogReplicationGraph, Warning, TEXT("Attempted to remove %s from list %s but it was not found. (StreamingLevelName == %s)"), *GetActorRepListTypeDebugString(ActorInfo.Actor), *GetPathNameSafe(Outer), *ActorInfo.StreamingLevelName.ToString() );
+				UE_LOGF(LogReplicationGraph, Warning, "Attempted to remove %ls from list %ls but it was not found. (StreamingLevelName == %ls)", *GetActorRepListTypeDebugString(ActorInfo.Actor), *GetPathNameSafe(Outer), *ActorInfo.StreamingLevelName.ToString() );
 			}
 
 			if (CVar_RepGraph_Verify)
@@ -3499,7 +3499,7 @@ void FStreamingLevelActorListCollection::Gather(const FConnectionGatherActorList
 		}
 		else
 		{
-			UE_LOG(LogReplicationGraph, Verbose, TEXT("Level Not Loaded %s. (Client has %d levels loaded)"), *StreamingList.StreamingLevelName.ToString(), Params.ClientVisibleLevelNamesRef.Num());
+			UE_LOGF(LogReplicationGraph, Verbose, "Level Not Loaded %ls. (Client has %d levels loaded)", *StreamingList.StreamingLevelName.ToString(), Params.ClientVisibleLevelNamesRef.Num());
 		}
 	}
 }
@@ -3595,7 +3595,7 @@ void UReplicationGraphNode_ActorList::Serialize(FArchive& Ar)
 
 void UReplicationGraphNode_ActorList::NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo)
 {
-	UE_CLOG(CVar_RepGraph_LogActorAdd>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_ActorList::NotifyAddNetworkActor %s on %s."), *ActorInfo.Actor->GetFullName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorAdd>0, LogReplicationGraph, Display, "UReplicationGraphNode_ActorList::NotifyAddNetworkActor %ls on %ls.", *ActorInfo.Actor->GetFullName(), *GetPathName());
 
 	if (ActorInfo.StreamingLevelName == NAME_None)
 	{
@@ -3614,7 +3614,7 @@ void UReplicationGraphNode_ActorList::NotifyAddNetworkActor(const FNewReplicated
 
 bool UReplicationGraphNode_ActorList::NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound)
 {
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_ActorList::NotifyRemoveNetworkActor %s on %s."), *ActorInfo.Actor->GetFullName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_ActorList::NotifyRemoveNetworkActor %ls on %ls.", *ActorInfo.Actor->GetFullName(), *GetPathName());
 
 	bool bRemovedSomething = false;
 
@@ -3622,7 +3622,7 @@ bool UReplicationGraphNode_ActorList::NotifyRemoveNetworkActor(const FNewReplica
 	{
 		bRemovedSomething = ReplicationActorList.RemoveSlow(ActorInfo.Actor);
 
-		UE_CLOG(!bRemovedSomething && bWarnIfNotFound, LogReplicationGraph, Warning, TEXT("Attempted to remove %s from list %s but it was not found. (StreamingLevelName == NAME_None)"), *GetActorRepListTypeDebugString(ActorInfo.Actor), *GetFullName());
+		UE_CLOGF(!bRemovedSomething && bWarnIfNotFound, LogReplicationGraph, Warning, "Attempted to remove %ls from list %ls but it was not found. (StreamingLevelName == NAME_None)", *GetActorRepListTypeDebugString(ActorInfo.Actor), *GetFullName());
 
 		if (CVar_RepGraph_Verify)
 		{
@@ -3787,7 +3787,7 @@ void UReplicationGraphNode_ActorListFrequencyBuckets::Serialize(FArchive& Ar)
 
 void UReplicationGraphNode_ActorListFrequencyBuckets::NotifyAddNetworkActor(const FNewReplicatedActorInfo& ActorInfo)
 {
-	UE_CLOG(CVar_RepGraph_LogActorAdd>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_ActorListFrequencyBuckets::NotifyAddNetworkActor %s on %s."), *ActorInfo.Actor->GetFullName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorAdd>0, LogReplicationGraph, Display, "UReplicationGraphNode_ActorListFrequencyBuckets::NotifyAddNetworkActor %ls on %ls.", *ActorInfo.Actor->GetFullName(), *GetPathName());
 
 	if (ActorInfo.StreamingLevelName == NAME_None)
 	{
@@ -3821,7 +3821,7 @@ void UReplicationGraphNode_ActorListFrequencyBuckets::NotifyAddNetworkActor(cons
 
 bool UReplicationGraphNode_ActorListFrequencyBuckets::NotifyRemoveNetworkActor(const FNewReplicatedActorInfo& ActorInfo, bool bWarnIfNotFound)
 {
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_ActorListFrequencyBuckets::NotifyRemoveNetworkActor %s on %s."), *ActorInfo.Actor->GetFullName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_ActorListFrequencyBuckets::NotifyRemoveNetworkActor %ls on %ls.", *ActorInfo.Actor->GetFullName(), *GetPathName());
 
 	bool bRemovedSomething = false;
 	if (ActorInfo.StreamingLevelName == NAME_None)
@@ -3854,7 +3854,7 @@ bool UReplicationGraphNode_ActorListFrequencyBuckets::NotifyRemoveNetworkActor(c
 
 		if (!bFound && bWarnIfNotFound)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("Attempted to remove %s from list %s but it was not found. (StreamingLevelName == NAME_None)"), *GetActorRepListTypeDebugString(ActorInfo.Actor), *GetFullName());
+			UE_LOGF(LogReplicationGraph, Warning, "Attempted to remove %ls from list %ls but it was not found. (StreamingLevelName == NAME_None)", *GetActorRepListTypeDebugString(ActorInfo.Actor), *GetFullName());
 		}
 	}
 	else
@@ -3964,7 +3964,7 @@ void UReplicationGraphNode_ActorListFrequencyBuckets::CheckRebalance()
 
 	if (DesiredNumBuckets != CurrentNumBuckets)
 	{
-		//UE_LOG(LogReplicationGraph, Display, TEXT("Rebalancing %s for %d buckets (%d total actors)"), *GetPathName(), DesiredNumBuckets, TotalNumNonStreamingActors);
+		//UE_LOGF(LogReplicationGraph, Display, "Rebalancing %ls for %d buckets (%d total actors)", *GetPathName(), DesiredNumBuckets, TotalNumNonStreamingActors);
 		SetNonStreamingCollectionSize(DesiredNumBuckets);
 	}
 	
@@ -4252,7 +4252,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::GatherActorListsForConnectio
 
 			if (RepGraphConditionalActorBreakpoint(Actor, NetConnection))
 			{
-				UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraphNode_DynamicSpatialFrequency_Connection Replication: %s"), *Actor->GetName());
+				UE_LOGF(LogReplicationGraph, Display, "UReplicationGraphNode_DynamicSpatialFrequency_Connection Replication: %ls", *Actor->GetName());
 			}
 
 			if (UNLIKELY(ConnectionInfo.bTearOff))
@@ -4262,7 +4262,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::GatherActorListsForConnectio
 
 			if (CVar_RepGraph_DynamicSpatialFrequency_OpportunisticLoadBalance && OpportunisticLoadBalanceQuota > 0 && Item.FramesTillReplicate == 0 && !ReplicatesEveryFrame(ConnectionInfo, Item.EnableFastPath))
 			{
-				//UE_LOG(LogReplicationGraph, Display, TEXT("[%d] Opportunistic Skip. %s. OpportunisticLoadBalanceQuota: %d (%d, %d)"), FrameNum, *Actor->GetName(), OpportunisticLoadBalanceQuota, NumExpectedReplicationsThisFrame, NumExpectedReplicationsNextFrame);
+				//UE_LOGF(LogReplicationGraph, Display, "[%d] Opportunistic Skip. %ls. OpportunisticLoadBalanceQuota: %d (%d, %d)", FrameNum, *Actor->GetName(), OpportunisticLoadBalanceQuota, NumExpectedReplicationsThisFrame, NumExpectedReplicationsNextFrame);
 				OpportunisticLoadBalanceQuota--;
 				continue;
 			}
@@ -4298,7 +4298,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::GatherActorListsForConnectio
 
 		if (CVar_RepGraph_DynamicSpatialFrequency_UncapBandwidth > 0)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("Uncapped bandwidth usage of UReplicationGraphNode_DynamicSpatialFrequency = %d bits -> %d bytes -> %.2f KBytes/sec"), BitsWritten, (BitsWritten+7) >> 3,  ((float)((BitsWritten+7)>>3)/1024.f) * ((float)GraphGlobals->ReplicationGraph->NetDriver->GetNetServerMaxTickRate()));
+			UE_LOGF(LogReplicationGraph, Warning, "Uncapped bandwidth usage of UReplicationGraphNode_DynamicSpatialFrequency = %d bits -> %d bytes -> %.2f KBytes/sec", BitsWritten, (BitsWritten+7) >> 3,  ((float)((BitsWritten+7)>>3)/1024.f) * ((float)GraphGlobals->ReplicationGraph->NetDriver->GetNetServerMaxTickRate()));
 		}
 	}
 #endif // WITH_SERVER_CODE
@@ -4390,7 +4390,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor(AActor
 
 	if (RepGraphConditionalActorBreakpoint(Actor, NetConnection))
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor: %s"), *Actor->GetName());
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor: %ls", *Actor->GetName());
 	}
 
 	if (ConnectionInfo.bDormantOnConnection)
@@ -4414,7 +4414,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor(AActor
 	}
 
 	check(LowestDistanceViewer != nullptr);
-	UE_LOG(LogReplicationGraph, VeryVerbose, TEXT("UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor: Using viewer %s for spatical determination for actor %s"), ((LowestDistanceViewer->Connection != nullptr) ? *LowestDistanceViewer->Connection->GetName() : TEXT("INVALID")), *Actor->GetName());
+	UE_LOGF(LogReplicationGraph, VeryVerbose, "UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor: Using viewer %ls for spatical determination for actor %ls", ((LowestDistanceViewer->Connection != nullptr) ? *LowestDistanceViewer->Connection->GetName() : TEXT("INVALID")), *Actor->GetName());
 
 	// Skip if past cull distance
 	if (!IgnoreCullDistance && ConnectionInfo.GetCullDistanceSquared() > 0.f && SmallestDistanceToActorSq > ConnectionInfo.GetCullDistanceSquared())
@@ -4455,7 +4455,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor(AActor
 				if (CullDistSq <= 0.f)
 				{
 					// This actor really should not be in this node
-					UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_DynamicSpatialFrequency::GatherActors: %s has cull distance of 0 (connection %f | global %f). Removing from node"),
+					UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_DynamicSpatialFrequency::GatherActors: %ls has cull distance of 0 (connection %f | global %f). Removing from node",
 						*GetPathNameSafe(Actor), ConnectionInfo.GetCullDistanceSquared(), GlobalInfo.Settings.GetCullDistanceSquared());
 					RemoveExistingItem();
 					return;
@@ -4528,7 +4528,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor(AActor
 				// This actor is also ready to go but we may need to count it as a 'replicates this frame and not every frame' actor
 				if (ReplicatesEveryFrame(ConnectionInfo, EnableFastPath) == false)
 				{
-					//UE_LOG(LogReplicationGraph, Display, TEXT("  THIS[%d]: %s. Def: %d (%d) Fast: %d (%d)"), FrameNum, *Actor->GetName(), ConnectionInfo.NextReplicationFrameNum, ConnectionInfo.ReplicationPeriodFrame, ConnectionInfo.FastPath_NextReplicationFrameNum, ConnectionInfo.FastPath_ReplicationPeriodFrame);
+					//UE_LOGF(LogReplicationGraph, Display, "  THIS[%d]: %ls. Def: %d (%d) Fast: %d (%d)", FrameNum, *Actor->GetName(), ConnectionInfo.NextReplicationFrameNum, ConnectionInfo.ReplicationPeriodFrame, ConnectionInfo.FastPath_NextReplicationFrameNum, ConnectionInfo.FastPath_ReplicationPeriodFrame);
 					NumExpectedReplicationsThisFrame++; // Replicating this frame but not an 'every frame' actor
 				}
 					
@@ -4540,7 +4540,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor(AActor
 				if (ReplicatesEveryFrame(ConnectionInfo, EnableFastPath) == false)
 				{
 					NumExpectedReplicationsNextFrame++; // "Not every frame" actor that expects to replicate next frame
-					//UE_LOG(LogReplicationGraph, Display, TEXT("  NEXT[%d]: %s. Def: %d (%d) Fast: %d (%d)"), FrameNum, *Actor->GetName(), ConnectionInfo.NextReplicationFrameNum, ConnectionInfo.ReplicationPeriodFrame, ConnectionInfo.FastPath_NextReplicationFrameNum, ConnectionInfo.FastPath_ReplicationPeriodFrame);
+					//UE_LOGF(LogReplicationGraph, Display, "  NEXT[%d]: %ls. Def: %d (%d) Fast: %d (%d)", FrameNum, *Actor->GetName(), ConnectionInfo.NextReplicationFrameNum, ConnectionInfo.ReplicationPeriodFrame, ConnectionInfo.FastPath_NextReplicationFrameNum, ConnectionInfo.FastPath_ReplicationPeriodFrame);
 				}
 
 				RemoveExistingItem();
@@ -4557,7 +4557,7 @@ void UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor(AActor
 	}
 
 	// No zone was found. This is bad
-	UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor: %s was not placed in any valid zone. Viewer: %s DotP: %.2f "), *Actor->GetName(), ((LowestDistanceViewer->Connection != nullptr) ? *LowestDistanceViewer->Connection->GetName() : TEXT("INVALID")), DotP);
+	UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_DynamicSpatialFrequency::CalcFrequencyForActor: %ls was not placed in any valid zone. Viewer: %ls DotP: %.2f ", *Actor->GetName(), ((LowestDistanceViewer->Connection != nullptr) ? *LowestDistanceViewer->Connection->GetName() : TEXT("INVALID")), DotP);
 	RemoveExistingItem();
 #endif // WITH_SERVER_CODE
 }
@@ -4634,7 +4634,7 @@ uint32 UReplicationGraphNode_ConnectionDormancyNode::NumFramesUntilObsolete = 0;
 
 void UReplicationGraphNode_ConnectionDormancyNode::SetNumFramesUntilObsolete(uint32 InNumFrames)
 {
-	UE_LOG(LogReplicationGraph, Log, TEXT("SetNumFramesUntilObsolete setting is now %u"), InNumFrames);
+	UE_LOGF(LogReplicationGraph, Log, "SetNumFramesUntilObsolete setting is now %u", InNumFrames);
     NumFramesUntilObsolete = InNumFrames;
 }
 
@@ -4676,7 +4676,7 @@ void UReplicationGraphNode_ConnectionDormancyNode::GatherActorListsForConnection
 		}
 		else
 		{
-			UE_LOG(LogReplicationGraph, Verbose, TEXT("Level Not Loaded %s. (Client has %d levels loaded)"), *StreamingList.StreamingLevelName.ToString(), Params.ClientVisibleLevelNamesRef.Num());
+			UE_LOGF(LogReplicationGraph, Verbose, "Level Not Loaded %ls. (Client has %d levels loaded)", *StreamingList.StreamingLevelName.ToString(), Params.ClientVisibleLevelNamesRef.Num());
 		}
 	}
 #endif // WITH_SERVER_CODE
@@ -4711,7 +4711,7 @@ void UReplicationGraphNode_ConnectionDormancyNode::ConditionalGatherDormantActor
 				RemovedList->Add(Actor);
 			}
 
-			UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, TEXT("GRAPH_DORMANCY: Actor %s is Dormant on %s. Removing from list. (%d elements left)"), *Actor->GetPathName(), *GetName(), ConnectionList.Num());
+			UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, "GRAPH_DORMANCY: Actor %ls is Dormant on %ls. Removing from list. (%d elements left)", *Actor->GetPathName(), *GetName(), ConnectionList.Num());
 			bShouldTrickle = false; // Don't trickle this frame because we are still encountering dormant actors
 		}
 		else if (CVar_RepGraph_TrickleDistCullOnDormancyNodes > 0 && bShouldTrickle && ConnectionActorInfo.GetCullDistanceSquared() > 0.0f)
@@ -4791,7 +4791,7 @@ void UReplicationGraphNode_ConnectionDormancyNode::OnClientVisibleLevelNameAdd(F
 	FStreamingLevelActorListCollection::FStreamingLevelActors* RemoveList = RemovedStreamingLevelActorListCollection.StreamingLevelLists.FindByKey(LevelName);
 	if (!RemoveList)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT(":OnClientVisibleLevelNameAdd called on %s but there is no RemoveList. How did this get bound in the first place?. Level: %s"), *GetPathName(), *LevelName.ToString());
+		UE_LOGF(LogReplicationGraph, Warning, ":OnClientVisibleLevelNameAdd called on %ls but there is no RemoveList. How did this get bound in the first place?. Level: %ls", *GetPathName(), *LevelName.ToString());
 		return;
 	}
 
@@ -4801,9 +4801,9 @@ void UReplicationGraphNode_ConnectionDormancyNode::OnClientVisibleLevelNameAdd(F
 		AddList = &StreamingLevelCollection.StreamingLevelLists.Emplace_GetRef(LevelName);
 	}
 
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails, LogReplicationGraph, Display, TEXT("::OnClientVisibleLevelNameadd %s. LevelName: %s."), *GetPathName(), *LevelName.ToString());
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails, LogReplicationGraph, Display, TEXT("    CurrentAddList: %s"), *AddList->ReplicationActorList.BuildDebugString());
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails, LogReplicationGraph, Display, TEXT("    RemoveList: %s"), *RemoveList->ReplicationActorList.BuildDebugString());
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails, LogReplicationGraph, Display, "::OnClientVisibleLevelNameadd %ls. LevelName: %ls.", *GetPathName(), *LevelName.ToString());
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails, LogReplicationGraph, Display, "    CurrentAddList: %ls", *AddList->ReplicationActorList.BuildDebugString());
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails, LogReplicationGraph, Display, "    RemoveList: %ls", *RemoveList->ReplicationActorList.BuildDebugString());
 
 	AddList->ReplicationActorList.AppendContentsFrom(RemoveList->ReplicationActorList);
 
@@ -4933,7 +4933,7 @@ void UReplicationGraphNode_DormancyNode::AddDormantActor(const FNewReplicatedAct
 	
 	Super::NotifyAddNetworkActor(ActorInfo);
 
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0 && ConnectionNodes.Num() > 0, LogReplicationGraph, Display, TEXT("GRAPH_DORMANCY: AddDormantActor %s on %s. Adding to %d connection nodes."), *ActorInfo.Actor->GetPathName(), *GetName(), ConnectionNodes.Num());
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0 && ConnectionNodes.Num() > 0, LogReplicationGraph, Display, "GRAPH_DORMANCY: AddDormantActor %ls on %ls. Adding to %d connection nodes.", *ActorInfo.Actor->GetPathName(), *GetName(), ConnectionNodes.Num());
 	
 	auto AddActorFunction = [ActorInfo](UReplicationGraphNode_ConnectionDormancyNode* ConnectionNode)
 	{
@@ -4949,7 +4949,7 @@ void UReplicationGraphNode_DormancyNode::AddDormantActor(const FNewReplicatedAct
 	}
 	else
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_DormancyNode already bound to dormancyflush for Actor %s"), *GetPathNameSafe(ActorInfo.GetActor()));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_DormancyNode already bound to dormancyflush for Actor %ls", *GetPathNameSafe(ActorInfo.GetActor()));
 	}
 }
 
@@ -4957,7 +4957,7 @@ void UReplicationGraphNode_DormancyNode::RemoveDormantActor(const FNewReplicated
 {
 	QUICK_SCOPE_CYCLE_COUNTER(DormancyNode_RemoveDormantActor);
 
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_DormancyNode::RemoveDormantActor %s on %s. (%d connection nodes). ChildNodes: %d"), *GetNameSafe(ActorInfo.Actor), *GetPathName(), ConnectionNodes.Num(), AllChildNodes.Num());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_DormancyNode::RemoveDormantActor %ls on %ls. (%d connection nodes). ChildNodes: %d", *GetNameSafe(ActorInfo.Actor), *GetPathName(), ConnectionNodes.Num(), AllChildNodes.Num());
 
 	Super::RemoveNetworkActorFast(ActorInfo);
 
@@ -5061,7 +5061,7 @@ UReplicationGraphNode_ConnectionDormancyNode* UReplicationGraphNode_DormancyNode
 
 	ConnectionNode->InitConnectionNode(RepGraphConnection, Params.ReplicationFrameNum);
 
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, TEXT("GRAPH_DORMANCY: First time seeing connection %s in node %s. Created ConnectionDormancyNode %s."), *Params.ConnectionManager.GetName(), *GetName(), *ConnectionNode->GetName());
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0, LogReplicationGraph, Display, "GRAPH_DORMANCY: First time seeing connection %ls in node %ls. Created ConnectionDormancyNode %ls.", *Params.ConnectionManager.GetName(), *GetName(), *ConnectionNode->GetName());
 
 	return ConnectionNode;
 }
@@ -5088,7 +5088,7 @@ void UReplicationGraphNode_DormancyNode::OnActorDormancyFlush(FActorRepListType 
 
 	// -------------------
 		
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails > 0 && ConnectionNodes.Num() > 0, LogReplicationGraph, Display, TEXT("GRAPH_DORMANCY: Actor %s Flushed Dormancy. %s. Refreshing all %d connection nodes."), *Actor->GetPathName(), *GetName(), ConnectionNodes.Num());
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails > 0 && ConnectionNodes.Num() > 0, LogReplicationGraph, Display, "GRAPH_DORMANCY: Actor %ls Flushed Dormancy. %ls. Refreshing all %d connection nodes.", *Actor->GetPathName(), *GetName(), ConnectionNodes.Num());
 
 	auto DormancyFlushFunction = [Actor](UReplicationGraphNode_ConnectionDormancyNode* ConnectionNode)
 	{
@@ -5183,7 +5183,7 @@ void UReplicationGraphNode_GridCell::AddDynamicActor(const FNewReplicatedActorIn
 
 void UReplicationGraphNode_GridCell::RemoveStaticActor(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo, bool bWasAddedAsDormantActor)
 {
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_Simple2DSpatializationLeaf::RemoveStaticActor %s on %s"), *ActorInfo.Actor->GetPathName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_Simple2DSpatializationLeaf::RemoveStaticActor %ls on %ls", *ActorInfo.Actor->GetPathName(), *GetPathName());
 
 	if (bWasAddedAsDormantActor)
 	{
@@ -5199,7 +5199,7 @@ void UReplicationGraphNode_GridCell::RemoveStaticActor(const FNewReplicatedActor
 
 void UReplicationGraphNode_GridCell::RemoveDynamicActor(const FNewReplicatedActorInfo& ActorInfo)
 {
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_Simple2DSpatializationLeaf::RemoveDynamicActor %s on %s"), *ActorInfo.Actor->GetPathName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_Simple2DSpatializationLeaf::RemoveDynamicActor %ls on %ls", *ActorInfo.Actor->GetPathName(), *GetPathName());
 
 	GetDynamicNode()->NotifyRemoveNetworkActor(ActorInfo);
 }
@@ -5244,7 +5244,7 @@ void UReplicationGraphNode_GridCell::ConditionalCopyDormantActors(FActorRepListR
 
 void UReplicationGraphNode_GridCell::OnStaticActorNetDormancyChange(FActorRepListType Actor, FGlobalActorReplicationInfo& GlobalInfo, ENetDormancy NewValue, ENetDormancy OldValue)
 {
-	UE_CLOG(CVar_RepGraph_LogNetDormancyDetails>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_GridCell::OnNetDormancyChange. %s on %s. Old: %d, New: %d"), *Actor->GetPathName(), *GetPathName(), NewValue, OldValue);
+	UE_CLOGF(CVar_RepGraph_LogNetDormancyDetails>0, LogReplicationGraph, Display, "UReplicationGraphNode_GridCell::OnNetDormancyChange. %ls on %ls. Old: %d, New: %d", *Actor->GetPathName(), *GetPathName(), NewValue, OldValue);
 
 	const bool bCurrentDormant = NewValue > DORM_Awake;
 	const bool bPreviousDormant = OldValue > DORM_Awake;
@@ -5351,7 +5351,7 @@ bool UReplicationGraphNode_GridSpatialization2D::NotifyActorRenamed(const FRenam
 
 void UReplicationGraphNode_GridSpatialization2D::AddActor_Dormancy(const FNewReplicatedActorInfo& ActorInfo, FGlobalActorReplicationInfo& ActorRepInfo)
 {
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_GridSpatialization2D::AddActor_Dormancy %s on %s"), *ActorInfo.Actor->GetFullName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_GridSpatialization2D::AddActor_Dormancy %ls on %ls", *ActorInfo.Actor->GetFullName(), *GetPathName());
 
 	if (ActorRepInfo.bWantsToBeDormant)
 	{
@@ -5368,7 +5368,7 @@ void UReplicationGraphNode_GridSpatialization2D::AddActor_Dormancy(const FNewRep
 
 void UReplicationGraphNode_GridSpatialization2D::RemoveActor_Static(const FNewReplicatedActorInfo& ActorInfo)
 {
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_GridSpatialization2D::RemoveActor_Static %s on %s"), *ActorInfo.Actor->GetFullName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_GridSpatialization2D::RemoveActor_Static %ls on %ls", *ActorInfo.Actor->GetFullName(), *GetPathName());
 
 	if (GraphGlobals.IsValid())
 	{
@@ -5384,7 +5384,7 @@ void UReplicationGraphNode_GridSpatialization2D::RemoveActor_Static(const FNewRe
 
 void UReplicationGraphNode_GridSpatialization2D::RemoveActor_Dormancy(const FNewReplicatedActorInfo& ActorInfo)
 {
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraphNode_GridSpatialization2D::RemoveActor_Dormancy %s on %s"), *ActorInfo.Actor->GetFullName(), *GetPathName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraphNode_GridSpatialization2D::RemoveActor_Dormancy %ls on %ls", *ActorInfo.Actor->GetFullName(), *GetPathName());
 
 	if (GraphGlobals.IsValid())
 	{
@@ -5432,12 +5432,12 @@ void UReplicationGraphNode_GridSpatialization2D::AddActorInternal_Dynamic(const 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (ActorInfo.Actor->bAlwaysRelevant)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Always relevant actor being added to spatialized graph node. %s"), *GetNameSafe(ActorInfo.Actor));
+		UE_LOGF(LogReplicationGraph, Warning, "Always relevant actor being added to spatialized graph node. %ls", *GetNameSafe(ActorInfo.Actor));
 		return;
 	}
 #endif
 
-	UE_CLOG(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, TEXT("UReplicationGraph::AddActorInternal_Dynamic %s"), *ActorInfo.Actor->GetFullName());
+	UE_CLOGF(CVar_RepGraph_LogActorRemove>0, LogReplicationGraph, Display, "UReplicationGraph::AddActorInternal_Dynamic %ls", *ActorInfo.Actor->GetFullName());
 
 	DynamicSpatializedActors.Emplace(ActorInfo.Actor, ActorInfo);
 }
@@ -5452,7 +5452,7 @@ void UReplicationGraphNode_GridSpatialization2D::AddActorInternal_Static(const F
 		{
 			if (PendingStaticSpatializedActors[idx].Actor == ActorInfo.Actor)
 			{
-				UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_GridSpatialization2D::AddActorInternal_Static was called on %s when it was already in the PendingStaticSpatializedActors list!"), *Actor->GetPathName());
+				UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_GridSpatialization2D::AddActorInternal_Static was called on %ls when it was already in the PendingStaticSpatializedActors list!", *Actor->GetPathName());
 				return;
 			}
 		}
@@ -5477,7 +5477,7 @@ void UReplicationGraphNode_GridSpatialization2D::AddActorInternal_Static_Impleme
 
 	if (CVar_RepGraph_LogActorAdd)
 	{
-		UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraphNode_GridSpatialization2D::AddActorInternal_Static placing %s into static grid at %s"), *Actor->GetPathName(), *ActorRepInfo.WorldLocation.ToString());
+		UE_LOGF(LogReplicationGraph, Display, "UReplicationGraphNode_GridSpatialization2D::AddActorInternal_Static placing %ls into static grid at %ls", *Actor->GetPathName(), *ActorRepInfo.WorldLocation.ToString());
 	}
 		
 	if (WillActorLocationGrowSpatialBounds(Location3D))
@@ -5510,10 +5510,10 @@ void UReplicationGraphNode_GridSpatialization2D::RemoveActorInternal_Dynamic(con
 	}
 	else
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_Simple2DSpatialization::RemoveActorInternal_Dynamic attempted remove %s from streaming dynamic list but it was not there."), *GetActorRepListTypeDebugString(ActorInfo.Actor));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_Simple2DSpatialization::RemoveActorInternal_Dynamic attempted remove %ls from streaming dynamic list but it was not there.", *GetActorRepListTypeDebugString(ActorInfo.Actor));
 		if (StaticSpatializedActors.Remove(ActorInfo.Actor) > 0)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("   It was in StaticSpatializedActors!"));
+			UE_LOGF(LogReplicationGraph, Warning, "   It was in StaticSpatializedActors!");
 		}
 	}
 }
@@ -5532,10 +5532,10 @@ void UReplicationGraphNode_GridSpatialization2D::RemoveActorInternal_Static(cons
 			}
 		}
 
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_Simple2DSpatialization::RemoveActorInternal_Static attempted remove %s from static list but it was not there."), *GetActorRepListTypeDebugString(ActorInfo.Actor));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_Simple2DSpatialization::RemoveActorInternal_Static attempted remove %ls from static list but it was not there.", *GetActorRepListTypeDebugString(ActorInfo.Actor));
 		if(DynamicSpatializedActors.Remove(ActorInfo.Actor) > 0)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("   It was in DynamicStreamingSpatializedActors!"));
+			UE_LOGF(LogReplicationGraph, Warning, "   It was in DynamicStreamingSpatializedActors!");
 		}
 	}
 
@@ -5585,12 +5585,12 @@ void UReplicationGraphNode_GridSpatialization2D::RenameActor_Static(const FRenam
 			}
 		}
 
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_GridSpatialization2D::RenameActor_Static attempted rename %s from static list but it was not there."), *GetActorRepListTypeDebugString(ActorInfo.NewActorInfo.Actor));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_GridSpatialization2D::RenameActor_Static attempted rename %ls from static list but it was not there.", *GetActorRepListTypeDebugString(ActorInfo.NewActorInfo.Actor));
 		FCachedDynamicActorInfo* DynamicFoundInfo = DynamicSpatializedActors.Find(ActorInfo.NewActorInfo.Actor);
 		if (DynamicFoundInfo)
 		{
 			DynamicFoundInfo->ActorInfo.StreamingLevelName = ActorInfo.NewActorInfo.StreamingLevelName;
-			UE_LOG(LogReplicationGraph, Warning, TEXT("   It was in DynamicSpatializedActors!"));
+			UE_LOGF(LogReplicationGraph, Warning, "   It was in DynamicSpatializedActors!");
 		}
 	}
 
@@ -5620,13 +5620,13 @@ void UReplicationGraphNode_GridSpatialization2D::RenameActor_Dynamic(const FRena
 	}
 	else
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_GridSpatialization2D::RenameActor_Dynamic attempted rename %s from streaming dynamic list but it was not there."), *GetActorRepListTypeDebugString(ActorInfo.NewActorInfo.Actor));
+		UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_GridSpatialization2D::RenameActor_Dynamic attempted rename %ls from streaming dynamic list but it was not there.", *GetActorRepListTypeDebugString(ActorInfo.NewActorInfo.Actor));
 		
 		FCachedStaticActorInfo* StaticFoundInfo = StaticSpatializedActors.Find(ActorInfo.NewActorInfo.Actor);
 		if (StaticFoundInfo)
 		{
 			StaticFoundInfo->ActorInfo.StreamingLevelName = ActorInfo.NewActorInfo.StreamingLevelName;
-			UE_LOG(LogReplicationGraph, Warning, TEXT("   It was in StaticSpatializedActors!"));
+			UE_LOGF(LogReplicationGraph, Warning, "   It was in StaticSpatializedActors!");
 		}
 	}
 }
@@ -5692,7 +5692,7 @@ UReplicationGraphNode_GridSpatialization2D::FActorCellInfo UReplicationGraphNode
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (CullDistance <= 0.f)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("::GetGridNodesForActor called on %s when its CullDistance = %.2f. (Must be > 0)"), *GetActorRepListTypeDebugString(Actor), CullDistance);
+		UE_LOGF(LogReplicationGraph, Warning, "::GetGridNodesForActor called on %ls when its CullDistance = %.2f. (Must be > 0)", *GetActorRepListTypeDebugString(Actor), CullDistance);
 	}
 #endif
 
@@ -5706,7 +5706,7 @@ UReplicationGraphNode_GridSpatialization2D::FActorCellInfo UReplicationGraphNode
 		FGlobalActorReplicationInfo& ActorRepInfo = GraphGlobals->GlobalActorReplicationInfoMap->Get(Actor);
 		if (!ActorRepInfo.bWasWorldLocClamped)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("GetCellInfoForActor: Actor %s is outside world bounds with a location of %s. Clamping grid location to world bounds."), *GetFullNameSafe(Actor), *Location3D.ToString());	
+			UE_LOGF(LogReplicationGraph, Warning, "GetCellInfoForActor: Actor %ls is outside world bounds with a location of %ls. Clamping grid location to world bounds.", *GetFullNameSafe(Actor), *Location3D.ToString());	
 			ActorRepInfo.bWasWorldLocClamped = true;
 		}
 		ClampedLocation = Location3D.BoundToCube(RepGraphHalfWorldMax);
@@ -5782,7 +5782,7 @@ void UReplicationGraphNode_GridSpatialization2D::GetGridNodesForActor(FActorRepL
 	{
 		if (DebugActorNames.ContainsByPredicate([&](const FString DebugName) { return Actor->GetName().Contains(DebugName); }))
 		{
-			UE_LOG(LogReplicationGraph, Display, TEXT("Adding Actor %s. WorldLocation (Cached): %s. WorldLocation (AActor): %s. Buckets: %d/%d. SpatialBias: %s"), *Actor->GetName(), *ActorRepInfo.WorldLocation.ToString(), *Actor->GetActorLocation().ToString(), BucketX, BucketY, *SpatialBias.ToString());
+			UE_LOGF(LogReplicationGraph, Display, "Adding Actor %ls. WorldLocation (Cached): %ls. WorldLocation (AActor): %ls. Buckets: %d/%d. SpatialBias: %ls", *Actor->GetName(), *ActorRepInfo.WorldLocation.ToString(), *Actor->GetActorLocation().ToString(), BucketX, BucketY, *SpatialBias.ToString());
 		}
 	}
 #endif
@@ -5817,7 +5817,7 @@ void UReplicationGraphNode_GridSpatialization2D::HandleActorOutOfSpatialBounds(A
 
 	if (bNeedsRebuild && !bOldNeedRebuild)
 	{
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Spatialization Rebuild caused by: %s at %s. New Bias: %s. IsStatic: %d"), *Actor->GetPathName(), *Location3D.ToString(), *SpatialBias.ToString(), (int32)bStaticActor);
+		UE_LOGF(LogReplicationGraph, Warning, "Spatialization Rebuild caused by: %ls at %ls. New Bias: %ls. IsStatic: %d", *Actor->GetPathName(), *Location3D.ToString(), *SpatialBias.ToString(), (int32)bStaticActor);
 	}
 }
 
@@ -5864,8 +5864,8 @@ void UReplicationGraphNode_GridSpatialization2D::PrepareForReplication()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (!IsActorValidForReplicationGather(DynamicActor))
 			{
-				UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_GridSpatialization2D::PrepareForReplication: Dynamic Actor no longer ready for replication"));
-				UE_LOG(LogReplicationGraph, Warning, TEXT("%s"), *GetNameSafe(DynamicActor));
+				UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_GridSpatialization2D::PrepareForReplication: Dynamic Actor no longer ready for replication");
+				UE_LOGF(LogReplicationGraph, Warning, "%ls", *GetNameSafe(DynamicActor));
 				continue;
 			}
 #endif
@@ -6057,7 +6057,7 @@ void UReplicationGraphNode_GridSpatialization2D::PrepareForReplication()
 						if (CVar_RepGraph_Spatial_DebugDynamic)
 						{
 							auto CellInfoStr = [](const FActorCellInfo& CellInfo) { return FString::Printf(TEXT("[%d,%d]-[%d,%d]"), CellInfo.StartX, CellInfo.StartY, CellInfo.EndX, CellInfo.EndY); };
-							UE_LOG(LogReplicationGraph, Display, TEXT("%s moved cells. From %s to %s"), *GetActorRepListTypeDebugString(DynamicActor), *CellInfoStr(PreviousCellInfo), *CellInfoStr(NewCellInfo));
+							UE_LOGF(LogReplicationGraph, Display, "%ls moved cells. From %ls to %ls", *GetActorRepListTypeDebugString(DynamicActor), *CellInfoStr(PreviousCellInfo), *CellInfoStr(NewCellInfo));
 
 							const int32 MinX = FMath::Min<int32>(PreviousCellInfo.StartX, NewCellInfo.StartX);
 							const int32 MinY = FMath::Min<int32>(PreviousCellInfo.StartY, NewCellInfo.StartY);
@@ -6084,7 +6084,7 @@ void UReplicationGraphNode_GridSpatialization2D::PrepareForReplication()
 											{
 												if (bInCell)
 												{
-													UE_LOG(LogReplicationGraph, Warning, TEXT("  Actor is in cell multiple times! [%d, %d]"), X, Y);
+													UE_LOGF(LogReplicationGraph, Warning, "  Actor is in cell multiple times! [%d, %d]", X, Y);
 												}
 												bInCell = true;
 											}
@@ -6113,12 +6113,12 @@ void UReplicationGraphNode_GridSpatialization2D::PrepareForReplication()
 									}
 									else
 									{
-										UE_LOG(LogReplicationGraph, Warning, TEXT("  Bad update! Cell [%d,%d]. ShouldBeInOld: %d. ShouldBeInNew: %d. IsInCell: %d"), X, Y, bShouldBeInOld, bShouldBeInNew, bInCell);
+										UE_LOGF(LogReplicationGraph, Warning, "  Bad update! Cell [%d,%d]. ShouldBeInOld: %d. ShouldBeInNew: %d. IsInCell: %d", X, Y, bShouldBeInOld, bShouldBeInNew, bInCell);
 										Str += "! ";
 									}
 								}
 
-								UE_LOG(LogReplicationGraph, Display, TEXT("%s"), *Str);
+								UE_LOGF(LogReplicationGraph, Display, "%ls", *Str);
 							}
 						}
 #endif
@@ -6167,7 +6167,7 @@ void UReplicationGraphNode_GridSpatialization2D::PrepareForReplication()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(UReplicationGraphNode_GridSpatialization2D_RebuildAll);
 
-		UE_LOG(LogReplicationGraph, Warning, TEXT("Rebuilding spatialization graph for bias %s"), *SpatialBias.ToString());
+		UE_LOGF(LogReplicationGraph, Warning, "Rebuilding spatialization graph for bias %ls", *SpatialBias.ToString());
 		
 		// Tear down all existing nodes first. This marks them pending kill.
 		int32 GridsDestroyed(0);
@@ -6268,14 +6268,14 @@ void UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection(c
 		int32 CellX = UE::LWC::FloatToIntCastChecked<int32>((ClampedViewLoc.X - SpatialBias.X) / CellSize);
 		if (CellX < 0)
 		{
-			UE_LOG(LogReplicationGraph, Verbose, TEXT("Net view location.X %s is less than the spatial bias %s for %s"), *ClampedViewLoc.ToString(), *SpatialBias.ToString(), CurViewer.Connection ? *CurViewer.Connection->Describe() : TEXT("NONE"));
+			UE_LOGF(LogReplicationGraph, Verbose, "Net view location.X %ls is less than the spatial bias %ls for %ls", *ClampedViewLoc.ToString(), *SpatialBias.ToString(), CurViewer.Connection ? *CurViewer.Connection->Describe() : TEXT("NONE"));
 			CellX = 0;
 		}
 
 		int32 CellY = UE::LWC::FloatToIntCastChecked<int32>((ClampedViewLoc.Y - SpatialBias.Y) / CellSize);
 		if (CellY < 0)
 		{
-			UE_LOG(LogReplicationGraph, Verbose, TEXT("Net view location.Y %s is less than the spatial bias %s for %s"), *ClampedViewLoc.ToString(), *SpatialBias.ToString(), CurViewer.Connection ? *CurViewer.Connection->Describe() : TEXT("NONE"));
+			UE_LOGF(LogReplicationGraph, Verbose, "Net view location.Y %ls is less than the spatial bias %ls for %ls", *ClampedViewLoc.ToString(), *SpatialBias.ToString(), CurViewer.Connection ? *CurViewer.Connection->Describe() : TEXT("NONE"));
 			CellY = 0;
 		}
 
@@ -6392,7 +6392,7 @@ void UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection(c
 
 			int32 NumActorsToRemove = ReplicatedDormantDestructionInfosPerFrame;
 
-			UE_LOG(LogReplicationGraph, Verbose, TEXT("UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection: Removing %d Actors (List size: %d)"), FMath::Min(NumActorsToRemove, PrevDormantActorList.Num()), PrevDormantActorList.Num());
+			UE_LOGF(LogReplicationGraph, Verbose, "UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection: Removing %d Actors (List size: %d)", FMath::Min(NumActorsToRemove, PrevDormantActorList.Num()), PrevDormantActorList.Num());
 
 			FGlobalActorReplicationInfoMap* GlobalRepMap = GraphGlobals.IsValid() ? GraphGlobals->GlobalActorReplicationInfoMap : nullptr;
 
@@ -6443,7 +6443,7 @@ void UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection(c
 					else if (ActorInfo->Channel == nullptr)
 					{
 						//Channel was closed before becoming dormant.  Remove from list
-						UE_CLOG(CVar_RepGraph_Verify, LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection: Actor with null channel pointer in Connection's PrevDormantActorList, it is preferred that we remove actors from the PrevDormantActorList when we clear their channel."));
+						UE_CLOGF(CVar_RepGraph_Verify, LogReplicationGraph, Warning, "UReplicationGraphNode_GridSpatialization2D::GatherActorListsForConnection: Actor with null channel pointer in Connection's PrevDormantActorList, it is preferred that we remove actors from the PrevDormantActorList when we clear their channel.");
 						ActorInfo->bGridSpatilization_AlreadyDormant = false;
 						PrevDormantActorList.RemoveAtSwap(i--);
 					}
@@ -6497,7 +6497,7 @@ void UReplicationGraphNode_GridSpatialization2D::NotifyActorCullDistChange(AActo
 		// Might be in the pending init list
 		if (PendingStaticSpatializedActors.FindByKey(Actor) == nullptr)
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_GridSpatialization2D::NotifyActorCullDistChange. %s Changed Cull Distance (%.2f -> %.2f) but is not in static or dynamic actor lists. %s"), *Actor->GetPathName(), OldDist, GlobalInfo.Settings.GetCullDistance(), *GetPathName() );
+			UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_GridSpatialization2D::NotifyActorCullDistChange. %ls Changed Cull Distance (%.2f -> %.2f) but is not in static or dynamic actor lists. %ls", *Actor->GetPathName(), OldDist, GlobalInfo.Settings.GetCullDistance(), *GetPathName() );
 
 			// Search the entire grid. This is slow so only enabled if verify is on.
 			if (CVar_RepGraph_Verify)
@@ -6513,7 +6513,7 @@ void UReplicationGraphNode_GridSpatialization2D::NotifyActorCullDistChange(AActo
 							CellNode->GetAllActorsInNode_Debugging(AllActors);
 							if (AllActors.Contains(Actor))
 							{
-								UE_LOG(LogReplicationGraph, Warning, TEXT("  Its in node %s"), *CellNode->GetPathName());
+								UE_LOGF(LogReplicationGraph, Warning, "  Its in node %ls", *CellNode->GetPathName());
 								bFound = true;
 							}
 						}
@@ -6521,7 +6521,7 @@ void UReplicationGraphNode_GridSpatialization2D::NotifyActorCullDistChange(AActo
 				}
 				if (!bFound)
 				{
-					UE_LOG(LogReplicationGraph, Warning, TEXT("  Not in the grid at all!"));
+					UE_LOGF(LogReplicationGraph, Warning, "  Not in the grid at all!");
 				}
 			}
 		}
@@ -6566,7 +6566,7 @@ void UReplicationGraphNode_AlwaysRelevant::AddAlwaysRelevantClass(UClass* Class)
 	{
 		if (ExistingClass->IsChildOf(Class) || Class->IsChildOf(ExistingClass))
 		{
-			UE_LOG(LogReplicationGraph, Warning, TEXT("UReplicationGraphNode_AlwaysRelevant::AddAlwaysRelevantClass Adding class %s when %s is already in the list."), *Class->GetName(), *ExistingClass->GetName());
+			UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_AlwaysRelevant::AddAlwaysRelevantClass Adding class %ls when %ls is already in the list.", *Class->GetName(), *ExistingClass->GetName());
 		}
 	}
 
@@ -6610,7 +6610,7 @@ void UReplicationGraphNode_TearOff_ForConnection::GatherActorListsForConnection(
 			AActor* Actor = TearOffInfo.Actor;
 			const uint32 TearOffFrameNum = TearOffInfo.TearOffFrameNum;
 
-			//UE_LOG(LogReplicationGraph, Display, TEXT("UReplicationGraphNode_TearOff_ForConnection::GatherActorListsForConnection. Actor: %s. GetTearOff: %d. FrameNum: %d. TearOffFrameNum: %d"), *GetNameSafe(Actor), (int32)Actor->GetTearOff(), Params.ReplicationFrameNum, TearOffFrameNum);
+			//UE_LOGF(LogReplicationGraph, Display, "UReplicationGraphNode_TearOff_ForConnection::GatherActorListsForConnection. Actor: %ls. GetTearOff: %d. FrameNum: %d. TearOffFrameNum: %d", *GetNameSafe(Actor), (int32)Actor->GetTearOff(), Params.ReplicationFrameNum, TearOffFrameNum);
 
 			// If actor is still valid (not pending kill etc)
 			if (Actor && IsActorValidForReplication(Actor))
@@ -6618,7 +6618,7 @@ void UReplicationGraphNode_TearOff_ForConnection::GatherActorListsForConnection(
 				// And has not replicated since becoming torn off
 				if (FConnectionReplicationActorInfo* ActorInfo = ActorInfoMap.Find(Actor))
 				{
-					//UE_LOG(LogReplicationGraph, Display, TEXT("0x%X ActorInfo->LastRepFrameNum: %d  ActorInfo->NextReplicationFrameNum: %d. (%d)"), (int64)ActorInfo, ActorInfo->LastRepFrameNum, ActorInfo->NextReplicationFrameNum, (ActorInfo->NextReplicationFrameNum - Params.ReplicationFrameNum));
+					//UE_LOGF(LogReplicationGraph, Display, "0x%X ActorInfo->LastRepFrameNum: %d  ActorInfo->NextReplicationFrameNum: %d. (%d)", (int64)ActorInfo, ActorInfo->LastRepFrameNum, ActorInfo->NextReplicationFrameNum, (ActorInfo->NextReplicationFrameNum - Params.ReplicationFrameNum));
 
 					// Keep adding it to the out list until its replicated at least once. Saturation can prevent it from happening on any given frame.
 					// But we could also rep, get an ack for the close, clear the actor's ActorInfo (set LastRepFrameNum = 0), and "miss it". So track that here with bHasReppedOnce
@@ -6632,7 +6632,7 @@ void UReplicationGraphNode_TearOff_ForConnection::GatherActorListsForConnection(
 				}
 			}
 
-			//UE_LOG(LogReplicationGraph, Display, TEXT("Removing tearOffActor: %s. GetTearOff: %d"), *GetNameSafe(Actor), (int32)Actor->GetTearOff());
+			//UE_LOGF(LogReplicationGraph, Display, "Removing tearOffActor: %ls. GetTearOff: %d", *GetNameSafe(Actor), (int32)Actor->GetTearOff());
 
 			// If we didn't get added to the list, remove this
 			TearOffActors.RemoveAtSwap(idx, EAllowShrinking::No);
@@ -6745,7 +6745,7 @@ FAutoConsoleCommandWithWorldAndArgs NetRepGraphPrintChannelCounters(TEXT("Net.Re
 		{
 			FActorConnectionPair& Pair = MapIt.Key;
 			int32 Count = MapIt.Value;
-			UE_LOG(LogReplicationGraph, Display, TEXT("%s : %s ----> %d"), *GetNameSafe(Pair.Actor.Get()), *GetNameSafe(Pair.Connection.Get()), Count );
+			UE_LOGF(LogReplicationGraph, Display, "%ls : %ls ----> %d", *GetNameSafe(Pair.Actor.Get()), *GetNameSafe(Pair.Connection.Get()), Count );
 		}
 	})
 );

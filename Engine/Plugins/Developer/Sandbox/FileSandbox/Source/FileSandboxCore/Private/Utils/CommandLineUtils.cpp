@@ -42,8 +42,8 @@ static void HandleDeleteNamedSandbox()
 		ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
 		const FDeleteSandboxResult DeleteResult = SandboxManager.DeleteNamedSandbox(FDeleteSandboxByNameArgs(Name));
 		
-		UE_CLOG(DeleteResult.IsSuccess(), LogFileSandbox, Log, TEXT("Deleted named sandbox '%s' from command line"), *Name);
-		UE_CLOG(!DeleteResult.IsSuccess(), LogFileSandbox, Error, TEXT("Failed to delete named sandbox '%s from command line'"), *Name);
+		UE_CLOGF(DeleteResult.IsSuccess(), LogFileSandbox, Log, "Deleted named sandbox '%ls' from command line", *Name);
+		UE_CLOGF(!DeleteResult.IsSuccess(), LogFileSandbox, Error, "Failed to delete named sandbox '%ls from command line'", *Name);
 	}
 }
 
@@ -57,8 +57,8 @@ static void HandleDeleteSandboxByPath()
 			FDeleteSandboxByDirectoryArgs(Path)
 			);
 		
-		UE_CLOG(DeleteResult.IsSuccess(), LogFileSandbox, Log, TEXT("Deleted sandbox by path '%s' from command line"), *Path);
-		UE_CLOG(!DeleteResult.IsSuccess(), LogFileSandbox, Error, TEXT("Failed sandbox by path '%s from command line'"), *Path);
+		UE_CLOGF(DeleteResult.IsSuccess(), LogFileSandbox, Log, "Deleted sandbox by path '%ls' from command line", *Path);
+		UE_CLOGF(!DeleteResult.IsSuccess(), LogFileSandbox, Error, "Failed sandbox by path '%ls from command line'", *Path);
 	}
 }
 
@@ -72,7 +72,7 @@ static void HandleStartWithSandbox()
 	
 	if (Name.IsEmpty())
 	{
-		UE_LOG(LogFileSandbox, Error, TEXT("Cannot start sandbox  from command line because no name was specified"));
+		UE_LOGF(LogFileSandbox, Error, "Cannot start sandbox  from command line because no name was specified");
 		return;
 	}
 	
@@ -88,8 +88,8 @@ static void HandleStartWithSandbox()
 	ISandboxManager& SandboxManager = IFileSandboxCoreModule::Get().GetSandboxManager();
 	const FNewSandboxResult Result = SandboxManager.CreateNewSandbox(Args);
 		
-	UE_CLOG(Result.HasValue(), LogFileSandbox, Log, TEXT("Started sandbox '%s' from command line"), *Name);
-	UE_CLOG(Result.HasError(), LogFileSandbox, Error, TEXT("Failed to start sandbox '%s' from command line'"), *Name);
+	UE_CLOGF(Result.HasValue(), LogFileSandbox, Log, "Started sandbox '%ls' from command line", *Name);
+	UE_CLOGF(Result.HasError(), LogFileSandbox, Error, "Failed to start sandbox '%ls' from command line'", *Name);
 }
 }
 

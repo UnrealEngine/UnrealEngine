@@ -100,7 +100,7 @@ void UDebugVisLocationProcessor::Execute(FMassEntityManager& EntityManager, FMas
 					}
 					else
 					{
-						UE_LOG(LogMassDebug, Log, TEXT("UDebugVisLocationProcessor: Trying to update InstanceStaticMeshes while none created. Check your debug visualization setup"));
+						UE_LOGF(LogMassDebug, Log, "UDebugVisLocationProcessor: Trying to update InstanceStaticMeshes while none created. Check your debug visualization setup");
 					}
 				});
 

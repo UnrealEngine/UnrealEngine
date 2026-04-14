@@ -430,7 +430,7 @@ void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if ((BodyInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision) && (FMath::IsNearlyZero(BodyScale.X) || FMath::IsNearlyZero(BodyScale.Y) || FMath::IsNearlyZero(BodyScale.Z)))
 			{
-				UE_LOG(LogFastGeoStreaming, Warning, TEXT("Scale for FastGeoPrimitiveComponent has a component set to zero, which will result in a bad body instance. Scale:%s"), *BodyScale.ToString());
+				UE_LOGF(LogFastGeoStreaming, Warning, "Scale for FastGeoPrimitiveComponent has a component set to zero, which will result in a bad body instance. Scale:%ls", *BodyScale.ToString());
 
 				// User warning has been output - fix up the scale to be valid for physics
 				BodyTransform.SetScale3D(FVector(

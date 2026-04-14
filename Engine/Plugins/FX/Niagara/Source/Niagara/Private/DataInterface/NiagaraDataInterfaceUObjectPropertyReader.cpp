@@ -550,7 +550,7 @@ namespace NDIUObjectPropertyReaderLocal
 						{ \
 							const FStructProperty* StructProperty = CastField<FStructProperty>(ReturnProperty); \
 							const FString PropertyType = StructProperty && StructProperty->Struct ? StructProperty->Struct->GetName() : ReturnProperty->GetClass()->GetName(); \
-							UE_LOG(LogNiagara, Warning, TEXT("Could convert return property for function '%s' type '%s' into expected Niagara type '%s'"), *PropertyGetter.Variable.GetName().ToString(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
+							UE_LOGF(LogNiagara, Warning, "Could convert return property for function '%ls' type '%ls' into expected Niagara type '%ls'", *PropertyGetter.Variable.GetName().ToString(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
 						} \
 					} \
 
@@ -606,7 +606,7 @@ namespace NDIUObjectPropertyReaderLocal
 					{ \
 						const FStructProperty* StructProperty = CastField<FStructProperty>(Property); \
 						const FString PropertyType = StructProperty && StructProperty->Struct ? StructProperty->Struct->GetName() : Property->GetClass()->GetName(); \
-						UE_LOG(LogNiagara, Warning, TEXT("Could not copy property '%s' type '%s' into expected Niagara type '%s'"), *Property->GetName(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
+						UE_LOGF(LogNiagara, Warning, "Could not copy property '%ls' type '%ls' into expected Niagara type '%ls'", *Property->GetName(), *PropertyType, *PropertyGetter.Variable.GetType().GetName()); \
 					} \
 				} \
 
@@ -847,7 +847,7 @@ bool UNiagaraDataInterfaceUObjectPropertyReader::PerInstanceTick(void* PerInstan
 
 				if (PropertyGetter.PropertyCopyFunction == nullptr && FNiagaraUtilities::LogVerboseWarnings())
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Could not find property '%s' inside object '%s' or component '%s'"), *PropertyGetter.Variable.GetName().ToString(), *GetNameSafe(ObjectBinding), *GetNameSafe(ActorComponent));
+					UE_LOGF(LogNiagara, Warning, "Could not find property '%ls' inside object '%ls' or component '%ls'", *PropertyGetter.Variable.GetName().ToString(), *GetNameSafe(ObjectBinding), *GetNameSafe(ActorComponent));
 				}
 			}
 		}

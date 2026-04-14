@@ -77,7 +77,7 @@ namespace UE::PixelStreamingServers
 
 		if (!bLaunchedStreamerServer)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Failed to launch websocket server for streamers on port=%d"), StreamerURL.Port);
+			UE_LOGF(LogPixelStreamingServers, Error, "Failed to launch websocket server for streamers on port=%d", StreamerURL.Port);
 			return false;
 		}
 
@@ -93,7 +93,7 @@ namespace UE::PixelStreamingServers
 
 		if (!bLaunchedPlayerServer)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Failed to launch websocket server for players on port=%d"), PlayersURL.Port);
+			UE_LOGF(LogPixelStreamingServers, Error, "Failed to launch websocket server for players on port=%d", PlayersURL.Port);
 			return false;
 		}
 
@@ -180,13 +180,13 @@ namespace UE::PixelStreamingServers
 		TSharedPtr<FJsonObject> JSONObj = Utils::ToJSON(InMessage);
 		if (!JSONObj)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Failed to parse message: %s"), *InMessage);
+			UE_LOGF(LogPixelStreamingServers, Error, "Failed to parse message: %ls", *InMessage);
 			return nullptr;
 		}
 
 		if (!JSONObj->TryGetStringField(TEXT("type"), OutMessageType))
 		{
-			UE_LOG(LogPixelStreamingServers, Warning, TEXT("Incoming message did not contain a 'type' field: %s"), *InMessage);
+			UE_LOGF(LogPixelStreamingServers, Warning, "Incoming message did not contain a 'type' field: %ls", *InMessage);
 			return nullptr;
 		}
 
@@ -195,18 +195,18 @@ namespace UE::PixelStreamingServers
 
 	void FSignallingServer::SubscribePlayer(uint16 PlayerConnectionId, const FString& StreamerName)
 	{
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Subscribing player %d to streamer %s"), PlayerConnectionId, *StreamerName);
+		UE_LOGF(LogPixelStreamingServers, Log, "Subscribing player %d to streamer %ls", PlayerConnectionId, *StreamerName);
 
 		uint16 StreamerConnectionId;
 		if (!StreamersWS->GetNamedConnection(StreamerName, StreamerConnectionId))
 		{
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Streamer name %s does not exist"), *StreamerName);
+			UE_LOGF(LogPixelStreamingServers, Log, "Streamer name %ls does not exist", *StreamerName);
 			return;
 		}
 
 		if (!StreamersWS->GetConnections().Contains(StreamerConnectionId))
 		{
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Streamer %d does not exist"), StreamerConnectionId);
+			UE_LOGF(LogPixelStreamingServers, Log, "Streamer %d does not exist", StreamerConnectionId);
 			return;
 		}
 
@@ -237,7 +237,7 @@ namespace UE::PixelStreamingServers
 		if (PlayerSubscriptions.Contains(PlayerConnectionId))
 		{
 			const uint16 StreamerConnectionId = PlayerSubscriptions[PlayerConnectionId];
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Unsubscribing player %d from streamer %d"), PlayerConnectionId, StreamerConnectionId);
+			UE_LOGF(LogPixelStreamingServers, Log, "Unsubscribing player %d from streamer %d", PlayerConnectionId, StreamerConnectionId);
 
 			// Send "playerDisconnected" message to streamer
 			TSharedRef<FJsonObject> OnPlayerDisconnectedJSON = MakeShared<FJsonObject>();
@@ -252,20 +252,20 @@ namespace UE::PixelStreamingServers
 	void FSignallingServer::SendPlayerMessage(uint16 PlayerId, TSharedPtr<FJsonObject> JSONObj)
 	{
 		const FString MessageString = Utils::ToString(JSONObj);
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Sending to player id=%d: %s"), PlayerId, *MessageString);
+		UE_LOGF(LogPixelStreamingServers, Log, "Sending to player id=%d: %ls", PlayerId, *MessageString);
 		PlayersWS->Send(PlayerId, MessageString);
 	}
 
 	void FSignallingServer::SendStreamerMessage(uint16 StreamerId, TSharedPtr<FJsonObject> JSONObj)
 	{
 		const FString MessageString = Utils::ToString(JSONObj);
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Sending to streamer id=%d: %s"), StreamerId, *MessageString);
+		UE_LOGF(LogPixelStreamingServers, Log, "Sending to streamer id=%d: %ls", StreamerId, *MessageString);
 		StreamersWS->Send(StreamerId, MessageString);
 	}
 
 	void FSignallingServer::OnStreamerConnected(uint16 ConnectionId)
 	{
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Streamer websocket connected, id=%d"), ConnectionId);
+		UE_LOGF(LogPixelStreamingServers, Log, "Streamer websocket connected, id=%d", ConnectionId);
 
 		// Send a config message to the streamer passing ICE servers to be used.
 		TSharedPtr<FJsonObject> JSONObj = CreateConfigJSON();
@@ -279,7 +279,7 @@ namespace UE::PixelStreamingServers
 
 	void FSignallingServer::OnStreamerDisconnected(uint16 ConnectionId)
 	{
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Streamer websocket disconnected, id=%d"), ConnectionId);
+		UE_LOGF(LogPixelStreamingServers, Log, "Streamer websocket disconnected, id=%d", ConnectionId);
 
 		for (auto& ConnectionPair : PlayerSubscriptions)
 		{
@@ -295,13 +295,13 @@ namespace UE::PixelStreamingServers
 	void FSignallingServer::OnStreamerMessage(uint16 ConnectionId, TArrayView<uint8> Message)
 	{
 		const FString Msg = Utils::ToString(Message);
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("From Streamer id=%d: %s"), ConnectionId, *Msg);
+		UE_LOGF(LogPixelStreamingServers, Log, "From Streamer id=%d: %ls", ConnectionId, *Msg);
 
 		FString					MsgType;
 		TSharedPtr<FJsonObject> JSONObj = ParseMessage(Msg, MsgType);
 		if (!JSONObj)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Failed to parse incoming streamer message."));
+			UE_LOGF(LogPixelStreamingServers, Error, "Failed to parse incoming streamer message.");
 			return;
 		}
 
@@ -315,7 +315,7 @@ namespace UE::PixelStreamingServers
 			uint16 PlayerConnectionId;
 			if (!JSONObj->TryGetNumberField(TEXT("playerId"), PlayerConnectionId))
 			{
-				UE_LOG(LogPixelStreamingServers, Warning, TEXT("Message did not contain a field called 'playerId' - message=%s"), *Msg);
+				UE_LOGF(LogPixelStreamingServers, Warning, "Message did not contain a field called 'playerId' - message=%ls", *Msg);
 				return;
 			}
 
@@ -341,13 +341,13 @@ namespace UE::PixelStreamingServers
 	void FSignallingServer::OnPlayerMessage(uint16 ConnectionId, TArrayView<uint8> Message)
 	{
 		const FString Msg = Utils::ToString(Message);
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("From Player id=%d: %s"), ConnectionId, *Msg);
+		UE_LOGF(LogPixelStreamingServers, Log, "From Player id=%d: %ls", ConnectionId, *Msg);
 
 		FString					MsgType;
 		TSharedPtr<FJsonObject> JSONObj = ParseMessage(Msg, MsgType);
 		if (!JSONObj)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Failed to parse incoming player message."));
+			UE_LOGF(LogPixelStreamingServers, Error, "Failed to parse incoming player message.");
 			return;
 		}
 
@@ -362,11 +362,11 @@ namespace UE::PixelStreamingServers
 				TArray<FString> StreamerConnections = StreamersWS->GetConnectionNames();
 				if (StreamerConnections.Num() == 0)
 				{
-					UE_LOG(LogPixelStreamingServers, Error, TEXT("Player %d sent a message, but no streamers were connected"), ConnectionId);
+					UE_LOGF(LogPixelStreamingServers, Error, "Player %d sent a message, but no streamers were connected", ConnectionId);
 					return;
 				}
 
-				UE_LOG(LogPixelStreamingServers, Log, TEXT("Player %d attempted to send an outgoing message without having subscribed first. Defaulting to %s"), ConnectionId, *StreamerConnections[0]);
+				UE_LOGF(LogPixelStreamingServers, Log, "Player %d attempted to send an outgoing message without having subscribed first. Defaulting to %ls", ConnectionId, *StreamerConnections[0]);
 				SubscribePlayer(ConnectionId, StreamerConnections[0]);
 			}
 
@@ -400,7 +400,7 @@ namespace UE::PixelStreamingServers
 		uint16 PlayerConnectionId;
 		if (!JSONObj->TryGetNumberField(TEXT("playerId"), PlayerConnectionId))
 		{
-			UE_LOG(LogPixelStreamingServers, Warning, TEXT("Disconnect message did not contain a field called 'playerId'"));
+			UE_LOGF(LogPixelStreamingServers, Warning, "Disconnect message did not contain a field called 'playerId'");
 			return;
 		}
 
@@ -428,7 +428,7 @@ namespace UE::PixelStreamingServers
 		FString StreamerName;
 		if (!JSONObj->TryGetStringField(TEXT("streamerId"), StreamerName))
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Player %d subscribe message missing streamerId."), ConnectionId);
+			UE_LOGF(LogPixelStreamingServers, Error, "Player %d subscribe message missing streamerId.", ConnectionId);
 		}
 		else
 		{
@@ -443,7 +443,7 @@ namespace UE::PixelStreamingServers
 
 	void FSignallingServer::OnPlayerStatsMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj)
 	{
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Player %d stats = \n %s"), ConnectionId, *Utils::ToString(JSONObj.ToSharedRef()));
+		UE_LOGF(LogPixelStreamingServers, Log, "Player %d stats = \n %ls", ConnectionId, *Utils::ToString(JSONObj.ToSharedRef()));
 	}
 
 	void FSignallingServer::OnPlayerPingMessage(uint16 ConnectionId, TSharedPtr<FJsonObject> JSONObj)

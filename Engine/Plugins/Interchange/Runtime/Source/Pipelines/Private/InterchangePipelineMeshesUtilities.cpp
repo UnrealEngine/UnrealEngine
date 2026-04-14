@@ -63,7 +63,7 @@ namespace UE::Private::InterchangeMeshPipeline
 					if (UE::Interchange::Private::MeshHelper::GetMeshCollisionFromName(SceneNodeName) == EInterchangeMeshCollision::None)
 					{
 						//Do not warn for presumed Collision nodes: (for ep: UCX_SM_Test_LOD0)
-						UE_LOG(LogInterchangePipelineMeshesUtilities, Warning, TEXT("%s"), *Error);
+						UE_LOGF(LogInterchangePipelineMeshesUtilities, Warning, "%ls", *Error);
 					}
 				}
 			}
@@ -273,7 +273,7 @@ bool FInterchangeMeshGeometry::BoolConflictHandler(bool bLeft, bool bRight)
 
 FString FInterchangeMeshGeometry::StringConflictHandler(const FString& Left, const FString& Right)
 {
-	UE_LOG(LogInterchangePipelineMeshesUtilities, Warning, TEXT("SkeletonRootUid confict found in LODContainer: %s vs %s"), *Left, *Right);
+	UE_LOGF(LogInterchangePipelineMeshesUtilities, Warning, "SkeletonRootUid confict found in LODContainer: %ls vs %ls", *Left, *Right);
 	return Left;
 }
 

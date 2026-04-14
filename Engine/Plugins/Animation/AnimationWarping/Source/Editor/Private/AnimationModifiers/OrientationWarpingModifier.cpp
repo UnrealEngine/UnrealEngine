@@ -13,21 +13,21 @@ void UOrientationWarpingModifier::OnApply_Implementation(UAnimSequence* Animatio
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("OrientationWarpingModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "OrientationWarpingModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
 	USkeleton* Skeleton = Animation->GetSkeleton();
 	if (Skeleton == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("OrientationWarpingModifier failed. Reason: Animation with invalid Skeleton. Animation: %s"),
+		UE_LOGF(LogAnimation, Error, "OrientationWarpingModifier failed. Reason: Animation with invalid Skeleton. Animation: %ls",
 			*GetNameSafe(Animation));
 		return;
 	}
 	
 	if ((EnableOffsetCurveName == NAME_None) || (EnableWarpingCurveName == NAME_None))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("OrientationWarpingModifier failed. Reason: Name==None on curve. Animation: %s"),
+		UE_LOGF(LogAnimation, Error, "OrientationWarpingModifier failed. Reason: Name==None on curve. Animation: %ls",
 			*GetNameSafe(Animation));
 		return;
 	}

@@ -862,12 +862,12 @@ void ULensDistortionTool::CalibrateLens()
 			catch (const std::exception& Exception)
 			{
 				Result.ErrorMessage = FText::FromString(FString::Printf(TEXT("Calibration solver reported the error: %s"), ANSI_TO_TCHAR(Exception.what())));
-				UE_LOG(LogCameraCalibrationEditor, Error, TEXT("LensDistortionTool: Solver crashed with std::exception: %s"), ANSI_TO_TCHAR(Exception.what()));
+				UE_LOGF(LogCameraCalibrationEditor, Error, "LensDistortionTool: Solver crashed with std::exception: %ls", ANSI_TO_TCHAR(Exception.what()));
 			}
 			catch (...)
 			{
 				Result.ErrorMessage = FText::FromString(TEXT("Calibration solver returned with an unspecified error"));
-				UE_LOG(LogCameraCalibrationEditor, Error, TEXT("LensDistortionTool: Solver crashed with unknown exception"));
+				UE_LOGF(LogCameraCalibrationEditor, Error, "LensDistortionTool: Solver crashed with unknown exception");
 			}
 
 			return Result;
@@ -913,7 +913,7 @@ void ULensDistortionTool::SaveCalibrationResult()
 		if (LensFile->DataMode != ELensDataMode::Parameters)
 		{
 			LensFile->DataMode = ELensDataMode::Parameters;
-			UE_LOG(LogCameraCalibrationEditor, Log, TEXT("The LensFile's data mode was set to ST Map, but the latest calibration result returned distortion parameters. Data mode will change to Parameters."));
+			UE_LOGF(LogCameraCalibrationEditor, Log, "The LensFile's data mode was set to ST Map, but the latest calibration result returned distortion parameters. Data mode will change to Parameters.");
 		}
 
 		FScopedTransaction Transaction(LOCTEXT("SaveCurrentDistortionData", "Save Calibrated Distortion to Lens Asset"));
@@ -927,7 +927,7 @@ void ULensDistortionTool::SaveCalibrationResult()
 		if (LensFile->DataMode != ELensDataMode::STMap)
 		{
 			LensFile->DataMode = ELensDataMode::STMap;
-			UE_LOG(LogCameraCalibrationEditor, Log, TEXT("The LensFile's data mode was set to Parameters, but the latest calibration result returned an ST Map. Data mode will change to ST Map."));
+			UE_LOGF(LogCameraCalibrationEditor, Log, "The LensFile's data mode was set to Parameters, but the latest calibration result returned an ST Map. Data mode will change to ST Map.");
 		}
 
 		FScopedTransaction Transaction(LOCTEXT("SaveCurrentDistortionData", "Save Calibrated Distortion to Lens Asset"));
@@ -1238,7 +1238,7 @@ void ULensDistortionTool::DeleteExportedRow(const int32& RowIndex) const
 		{
 			const FString FullPath = PathName / File;
 			IFileManager::Get().Delete(*FullPath);
-			UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool removed calibration dataset file: %s"), *FullPath);
+			UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool removed calibration dataset file: %ls", *FullPath);
 		}
 	}
 }
@@ -1324,7 +1324,7 @@ void ULensDistortionTool::ImportCalibrationDataset()
 				}
 				else
 				{
-					UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool failed to deserialize the date/time from the session file: %s"), *SessionFile);
+					UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool failed to deserialize the date/time from the session file: %ls", *SessionFile);
 				}
 
 				int32 Version = 0;
@@ -1356,7 +1356,7 @@ void ULensDistortionTool::ImportCalibrationDataset()
 			}
 			else
 			{
-				UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool failed to deserialize dataset session file: %s"), *SessionFile);
+				UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool failed to deserialize dataset session file: %ls", *SessionFile);
 			}
 		}
 	}
@@ -1392,7 +1392,7 @@ void ULensDistortionTool::ImportCalibrationDataset()
 			}
 			else
 			{
-				UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool failed to deserialize the dataset row file: %s"), *JsonFileName);
+				UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool failed to deserialize the dataset row file: %ls", *JsonFileName);
 			}
 		}
 	}
@@ -1457,7 +1457,7 @@ void ULensDistortionTool::ExportSessionData()
 		FJsonSerializer::Serialize(JsonSessionData.ToSharedRef(), JsonWriter);
 		FileWriter->Close();
 
-		UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool wrote to dataset session file: %s"), *SessionFileName);
+		UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool wrote to dataset session file: %ls", *SessionFileName);
 	}
 }
 
@@ -1489,7 +1489,7 @@ void ULensDistortionTool::ExportCalibrationRow(TSharedPtr<FCalibrationRow> Row)
 			FJsonSerializer::Serialize(RowObject.ToSharedRef(), JsonWriter);
 			FileWriter->Close();
 
-			UE_LOG(LogCameraCalibrationEditor, Verbose, TEXT("Lens Distortion Tool wrote to dataset row file: %s"), *JsonFileName);
+			UE_LOGF(LogCameraCalibrationEditor, Verbose, "Lens Distortion Tool wrote to dataset row file: %ls", *JsonFileName);
 		}
 
 		// If the row has an image to export, save it out to a file
@@ -1690,7 +1690,7 @@ int32 ULensDistortionTool::ImportCalibrationRow(const TSharedRef<FJsonObject>& C
 		}
 		else
 		{
-			UE_LOG(LogCameraCalibrationEditor, Warning, TEXT("Failed to import calibration row because at least one field could not be deserialized from the json file."));
+			UE_LOGF(LogCameraCalibrationEditor, Warning, "Failed to import calibration row because at least one field could not be deserialized from the json file.");
 		}
 	}
 

@@ -17,7 +17,7 @@ TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayCluster
 {
 	check(InConfigurationProjectionPolicy != nullptr);
 
-	UE_LOG(LogDisplayClusterProjectionMPCDI, Verbose, TEXT("Instantiating projection policy <%s>...id='%s'"), *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
+	UE_LOGF(LogDisplayClusterProjectionMPCDI, Verbose, "Instantiating projection policy <%ls>...id='%ls'", *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
 
 	if (InConfigurationProjectionPolicy->Type.Equals(DisplayClusterProjectionStrings::projection::MPCDI, ESearchCase::IgnoreCase))
 	{

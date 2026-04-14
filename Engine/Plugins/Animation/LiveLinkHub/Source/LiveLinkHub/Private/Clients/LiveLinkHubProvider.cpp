@@ -163,7 +163,7 @@ void FLiveLinkHubProvider::ResetCustomTimeStepSettings(const FLiveLinkHubClientI
 
 void FLiveLinkHubProvider::DisconnectAll()
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider (%s): Sending a disconnect message to all DiscoveryV1 clients"), *GetEndpointAddress().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider (%ls): Sending a disconnect message to all DiscoveryV1 clients", *GetEndpointAddress().ToString());
 
 	TArray<FLiveLinkHubAddressBookEntry> ClientsToDisconnect;
 	{
@@ -238,7 +238,7 @@ void FLiveLinkHubProvider::DisconnectClient(const FLiveLinkHubAddressBookEntry& 
 	if (AddressBookEntry && AddressBookEntry->DiscoveryProtocolVersion > 1)
 	{
 		// Send connection close message
-		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Sending Disconnect message from %s to %s"), *GetEndpointAddress().ToString(), *EntryToDisconnect.ControlEndpoint.ToString());
+		UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Sending Disconnect message from %ls to %ls", *GetEndpointAddress().ToString(), *EntryToDisconnect.ControlEndpoint.ToString());
 		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(DisconnectMessage)), EntryToDisconnect.ControlEndpoint, EMessageFlags::Reliable);
 		CloseConnection(EntryToDisconnect.DataEndpoint);
 	}
@@ -268,7 +268,7 @@ void FLiveLinkHubProvider::SendTimecodeSettings(const FLiveLinkHubTimecodeSettin
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find address for client %s."), *ClientId.ToString());
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not find address for client %ls.", *ClientId.ToString());
 		}
 	}
 	else
@@ -301,7 +301,7 @@ void FLiveLinkHubProvider::SendCustomTimeStepSettings(const FLiveLinkHubCustomTi
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find address for client %s."), *ClientId.ToString());
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not find address for client %ls.", *ClientId.ToString());
 		}
 	}
 	else
@@ -342,7 +342,7 @@ void FLiveLinkHubProvider::AddRestoredClient(FLiveLinkHubUEClientInfo& RestoredC
 				ClientsMap.FindOrAdd(RestoredClientInfo.Id) = RestoredClientInfo;
 
 				SendMessage(MakeLiveLinkHubDiscoveryMessage(), FoundClient->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
-				UE_LOG(LogLiveLinkHub, Log, TEXT("Restoring connection to client %s (%s %s)"), *FoundClient->ClientId.ToString(), *FoundClient->Hostname, *FoundClient->IP);
+				UE_LOGF(LogLiveLinkHub, Log, "Restoring connection to client %ls (%ls %ls)", *FoundClient->ClientId.ToString(), *FoundClient->Hostname, *FoundClient->IP);
 			}
 			else
 			{
@@ -389,12 +389,12 @@ TOptional<FLiveLinkHubUEClientInfo> FLiveLinkHubProvider::GetClientInfo(FLiveLin
 
 void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received connect message from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Received connect message from %ls", *Context->GetSender().ToString());
 
 	const ELiveLinkTopologyMode Mode = FLiveLinkHub::Get()->GetTopologyMode();
 	if (!GetDefault<ULiveLinkHubMessagingSettings>()->CanTransmitTo(Mode, Message.ClientInfo.TopologyMode))
 	{
-		UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Denying connection from %s since its mode is incompatible with this provider's."), *Context->GetSender().ToString());
+		UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Denying connection from %ls since its mode is incompatible with this provider's.", *Context->GetSender().ToString());
 		FLiveLinkHubDisconnectMessage DisconnectMessage{ GetProviderName(), GetMachineName() };
 		SendMessage(FMessageEndpoint::MakeMessage<FLiveLinkHubDisconnectMessage>(MoveTemp(DisconnectMessage)), Context->GetSender(), EMessageFlags::Reliable);
 		CloseConnection(Context->GetSender());
@@ -502,7 +502,7 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 
 			if (DiscoveryProtocolVersion > 1)
 			{
-				UE_LOG(LogLiveLinkHub, Warning, TEXT("Connecting to client %s with DiscoveryProtocolV2 that wasn't previously discovered."), *ControlEndpoint.ToString());
+				UE_LOGF(LogLiveLinkHub, Warning, "Connecting to client %ls with DiscoveryProtocolV2 that wasn't previously discovered.", *ControlEndpoint.ToString());
 			}
 		}
 
@@ -554,7 +554,7 @@ void FLiveLinkHubProvider::HandleHubConnectMessage(const FLiveLinkHubConnectMess
 	
 void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received ClientInfo message from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Received ClientInfo message from %ls", *Context->GetSender().ToString());
 
 	FMessageAddress Address = Context->GetSender();
 
@@ -594,7 +594,7 @@ void FLiveLinkHubProvider::HandleClientInfoMessage(const FLiveLinkClientInfoMess
 
 void FLiveLinkHubProvider::HandleHubDisconnectMessage(const FLiveLinkHubDisconnectMessage& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogLiveLinkHub, Verbose, TEXT("Provider: Received disconnect message from %s"), *Context->GetSender().ToString());
+	UE_LOGF(LogLiveLinkHub, Verbose, "Provider: Received disconnect message from %ls", *Context->GetSender().ToString());
 
 	// Received a disconnect message from the livelinkhub source (it was probably deleted), so let's remove this client from the session
 	const FMessageAddress Address = Context->GetSender();
@@ -615,7 +615,7 @@ void FLiveLinkHubProvider::HandleHubDisconnectMessage(const FLiveLinkHubDisconne
 
 	if (!ClientId.IsValid())
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Attempting to disconnect client %s with empty client id."), *Address.ToString());
+		UE_LOGF(LogLiveLinkHub, Warning, "Attempting to disconnect client %ls with empty client id.", *Address.ToString());
 		return;
 	}
 
@@ -764,7 +764,7 @@ void FLiveLinkHubProvider::ValidateHubConnections()
 						{
 							It->bSentDiscoveryRequest = true;
 
-							UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *It->Hostname);
+							UE_LOGF(LogLiveLinkHub, Verbose, "Sending Hub Connection request to %ls", *It->Hostname);
 							SendMessage(MakeLiveLinkHubDiscoveryMessage(), It->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
 						}
 					}
@@ -783,7 +783,7 @@ FLiveLinkHubClientId FLiveLinkHubProvider::AddressToClientId(const FMessageAddre
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find a client for address %s."), *Address.ToString());
+		UE_LOGF(LogLiveLinkHub, Warning, "Could not find a client for address %ls.", *Address.ToString());
 	}
 	
 	return ClientId;
@@ -1315,7 +1315,7 @@ void FLiveLinkHubProvider::OnFiltersModified()
 				EntryIt->bSentDiscoveryRequest = true;
 				EntryIt->bDisableAutoconnect = false;
 
-				UE_LOG(LogLiveLinkHub, Verbose, TEXT("Sending Hub Connection request to %s"), *EntryIt->Hostname);
+				UE_LOGF(LogLiveLinkHub, Verbose, "Sending Hub Connection request to %ls", *EntryIt->Hostname);
 				SendMessage(MakeLiveLinkHubDiscoveryMessage(), EntryIt->ControlEndpoint, EMessageFlags::Reliable, GetAnnotations());
 			}
 		}

@@ -349,8 +349,8 @@ bool FChaosFleshDeformableGPUManager::FBindingsBuffer::InitData(
 					}
 			}
 		}
-		UE_LOG(LogFleshDeformerBufferManager, Log,
-			TEXT("FChaosFleshDeformableGPUManager::FBindingsBuffer::InitData() - TEST_SPARSE_MAPPINGS succeeded."));
+		UE_LOGF(LogFleshDeformerBufferManager, Log,
+			"FChaosFleshDeformableGPUManager::FBindingsBuffer::InitData() - TEST_SPARSE_MAPPINGS succeeded.");
 	}
 	if(Local::CVarParams.bTestCompressedIndexing)
 	{
@@ -389,8 +389,8 @@ bool FChaosFleshDeformableGPUManager::FBindingsBuffer::InitData(
 	}
 #endif
 
-	UE_LOG(LogFleshDeformerBufferManager, Log,
-		TEXT("FChaosFleshDeformableGPUManager::FBindingsBuffer::InitData() - Data size stats:\n"
+	UE_LOGF(LogFleshDeformerBufferManager, Log,
+		"FChaosFleshDeformableGPUManager::FBindingsBuffer::InitData() - Data size stats:\n"
 			"    VertsToParentsBuffer: %d\n"
 			"    ParentsBuffer: %d\n"
 			"    WeightsBuffer: %d\n"
@@ -398,7 +398,7 @@ bool FChaosFleshDeformableGPUManager::FBindingsBuffer::InitData(
 			"    MaskBuffer:    %d\n"
 			"    RestVertex:    %d\n"
 			"    VertexBuffer:  %d\n"
-			"    TOTAL:         %d"),
+			"    TOTAL:         %d",
 		VertsToParentsBuffer.GetBufferSize(),
 		ParentsBuffer.GetBufferSize(),
 		WeightsBuffer.GetBufferSize(),
@@ -514,8 +514,8 @@ void FChaosFleshDeformableGPUManager::FBindingsBuffer::InitCondensationMapping(
 		float SparseToDenseRatio = static_cast<float>(SparseParents.Num() * 4 + VertsToSparseParents.Num()) / (DenseParents.Num() * 4);
 		float SparseToDensePct = (1.0 - SparseToDenseRatio) * 100.0;
 
-		UE_LOG(LogFleshDeformerBufferManager, Log,
-			TEXT("BindingsBuffer::InitCondensationMapping() - DenseParents: %d (%d); SparseParents: %d (%d) + VertsToSparseParents: %d = %d; %g pct reduction."),
+		UE_LOGF(LogFleshDeformerBufferManager, Log,
+			"BindingsBuffer::InitCondensationMapping() - DenseParents: %d (%d); SparseParents: %d (%d) + VertsToSparseParents: %d = %d; %g pct reduction.",
 			DenseParents.Num(), (DenseParents.Num() * 4),
 			SparseParents.Num(), (SparseParents.Num() * 4), VertsToSparseParents.Num(),
 			(SparseParents.Num() * 4 + VertsToSparseParents.Num()),
@@ -607,23 +607,23 @@ bool FChaosFleshDeformableGPUManager::InitGPUBindingsBuffer(
 	{
 		if (!TetBindings.ReadBindingsGroup(TetIndex, MeshName, LodIndex))
 		{
-			UE_LOG(LogFleshDeformerBufferManager, Error,
-				TEXT("LogFleshDeformerBufferManager: Failed to read bindings group associated with mesh '%s' LOD: %d"),
+			UE_LOGF(LogFleshDeformerBufferManager, Error,
+				"LogFleshDeformerBufferManager: Failed to read bindings group associated with mesh '%ls' LOD: %d",
 				*MeshName.ToString(), LodIndex);
 			return false;
 		}
 		if (!TetBindings.IsValid())
 		{
-			UE_LOG(LogFleshDeformerBufferManager, Error,
-				TEXT("LogFleshDeformerBufferManager: Bindings group associated with mesh '%s' LOD: %d are invalid."),
+			UE_LOGF(LogFleshDeformerBufferManager, Error,
+				"LogFleshDeformerBufferManager: Bindings group associated with mesh '%ls' LOD: %d are invalid.",
 				*MeshName.ToString(), LodIndex);
 			return false;
 		}
 	}
 	else 
 	{
-		UE_LOG(LogFleshDeformerBufferManager, Error,
-			TEXT("LogFleshDeformerBufferManager: Failed to find tet mesh index associated to mesh '%s' LOD: %d"),
+		UE_LOGF(LogFleshDeformerBufferManager, Error,
+			"LogFleshDeformerBufferManager: Failed to find tet mesh index associated to mesh '%ls' LOD: %d",
 			*MeshName.ToString(), LodIndex);
 		return false;
 	}

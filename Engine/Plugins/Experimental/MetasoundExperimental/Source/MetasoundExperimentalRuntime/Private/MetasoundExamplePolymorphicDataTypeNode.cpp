@@ -52,7 +52,7 @@ namespace Metasound
 		
 		virtual void DoSomething() const override
 		{
-			UE_LOG(LogTemp, Display, TEXT("DoSomething 'A' Version: %s"), *GetDataTypeName().ToString());			
+			UE_LOGF(LogTemp, Display, "DoSomething 'A' Version: %ls", *GetDataTypeName().ToString());			
 		}
 	};
 	// 1b. A simple concrete type deriving from the base.
@@ -66,7 +66,7 @@ namespace Metasound
 		
 		virtual void DoSomething() const override
 		{
-			UE_LOG(LogTemp, Display, TEXT("DoSomething 'B' Version: %s"), *GetDataTypeName().ToString());
+			UE_LOGF(LogTemp, Display, "DoSomething 'B' Version: %ls", *GetDataTypeName().ToString());
 		}
 	};
 	

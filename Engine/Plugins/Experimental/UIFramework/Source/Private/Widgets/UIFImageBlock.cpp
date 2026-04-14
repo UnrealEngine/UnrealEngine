@@ -173,7 +173,7 @@ UObject* UUIFrameworkImageBlock::ProcessResourceObject()
 				}
 				else
 				{
-					UE_LOG(LogUIFramework, Error, TEXT("Can't use material %s for material_block %s. The material domain is not set to \"User Interface\""), *BaseMaterial->GetName(), *GetName());
+					UE_LOGF(LogUIFramework, Error, "Can't use material %ls for material_block %ls. The material domain is not set to \"User Interface\"", *BaseMaterial->GetName(), *GetName());
 				}
 			}
 		}

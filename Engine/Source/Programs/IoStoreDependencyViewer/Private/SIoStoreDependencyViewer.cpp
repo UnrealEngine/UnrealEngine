@@ -580,7 +580,7 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 			// Configure cloud build parameters based on whether partial downloads were used
 			if (CloudDownloadDialog->WasPartialDownloadUsed())
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Configuring zen reader for partial downloads"));
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "Configuring zen reader for partial downloads");
 				SetCloudBuildParameters(
 					CloudDownloadDialog->GetZenExePath(),
 					CloudDownloadDialog->GetOidcExePath(),
@@ -595,7 +595,7 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 			else
 			{
 				// Full download - disable partial downloads to use standard FIoStoreReader
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Full download - using standard IoStore reader"));
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "Full download - using standard IoStore reader");
 				bUsePartialDownloads = false;
 				ZenExePath.Empty();
 				OidcExePath.Empty();
@@ -603,14 +603,14 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 
 			// Give zen.exe time to finish background operations before scanning for files
 			// Prevents file sharing violations when zen is moving files to cache
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Waiting for file system to stabilize..."));
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Waiting for file system to stabilize...");
 			FPlatformProcess::Sleep(1.0f);
 
 			// Find the directory containing .utoc files (may be in subdirectory)
 			FString ActualDir = FindDirectoryWithTocFiles(DownloadDir);
 			if (!ActualDir.IsEmpty())
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Auto-loading downloaded files from: %s"), *ActualDir);
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "Auto-loading downloaded files from: %ls", *ActualDir);
 
 				// LoadFromDirectory is synchronous with modal progress dialog
 				// Asset list is updated internally before dialog closes
@@ -639,7 +639,7 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 			}
 			else
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("No .utoc files found in download directory: %s"), *DownloadDir);
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "No .utoc files found in download directory: %ls", *DownloadDir);
 				StatusText->SetText(LOCTEXT("NoTocFiles", "No .utoc files found in download directory"));
 			}
 		}
@@ -670,7 +670,7 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 	if (bOpened && OutFiles.Num() > 0)
 	{
 		FString DownloadIniPath = OutFiles[0];
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading cloud build from: %s"), *DownloadIniPath);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading cloud build from: %ls", *DownloadIniPath);
 
 		// Read the download.ini file
 		FConfigFile DownloadConfig;
@@ -692,7 +692,7 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 		// Verify we have the required info
 		if (ConfigNamespace.IsEmpty() || ConfigBucket.IsEmpty() || ConfigBuildId.IsEmpty())
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("download.ini is missing required cloud build information"));
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "download.ini is missing required cloud build information");
 			StatusText->SetText(LOCTEXT("InvalidDownloadIni", "Invalid download.ini - missing build information"));
 			return FReply::Handled();
 		}
@@ -707,7 +707,7 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 
 		if (UtocFiles.Num() == 0)
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("No .utoc files found in directory: %s"), *SelectedDirectory);
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "No .utoc files found in directory: %ls", *SelectedDirectory);
 			StatusText->SetText(LOCTEXT("NoTocFilesInCloudBuild", "No .utoc files found in cloud build directory"));
 			return FReply::Handled();
 		}
@@ -742,7 +742,7 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 
 		if (bIsPartialDownload)
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading partial download: %s/%s/%s"),
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading partial download: %ls/%ls/%ls",
 				*ConfigNamespace, *ConfigBucket, *ConfigBuildId);
 
 			// Delete PartCache directory for fresh start
@@ -751,11 +751,11 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 			{
 				if (PlatformFile.DeleteDirectoryRecursively(*PartCacheDir))
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Cleaned up PartCache directory: %s"), *PartCacheDir);
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "Cleaned up PartCache directory: %ls", *PartCacheDir);
 				}
 				else
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to delete PartCache directory: %s"), *PartCacheDir);
+					UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to delete PartCache directory: %ls", *PartCacheDir);
 				}
 			}
 
@@ -773,9 +773,9 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 			IoStoreConfig::ValidateOidcTokenExe(LocalOidcExePath, true);
 
 			// Configure cloud build parameters
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Configuring zen reader for partial downloads"));
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  zen.exe: %s"), *LocalZenExePath);
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  OidcToken.exe: %s"), *LocalOidcExePath);
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Configuring zen reader for partial downloads");
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "  zen.exe: %ls", *LocalZenExePath);
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "  OidcToken.exe: %ls", *LocalOidcExePath);
 
 			SetCloudBuildParameters(
 				LocalZenExePath,
@@ -790,7 +790,7 @@ FReply SIoStoreDependencyViewer::OnLoadCloudBuildClicked()
 		}
 		else
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading full download: %s/%s/%s"),
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading full download: %ls/%ls/%ls",
 				*ConfigNamespace, *ConfigBucket, *ConfigBuildId);
 		}
 
@@ -853,11 +853,11 @@ void SIoStoreDependencyViewer::ClearAllData()
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 			if (PlatformFile.DeleteDirectoryRecursively(*PartCacheDir))
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Cleaned up PartCache directory: %s"), *PartCacheDir);
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "Cleaned up PartCache directory: %ls", *PartCacheDir);
 			}
 			else
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to delete PartCache directory: %s"), *PartCacheDir);
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to delete PartCache directory: %ls", *PartCacheDir);
 			}
 		}
 	}
@@ -904,11 +904,11 @@ bool SIoStoreDependencyViewer::LoadFromDirectory(const FString& DirectoryPath)
 {
 	if (!FPaths::DirectoryExists(DirectoryPath))
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Directory does not exist: %s"), *DirectoryPath);
+		UE_LOGF(LogIoStoreDependencyViewer, Error, "Directory does not exist: %ls", *DirectoryPath);
 		return false;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading IoStore containers from: %s"), *DirectoryPath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading IoStore containers from: %ls", *DirectoryPath);
 
 	// Note: ClearAllData() is called by each caller before LoadFromDirectory()
 	// This allows cloud download path to set parameters before loading
@@ -920,7 +920,7 @@ bool SIoStoreDependencyViewer::LoadFromDirectory(const FString& DirectoryPath)
 	// This now also loads on-demand containers and updates the asset list before closing
 	LoadAllContainersWithProgress(DirectoryPath);
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loaded %d total assets/chunks"), AllAssets.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d total assets/chunks", AllAssets.Num());
 
 	return AllAssets.Num() > 0;
 }
@@ -935,25 +935,25 @@ bool SIoStoreDependencyViewer::LoadMetaData(const FString& DirectoryPath)
 
 	if (MetaFiles.Num() == 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("No .umeta files found in %s"), *DirectoryPath);
+		UE_LOGF(LogIoStoreDependencyViewer, Warning, "No .umeta files found in %ls", *DirectoryPath);
 		return false;
 	}
 
 	// Load the first .umeta file found (they usually contain all mappings)
 	for (const FString& MetaFile : MetaFiles)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading metadata from: %s"), *MetaFile);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading metadata from: %ls", *MetaFile);
 
 		TIoStatusOr<FIoContainerMetaReader> MetaResult = FIoContainerMetaReader::Load(MetaFile);
 		if (MetaResult.IsOk())
 		{
 			MetaReader = MakeShared<FIoContainerMetaReader>(MetaResult.ConsumeValueOrDie());
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Successfully loaded metadata"));
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Successfully loaded metadata");
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to load metadata from %s: %s"),
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to load metadata from %ls: %ls",
 				*MetaFile, *MetaResult.Status().ToString());
 		}
 	}
@@ -1277,11 +1277,11 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 
 	if (TocFiles.Num() == 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("No .utoc files found in %s, will try .uondemandtoc files"), *DirectoryPath);
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "No .utoc files found in %ls, will try .uondemandtoc files", *DirectoryPath);
 	}
 	else
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d .utoc files"), TocFiles.Num());
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d .utoc files", TocFiles.Num());
 	}
 
 	// Only perform .utoc validation if we found .utoc files
@@ -1309,9 +1309,9 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 			// If we have .utoc files but no .ucas files (excluding PartCache), this is a partial download
 			if (RealUcasFiles == 0)
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("This directory appears to contain a partial cloud download (no .ucas files found)."));
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Partial downloads cannot be loaded via 'Load Directory'."));
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Please use 'Cloud Download' to reload this build, or download the full build (uncheck 'Use partial downloads')."));
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "This directory appears to contain a partial cloud download (no .ucas files found).");
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "Partial downloads cannot be loaded via 'Load Directory'.");
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "Please use 'Cloud Download' to reload this build, or download the full build (uncheck 'Use partial downloads').");
 
 				// Show error dialog to user
 				FText ErrorTitle = FText::FromString(TEXT("Cannot Load Partial Download"));
@@ -1336,7 +1336,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 		MaxConcurrentContainerLoads = FMath::Clamp(MaxConcurrentContainerLoads, 1, 100);
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using MaxConcurrentContainerLoads = %d"), MaxConcurrentContainerLoads);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Using MaxConcurrentContainerLoads = %d", MaxConcurrentContainerLoads);
 
 	// Filter TOC files - skip ones with corresponding .uondemandtoc (game client behavior)
 	TArray<FString> FilteredTocFiles;
@@ -1347,7 +1347,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 			FString OnDemandTocPath = FPaths::ChangeExtension(TocFile, TEXT(".uondemandtoc"));
 			if (PlatformFile.FileExists(*OnDemandTocPath))
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Skipping %s (on-demand TOC exists: %s)"),
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "Skipping %ls (on-demand TOC exists: %ls)",
 					*FPaths::GetCleanFilename(TocFile), *FPaths::GetCleanFilename(OnDemandTocPath));
 				continue;
 			}
@@ -1358,14 +1358,14 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	const int32 TotalTocs = FilteredTocFiles.Num();
 	if (TotalTocs == 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("No standard containers to load after filtering"));
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "No standard containers to load after filtering");
 	}
 
 	// Load encryption keys from crypto.json files (if present)
 	TMap<FGuid, FAES::FAESKey> EncryptionKeys;
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Searching for crypto.json files in: %s"), *DirectoryPath);
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Searching for crypto.json files in: %ls", *DirectoryPath);
 	bool bKeysLoaded = IoStoreConfig::LoadEncryptionKeysFromDirectory(DirectoryPath, EncryptionKeys);
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loaded %d encryption key(s) from crypto.json"), EncryptionKeys.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loaded %d encryption key(s) from crypto.json", EncryptionKeys.Num());
 
 	// Create progress dialog helper (even if TotalTocs is 0, we still need it for on-demand containers)
 	FContainerLoadingProgress Progress(TotalTocs > 0 ? TotalTocs : 1);
@@ -1400,7 +1400,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 				Progress.AddWarning(ContainerName, WarningMsg);
 			};
 
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading container: %s"), *TocFile);
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading container: %ls", *TocFile);
 
 			// First, validate the TOC version before attempting to load
 			FIoStoreTocResource TocResource;
@@ -1409,7 +1409,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 			if (!TocStatus.IsOk())
 			{
 				FString ErrorMsg = FString::Printf(TEXT("Failed to read TOC header: %s"), *TocStatus.ToString());
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("%s - %s"), *ContainerName, *ErrorMsg);
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "%ls - %ls", *ContainerName, *ErrorMsg);
 				ReportError(ErrorMsg);
 				return;
 			}
@@ -1424,19 +1424,19 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 					TEXT("Incompatible IoStore version: Container version %d, Latest supported %d. ")
 					TEXT("This file was created with a newer version of the engine."),
 					TocVersion, LatestVersion);
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("%s - %s"), *ContainerName, *ErrorMsg);
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "%ls - %ls", *ContainerName, *ErrorMsg);
 				ReportError(ErrorMsg);
 				return;
 			}
 			else if (TocVersion < static_cast<uint8>(EIoStoreTocVersion::Initial))
 			{
 				FString ErrorMsg = FString::Printf(TEXT("Invalid IoStore version: %d"), TocVersion);
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("%s - %s"), *ContainerName, *ErrorMsg);
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "%ls - %ls", *ContainerName, *ErrorMsg);
 				ReportError(ErrorMsg);
 				return;
 			}
 
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  TOC Version: %d (Latest: %d)"), TocVersion, LatestVersion);
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "  TOC Version: %d (Latest: %d)", TocVersion, LatestVersion);
 
 			// Version is compatible, proceed with loading
 			FString ContainerPath = FPaths::ChangeExtension(TocFile, TEXT(""));
@@ -1449,8 +1449,8 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 				// Create a unique PartCache directory for this container
 				FString PartCacheDir = FPaths::Combine(DirectoryPath, TEXT("PartCache"), ContainerName);
 
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Using partial downloads (zen build reader)"));
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  PartCache: %s"), *PartCacheDir);
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "  Using partial downloads (zen build reader)");
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "  PartCache: %ls", *PartCacheDir);
 
 				TUniquePtr<FIoStoreReaderZenBuild> ZenReader = MakeUnique<FIoStoreReaderZenBuild>();
 				FIoStatus Status = ZenReader->Initialize(
@@ -1476,13 +1476,13 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 							TEXT("[IoStoreDependencyViewer]\n")
 							TEXT("+CryptoJsonSearchPath=<path_template>\n")
 							TEXT("See IoStoreDependencyViewer.ini.example for configuration details.");
-						UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("%s - %s"), *ContainerName, *WarningMsg);
+						UE_LOGF(LogIoStoreDependencyViewer, Warning, "%ls - %ls", *ContainerName, *WarningMsg);
 						ReportWarning(WarningMsg);
 					}
 					else
 					{
 						FString ErrorMsg = FString::Printf(TEXT("Failed to initialize zen build reader: %s"), *Status.ToString());
-						UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("%s - %s"), *ContainerName, *ErrorMsg);
+						UE_LOGF(LogIoStoreDependencyViewer, Warning, "%ls - %ls", *ContainerName, *ErrorMsg);
 						ReportError(ErrorMsg);
 					}
 					return;
@@ -1506,13 +1506,13 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 							TEXT("[IoStoreDependencyViewer]\n")
 							TEXT("+CryptoJsonSearchPath=<path_template>\n")
 							TEXT("See IoStoreDependencyViewer.ini.example for configuration details.");
-						UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("%s - %s"), *ContainerName, *WarningMsg);
+						UE_LOGF(LogIoStoreDependencyViewer, Warning, "%ls - %ls", *ContainerName, *WarningMsg);
 						ReportWarning(WarningMsg);
 					}
 					else
 					{
 						FString ErrorMsg = FString::Printf(TEXT("Failed to load container: %s"), *Status.ToString());
-						UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("%s - %s"), *ContainerName, *ErrorMsg);
+						UE_LOGF(LogIoStoreDependencyViewer, Warning, "%ls - %ls", *ContainerName, *ErrorMsg);
 						ReportError(ErrorMsg);
 					}
 					return;
@@ -1521,7 +1521,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 				Adapter = MakeShared<FIoStoreReaderAdapter>(MoveTemp(StandardReader));
 			}
 
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Container: %s, Chunks: %d"),
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Container: %ls, Chunks: %d",
 				*ContainerName, Adapter->GetChunkCount());
 
 			// Enumerate all chunks in this container
@@ -1582,7 +1582,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 
 					if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
 					{
-						UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Loaded soft package references: %d packages"),
+						UE_LOGF(LogIoStoreDependencyViewer, Display, "  Loaded soft package references: %d packages",
 							Header.SoftPackageReferences.PackageIds.Num());
 					}
 				}
@@ -1594,16 +1594,16 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 				// Thread-safe processing (modifies PackageIdToAsset and dependency maps)
 				FScopeLock Lock(&SharedDataLock);
 				ProcessContainerHeader(Header, ContainerName);
-				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("    Container header loaded: %d packages"), Header.PackageIds.Num());
+				UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages", Header.PackageIds.Num());
 			}
 			else
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("    Failed to deserialize container header for %s"), *ContainerName);
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "    Failed to deserialize container header for %ls", *ContainerName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("    Failed to read container header for %s: %s"),
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Failed to read container header for %ls: %ls",
 				*ContainerName, *HeaderBuffer.Status().ToString());
 		}
 
@@ -1616,7 +1616,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	}; // End of CreateLoadTask lambda
 
 	// Launch tasks in batches to limit concurrent zen requests
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading %d containers with max %d concurrent loads..."),
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading %d containers with max %d concurrent loads...",
 		TotalTocs, MaxConcurrentContainerLoads);
 
 	while (NextTocIndex < TotalTocs || ActiveTasks.Num() > 0)
@@ -1648,7 +1648,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	}
 
 	// Wait for all tasks to complete their work (with UI updates)
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Waiting for all %d container tasks to complete..."), AllContainerTasks.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Waiting for all %d container tasks to complete...", AllContainerTasks.Num());
 
 	Progress.SetProgressText(FString::Printf(TEXT("Finalizing %d containers..."), TotalTocs));
 	Progress.TickUI();
@@ -1659,7 +1659,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 		FPlatformProcess::Sleep(0.016f);
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("All container tasks completed. Total assets loaded: %d"), AllAssets.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "All container tasks completed. Total assets loaded: %d", AllAssets.Num());
 
 	// All tasks launched and completed - add completion status
 	if (Progress.GetErrorCount() == 0)
@@ -1678,7 +1678,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 		TotalTocs, Progress.GetErrorCount()));
 	Progress.TickUI();
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("All containers loaded, resolving dependency names..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "All containers loaded, resolving dependency names...");
 
 	// Resolve dependency names (this tracks the count internally)
 	int32 TotalDeps = 0;
@@ -1802,7 +1802,7 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	}
 
 	float ResolvePercent = TotalDeps > 0 ? (100.0f * ResolvedCount / TotalDeps) : 0.0f;
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Resolved %d out of %d dependency names (%.1f%%)"),
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Resolved %d out of %d dependency names (%.1f%%)",
 		ResolvedCount, TotalDeps, ResolvePercent);
 
 		// Add name resolution status to log
@@ -1814,14 +1814,14 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 	Progress.SetProgressText(TEXT("Loading on-demand containers..."));
 	Progress.TickUI();
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading on-demand containers..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading on-demand containers...");
 	LoadOnDemandContainers(DirectoryPath, EncryptionKeys);
 
 	// Update the asset list with all loaded assets
 	Progress.SetProgressText(FString::Printf(TEXT("Updating asset list (%d assets)..."), AllAssets.Num()));
 	Progress.TickUI();
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Updating asset list with %d total assets..."), AllAssets.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Updating asset list with %d total assets...", AllAssets.Num());
 	UpdateAssetList();
 
 	// All done - enable OK button and update final status
@@ -1830,12 +1830,12 @@ bool SIoStoreDependencyViewer::LoadAllContainersWithProgress(const FString& Dire
 		TEXT("Complete! Loaded %d total assets. Click OK to continue."), AllAssets.Num()));
 	Progress.UpdateDisplay(0, 0);  // Force final UI update to enable OK button
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("All loading complete, waiting for user to close dialog"));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "All loading complete, waiting for user to close dialog");
 
 	// Keep window open and pump messages until user clicks OK
 	Progress.WaitForUserToClose();
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Container loading dialog closed"));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Container loading dialog closed");
 
 	// Clear download caches now that loading is complete to free memory
 	for (const TSharedPtr<FIoStoreReaderAdapter>& Adapter : IoStoreAdapters)
@@ -1863,11 +1863,11 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 
 	if (OnDemandTocFiles.Num() == 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("No .uondemandtoc files found"));
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "No .uondemandtoc files found");
 		return false;
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d .uondemandtoc files"), OnDemandTocFiles.Num());
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Found %d .uondemandtoc files", OnDemandTocFiles.Num());
 
 	// Launch all on-demand TOCs in parallel
 	TArray<UE::Tasks::FTask> OnDemandTasks;
@@ -1878,19 +1878,19 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 		{
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading on-demand TOC: %s"), *TocFile);
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "Loading on-demand TOC: %ls", *TocFile);
 
 		// Use FOnDemandTocReader which handles the new serialization format
 		TIoStatusOr<FOnDemandTocReader> MaybeReader = FOnDemandTocReader::Read(TocFile);
 		if (!MaybeReader.IsOk())
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to load on-demand TOC %s: %s"),
+			UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to load on-demand TOC %ls: %ls",
 				*TocFile, *MaybeReader.Status().ToString());
 			return;
 		}
 
 		FOnDemandTocReader Reader = MaybeReader.ConsumeValueOrDie();
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("On-demand TOC loaded: %d containers"), Reader.Containers().Num());
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "On-demand TOC loaded: %d containers", Reader.Containers().Num());
 
 		// Process each container in the TOC
 		for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
@@ -1901,7 +1901,7 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 
 			if (!MaybeContainerView.IsOk())
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to read container: %s"),
+				UE_LOGF(LogIoStoreDependencyViewer, Warning, "Failed to read container: %ls",
 					*MaybeContainerView.Status().ToString());
 				continue;
 			}
@@ -1909,13 +1909,13 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 			FOnDemandContainerTocView ContainerView = MaybeContainerView.ConsumeValueOrDie();
 			FString ContainerName = FString(ContainerView.Header.ContainerName());
 
-			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Container: %s (chunks: %d)"),
+			UE_LOGF(LogIoStoreDependencyViewer, Display, "  Container: %ls (chunks: %d)",
 				*ContainerName, ContainerView.ChunkIds.Num());
 
 			// Validate parallel arrays before iteration
 			if (ContainerView.ChunkIds.Num() != ContainerView.ChunkEntries.Num())
 			{
-				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("  Container %s has mismatched ChunkIds (%d) and ChunkEntries (%d) counts"),
+				UE_LOGF(LogIoStoreDependencyViewer, Error, "  Container %ls has mismatched ChunkIds (%d) and ChunkEntries (%d) counts",
 					*ContainerName, ContainerView.ChunkIds.Num(), ContainerView.ChunkEntries.Num());
 				continue;
 			}
@@ -1974,7 +1974,7 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 				FString ContainerTocPath = FPaths::Combine(DirectoryPath, ContainerName + TEXT(".utoc"));
 				if (PlatformFile.FileExists(*ContainerTocPath))
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("    Fetching container header chunk from zen for %s"), *ContainerName);
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "    Fetching container header chunk from zen for %ls", *ContainerName);
 
 					// Create a temporary zen reader to fetch the container header
 					FString ContainerPath = FPaths::ChangeExtension(ContainerTocPath, TEXT(""));
@@ -2002,11 +2002,11 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 						if (HeaderBuffer.IsOk())
 						{
 							ContainerHeaderData = HeaderBuffer.ConsumeValueOrDie();
-							UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("    Successfully fetched container header (%llu bytes)"), ContainerHeaderData.GetSize());
+							UE_LOGF(LogIoStoreDependencyViewer, Display, "    Successfully fetched container header (%llu bytes)", ContainerHeaderData.GetSize());
 						}
 						else
 						{
-							UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("    Failed to fetch container header: %s"), *HeaderBuffer.Status().ToString());
+							UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Failed to fetch container header: %ls", *HeaderBuffer.Status().ToString());
 						}
 					}
 				}
@@ -2036,19 +2036,19 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 
 						if (!Ar.IsError() && !Ar.IsCriticalError())
 						{
-							UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("    Loaded soft package references: %d packages"),
+							UE_LOGF(LogIoStoreDependencyViewer, Display, "    Loaded soft package references: %d packages",
 								ContainerHeader.SoftPackageReferences.PackageIds.Num());
 						}
 					}
 					else
 					{
-						UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("    Invalid soft package reference offset or size"));
+						UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Invalid soft package reference offset or size");
 					}
 				}
 
 				if (!Ar.IsError() && !Ar.IsCriticalError())
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("    Container header loaded: %d packages"),
+					UE_LOGF(LogIoStoreDependencyViewer, Display, "    Container header loaded: %d packages",
 						ContainerHeader.PackageIds.Num());
 
 					// Process the container header to build package dependencies (thread-safe)
@@ -2059,7 +2059,7 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 				}
 				else
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("    Failed to deserialize container header"));
+					UE_LOGF(LogIoStoreDependencyViewer, Warning, "    Failed to deserialize container header");
 				}
 			}
 		}
@@ -2071,9 +2071,9 @@ bool SIoStoreDependencyViewer::LoadOnDemandContainers(const FString& DirectoryPa
 	// Wait for all on-demand TOCs to finish loading in parallel
 	if (OnDemandTasks.Num() > 0)
 	{
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Waiting for %d on-demand TOCs to load in parallel..."), OnDemandTasks.Num());
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "Waiting for %d on-demand TOCs to load in parallel...", OnDemandTasks.Num());
 		UE::Tasks::Wait(OnDemandTasks);
-		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("All on-demand TOCs loaded"));
+		UE_LOGF(LogIoStoreDependencyViewer, Display, "All on-demand TOCs loaded");
 	}
 
 	return true;
@@ -2141,8 +2141,8 @@ void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& 
 				// Skip this entry if alignment is incorrect to avoid UB (works in all build configurations)
 				if (!IsAligned(EntryPtr, alignof(FFilePackageStoreEntry)))
 				{
-					UE_LOG(LogIoStoreDependencyViewer, Warning,
-						TEXT("Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package %s"),
+					UE_LOGF(LogIoStoreDependencyViewer, Warning,
+						"Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package %ls",
 						EntryPtr, alignof(FFilePackageStoreEntry), *(*AssetPtr)->PackageName);
 					continue;
 				}
@@ -2231,7 +2231,7 @@ void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& 
 
 void SIoStoreDependencyViewer::ResolveDependencyNames()
 {
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Resolving dependency names..."));
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Resolving dependency names...");
 
 	int32 ResolvedCount = 0;
 	int32 TotalDeps = 0;
@@ -2348,7 +2348,7 @@ void SIoStoreDependencyViewer::ResolveDependencyNames()
 		}
 	}
 
-	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Resolved %d out of %d dependency names (%.1f%%)"),
+	UE_LOGF(LogIoStoreDependencyViewer, Display, "Resolved %d out of %d dependency names (%.1f%%)",
 		ResolvedCount, TotalDeps, TotalDeps > 0 ? (100.0f * ResolvedCount / TotalDeps) : 0.0f);
 }
 

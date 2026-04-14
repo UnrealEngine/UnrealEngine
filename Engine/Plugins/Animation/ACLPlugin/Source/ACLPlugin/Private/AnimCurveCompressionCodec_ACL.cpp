@@ -218,7 +218,7 @@ bool UAnimCurveCompressionCodec_ACL::Compress(const FCompressibleAnimData& AnimS
 		// this is a problem that needs to be fixed. This will allow the editor to continue working with the default values we'll output
 		// but cooking will fail preventing us from running with invalid state.
 
-		UE_LOG(LogAnimationCompression, Error, TEXT("ACL failed to compress curves: %s [%s]"), ANSI_TO_TCHAR(CompressionResult.c_str()), *AnimSeq.FullName);
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to compress curves: %ls [%ls]", ANSI_TO_TCHAR(CompressionResult.c_str()), *AnimSeq.FullName);
 
 		// We reset the tracks to the identity, getting rid of any potentially invalid data.
 		ResetTracksToIdentity(Tracks);
@@ -261,8 +261,8 @@ bool UAnimCurveCompressionCodec_ACL::Compress(const FCompressibleAnimData& AnimS
 		Context.initialize(*CompressedTracks);
 		const acl::track_error Error = acl::calculate_compression_error(ACLAllocatorImpl, Tracks, Context);
 
-		UE_LOG(LogAnimationCompression, Verbose, TEXT("ACL Curves compressed size: %u bytes [%s]"), CompressedDataSize, *AnimSeq.FullName);
-		UE_LOG(LogAnimationCompression, Verbose, TEXT("ACL Curves error: %.4f (curve %u @ %.3f) [%s]"), Error.error, Error.index, Error.sample_time, *AnimSeq.FullName);
+		UE_LOGF(LogAnimationCompression, Verbose, "ACL Curves compressed size: %u bytes [%ls]", CompressedDataSize, *AnimSeq.FullName);
+		UE_LOGF(LogAnimationCompression, Verbose, "ACL Curves error: %.4f (curve %u @ %.3f) [%ls]", Error.error, Error.index, Error.sample_time, *AnimSeq.FullName);
 	}
 #endif
 
@@ -298,8 +298,8 @@ bool UAnimCurveCompressionCodec_ACL::ValidateCompressedData(UObject* DataOwner, 
 	const acl::compressed_tracks* CompressedTracks = acl::make_compressed_tracks(AnimSeq.CompressedCurveByteStream.GetData());
 	if (CompressedTracks == nullptr || CompressedTracks->is_valid(false).any())
 	{
-		UE_LOG(LogAnimationCompression, Error,
-			TEXT("ACL compressed curve data is missing or corrupted for an anim sequence: %s"),
+		UE_LOGF(LogAnimationCompression, Error,
+			"ACL compressed curve data is missing or corrupted for an anim sequence: %ls",
 			DataOwner != nullptr ? *DataOwner->GetPathName() : TEXT("[Unknown Sequence]"));
 		return false;
 	}
@@ -311,8 +311,8 @@ bool UAnimCurveCompressionCodec_ACL::ValidateCompressedData(UObject* DataOwner, 
 		*reinterpret_cast<const uint32*>(&AnimSeq.CompressedCurveByteStream[CompressedSize]) : 0;
 	if (ErrorPaddingValue == 0xFAFACDCD)
 	{
-		UE_LOG(LogAnimationCompression, Error,
-			TEXT("ACL failed to compress curves for an anim sequence and will output the default curve values at runtime: %s"),
+		UE_LOGF(LogAnimationCompression, Error,
+			"ACL failed to compress curves for an anim sequence and will output the default curve values at runtime: %ls",
 			DataOwner != nullptr ? *DataOwner->GetPathName() : TEXT("[Unknown Sequence]"));
 		return false;
 	}

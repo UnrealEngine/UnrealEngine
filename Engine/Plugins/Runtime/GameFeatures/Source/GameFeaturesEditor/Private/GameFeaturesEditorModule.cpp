@@ -204,7 +204,7 @@ static FAutoConsoleCommand CCmdGFPPrintActionUsageStats(
 			{
 				Msg.RemoveSuffix(1);
 			}
-			UE_LOG(LogGameFeatures, Display, TEXT("%s"), Msg.ToString());
+			UE_LOGF(LogGameFeatures, Display, "%ls", Msg.ToString());
 		}
 	})
 );
@@ -375,7 +375,7 @@ class FGameFeaturesEditorModule : public FDefaultModuleImpl
 			}
 			else
 			{
-				UE_LOG(LogGameFeatures, Error, TEXT("%s"), *ErrorMessage.ToString());
+				UE_LOGF(LogGameFeatures, Error, "%ls", *ErrorMessage.ToString());
 				bSuccess = SettingsHelpers::MakeWritable(ConfigFileName);
 
 				if (bSuccess)

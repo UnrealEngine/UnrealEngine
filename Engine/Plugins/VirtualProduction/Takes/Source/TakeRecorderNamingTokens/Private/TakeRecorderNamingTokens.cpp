@@ -177,7 +177,7 @@ void UTakeRecorderNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 			#endif // WITH_EDITOR
 			}
 
-			UE_LOG(LogTakeRecorderNamingTokens, Verbose, TEXT("Attempted to use 'actor' naming token but no context is available."));
+			UE_LOGF(LogTakeRecorderNamingTokens, Verbose, "Attempted to use 'actor' naming token but no context is available.");
 
 			return FText::GetEmpty();
 		})
@@ -192,7 +192,7 @@ void UTakeRecorderNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 				return FText::FromString(FString::FromInt(Context->AudioInputDeviceChannel));
 			}
 
-			UE_LOG(LogTakeRecorderNamingTokens, Verbose, TEXT("Attempted to use 'channel' naming token but no context is available."));
+			UE_LOGF(LogTakeRecorderNamingTokens, Verbose, "Attempted to use 'channel' naming token but no context is available.");
 
 			return FText::GetEmpty();
 		})

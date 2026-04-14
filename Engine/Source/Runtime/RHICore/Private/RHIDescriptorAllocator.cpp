@@ -39,19 +39,19 @@ FRHIDescriptorAllocator::~FRHIDescriptorAllocator()
 #if DO_CHECK
 	if (GRHITrackOutstandingDescriptorAllocations && !DebugOutstandingAllocations.IsEmpty())
 	{
-		UE_LOG(LogRHICore, Error, TEXT("FRHIDescriptorAllocator destroyed with %d outstanding allocations. Possible descriptor leak."),
+		UE_LOGF(LogRHICore, Error, "FRHIDescriptorAllocator destroyed with %d outstanding allocations. Possible descriptor leak.",
 			DebugOutstandingAllocations.Num());
 
 		for (const TPair<uint32, FDebugDescriptorAllocation>& Pair : DebugOutstandingAllocations)
 		{
-			UE_LOG(LogRHICore, Error, TEXT("  Leaked allocation: Offset=%u, Count=%u"), Pair.Key, Pair.Value.Count);
+			UE_LOGF(LogRHICore, Error, "  Leaked allocation: Offset=%u, Count=%u", Pair.Key, Pair.Value.Count);
 			for (uint64 Address : Pair.Value.Callstack)
 			{
 				FProgramCounterSymbolInfo SymbolInfo;
 				FPlatformStackWalk::ProgramCounterToSymbolInfo(Address, SymbolInfo);
 				ANSICHAR HumanReadableString[1024] = {};
 				FPlatformStackWalk::SymbolInfoToHumanReadableString(SymbolInfo, HumanReadableString, UE_ARRAY_COUNT(HumanReadableString));
-				UE_LOG(LogRHICore, Error, TEXT("    %hs"), HumanReadableString);
+				UE_LOGF(LogRHICore, Error, "    %s", HumanReadableString);
 			}
 		}
 
@@ -187,12 +187,12 @@ void FRHIDescriptorAllocator::FreeInternal(FRHIDescriptorAllocation Allocation)
 		FDebugDescriptorAllocation RemovedAlloc;
 		if (!DebugOutstandingAllocations.RemoveAndCopyValue(Offset, RemovedAlloc))
 		{
-			UE_LOG(LogRHICore, Fatal, TEXT("FRHIDescriptorAllocator::Free - Allocation at offset %u (count %u) was not found in outstanding allocations. Possible double-free."),
+			UE_LOGF(LogRHICore, Fatal, "FRHIDescriptorAllocator::Free - Allocation at offset %u (count %u) was not found in outstanding allocations. Possible double-free.",
 				Offset, NumDescriptors);
 		}
 		else if (RemovedAlloc.Count != NumDescriptors)
 		{
-			UE_LOG(LogRHICore, Error, TEXT("FRHIDescriptorAllocator::Free - Allocation at offset %u has mismatched count: freeing %u but allocated %u. Original allocation callstack:"),
+			UE_LOGF(LogRHICore, Error, "FRHIDescriptorAllocator::Free - Allocation at offset %u has mismatched count: freeing %u but allocated %u. Original allocation callstack:",
 				Offset, NumDescriptors, RemovedAlloc.Count);
 			for (uint64 Address : RemovedAlloc.Callstack)
 			{
@@ -200,9 +200,9 @@ void FRHIDescriptorAllocator::FreeInternal(FRHIDescriptorAllocation Allocation)
 				FPlatformStackWalk::ProgramCounterToSymbolInfo(Address, SymbolInfo);
 				ANSICHAR HumanReadableString[1024] = {};
 				FPlatformStackWalk::SymbolInfoToHumanReadableString(SymbolInfo, HumanReadableString, UE_ARRAY_COUNT(HumanReadableString));
-				UE_LOG(LogRHICore, Error, TEXT("    %hs"), HumanReadableString);
+				UE_LOGF(LogRHICore, Error, "    %s", HumanReadableString);
 			}
-			UE_LOG(LogRHICore, Fatal, TEXT("FRHIDescriptorAllocator::Free - Mismatched allocation count."));
+			UE_LOGF(LogRHICore, Fatal, "FRHIDescriptorAllocator::Free - Mismatched allocation count.");
 		}
 	}
 #endif

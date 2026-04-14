@@ -31,7 +31,7 @@ class FTmvMediaModule : public ITmvMediaModule
 			FScopeLock lock(&Lock);
 			if (DecoderFactoryNames.Contains(InDecoderFactory->GetName()))
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("Failed to add decoder factory \"%s\", it is already registered."), *InDecoderFactory->GetName());
+				UE_LOGF(LogTmvMedia, Error, "Failed to add decoder factory \"%ls\", it is already registered.", *InDecoderFactory->GetName());
 				return;
 			}
 
@@ -84,7 +84,7 @@ class FTmvMediaModule : public ITmvMediaModule
 			FScopeLock lock(&Lock);
 			if (EncoderFactoryNames.Contains(InEncoderFactory->GetName()))
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("Failed to add encoder factory \"%s\", it is already registered."), *InEncoderFactory->GetName().ToString());
+				UE_LOGF(LogTmvMedia, Error, "Failed to add encoder factory \"%ls\", it is already registered.", *InEncoderFactory->GetName().ToString());
 				return;
 			}
 			EncoderFactoryNames.Add(InEncoderFactory->GetName());

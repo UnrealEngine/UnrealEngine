@@ -224,13 +224,13 @@ void FEOSVoiceChat::Initialize(const FOnVoiceChatInitializeCompleteDelegate& Ini
 
 					if (!EosPlatformHandle)
 					{
-						UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize CreatePlatform failed"));
+						UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize CreatePlatform failed");
 						Result = FVoiceChatResult(EVoiceChatResult::ImplementationError);
 					}
 				}
 				else
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize SDKManager not initialized"));
+					UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize SDKManager not initialized");
 					Result = FVoiceChatResult(EVoiceChatResult::ImplementationError);
 				}
 			}
@@ -248,7 +248,7 @@ void FEOSVoiceChat::Initialize(const FOnVoiceChatInitializeCompleteDelegate& Ini
 				}
 				else
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize failed to get interface handles"));
+					UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize failed to get interface handles");
 					Result = FVoiceChatResult(EVoiceChatResult::ImplementationError);
 				}
 			}
@@ -266,12 +266,12 @@ void FEOSVoiceChat::Initialize(const FOnVoiceChatInitializeCompleteDelegate& Ini
 		break;
 	}
 	case EInitializationState::Uninitializing:
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize call unexpected while State=Uninitializing"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize call unexpected while State=Uninitializing");
 		Result = VoiceChat::Errors::InvalidState();
 		break;
 	case EInitializationState::Initializing:
 		checkNoEntry(); // Should not be possible, Initialize is a synchronous call.
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Initialize call unexpected while State=Initializing"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Initialize call unexpected while State=Initializing");
 		Result = VoiceChat::Errors::InvalidState();
 		break;
 	case EInitializationState::Initialized:
@@ -293,7 +293,7 @@ void FEOSVoiceChat::Uninitialize(const FOnVoiceChatUninitializeCompleteDelegate&
 		InitSession.UninitializeCompleteDelegates.Emplace(UninitCompleteDelegate);
 		break;
 	case EInitializationState::Initializing:
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Uninitialize call unexpected while State=Initializing"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Uninitialize call unexpected while State=Initializing");
 		UninitCompleteDelegate.ExecuteIfBound(VoiceChat::Errors::InvalidState());
 		break;
 	case EInitializationState::Initialized:
@@ -323,7 +323,7 @@ void FEOSVoiceChat::Uninitialize(const FOnVoiceChatUninitializeCompleteDelegate&
 				}
 				else
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("FEOSVoiceChat::Uninitialize failed %s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Warning, "FEOSVoiceChat::Uninitialize failed %ls", *LexToString(Result));
 
 					InitSession.State = EInitializationState::Initialized;
 
@@ -363,14 +363,14 @@ void FEOSVoiceChat::ReleaseUser(IVoiceChatUser* User)
 			&& IsConnected()
 			&& User->IsLoggedIn())
 		{
-			UE_LOG(LogEOSVoiceChat, Log, TEXT("ReleaseUser User=[%p] Logging out"), User);
+			UE_LOGF(LogEOSVoiceChat, Log, "ReleaseUser User=[%p] Logging out", User);
 			User->Logout(FOnVoiceChatLogoutCompleteDelegate::CreateLambda([this, WeakThis = AsWeak(), User](const FString& PlayerName, const FVoiceChatResult& Result)
 			{
 				CHECKPIN();
 
 				if (!Result.IsSuccess())
 				{
-					UE_LOG(LogEOSVoiceChat, Warning, TEXT("ReleaseUser User=[%p] Logout failed, Result=[%s]"), User, *LexToString(Result))
+					UE_LOGF(LogEOSVoiceChat, Warning, "ReleaseUser User=[%p] Logout failed, Result=[%ls]", User, *LexToString(Result))
 				}
 
 				ScheduleReleaseUser(User);
@@ -495,7 +495,7 @@ void FEOSVoiceChat::Connect(const FOnVoiceChatConnectCompleteDelegate& Delegate)
 
 	if (!Result.IsSuccess())
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("Connect %s"), *LexToString(Result));
+		UE_LOGF(LogEOSVoiceChat, Warning, "Connect %ls", *LexToString(Result));
 		Delegate.ExecuteIfBound(Result);
 	}
 	else if (IsConnected())
@@ -557,7 +557,7 @@ void FEOSVoiceChat::Disconnect(const FOnVoiceChatDisconnectCompleteDelegate& Del
 				{
 					if (!PlayerResult.IsSuccess())
 					{
-						UE_LOG(LogEOSVoiceChat, Warning, TEXT("Disconnect LogoutCompleteDelegate PlayerName=[%s] Result=%s"), *PlayerName, *LexToString(PlayerResult));
+						UE_LOGF(LogEOSVoiceChat, Warning, "Disconnect LogoutCompleteDelegate PlayerName=[%ls] Result=%ls", *PlayerName, *LexToString(PlayerResult));
 						DisconnectState->Result = PlayerResult;
 					}
 
@@ -842,7 +842,7 @@ void FEOSVoiceChat::BindInitCallbacks()
 	InitSession.OnAudioDevicesChangedNotificationId = EOS_RTCAudio_AddNotifyAudioDevicesChanged(EOS_RTC_GetAudioInterface(GetRtcInterface()), &AudioDevicesChangedOptions, this, &FEOSVoiceChat::OnAudioDevicesChangedStatic);
 	if (InitSession.OnAudioDevicesChangedNotificationId == EOS_INVALID_NOTIFICATIONID)
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("BindInitCallbacks EOS_RTC_AddNotifyAudioDevicesChanged failed"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "BindInitCallbacks EOS_RTC_AddNotifyAudioDevicesChanged failed");
 	}
 
 	OnAudioDevicesChanged();
@@ -872,12 +872,12 @@ void FEOSVoiceChat::OnAudioDevicesChangedStatic(const EOS_RTCAudio_AudioDevicesC
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnAudioDevicesChangedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnAudioDevicesChangedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnAudioDevicesChangedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnAudioDevicesChangedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -889,7 +889,7 @@ void FEOSVoiceChat::OnAudioDevicesChanged()
 
 		if (!Result.IsSuccess())
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnAudioDevicesChanged RefreshAudioDevicesCompletionDelegate failed, Result=[%s]"), *LexToString(Result));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnAudioDevicesChanged RefreshAudioDevicesCompletionDelegate failed, Result=[%ls]", *LexToString(Result));
 		}
 
 		StrongThis->OnVoiceChatAvailableAudioDevicesChangedDelegate.Broadcast();
@@ -918,8 +918,8 @@ void FEOSVoiceChat::LoadConfig()
 		SetSettingOptions.SettingName = Utf8Key.Get();
 		SetSettingOptions.SettingValue = Utf8Value.Get();
 		const EOS_EResult Result = EOS_RTC_SetSetting(GetRtcInterface(), &SetSettingOptions);
-		UE_CLOG(Result != EOS_EResult::EOS_Success, LogEOSVoiceChat, Warning,
-			TEXT("SetSetting Key=%s Value=%s Result=%s"), SettingName, SettingValue, *LexToString(Result));
+		UE_CLOGF(Result != EOS_EResult::EOS_Success, LogEOSVoiceChat, Warning,
+			"SetSetting Key=%ls Value=%ls Result=%ls", SettingName, SettingValue, *LexToString(Result));
 	};
 
 	// Legacy config load: RTCSetting_<SettingName>=<Value>
@@ -941,7 +941,7 @@ void FEOSVoiceChat::LoadConfig()
 	{
 		TArray<FString> Split;
 		RTCSetting.ParseIntoArray(Split, TEXT("="));
-		UE_CLOG(Split.Num() != 2, LogEOSVoiceChat, Warning, TEXT("LoadConfig Cannot parse [%s]"), *RTCSetting);
+		UE_CLOGF(Split.Num() != 2, LogEOSVoiceChat, Warning, "LoadConfig Cannot parse [%ls]", *RTCSetting);
 
 		if (Split.Num() == 2)
 		{
@@ -962,7 +962,7 @@ void FEOSVoiceChat::ScheduleReleaseUser(IVoiceChatUser* User)
 
 		while (ReleasedVoiceChatUsers.Num() > 0)
 		{
-			UE_LOG(LogEOSVoiceChat, Log, TEXT("Releasing User=[%p]"), &ReleasedVoiceChatUsers[0].Get());
+			UE_LOGF(LogEOSVoiceChat, Log, "Releasing User=[%p]", &ReleasedVoiceChatUsers[0].Get());
 			ReleasedVoiceChatUsers.RemoveAtSwap(0);
 		}
 	});
@@ -1043,10 +1043,10 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				Initialize(FOnVoiceChatInitializeCompleteDelegate::CreateLambda([this](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS INITIALIZE success:%s, Initialization Path: %s"), *LexToString(Result), LexToString(static_cast<EEOSVoiceInitializationPath>(InitializationPath)));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS INITIALIZE success:%ls, Initialization Path: %ls", *LexToString(Result), LexToString(static_cast<EEOSVoiceInitializationPath>(InitializationPath)));
 					if (OverridePlatformConfigName.IsSet())
 					{
-						UE_LOG(LogEOSVoiceChat, Display, TEXT("OverridePlatformConfigName: %s"), *OverridePlatformConfigName.GetValue());
+						UE_LOGF(LogEOSVoiceChat, Display, "OverridePlatformConfigName: %ls", *OverridePlatformConfigName.GetValue());
 					}
 				}));
 				return true;
@@ -1055,7 +1055,7 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				Uninitialize(FOnVoiceChatUninitializeCompleteDelegate::CreateLambda([](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS UNINITIALIZE success:%s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS UNINITIALIZE success:%ls", *LexToString(Result));
 				}));
 				return true;
 			}
@@ -1063,7 +1063,7 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				Connect(FOnVoiceChatConnectCompleteDelegate::CreateLambda([](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS CONNECT result:%s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS CONNECT result:%ls", *LexToString(Result));
 				}));
 				return true;
 			}
@@ -1071,7 +1071,7 @@ bool FEOSVoiceChat::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 			{
 				Disconnect(FOnVoiceChatDisconnectCompleteDelegate::CreateLambda([](const FVoiceChatResult& Result)
 				{
-					UE_LOG(LogEOSVoiceChat, Display, TEXT("EOS DISCONNECT result:%s"), *LexToString(Result));
+					UE_LOGF(LogEOSVoiceChat, Display, "EOS DISCONNECT result:%ls", *LexToString(Result));
 				}));
 				return true;
 			}

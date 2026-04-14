@@ -1596,18 +1596,18 @@ bool UControlRigReplay::StartReplay(UControlRig* InControlRig, EControlRigReplay
 								case EMessageSeverity::Warning:
 								case EMessageSeverity::PerformanceWarning:
 								{
-									UE_LOG(LogControlRig, Warning, TEXT("%s"), *InMessage);
+									UE_LOGF(LogControlRig, Warning, "%ls", *InMessage);
 									break;
 								}
 								case EMessageSeverity::Error:
 								{
-									UE_LOG(LogControlRig, Error, TEXT("%s"), *InMessage);
+									UE_LOGF(LogControlRig, Error, "%ls", *InMessage);
 									break;
 								}
 								case EMessageSeverity::Info:
 								default:
 								{
-									UE_LOG(LogControlRig, Display, TEXT("%s"), *InMessage);
+									UE_LOGF(LogControlRig, Display, "%ls", *InMessage);
 									break;
 								}
 							}

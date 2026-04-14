@@ -18,14 +18,14 @@ public:
 		OrtDllHandle = FPlatformProcess::GetDllHandle(*OrtSharedLibPath);
 		if (!OrtDllHandle)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Fatal, TEXT("Failed to load ONNX Runtime shared library!"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Fatal, "Failed to load ONNX Runtime shared library!");
 			return;
 		}
 
 		TUniquePtr<UE::NNEOnnxruntime::OrtApiFunctions> OrtApiFunctions = UE::NNEOnnxruntime::LoadApiFunctions(OrtDllHandle);
 		if (!OrtApiFunctions.IsValid())
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Fatal, TEXT("Failed to load ONNX Runtime shared library functions!"));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Fatal, "Failed to load ONNX Runtime shared library functions!");
 			return;
 		}
 

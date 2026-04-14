@@ -455,13 +455,13 @@ bool FMemoryProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 		TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
 		if (!InsightsManager.IsValid())
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("InsightsManager is invalid"));
+			UE_LOGF(LogMemoryProfiler, Error, "InsightsManager is invalid");
 			return false;
 		}
 
 		if (!InsightsManager->GetSession().IsValid())
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Session is invalid"));
+			UE_LOGF(LogMemoryProfiler, Error, "Session is invalid");
 			return false;
 		}
 
@@ -471,18 +471,18 @@ bool FMemoryProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 
 		if (!ExportCommandParser.ParseParameters(Cmd, Ar))
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Exporter stopped while parsing cmd parameters"));
+			UE_LOGF(LogMemoryProfiler, Error, "Exporter stopped while parsing cmd parameters");
 			return false;
 		}
 
 		if (!ExportCommandParser.ValidateParameters(Exporter))
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Exporter stopped while validating parameters"));
+			UE_LOGF(LogMemoryProfiler, Error, "Exporter stopped while validating parameters");
 			return false;
 		}
 
 		// All QueryRule are supported
-		UE_LOG(LogMemoryProfiler, Log, TEXT(" === MemoryInsights.ExportAllocs -Rule=\"%s\" === "), *ExportCommandParser.GetRuleName());
+		UE_LOGF(LogMemoryProfiler, Log, " === MemoryInsights.ExportAllocs -Rule=\"%ls\" === ", *ExportCommandParser.GetRuleName());
 
 		FMemoryExporter::FExportMemoryAllocsParams Params;
 		Params.Rule = ExportCommandParser.GetRuleEnum();
@@ -494,50 +494,50 @@ bool FMemoryProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 		Params.MaxResults = ExportCommandParser.GetMaxResults();
 		Params.Columns = ExportCommandParser.GetColumns();
 
-		UE_LOG(LogMemoryProfiler, Log, TEXT("Parameters provided by user:"));
-		UE_LOG(LogMemoryProfiler, Log, TEXT("-> Rule:       %s"), *ExportCommandParser.GetRuleName());
-		UE_LOG(LogMemoryProfiler, Log, TEXT("-> Output:     %s"), *Params.OutputPathName);
+		UE_LOGF(LogMemoryProfiler, Log, "Parameters provided by user:");
+		UE_LOGF(LogMemoryProfiler, Log, "-> Rule:       %ls", *ExportCommandParser.GetRuleName());
+		UE_LOGF(LogMemoryProfiler, Log, "-> Output:     %ls", *Params.OutputPathName);
 
 		const uint32 RuleNumTimeMarkers = ExportCommandParser.GetRuleNumTimeMarkers();
 		if (RuleNumTimeMarkers >= 1)
 		{
 			FString BookmarkA = ExportCommandParser.GetBookmarkA();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeA:      %.2f%s"),
+			UE_LOGF(LogMemoryProfiler, Log, "-> TimeA:      %.2f%ls",
 				Params.TimeA, BookmarkA.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkA));
 		}
 		if (RuleNumTimeMarkers >= 2)
 		{
 			FString BookmarkB = ExportCommandParser.GetBookmarkB();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeB:      %.2f%s"),
+			UE_LOGF(LogMemoryProfiler, Log, "-> TimeB:      %.2f%ls",
 				Params.TimeB, BookmarkB.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkB));
 		}
 		if (RuleNumTimeMarkers >= 3)
 		{
 			FString BookmarkC = ExportCommandParser.GetBookmarkC();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeC:      %.2f%s"),
+			UE_LOGF(LogMemoryProfiler, Log, "-> TimeC:      %.2f%ls",
 				Params.TimeC, BookmarkC.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkC));
 		}
 		if (RuleNumTimeMarkers >= 4)
 		{
 			FString BookmarkD = ExportCommandParser.GetBookmarkD();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeD:      %.2f%s"),
+			UE_LOGF(LogMemoryProfiler, Log, "-> TimeD:      %.2f%ls",
 				Params.TimeD, BookmarkD.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkD));
 		}
 
-		UE_LOG(LogMemoryProfiler, Log, TEXT("-> MaxResults: %d (0 = unlimited)"), Params.MaxResults);
+		UE_LOGF(LogMemoryProfiler, Log, "-> MaxResults: %d (0 = unlimited)", Params.MaxResults);
 
-		UE_LOG(LogMemoryProfiler, Log, TEXT("Starting export..."));
+		UE_LOGF(LogMemoryProfiler, Log, "Starting export...");
 		int ResultCount = Exporter.ExportMemoryAllocsAsText(Params);
 
 		if (ResultCount >= 0)
 		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("SUCCESS! Exported %d allocations"), ResultCount);
-			UE_LOG(LogMemoryProfiler, Log, TEXT("Output file: %s"), *Params.OutputPathName);
+			UE_LOGF(LogMemoryProfiler, Log, "SUCCESS! Exported %d allocations", ResultCount);
+			UE_LOGF(LogMemoryProfiler, Log, "Output file: %ls", *Params.OutputPathName);
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Export failed with code %d"), ResultCount);
+			UE_LOGF(LogMemoryProfiler, Error, "Export failed with code %d", ResultCount);
 			return false;
 		}
 	}

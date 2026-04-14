@@ -1372,7 +1372,7 @@ Softs::FSolverReal FClothingSimulationSolver::SetParticleMassPerArea(Softs::FSol
 		Particles.M(Tri[2]) += ThirdTriArea;
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total area: %f, SI total area: %f"), TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
+	UE_LOGF(LogChaosCloth, Verbose, "Total area: %f, SI total area: %f", TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
 	return TotalArea;
 
 }
@@ -1388,7 +1388,7 @@ void FClothingSimulationSolver::ParticleMassUpdateDensity(Softs::FSolverParticle
 		TotalMass += Particles.M(Vertex);
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total mass: %f, "), TotalMass);
+	UE_LOGF(LogChaosCloth, Verbose, "Total mass: %f, ", TotalMass);
 }
 
 void FClothingSimulationSolver::ParticleMassClampAndKinematicStateUpdate(Softs::FSolverParticlesRange& Particles, Softs::FSolverReal MinPerParticleMass, const TFunctionRef<bool(int32)>& KinematicPredicate)
@@ -1426,7 +1426,7 @@ Softs::FSolverReal FClothingSimulationSolver::SetParticleMassPerArea(int32 Offse
 		Particles.M(Tri[2]) += ThirdTriArea;
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total area: %f, SI total area: %f"), TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
+	UE_LOGF(LogChaosCloth, Verbose, "Total area: %f, SI total area: %f", TotalArea, TotalArea / FMath::Square(ClothingSimulationSolverConstant::WorldScale));
 	return TotalArea;
 }
 
@@ -1444,7 +1444,7 @@ void FClothingSimulationSolver::ParticleMassUpdateDensity(const FTriangleMesh& M
 		TotalMass += Particles.M(Vertex);
 	}
 
-	UE_LOG(LogChaosCloth, Verbose, TEXT("Total mass: %f, "), TotalMass);
+	UE_LOGF(LogChaosCloth, Verbose, "Total mass: %f, ", TotalMass);
 }
 
 void FClothingSimulationSolver::ParticleMassClampAndKinematicStateUpdate(int32 Offset, int32 Size, Softs::FSolverReal MinPerParticleMass, const TFunctionRef<bool(int32)>& KinematicPredicate)
@@ -2119,7 +2119,7 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 		static int32 HitchCounter = 0;
 		if (--HitchCounter < 0)
 		{
-			UE_LOG(LogChaosCloth, Warning, TEXT("Hitching for %dms"), ClothSolverDebugHitchLength);
+			UE_LOGF(LogChaosCloth, Warning, "Hitching for %dms", ClothSolverDebugHitchLength);
 			FPlatformProcess::Sleep((float)ClothSolverDebugHitchLength * 0.001f);
 			HitchCounter = ClothSolverDebugHitchInterval;
 		}
@@ -2259,7 +2259,7 @@ void FClothingSimulationSolver::Update(Softs::FSolverReal InDeltaTime)
 			}
 
 			Time = Evolution ? Evolution->GetTime() : PBDEvolution->GetTime();
-			UE_LOG(LogChaosCloth, VeryVerbose, TEXT("DeltaTime: %.6f, Time = %.6f"), DeltaTime, Time);
+			UE_LOGF(LogChaosCloth, VeryVerbose, "DeltaTime: %.6f, Time = %.6f", DeltaTime, Time);
 		}
 	}
 

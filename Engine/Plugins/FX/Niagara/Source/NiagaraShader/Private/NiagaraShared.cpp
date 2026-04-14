@@ -132,7 +132,7 @@ void FNiagaraShaderScript::CancelCompilation()
 	// don't spam the log if no cancelling actually happened : 
 	if (bWasPending)
 	{
-		UE_LOG(LogShaders, Log, TEXT("CancelCompilation %p."), this);
+		UE_LOGF(LogShaders, Log, "CancelCompilation %p.", this);
 	}
 	OutstandingCompileShaderMapIds.Empty();
 }
@@ -142,7 +142,7 @@ void FNiagaraShaderScript::RemoveOutstandingCompileId(const int32 OldOutstanding
 	check(IsInGameThread());
 	if (0 <= OutstandingCompileShaderMapIds.Remove(OldOutstandingCompileShaderMapId))
 	{
-		//UE_LOG(LogShaders, Log, TEXT("RemoveOutstandingCompileId %p %d"), this, OldOutstandingCompileShaderMapId);
+		//UE_LOGF(LogShaders, Log, "RemoveOutstandingCompileId %p %d", this, OldOutstandingCompileShaderMapId);
 	}
 }
 #endif // WITH_EDITOR
@@ -334,7 +334,7 @@ void FNiagaraShaderScript::SerializeShaderMap(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("This platform requires cooked packages, and shaders were not cooked into this Niagara script %s."), *GetFriendlyName());
+		UE_LOGF(LogShaders, Fatal, "This platform requires cooked packages, and shaders were not cooked into this Niagara script %ls.", *GetFriendlyName());
 	}
 
 	if (bCooked)
@@ -360,7 +360,7 @@ void FNiagaraShaderScript::SerializeShaderMap(FArchive& Ar)
 			//else if (GameThreadShaderMap != nullptr && !GameThreadShaderMap->CompiledSuccessfully())
 			//{
 			//	FString Name;
-			//	UE_LOG(LogShaders, Error, TEXT("Failed to compile Niagara shader %s."), *GetFriendlyName());
+			//	UE_LOGF(LogShaders, Error, "Failed to compile Niagara shader %ls.", *GetFriendlyName());
 			//}
 #endif
 		}
@@ -633,11 +633,11 @@ bool FNiagaraShaderScript::CacheShaders(const FNiagaraShaderMapId& ShaderMapId, 
 			FNiagaraShaderMap::LoadFromDerivedDataCache(this, ShaderMapId, ShaderPlatform, GameThreadShaderMap);
 			if (GameThreadShaderMap && GameThreadShaderMap->IsValid())
 			{
-				UE_LOG(LogShaders, Verbose, TEXT("Loaded shader for Niagara script %s from DDC"), *GetFriendlyName());
+				UE_LOGF(LogShaders, Verbose, "Loaded shader for Niagara script %ls from DDC", *GetFriendlyName());
 			}
 			else
 			{
-				UE_LOG(LogShaders, Display, TEXT("Loading shader for Niagara script %s from DDC failed. Shader needs recompile."), *GetFriendlyName());
+				UE_LOGF(LogShaders, Display, "Loading shader for Niagara script %ls from DDC failed. Shader needs recompile.", *GetFriendlyName());
 			}
 		}
 	}
@@ -653,7 +653,7 @@ bool FNiagaraShaderScript::CacheShaders(const FNiagaraShaderMapId& ShaderMapId, 
 	{
 		//FNiagaraShaderMap::ShaderMapsBeingCompiled.Find(GameThreadShaderMap);
 		OutstandingCompileShaderMapIds.AddUnique(GameThreadShaderMap->GetCompilingId());
-		UE_LOG(LogShaders, Log, TEXT("CacheShaders AddUniqueExisting %p %d"), this, GameThreadShaderMap->GetCompilingId());
+		UE_LOGF(LogShaders, Log, "CacheShaders AddUniqueExisting %p %d", this, GameThreadShaderMap->GetCompilingId());
 
 		// Reset the shader map so we fall back to CPU sim until the compile finishes.
 		GameThreadShaderMap = nullptr;
@@ -663,13 +663,13 @@ bool FNiagaraShaderScript::CacheShaders(const FNiagaraShaderMapId& ShaderMapId, 
 	{
 		if (FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogShaders, Log, TEXT("Can't compile %s with cooked content!"), *GetFriendlyName());
+			UE_LOGF(LogShaders, Log, "Can't compile %ls with cooked content!", *GetFriendlyName());
 			// Reset the shader map so we fall back to CPU sim
 			GameThreadShaderMap = nullptr;
 		}
 		else
 		{
-			UE_LOG(LogShaders, Log, TEXT("%s cached shader map for script %s, compiling."), GameThreadShaderMap? TEXT("Incomplete") : TEXT("Missing"), *GetFriendlyName());
+			UE_LOGF(LogShaders, Log, "%ls cached shader map for script %ls, compiling.", GameThreadShaderMap? TEXT("Incomplete") : TEXT("Missing"), *GetFriendlyName());
 
 			// If there's no cached shader map for this script compile a new one.
 			// This is just kicking off the compile, GameThreadShaderMap will not be complete yet
@@ -711,7 +711,7 @@ void FNiagaraShaderScript::FinishCompilation()
 	{
 		for (int32 i = 0; i < ShaderMapIdsToFinish.Num(); i++)
 		{
-			UE_LOG(LogShaders, Log, TEXT("FinishCompilation()[%d] %s id %d!"), i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
+			UE_LOGF(LogShaders, Log, "FinishCompilation()[%d] %ls id %d!", i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
 		}
 		// Block until the shader maps that we will save have finished being compiled
 		// NIAGARATODO: implement when async compile works
@@ -722,7 +722,7 @@ void FNiagaraShaderScript::FinishCompilation()
 		GetShaderMapIDsWithUnfinishedCompilation(ShaderMapIdsToFinish2);
 		if (ShaderMapIdsToFinish2.Num() != 0)
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Skipped multiple Niagara shader maps for compilation! May be indicative of no support for a given platform. Count: %d"), ShaderMapIdsToFinish2.Num());
+			UE_LOGF(LogShaders, Warning, "Skipped multiple Niagara shader maps for compilation! May be indicative of no support for a given platform. Count: %d", ShaderMapIdsToFinish2.Num());
 		}
 	}
 }
@@ -822,7 +822,7 @@ bool FNiagaraShaderScript::BeginCompileShaderMap(
 	// Queue hlsl generation and shader compilation - Unlike materials, we queue this here, and compilation happens from the editor module
 	FNiagaraShaderMapRef NewShaderMap = new FNiagaraShaderMap();
 	OutstandingCompileShaderMapIds.AddUnique(NewShaderMap->GetCompilingId());		
-	UE_LOG(LogShaders, Log, TEXT("BeginCompileShaderMap AddUnique %p %d"), this, NewShaderMap->GetCompilingId());
+	UE_LOGF(LogShaders, Log, "BeginCompileShaderMap AddUnique %p %d", this, NewShaderMap->GetCompilingId());
 
 	FNiagaraCompilationQueue::Get()->Queue(this, NewShaderMap, ShaderMapId, ShaderPlatform, bApplyCompletedShaderMapForRendering);
 	if (bSynchronous)

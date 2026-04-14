@@ -234,7 +234,7 @@ void FGameplayAbilitySpec::PreReplicatedRemove(const struct FGameplayAbilitySpec
 {
 	if (InArraySerializer.Owner)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: OnRemoveAbility (Non-Auth): [%s] %s. Level: %d"), *GetNameSafe(InArraySerializer.Owner->GetOwner()), *Handle.ToString(), *GetNameSafe(Ability), Level)
+		UE_LOGF(LogAbilitySystem, Verbose, "%ls: OnRemoveAbility (Non-Auth): [%ls] %ls. Level: %d", *GetNameSafe(InArraySerializer.Owner->GetOwner()), *Handle.ToString(), *GetNameSafe(Ability), Level)
 		UE_VLOG(InArraySerializer.Owner->GetOwner(), VLogAbilitySystem, Verbose, TEXT("OnRemoveAbility (Non-Auth): [%s] %s. Level: %d"), *Handle.ToString(), *GetNameSafe(Ability), Level);
 
 		FScopedAbilityListLock AblityListLock(*InArraySerializer.Owner);
@@ -258,7 +258,7 @@ void FGameplayAbilitySpec::PostReplicatedChange(const struct FGameplayAbilitySpe
 {
 	if (InArraySerializer.Owner)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: AbilitySpecChanged (Non-Auth): [%s] %s. Level: %d"), *GetNameSafe(InArraySerializer.Owner->GetOwner()), *Handle.ToString(), *GetNameSafe(Ability), Level)
+		UE_LOGF(LogAbilitySystem, Verbose, "%ls: AbilitySpecChanged (Non-Auth): [%ls] %ls. Level: %d", *GetNameSafe(InArraySerializer.Owner->GetOwner()), *Handle.ToString(), *GetNameSafe(Ability), Level)
 		UE_VLOG(InArraySerializer.Owner->GetOwner(), VLogAbilitySystem, Verbose, TEXT("AbilitySpecChanged (Non-Auth): [%s] %s. Level: %d"), *Handle.ToString(), *GetNameSafe(Ability), Level);
 
 		if (CVarRecordAbilityInstancesOnClientSpecUpdates.GetValueOnGameThread())
@@ -278,7 +278,7 @@ void FGameplayAbilitySpec::PostReplicatedAdd(const struct FGameplayAbilitySpecCo
 {
 	if (InArraySerializer.Owner)
 	{
-		UE_LOG(LogAbilitySystem, Verbose, TEXT("%s: OnGiveAbility (Non-Auth): [%s] %s. Level: %d"), *GetNameSafe(InArraySerializer.Owner->GetOwner()), *Handle.ToString(), *GetNameSafe(Ability), Level)
+		UE_LOGF(LogAbilitySystem, Verbose, "%ls: OnGiveAbility (Non-Auth): [%ls] %ls. Level: %d", *GetNameSafe(InArraySerializer.Owner->GetOwner()), *Handle.ToString(), *GetNameSafe(Ability), Level)
 		UE_VLOG(InArraySerializer.Owner->GetOwner(), VLogAbilitySystem, Verbose, TEXT("OnGiveAbility (Non-Auth): [%s] %s. Level: %d"), *Handle.ToString(), *GetNameSafe(Ability), Level);
 
 		if (CVarRecordAbilityInstancesOnClientSpecUpdates.GetValueOnGameThread())

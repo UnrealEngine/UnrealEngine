@@ -24,7 +24,7 @@ FAnimNextVariableReference FAnimNextVariableReference::FromProperty(const FPrope
 	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, InStruct);
 	if (!Guid.IsValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %s in %s, variable might not exist on struct."), *Name.ToString(), *InStruct->GetPathName());
+		UE_LOGF(LogAnimation, Warning, "Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %ls in %ls, variable might not exist on struct.", *Name.ToString(), *InStruct->GetPathName());
 	}
 #endif // WITH_EDITOR
 
@@ -41,7 +41,7 @@ FAnimNextVariableReference FAnimNextVariableReference::FromName(FName InName, co
 	Guid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(InName, InObject);
 	if (!Guid.IsValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %s in %s, variable might not exist on object."), *InName.ToString(), *InObject->GetPathName());
+		UE_LOGF(LogAnimation, Warning, "Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %ls in %ls, variable might not exist on object.", *InName.ToString(), *InObject->GetPathName());
 	}
 #endif // WITH_EDITOR
 
@@ -78,7 +78,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariab
 		CachedGuid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, Object);
 		if (!CachedGuid.IsValid() && !InSoftReference.HasType())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %s in %s, variable might not exist on object."), *Name.ToString(), *Object->GetPathName());
+			UE_LOGF(LogAnimation, Warning, "Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %ls in %ls, variable might not exist on object.", *Name.ToString(), *Object->GetPathName());
 		}
 	}
 #endif // WITH_EDITOR
@@ -124,7 +124,7 @@ void FAnimNextVariableReference::PostSerialize(const FArchive& Ar)
 				const FGuid Guid =  UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, Object);
 				if (!Guid.IsValid())
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Could not find variable %s in %s referenced by %s, invalidating reference"), *Name.ToString(), *Object->GetPathName(), *Ar.GetArchiveState().GetArchiveName());
+					UE_LOGF(LogAnimation, Warning, "Could not find variable %ls in %ls referenced by %ls, invalidating reference", *Name.ToString(), *Object->GetPathName(), *Ar.GetArchiveState().GetArchiveName());
 				}
 
 				CachedGuid = Guid;
@@ -159,7 +159,7 @@ void FAnimNextVariableReference::ValidateVariableNameAndGuid(FName& InOutName, F
 					InOutName = RedirectedName;
 				}
 				
-				UE_LOG(LogAnimation, Warning, TEXT("Out-of-date variable reference to %s [%s] (now %s [%s]) from %s please re-save %s"), *CachedName.ToString(), *CachedGuid.ToString(), *InOutName.ToString(), *InOutGuid.ToString(), *InSourceObject->GetPathName(), *OwnerName);
+				UE_LOGF(LogAnimation, Warning, "Out-of-date variable reference to %ls [%ls] (now %ls [%ls]) from %ls please re-save %ls", *CachedName.ToString(), *CachedGuid.ToString(), *InOutName.ToString(), *InOutGuid.ToString(), *InSourceObject->GetPathName(), *OwnerName);
 			}
 			else
 			{
@@ -167,19 +167,19 @@ void FAnimNextVariableReference::ValidateVariableNameAndGuid(FName& InOutName, F
 				InOutName = NAME_None;
 				InOutGuid.Invalidate();
 
-				UE_LOG(LogAnimation, Warning, TEXT("Could not find variable %s in %s referenced by %s, invalidating (soft)reference"), *InOutName.ToString(), *InSourceObject->GetPathName(), *OwnerName);
+				UE_LOGF(LogAnimation, Warning, "Could not find variable %ls in %ls referenced by %ls, invalidating (soft)reference", *InOutName.ToString(), *InSourceObject->GetPathName(), *OwnerName);
 			}
 		}
 		else if (FoundName != InOutName)
 		{
 			InOutName = FoundName;
-			UE_LOG(LogAnimation, Warning, TEXT("Out-of-date variable reference to %s [%s] (now %s [%s]) from %s please re-save %s"), *CachedName.ToString(), *CachedGuid.ToString(), *FoundName.ToString(), *InOutGuid.ToString(), *InSourceObject->GetPathName(), *OwnerName);
+			UE_LOGF(LogAnimation, Warning, "Out-of-date variable reference to %ls [%ls] (now %ls [%ls]) from %ls please re-save %ls", *CachedName.ToString(), *CachedGuid.ToString(), *FoundName.ToString(), *InOutGuid.ToString(), *InSourceObject->GetPathName(), *OwnerName);
 		}
 	}
 	// Only log warnings for reference with a valid name (but invalid source object)
 	else if (InOutName != NAME_None)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Could not find variable %s referenced by %s as source object does not exist, invalidating reference"), *InOutName.ToString(), *OwnerName);
+		UE_LOGF(LogAnimation, Warning, "Could not find variable %ls referenced by %ls as source object does not exist, invalidating reference", *InOutName.ToString(), *OwnerName);
 
 		InOutName = NAME_None;
 		InOutGuid.Invalidate();

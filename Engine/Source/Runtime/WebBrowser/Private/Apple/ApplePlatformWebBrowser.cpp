@@ -136,7 +136,7 @@ class SAppleWebBrowserWidget : public SViewport
 		
 		if([WebViewWrapper isAllowingScreenshots] && !WebBrowserBrush.IsValid())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("SAppleWebBrowserWidget is allowing screenshots but the requisite materials were not found!"));
+			UE_LOGF(LogTemp, Warning, "SAppleWebBrowserWidget is allowing screenshots but the requisite materials were not found!");
 		}
 		else if([WebViewWrapper isAllowingScreenshots])
 		{
@@ -294,7 +294,7 @@ class SAppleWebBrowserWidget : public SViewport
 
 			if (VideoTexture == nullptr)
 			{
-				UE_LOG(LogAppleWebBrowser, Warning, TEXT("CreateTexture failed!"));
+				UE_LOGF(LogAppleWebBrowser, Warning, "CreateTexture failed!");
 				return;
 			}
 
@@ -337,7 +337,7 @@ class SAppleWebBrowserWidget : public SViewport
 				if ([NativeWebBrowser UpdateVideoFrame : VideoTexture->GetNativeResource()])
 				{
 					// if region changed, need to reregister UV scale/offset
-					//UE_LOG(LogAppleWebBrowser, Log, TEXT("UpdateVideoFrame RT: %s"), *Params.PlayerGuid.ToString());
+					//UE_LOGF(LogAppleWebBrowser, Log, "UpdateVideoFrame RT: %ls", *Params.PlayerGuid.ToString());
 				}
 
 				if (![NativeWebBrowser IsVideoTextureValid])
@@ -406,7 +406,7 @@ class SAppleWebBrowserWidget : public SViewport
 						
 						if(!bWasLayerAlreadyCreated)
 						{
-							UE_LOG(LogAppleWebBrowser, Display, TEXT("The native layer was not created for SAppleWebBrowserWidget %p on layer %d, creating..."), this, LayerId);
+							UE_LOGF(LogAppleWebBrowser, Display, "The native layer was not created for SAppleWebBrowserWidget %p on layer %d, creating...", this, LayerId);
 
 							if(LastNativeLayerCreated.IsSet() && PastNativeLayerWindow.IsValid())
 							{
@@ -640,7 +640,7 @@ class SAppleWebBrowserWidget : public SViewport
 	{
 		if (WebViewWrapper != nil)
 		{
-			UE_LOG(LogAppleWebBrowser, Warning, TEXT("SetWebBrowserVisibility %d!"), InIsVisible);
+			UE_LOGF(LogAppleWebBrowser, Warning, "SetWebBrowserVisibility %d!", InIsVisible);
 
 			[WebViewWrapper setVisibility : InIsVisible];
 		}
@@ -1076,7 +1076,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogAppleWebBrowser, Warning, TEXT("[PlatformWebBrowser]: Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true"));
+			UE_LOGF(LogAppleWebBrowser, Warning, "[PlatformWebBrowser]: Close button not enabled in config. Add config for Engine:[Browser]bEnableFloatingCloseButton=true");
 		}
 	});
 #endif
@@ -1246,7 +1246,7 @@ private:
 			if(Error != nil) 
 			{
 				const char *domainString = [Error.domain UTF8String];
-				/*UE_LOG(LogAppleWebBrowser, Error, TEXT("executeJavaScript(\"%s\") errored with NSError %d in domain %hs!"), 
+				/*UE_LOGF(LogAppleWebBrowser, Error, "executeJavaScript(\"%ls\") errored with NSError %d in domain %s!", 
 					   *InJavaScriptFString, Error.code, domainString);*/
 			}
 		}];
@@ -1547,7 +1547,7 @@ private:
 			{
 				if(Error != nil) 
 				{
-					UE_LOG(LogAppleWebBrowser, Error, TEXT("takeSnapshotWithConfiguration errored with NSError %d!"), Error.code);
+					UE_LOGF(LogAppleWebBrowser, Error, "takeSnapshotWithConfiguration errored with NSError %d!", Error.code);
 				}
 				else if(Is3DBrowser)
 				{
@@ -1657,8 +1657,8 @@ private:
 	}
 	else
 	{
-		UE_LOG(LogAppleWebBrowser, Warning, 
-			   TEXT("ApplePlatformWebBrowser received decidePolicyForNavigationAction callback during or after module shutdown, preventing navigation"));
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received decidePolicyForNavigationAction callback during or after module shutdown, preventing navigation");
 		InDecisionHandler(WKNavigationActionPolicyCancel);
 	}
 }
@@ -1676,8 +1676,8 @@ private:
 	}
 	else
 	{
-		UE_LOG(LogAppleWebBrowser, Warning, 
-			   TEXT("ApplePlatformWebBrowser received didCommitNavigation callback during or after module shutdown, ignoring"));
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didCommitNavigation callback during or after module shutdown, ignoring");
 	}
 }
 
@@ -1693,8 +1693,8 @@ private:
 	}
 	else
 	{
-		UE_LOG(LogAppleWebBrowser, Warning, 
-			   TEXT("ApplePlatformWebBrowser received didFinishNavigation callback during or after module shutdown, ignoring"));
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didFinishNavigation callback during or after module shutdown, ignoring");
 	}
 }
 -(void)webView:(WKWebView *)InWebView didFailNavigation : (WKNavigation *)InNavigation withError : (NSError*)InError
@@ -1712,8 +1712,8 @@ private:
 	}
 	else
 	{
-		UE_LOG(LogAppleWebBrowser, Warning, 
-			   TEXT("ApplePlatformWebBrowser received didFailNavigation callback during or after module shutdown, ignoring"));
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didFailNavigation callback during or after module shutdown, ignoring");
 	}
 }
 -(void)webView:(WKWebView *)InWebView didFailProvisionalNavigation : (WKNavigation *)InNavigation withError : (NSError*)InError
@@ -1726,8 +1726,8 @@ private:
 	}
 	else
 	{
-		UE_LOG(LogAppleWebBrowser, Warning, 
-			   TEXT("ApplePlatformWebBrowser received didFailProvisionalNavigation callback during or after module shutdown, ignoring"));
+		UE_LOGF(LogAppleWebBrowser, Warning, 
+			   "ApplePlatformWebBrowser received didFailProvisionalNavigation callback during or after module shutdown, ignoring");
 	}
 }
 #endif

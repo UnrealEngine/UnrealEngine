@@ -17,7 +17,7 @@ TOptional<uint32> GetOpVersionFromOpsetVersion(const FString& OpType, int OpsetV
 	const onnx::OpSchema* OpSchema = onnx::OpSchemaRegistry::Schema(TCHAR_TO_ANSI(*OpType), OpsetVersion);
 	if(OpSchema == nullptr)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("No OpSchema found for operator %s and OpSet version %d."), *OpType, OpsetVersion);
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "No OpSchema found for operator %ls and OpSet version %d.", *OpType, OpsetVersion);
 		return TOptional<uint32>();
 	}
 	return (uint32) OpSchema->SinceVersion();

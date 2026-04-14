@@ -14,13 +14,13 @@ bool FDisplayClusterConsoleExec::Exec(const FDisplayClusterClusterEventJson& InE
 	const FString* const ExecString = InEvent.Parameters.Find("ExecString");
 	if (!ExecString || !ExecString->Len())
 	{
-		UE_LOG(LogDisplayClusterModule, Warning, TEXT("ConsoleExec ignoring cluster event with no ExecString"));
+		UE_LOGF(LogDisplayClusterModule, Warning, "ConsoleExec ignoring cluster event with no ExecString");
 		return false;
 	}
 
 	const FString* const RequestedExecutor = InEvent.Parameters.Find("Executor");
 
-	UE_LOG(LogDisplayClusterModule, Log, TEXT("ConsoleExec cluster event: Executor='%s', ExecString='%s'"), RequestedExecutor ? **RequestedExecutor : TEXT(""), **ExecString);
+	UE_LOGF(LogDisplayClusterModule, Log, "ConsoleExec cluster event: Executor='%ls', ExecString='%ls'", RequestedExecutor ? **RequestedExecutor : TEXT(""), **ExecString);
 
 	if (RequestedExecutor && RequestedExecutor->Len())
 	{
@@ -33,7 +33,7 @@ bool FDisplayClusterConsoleExec::Exec(const FDisplayClusterClusterEventJson& InE
 			}
 		}
 
-		UE_LOG(LogDisplayClusterModule, Warning, TEXT("ConsoleExec couldn't find requested executor: %s"), **RequestedExecutor);
+		UE_LOGF(LogDisplayClusterModule, Warning, "ConsoleExec couldn't find requested executor: %ls", **RequestedExecutor);
 		return false;
 	}
 	else

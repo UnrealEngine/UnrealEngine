@@ -36,7 +36,7 @@ bool CheckNumVertices(TSharedPtr<FMetaHumanCharacterIdentity::FState> InState, i
 	TArray<FVector3f> Vertices = InState->Evaluate().Vertices;
 	if (Vertices.Num() != InExpectedNumVertices)
 	{
-		UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of vertices in FState::Evaluate. Expected %d, got %d."), InExpectedNumVertices, Vertices.Num());
+		UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of vertices in FState::Evaluate. Expected %d, got %d.", InExpectedNumVertices, Vertices.Num());
 		bResult = false;
 	}
 
@@ -51,7 +51,7 @@ bool CheckValues(const TArray<FVector3f> & InNewPositions, const TArray<FVector3
 
 	if (InNewPositions.Num() != InOldPositions.Num())
 	{
-		UE_LOG(LogMetaHumanCoreTechLibTest, Display, TEXT("Unexpected number of %s. Expected %d, got %d."), *InLabel, InOldPositions.Num(), InNewPositions.Num());
+		UE_LOGF(LogMetaHumanCoreTechLibTest, Display, "Unexpected number of %ls. Expected %d, got %d.", *InLabel, InOldPositions.Num(), InNewPositions.Num());
 		bResult = false;
 	}
 	else
@@ -72,14 +72,14 @@ bool CheckValues(const TArray<FVector3f> & InNewPositions, const TArray<FVector3
 
 		if (MaxDiff > InMaxTolerance)
 		{
-			UE_LOG(LogMetaHumanCoreTechLibTest, Display, TEXT("Max difference of %f between point in %s exceeds tolerance of %f for vertex %d"), MaxDiff, *InLabel, InMaxTolerance, MaxDiffInd);
+			UE_LOGF(LogMetaHumanCoreTechLibTest, Display, "Max difference of %f between point in %ls exceeds tolerance of %f for vertex %d", MaxDiff, *InLabel, InMaxTolerance, MaxDiffInd);
 			bResult = false;
 		}
 
 		const float MedianDiff = Diffs[Diffs.Num() / 2];
 		if (MedianDiff > InMedianTolerance)
 		{
-			UE_LOG(LogMetaHumanCoreTechLibTest, Display, TEXT("Median difference of %f between point in %s exceeds tolerance of %f"), MedianDiff, *InLabel, InMedianTolerance);
+			UE_LOGF(LogMetaHumanCoreTechLibTest, Display, "Median difference of %f between point in %ls exceeds tolerance of %f", MedianDiff, *InLabel, InMedianTolerance);
 			bResult = false;
 		}
 	}
@@ -102,7 +102,7 @@ TArray<FVector3f> GetHeadMeshVertices(TSharedPtr<IDNAReader> InDNAReader)
 	}
 	return HeadMeshVertices;
 #else
-	UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("MHC API only works with EditorOnly Data "));
+	UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "MHC API only works with EditorOnly Data ");
 	{
 		return {};
 	}
@@ -128,7 +128,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 		USkeletalMesh* ExampleSkelMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 		if (!ExampleSkelMesh)
 		{
-			UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to load SkeletalMesh asset from path: %s"), *ExampleSkelMeshPath);
+			UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to load SkeletalMesh asset from path: %ls", *ExampleSkelMeshPath);
 			bResult = false;
 		}
 		else
@@ -155,7 +155,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 						TArray<FString> PresetNames = MetaHumanCharacterIdentity.GetPresetNames();
 						if (PresetNames.Num() != ExpectedNumberOfPresets)
 						{
-							UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Incorrect number of presets. Found %d, expected %d"), PresetNames.Num(), ExpectedNumberOfPresets);
+							UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Incorrect number of presets. Found %d, expected %d", PresetNames.Num(), ExpectedNumberOfPresets);
 							bResult = false;
 						}
 
@@ -163,7 +163,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 
 						if (!State)
 						{
-							UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to create FMetaHumaneCharacterIdentity state"));
+							UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to create FMetaHumaneCharacterIdentity state");
 							bResult = false;
 						}
 						else
@@ -175,21 +175,21 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							TArray<FVector3f> NewLandmarks, NewVertices;
 							if (OrigVertices.Num() != ExpectedNumVertices)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of vertices in FState::Evaluate. Expected %d, got %d."), ExpectedNumVertices, OrigVertices.Num());
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of vertices in FState::Evaluate. Expected %d, got %d.", ExpectedNumVertices, OrigVertices.Num());
 								bResult = false;
 							}
 
 							TArray<FVector3f> OrigGizmoPositions = State->EvaluateGizmos(OrigVertices);
 							if (OrigGizmoPositions.Num() != ExpectedNumGizmos)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of gizmo positions in FState::EvaluateGizmos. Expected %d, got %d."), ExpectedNumGizmos, OrigGizmoPositions.Num());
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of gizmo positions in FState::EvaluateGizmos. Expected %d, got %d.", ExpectedNumGizmos, OrigGizmoPositions.Num());
 								bResult = false;
 							}
 
 							TArray<FVector3f> OrigLandmarks = State->EvaluateLandmarks(OrigVertices);
 							if (OrigLandmarks.Num() != ExpectedNumLandmarks)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks, OrigLandmarks.Num());
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d.", ExpectedNumLandmarks, OrigLandmarks.Num());
 								bResult = false;
 							}
 
@@ -198,7 +198,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							NewLandmarks = State->EvaluateLandmarks(OrigVertices);
 							if (NewLandmarks.Num() != ExpectedNumLandmarks + 2) // note that 2 landmarks are added due to use of symmetry
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d.", ExpectedNumLandmarks + 2, NewLandmarks.Num());
 								bResult = false;
 							}
 
@@ -210,7 +210,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							NewLandmarks = State->EvaluateLandmarks(OrigVertices);
 							if (NewLandmarks.Num() != ExpectedNumLandmarks + 2)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d.", ExpectedNumLandmarks + 2, NewLandmarks.Num());
 								bResult = false;
 							}
 
@@ -225,7 +225,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							NewLandmarks = State->EvaluateLandmarks(OrigVertices);
 							if (NewLandmarks.Num() != ExpectedNumLandmarks + 2)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d."), ExpectedNumLandmarks + 2, NewLandmarks.Num());
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of landmarks in FState::EvaluateLandmarks. Expected %d, got %d.", ExpectedNumLandmarks + 2, NewLandmarks.Num());
 								bResult = false;
 							}
 
@@ -297,7 +297,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								bResult &= bCompare;
 								if (!bCompare)
 								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Deserialized face state vertices does not match original face state"));
+									UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Deserialized face state vertices does not match original face state");
 								}
 
 								TArray<FVector3f> OrigVertexNormals = State->Evaluate().VertexNormals;
@@ -306,12 +306,12 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								bResult &= bCompare;
 								if (!bCompare)
 								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Deserialized face state vertex normals does not match original face state"));
+									UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Deserialized face state vertex normals does not match original face state");
 								}
 							}
 							else
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to deserialize the face state"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to deserialize the face state");
 								bResult = false;
 							}
 
@@ -322,7 +322,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							State->GetGizmoScale(/*InGizmoIndex*/1, GotGizmoScale);
 							if (FMath::Abs(GizmoScale - GotGizmoScale) > 0.000001f)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected GizmoScale does not match actual GizmoScale"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected GizmoScale does not match actual GizmoScale");
 								bResult = false;
 							}
 
@@ -332,7 +332,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							const float GotFaceScale = State->GetFaceScale();
 							if (FMath::Abs(FaceScale - GotFaceScale) > 0.000001f)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected FaceScale does not match actual FaceScale"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected FaceScale does not match actual FaceScale");
 								bResult = false;
 							}
 
@@ -343,7 +343,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							const float ExpectedGlobalScale = 0.9f; // same as for face scale above in this case
 							if (!bGotGlobalScale || FMath::Abs(ExpectedGlobalScale - GotGlobalScale) > 0.000001f)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to get GlobalScale which matches expected GlobalScale"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to get GlobalScale which matches expected GlobalScale");
 								bResult = false;
 							}
 
@@ -352,7 +352,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							State->GetModelIdentifier(ModelIdentifier);
 							if (ModelIdentifier.IsEmpty())
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a non-empty ModelIdentifier"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected a non-empty ModelIdentifier");
 								bResult = false;
 							}
 
@@ -365,7 +365,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							int32 VertexID = State->SelectFaceVertex(Origin, Direction, Vertex, Normal);
 							if (VertexID == -1)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected face vertex not of -1"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected a value for selected face vertex not of -1");
 								bResult = false;
 							}
 
@@ -373,7 +373,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							VertexID = State->SelectFaceVertex(Origin, Direction, Vertex, Normal);
 							if (VertexID != -1)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected face vertex of -1"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected a value for selected face vertex of -1");
 								bResult = false;
 							}
 
@@ -381,13 +381,13 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							const int32 NumHFVariants = State->GetNumHighFrequencyVariants();
 							if (NumHFVariants == ExpectedNumberOfPresets)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Number of HF varients is incorrect"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Number of HF varients is incorrect");
 								bResult = false;
 							}
 							State->SetHighFrequencyVariant(4);
 							if (State->GetHighFrequencyVariant() != 4)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("High Frequency variant is incorrect"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "High Frequency variant is incorrect");
 								bResult = false;
 							}
 
@@ -395,13 +395,13 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							const int32 NumEyelashVariants = State->GetVariantsCount("eyelashes");
 							if (NumEyelashVariants != 6)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of eyelash variants"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of eyelash variants");
 								bResult = false;
 							}
 							const int32 NumTeethVariants = State->GetVariantsCount("teeth");
 							if (NumTeethVariants != 23)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of eyelash variants"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of eyelash variants");
 								bResult = false;
 							}
 
@@ -422,7 +422,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 							const int32 ExpectedNumCoefficients = 1397;
 							if (Coefficients.Num() != ExpectedNumCoefficients)
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of Coefficients"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of Coefficients");
 								bResult = false;
 							}
 
@@ -464,7 +464,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								FMath::Abs(Settings.GlobalHighFrequencyScale() - Settings2.GlobalHighFrequencyScale()) > Tolerance ||
 								Settings.UseBodyDeltaInEvaluation() != Settings2.UseBodyDeltaInEvaluation())
 							{
-								UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Get/SetSettings gives unexpected result"));
+								UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Get/SetSettings gives unexpected result");
 								bResult = false;
 							}
 
@@ -488,7 +488,7 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								FString FullPath = FPaths::Combine(TestDirectoryPath, RequiredFiles[Index]);
 								if (!FPlatformFileManager::Get().GetPlatformFile().FileExists(*FullPath))
 								{
-									UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("In WriteDebugAutoriggingData function, expected file %s does not exist"), *FullPath);
+									UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "In WriteDebugAutoriggingData function, expected file %ls does not exist", *FullPath);
 									bResult = false;
 								}
 							}
@@ -527,26 +527,26 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 					}
 					else
 					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to initialize MetaHumanCharacterIdentity"));
+						UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to initialize MetaHumanCharacterIdentity");
 						bResult = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to find plugin directory"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to find plugin directory");
 					bResult = false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to extract UDNAAsset data from SkeletalMesh asset from path: %s"), *ExampleSkelMeshPath);
+				UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to extract UDNAAsset data from SkeletalMesh asset from path: %ls", *ExampleSkelMeshPath);
 				bResult = false;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected test: %s"), *InParameters);
+		UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected test: %ls", *InParameters);
 		bResult = false;
 	}
 
@@ -588,7 +588,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const TArray<FVector3f> Gizmos = State->GetRegionGizmos();
 				if (Gizmos.Num() != 27)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of gizmos"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of gizmos");
 					bResult = false;
 			 	}
 
@@ -596,14 +596,14 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const TArray<PhysicsBodyVolume> PhysicsVolumesThigh = State->GetPhysicsBodyVolumes(FName(TEXT("thigh_l")));
 				if (PhysicsVolumesThigh.Num() != 1)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of physics volumes for thigh_l"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of physics volumes for thigh_l");
 					bResult = false;
 				}
 
 				const TArray<PhysicsBodyVolume> PhysicsVolumesSpine04 = State->GetPhysicsBodyVolumes(FName(TEXT("spine_04")));
 				if (PhysicsVolumesSpine04.Num() != 2)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of physics volumes for spine_04"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of physics volumes for spine_04");
 					bResult = false;
 				}
 
@@ -614,7 +614,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 				if (Constraints.Num() != ExpectedNumConstraints || State->GetNumberOfConstraints() != ExpectedNumConstraints)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of body constraints"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of body constraints");
 					bResult = false;
 				}
 
@@ -622,7 +622,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				{
 					if (Constraints[Constraint].bIsActive)
 					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expect all constraints to be inactive initially"));
+						UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expect all constraints to be inactive initially");
 						bResult = false;
 					}
 				}
@@ -632,7 +632,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const int32 ExpectedNumVertices = 73823;
 				if (OrigVerticesAndNormals.Vertices.Num() != ExpectedNumVertices || OrigVerticesAndNormals.VertexNormals.Num() != ExpectedNumVertices)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of vertices or vertex normals from evaluated state"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of vertices or vertex normals from evaluated state");
 					bResult = false;
 				}
 
@@ -646,13 +646,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				bool bVerticesSame = CheckValues(OrigVerticesAndNormals.Vertices, UpdatedVerticesAndNormals.Vertices, FString(TEXT("body state vertices")), 0.001f, 0.001f);
 				if (bVerticesSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertices to be different and they are the same"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertices to be different and they are the same");
 					bResult = false;
 				}				
 				bool bVertexNormalsSame = CheckValues(OrigVerticesAndNormals.VertexNormals, UpdatedVerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.001f, 0.001f);
 				if (bVertexNormalsSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertex normals to be different and they are the same"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertex normals to be different and they are the same");
 					bResult = false;
 				}
 
@@ -663,13 +663,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				bVerticesSame = CheckValues(OrigVerticesAndNormals.Vertices, UpdatedVerticesAndNormals.Vertices, FString(TEXT("body state vertices")), 0.01f, 0.01f);
 				if (!bVerticesSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertices to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertices to be the same and they are different");
 					bResult = false;
 				}
 				bVertexNormalsSame = CheckValues(OrigVerticesAndNormals.VertexNormals, UpdatedVerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.01f, 0.01f);
 				if (!bVertexNormalsSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertex normals to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertex normals to be the same and they are different");
 					bResult = false;
 				}
 
@@ -682,14 +682,14 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const float ActualMeasurement = State->GetMeasurement(5);
 				if (FMath::Abs(TargetMeasurement - ActualMeasurement) > 0.5f) // seem to have to use quite a large tolerance here
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected calculated measurement %f to be similar to target measurement %f and it is not"), ActualMeasurement, TargetMeasurement);
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected calculated measurement %f to be similar to target measurement %f and it is not", ActualMeasurement, TargetMeasurement);
 					bResult = false;
 				}
 
 				const TArray<FVector> ContourVertices = State->GetContourVertices(5);
 				if (ContourVertices.IsEmpty())
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected measurement contour vertices to contain values and it does not"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected measurement contour vertices to contain values and it does not");
 					bResult = false;
 				}
 
@@ -699,14 +699,14 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const bool bArchived = State->Serialize(Archive);
 				if (!bArchived)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to archive state"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to archive state");
 					bResult = false;
 				}
 				TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> State2 = MetaHumanCharacterBodyIdentity.CreateState();
 				const bool bRestored = State2->Deserialize(Archive);
 				if (!bRestored)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to restore state"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to restore state");
 					bResult = false;
 				}
 
@@ -714,13 +714,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				bVerticesSame = CheckValues(BeforeArchiveVerticesAndNormals.Vertices, AfterArchiveVerticesAndNormals.Vertices, FString(TEXT("body state vertices")), 0.01f, 0.01f);
 				if (!bVerticesSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertices to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertices to be the same and they are different");
 					bResult = false;
 				}
 				bVertexNormalsSame = CheckValues(BeforeArchiveVerticesAndNormals.VertexNormals, AfterArchiveVerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.01f, 0.01f);
 				if (!bVertexNormalsSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertex normals to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertex normals to be the same and they are different");
 					bResult = false;
 				}
 
@@ -731,13 +731,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				bVerticesSame = CheckValues(OrigVerticesAndNormals.Vertices, ResetVerticesAndNormals.Vertices, FString(TEXT("body state vertices")), 0.01f, 0.01f);
 				if (!bVerticesSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertices to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertices to be the same and they are different");
 					bResult = false;
 				}
 				bVertexNormalsSame = CheckValues(OrigVerticesAndNormals.VertexNormals, ResetVerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.01f, 0.01f);
 				if (!bVertexNormalsSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertex normals to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertex normals to be the same and they are different");
 					bResult = false;
 				}
 
@@ -746,21 +746,21 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const float ActualGlobalDeltaScale = State->GetGlobalDeltaScale();
 				if (FMath::Abs(GlobalDeltaScale - ActualGlobalDeltaScale) > 0.00001f) 
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected global delta scale different from actual global delta scale"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected global delta scale different from actual global delta scale");
 					bResult = false;
 				}
 
 				const TArray<int32> NumVerticesPerLOD = State->GetNumVerticesPerLOD();
 				if (NumVerticesPerLOD.Num() != 4 || NumVerticesPerLOD[0] != 54412 || NumVerticesPerLOD[1] != 13575 || NumVerticesPerLOD[2] != 4597 || NumVerticesPerLOD[3] != 1239)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of vertices per LOD result"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of vertices per LOD result");
 					bResult = false;
 				}
 
 				const TArray<int32> TriangleIndices = State->GetTrianglesIndices();
 				if (TriangleIndices.Num() != 326460)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of triangle indices"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of triangle indices");
 					bResult = false;
 				}
 
@@ -769,7 +769,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const FVector3f ExpectedVertex = { -20.9420f, 13.3903, 1.4788f };
 				if (FMath::Abs((Vertex - ExpectedVertex).Length()) > 0.001f)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("GetVertex function returns unexpected value"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "GetVertex function returns unexpected value");
 					bResult = false;
 				}
 
@@ -777,7 +777,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const int32 NumJoints = State->GetNumberOfJoints();
 				if (NumJoints != 342)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("GetNumberOfJoints function returns unexpected value"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "GetNumberOfJoints function returns unexpected value");
 					bResult = false;
 				}
 
@@ -785,7 +785,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const TArray<FMatrix44f> BindPose = State->CopyBindPose();
 				if (BindPose.Num() != NumJoints)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("CopyBindPose returned array of unexpected size"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "CopyBindPose returned array of unexpected size");
 					bResult = false;
 				}
 				
@@ -793,7 +793,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				const TArray<FMatrix44f> ComponentPose = State->CopyComponentPose();
 				if (ComponentPose.Num() != NumJoints)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("CopyComponentPose returned array of unexpected size"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "CopyComponentPose returned array of unexpected size");
 					bResult = false;
 				}
 				
@@ -819,7 +819,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				State->CopyCombinedModelVertexInfluenceWeights(VertexInfluenceWeights);
 				if (VertexInfluenceWeights.Num() != NumVerticesPerLOD.Num())
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected number of vertex influence weights"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected number of vertex influence weights");
 					bResult = false;
 				}
 
@@ -831,7 +831,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 						if (VertexInfluenceWeights[Index].Value[Weight].Row < 0 || VertexInfluenceWeights[Index].Value[Weight].Row >= VertexInfluenceWeights[Index].Key ||
 							VertexInfluenceWeights[Index].Value[Weight].Col < 0 || VertexInfluenceWeights[Index].Value[Weight].Col >= NumJoints)
 						{
-							UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("VertexInfluenceWeight is out of range"));
+							UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "VertexInfluenceWeight is out of range");
 							bResult = false;
 						}
 					}
@@ -877,13 +877,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				bVerticesSame = CheckValues(NewStateVerticesAndNormals.Vertices, State2VerticesAndNormals.Vertices, FString(TEXT("body state vertices")), 0.001f, 0.001f);
 				if (!bVerticesSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertices to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertices to be the same and they are different");
 					bResult = false;
 				}
 				bVertexNormalsSame = CheckValues(NewStateVerticesAndNormals.VertexNormals, State2VerticesAndNormals.VertexNormals, FString(TEXT("body state vertex normals")), 0.002f, 0.001f);
 				if (!bVertexNormalsSame)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected vertex normals to be the same and they are different"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected vertex normals to be the same and they are different");
 					bResult = false;
 				}
 
@@ -896,7 +896,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 				if (BodyType != EMetaHumanBodyType::BlendableBody)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expecting BlendableBody type"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expecting BlendableBody type");
 					bResult = false;
 				}
 
@@ -906,7 +906,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 				if (BodyType != EMetaHumanBodyType::f_tal_nrw)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expecting f_tal_nrw type"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expecting f_tal_nrw type");
 					bResult = false;
 				}
 
@@ -915,7 +915,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				BodyType = State->GetMetaHumanBodyType();
 				if (BodyType != EMetaHumanBodyType::BlendableBody)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expecting BlendableBody type"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expecting BlendableBody type");
 					bResult = false;
 				}
 
@@ -936,7 +936,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 
 					if (Measurements.Num() != ExpectedNumMeasurements)
 					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Number of measurements does not match expected number"));
+						UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Number of measurements does not match expected number");
 						bResult = false;
 					}
 					// NB we are not doing any numerical comparisons here, just exercising the functions
@@ -984,14 +984,14 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					// Run conform
 					if (!State->ConformTarget(TargetParams))
 					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Conform target failed"));
+						UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Conform target failed");
 						bResult = false;
 					}
 					
 					// Check iteration callback
 					if (!bIterationCalled)
 					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Conform iteration callback failed"));
+						UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Conform iteration callback failed");
 						bResult = false;
 					}
 					
@@ -1000,7 +1000,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					Params.ConformTargetMesh.BodyVertexIndices = VertexIndices;
 					if (!State->RefineVerticesToTarget(Params))
 					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Refine vertices failed"));
+						UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Refine vertices failed");
 						bResult = false;
 					}
 				}
@@ -1014,7 +1014,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				int32 VertexID = State->SelectVertex(Origin, Direction, BodyVertex, Normal);
 				if (VertexID == -1)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected body vertex not of -1"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected a value for selected body vertex not of -1");
 					bResult = false;
 				}
 
@@ -1022,13 +1022,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 				VertexID = State->SelectVertex(Origin, Direction, BodyVertex, Normal);
 				if (VertexID != -1)
 				{
-					UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Expected a value for selected body vertex of -1"));
+					UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Expected a value for selected body vertex of -1");
 					bResult = false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to initialize MetaHumanCharacterBodyIdentity"));
+				UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Failed to initialize MetaHumanCharacterBodyIdentity");
 				bResult = false;
 			}
 		}
@@ -1036,7 +1036,7 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Unexpected test: %s"), *InParameters);
+		UE_LOGF(LogMetaHumanCoreTechLibTest, Error, "Unexpected test: %ls", *InParameters);
 		bResult = false;
 	}
 

@@ -103,7 +103,7 @@ bool UDisplayClusterNetDriver::InitListen(FNetworkNotify* InNotify, FURL& Listen
 
 		if (!FDisplayClusterNetDriverHelper::GetRequiredArguments(ListenURL, ClusterIdString, NodeId, NodePortString, ClusterNodesNumString))
 		{
-			UE_LOG(LogDisplayClusterNetDriver, Warning, TEXT("InitListen:: Can't get required URL arguments"));
+			UE_LOGF(LogDisplayClusterNetDriver, Warning, "InitListen:: Can't get required URL arguments");
 
 			return Super::InitListen(InNotify, ListenURL, bReuseAddressAndPort, Error);
 		}
@@ -119,7 +119,7 @@ bool UDisplayClusterNetDriver::InitListen(FNetworkNotify* InNotify, FURL& Listen
 			ListenClusterId = ClusterId;
 			ListenClusterNodesNum = FCString::Atoi(ClusterNodesNumString);
 
-			UE_LOG(LogDisplayClusterNetDriver, Verbose, TEXT("Registered primary node for cluster [%u] node [%s:%u]"), ClusterId, *NodeAddress, NodePort);
+			UE_LOGF(LogDisplayClusterNetDriver, Verbose, "Registered primary node for cluster [%u] node [%ls:%u]", ClusterId, *NodeAddress, NodePort);
 		}
 	}
 
@@ -139,7 +139,7 @@ void UDisplayClusterNetDriver::TickDispatch(float DeltaTime)
 	// Register binary client when ALL nodes connected
 	if (!bClusterHasConnected)
 	{
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Primary Node connections = [%u]"), PrimaryNodeConnections.Num());
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Primary Node connections = [%u]", PrimaryNodeConnections.Num());
 
 		if (World->GetNetMode() == NM_ListenServer && (ListenClusterNodesNum == NodeConnections.Num() + 1))
 		{
@@ -159,13 +159,13 @@ void UDisplayClusterNetDriver::TickDispatch(float DeltaTime)
 
 			if (PrimaryNodeConnectionIt->ClusterNodesNum != ClusterNodeConnections.Num())
 			{
-				UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("PrimaryNodeConnectionIt->ClusterNodesNum = [%u], ClusterNodeConnections.Num() = [%u]"), PrimaryNodeConnectionIt->ClusterNodesNum, ClusterNodeConnections.Num());
+				UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "PrimaryNodeConnectionIt->ClusterNodesNum = [%u], ClusterNodeConnections.Num() = [%u]", PrimaryNodeConnectionIt->ClusterNodesNum, ClusterNodeConnections.Num());
 				continue;
 			}
 
 			if (ClusterNetworkDriverHelper->RegisterClusterEventsBinaryClient(PrimaryNodeConnectionIt->ClusterId, PrimaryNodeConnectionIt->NodeAddress, PrimaryNodeConnectionIt->NodePort))
 			{
-				UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Registered primary node for cluster [%u] node [%s]"), PrimaryNodeConnectionIt->ClusterId, *PrimaryNodeConnectionIt->NodeName);
+				UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Registered primary node for cluster [%u] node [%ls]", PrimaryNodeConnectionIt->ClusterId, *PrimaryNodeConnectionIt->NodeName);
 			}
 
 			bClusterHasConnected = NotifyClusterAsReadyForSync(PrimaryNodeConnectionIt->ClusterId);
@@ -192,7 +192,7 @@ void UDisplayClusterNetDriver::RemoveNodeConnection(UDisplayClusterNetConnection
 	{
 		if (ClusterNetworkDriverHelper->RemoveClusterEventsBinaryClient(NetConnection->ClusterId))
 		{
-			UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Removed primary node for cluster [%u] node [%s]"), NetConnection->ClusterId, *NetConnection->NodeName);
+			UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Removed primary node for cluster [%u] node [%ls]", NetConnection->ClusterId, *NetConnection->NodeName);
 		}
 
 		PrimaryNodeConnections.Remove(NetConnection);
@@ -236,13 +236,13 @@ void UDisplayClusterNetDriver::HandleEvent(FDisplayClusterClusterEventBinary con
 
 	if (ClusterServerConnection == nullptr)
 	{
-		UE_LOG(LogDisplayClusterNetDriver, Error, TEXT("HandleEvent: Can't cast NetConnection to DriverClusterNetConnection"));
+		UE_LOGF(LogDisplayClusterNetDriver, Error, "HandleEvent: Can't cast NetConnection to DriverClusterNetConnection");
 		return;
 	}
 
 	if (InEvent.EventId == NodeSyncEvent)
 	{
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("[StartSynchronousMode] command received"));
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "[StartSynchronousMode] command received");
 
 		// Client received command to start synchrosonus packets processing
 		ClusterServerConnection->bSynchronousMode = true;
@@ -256,10 +256,10 @@ void UDisplayClusterNetDriver::HandleEvent(FDisplayClusterClusterEventBinary con
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterNetDriver, Error, TEXT("Can't reset internal idle mode, GEngine is not UDisplayClusterGameEngine instance"));
+			UE_LOGF(LogDisplayClusterNetDriver, Error, "Can't reset internal idle mode, GEngine is not UDisplayClusterGameEngine instance");
 		}
 
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Client node self-introducing: %u"), ClusterServerConnection->ClientId);
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Client node self-introducing: %u", ClusterServerConnection->ClientId);
 	}
 
 	if (InEvent.EventId == PacketSyncEvent)
@@ -283,7 +283,7 @@ void UDisplayClusterNetDriver::HandleEvent(FDisplayClusterClusterEventBinary con
 				// Client has received a command to process packet with given ID
 				FMemory::Memcpy(&CommandPacketId, RawData + ReadOffset + sizeof(CommandClientId), sizeof(CommandPacketId));
 
-				UE_LOG(LogDisplayClusterNetDriver, Verbose, TEXT("[ProcessPacket %i] command received"), CommandPacketId);
+				UE_LOGF(LogDisplayClusterNetDriver, Verbose, "[ProcessPacket %i] command received", CommandPacketId);
 
 				ClusterServerConnection->ProcessPacket(CommandPacketId);
 
@@ -315,7 +315,7 @@ void UDisplayClusterNetDriver::TickFlush(float DeltaSeconds)
 			bSkipServerReplicateActors = (SyncConnections.Num() != ClusterNumNodes);
 		}
 
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("bSkipServerReplicateActors %u; ClusterNumNodes: %d, SyncConnections.Num(): %d"), bSkipServerReplicateActors,
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "bSkipServerReplicateActors %u; ClusterNumNodes: %d, SyncConnections.Num(): %d", bSkipServerReplicateActors,
 			ClusterNumNodes, SyncConnections.Num());
 	}
 
@@ -395,7 +395,7 @@ void UDisplayClusterNetDriver::TickFlush(float DeltaSeconds)
 			// Get size of queue. Size will be the same for each Connection
 			NumPacketsInQueue = ChannelPacketQueue.Num();
 
-			UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Client %u; Packet %i sent, %i acked"), ConnectionUniqueId, LastOutPacketId, SyncConnectionIt->OutAckPacketId);
+			UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Client %u; Packet %i sent, %i acked", ConnectionUniqueId, LastOutPacketId, SyncConnectionIt->OutAckPacketId);
 		}
 	}
 
@@ -451,7 +451,7 @@ void UDisplayClusterNetDriver::TickFlush(float DeltaSeconds)
 				}
 			}
 
-			UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Client %u; [ProcessPacket %i] command sent"), SyncConnection->ClientId, ReadyForProcessingPacket);
+			UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Client %u; [ProcessPacket %i] command sent", SyncConnection->ClientId, ReadyForProcessingPacket);
 		}
 
 		// Generate cluster event
@@ -680,7 +680,7 @@ bool UDisplayClusterNetDriver::NotifyClusterAsReadyForSync(int32 ClusterId)
 			SyncConnections.Add(ClusterNodeConnectionIt);
 		}
 		
-		UE_LOG(LogDisplayClusterNetDriver, VeryVerbose, TEXT("Setting synchronous mode in cluster [%u]"), ClusterId);
+		UE_LOGF(LogDisplayClusterNetDriver, VeryVerbose, "Setting synchronous mode in cluster [%u]", ClusterId);
 
 		return true;
 	}

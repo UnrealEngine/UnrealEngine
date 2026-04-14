@@ -67,7 +67,7 @@ TFuture<UWebAPIOperationObject::FRawResponse> UWebAPIOperationObject::RequestInt
 	
 	if(!HttpRequest->ProcessRequest())
 	{
-		UE_LOG(LogWebAPI, Warning, TEXT("Error processing HttpRequest"));
+		UE_LOGF(LogWebAPI, Warning, "Error processing HttpRequest");
 	}
 
     return Promise->GetFuture();

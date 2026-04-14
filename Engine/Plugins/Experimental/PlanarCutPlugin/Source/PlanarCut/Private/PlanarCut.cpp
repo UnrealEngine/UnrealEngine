@@ -1668,7 +1668,7 @@ int32 MergeBones(
 		}
 		if (BestNbrIdx == INDEX_NONE)
 		{
-			UE_LOG(LogPlanarCut, Warning, TEXT("Couldn't fix Bone %d: No neighbors found in proximity graph"), SmallIdx);
+			UE_LOGF(LogPlanarCut, Warning, "Couldn't fix Bone %d: No neighbors found in proximity graph", SmallIdx);
 			continue;
 		}
 

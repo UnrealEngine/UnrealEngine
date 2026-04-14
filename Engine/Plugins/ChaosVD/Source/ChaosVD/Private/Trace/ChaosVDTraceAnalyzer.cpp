@@ -284,7 +284,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 			{
 				// This can happen during live debugging as we miss some of the events at the beginning.
 				// Loading a trace file that was recorded as part of a live session, will have the same issue.
-				UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] FailedToProcess Binary Data with ID [%d]"), ANSI_TO_TCHAR(__FUNCTION__), DataID);
+				UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] FailedToProcess Binary Data with ID [%d]", ANSI_TO_TCHAR(__FUNCTION__), DataID);
 			}
 
 			break;
@@ -332,7 +332,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		{
 			if (EventData.GetValue<bool>("bUsingAutoRTFM"))
 			{
-				UE_LOG(LogChaosVDEditor, Log, TEXT("Processing recording was made with AutoRTFM enabled. "));
+				UE_LOGF(LogChaosVDEditor, Log, "Processing recording was made with AutoRTFM enabled. ");
 			}
 
 			break;

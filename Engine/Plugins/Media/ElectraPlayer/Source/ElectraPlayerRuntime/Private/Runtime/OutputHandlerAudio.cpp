@@ -715,7 +715,7 @@ namespace Electra
 							FSampleBlockInfo si = SampleBlockInfos[0];
 							SampleBlockInfos.RemoveAt(0);
 							NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
-//UE_LOG(LogTemp, Log, TEXT("%lld (%lld): %u -> %u"), (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
+//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
 							PullOutput(NewSample, NumCurrentFrames);
 							OutProcessedSamples.Emplace(MoveTemp(NewSample));
 							bGotSample = true;
@@ -762,7 +762,7 @@ namespace Electra
 						FSampleBlockInfo si = SampleBlockInfos[0];
 						SampleBlockInfos.RemoveAt(0);
 						NewSample->SetParameters(si.SampleRate, si.Timestamp, si.Duration);
-//UE_LOG(LogTemp, Log, TEXT("%lld (%lld): %u -> %u"), (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
+//UE_LOGF(LogTemp, Log, "%lld (%lld): %u -> %u", (long long int)si.Timestamp.GetTime().GetTicks(), (long long int)si.Duration.GetTicks(), si.NumFrames, NumCurrentFrames);
 						PullOutput(NewSample, NumCurrentFrames);
 						OutProcessedSamples.Emplace(MoveTemp(NewSample));
 						break;

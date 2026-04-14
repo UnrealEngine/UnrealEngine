@@ -55,7 +55,7 @@ UEditorValidator_Material::UEditorValidator_Material()
 
 			if (!bValidShaderPlatform)
 			{
-				UE_LOG(LogContentValidation, Warning, TEXT("Material asset validation shader platform '%s' is not available, skipping."), *Config.ShaderPlatform.Name.ToString());
+				UE_LOGF(LogContentValidation, Warning, "Material asset validation shader platform '%ls' is not available, skipping.", *Config.ShaderPlatform.Name.ToString());
 				continue;
 			}
 
@@ -263,7 +263,7 @@ EDataValidationResult UEditorValidator_Material::ValidateLoadedAsset_Implementat
 	{
 		if (!Resource->IsCompilationFinished())
 		{
-			UE_LOG(LogContentValidation, Warning, TEXT("Shader compilation was expected to be finished, but was not finished."));
+			UE_LOGF(LogContentValidation, Warning, "Shader compilation was expected to be finished, but was not finished.");
 		}
 
 		TArray<FName>* ShaderPlatformNames = ResourceToShaderPlatformNames.Find(Resource);

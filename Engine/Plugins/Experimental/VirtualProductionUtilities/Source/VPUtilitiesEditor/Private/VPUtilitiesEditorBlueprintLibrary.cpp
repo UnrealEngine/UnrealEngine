@@ -20,14 +20,14 @@ AVPEditorTickableActorBase* UVPUtilitiesEditorBlueprintLibrary::SpawnVPEditorTic
 {
 	if (ActorClass.Get() == nullptr)
 	{
-		UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("VPUtilitiesEditorBlueprintLibrary::SpawnVPEditorTickableActor - The ActorClass is invalid"));
+		UE_LOGF(LogVPUtilitiesEditor, Warning, "VPUtilitiesEditorBlueprintLibrary::SpawnVPEditorTickableActor - The ActorClass is invalid");
 		return nullptr;
 	}
 
 	UWorld* World = ContextObject ? ContextObject->GetWorld() : nullptr;
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("VPUtilitiesEditorBlueprintLibrary::SpawnVPEditorTickableActor - The ContextObject is invalid."));
+		UE_LOGF(LogVPUtilitiesEditor, Warning, "VPUtilitiesEditorBlueprintLibrary::SpawnVPEditorTickableActor - The ContextObject is invalid.");
 		return nullptr;
 	}
 
@@ -41,14 +41,14 @@ AVPTransientEditorTickableActorBase* UVPUtilitiesEditorBlueprintLibrary::SpawnVP
 {
 	if (ActorClass.Get() == nullptr)
 	{
-		UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("VPUtilitiesEditorBlueprintLibrary::SpawnVPTransientEditorTickableActor - The ActorClass is invalid"));
+		UE_LOGF(LogVPUtilitiesEditor, Warning, "VPUtilitiesEditorBlueprintLibrary::SpawnVPTransientEditorTickableActor - The ActorClass is invalid");
 		return nullptr;
 	}
 
 	UWorld* World = ContextObject ? ContextObject->GetWorld() : nullptr;
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("VPUtilitiesEditorBlueprintLibrary::SpawnVPTransientEditorTickableActor - The ContextObject is invalid."));
+		UE_LOGF(LogVPUtilitiesEditor, Warning, "VPUtilitiesEditorBlueprintLibrary::SpawnVPTransientEditorTickableActor - The ContextObject is invalid.");
 		return nullptr;
 	}
 
@@ -86,7 +86,7 @@ UTexture* UVPUtilitiesEditorBlueprintLibrary::ImportSnapshotTexture(FString File
 	TArray<uint8> TextureData;
 	if (!(FFileHelper::LoadFileToArray(TextureData, *FileName) && TextureData.Num() > 0))
 	{
-		UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("Unable to find Texture file %s"), *FileName);
+		UE_LOGF(LogVPUtilitiesEditor, Warning, "Unable to find Texture file %ls", *FileName);
 	}
 	else
 	{

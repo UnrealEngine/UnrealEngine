@@ -951,12 +951,12 @@ void FRemoteControlModule::StartupModule()
 			if (bEnable)
 			{
 				RegisterLocalForwardingInterceptor();
-				UE_LOG(LogRemoteControl, Log, TEXT("Local Forwarding Interception is enabled."));
+				UE_LOGF(LogRemoteControl, Log, "Local Forwarding Interception is enabled.");
 			}
 			else
 			{
 				UnregisterLocalForwardingInterceptor();
-				UE_LOG(LogRemoteControl, Log, TEXT("Local Forwarding Interception is disabled."));
+				UE_LOGF(LogRemoteControl, Log, "Local Forwarding Interception is disabled.");
 			}
 		}),
 		ECVF_Default
@@ -1328,7 +1328,7 @@ bool FRemoteControlModule::ResolveCall(const FString& ObjectPath, const FString&
 
 bool FRemoteControlModule::InvokeCall(FRCCall& InCall, ERCPayloadType InPayloadType, const TArray<uint8>& InInterceptPayload)
 {
-	UE_LOG(LogRemoteControl, VeryVerbose, TEXT("Invoke function"));
+	UE_LOGF(LogRemoteControl, VeryVerbose, "Invoke function");
 
 	if (InCall.IsValid())
 	{
@@ -1352,7 +1352,7 @@ bool FRemoteControlModule::InvokeCall(FRCCall& InCall, ERCPayloadType InPayloadT
 				if (Interceptor)
 				{
 					// Update response flag
-					UE_LOG(LogRemoteControl, VeryVerbose, TEXT("Invoke function - Intercepted"));
+					UE_LOGF(LogRemoteControl, VeryVerbose, "Invoke function - Intercepted");
 					bShouldIntercept |= (Interceptor->InvokeCall(FunctionMetadata) == ERCIResponse::Intercept);
 				}
 			}
@@ -1724,7 +1724,7 @@ void FRemoteControlModule::SnapshotOrEndTransaction(FRCObjectReference& ObjectRe
 bool FRemoteControlModule::SetObjectProperties(const FRCObjectReference& ObjectAccess, IStructDeserializerBackend& Backend, ERCPayloadType InPayloadType, const TArray<uint8>& InPayload, ERCModifyOperation Operation, const ERCModifyOperationFlags ModifyOperationFlags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRemoteControlModule::SetObjectProperties);
-	UE_LOG(LogRemoteControl, VeryVerbose, TEXT("Set Object Properties"));
+	UE_LOGF(LogRemoteControl, VeryVerbose, "Set Object Properties");
 
 	// Check the replication path before applying property values
 	if (InPayload.Num() != 0 && ObjectAccess.Object.IsValid())
@@ -1789,7 +1789,7 @@ bool FRemoteControlModule::SetObjectProperties(const FRCObjectReference& ObjectA
 			if (Interceptor)
 			{
 				// Update response flag
-				UE_LOG(LogRemoteControl, VeryVerbose, TEXT("Set Object Properties - Intercepted"));
+				UE_LOGF(LogRemoteControl, VeryVerbose, "Set Object Properties - Intercepted");
 				bShouldIntercept |= (Interceptor->SetObjectProperties(PropsMetadata) == ERCIResponse::Intercept);
 			}
 		}
@@ -1932,7 +1932,7 @@ bool FRemoteControlModule::SetObjectProperties(const FRCObjectReference& ObjectA
 bool FRemoteControlModule::AppendToObjectArrayProperty(const FRCObjectReference& ObjectAccess, IStructDeserializerBackend& Backend, ERCPayloadType InPayloadType, const TArray<uint8>& InPayload)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRemoteControlModule::AppendToObjectArrayProperty);
-	UE_LOG(LogRemoteControl, VeryVerbose, TEXT("Append to Object Array Property"));
+	UE_LOGF(LogRemoteControl, VeryVerbose, "Append to Object Array Property");
 
 	return AddToArrayProperty(ObjectAccess, Backend, [](FScriptArrayHelper& ArrayHelper)
 	{
@@ -1943,7 +1943,7 @@ bool FRemoteControlModule::AppendToObjectArrayProperty(const FRCObjectReference&
 bool FRemoteControlModule::InsertToObjectArrayProperty(int32 Index, const FRCObjectReference& ObjectAccess, IStructDeserializerBackend& Backend, ERCPayloadType InPayloadType, const TArray<uint8>& InPayload)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRemoteControlModule::InsertToObjectArrayProperty);
-	UE_LOG(LogRemoteControl, VeryVerbose, TEXT("Insert to Object Array Property"));
+	UE_LOGF(LogRemoteControl, VeryVerbose, "Insert to Object Array Property");
 
 	return AddToArrayProperty(ObjectAccess, Backend, [Index](FScriptArrayHelper& ArrayHelper)
 	{
@@ -1960,7 +1960,7 @@ bool FRemoteControlModule::InsertToObjectArrayProperty(int32 Index, const FRCObj
 bool FRemoteControlModule::RemoveFromObjectArrayProperty(int32 Index, const FRCObjectReference& ObjectAccess)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRemoteControlModule::RemoveFromObjectArrayProperty);
-	UE_LOG(LogRemoteControl, VeryVerbose, TEXT("Remove from Object Array Property"));
+	UE_LOGF(LogRemoteControl, VeryVerbose, "Remove from Object Array Property");
 
 	return ModifyArrayProperty(ObjectAccess, [Index](FScriptArrayHelper& ArrayHelper)
 	{
@@ -2044,7 +2044,7 @@ bool FRemoteControlModule::SetPresetController(const FName PresetName, class URC
 		const FName InterceptorFeatureName = IRemoteControlInterceptionFeatureInterceptor::GetName();
 		const int32 InterceptorsAmount = ModularFeatures.GetModularFeatureImplementationCount(IRemoteControlInterceptionFeatureInterceptor::GetName());
 
-		UE_LOG(LogRemoteControl, VeryVerbose, TEXT("SetPresetController - Num Interceptors: %d"), InterceptorsAmount);
+		UE_LOGF(LogRemoteControl, VeryVerbose, "SetPresetController - Num Interceptors: %d", InterceptorsAmount);
 
 		// Pass interception command data to all available interceptors
 		bool bShouldIntercept = false;
@@ -2502,7 +2502,7 @@ void FRemoteControlModule::RegisterEntityFactory(const FName InFactoryName, cons
 	}
 	else
 	{
-		UE_LOG(LogRemoteControl, Error, TEXT("Factory should have a name"));
+		UE_LOGF(LogRemoteControl, Error, "Factory should have a name");
 		ensure(false);
 	}
 }
@@ -2963,35 +2963,35 @@ void FRemoteControlModule::LogOnce(ELogVerbosity::Type InVerbosity, const FStrin
 		switch (InVerbosity)
 		{
 		case ELogVerbosity::Fatal:
-			UE_LOG(LogRemoteControl, Fatal, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, Fatal, "%ls", *LogDetails);
 			break;
 
 		case ELogVerbosity::Error:
-			UE_LOG(LogRemoteControl, Error, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, Error, "%ls", *LogDetails);
 			break;
 
 		case ELogVerbosity::Warning:
-			UE_LOG(LogRemoteControl, Warning, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, Warning, "%ls", *LogDetails);
 			break;
 
 		case ELogVerbosity::Display:
-			UE_LOG(LogRemoteControl, Display, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, Display, "%ls", *LogDetails);
 			break;
 
 		case ELogVerbosity::Log:
-			UE_LOG(LogRemoteControl, Log, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, Log, "%ls", *LogDetails);
 			break;
 
 		case ELogVerbosity::Verbose:
-			UE_LOG(LogRemoteControl, Verbose, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, Verbose, "%ls", *LogDetails);
 			break;
 
 		case ELogVerbosity::VeryVerbose:
-			UE_LOG(LogRemoteControl, VeryVerbose, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, VeryVerbose, "%ls", *LogDetails);
 			break;
 
 		default:
-			UE_LOG(LogRemoteControl, Error, TEXT("%s"), *LogDetails);
+			UE_LOGF(LogRemoteControl, Error, "%ls", *LogDetails);
 			{
 				static_assert(static_cast<uint8>(ELogVerbosity::NumVerbosity) == 8, "Missing ELogVerbosity case coverage");
 			}

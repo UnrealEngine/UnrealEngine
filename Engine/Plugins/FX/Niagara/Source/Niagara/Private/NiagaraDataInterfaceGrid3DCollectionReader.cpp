@@ -118,7 +118,7 @@ bool UNiagaraDataInterfaceGrid3DCollectionReader::InitPerInstanceData(void* PerI
 			// error if the reader thinks it should be an rgba grid and the underlying grid collection disagrees.  This is due to the reader not using all attributes defined
 			if (NumAttribChannelsFound > 0 && InstanceData->OtherInstanceData != nullptr && UseRGBATexture != InstanceData->OtherInstanceData->UseRGBATexture)
 			{
-				UE_LOG(LogNiagara, Error, TEXT("RGBA grids and Grid3DCollectionReaders are not compatible with Emitter %s and DataInterface %s.  Turn off RGBA grids with fx.Niagara.Grid3D.UseRGBAGrid 0, or split up your grid collections so the one passed to this reader has only one attribute."), *this->EmitterName, *this->DIName);
+				UE_LOGF(LogNiagara, Error, "RGBA grids and Grid3DCollectionReaders are not compatible with Emitter %ls and DataInterface %ls.  Turn off RGBA grids with fx.Niagara.Grid3D.UseRGBAGrid 0, or split up your grid collections so the one passed to this reader has only one attribute.", *this->EmitterName, *this->DIName);
 				return false;
 			}
 
@@ -136,12 +136,12 @@ bool UNiagaraDataInterfaceGrid3DCollectionReader::InitPerInstanceData(void* PerI
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Emitter %s doesn't have Grid3D Collection DI named %s for DI: %s"), *this->EmitterName, *this->DIName, *Proxy->GetSourceDIName().ToString());
+			UE_LOGF(LogNiagara, Error, "Emitter %ls doesn't have Grid3D Collection DI named %ls for DI: %ls", *this->EmitterName, *this->DIName, *Proxy->GetSourceDIName().ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Emitter %s doesn't exist for DI: %s"), *this->EmitterName, *Proxy->GetSourceDIName().ToString());
+		UE_LOGF(LogNiagara, Error, "Emitter %ls doesn't exist for DI: %ls", *this->EmitterName, *Proxy->GetSourceDIName().ToString());
 	}
 
 	return false;
@@ -243,14 +243,14 @@ bool UNiagaraDataInterfaceGrid3DCollectionReader::PerInstanceTickPostSimulate(vo
 
 		if (InstanceData->OtherInstanceData == nullptr)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("%s: The DI for Emitter %s and DataInterface %s is not initialized."), *Proxy->GetSourceDIName().ToString(), *this->EmitterName, *this->DIName);
+			UE_LOGF(LogNiagara, Error, "%ls: The DI for Emitter %ls and DataInterface %ls is not initialized.", *Proxy->GetSourceDIName().ToString(), *this->EmitterName, *this->DIName);
 			return false;
 		}
 
 		// error if the reader thinks it should be an rgba grid and the underlying grid collection disagrees.  This is due to the reader not using all attributes defined
 		if (NumAttribChannelsFound > 0 && UseRGBATexture != InstanceData->OtherInstanceData->UseRGBATexture)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("RGBA grids and Grid3DCollectionReaders are not compatible with Emitter %s and DataInterface %s.  Turn off RGBA grids with fx.Niagara.Grid3D.UseRGBAGrid 0, or split up your grid collections so the one passed to this reader has only one attribute."), *this->EmitterName, *this->DIName);
+			UE_LOGF(LogNiagara, Error, "RGBA grids and Grid3DCollectionReaders are not compatible with Emitter %ls and DataInterface %ls.  Turn off RGBA grids with fx.Niagara.Grid3D.UseRGBAGrid 0, or split up your grid collections so the one passed to this reader has only one attribute.", *this->EmitterName, *this->DIName);
 			return false;
 		}
 

@@ -72,7 +72,7 @@ void ResetJobs(TArray<TSharedRef<FIngestJob>> InIngestJobs, TSharedPtr<FIngestJo
 
 	if (!InIngestJobProcessor->RemoveJobs(AbortedJobs))
 	{
-		UE_LOG(LogSIngestJobProcessor, Warning, TEXT("Failed to remove some jobs from the queue"));
+		UE_LOGF(LogSIngestJobProcessor, Warning, "Failed to remove some jobs from the queue");
 	}
 
 	TArray<TSharedRef<FIngestJob>> FilteredJobs = GetFilteredJobs(InIngestJobs, AbortedJobs);
@@ -81,7 +81,7 @@ void ResetJobs(TArray<TSharedRef<FIngestJob>> InIngestJobs, TSharedPtr<FIngestJo
 
 	if (!InIngestJobProcessor->AddJobs(MoveTemp(FilteredJobs)))
 	{
-		UE_LOG(LogSIngestJobProcessor, Warning, TEXT("Failed to add some jobs to the queue"));
+		UE_LOGF(LogSIngestJobProcessor, Warning, "Failed to add some jobs to the queue");
 	}
 }
 }

@@ -153,7 +153,7 @@ void FAvaBroadcastDeviceProviderDataList::Populate(const FString& InAssignedServ
 	
 	if (!IMediaIOCoreModule::IsAvailable())
 	{
-		UE_LOG(LogTemp, Error, TEXT("IMediaIOCoreModule is not available, sad face."));
+		UE_LOGF(LogTemp, Error, "IMediaIOCoreModule is not available, sad face.");
 		return;
 	}
 	

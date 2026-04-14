@@ -196,7 +196,7 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 	int Idx = (int)Info.TextureDrawIndex;
 	if (Idx < 0 || Idx >= BINKMAXFRAMEBUFFERS)
 	{
-		UE_LOG(LogBink, Error, TEXT("FBinkTextures::Draw: TextureDrawIndex %d out of range [0, %d)"), Idx, BINKMAXFRAMEBUFFERS);
+		UE_LOGF(LogBink, Error, "FBinkTextures::Draw: TextureDrawIndex %d out of range [0, %d)", Idx, BINKMAXFRAMEBUFFERS);
 		return;
 	}
 

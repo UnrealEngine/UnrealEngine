@@ -39,7 +39,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (!ShapeTensor.HasPreparedData())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Reshape: Input 'Shape' (name: %s) should be constant for shape inference to succeed, however it is not."), *ShapeTensor.GetName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Reshape: Input 'Shape' (name: %ls) should be constant for shape inference to succeed, however it is not.", *ShapeTensor.GetName());
 				return -1;
 			}
 

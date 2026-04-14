@@ -396,7 +396,7 @@ void UDynamicMaterialModelEditorOnlyData::BuildMaterial(bool bInDirtyAssets)
 		return;
 	}
 
-	UE_LOG(LogDynamicMaterialEditor, Display, TEXT("Building Material Designer Material (%s)..."), *MaterialModel->GetFullName());
+	UE_LOGF(LogDynamicMaterialEditor, Display, "Building Material Designer Material (%ls)...", *MaterialModel->GetFullName());
 
 	CreateMaterial();
 

@@ -133,11 +133,11 @@ void UMeshCaptureData::GetDataForConforming(const FTransform& InTransform, TArra
 		// This is an error state so log it accordingly
 		if (TargetMesh != nullptr)
 		{
-			UE_LOG(LogCaptureDataCore, Error, TEXT("Failed to get data for conforming as TargetMesh is a '%s' but should be a UStaticMesh or USkeletalMesh"), *TargetMesh->GetClass()->GetName());
+			UE_LOGF(LogCaptureDataCore, Error, "Failed to get data for conforming as TargetMesh is a '%ls' but should be a UStaticMesh or USkeletalMesh", *TargetMesh->GetClass()->GetName());
 		}
 		else
 		{
-			UE_LOG(LogCaptureDataCore, Error, TEXT("Failed to get data for conforming as TargetMesh is invalid"));
+			UE_LOGF(LogCaptureDataCore, Error, "Failed to get data for conforming as TargetMesh is invalid");
 		}
 	}
 #endif
@@ -960,10 +960,10 @@ int32 UFootageCaptureData::GetViewIndexByCameraName(const FString& InName) const
 
 	const FString AvailableNames = BuildAvailableCalibrationsString();
 
-	UE_LOG(
+	UE_LOGF(
 		LogCaptureDataCore,
 		Warning,
-		TEXT("Camera name \"%s\" could not be found among the calibrations of the capture data asset. Available names are %s"),
+		"Camera name \"%ls\" could not be found among the calibrations of the capture data asset. Available names are %ls",
 		*InName,
 		*AvailableNames
 	);

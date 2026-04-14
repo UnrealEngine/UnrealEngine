@@ -886,7 +886,7 @@ bool URigVMMemoryStorage::CopyProperty(
 
 			if (!ReportedErrors.Contains(Message))
 			{
-				UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogRigVM, Error, "%ls", *Message);
 				ReportedErrors.Add(Message);
 			}
 			

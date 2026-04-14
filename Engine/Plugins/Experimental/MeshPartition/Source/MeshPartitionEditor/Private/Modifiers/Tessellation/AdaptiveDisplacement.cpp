@@ -417,7 +417,7 @@ void TessellateAdaptiveNative(Geometry::FDynamicMesh3& Mesh,
 	const Geometry::TDynamicMeshVertexAttribute<float, 1>* SampleRateWeightLayer,
 	const Geometry::TDynamicMeshVertexAttribute<float, 1>* HeightScaleLayer )
 {
- 	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Running adaptive tessellation on FDynamicMesh3"));
+ 	UE_LOGF(LogMegaMeshEditor, Verbose, "Running adaptive tessellation on FDynamicMesh3");
 
 	Geometry::FDynamicMeshAttributeSet* AttributeSet = Mesh.Attributes();
 	check(Mesh.Attributes());
@@ -458,7 +458,7 @@ void TessellateAdaptiveNative(Geometry::FDynamicMesh3& Mesh,
 
 	TessellatorT Tessellator(DynamicMesh3Policy, DynamicMeshDisplacementPolicy, Options);
 
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Adaptive tessellation increased number of vertices from %d to %d (#triangles: %d)"),
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Adaptive tessellation increased number of vertices from %d to %d (#triangles: %d)",
 		VerticesBefore, Mesh.VertexCount(), Mesh.TriangleCount() );
 
 	AttributeSet->RemoveAttribute(LayerName);
@@ -877,9 +877,9 @@ void TessellateAdaptiveParallel(Geometry::FDynamicMesh3& Mesh,
 	}
 	#endif
 
-	UE_LOG(LogMegaMeshEditor, VeryVerbose, TEXT("ParallelRefinement Topology %gs Tessellation %gs Conversion to DynamicMesh %gs CustomMesh %gs"), BuildTopologyTime, TessellationTime, ConvertToDynamicMeshTime, ConvertToCustomMesh);
+	UE_LOGF(LogMegaMeshEditor, VeryVerbose, "ParallelRefinement Topology %gs Tessellation %gs Conversion to DynamicMesh %gs CustomMesh %gs", BuildTopologyTime, TessellationTime, ConvertToDynamicMeshTime, ConvertToCustomMesh);
 
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Parallel Adaptive tessellation increased number of vertices from %d to %d (#triangles: %d)"),
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Parallel Adaptive tessellation increased number of vertices from %d to %d (#triangles: %d)",
 		VerticesBefore, RefinedMesh.VertexCount(), RefinedMesh.TriangleCount() );
 
 
@@ -962,10 +962,10 @@ void TessellateAdaptive(Geometry::FDynamicMesh3& Mesh,
 
 	if (NewBoundaryEdges != OrigBoundaryEdges)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Boundary should stay unchanged, but number boundary edges has changed from %d to %d."), OrigBoundaryEdges, NewBoundaryEdges);
+		UE_LOGF(LogMegaMeshEditor, Warning, "Boundary should stay unchanged, but number boundary edges has changed from %d to %d.", OrigBoundaryEdges, NewBoundaryEdges);
 	}
 		
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Adaptive tessellation time: %gs"), Elapsed);
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Adaptive tessellation time: %gs", Elapsed);
 }
 
 } // namespace UE::MeshPartition

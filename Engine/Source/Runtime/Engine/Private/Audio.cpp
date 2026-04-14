@@ -1905,7 +1905,7 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 
 			if (ExtraBytes > 0)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Wave data chunk has %u invalid byte(s), truncating invalid block of compressed data"), ExtraBytes);
+				UE_LOGF(LogAudio, Warning, "Wave data chunk has %u invalid byte(s), truncating invalid block of compressed data", ExtraBytes);
 
 				SampleDataEnd = SampleDataEnd - ExtraBytes;
 				SampleDataSize = SampleDataEnd - SampleDataStart;

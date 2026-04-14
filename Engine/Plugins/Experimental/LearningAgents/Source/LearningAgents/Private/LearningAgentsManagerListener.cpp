@@ -35,7 +35,7 @@ UObject* ULearningAgentsManagerListener::GetAgent(const int32 AgentId, const TSu
 {
 	if (!Manager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Manager variable not set."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Manager variable not set.", *GetName());
 		return nullptr;
 	}
 
@@ -46,7 +46,7 @@ void ULearningAgentsManagerListener::GetAgents(const TArray<int32>& AgentIds, co
 {
 	if (!Manager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Manager variable not set."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Manager variable not set.", *GetName());
 		OutAgents.Empty();
 		return;
 	}
@@ -58,7 +58,7 @@ void ULearningAgentsManagerListener::GetAllAgents(TArray<UObject*>& OutAgents, T
 {
 	if (!Manager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Manager variable not set."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Manager variable not set.", *GetName());
 		OutAgents.Empty();
 		return;
 	}

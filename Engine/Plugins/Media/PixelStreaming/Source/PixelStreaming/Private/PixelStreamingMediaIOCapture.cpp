@@ -144,7 +144,7 @@ void UPixelStreamingMediaIOCapture::OnCustomCapture_RenderingThread(
 
 bool UPixelStreamingMediaIOCapture::InitializeCapture()
 {
-	UE_LOG(LogPixelStreaming, Log, TEXT("Initializing media capture for Pixel Streaming VCam."));
+	UE_LOGF(LogPixelStreaming, Log, "Initializing media capture for Pixel Streaming VCam.");
 	bViewportResized = false;
 	bDoGPUCopy = true;
 
@@ -192,7 +192,7 @@ void UPixelStreamingMediaIOCapture::WaitForGPU(FRHITexture* InRHITexture)
 	FGPUFenceRHIRef Fence;
 	if (!Fences.RemoveAndCopyValue(reinterpret_cast<uintptr_t>(InRHITexture), Fence))
 	{
-		UE_LOG(LogPixelStreaming, Error, TEXT("UPixelStreamingMediaIOCapture::WaitForGPU: No associating fence!"));
+		UE_LOGF(LogPixelStreaming, Error, "UPixelStreamingMediaIOCapture::WaitForGPU: No associating fence!");
 		return;
 	}
 
@@ -232,7 +232,7 @@ void UPixelStreamingMediaIOCapture::ViewportResized(FViewport* Viewport, uint32 
 
 	if (GetState() == EMediaCaptureState::Capturing)
 	{
-		UE_LOG(LogPixelStreaming, Warning, TEXT("Stopping PixelStreaming MediaIO capture because viewport was resized."));
+		UE_LOGF(LogPixelStreaming, Warning, "Stopping PixelStreaming MediaIO capture because viewport was resized.");
 		StopCapture(false);
 	}
 }

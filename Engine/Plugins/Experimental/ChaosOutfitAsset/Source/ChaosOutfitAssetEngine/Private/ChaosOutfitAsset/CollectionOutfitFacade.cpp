@@ -242,8 +242,8 @@ namespace UE::Chaos::OutfitAsset
 					// Protruding
 					constexpr float MaxProtrudingRatio = 0.88f;
 					bIsProtruding = (Underbust / Bust) <= MaxProtrudingRatio;
-					UE_LOG(LogChaosOutfitAsset, Verbose,
-						TEXT("BodyMatchParameters: Bust = %.3f, Underbust = %.3f, ProtrudingRatio = %.3f, bIsProtruding = %d"),
+					UE_LOGF(LogChaosOutfitAsset, Verbose,
+						"BodyMatchParameters: Bust = %.3f, Underbust = %.3f, ProtrudingRatio = %.3f, bIsProtruding = %d",
 						Bust, Underbust, Underbust / Bust, (int)bIsProtruding);
 
 					// Torso shape
@@ -934,8 +934,8 @@ namespace UE::Chaos::OutfitAsset
 		RemappedBodySize.SetNumUninitialized(NumBodySizes);
 		for (int32 BodySize = SelectedBodySize; BodySize < SelectedBodySize + NumBodySizes; ++BodySize)
 		{
-			UE_CLOG(HasBodySize(Other.GetBodySizeName(BodySize)), LogChaosOutfitAsset, Display,
-				TEXT("Outfit Collection Append operation caused body size [%s] to be replaced."), *Other.GetBodySizeName(BodySize));
+			UE_CLOGF(HasBodySize(Other.GetBodySizeName(BodySize)), LogChaosOutfitAsset, Display,
+				"Outfit Collection Append operation caused body size [%ls] to be replaced.", *Other.GetBodySizeName(BodySize));
 
 			// Add or replace the named body size
 			RemappedBodySize[BodySize - SelectedBodySize] = AddBodySize(

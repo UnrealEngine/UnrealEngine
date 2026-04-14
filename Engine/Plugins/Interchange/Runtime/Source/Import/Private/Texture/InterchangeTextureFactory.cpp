@@ -584,7 +584,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 
 			if (bMismatchedGammaSpace || bMismatchedFormats)
 			{
-				UE_LOG(LogInterchangeImport, Display, TEXT("Mismatched UDIM image %s. Converting all to %s/%s ..."), bMismatchedGammaSpace ? TEXT("gamma spaces") : TEXT("pixel formats"),
+				UE_LOGF(LogInterchangeImport, Display, "Mismatched UDIM image %ls. Converting all to %ls/%ls ...", bMismatchedGammaSpace ? TEXT("gamma spaces") : TEXT("pixel formats"),
 					ERawImageFormat::GetName(FImageCoreUtils::ConvertToRawImageFormat(BlockedImage.Format)), BlockedImage.bSRGB ? TEXT("sRGB") : TEXT("Linear"));
 
 				for (UE::Interchange::FImportImage& Image : Images)
@@ -626,7 +626,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 
 						if ( Image.NumMips != 1 )
 						{
-							UE_LOG(LogInterchangeImport, Warning, TEXT("UDIM Image had existing mips. They were discarded in the format change.") );
+							UE_LOGF(LogInterchangeImport, Warning, "UDIM Image had existing mips. They were discarded in the format change." );
 							Image.NumMips = 1; // discard imported mips, they won't be used in UDIM VT anyway
 							Image.MipGenSettings.Reset();
 						}
@@ -646,7 +646,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 
 				if ( ! BlockedImage.InitBlockFromImage(BlockX, BlockY, Images[Index]) )
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("UDIM InitBlockFromImage failed.") );
+					UE_LOGF(LogInterchangeImport, Warning, "UDIM InitBlockFromImage failed." );
 					return { };
 				}
 
@@ -658,7 +658,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 
 			if (! BlockedImage.MigrateDataFromImagesToRawData(Images) )
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("UDIM MigrateDataFromImagesToRawData failed.") );
+				UE_LOGF(LogInterchangeImport, Warning, "UDIM MigrateDataFromImagesToRawData failed." );
 				return { };
 			}
 			
@@ -718,7 +718,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 						const bool bShouldImportRawCache = bShoudImportCompressedImage;
 						if (GConfig->GetBool(TEXT("TextureImporter"), TEXT("RetainJpegFormat"), bShoudImportCompressedImage, GEditorIni) && bShouldImportRawCache != bShoudImportCompressedImage)
 						{
-							UE_LOG(LogInterchangeImport, Log, TEXT("JPEG file [%s]: Pipeline setting 'bPreferCompressedSourceData' has been overridden by Editor setting 'RetainJpegFormat'."), *SourceData->GetFilename());
+							UE_LOGF(LogInterchangeImport, Log, "JPEG file [%ls]: Pipeline setting 'bPreferCompressedSourceData' has been overridden by Editor setting 'RetainJpegFormat'.", *SourceData->GetFilename());
 						}
 					}
 
@@ -809,7 +809,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 		check( NumSlices <= MinLimitPixelCount );
 		if ( LimitPixelCount < MinLimitPixelCount )
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Tiny LimitPixelCount %lld changed to %lld ."), LimitPixelCount, MinLimitPixelCount );
+			UE_LOGF(LogInterchangeImport, Warning, "Tiny LimitPixelCount %lld changed to %lld .", LimitPixelCount, MinLimitPixelCount );
 			LimitPixelCount = MinLimitPixelCount;
 		}
 
@@ -878,7 +878,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 				// didn't have enough mips to step down
 				// just change to 1 mip only and resize from there
 				
-				UE_LOG(LogInterchangeImport, Display, TEXT("Image %s has existing mips but not a full set, discarding."),
+				UE_LOGF(LogInterchangeImport, Display, "Image %ls has existing mips but not a full set, discarding.",
 					*Texture->GetName() );
 
 				Image.NumMips = 1;
@@ -925,7 +925,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			NewSizeY = LargerDim;
 		}
 
-		UE_LOG(LogInterchangeImport, Display, TEXT("Image %s larger than GetAutoLimitPixelCount.  Resizing %d x %d -> %d x %d (%d slices)"),
+		UE_LOGF(LogInterchangeImport, Display, "Image %ls larger than GetAutoLimitPixelCount.  Resizing %d x %d -> %d x %d (%d slices)",
 			*Texture->GetName(),
 			Image.SizeX,Image.SizeY,
 			NewSizeX,NewSizeY,
@@ -969,7 +969,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			bool bOk = FImageUtils::DecompressImage(SrcBufferData,SrcBufferSize,SrcImage);
 			if ( ! bOk )
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("DecompressImage failed on [%s]."), *(Texture->GetName()) );
+				UE_LOGF(LogInterchangeImport, Warning, "DecompressImage failed on [%ls].", *(Texture->GetName()) );
 				return;
 			}
 			
@@ -988,7 +988,7 @@ namespace UE::Interchange::Private::InterchangeTextureFactory
 			check( SrcBufferSize == SrcBytesPerSlice * NumSlices );
 			if ( SrcBufferSize != SrcBytesPerSlice * NumSlices )
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid SrcBufferSize on [%s]."), *(Texture->GetName()) );
+				UE_LOGF(LogInterchangeImport, Warning, "Invalid SrcBufferSize on [%ls].", *(Texture->GetName()) );
 				return;
 			}
 

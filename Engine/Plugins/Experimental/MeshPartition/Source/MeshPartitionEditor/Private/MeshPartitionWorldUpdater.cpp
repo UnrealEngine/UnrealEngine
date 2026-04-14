@@ -41,7 +41,7 @@ namespace UE::MeshPartition
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Constructing FMeshPartitionWorldUpdater on a non-editor world - this relies on previously cached descriptor data"));
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Constructing FMeshPartitionWorldUpdater on a non-editor world - this relies on previously cached descriptor data");
 		}
 
 		// create an FMeshPartitionUpdater for each of the mesh partitions in the editor world
@@ -54,7 +54,7 @@ namespace UE::MeshPartition
 				const UMeshPartitionDefinition* MPDefinition = MeshPartition->GetMeshPartitionDefinition();
 				if (MPDefinition == nullptr)
 				{
-					UE_LOG(LogMegaMeshEditor, Verbose, TEXT("No Mesh Partition Definition provided for %s (%.6s), using default settings."), *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
+					UE_LOGF(LogMegaMeshEditor, Verbose, "No Mesh Partition Definition provided for %ls (%.6ls), using default settings.", *MeshPartition->GetActorNameOrLabel(), *MeshPartitionGUID.ToString());
 					MPDefinition = UMeshPartitionDefinition::StaticClass()->GetDefaultObject<UMeshPartitionDefinition>();
 				}
 				check(MPDefinition);
@@ -62,7 +62,7 @@ namespace UE::MeshPartition
 				TSharedPtr<MeshPartition::FCachedDescriptors> MeshPartitionAllCachedDescriptors = DescriptorCache->GetCachedDescriptors(MeshPartition);
 				if (!MeshPartitionAllCachedDescriptors.IsValid())
 				{
-					UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Ran without descriptors cached for MeshPartition '%s', attempting to update the cache in the current world"), *MeshPartition->GetActorNameOrLabel());
+					UE_LOGF(LogMegaMeshEditor, Verbose, "Ran without descriptors cached for MeshPartition '%ls', attempting to update the cache in the current world", *MeshPartition->GetActorNameOrLabel());
 					DescriptorCache->UpdateCacheForAllMeshPartitionsInWorld(InWorld);
 					MeshPartitionAllCachedDescriptors = DescriptorCache->GetCachedDescriptors(MeshPartition);
 					check(MeshPartitionAllCachedDescriptors.IsValid());
@@ -106,7 +106,7 @@ namespace UE::MeshPartition
 						{
 							if (BuildVariantUpdater.GetBaseModifiersNeedingCreation().Num() > 0)
 							{
-								UE_LOG(LogMegaMeshEditor, Warning, TEXT("Mesh Partition '%s' BuildVariant:%s is missing compiled sections for %d base modifiers.  Cooked builds will not show these missing regions until the compiled sections are built."),
+								UE_LOGF(LogMegaMeshEditor, Warning, "Mesh Partition '%ls' BuildVariant:%ls is missing compiled sections for %d base modifiers.  Cooked builds will not show these missing regions until the compiled sections are built.",
 									*BuildVariantUpdater.GetMeshPartitionPath().ToString(),
 									*BuildVariantUpdater.GetBuildVariantName().ToString(),
 									BuildVariantUpdater.GetBaseModifiersNeedingCreation().Num());
@@ -131,7 +131,7 @@ namespace UE::MeshPartition
 			const MeshPartition::FModifierGrouping* TargetGrouping = AllCachedDescriptors->GetCachedBuildVariant(TargetBuildVariantName);
 			if (!TargetGrouping)
 			{
-				UE_LOG(LogMegaMeshEditor, Error, TEXT("Could not find build variant '%s' in the cached descriptors, this may result in incorrect behaviors in MeshPartition"), *TargetBuildVariantName.ToString());
+				UE_LOGF(LogMegaMeshEditor, Error, "Could not find build variant '%ls' in the cached descriptors, this may result in incorrect behaviors in MeshPartition", *TargetBuildVariantName.ToString());
 			}
 			else
 			{
@@ -330,7 +330,7 @@ namespace UE::MeshPartition
 
 		if (InAssetRegistry.IsGathering())
 		{
-			UE_LOG(LogMegaMeshEditor, Log, TEXT("AssetRegistry is not complete, forcing synchronous scan of the MeshPartition related assets"));
+			UE_LOGF(LogMegaMeshEditor, Log, "AssetRegistry is not complete, forcing synchronous scan of the MeshPartition related assets");
 
 			// force the AssetRegistry to complete scanning on the packages we care about
 			TArray<FName> PackageNamesToQuery;
@@ -471,7 +471,7 @@ namespace UE::MeshPartition
 						Placeholder->SetActorLabel(BaseName);
 						Placeholder->SetPlaceholderStreamingBounds(Cell.CellBounds);
 
-						UE_LOG(LogMegaMeshEditor, Display, TEXT("    ADDED Placeholder %.6s (%p %s) GridCell:(%d,%d,%d) ResolvedGridCellSize:%u (for %d bases)"),
+						UE_LOGF(LogMegaMeshEditor, Display, "    ADDED Placeholder %.6ls (%p %ls) GridCell:(%d,%d,%d) ResolvedGridCellSize:%u (for %d bases)",
 							   *Placeholder->GetActorGuid().ToString(), Placeholder, *Placeholder->GetActorNameOrLabel(),
 							   Cell.GridCellCoord.X, Cell.GridCellCoord.Y, Cell.GridCellCoord.Z, GridCellSize, Placeholder->GetBuildInfo().BaseModifierPaths.Num());
 
@@ -564,7 +564,7 @@ namespace UE::MeshPartition
 		{
 			const FMeshPartitionUpdater& MeshPartitionUpdater = Pair.Value;
 
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("  -- MeshPartition '%s' : %d out of date, %d non-target build variant, %d reused, %d placeholders created"),
+			UE_LOGF(LogMegaMeshEditor, Verbose, "  -- MeshPartition '%ls' : %d out of date, %d non-target build variant, %d reused, %d placeholders created",
 				*MeshPartitionUpdater.AllCachedDescriptors->GetMeshPartitionPath().ToString(),
 				MeshPartitionUpdater.RemovedOutOfDate,
 				MeshPartitionUpdater.RemovedNonTargetBuildVariant,
@@ -766,11 +766,11 @@ namespace UE::MeshPartition
 						StatusString = TEXT("Missing");
 					}
 
-					UE_LOG(LogMegaMeshEditor, Warning, TEXT("  [%s] [%d/%d bases] %s (%s) %s"),
+					UE_LOGF(LogMegaMeshEditor, Warning, "  [%ls] [%d/%d bases] %ls (%ls) %ls",
 						*BuildVariantName.ToString(), SectionBaseCount, TotalBaseCount, *LoadedString, *StatusString, *DetailsString);
 				};
 
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("%s %s (GUID: %s)"), *LoadedActorLabel, *LoadedActorPath, *MeshPartitionGuid.ToString());
+			UE_LOGF(LogMegaMeshEditor, Warning, "%ls %ls (GUID: %ls)", *LoadedActorLabel, *LoadedActorPath, *MeshPartitionGuid.ToString());
 
 			// iterate variants
 			for (const TPair<FName, FBuildVariantUpdater>& Pair2 : MeshPartitionUpdater.BuildVariantUpdaters)
@@ -779,7 +779,7 @@ namespace UE::MeshPartition
 				check(Pair2.Key == VariantUpdater.GetBuildVariantName());
 				FName BuildVariantName = VariantUpdater.GetBuildVariantName();
 
-				UE_LOG(LogMegaMeshEditor, Warning, TEXT(" --- Variant: %s"), *BuildVariantName.ToString());
+				UE_LOGF(LogMegaMeshEditor, Warning, " --- Variant: %ls", *BuildVariantName.ToString());
 
 				int32 TotalBaseCount = MeshPartitionUpdater.AllCachedDescriptors->GetAllBaseModifiers().Num();
 
@@ -808,7 +808,7 @@ namespace UE::MeshPartition
 				}
 			}
 
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT(" === REMOVE:"));
+			UE_LOGF(LogMegaMeshEditor, Warning, " === REMOVE:");
 
 			// Now report on all existing compiled sections that were not yet reported - these are not mapped to any target build variant and need to be removed
 			int32 TotalBaseCount = 0; // we can't be sure how many modifiers were originally in this compiled section, without a corresponding grouping
@@ -823,15 +823,15 @@ namespace UE::MeshPartition
 				}
 			}
 
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT(" ==="));
+			UE_LOGF(LogMegaMeshEditor, Warning, " ===");
 
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT(" - Sections: %d UpToDate, %d OutOfDate, %d GroupsMissing, %d GroupsTotal"),
+			UE_LOGF(LogMegaMeshEditor, Warning, " - Sections: %d UpToDate, %d OutOfDate, %d GroupsMissing, %d GroupsTotal",
 				Summary.SectionsUpToDate(), Summary.SectionsOutOfDate(), Summary.GroupsMissing(), Summary.GroupCount);
 
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT(" - CompiledSections: %d ToRemove, %d Total"),
+			UE_LOGF(LogMegaMeshEditor, Warning, " - CompiledSections: %d ToRemove, %d Total",
 				Summary.CompiledSectionsToRemove(), Summary.CompiledSectionCount);
 
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT(" ==="));
+			UE_LOGF(LogMegaMeshEditor, Warning, " ===");
 		}
 	}
 

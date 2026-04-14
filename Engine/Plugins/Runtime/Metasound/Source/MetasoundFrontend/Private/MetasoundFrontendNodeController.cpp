@@ -33,7 +33,7 @@ namespace Metasound
 				{
 					if (Node->ClassID != Class->ID)
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Changing node's class id from [ClassID:%s] to [ClassID:%s]"), *Node->ClassID.ToString(), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Changing node's class id from [ClassID:%ls] to [ClassID:%ls]", *Node->ClassID.ToString(), *Class->ID.ToString());
 						Node->ClassID = Class->ID;
 					}
 				}
@@ -760,7 +760,7 @@ namespace Metasound
 			{
 				FString ClassNameString = Metadata.GetClassName().ToString();
 				FString NewVersionString = InNewVersion.ToString();
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to change class version from %s to %s for class %s. %s %s is not registered."), *Metadata.GetVersion().ToString(), *NewVersionString, *ClassNameString, *ClassNameString, *NewVersionString);
+				UE_LOGF(LogMetaSound, Error, "Failed to change class version from %ls to %ls for class %ls. %ls %ls is not registered.", *Metadata.GetVersion().ToString(), *NewVersionString, *ClassNameString, *ClassNameString, *NewVersionString);
 
 				return this->AsShared();
 			}
@@ -1343,7 +1343,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 					}
 				}
 			}
@@ -1363,7 +1363,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 					}
 				}
 			}
@@ -1429,12 +1429,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 						else
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+							UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Class of incorrect class type [ClassID:%s] while creating output node.. Must be EMetasoundFrontendClassType::Output."), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Class of incorrect class type [ClassID:%ls] while creating output node.. Must be EMetasoundFrontendClassType::Output.", *Class->ID.ToString());
 					}
 				}
 			}
@@ -1523,12 +1523,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 						else
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+							UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Class of incorrect class type [ClassID:%s] while creating output node.. Must be EMetasoundFrontendClassType::Output."), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Class of incorrect class type [ClassID:%ls] while creating output node.. Must be EMetasoundFrontendClassType::Output.", *Class->ID.ToString());
 					}
 				}
 			}
@@ -1629,12 +1629,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 						else
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+							UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Class of incorrect class type [ClassID:%s] while creating input node. Must be EMetasoundFrontendClassType::Input."), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Class of incorrect class type [ClassID:%ls] while creating input node. Must be EMetasoundFrontendClassType::Input.", *Class->ID.ToString());
 					}
 				}
 			}
@@ -1656,12 +1656,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 						else
 						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+							UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 						}
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Class of incorrect class type [ClassID:%s] while creating input node. Must be EMetasoundFrontendClassType::Input."), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Class of incorrect class type [ClassID:%ls] while creating input node. Must be EMetasoundFrontendClassType::Input.", *Class->ID.ToString());
 					}
 				}
 			}
@@ -1837,7 +1837,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 					}
 				}
 			}
@@ -1863,7 +1863,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Warning, TEXT("Frontend Node [NodeID:%s, ClassID:%s] is not of expected class class [ClassID:%s]"), *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
+						UE_LOGF(LogMetaSound, Warning, "Frontend Node [NodeID:%ls, ClassID:%ls] is not of expected class class [ClassID:%ls]", *Node->GetID().ToString(), *Node->ClassID.ToString(), *Class->ID.ToString());
 					}
 				}
 			}

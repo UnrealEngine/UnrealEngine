@@ -502,7 +502,7 @@ FName UProjectMeshLayersModifier::GetLayerName(const int32 LayerIndex) const
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(LayerIndex))
 	{
-		UE_LOG(LogSculptLayersModifier, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), LayerIndex);
+		UE_LOGF(LogSculptLayersModifier, Warning, "Sculpt Layer not found. Invalid index: %d.", LayerIndex);
 		return NAME_None;
 	}
 	
@@ -522,7 +522,7 @@ void UProjectMeshLayersModifier::SetLayerWeight(const int32 InLayerIndex, const 
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InLayerIndex))
 	{
-		UE_LOG(LogSculptLayersModifier, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InLayerIndex);
+		UE_LOGF(LogSculptLayersModifier, Warning, "Sculpt Layer not found. Invalid index: %d.", InLayerIndex);
 		return;
 	}
 
@@ -546,7 +546,7 @@ void UProjectMeshLayersModifier::SetLayerName(const int32 InLayerIndex, const FN
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InLayerIndex))
 	{
-		UE_LOG(LogSculptLayersModifier, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InLayerIndex);
+		UE_LOGF(LogSculptLayersModifier, Warning, "Sculpt Layer not found. Invalid index: %d.", InLayerIndex);
 		return;
 	}
 	

@@ -30,7 +30,7 @@ namespace FollowSplineMode::Utils::Private
 		}
 		default:
 		{
-			UE_LOG(LogMover, Warning, TEXT("Unknown Spline Offset Unit"));
+			UE_LOGF(LogMover, Warning, "Unknown Spline Offset Unit");
 			break;
 		}
 		}

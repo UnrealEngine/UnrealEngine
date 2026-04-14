@@ -58,7 +58,7 @@ namespace UE::OSC
 				return &Args[InIndex];
 			}
 
-			UE_LOG(LogOSC, Warning, TEXT("Index '%d' out-of-bounds.  Message argument size = '%d'"), InIndex, Args.Num());
+			UE_LOGF(LogOSC, Warning, "Index '%d' out-of-bounds.  Message argument size = '%d'", InIndex, Args.Num());
 			return nullptr;
 		}
 
@@ -75,7 +75,7 @@ namespace UE::OSC
 
 		void LogInvalidTypeAtIndex(EDataType DataType, int32 Index, const FOSCMessage& Msg)
 		{
-			UE_LOG(LogOSC, Warning, TEXT("OSC Message Parse Failed: OSCData not %s: index '%i', OSCAddress '%s'"),
+			UE_LOGF(LogOSC, Warning, "OSC Message Parse Failed: OSCData not %ls: index '%i', OSCAddress '%ls'",
 				LexToString(DataType),
 				Index,
 				*Msg.GetAddress().GetFullPath());
@@ -89,9 +89,9 @@ namespace UE::OSC
 				{
 					FString LocalAddr;
 					ManagerPrivate::GetLocalHostAddress(LocalAddr);
-					UE_LOG(LogOSC, Display, TEXT("Local IP: %s"), *LocalAddr);
+					UE_LOGF(LogOSC, Display, "Local IP: %ls", *LocalAddr);
 
-					UE_LOG(LogOSC, Display, TEXT("OSC Servers:"));
+					UE_LOGF(LogOSC, Display, "OSC Servers:");
 					for (TObjectIterator<UOSCServer> Itr; Itr; ++Itr)
 					{
 						if (UOSCServer* Server = *Itr)
@@ -106,17 +106,17 @@ namespace UE::OSC
 							ToPrint.Appendf(TEXT(", IP: %s)"), *Server->GetIpAddress(true /* bIncludePort */));
 							ToPrint += Server->IsActive() ? TEXT(" [Active]") : TEXT(" [Inactive]");
 
-							UE_LOG(LogOSC, Display, TEXT("%s"), *ToPrint);
+							UE_LOGF(LogOSC, Display, "%ls", *ToPrint);
 
 							const TArray<FOSCAddress> BoundPatterns = Server->GetBoundOSCAddressPatterns();
 							if (BoundPatterns.Num() > 0)
 							{
-								UE_LOG(LogOSC, Display, TEXT("    Bound Address Patterns:"));
+								UE_LOGF(LogOSC, Display, "    Bound Address Patterns:");
 								for (const FOSCAddress& Pattern : BoundPatterns)
 								{
-									UE_LOG(LogOSC, Display, TEXT("         %s"), *Pattern.GetFullPath());
+									UE_LOGF(LogOSC, Display, "         %ls", *Pattern.GetFullPath());
 								}
-								UE_LOG(LogOSC, Display, TEXT(""));
+								UE_LOGF(LogOSC, Display, "");
 							}
 						}
 					}
@@ -169,7 +169,7 @@ namespace UE::OSC
 						}
 					}
 
-					UE_LOG(LogOSC, Warning, TEXT("Server object with name '%s' not found, (re)connect not performed."), *SrvName);
+					UE_LOGF(LogOSC, Warning, "Server object with name '%ls' not found, (re)connect not performed.", *SrvName);
 				}
 			)
 		);
@@ -220,7 +220,7 @@ namespace UE::OSC
 						}
 					}
 
-					UE_LOG(LogOSC, Warning, TEXT("Server object with id '%u' not found, (re)connect not performed."), SrvId);
+					UE_LOGF(LogOSC, Warning, "Server object with id '%u' not found, (re)connect not performed.", SrvId);
 				}
 			)
 		);
@@ -233,9 +233,9 @@ namespace UE::OSC
 				{
 					FString LocalAddr;
 					GetLocalHostAddress(LocalAddr);
-					UE_LOG(LogOSC, Display, TEXT("Local IP: %s"), *LocalAddr);
+					UE_LOGF(LogOSC, Display, "Local IP: %ls", *LocalAddr);
 
-					UE_LOG(LogOSC, Display, TEXT("OSC Clients:"));
+					UE_LOGF(LogOSC, Display, "OSC Clients:");
 					for (TObjectIterator<UOSCClient> Itr; Itr; ++Itr)
 					{
 						if (UOSCClient* Client = *Itr)
@@ -254,7 +254,7 @@ namespace UE::OSC
 							ToPrint.AppendInt(Port);
 							ToPrint += Client->IsActive() ? TEXT(") [Active]") : TEXT(") [Inactive]");
 
-							UE_LOG(LogOSC, Display, TEXT("%s"), *ToPrint);
+							UE_LOGF(LogOSC, Display, "%ls", *ToPrint);
 						}
 					}
 				}
@@ -303,7 +303,7 @@ namespace UE::OSC
 						}
 					}
 
-					UE_LOG(LogOSC, Warning, TEXT("Client object with name '%s' not found, (re)connect not performed."), *CliName);
+					UE_LOGF(LogOSC, Warning, "Client object with name '%ls' not found, (re)connect not performed.", *CliName);
 				}
 			)
 		);
@@ -350,7 +350,7 @@ namespace UE::OSC
 						}
 					}
 
-					UE_LOG(LogOSC, Warning, TEXT("Client object with id '%u' not found, (re)connect not performed."), CliId);
+					UE_LOGF(LogOSC, Warning, "Client object with id '%u' not found, (re)connect not performed.", CliId);
 				}
 			)
 		);
@@ -373,7 +373,7 @@ UOSCServer* UOSCManager::CreateOSCServer(FString InReceiveIPAddress, int32 InPor
 
 	if (ManagerPrivate::GetLocalHostAddress(InReceiveIPAddress))
 	{
-		UE_LOG(LogOSC, Display, TEXT("OSCServer ReceiveAddress not specified. Using LocalHost IP: '%s'"), *InReceiveIPAddress);
+		UE_LOGF(LogOSC, Display, "OSCServer ReceiveAddress not specified. Using LocalHost IP: '%ls'", *InReceiveIPAddress);
 	}
 
 	if (ServerName.IsEmpty())
@@ -388,7 +388,7 @@ UOSCServer* UOSCManager::CreateOSCServer(FString InReceiveIPAddress, int32 InPor
 	}
 	else
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Outer object not set.  OSCServer may be garbage collected if not referenced."));
+		UE_LOGF(LogOSC, Warning, "Outer object not set.  OSCServer may be garbage collected if not referenced.");
 		NewOSCServer = NewObject<UOSCServer>(GetTransientPackage(), *ServerName);
 	}
 
@@ -404,7 +404,7 @@ UOSCServer* UOSCManager::CreateOSCServer(FString InReceiveIPAddress, int32 InPor
 		}
 		else
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to parse ReceiveAddress '%s' for OSCServer."), *InReceiveIPAddress);
+			UE_LOGF(LogOSC, Warning, "Failed to parse ReceiveAddress '%ls' for OSCServer.", *InReceiveIPAddress);
 		}
 
 		return NewOSCServer;
@@ -419,7 +419,7 @@ UOSCClient* UOSCManager::CreateOSCClient(FString InSendIPAddress, int32 InPort, 
 
 	if (ManagerPrivate::GetLocalHostAddress(InSendIPAddress))
 	{
-		UE_LOG(LogOSC, Display, TEXT("OSCClient SendAddress not specified. Using LocalHost IP: '%s'"), *InSendIPAddress);
+		UE_LOGF(LogOSC, Display, "OSCClient SendAddress not specified. Using LocalHost IP: '%ls'", *InSendIPAddress);
 	}
 
 	if (ClientName.IsEmpty())
@@ -434,7 +434,7 @@ UOSCClient* UOSCManager::CreateOSCClient(FString InSendIPAddress, int32 InPort, 
 	}
 	else
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Outer object not set.  OSCClient '%s' may be garbage collected if not referenced."), *ClientName);
+		UE_LOGF(LogOSC, Warning, "Outer object not set.  OSCClient '%ls' may be garbage collected if not referenced.", *ClientName);
 		NewOSCClient = NewObject<UOSCClient>(GetTransientPackage(), *ClientName);
 	}
 
@@ -443,7 +443,7 @@ UOSCClient* UOSCManager::CreateOSCClient(FString InSendIPAddress, int32 InPort, 
 		NewOSCClient->Connect();
 		if (!NewOSCClient->SetSendIPAddress(InSendIPAddress, InPort))
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to parse SendAddress '%s' for OSCClient. Client unable to send new messages."), *InSendIPAddress);
+			UE_LOGF(LogOSC, Warning, "Failed to parse SendAddress '%ls' for OSCClient. Client unable to send new messages.", *InSendIPAddress);
 		}
 
 		return NewOSCClient;
@@ -849,7 +849,7 @@ UObject* UOSCManager::FindObjectAtOSCAddress(const FOSCAddress& InAddress)
 		return Path.TryLoad();
 	}
 
-	UE_LOG(LogOSC, Verbose, TEXT("Failed to load object from OSCAddress '%s'"), *InAddress.GetFullPath());
+	UE_LOGF(LogOSC, Verbose, "Failed to load object from OSCAddress '%ls'", *InAddress.GetFullPath());
 	return nullptr;
 }
 

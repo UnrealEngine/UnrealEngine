@@ -128,7 +128,7 @@ FNiagaraEmitterInstanceImpl::~FNiagaraEmitterInstanceImpl()
 	// Clear the cached emitter as it is not safe to access the CacheEmitter due to deferred deleted which can happen after the VersionedEmitter has been GCed
 	VersionedEmitter = FVersionedNiagaraEmitter();
 
-	//UE_LOG(LogNiagara, Warning, TEXT("~Simulator %p"), this);
+	//UE_LOGF(LogNiagara, Warning, "~Simulator %p", this);
 	CachedBounds.Init();
 	UnbindParameters(false);
 
@@ -191,14 +191,14 @@ void FNiagaraEmitterInstanceImpl::Dump()const
 		return;
 	}
 
-	UE_LOG(LogNiagara, Log, TEXT("==  %s ========"), *VersionedEmitter.Emitter->GetUniqueEmitterName());
-	UE_LOG(LogNiagara, Log, TEXT(".................Spawn................."));
+	UE_LOGF(LogNiagara, Log, "==  %ls ========", *VersionedEmitter.Emitter->GetUniqueEmitterName());
+	UE_LOGF(LogNiagara, Log, ".................Spawn.................");
 	SpawnExecContext.Parameters.DumpParameters(true);
-	UE_LOG(LogNiagara, Log, TEXT(".................Update................."));
+	UE_LOGF(LogNiagara, Log, ".................Update.................");
 	UpdateExecContext.Parameters.DumpParameters(true);
 	if (VersionedEmitter.GetEmitterData()->SimTarget == ENiagaraSimTarget::GPUComputeSim && GPUExecContext != nullptr)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("................. %s Combined Parameters ................."), TEXT("GPU Script"));
+		UE_LOGF(LogNiagara, Log, "................. %ls Combined Parameters .................", TEXT("GPU Script"));
 		GPUExecContext->CombinedParamStore.DumpParameters();
 		//-TODO: Add dump for GPU particles
 	}
@@ -294,13 +294,13 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 				int32 FoundIdx;
 				if (!EmitterData->SpawnScriptProps.Script->GetVMExecutableData().Attributes.Find(Attr, FoundIdx))
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Attribute %s is used in the Update script for %s but it is not initialised in the Spawn script!"), *Attr.GetName().ToString(), *EmitterHandle.GetName().ToString());
+					UE_LOGF(LogNiagara, Warning, "Attribute %ls is used in the Update script for %ls but it is not initialised in the Spawn script!", *Attr.GetName().ToString(), *EmitterHandle.GetName().ToString());
 				}
 				for (int32 i = 0; i < EmitterData->GetEventHandlers().Num(); i++)
 				{
 					if (EmitterData->GetEventHandlers()[i].Script && !EmitterData->GetEventHandlers()[i].Script->GetVMExecutableData().Attributes.Find(Attr, FoundIdx))
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Attribute %s is used in the event handler script for %s but it is not initialised in the Spawn script!"), *Attr.GetName().ToString(), *EmitterHandle.GetName().ToString());
+						UE_LOGF(LogNiagara, Warning, "Attribute %ls is used in the event handler script for %ls but it is not initialised in the Spawn script!", *Attr.GetName().ToString(), *EmitterHandle.GetName().ToString());
 					}
 				}
 			}
@@ -488,7 +488,7 @@ void FNiagaraEmitterInstanceImpl::ResetSimulation(bool bKillExisting /*= true*/)
 	{
 		FString SystemName = this->GetParentSystemInstance()->GetSystem()->GetName();
 		FString FullName = SystemName + "::" + this->GetEmitterHandle().GetName().ToString();
-		UE_LOG(LogNiagara, Warning, TEXT("The emitter %s over-allocated %i particles during its runtime. If this happens frequently, consider setting the emitter's AllocationMode property to 'manual' to improve runtime performance."), *FullName, MinOverallocation);
+		UE_LOGF(LogNiagara, Warning, "The emitter %ls over-allocated %i particles during its runtime. If this happens frequently, consider setting the emitter's AllocationMode property to 'manual' to improve runtime performance.", *FullName, MinOverallocation);
 	}
 
 	if (IsDisabled())
@@ -541,7 +541,7 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 	if (!EmitterData->UpdateScriptProps.Script || !EmitterData->SpawnScriptProps.Script )
 	{
 		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Udpate to be called that can be overriden in BPs for emitters with custom scripts.
-		UE_LOG(LogNiagara, Error, TEXT("Emitter %s cannot be enabled because it's doesn't have both an update and spawn script."), *VersionedEmitter.Emitter->GetFullName());
+		UE_LOGF(LogNiagara, Error, "Emitter %ls cannot be enabled because it's doesn't have both an update and spawn script.", *VersionedEmitter.Emitter->GetFullName());
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
 	}
@@ -549,20 +549,20 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 	if (!EmitterData->UpdateScriptProps.Script->IsReadyToRun(ENiagaraSimTarget::CPUSim) || !EmitterData->SpawnScriptProps.Script->IsReadyToRun(ENiagaraSimTarget::CPUSim))
 	{
 		//TODO - Arbitrary named scripts. Would need some base functionality for Spawn/Udpate to be called that can be overriden in BPs for emitters with custom scripts.
-		UE_LOG(LogNiagara, Error, TEXT("Emitter %s cannot be enabled because it's doesn't have both an update and spawn script ready to run CPU scripts."), *VersionedEmitter.Emitter->GetFullName());
+		UE_LOGF(LogNiagara, Error, "Emitter %ls cannot be enabled because it's doesn't have both an update and spawn script ready to run CPU scripts.", *VersionedEmitter.Emitter->GetFullName());
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
 	}
 
 	if (EmitterData->SpawnScriptProps.Script->GetVMExecutableData().DataUsage.bReadsAttributeData)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("%s reads attribute data and so cannot be used as a spawn script. The data being read would be invalid."), *EmitterData->SpawnScriptProps.Script->GetName());
+		UE_LOGF(LogNiagara, Error, "%ls reads attribute data and so cannot be used as a spawn script. The data being read would be invalid.", *EmitterData->SpawnScriptProps.Script->GetName());
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
 	}
 	if (EmitterData->UpdateScriptProps.Script->GetVMExecutableData().Attributes.Num() == 0 || EmitterData->SpawnScriptProps.Script->GetVMExecutableData().Attributes.Num() == 0)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("This emitter cannot be enabled because its spawn or update script doesn't have any attributes.."));
+		UE_LOGF(LogNiagara, Error, "This emitter cannot be enabled because its spawn or update script doesn't have any attributes..");
 		SetExecutionState(ENiagaraExecutionState::Disabled);
 		return;
 	}
@@ -573,13 +573,13 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 		if (!EmitterData->SpawnScriptProps.Script->DidScriptCompilationSucceed(false))
 		{
 			bFailed = true;
-			UE_LOG(LogNiagara, Error, TEXT("This emitter cannot be enabled because its CPU Spawn script failed to compile."));
+			UE_LOGF(LogNiagara, Error, "This emitter cannot be enabled because its CPU Spawn script failed to compile.");
 		}
 
 		if (!EmitterData->UpdateScriptProps.Script->DidScriptCompilationSucceed(false))
 		{
 			bFailed = true;
-			UE_LOG(LogNiagara, Error, TEXT("This emitter cannot be enabled because its CPU Update script failed to compile."));
+			UE_LOGF(LogNiagara, Error, "This emitter cannot be enabled because its CPU Update script failed to compile.");
 		}
 
 		if (EmitterData->GetEventHandlers().Num() != 0)
@@ -589,7 +589,7 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 				if (!EmitterData->GetEventHandlers()[i].Script->DidScriptCompilationSucceed(false))
 				{
 					bFailed = true;
-					UE_LOG(LogNiagara, Error, TEXT("This emitter cannot be enabled because one of its CPU Event scripts failed to compile."));
+					UE_LOGF(LogNiagara, Error, "This emitter cannot be enabled because one of its CPU Event scripts failed to compile.");
 				}
 			}
 		}
@@ -605,13 +605,13 @@ void FNiagaraEmitterInstanceImpl::CheckForErrors()
 	{
 		if (EmitterData->GetGPUComputeScript()->IsScriptCompilationPending(true))
 		{
-			UE_LOG(LogNiagara, Error, TEXT("This emitter cannot be enabled because its GPU script hasn't been compiled.."));
+			UE_LOGF(LogNiagara, Error, "This emitter cannot be enabled because its GPU script hasn't been compiled..");
 			SetExecutionState(ENiagaraExecutionState::Disabled);
 			return;
 		}
 		if (!EmitterData->GetGPUComputeScript()->DidScriptCompilationSucceed(true))
 		{
-			UE_LOG(LogNiagara, Error, TEXT("This emitter cannot be enabled because its GPU script failed to compile."));
+			UE_LOGF(LogNiagara, Error, "This emitter cannot be enabled because its GPU script failed to compile.");
 			SetExecutionState(ENiagaraExecutionState::Disabled);
 			return;
 		}
@@ -1203,7 +1203,7 @@ bool FNiagaraEmitterInstanceImpl::WaitForDebugInfo()
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Fatal, TEXT("Compute interface is invalid and we have a GPU simulation, this may result in a softlock."));
+			UE_LOGF(LogNiagara, Fatal, "Compute interface is invalid and we have a GPU simulation, this may result in a softlock.");
 		}
 		FlushRenderingCommands(); 
 		return true;
@@ -1254,7 +1254,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	FNiagaraDataSet& Data = *ParticleDataSet;
 	EmitterAge += DeltaSeconds;
 
-	//UE_LOG(LogNiagara, Warning, TEXT("Emitter Tick %f"), EmitterAge);
+	//UE_LOGF(LogNiagara, Warning, "Emitter Tick %f", EmitterAge);
 
 	if (ExecutionState == ENiagaraExecutionState::InactiveClear)
 	{
@@ -1278,8 +1278,8 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 
 	if (GbDumpParticleData || System->bDumpDebugEmitterInfo)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||"));
-		UE_LOG(LogNiagara, Log, TEXT("|=== FNiagaraEmitterInstanceImpl::Tick [ %s ] ===============|"), *VersionedEmitter.Emitter->GetPathName());
+		UE_LOGF(LogNiagara, Log, "|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||");
+		UE_LOGF(LogNiagara, Log, "|=== FNiagaraEmitterInstanceImpl::Tick [ %ls ] ===============|", *VersionedEmitter.Emitter->GetPathName());
 	}
 
 
@@ -1357,7 +1357,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 		{
 			FString SystemName = System->GetName();
 			FString FullName = SystemName + "::" + this->GetEmitterHandle().GetName().ToString();
-			UE_LOG(LogNiagara, Warning, TEXT("The emitter %s required many memory reallocation due to changing particle counts. Consider setting the emitter's AllocationMode property to 'manual' to improve runtime performance."), *FullName);
+			UE_LOGF(LogNiagara, Warning, "The emitter %ls required many memory reallocation due to changing particle counts. Consider setting the emitter's AllocationMode property to 'manual' to improve runtime performance.", *FullName);
 		}
 	}
 	
@@ -1437,7 +1437,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 						if (NumSpawnedOnGPUThisFrame > MaxParticlesSpawnedPerFrame)
 						{
 							FString DebugMsg = FString::Printf(TEXT("%s has attempted to execeed max GPU per frame spawn! | Max: %d | Requested: %d | SpawnInfoEntry: %d"), *VersionedEmitter.Emitter->GetFullName(), MaxParticlesSpawnedPerFrame, NumSpawnedOnGPUThisFrame, SpawnInfoIdx);
-							UE_LOG(LogNiagara, Warning, TEXT("%s"), *DebugMsg);
+							UE_LOGF(LogNiagara, Warning, "%ls", *DebugMsg);
 							GEngine->AddOnScreenDebugMessage(uint64(uintptr_t(this)), 5.f, FColor::Yellow, DebugMsg);
 							break;
 						}
@@ -1455,7 +1455,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 					else if (Info.Count > 0)
 					{
 						FString DebugMsg = FString::Printf(TEXT("%s Exceeded Gpu spawn info count, see NIAGARA_MAX_GPU_SPAWN_INFOS for more information!"), *VersionedEmitter.Emitter->GetUniqueEmitterName());
-						UE_LOG(LogNiagara, Warning, TEXT("%s"), *DebugMsg);
+						UE_LOGF(LogNiagara, Warning, "%ls", *DebugMsg);
 						GEngine->AddOnScreenDebugMessage(uint64(uintptr_t(this)), 5.f, FColor::Yellow, DebugMsg);
 						break;
 					}
@@ -1483,11 +1483,11 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 		//
 		if (GbDumpParticleData || System->bDumpDebugEmitterInfo)
 		{
-			UE_LOG(LogNiagara, Log, TEXT(".................Spawn................."));
+			UE_LOGF(LogNiagara, Log, ".................Spawn.................");
 			SpawnExecContext.Parameters.DumpParameters(true);
-			UE_LOG(LogNiagara, Log, TEXT(".................Update................."));
+			UE_LOGF(LogNiagara, Log, ".................Update.................");
 			UpdateExecContext.Parameters.DumpParameters(true);
-			UE_LOG(LogNiagara, Log, TEXT("................. %s Combined Parameters (%d Spawned )................."), TEXT("GPU Script"), SpawnTotal);
+			UE_LOGF(LogNiagara, Log, "................. %ls Combined Parameters (%d Spawned ).................", TEXT("GPU Script"), SpawnTotal);
 			GPUExecContext->CombinedParamStore.DumpParameters();
 		}
 
@@ -1527,7 +1527,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	if (EmitterData->SimTarget == ENiagaraSimTarget::CPUSim && AllocationSize > GMaxNiagaraCPUParticlesPerEmitter)
 	{
 		FString DebugMsg = FString::Printf(TEXT("%s has attempted to exceed the max CPU particle count! | Max: %d | Requested: %u"), *VersionedEmitter.Emitter->GetFullName(), GMaxNiagaraCPUParticlesPerEmitter, AllocationSize);
-		UE_LOG(LogNiagara, Warning, TEXT("%s"), *DebugMsg);
+		UE_LOGF(LogNiagara, Warning, "%ls", *DebugMsg);
 		GEngine->AddOnScreenDebugMessage(uint64(uintptr_t(this)), 5.f, FColor::Yellow, DebugMsg);
 
 		//We clear the emitters estimate otherwise we get stuck in this state forever.
@@ -1627,7 +1627,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 					}
 				}
 			}
-		//	UE_LOG(LogNiagara, Log, TEXT("=== Update Parameters ===") );
+		//	UE_LOGF(LogNiagara, Log, "=== Update Parameters ===" );
 			UpdateExecContext.Parameters.Dump();
 		}
 	}
@@ -1635,13 +1635,13 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 	// Temporary code to track down an intermitent issue where we had particles but now have none and destination has become invalid.
 	if (Data.GetDestinationData() == nullptr)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("NiagaraEmitterInstance: DestinationData is nullptr."));
-		UE_LOG(LogNiagara, Error, TEXT("ExecutionState(%d) TickCount(%d) TotalSpawnedParticles(%d) ParentSystemInstance(%p)"), int(ExecutionState), TickCount, TotalSpawnedParticles, ParentSystemInstance);
+		UE_LOGF(LogNiagara, Error, "NiagaraEmitterInstance: DestinationData is nullptr.");
+		UE_LOGF(LogNiagara, Error, "ExecutionState(%d) TickCount(%d) TotalSpawnedParticles(%d) ParentSystemInstance(%p)", int(ExecutionState), TickCount, TotalSpawnedParticles, ParentSystemInstance);
 		if (ParentSystemInstance)
 		{
 			USceneComponent* AttachComponent = ParentSystemInstance->GetAttachComponent();
 			UNiagaraSystem* NiagaraSystem = ParentSystemInstance->GetSystem();
-			UE_LOG(LogNiagara, Error, TEXT("SystemInstanceState(%d) AttachComponent(%p=%s) NiagaraSystem(%p=%s)"),
+			UE_LOGF(LogNiagara, Error, "SystemInstanceState(%d) AttachComponent(%p=%ls) NiagaraSystem(%p=%ls)",
 				int(ParentSystemInstance->SystemInstanceState),
 				AttachComponent, *GetNameSafe(AttachComponent),
 				NiagaraSystem, *GetNameSafe(NiagaraSystem)
@@ -1687,11 +1687,11 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 
 			if (EventInstanceData.IsValid())
 			{
-				//UE_LOG(LogNiagara, Log, TEXT("SpawnScriptEventDataSets: %d"), SpawnScriptEventDataSets.Num());
+				//UE_LOGF(LogNiagara, Log, "SpawnScriptEventDataSets: %d", SpawnScriptEventDataSets.Num());
 				int32 EventDataSetIdx = 1;
 				for (FNiagaraDataSet* EventDataSet : EventInstanceData->SpawnScriptEventDataSets)
 				{
-					//UE_LOG(LogNiagara, Log, TEXT("SpawnScriptEventDataSets.. %d"), EventDataSet->GetNumVariables());
+					//UE_LOGF(LogNiagara, Log, "SpawnScriptEventDataSets.. %d", EventDataSet->GetNumVariables());
 					int32 EventOrigNum = EventDataSet->GetDestinationDataChecked().GetNumInstances();
 					EventDataSet->GetDestinationDataChecked().SetNumInstances(EventOrigNum + Num);
 					SpawnExecContext.BindData(EventDataSetIdx++, *EventDataSet, EventOrigNum, true);
@@ -1716,7 +1716,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 					}
 				}
 
-				//UE_LOG(LogNiagara, Log, TEXT("=== %s Spawn Parameters ==="), *DumpLabel);
+				//UE_LOGF(LogNiagara, Log, "=== %ls Spawn Parameters ===", *DumpLabel);
 				SpawnExecContext.Parameters.Dump();
 			}
 		};
@@ -1822,7 +1822,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 #endif
 	/*else if (SpawnTotal + EventSpawnTotal > 0)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Skipping spawning due to execution state! %d"), (uint32)ExecutionState)
+		UE_LOGF(LogNiagara, Log, "Skipping spawning due to execution state! %d", (uint32)ExecutionState)
 	}*/
 
 	if (EventInstanceData.IsValid())
@@ -1876,7 +1876,7 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 						{
 							EventInstanceData->EventHandlingInfo[EventScriptIdx].EventData->Dump(i, 1, FString::Printf(TEXT("=== Event Data %d [%d] ==="), EventScriptIdx, i));
 							Data.GetDestinationDataChecked().Dump(EventSpawnStart, EventSpawnsStillAlive, FString::Printf(TEXT("=== Event %d %d Particles (%d Alive) ==="), EventScriptIdx, EventNumToSpawn, EventSpawnsStillAlive));
-							//UE_LOG(LogNiagara, Log, TEXT("=== Event %d Parameters ==="), EventScriptIdx);
+							//UE_LOGF(LogNiagara, Log, "=== Event %d Parameters ===", EventScriptIdx);
 							EventInstanceData->EventExecContexts[EventScriptIdx].Parameters.Dump();
 						}
 
@@ -1996,11 +1996,11 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 // 					if (GbDumpParticleData || System->bDumpDebugEmitterInfo)
 // 					{
 // 						ensure(EventHandlerProps.Script->RapidIterationParameters.VerifyBinding(&EventExecContexts[EventScriptIdx].Parameters));
-// 						UE_LOG(LogNiagara, Log, TEXT("=== Event %d Src Parameters ==="), EventScriptIdx);
+// 						UE_LOGF(LogNiagara, Log, "=== Event %d Src Parameters ===", EventScriptIdx);
 // 						EventHandlerProps.Script->RapidIterationParameters.Dump();
-// 						UE_LOG(LogNiagara, Log, TEXT("=== Event %d Context Parameters ==="), EventScriptIdx);
+// 						UE_LOGF(LogNiagara, Log, "=== Event %d Context Parameters ===", EventScriptIdx);
 // 						EventExecContexts[EventScriptIdx].Parameters.Dump();
-// 						UE_LOG(LogNiagara, Log, TEXT("=== Event %d Particles (%d index written, %d total) ==="), EventScriptIdx, Index, Data.GetNumInstances());
+// 						UE_LOGF(LogNiagara, Log, "=== Event %d Particles (%d index written, %d total) ===", EventScriptIdx, Index, Data.GetNumInstances());
 // 						Data.Dump(true, Index, 1);
 // 					}
 // 
@@ -2037,8 +2037,8 @@ void FNiagaraEmitterInstanceImpl::Tick(float DeltaSeconds)
 
 	if (GbDumpParticleData || System->bDumpDebugEmitterInfo)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("|=== END OF FNiagaraEmitterInstanceImpl::Tick [ %s ] ===============|"), *VersionedEmitter.Emitter->GetPathName());
-		UE_LOG(LogNiagara, Log, TEXT("|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||"));
+		UE_LOGF(LogNiagara, Log, "|=== END OF FNiagaraEmitterInstanceImpl::Tick [ %ls ] ===============|", *VersionedEmitter.Emitter->GetPathName());
+		UE_LOGF(LogNiagara, Log, "|||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||");
 	}
 
 
@@ -2084,13 +2084,13 @@ void FNiagaraEmitterInstanceImpl::SetExecutionState(ENiagaraExecutionState InSta
 	/*if (InState != ExecutionState)
 	{
 		const UEnum* EnumPtr = FNiagaraTypeDefinition::GetExecutionStateEnum();
-		UE_LOG(LogNiagara, Log, TEXT("Emitter \"%s\" change state: %s to %s"), *GetEmitterHandle().GetName().ToString(), *EnumPtr->GetNameStringByValue((int64)ExecutionState),
+		UE_LOGF(LogNiagara, Log, "Emitter \"%ls\" change state: %ls to %ls", *GetEmitterHandle().GetName().ToString(), *EnumPtr->GetNameStringByValue((int64)ExecutionState),
 			*EnumPtr->GetNameStringByValue((int64)InState));
 	}*/
 
 	/*if (InState == ENiagaraExecutionState::Active && ExecutionState == ENiagaraExecutionState::Inactive)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Emitter \"%s\" change state N O O O O O "), *GetEmitterHandle().GetName().ToString());
+		UE_LOGF(LogNiagara, Log, "Emitter \"%ls\" change state N O O O O O ", *GetEmitterHandle().GetName().ToString());
 	}*/
 	if (ensureMsgf(InState >= ENiagaraExecutionState::Active && InState < ENiagaraExecutionState::Num, 
 					TEXT("Setting invalid emitter execution state! %d\nEmitter=%s\nSystem=%s\nComponent=%s"),

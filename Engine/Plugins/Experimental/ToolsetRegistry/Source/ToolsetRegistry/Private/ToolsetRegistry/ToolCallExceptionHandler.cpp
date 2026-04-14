@@ -24,7 +24,7 @@ namespace UE::ToolsetRegistry
 				  AddToExceptionMessage(FString(ExceptionMessage));
 
 				  // Also log to console to make more obvious to tool developers.
-				  UE_LOG(LogToolsetRegistry, Warning, TEXT("Error running tool:\n%s"), ExceptionMessage);
+				  UE_LOGF(LogToolsetRegistry, Warning, "Error running tool:\n%ls", ExceptionMessage);
 			  })
 	{}
 

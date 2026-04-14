@@ -88,7 +88,7 @@ namespace UE::NNEHlslShaders::Internal
 
 		if (OpFunc == FString(""))
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Undefined ElementWise Unary operator name for operator:%d"), int(OpType));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Undefined ElementWise Unary operator name for operator:%d", int(OpType));
 		}
 
 		return OpFunc;

@@ -78,7 +78,7 @@ void UVirtualProductionRolesSubsystem::SetActiveRoles(const TArray<FString>& Rol
 		}
 		else
 		{
-			UE_LOG(LogVPRoles, Error, TEXT("Role %s doesn't exist."), *Role);
+			UE_LOGF(LogVPRoles, Error, "Role %ls doesn't exist.", *Role);
 		}
 	}
 
@@ -241,7 +241,7 @@ bool UVirtualProductionRolesSubsystem::ImportCurrentRolesFromCommandLine()
 			}
 			else
 			{
-				UE_LOG(LogVPRoles, Error, TEXT("Role %s doesn't exist."), *Role);
+				UE_LOGF(LogVPRoles, Error, "Role %ls doesn't exist.", *Role);
 			}
 		}
 		return true;

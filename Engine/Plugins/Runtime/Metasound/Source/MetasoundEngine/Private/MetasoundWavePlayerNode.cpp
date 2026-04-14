@@ -834,7 +834,7 @@ namespace Metasound
 				WaveProxy->TryGetLatest();
 #endif // #if PLATFORM_DESKTOP
 
-				UE_LOG(LogMetaSound, Verbose, TEXT("Starting Sound: '%s'"), *CurrentWaveAsset->GetFName().ToString());
+				UE_LOGF(LogMetaSound, Verbose, "Starting Sound: '%ls'", *CurrentWaveAsset->GetFName().ToString());
 
 				// Create local sorted copy of cue points and loop regions.
 				SortedCuePoints = WaveProxy->GetCuePointsAndLoopRegions();
@@ -1011,7 +1011,7 @@ namespace Metasound
 					}
 					else 
 					{
-						UE_LOG(LogMetaSound, Verbose, TEXT("Skipping cue point \"%s\" at frame %d due to multiple cue points in same render block"), *CuePoint->Label, CuePoint->FramePosition);
+						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %d due to multiple cue points in same render block", *CuePoint->Label, CuePoint->FramePosition);
 					}
 				}
 			}
@@ -1036,7 +1036,7 @@ namespace Metasound
 				{
 					const FSoundWaveCuePoint& CuePoint = SortedCuePoints[i];
 
-					UE_LOG(LogMetaSound, Verbose, TEXT("Skipping cue point \"%s\" at frame %d due to multiple cue points in same render block"), *CuePoint.Label, CuePoint.FramePosition);
+					UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %d due to multiple cue points in same render block", *CuePoint.Label, CuePoint.FramePosition);
 				}
 				return &SortedCuePoints[LowerBoundIndex];
 			}
@@ -1103,7 +1103,7 @@ namespace Metasound
 					}
 					else
 					{
-						UE_LOG(LogMetaSound, Verbose, TEXT("Skipping cue point \"%s\" at frame %d due to multiple cue points in same render block"), *Events.CuePoint->Label, Events.CuePoint->FramePosition);
+						UE_LOGF(LogMetaSound, Verbose, "Skipping cue point \"%ls\" at frame %d due to multiple cue points in same render block", *Events.CuePoint->Label, Events.CuePoint->FramePosition);
 					}
 				}
 			}
@@ -1137,7 +1137,7 @@ namespace Metasound
 				int32 NumFramesProduced = Resampler->ProcessAndConsumeAudio(SourceCircularBuffer, OutBuffer);
 				if (NumFramesProduced < 1)
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("Aborting currently playing metasound wave %s. Failed to produce any resampled audio frames with %d input frames and a frame ratio of %f."), *CurrentWaveAsset->GetFName().ToString(), NumSourceFramesAvailable, GetFrameRatio());
+					UE_LOGF(LogMetaSound, Error, "Aborting currently playing metasound wave %ls. Failed to produce any resampled audio frames with %d input frames and a frame ratio of %f.", *CurrentWaveAsset->GetFName().ToString(), NumSourceFramesAvailable, GetFrameRatio());
 					bIsPlaying = false;
 					break;
 				}

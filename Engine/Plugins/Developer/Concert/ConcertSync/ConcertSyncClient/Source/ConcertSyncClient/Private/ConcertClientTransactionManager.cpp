@@ -310,7 +310,7 @@ void FConcertClientTransactionManager::ProcessTransactionEvent(const FPendingTra
 	const FConcertTransactionEventBase& TransactionEvent = *(const FConcertTransactionEventBase*)InEvent.GetStructMemory();
 	if (!ShouldProcessTransactionEvent(TransactionEvent, InContext.bIsRequired))
 	{
-		UE_LOG(LogConcert, VeryVerbose, TEXT("Dropping transaction for '%s' (index %d) as it arrived out-of-order"), *TransactionEvent.TransactionId.ToString(), TransactionEvent.TransactionUpdateIndex);
+		UE_LOGF(LogConcert, VeryVerbose, "Dropping transaction for '%ls' (index %d) as it arrived out-of-order", *TransactionEvent.TransactionId.ToString(), TransactionEvent.TransactionUpdateIndex);
 		return;
 	}
 
@@ -328,7 +328,7 @@ void FConcertClientTransactionManager::ProcessTransactionEvent(const FPendingTra
 
 void FConcertConflictDescriptionAggregate::AddObjectRemoved(const FConcertObjectId& ObjectIdRemoved)
 {
-	UE_LOG(LogConcert, Warning, TEXT("Object %s conflicts with in-bound transaction and has been removed}."),
+	UE_LOGF(LogConcert, Warning, "Object %ls conflicts with in-bound transaction and has been removed}.",
 		   *ObjectIdRemoved.ObjectName.ToString());
 	ObjectsRemoved.Add(ObjectIdRemoved);
 }
@@ -338,7 +338,7 @@ void FConcertConflictDescriptionAggregate::AddObjectRenamed(const FConcertObject
 	if (!ConcertSyncClientUtil::ObjectIdsMatch(OldObjectId, NewObjectId) &&
 		OldObjectId.ObjectName.ToString() != NewObjectId.ObjectName.ToString())
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Object %s conflicts with in-bound transaction and has been renamed to %s."),
+		UE_LOGF(LogConcert, Warning, "Object %ls conflicts with in-bound transaction and has been renamed to %ls.",
 			   *OldObjectId.ObjectName.ToString(), *NewObjectId.ObjectName.ToString());
 		ObjectsRenamed.Add({OldObjectId,NewObjectId});
 	}

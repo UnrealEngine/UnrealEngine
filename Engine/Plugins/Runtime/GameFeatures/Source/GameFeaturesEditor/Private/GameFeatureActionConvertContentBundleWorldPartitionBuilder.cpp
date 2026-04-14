@@ -53,7 +53,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::PreRun(UWorld*
 	{
 		if ((*ContentBundlesToConvertString).ParseIntoArray(ContentBundlesToConvert, TEXT("+")) == 0)
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to parse ContentBundles argument '%s'."), **ContentBundlesToConvertString);
+			UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to parse ContentBundles argument '%ls'.", **ContentBundlesToConvertString);
 			return false;
 		}
 	}
@@ -68,25 +68,25 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 	UContentBundleManager* ContentBundleManager = World->ContentBundleManager;
 	if (!ContentBundleManager)
 	{
-		UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("World %s does not have content bundles."), *World->GetName());
+		UE_LOGF(LogConvertContentBundleBuilder, Error, "World %ls does not have content bundles.", *World->GetName());
 		return false;
 	}
 
 	TArray<TSharedPtr<FContentBundleEditor>> ContentBundles;
 	if (!ContentBundleManager->GetEditorContentBundle(ContentBundles))
 	{
-		UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("World %s does not have content bundles."), *World->GetName());
+		UE_LOGF(LogConvertContentBundleBuilder, Error, "World %ls does not have content bundles.", *World->GetName());
 		return false;
 	}
 
 	UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(World);
 	if (!ExternalDataLayerManager)
 	{
-		UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("World %s does not have an ExternalDataLayerManager"), *World->GetName());
+		UE_LOGF(LogConvertContentBundleBuilder, Error, "World %ls does not have an ExternalDataLayerManager", *World->GetName());
 		return false;
 	}
 
-	UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Found %d Content bundles in World %s"), ContentBundles.Num(), *World->GetName());
+	UE_LOGF(LogConvertContentBundleBuilder, Log, "Found %d Content bundles in World %ls", ContentBundles.Num(), *World->GetName());
 
 	TArray<TSharedPtr<FContentBundleEditor>> ContentBundlesToProcess;
 	if (!ContentBundlesToConvert.IsEmpty())
@@ -95,7 +95,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 		{
 			if (!ContentBundlesToConvert.Contains(ContentBundle->GetDisplayName()))
 			{
-				UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Skipping %s: Not in the list of content bundles to convert."), *ContentBundle->GetDisplayName());
+				UE_LOGF(LogConvertContentBundleBuilder, Log, "Skipping %ls: Not in the list of content bundles to convert.", *ContentBundle->GetDisplayName());
 				continue;
 			}
 			ContentBundlesToProcess.Add(ContentBundle);
@@ -115,7 +115,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 		TSharedPtr<FContentBundleClient> ContentBundleClient = ContentBundle->GetClient().Pin();
 		if (!ContentBundleClient.IsValid())
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to access Client of Content Bundle %s"), *ContentBundle->GetDisplayName());
+			UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to access Client of Content Bundle %ls", *ContentBundle->GetDisplayName());
 			bIsSuccess = false;
 			continue;
 		}
@@ -126,7 +126,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 			{
 				if (CB->GetStatus() != EContentBundleStatus::ContentInjected)
 				{
-					UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Requesting forced injection of Content Bundle %s for conversion purposes."), *ContentBundle->GetDisplayName());
+					UE_LOGF(LogConvertContentBundleBuilder, Log, "Requesting forced injection of Content Bundle %ls for conversion purposes.", *ContentBundle->GetDisplayName());
 					ContentBundleClient->RequestContentInjection();
 				}
 			}
@@ -136,7 +136,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 		{
 			if (CB->GetStatus() != EContentBundleStatus::ContentInjected)
 			{
-				UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Skipping %s: Not injected in this world."), *ContentBundle->GetDisplayName());
+				UE_LOGF(LogConvertContentBundleBuilder, Log, "Skipping %ls: Not injected in this world.", *ContentBundle->GetDisplayName());
 				continue;
 			}
 		}
@@ -147,24 +147,24 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 		UGameFeatureData* GameFeatureData = ContentBundleDescriptor->GetTypedOuter<UGameFeatureData>();
 		if (!OldAddWPContentAction || !GameFeatureData || !ContentBundleContainerInstance)
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Skipping invalid Content Bundle %s"), *ContentBundle->GetDisplayName());
+			UE_LOGF(LogConvertContentBundleBuilder, Error, "Skipping invalid Content Bundle %ls", *ContentBundle->GetDisplayName());
 			bIsSuccess = false;
 			continue;
 		}
 
 		if (ContentBundleContainerInstance->IsEmpty())
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Skipping conversion : Empty Content Bundle %s"), *ContentBundle->GetDisplayName());
+			UE_LOGF(LogConvertContentBundleBuilder, Log, "Skipping conversion : Empty Content Bundle %ls", *ContentBundle->GetDisplayName());
 			SkippedEmptyContentBundles.Add(ContentBundle);
 			continue;
 		}
 
 		// Find or create EDL Asset for this Content Bundle
 		UExternalDataLayerAsset* ExternalDataLayerAsset = GetOrCreateExternalDataLayerAsset(ContentBundleDescriptor, ExternalDataLayerFactory.Get(), PackagesToSave);
-		UE_CLOG(ExternalDataLayerAsset, LogConvertContentBundleBuilder, Log, TEXT("Converting Content Bundle %s using External Data Layer Asset %s."), *ContentBundle->GetDisplayName(), *ExternalDataLayerAsset->GetPathName());
+		UE_CLOGF(ExternalDataLayerAsset, LogConvertContentBundleBuilder, Log, "Converting Content Bundle %ls using External Data Layer Asset %ls.", *ContentBundle->GetDisplayName(), *ExternalDataLayerAsset->GetPathName());
 		if (!ExternalDataLayerAsset)
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to retrieve or create External Data Layer Asset for Content Bundle %s"), *ContentBundle->GetDisplayName());
+			UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to retrieve or create External Data Layer Asset for Content Bundle %ls", *ContentBundle->GetDisplayName());
 			bIsSuccess = false;
 			continue;
 		}
@@ -188,7 +188,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 				AddWorldPartitionContent = NewObject<UGameFeatureAction_AddWorldPartitionContent>(GameFeatureData);
 				GameFeatureData->GetMutableActionsInEditor().Add(AddWorldPartitionContent);
 				PackagesToSave.Add(GameFeatureData->GetPackage());
-				UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Added new Action of type 'GameFeatureAction_AddWorldPartitionContent' to GameFeatureData %s using External Data Layer Asset %s while converting Content Bundle %s."), *GameFeatureData->GetName(), *ExternalDataLayerAsset->GetPathName(), *ContentBundle->GetDisplayName());
+				UE_LOGF(LogConvertContentBundleBuilder, Log, "Added new Action of type 'GameFeatureAction_AddWorldPartitionContent' to GameFeatureData %ls using External Data Layer Asset %ls while converting Content Bundle %ls.", *GameFeatureData->GetName(), *ExternalDataLayerAsset->GetPathName(), *ContentBundle->GetDisplayName());
 			}
 
 			// Set EDL Asset on Action if necessary
@@ -216,10 +216,10 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 			CreationParams.DataLayerAsset = ExternalDataLayerAsset;
 			CreationParams.WorldDataLayers = World->GetWorldDataLayers();
 			ExternalDataLayerInstance = Cast<UExternalDataLayerInstance>(UDataLayerEditorSubsystem::Get()->CreateDataLayerInstance(CreationParams));
-			UE_CLOG(ExternalDataLayerInstance, LogConvertContentBundleBuilder, Log, TEXT("Create External Data Layer Instance %s while converting Content Bundle %s."), *ExternalDataLayerAsset->GetPathName(), *ContentBundle->GetDisplayName());
+			UE_CLOGF(ExternalDataLayerInstance, LogConvertContentBundleBuilder, Log, "Create External Data Layer Instance %ls while converting Content Bundle %ls.", *ExternalDataLayerAsset->GetPathName(), *ContentBundle->GetDisplayName());
 			if (!ExternalDataLayerInstance)
 			{
-				UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to create External Data Layer Instance for External Data Layer Asset %s while converting Content Bundle %s"), *ExternalDataLayerAsset->GetName(), *ContentBundle->GetDisplayName());
+				UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to create External Data Layer Instance for External Data Layer Asset %ls while converting Content Bundle %ls", *ExternalDataLayerAsset->GetName(), *ContentBundle->GetDisplayName());
 				bIsSuccess = false;
 				continue;
 			}
@@ -229,7 +229,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 		AWorldDataLayers* EDLWorldDataLayers = ExternalDataLayerInstance->GetDirectOuterWorldDataLayers();
 		if (!EDLWorldDataLayers)
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to find a valid WorldDataLayers actor for External Data Layer Asset %s while converting Content Bundle %s"), *ExternalDataLayerAsset->GetName(), *ContentBundle->GetDisplayName());
+			UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to find a valid WorldDataLayers actor for External Data Layer Asset %ls while converting Content Bundle %ls", *ExternalDataLayerAsset->GetName(), *ContentBundle->GetDisplayName());
 			bIsSuccess = false;
 			continue;
 		}
@@ -259,7 +259,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 			FWorldPartitionReference ActorRef(ContentBundleContainerInstance, It->GetGuid());
 			if (!ActorRef.IsValid())
 			{
-				UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to load actor %s(%s). Actor won't be converted."), *It->GetActorLabelOrName().ToString(), *It->GetActorPackage().ToString());
+				UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to load actor %ls(%ls). Actor won't be converted.", *It->GetActorLabelOrName().ToString(), *It->GetActorPackage().ToString());
 				bContentBundleActorConversionSuccess = false;
 				break;
 			}
@@ -278,7 +278,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 				{
 					PackagesToDelete.Add(Actor->GetExternalPackage());
 					ConvertedActorGuids.Add(It->GetGuid());
-					UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Deleted HLOD-related Actor %s."), *Actor->GetFullName());
+					UE_LOGF(LogConvertContentBundleBuilder, Log, "Deleted HLOD-related Actor %ls.", *Actor->GetFullName());
 					continue;
 				}
 			}
@@ -286,7 +286,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 			FText FailureReason;
 			if (!FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ Actor }, ExternalDataLayerInstance, &FailureReason))
 			{
-				UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Can't create package for actor %s. %s"), *Actor->GetActorNameOrLabel(), *FailureReason.ToString());
+				UE_LOGF(LogConvertContentBundleBuilder, Error, "Can't create package for actor %ls. %ls", *Actor->GetActorNameOrLabel(), *FailureReason.ToString());
 				bContentBundleActorConversionSuccess = false;
 				break;
 			}
@@ -299,7 +299,7 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 			check(OldActorPackage->GetName() != NewPackage->GetName());
 			PackagesToDelete.Add(OldActorPackage);
 			
-			UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Converted Actor %s(%s) to %s."), *Actor->GetName(), *NewPackage->GetName(), *ExternalDataLayerAsset->GetName());
+			UE_LOGF(LogConvertContentBundleBuilder, Log, "Converted Actor %ls(%ls) to %ls.", *Actor->GetName(), *NewPackage->GetName(), *ExternalDataLayerAsset->GetName());
 
 			ConvertedActorGuids.Add(It->GetGuid());
 		}
@@ -326,24 +326,24 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 		// Log
 		for (UPackage* PackageToSave : PackagesToSave)
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Package to save: %s"), *PackageToSave->GetPathName());
+			UE_LOGF(LogConvertContentBundleBuilder, Log, "Package to save: %ls", *PackageToSave->GetPathName());
 		}
 
 		for (UPackage* PackageToDelete : PackagesToDelete)
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Package to delete: %s"), *PackageToDelete->GetPathName());
+			UE_LOGF(LogConvertContentBundleBuilder, Log, "Package to delete: %ls", *PackageToDelete->GetPathName());
 		}
 
 		if (bContentBundleActorConversionSuccess && !bReportOnly)
 		{
 			if (!UWorldPartitionBuilder::SavePackages(PackagesToSave.Array(), PackageHelper))
 			{
-				UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to save packages. Conversion sanity is not guaranteed. Consult log for details."));
+				UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to save packages. Conversion sanity is not guaranteed. Consult log for details.");
 				bContentBundleActorConversionSuccess = false;
 			}
 			else if (!UWorldPartitionBuilder::DeletePackages(PackagesToDelete.Array(), PackageHelper))
 			{
-				UE_LOG(LogConvertContentBundleBuilder, Error, TEXT("Failed to delete packages. Conversion sanity is not guaranteed. Consult log for details."));
+				UE_LOGF(LogConvertContentBundleBuilder, Error, "Failed to delete packages. Conversion sanity is not guaranteed. Consult log for details.");
 				bContentBundleActorConversionSuccess = false;
 			}
 		}
@@ -412,14 +412,14 @@ bool UGameFeatureActionConvertContentBundleWorldPartitionBuilder::RunInternal(UW
 
 	if (FinalReport.Num())
 	{
-		UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("================================================================================================="));
-		UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("Content Bundle Conversion : Found(%d) | Converted(%d) | Empty(%d) | Failed(%d)"), ContentBundlesToProcess.Num(), ConvertedContentBundles.Num(), SkippedEmptyContentBundles.Num(), FailedContentBundles.Num());
-		UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("================================================================================================="));
+		UE_LOGF(LogConvertContentBundleBuilder, Log, "=================================================================================================");
+		UE_LOGF(LogConvertContentBundleBuilder, Log, "Content Bundle Conversion : Found(%d) | Converted(%d) | Empty(%d) | Failed(%d)", ContentBundlesToProcess.Num(), ConvertedContentBundles.Num(), SkippedEmptyContentBundles.Num(), FailedContentBundles.Num());
+		UE_LOGF(LogConvertContentBundleBuilder, Log, "=================================================================================================");
 		for (const FString& Str : FinalReport)
 		{
-			UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("%s"), *Str);
+			UE_LOGF(LogConvertContentBundleBuilder, Log, "%ls", *Str);
 		}
-		UE_LOG(LogConvertContentBundleBuilder, Log, TEXT("================================================================================================="));
+		UE_LOGF(LogConvertContentBundleBuilder, Log, "=================================================================================================");
 	}
 
 	return bIsSuccess;
@@ -440,7 +440,7 @@ UExternalDataLayerAsset* UGameFeatureActionConvertContentBundleWorldPartitionBui
 	
 	UObject* Asset = IAssetTools::Get().CreateAsset(AssetName, AssetPath, UExternalDataLayerAsset::StaticClass(), InExternalDataLayerFactory);
 	UExternalDataLayerAsset* NewExternalDataLayerAsset = Asset ? CastChecked<UExternalDataLayerAsset>(Asset) : nullptr;
-	UE_CLOG(!NewExternalDataLayerAsset, LogConvertContentBundleBuilder, Error, TEXT("Failed to create external data layer asset for %s."), *InContentBundleDescriptor->GetDisplayName());
+	UE_CLOGF(!NewExternalDataLayerAsset, LogConvertContentBundleBuilder, Error, "Failed to create external data layer asset for %ls.", *InContentBundleDescriptor->GetDisplayName());
 	if (NewExternalDataLayerAsset)
 	{
 		OutPackagesToSave.Add(NewExternalDataLayerAsset->GetPackage());

@@ -948,12 +948,12 @@ void UAvaRundown::UpdateAssetForPages(const TArray<int32>& InPageIds, bool bInRe
 		FAvaRundownPage& Page = GetPage(SelectedPageId);
 		if (!Page.IsValidPage())
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("Reimport asset failed: page id %d is not valid."), SelectedPageId);
+			UE_LOGF(LogAvaRundown, Error, "Reimport asset failed: page id %d is not valid.", SelectedPageId);
 			continue;
 		}
 		if (!Page.IsTemplate())
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("Reimport asset failed: page id %d is not a template."), SelectedPageId);
+			UE_LOGF(LogAvaRundown, Error, "Reimport asset failed: page id %d is not a template.", SelectedPageId);
 			continue;
 		}				
 		Page.UpdateAsset(Page.GetAssetPath(this), bInReimportPage);
@@ -1265,7 +1265,7 @@ TArray<int32> UAvaRundown::PlayPages(const TArray<int32>& InPageIds, EAvaRundown
 			FString FailureReason;
 			if (!IsChannelTypeCompatibleForRequest(SelectedPage, bIsPreview, InPreviewChannelName, &FailureReason) || !CanPlayPage(PageId, bIsPreview))
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Page Id:%d failed to play: %s."), PageId, *FailureReason);
+				UE_LOGF(LogAvaRundown, Error, "Page Id:%d failed to play: %ls.", PageId, *FailureReason);
 				continue;
 			}
 
@@ -1285,8 +1285,8 @@ bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const
 	
 	auto LogError = [InPageId, InPreviewChannelName](const FString& InReason)
 	{
-		UE_LOG(LogAvaRundown, Error,
-			TEXT("%s Couldn't restore playback state of page %d on channel \"%s\": %s."),
+		UE_LOGF(LogAvaRundown, Error,
+			"%ls Couldn't restore playback state of page %d on channel \"%ls\": %ls.",
 			*GetBriefFrameInfo(), InPageId, *InPreviewChannelName.ToString(), *InReason);
 	};
 
@@ -1321,7 +1321,7 @@ bool UAvaRundown::RestorePlaySubPage(int32 InPageId, int32 InSubPageIndex, const
 		{
 			return false;
 		}
-		UE_LOG(LogAvaRundown, Verbose, TEXT("%s Restored page player for page %d."), *GetBriefFrameInfo(), InPageId);
+		UE_LOGF(LogAvaRundown, Verbose, "%ls Restored page player for page %d.", *GetBriefFrameInfo(), InPageId);
 	}
 	
 	if (const UAvaRundownPlaybackInstancePlayer* LoadedInstancePlayer = PagePlayer->LoadInstancePlayer(InSubPageIndex, InExistingInstanceId))
@@ -1715,7 +1715,7 @@ bool UAvaRundown::RemoveSubList(const FAvaRundownPageListReference& InPageListRe
 	}
 
 	using namespace UE::AvaMedia::Rundown::Private;
-	UE_LOG(LogAvaRundown, Error, TEXT("Remove SubList failed: Invalid SubList Reference: %s."), *ToString(InPageListReference));
+	UE_LOGF(LogAvaRundown, Error, "Remove SubList failed: Invalid SubList Reference: %ls.", *ToString(InPageListReference));
 	return false;
 }
 
@@ -1730,7 +1730,7 @@ bool UAvaRundown::RenameSubList(const FAvaRundownPageListReference& InPageListRe
 	}
 
 	using namespace UE::AvaMedia::Rundown::Private;
-	UE_LOG(LogAvaRundown, Error, TEXT("Rename SubList failed: Invalid SubList Reference: %s."), *ToString(InPageListReference));
+	UE_LOGF(LogAvaRundown, Error, "Rename SubList failed: Invalid SubList Reference: %ls.", *ToString(InPageListReference));
 	return false;
 }
 
@@ -2761,7 +2761,7 @@ int32 UAvaRundown::StopPageTransitionsByPredicate(TFunctionRef<bool(UAvaRundownP
 		// if something is wrong with the events, we double check it is indeed removed.
 		if (PageTransitions.Contains(Transition))
 		{
-			UE_LOG(LogAvaRundown, Warning, TEXT("A page transition was not properly cleaned up."));
+			UE_LOGF(LogAvaRundown, Warning, "A page transition was not properly cleaned up.");
 			PageTransitions.Remove(Transition);
 		}
 	}

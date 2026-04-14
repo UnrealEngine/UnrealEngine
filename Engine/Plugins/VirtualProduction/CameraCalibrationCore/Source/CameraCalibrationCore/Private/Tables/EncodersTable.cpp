@@ -15,7 +15,7 @@ float FEncodersTable::GetFocusInput(int32 Index) const
 {
 	if (!ensure(Focus.Keys.IsValidIndex(Index)))
 	{
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Invalid focus keys index: %d"), Index);
+		UE_LOGF(LogCameraCalibrationCore, Error, "Invalid focus keys index: %d", Index);
 		return 0.f;
 	}
 	
@@ -26,7 +26,7 @@ float FEncodersTable::GetFocusValue(int32 Index) const
 {
 	if (!ensure(Focus.Keys.IsValidIndex(Index)))
 	{
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Invalid focus keys index: %d"), Index);
+		UE_LOGF(LogCameraCalibrationCore, Error, "Invalid focus keys index: %d", Index);
 		return 0.f;
 	}
 	
@@ -54,7 +54,7 @@ float FEncodersTable::GetIrisInput(int32 Index) const
 {
 	if (!ensure(Iris.Keys.IsValidIndex(Index)))
 	{
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Invalid iris keys index: %d"), Index);
+		UE_LOGF(LogCameraCalibrationCore, Error, "Invalid iris keys index: %d", Index);
 		return 0.f;
 	}
 
@@ -65,7 +65,7 @@ float FEncodersTable::GetIrisValue(int32 Index) const
 {
 	if (!ensure(Iris.Keys.IsValidIndex(Index)))
 	{
-		UE_LOG(LogCameraCalibrationCore, Error, TEXT("Invalid iris keys index: %d"), Index);
+		UE_LOGF(LogCameraCalibrationCore, Error, "Invalid iris keys index: %d", Index);
 		return 0.f;
 	}
 

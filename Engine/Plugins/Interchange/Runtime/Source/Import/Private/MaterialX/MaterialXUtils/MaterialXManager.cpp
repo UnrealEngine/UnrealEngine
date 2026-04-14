@@ -417,7 +417,7 @@ namespace
 			}
 			else
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(MaterialXMessage.c_str()));
+				UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(MaterialXMessage.c_str()));
 			}
 			return false;
 		}
@@ -445,7 +445,7 @@ namespace
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("<%s> has no matching NodeDef, aborting import..."), UTF8_TO_TCHAR(Node->getName().c_str()));
+						UE_LOGF(LogInterchangeImport, Error, "<%ls> has no matching NodeDef, aborting import...", UTF8_TO_TCHAR(Node->getName().c_str()));
 					}
 					return false;
 				}
@@ -461,7 +461,7 @@ namespace
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Error, TEXT("<%s> has no matching TypeDef, aborting import..."), UTF8_TO_TCHAR(Node->getName().c_str()));
+						UE_LOGF(LogInterchangeImport, Error, "<%ls> has no matching TypeDef, aborting import...", UTF8_TO_TCHAR(Node->getName().c_str()));
 					}
 					return false;
 				}
@@ -504,7 +504,7 @@ bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeC
 			}
 			else
 			{
-				UE_LOG(LogInterchangeImport, Error, TEXT("Couldn't load MaterialX libraries from %s"), UTF8_TO_TCHAR(MaterialXFolder.asString().c_str()));
+				UE_LOGF(LogInterchangeImport, Error, "Couldn't load MaterialX libraries from %ls", UTF8_TO_TCHAR(MaterialXFolder.asString().c_str()));
 			}
 			return false;
 		}
@@ -538,7 +538,7 @@ bool FMaterialXManager::Translate(const FString& Filename, UInterchangeBaseNodeC
 		}
 		else
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+			UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
 		}
 	}
 
@@ -606,7 +606,7 @@ bool FMaterialXManager::Translate(MaterialX::DocumentPtr Document, UInterchangeB
 		}
 		else
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("%s"), UTF8_TO_TCHAR(Exception.what()));
+			UE_LOGF(LogInterchangeImport, Error, "%ls", UTF8_TO_TCHAR(Exception.what()));
 		}
 	}
 
@@ -768,13 +768,13 @@ namespace UE::Interchange::MaterialX
 				{
 					if(!FSoftObjectPath(FunctionPath).TryLoad())
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("Couldn't load %s"), *FunctionPath);
+						UE_LOGF(LogInterchangeImport, Warning, "Couldn't load %ls", *FunctionPath);
 						bAllLoaded = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Couldn't find %s"), *FunctionPath);
+					UE_LOGF(LogInterchangeImport, Warning, "Couldn't find %ls", *FunctionPath);
 					bAllLoaded = false;
 				}
 			}

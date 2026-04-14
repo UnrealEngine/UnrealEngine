@@ -154,13 +154,13 @@ void UCommonInputSubsystem::AddOrRemoveInputTypeLock(FName InReason, ECommonInpu
 		ECommonInputType& CurrentValue = CurrentInputLocks.FindOrAdd(InReason);
 		CurrentValue = InInputType;
 
-		UE_LOG(LogCommonInput, Log, TEXT("Adding Input Method Lock: %s - %d"), *InReason.ToString(), (int32)InInputType);
+		UE_LOGF(LogCommonInput, Log, "Adding Input Method Lock: %ls - %d", *InReason.ToString(), (int32)InInputType);
 	}
 	else
 	{
 		CurrentInputLocks.Remove(InReason);
 
-		UE_LOG(LogCommonInput, Log, TEXT("Removing Input Method Lock: %s - %d"), *InReason.ToString(), (int32)InInputType);
+		UE_LOGF(LogCommonInput, Log, "Removing Input Method Lock: %ls - %d", *InReason.ToString(), (int32)InInputType);
 	}
 
 	int32 ComputedInputLock = INDEX_NONE;
@@ -293,9 +293,9 @@ void UCommonInputSubsystem::RecalculateCurrentInputType()
 			ANSICHAR DumpCallstack[DumpCallstackSize] = { 0 };
 			FString ScriptStack = FFrame::GetScriptCallstack(true /* bReturnEmpty */);
 			FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 0);
-			UE_LOG(LogCommonInput, Log, TEXT("--- Input Changing Callstack ---"));
-			UE_LOG(LogCommonInput, Log, TEXT("Script Stack:\n%s"), *ScriptStack);
-			UE_LOG(LogCommonInput, Log, TEXT("Callstack:\n%s"), ANSI_TO_TCHAR(DumpCallstack));
+			UE_LOGF(LogCommonInput, Log, "--- Input Changing Callstack ---");
+			UE_LOGF(LogCommonInput, Log, "Script Stack:\n%ls", *ScriptStack);
+			UE_LOGF(LogCommonInput, Log, "Callstack:\n%ls", ANSI_TO_TCHAR(DumpCallstack));
 		}
 #endif // !UE_BUILD_SHIPPING
 		
@@ -308,7 +308,7 @@ void UCommonInputSubsystem::RecalculateCurrentInputType()
 		switch (CurrentInputType)
 		{
 		case ECommonInputType::Gamepad:
-			UE_LOG(LogCommonInput, Log, TEXT("UCommonInputSubsystem::RecalculateCurrentInputType(): Using Gamepad"));
+			UE_LOGF(LogCommonInput, Log, "UCommonInputSubsystem::RecalculateCurrentInputType(): Using Gamepad");
 			if (bCursorUser)
 			{
 				SlateApplication.UsePlatformCursorForCursorUser(bEnableGamepadPlatformCursor);
@@ -316,13 +316,13 @@ void UCommonInputSubsystem::RecalculateCurrentInputType()
 			SlateApplication.SetGameAllowsFakingTouchEvents(false);
 			break;
 		case ECommonInputType::Touch:
-			UE_LOG(LogCommonInput, Log, TEXT("UCommonInputSubsystem::RecalculateCurrentInputType(): Using Touch"));
+			UE_LOGF(LogCommonInput, Log, "UCommonInputSubsystem::RecalculateCurrentInputType(): Using Touch");
 			SlateApplication.SetGameAllowsFakingTouchEvents(true);
 			SlateApplication.SetGameIsFakingTouchEvents(LocalPlayer && LocalPlayer->ViewportClient && LocalPlayer->ViewportClient->GetUseMouseForTouch());
 			break;
 		case ECommonInputType::MouseAndKeyboard:
 		default:				
-			UE_LOG(LogCommonInput, Log, TEXT("UCommonInputSubsystem::RecalculateCurrentInputType(): Using Mouse"));
+			UE_LOGF(LogCommonInput, Log, "UCommonInputSubsystem::RecalculateCurrentInputType(): Using Mouse");
 			if (bCursorUser)
 			{
 				SlateApplication.UsePlatformCursorForCursorUser(true);
@@ -495,7 +495,7 @@ void UCommonInputSubsystem::SetIsGamepadSimulatedClick(bool bNewIsGamepadSimulat
 	if (bIsGamepadSimulatedClick != bNewIsGamepadSimulatedClick)
 	{
 		bIsGamepadSimulatedClick = bNewIsGamepadSimulatedClick;
-		UE_CLOG(bIsGamepadSimulatedClick, LogCommonInput, VeryVerbose, TEXT("UCommonInputSubsystem::SetIsGamepadSimulatedClick(): Click is being simulated"));
+		UE_CLOGF(bIsGamepadSimulatedClick, LogCommonInput, VeryVerbose, "UCommonInputSubsystem::SetIsGamepadSimulatedClick(): Click is being simulated");
 	}
 }
 

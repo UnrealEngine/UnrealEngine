@@ -466,7 +466,7 @@ void ULandscapePatchComponent::SetLandscape(ALandscape* NewLandscape)
 
 	if (!BindToLandscape(NewLandscape))
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("Unable to bind to given landscape (does it have edit layers enabled?)."));
+		UE_LOGF(LogLandscapePatch, Warning, "Unable to bind to given landscape (does it have edit layers enabled?).");
 	}
 #endif // WITH_EDITOR
 }
@@ -529,8 +529,8 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 		// We have a guid, but weren't able to bind to it
 		if (!bGaveCouldNotBindToEditLayerWarning)
 		{
-			UE_LOG(LogLandscapePatch, Warning, TEXT("Could not find an edit layer with the given guid for the patch. "
-				"(Package: %s"),
+			UE_LOGF(LogLandscapePatch, Warning, "Could not find an edit layer with the given guid for the patch. "
+				"(Package: %ls",
 				*GetNameSafe(GetPackage()));
 			bGaveCouldNotBindToEditLayerWarning = true;
 		}
@@ -540,8 +540,8 @@ void ULandscapePatchComponent::RequestLandscapeUpdate(bool bInUserTriggeredUpdat
 		// We didn't even have a guid
 		if (!bGaveMissingEditLayerGuidWarning)
 		{
-			UE_LOG(LogLandscapePatch, Warning, TEXT("Patch is not bound to an edit layer. Set the landscape and edit layer guid or run LandscapePatch.FixPatchBindings."
-				"on the patch. (Package: %s)"),
+			UE_LOGF(LogLandscapePatch, Warning, "Patch is not bound to an edit layer. Set the landscape and edit layer guid or run LandscapePatch.FixPatchBindings."
+				"on the patch. (Package: %ls)",
 				*GetNameSafe(GetPackage()));
 			bGaveMissingEditLayerGuidWarning = true;
 		}
@@ -590,7 +590,7 @@ bool ULandscapePatchComponent::BindToEditLayer(const FGuid& Guid)
 		NewEditLayer = Landscape->GetEditLayer(Guid);
 		if (!NewEditLayer && !bGaveMismatchedLandscapeWarning)
 		{
-			UE_LOG(LogLandscapePatch, Warning, TEXT("Mismatch between landscape and layer Guid in patch."));
+			UE_LOGF(LogLandscapePatch, Warning, "Mismatch between landscape and layer Guid in patch.");
 			bGaveMismatchedLandscapeWarning = true;
 		}
 	}
@@ -782,7 +782,7 @@ void ULandscapePatchComponent::FixBindings()
 		}
 
 		// Otherwise, clear out the invalid guid
-		UE_LOG(LogLandscapePatch, Warning, TEXT("Could not find patch edit layer with guid: %s"), *EditLayerGuid.ToString());
+		UE_LOGF(LogLandscapePatch, Warning, "Could not find patch edit layer with guid: %ls", *EditLayerGuid.ToString());
 		ResetEditLayer();
 	}
 
@@ -807,7 +807,7 @@ void ULandscapePatchComponent::FixBindings()
 	Landscape = nullptr;
 	if (IsEnabled() && !BindToAnyLandscape())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("Unable to find landscape with edit layers enabled."));
+		UE_LOGF(LogLandscapePatch, Warning, "Unable to find landscape with edit layers enabled.");
 	}
 }
 
@@ -872,8 +872,8 @@ bool ULandscapePatchComponent::AssignToLandscape(ALandscape* InLandscape, const 
 				}
 				else
 				{
-					UE_LOG(LogLandscapePatch, Warning, TEXT("Edit layer with the given name (%s) on landscape %s is not a patch edit layer (%s). "
-						"(Package: %s"),
+					UE_LOGF(LogLandscapePatch, Warning, "Edit layer with the given name (%ls) on landscape %ls is not a patch edit layer (%ls). "
+						"(Package: %ls",
 						*InEditLayerName.ToString(),
 						*InLandscape->GetActorLabel(),
 						*LocalEditLayer->GetClass()->GetName(),
@@ -886,8 +886,8 @@ bool ULandscapePatchComponent::AssignToLandscape(ALandscape* InLandscape, const 
 			}
 			else
 			{
-				UE_LOG(LogLandscapePatch, Warning, TEXT("Could not find an edit layer with the given name (%s) on landscape %s for the patch. "
-					"(Package: %s"),
+				UE_LOGF(LogLandscapePatch, Warning, "Could not find an edit layer with the given name (%ls) on landscape %ls for the patch. "
+					"(Package: %ls",
 					*InEditLayerName.ToString(),
 					*InLandscape->GetActorLabel(),
 					*GetNameSafe(GetPackage()));

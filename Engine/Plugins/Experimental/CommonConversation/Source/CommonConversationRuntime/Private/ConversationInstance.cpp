@@ -58,7 +58,7 @@ void UConversationInstance::ServerAssignParticipant(const FGameplayTag& Particip
 {
 	if (!ParticipantID.IsValid() || (ParticipantActor == nullptr))
 	{
-		UE_LOG(LogCommonConversationRuntime, Error, TEXT("AConversationInstance::ServerAssignParticipant(ID=%s, Actor=%s) passed bad arguments"),
+		UE_LOGF(LogCommonConversationRuntime, Error, "AConversationInstance::ServerAssignParticipant(ID=%ls, Actor=%ls) passed bad arguments",
 			*ParticipantID.ToString(), *GetPathNameSafe(ParticipantActor));
 		return;
 	}
@@ -78,13 +78,13 @@ void UConversationInstance::ServerAssignParticipant(const FGameplayTag& Particip
 		}
 	}
 
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Conversation %s assigned participant ID=%s to Actor=%s"),
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Conversation %ls assigned participant ID=%ls to Actor=%ls",
 		*GetName(), *ParticipantID.ToString(), *GetPathNameSafe(ParticipantActor));
 }
 
 void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoint, const UConversationDatabase* Graph, const FString& EntryPointIdentifier)
 {
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Conversation %s starting at %s with %d participants"),
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Conversation %ls starting at %ls with %d participants",
 		*GetName(), *EntryPoint.ToString(), Participants.List.Num());
 
 	ResetConversationProgress();
@@ -96,7 +96,7 @@ void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoi
 	TArray<FGuid> PotentialStartingPoints = ConversationRegistry->GetOutputLinkGUIDs(Graph, EntryPoint, EntryPointIdentifier);
 	if (PotentialStartingPoints.Num() == 0)
 	{
-		UE_LOG(LogCommonConversationRuntime, Warning, TEXT("Entry point %s did not exist or had no destination entries; conversation aborted"), *EntryPoint.ToString());
+		UE_LOGF(LogCommonConversationRuntime, Warning, "Entry point %ls did not exist or had no destination entries; conversation aborted", *EntryPoint.ToString());
 		ServerAbortConversation();
 		return;
 	}
@@ -106,7 +106,7 @@ void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoi
 
 		if (LegalStartingPoints.Num() == 0)
 		{
-			UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("All branches from entry point %s are disabled, conversation aborted"), *EntryPoint.ToString());
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "All branches from entry point %ls are disabled, conversation aborted", *EntryPoint.ToString());
 			ServerAbortConversation();
 			return;
 		}
@@ -120,7 +120,7 @@ void UConversationInstance::ServerStartConversation(const FGameplayTag& EntryPoi
 			StartingBranchPoint = StartingPoint;
 			CurrentBranchPoint = StartingPoint;
 			
-			UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Chosing branch index %d to %s (of %d legal branches) from entry point %s"),
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "Chosing branch index %d to %ls (of %d legal branches) from entry point %ls",
 				StartingIndex, *CurrentBranchPoint.ClientChoice.ChoiceReference.ToString(), LegalStartingPoints.Num(), *EntryPoint.ToString());
 		}
 	}
@@ -201,7 +201,7 @@ void UConversationInstance::ServerAdvanceConversation(const FAdvanceConversation
 {
 	if (bConversationStarted && GetCurrentChoiceReference().IsValid())
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("ServerAdvanceConversation is determining destinations from %s"), *GetCurrentChoiceReference().ToString());
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "ServerAdvanceConversation is determining destinations from %ls", *GetCurrentChoiceReference().ToString());
 
 		TArray<FConversationBranchPoint> CandidateDestinations;
 
@@ -212,7 +212,7 @@ void UConversationInstance::ServerAdvanceConversation(const FAdvanceConversation
 		{
 			if (const FConversationBranchPoint* BranchPoint = FindBranchPointFromClientChoice(InChoicePicked.Choice))
 			{
-				UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("User picked option %s, going to try that"), *BranchPoint->ClientChoice.ChoiceReference.ToString());
+				UE_LOGF(LogCommonConversationRuntime, Verbose, "User picked option %ls, going to try that", *BranchPoint->ClientChoice.ChoiceReference.ToString());
 				CandidateDestinations = { *BranchPoint };
 
 				if (const UConversationTaskNode* TaskNode = BranchPoint->ClientChoice.TryToResolveChoiceNode<UConversationTaskNode>(ServerContext))
@@ -280,7 +280,7 @@ void UConversationInstance::ServerAdvanceConversation(const FAdvanceConversation
 
 		if (ValidDestinations.Num() == 0)
 		{
-			UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("No available destinations from %s, ending the conversation"), *GetCurrentChoiceReference().ToString());
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "No available destinations from %ls, ending the conversation", *GetCurrentChoiceReference().ToString());
 			ServerAbortConversation();
 			return;
 		}
@@ -290,7 +290,7 @@ void UConversationInstance::ServerAdvanceConversation(const FAdvanceConversation
 			const int32 StartingIndex = ConversationRNG.RandRange(0, ValidDestinations.Num() - 1);
 			const FConversationBranchPoint& TargetChoice = ValidDestinations[StartingIndex];
 			
-			UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Chosing destination index %d to %s (of %d legal branches) from %s"),
+			UE_LOGF(LogCommonConversationRuntime, Verbose, "Chosing destination index %d to %ls (of %d legal branches) from %ls",
 				StartingIndex, *TargetChoice.ClientChoice.ChoiceReference.ToString(), ValidDestinations.Num(), *PreviousNode.ToString());
 
 			ModifyCurrentConversationNode(TargetChoice);
@@ -298,7 +298,7 @@ void UConversationInstance::ServerAdvanceConversation(const FAdvanceConversation
 	}
 	else
 	{
-		UE_LOG(LogCommonConversationRuntime, Error, TEXT("ServerAdvanceConversation called when the conversation is not active"));
+		UE_LOGF(LogCommonConversationRuntime, Error, "ServerAdvanceConversation called when the conversation is not active");
 	}
 }
 
@@ -306,12 +306,12 @@ void UConversationInstance::OnInvalidBranchChoice(const FAdvanceConversationRequ
 {
 	if (ConversationInstanceCVars::bShouldAbortConversationOnInvalidChoice)
 	{
-		UE_LOG(LogCommonConversationRuntime, Error, TEXT("User picked option %s but it's not a legal output, aborting"), *InChoicePicked.ToString());
+		UE_LOGF(LogCommonConversationRuntime, Error, "User picked option %ls but it's not a legal output, aborting", *InChoicePicked.ToString());
 		ServerAbortConversation();
 	}
 	else
 	{
-		UE_LOG(LogCommonConversationRuntime, Warning, TEXT("User picked option %s but it's not a legal output, ignoring"), *InChoicePicked.ToString());
+		UE_LOGF(LogCommonConversationRuntime, Warning, "User picked option %ls but it's not a legal output, ignoring", *InChoicePicked.ToString());
 
 		// Forces the client to refresh current choices in case it is not aligned with the server
 		FConversationContext Context = FConversationContext::CreateServerContext(this, nullptr);
@@ -331,7 +331,7 @@ void UConversationInstance::ServerAbortConversation()
 {
 	if (bConversationStarted)
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Conversation aborted or finished"));
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "Conversation aborted or finished");
 
 		OnEnded();
 
@@ -416,7 +416,7 @@ void UConversationInstance::ModifyCurrentConversationNode(const FConversationCho
 
 void UConversationInstance::ModifyCurrentConversationNode(const FConversationBranchPoint& NewBranchPoint)
 {
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Modying Current Node From %s To %s"),
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "Modying Current Node From %ls To %ls",
 		*NewBranchPoint.ClientChoice.ChoiceReference.ToString(), *GetCurrentChoiceReference().ToString());
 
 	CurrentBranchPoint = NewBranchPoint;
@@ -544,13 +544,13 @@ TArray<FGuid> UConversationInstance::DetermineBranches(const TArray<FGuid>& Sour
 
 			if ((int64)RequirementResult <= (int64)MaximumRequirementResult)
 			{
-				UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("\t%s is legal"), *TestGUID.ToString());
+				UE_LOGF(LogCommonConversationRuntime, Verbose, "\t%ls is legal", *TestGUID.ToString());
 				EnabledPaths.Add(TestGUID);
 			}
 		}
 	}
 
-	UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("\t%d paths out of %d are legal"), EnabledPaths.Num(), SourceList.Num());
+	UE_LOGF(LogCommonConversationRuntime, Verbose, "\t%d paths out of %d are legal", EnabledPaths.Num(), SourceList.Num());
 	return EnabledPaths;
 }
 
@@ -567,7 +567,7 @@ void UConversationInstance::ProcessCurrentConversationNode()
 	const UConversationNode* CurrentNode = GetCurrentChoiceReference().NodeReference.TryToResolve(AnonContext);
 	if (const UConversationTaskNode* TaskNode = Cast<UConversationTaskNode>(CurrentNode))
 	{
-		UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("Executing task node %s"), *GetCurrentChoiceReference().ToString());
+		UE_LOGF(LogCommonConversationRuntime, Verbose, "Executing task node %ls", *GetCurrentChoiceReference().ToString());
 
 		FConversationContext Context = AnonContext.CreateChildContext(TaskNode);
 
@@ -620,7 +620,7 @@ void UConversationInstance::ProcessCurrentConversationNode()
 	}
 	else
 	{
-		UE_LOG(LogCommonConversationRuntime, Error, TEXT("Ended up with no task node with ID %s, aborting conversation"), *GetCurrentChoiceReference().ToString());
+		UE_LOGF(LogCommonConversationRuntime, Error, "Ended up with no task node with ID %ls, aborting conversation", *GetCurrentChoiceReference().ToString());
 
 		ServerAbortConversation();
 	}

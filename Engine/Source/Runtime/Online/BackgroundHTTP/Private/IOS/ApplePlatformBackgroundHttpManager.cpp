@@ -112,14 +112,14 @@ void FApplePlatformBackgroundHttpManager::RequeueRequest(const FBackgroundHttpRe
 
 	if (NewDownloadId == FBackgroundURLSessionHandler::InvalidDownloadId)
 	{
-		UE_LOG(LogBackgroundHttpManager, Error, TEXT("RequeueRequest failed to create new download for RequestID:%s"), *Request->GetRequestID());
+		UE_LOGF(LogBackgroundHttpManager, Error, "RequeueRequest failed to create new download for RequestID:%ls", *Request->GetRequestID());
 		return;
 	}
 
 	// Reset progress tracking for the new download
 	Request->ResetProgressTracking();
 
-	UE_LOG(LogBackgroundHttpManager, Display, TEXT("RequeueRequest succeeded - RequestID:%s OldDownloadId:%llu NewDownloadId:%llu"), *Request->GetRequestID(), OldDownloadId, NewDownloadId);
+	UE_LOGF(LogBackgroundHttpManager, Display, "RequeueRequest succeeded - RequestID:%ls OldDownloadId:%llu NewDownloadId:%llu", *Request->GetRequestID(), OldDownloadId, NewDownloadId);
 }
 
 void FApplePlatformBackgroundHttpManager::GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const

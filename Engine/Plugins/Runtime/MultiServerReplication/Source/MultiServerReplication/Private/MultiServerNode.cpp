@@ -81,13 +81,13 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 {
 	if (Params.World == nullptr)
 	{
-		UE_LOG(LogMultiServerReplication, Warning, TEXT("UMultiServerNode::RegisterServer: null world - failed to register."));
+		UE_LOGF(LogMultiServerReplication, Warning, "UMultiServerNode::RegisterServer: null world - failed to register.");
 		return false;
 	}
 
 	if (Params.LocalPeerId.IsEmpty())
 	{
-		UE_LOG(LogMultiServerReplication, Warning, TEXT("UMultiServerNode::RegisterServer: no MultiServerLocalId specified - required for multiserver to work properly."));
+		UE_LOGF(LogMultiServerReplication, Warning, "UMultiServerNode::RegisterServer: no MultiServerLocalId specified - required for multiserver to work properly.");
 		return false;
 	}
 
@@ -98,11 +98,11 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 
 	if (Params.ListenPort == 0)
 	{
-		UE_LOG(LogMultiServerReplication, Log, TEXT("UMultiServerNode::RegisterServer: no listen port specified, not listening."));
+		UE_LOGF(LogMultiServerReplication, Log, "UMultiServerNode::RegisterServer: no listen port specified, not listening.");
 	}
 	else
 	{
-		UE_LOG(LogMultiServerReplication, Log, TEXT("UMultiServerNode::RegisterServer: setting up host beacon for %s."), ToCStr(LocalPeerId));
+		UE_LOGF(LogMultiServerReplication, Log, "UMultiServerNode::RegisterServer: setting up host beacon for %ls.", ToCStr(LocalPeerId));
 
 		// Set up host beacon
 		if (ensureMsgf(BeaconHost == nullptr, TEXT("UMultiServerNode::RegisterServer: BeaconHost already created.")))
@@ -127,7 +127,7 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 			}
 			else
 			{
-				UE_LOG(LogMultiServerReplication, Warning, TEXT("Failed to init multiserver host beacon %s"), *BeaconHost->GetName());
+				UE_LOGF(LogMultiServerReplication, Warning, "Failed to init multiserver host beacon %ls", *BeaconHost->GetName());
 				return false;
 			}
 		}
@@ -137,7 +137,7 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 	// (they are expected to be listening already)
 	if (Params.PeerAddresses.Num() == 0)
 	{
-		UE_LOG(LogMultiServerReplication, Log, TEXT("UMultiServerNode::RegisterServer: no peers specified, not connecting to any. LocalPeerId %s"), ToCStr(LocalPeerId));
+		UE_LOGF(LogMultiServerReplication, Log, "UMultiServerNode::RegisterServer: no peers specified, not connecting to any. LocalPeerId %ls", ToCStr(LocalPeerId));
 	}
 	else
 	{
@@ -157,7 +157,7 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 
 		if (LocalIndex == INDEX_NONE)
 		{
-			UE_LOG(LogMultiServerReplication, Error, TEXT("Failed to find this local server instance in PeerAddresses list. Address: %s:%hu. Not connecting to peers."), ToCStr(ListenIp), Params.ListenPort);
+			UE_LOGF(LogMultiServerReplication, Error, "Failed to find this local server instance in PeerAddresses list. Address: %ls:%hu. Not connecting to peers.", ToCStr(ListenIp), Params.ListenPort);
 			return false;
 		}
 
@@ -199,20 +199,20 @@ bool UMultiServerNode::RegisterServer(const FMultiServerNodeCreateParams& Params
 		// When the number of total peers is odd, all peers will connect to the same number of other peers.
 		const int32 NumToConnectTo = LocalIndex < (Params.PeerAddresses.Num() / 2) ? CeilConnections : FloorConnections;
 
-		UE_LOG(LogMultiServerReplication, Log, TEXT("Connecting to %d other peers."), NumToConnectTo);
+		UE_LOGF(LogMultiServerReplication, Log, "Connecting to %d other peers.", NumToConnectTo);
 
 		for (int32 RemotePeerCount = 0; RemotePeerCount < NumToConnectTo; ++RemotePeerCount)
 		{
 			const int32 RemotePeerIndex = (LocalIndex + RemotePeerCount + 1) % Params.PeerAddresses.Num();
 			if (!ensure(SortedPeerAddresses.IsValidIndex(RemotePeerIndex)))
 			{
-				UE_LOG(LogMultiServerReplication, Error, TEXT("Peer index %d is out of range. Number of peer addresses: %d."), RemotePeerIndex, Params.PeerAddresses.Num());
+				UE_LOGF(LogMultiServerReplication, Error, "Peer index %d is out of range. Number of peer addresses: %d.", RemotePeerIndex, Params.PeerAddresses.Num());
 				continue;
 			}
 
 			const FString& PeerAddress = SortedPeerAddresses[RemotePeerIndex];
 
-			UE_LOG(LogMultiServerReplication, Log, TEXT("Connecting to peer at address %s."), ToCStr(PeerAddress));
+			UE_LOGF(LogMultiServerReplication, Log, "Connecting to peer at address %ls.", ToCStr(PeerAddress));
 			if (!PeerAddress.IsEmpty())
 			{
 				UMultiServerPeerConnection* Peer = NewObject<UMultiServerPeerConnection>(this);

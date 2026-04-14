@@ -34,19 +34,19 @@ bool FDisplayClusterClusterNodeCtrlEditor::Initialize()
 	const bool bBaseInitialized = FDisplayClusterClusterNodeCtrlBase::Initialize();
 	if (!bBaseInitialized)
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - Couldn't initialize base controller internals"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - Couldn't initialize base controller internals", *GetControllerName());
 		// Don't return false as it's not critical for PIE
 	}
 
 	if (!InitializeServers())
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - Couldn't initialize internal servers"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - Couldn't initialize internal servers", *GetControllerName());
 		// Don't return false as it's not critical for PIE
 	}
 
 	if (!StartServers())
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - An error occurred while starting internal servers"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - An error occurred while starting internal servers", *GetControllerName());
 		// Don't return false as it's not critical for PIE
 	}
 
@@ -86,7 +86,7 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::GetTimeData(doub
 	IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr();
 	if (!ClusterMgr)
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - wrong cluster manager object"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - wrong cluster manager object", *GetControllerName());
 		return EDisplayClusterCommResult::InternalError;
 	}
 
@@ -223,7 +223,7 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlEditor::RequestNodeDrop(
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FDisplayClusterClusterNodeCtrlEditor::InitializeServers()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing servers..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing servers...", *GetControllerName());
 
 	// Instantiate public external servers                                                             
 	ClusterEventsJsonServer   = MakeShared<FDisplayClusterClusterEventsJsonService>  (UE::nDisplay::Network::Configuration::JsonEventsExternalServerName);
@@ -234,13 +234,13 @@ bool FDisplayClusterClusterNodeCtrlEditor::InitializeServers()
 
 bool FDisplayClusterClusterNodeCtrlEditor::StartServers()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Starting servers..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Starting servers...", *GetControllerName());
 
 	// Get config data
 	const UDisplayClusterConfigurationData* ConfigData = GDisplayCluster->GetPrivateConfigMgr()->GetConfig();
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - Couldn't get configuration data"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - Couldn't get configuration data", *GetControllerName());
 		return false;
 	}
 
@@ -248,7 +248,7 @@ bool FDisplayClusterClusterNodeCtrlEditor::StartServers()
 	const UDisplayClusterConfigurationClusterNode* const PrimaryNodeCfg = ConfigData->GetPrimaryNode();
 	if (!PrimaryNodeCfg)
 	{
-		UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - No P-node configuration was found"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - No P-node configuration was found", *GetControllerName());
 		return false;
 	}
 
@@ -256,7 +256,7 @@ bool FDisplayClusterClusterNodeCtrlEditor::StartServers()
 	const FString HostForPie("127.0.0.1");
 	const FDisplayClusterConfigurationPrimaryNodePorts& Ports = ConfigData->Cluster->PrimaryNode.Ports;
 
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Listening at `%s` to port_cej=%u, port_ceb=%u"),
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Listening at `%ls` to port_cej=%u, port_ceb=%u",
 		*GetControllerName(), *HostForPie, Ports.ClusterEventsJson, Ports.ClusterEventsBinary);
 
 	// Start the servers
@@ -274,7 +274,7 @@ void FDisplayClusterClusterNodeCtrlEditor::StopServers()
 
 void FDisplayClusterClusterNodeCtrlEditor::ShutdownImpl()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Shutting down..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Shutting down...", *GetControllerName());
 
 	StopServers();
 }

@@ -421,8 +421,8 @@ void FD3D12DynamicRHI::RHIGetTextureMemoryStats(FTextureMemoryStats& OutStats)
 			const int64 DesiredTexturePoolSize = PreviousTexturePoolSize + AvailableSpace - BudgetPadding;
 			OutStats.TexturePoolSize = FMath::Max(DesiredTexturePoolSize, MinTexturePoolSize);
 
-			UE_CLOG(bOverActualBudget && (OutStats.TexturePoolSize >= PreviousTexturePoolSize) && (OutStats.TexturePoolSize > MinTexturePoolSize), LogD3D12RHI, Fatal,
-				TEXT("Video memory usage is overbudget by %llu MB and the texture pool size didn't shrink."),
+			UE_CLOGF(bOverActualBudget && (OutStats.TexturePoolSize >= PreviousTexturePoolSize) && (OutStats.TexturePoolSize > MinTexturePoolSize), LogD3D12RHI, Fatal,
+				"Video memory usage is overbudget by %llu MB and the texture pool size didn't shrink.",
 				(CurrentMemoryStats.UsedLocal - CurrentMemoryStats.BudgetLocal) / 1024ll / 1024ll);
 		}
 		else if (AvailableSpace > BudgetPadding)
@@ -572,8 +572,8 @@ void SafeCreateTexture2D(
 	{
 		if (bDriverCrash)
 		{
-			UE_LOG(LogD3D12RHI, Error,
-				TEXT("Driver crashed while creating texture: %ux%ux%u %s(0x%08x) with %u mips"),
+			UE_LOGF(LogD3D12RHI, Error,
+				"Driver crashed while creating texture: %ux%ux%u %ls(0x%08x) with %u mips",
 				TextureDesc.Width,
 				TextureDesc.Height,
 				TextureDesc.DepthOrArraySize,
@@ -1196,7 +1196,7 @@ FTextureRHIRef FD3D12DynamicRHI::RHIAsyncCreateTexture2D(uint32 SizeX, uint32 Si
 
 		if (MipSize > TempBufferSize)
 		{
-			UE_LOG(LogD3D12RHI, Verbose, TEXT("Temp texture streaming buffer not large enough, needed %llu bytes"), MipSize);
+			UE_LOGF(LogD3D12RHI, Verbose, "Temp texture streaming buffer not large enough, needed %llu bytes", MipSize);
 			check(TempBufferSize == ZeroBufferSize);
 			TempBufferSize = MipSize;
 			TempBuffer = FMemory::Malloc(TempBufferSize);
@@ -3016,7 +3016,7 @@ FTextureRHIRef FD3D12DynamicRHI::RHICreateAliasedTexture(FTextureRHIRef& SourceT
 	FD3D12Texture* ReturnTexture = CreateAliasedD3D12Texture2D(SourceTexture);
 	if (ReturnTexture == nullptr)
 	{
-		UE_LOG(LogD3D12RHI, Error, TEXT("Currently FD3D12DynamicRHI::RHICreateAliasedTexture only supports 2D, 2D Array and Cube textures."));
+		UE_LOGF(LogD3D12RHI, Error, "Currently FD3D12DynamicRHI::RHICreateAliasedTexture only supports 2D, 2D Array and Cube textures.");
 		return nullptr;
 	}
 

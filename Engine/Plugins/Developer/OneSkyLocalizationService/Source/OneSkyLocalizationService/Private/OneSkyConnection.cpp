@@ -33,7 +33,7 @@ bool FOneSkyConnection::EstablishConnection(const FOneSkyConnectionInfo& InConne
 	//Connection assumed successful
 	bEstablishedConnection = true;
 
-	UE_LOG(LogLocalizationService, Verbose, TEXT("OneSky connection created: %s"), *InConnectionInfo.Name);
+	UE_LOGF(LogLocalizationService, Verbose, "OneSky connection created: %ls", *InConnectionInfo.Name);
 	
 	return bEstablishedConnection;
 }

@@ -435,7 +435,7 @@ void UInterchangeGenericMeshPipeline::ExecutePipeline(UInterchangeBaseNodeContai
 {
 	if (!InBaseNodeContainer)
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericMeshPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null."));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericMeshPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null.");
 		return;
 	}
 
@@ -567,7 +567,7 @@ bool UInterchangeGenericMeshPipeline::DoClassesIncludeAllEditableStructPropertie
 			//Ensure to notify
 			if (!bFindProperty)
 			{
-				UE_LOG(LogInterchangePipeline, Log, TEXT("The Interchange mesh pipeline does not include build property %s."), *PropertyName.ToString());
+				UE_LOGF(LogInterchangePipeline, Log, "The Interchange mesh pipeline does not include build property %ls.", *PropertyName.ToString());
 				bResult = false;
 			}
 		}
@@ -637,8 +637,8 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 		const FString& CurrentMeshUid = MeshUidAndFactoryNode.Key;
 		if (!PipelineMeshesUtilities->IsValidMeshGeometryUid(CurrentMeshUid))
 		{
-			UE_LOG(LogInterchangePipeline, Warning
-				, TEXT("Failed to find mesh geometry '%s' while creating mesh-to-mesh factory node dependencies.")
+			UE_LOGF(LogInterchangePipeline, Warning
+				, "Failed to find mesh geometry '%ls' while creating mesh-to-mesh factory node dependencies."
 				, *CurrentMeshUid
 			);
 			continue;
@@ -668,7 +668,7 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 				Message.Append(FString::Printf(TEXT("... %s"), *AssemblyPartUid));
 			}
 
-			UE_LOG(LogInterchangePipeline, Warning, TEXT("%s"), *Message);
+			UE_LOGF(LogInterchangePipeline, Warning, "%ls", *Message);
 
 			continue;
 		}
@@ -685,8 +685,8 @@ void UInterchangeGenericMeshPipeline::CreateAssemblyPartDependencies()
 
 			if (!AssemblyPartMeshUidToFactoryNodeTable.Contains(AssemblyPartUid))
 			{
-				UE_LOG(LogInterchangePipeline, Warning
-					, TEXT("Failed to create mesh-to-mesh factory node dependency '%s' -> '%s' - target not found.")
+				UE_LOGF(LogInterchangePipeline, Warning
+					, "Failed to create mesh-to-mesh factory node dependency '%ls' -> '%ls' - target not found."
 					, *CurrentMeshUid
 					, *AssemblyPartUid
 				);

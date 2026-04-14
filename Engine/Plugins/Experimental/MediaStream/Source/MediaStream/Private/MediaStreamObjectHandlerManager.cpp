@@ -22,7 +22,7 @@ bool FMediaStreamObjectHandlerManager::CanHandleObject(const UClass* InClass) co
 {
 	if (!IsValid(InClass))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Class in FMediaStreamObjectHandlerManager::CanHandleObject"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Class in FMediaStreamObjectHandlerManager::CanHandleObject");
 		return false;
 	}
 
@@ -33,7 +33,7 @@ bool FMediaStreamObjectHandlerManager::CanHandleObject(const UObject* InObject) 
 {
 	if (!IsValid(InObject))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Object in FMediaStreamObjectHandlerManager::CanHandleObject"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Object in FMediaStreamObjectHandlerManager::CanHandleObject");
 		return false;
 	}
 
@@ -44,13 +44,13 @@ UMediaPlayer* FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer(const FMedi
 {
 	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
 	if (!IsValid(InParams.Source))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Object in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Object in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -88,7 +88,7 @@ UMediaPlayer* FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer(const FMedi
 
 		if (!MediaPlayer)
 		{
-			UE_LOG(LogMediaStream, Error, TEXT("Failed to create Media Player in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
+			UE_LOGF(LogMediaStream, Error, "Failed to create Media Player in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%ls] [%ls]", *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
 			return nullptr;
 		}
 
@@ -98,7 +98,7 @@ UMediaPlayer* FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer(const FMedi
 	// We cannot allow players to open sources, which we cannot control beyond this point.
 	if (!InParams.bCanOpenSource)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Cannot use Media Assets Module to create player at the moment in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
+		UE_LOGF(LogMediaStream, Error, "Cannot use Media Assets Module to create player at the moment in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%ls] [%ls]", *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
 		return nullptr;
 	}
 
@@ -109,14 +109,14 @@ UMediaPlayer* FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer(const FMedi
 
 		if (!MediaPlayer)
 		{
-			UE_LOG(LogMediaStream, Error, TEXT("No player for Object in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
+			UE_LOGF(LogMediaStream, Error, "No player for Object in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%ls] [%ls]", *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
 			return nullptr;
 		}
 
 		return MediaPlayer;
 	}
 
-	UE_LOG(LogMediaStream, Error, TEXT("Unable to get Media Assets Module in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%s] [%s]"), *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
+	UE_LOGF(LogMediaStream, Error, "Unable to get Media Assets Module in FMediaStreamObjectHandlerManager::CreateOrUpdatePlayer [%ls] [%ls]", *InParams.Source->GetClass()->GetName(), *InParams.Source->GetName());
 	return nullptr;
 }
 
@@ -124,7 +124,7 @@ bool FMediaStreamObjectHandlerManager::HasObjectHandler(const UClass* InClass) c
 {
 	if (!IsValid(InClass))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Class in FMediaStreamObjectHandlerManager::HasObjectHandler"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Class in FMediaStreamObjectHandlerManager::HasObjectHandler");
 		return false;
 	}
 
@@ -135,7 +135,7 @@ bool FMediaStreamObjectHandlerManager::HasObjectHandler(const UObject* InObject)
 {
 	if (!IsValid(InObject))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Object in FMediaStreamObjectHandlerManager::HasObjectHandler"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Object in FMediaStreamObjectHandlerManager::HasObjectHandler");
 		return false;
 	}
 
@@ -161,7 +161,7 @@ bool FMediaStreamObjectHandlerManager::RegisterObjectHandler(const UClass* InCla
 {
 	if (!IsValid(InClass))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Class in FMediaStreamObjectHandlerManager::RegisterObjectHandler"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Class in FMediaStreamObjectHandlerManager::RegisterObjectHandler");
 		return false;
 	}
 
@@ -181,7 +181,7 @@ TSharedPtr<IMediaStreamObjectHandler> FMediaStreamObjectHandlerManager::Unregist
 {
 	if (!IsValid(InClass))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Class in FMediaStreamObjectHandlerManager::UnregisterObjectHandler"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Class in FMediaStreamObjectHandlerManager::UnregisterObjectHandler");
 		return nullptr;
 	}
 

@@ -54,7 +54,7 @@ UDisplayClusterConfigurationData* FDisplayClusterConfigurationMgr::LoadConfig(co
 
 	if (!FPaths::FileExists(ConfigFile))
 	{
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("File not found: %s"), *ConfigFile);
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "File not found: %ls", *ConfigFile);
 		return nullptr;
 	}
 
@@ -77,7 +77,7 @@ UDisplayClusterConfigurationData* FDisplayClusterConfigurationMgr::LoadConfig(co
 
 	case EDisplayClusterConfigurationVersion::Unknown:
 	default:
-		UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("No parser implemented for file: %s"), *ConfigFile);
+		UE_LOGF(LogDisplayClusterConfiguration, Error, "No parser implemented for file: %ls", *ConfigFile);
 		return nullptr;
 	}
 

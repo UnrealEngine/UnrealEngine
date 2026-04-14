@@ -236,7 +236,7 @@ namespace UE::MLDeformer
 
 	ETrainingResult FMLDeformerGeomCacheEditorModel::Train()
 	{
-		UE_LOG(LogMLDeformer, Error, TEXT("Please implement your Train method."));
+		UE_LOGF(LogMLDeformer, Error, "Please implement your Train method.");
 		return ETrainingResult::Success;
 	}
 
@@ -347,13 +347,13 @@ namespace UE::MLDeformer
 			const FMLDeformerGeomCacheTrainingInputAnim& Anim = GetGeomCacheModel()->GetTrainingInputAnims()[AnimIndex];
 			if (Anim.GetAnimSequence() == Object)
 			{
-				UE_LOG(LogMLDeformer, Display, TEXT("Detected a modification in training anim sequence %s, reinitializing inputs."), *Object->GetName());
+				UE_LOGF(LogMLDeformer, Display, "Detected a modification in training anim sequence %ls, reinitializing inputs.", *Object->GetName());
 				bNeedsAssetReinit = true;
 			}
 
 			if (Anim.GetGeometryCache() == Object)
 			{
-				UE_LOG(LogMLDeformer, Display, TEXT("Detected a modification in training geometry cache %s, reinitializing inputs."), *Object->GetName());
+				UE_LOGF(LogMLDeformer, Display, "Detected a modification in training geometry cache %ls, reinitializing inputs.", *Object->GetName());
 				bNeedsAssetReinit = true;
 			}
 		}
@@ -361,7 +361,7 @@ namespace UE::MLDeformer
 		// Check if it is the ground truth test geom cache.
 		if (GetGeomCacheModel()->GetGeomCacheVizSettings()->GetTestGroundTruth() == Object)
 		{
-			UE_LOG(LogMLDeformer, Display, TEXT("Detected a modification in test ground truth geometry cache %s, reinitializing inputs."), *Object->GetName());
+			UE_LOGF(LogMLDeformer, Display, "Detected a modification in test ground truth geometry cache %ls, reinitializing inputs.", *Object->GetName());
 			bNeedsAssetReinit = true;
 		}
 	}

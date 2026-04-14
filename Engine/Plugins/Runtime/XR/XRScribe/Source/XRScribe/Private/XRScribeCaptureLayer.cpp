@@ -23,12 +23,12 @@ void FOpenXRCaptureLayer::SaveCaptureToFile()
 
 	if (FileSaveResult)
 	{
-		UE_LOG(LogXRScribeCapture, Log, TEXT("Capture file saved to disk: %s"), *CaptureFilePath);
+		UE_LOGF(LogXRScribeCapture, Log, "Capture file saved to disk: %ls", *CaptureFilePath);
 
 	}
 	else
 	{
-		UE_LOG(LogXRScribeCapture, Error, TEXT("Failed to save capture file to disk"));
+		UE_LOGF(LogXRScribeCapture, Error, "Failed to save capture file to disk");
 	}
 }
 
@@ -53,7 +53,7 @@ static void GetProcAddrHelper(PFN_xrGetInstanceProcAddr GetProcAddr, XrInstance 
 	
 	if (GetResult != XrResult::XR_SUCCESS)
 	{
-		UE_LOG(LogXRScribeCapture, Warning, TEXT("Failed to obtain proc address for %s"), ANSI_TO_TCHAR(FuncName));
+		UE_LOGF(LogXRScribeCapture, Warning, "Failed to obtain proc address for %ls", ANSI_TO_TCHAR(FuncName));
 	}
 }
 
@@ -114,7 +114,7 @@ XrResult FOpenXRCaptureLayer::XrLayerEnumerateInstanceExtensionProperties(const 
 {
 	if (layerName != nullptr)
 	{
-		UE_LOG(LogXRScribeCapture, Error, TEXT("Capture layer does not support layer-specific extensions"));
+		UE_LOGF(LogXRScribeCapture, Error, "Capture layer does not support layer-specific extensions");
 		return XR_ERROR_RUNTIME_FAILURE;
 	}
 

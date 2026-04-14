@@ -34,7 +34,7 @@ namespace UE::NNEDenoiser::Private
 
 		if (ShapeData.Num() != RequiredShapeData.Num())
 		{
-			UE_LOG(LogNNEDenoiser, Error, TEXT("%s has wrong rank (expected %d, got %d)!"), *Label, RequiredShapeData.Num(), ShapeData.Num())
+			UE_LOGF(LogNNEDenoiser, Error, "%ls has wrong rank (expected %d, got %d)!", *Label, RequiredShapeData.Num(), ShapeData.Num())
 			return false;
 		}
 
@@ -42,7 +42,7 @@ namespace UE::NNEDenoiser::Private
 		{
 			if (RequiredShapeData[I] >= 0 && (int32)ShapeData[I] != RequiredShapeData[I])
 			{
-				UE_LOG(LogNNEDenoiser, Error, TEXT("%s does not have required shape (expected %d, got %d)!"), *Label, RequiredShapeData[I], ShapeData[I])
+				UE_LOGF(LogNNEDenoiser, Error, "%ls does not have required shape (expected %d, got %d)!", *Label, RequiredShapeData[I], ShapeData[I])
 				return false;
 			}
 		}

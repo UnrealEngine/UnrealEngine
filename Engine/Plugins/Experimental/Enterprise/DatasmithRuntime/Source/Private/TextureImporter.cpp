@@ -198,7 +198,7 @@ namespace DatasmithRuntime
 					});
 			}
 
-			UE_LOG(LogDatasmithRuntime, Warning, TEXT("Failed to create texture %s"), TextureElement->GetName());
+			UE_LOGF(LogDatasmithRuntime, Warning, "Failed to create texture %ls", TextureElement->GetName());
 
 			return EActionResult::Failed;
 		}
@@ -250,7 +250,7 @@ namespace DatasmithRuntime
 					AssetData.Object.Reset();
 				});
 
-			UE_LOG(LogDatasmithRuntime, Warning, TEXT("Failed to create texture %s"), TextureElement->GetName());
+			UE_LOGF(LogDatasmithRuntime, Warning, "Failed to create texture %ls", TextureElement->GetName());
 		}
 
 		ActionCounter.Increment();
@@ -314,7 +314,7 @@ namespace DatasmithRuntime
 			TextureData.Height = 0;
 			TextureData.ImageData = nullptr;
 
-			UE_LOG(LogDatasmithRuntime, Warning, TEXT("Cannot load image file %s for texture %s"), TextureElement->GetFile(), TextureElement->GetLabel());
+			UE_LOGF(LogDatasmithRuntime, Warning, "Cannot load image file %ls for texture %ls", TextureElement->GetFile(), TextureElement->GetLabel());
 		}
 		else
 		{
@@ -342,7 +342,7 @@ namespace DatasmithRuntime
 		// Something is wrong. Do not go any further
 		if (AssetData.HasState(EAssetState::PendingDelete))
 		{
-			UE_LOG(LogDatasmithRuntime, Error, TEXT("A texture marked for deletion is actually used by the scene"));
+			UE_LOGF(LogDatasmithRuntime, Error, "A texture marked for deletion is actually used by the scene");
 			return;
 		}
 

@@ -70,7 +70,7 @@ TArray<UTakeRecorderSource*> UTakeRecorderDMXLibrarySource::PreRecording(ULevelS
 	}
 	else
 	{
-		UE_LOG(LogDMXProtocol, Error, TEXT("No library specified for DMX Track Recorder."));
+		UE_LOGF(LogDMXProtocol, Error, "No library specified for DMX Track Recorder.");
 	}
 
 	return TArray<UTakeRecorderSource*>();

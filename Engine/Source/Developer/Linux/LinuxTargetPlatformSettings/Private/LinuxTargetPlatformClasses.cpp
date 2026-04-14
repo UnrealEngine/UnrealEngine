@@ -36,7 +36,7 @@ void ULinuxTargetSettings::PostInitProperties()
 	// PostEditChangeProperty is not called on startup, so this is the only recovery path.
 	if (!bMultiTargetFormat_DXT && !bMultiTargetFormat_ASTC && !bMultiTargetFormat_ETC2)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("LinuxTargetSettings: All bMultiTargetFormat_* flags were false (possibly from a manual ini edit); defaulting bMultiTargetFormat_ASTC to true."));
+		UE_LOGF(LogTemp, Warning, "LinuxTargetSettings: All bMultiTargetFormat_* flags were false (possibly from a manual ini edit); defaulting bMultiTargetFormat_ASTC to true.");
 		bMultiTargetFormat_ASTC = true;
 		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(ULinuxTargetSettings, bMultiTargetFormat_ASTC)), GetDefaultConfigFilename());
 	}

@@ -31,31 +31,31 @@ namespace UE::NNEDenoiser::Private
 		TWeakInterfacePtr<INNERuntimeGPU> Runtime = UE::NNE::GetRuntime<INNERuntimeGPU>(RuntimeName);
 		if (!Runtime.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model instance. No GPU runtime '%s' found. Valid GPU runtimes are: "), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model instance. No GPU runtime '%ls' found. Valid GPU runtimes are: ", *RuntimeName);
 			for (const FString& Name : UE::NNE::GetAllRuntimeNames<INNERuntimeGPU>())
 			{
-				UE_LOG(LogNNEDenoiser, Log, TEXT("- %s"), *Name);
+				UE_LOGF(LogNNEDenoiser, Log, "- %ls", *Name);
 			}
 			return {};
 		}
 
 		if (Runtime->CanCreateModelGPU(&ModelData) != INNERuntimeGPU::ECanCreateModelGPUStatus::Ok)
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("%s on GPU can not create model"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "%ls on GPU can not create model", *RuntimeName);
 			return {};
 		}
 
 		TSharedPtr<UE::NNE::IModelGPU> Model = Runtime->CreateModelGPU(&ModelData);
 		if (!Model.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model using %s on GPU"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model using %ls on GPU", *RuntimeName);
 			return {};
 		}
 
 		TSharedPtr<UE::NNE::IModelInstanceGPU> ModelInstance = Model->CreateModelInstanceGPU();
 		if (!ModelInstance.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model instance using %s on GPU"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model instance using %ls on GPU", *RuntimeName);
 			return {};
 		}
 
@@ -163,7 +163,7 @@ namespace UE::NNEDenoiser::Private
 #if WITH_EDITOR
 		FilterExecuteTime += FPlatformTime::Cycles64();
 		const double FilterExecuteTimeMS = 1000.0 * FPlatformTime::ToSeconds64(FilterExecuteTime);
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Denoised on GPU in %.2f ms"), FilterExecuteTimeMS);
+		UE_LOGF(LogNNEDenoiser, Log, "Denoised on GPU in %.2f ms", FilterExecuteTimeMS);
 #endif
 		});
 

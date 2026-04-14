@@ -183,7 +183,7 @@ FRigVMCodeConverter::FRigVMCodeConverter(IRigVMEditorAssetInterface* InEditorAss
 	{
 		const uint32 VMHash = VM->GetVMHash();
 		Json["VMHash"] = VMHash;
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("Converting VM '%s' with hash %lu."), *VM->GetPathName(), VMHash);
+		UE_LOGF(LogRigVMDeveloper, Display, "Converting VM '%ls' with hash %lu.", *VM->GetPathName(), VMHash);
 	}
 
 	{
@@ -1517,7 +1517,7 @@ bool FRigVMCodeConverter::ProcessDependency(const UObject* InObject)
 	}
 	if (!InObject->IsNative())
 	{
-		UE_LOG(LogRigVMDeveloper, Error, TEXT("Unsupported non-native dependency: '%s'"), *InObject->GetPathName());
+		UE_LOGF(LogRigVMDeveloper, Error, "Unsupported non-native dependency: '%ls'", *InObject->GetPathName());
 		bHasError = true;
 		return false;
 	}
@@ -1817,13 +1817,13 @@ TSharedPtr<FRigVMCodeOutput> FRigVMCodeConverter::Render(const TSharedPtr<FRigVM
 	{
 		Output->ErrorMessage = FString(FromJson(e.message));
 		Output->Content.Reset();
-		UE_LOG(LogRigVMDeveloper, Error, TEXT("Unexpected render error: '%s', line %d, column %d\n\n%s"), *Output->ErrorMessage, (int32)e.location.line, (int32)e.location.column, *FString(FromJson(e.templatecontent)));
+		UE_LOGF(LogRigVMDeveloper, Error, "Unexpected render error: '%ls', line %d, column %d\n\n%ls", *Output->ErrorMessage, (int32)e.location.line, (int32)e.location.column, *FString(FromJson(e.templatecontent)));
 	}
 	catch (inja::InjaError& e)
 	{
 		Output->ErrorMessage = FString(FromJson(e.message));
 		Output->Content.Reset();
-		UE_LOG(LogRigVMDeveloper, Error, TEXT("Unexpected template error: '%s'"), *Output->ErrorMessage);
+		UE_LOGF(LogRigVMDeveloper, Error, "Unexpected template error: '%ls'", *Output->ErrorMessage);
 	}
 #endif
 
@@ -1831,7 +1831,7 @@ TSharedPtr<FRigVMCodeOutput> FRigVMCodeConverter::Render(const TSharedPtr<FRigVM
 	{
 		if (!Output->Save())
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("Cannot write file '%s'"), *Output->FilePath);
+			UE_LOGF(LogRigVMDeveloper, Error, "Cannot write file '%ls'", *Output->FilePath);
 		}
 		Output->bSaved = true;
 	}

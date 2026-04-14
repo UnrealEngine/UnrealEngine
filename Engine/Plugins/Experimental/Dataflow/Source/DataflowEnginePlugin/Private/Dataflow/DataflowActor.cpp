@@ -13,7 +13,7 @@ DEFINE_LOG_CATEGORY_STATIC(ADataflowLogging, Log, All);
 ADataflowActor::ADataflowActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	//UE_LOG(ADataflowLogging, Verbose, TEXT("ADataflowActor::ADataflowActor()"));
+	//UE_LOGF(ADataflowLogging, Verbose, "ADataflowActor::ADataflowActor()");
 	DataflowComponent = CreateDefaultSubobject<UDataflowComponent>(TEXT("DataflowComponent0"));
 	RootComponent = DataflowComponent;
 	PrimaryActorTick.bCanEverTick = true;

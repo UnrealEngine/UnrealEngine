@@ -1374,7 +1374,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 
 		if (false == Id.bUsesRapidIterationParams)
 		{
-			//UE_LOG(LogNiagara, Display, TEXT("AreScriptAndSourceSynchronized %s ======================== "), *GetFullName());
+			//UE_LOGF(LogNiagara, Display, "AreScriptAndSourceSynchronized %ls ======================== ", *GetFullName());
 			for (const FNiagaraVariableWithOffset& Var : RapidIterationParameters.ReadParameterVariables())
 			{
 				if (Var.IsValid() == false || Var.IsDataInterface() || Var.IsUObject())
@@ -1395,7 +1395,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		{
 			if (i == 0 && UNiagaraScript::LogCompileStaticVars > 0)
 			{
-				UE_LOG(LogNiagara, Display, TEXT("***** Referenced Static Vars %d %s"), (int32)Usage, *GetPathName());
+				UE_LOGF(LogNiagara, Display, "***** Referenced Static Vars %d %ls", (int32)Usage, *GetPathName());
 			}
 
 			const FNiagaraVariableBase& StaticVar = ReferencedStaticVars[i];
@@ -1407,7 +1407,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 			{
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagara, Display, TEXT("Param %s %s %d"), *StaticVar.GetType().GetName(), *StaticVar.GetName().ToString(), (uint32)VarData[0]);
+					UE_LOGF(LogNiagara, Display, "Param %ls %ls %d", *StaticVar.GetType().GetName(), *StaticVar.GetName().ToString(), (uint32)VarData[0]);
 				}
 				HashState.Update(VarData, StaticVar.GetSizeInBytes());
 			}
@@ -1449,10 +1449,10 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		Id.AppendKeyString(StrDump, TEXT("\n"), true, &HashCollector);
 		StrDump.ParseIntoArrayLines(OutputByLines, false);
 
-		UE_LOG(LogNiagara, Display, TEXT("KeyGen %s\n==================\n"), *GetPathName());
+		UE_LOGF(LogNiagara, Display, "KeyGen %ls\n==================\n", *GetPathName());
 		for (int32 i = 0; i < OutputByLines.Num(); i++)
 		{
-			UE_LOG(LogNiagara, Display, TEXT("/*%04d*/\t\t%s"), i + 1, *OutputByLines[i]);
+			UE_LOGF(LogNiagara, Display, "/*%04d*/\t\t%ls", i + 1, *OutputByLines[i]);
 		}
 	}
 
@@ -1663,7 +1663,7 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 				NumRemoved++;
 			}
 
-			UE_LOG(LogNiagara, Verbose, TEXT("Pruned %d/%d parameters from script %s"), NumRemoved, ParameterVariables.Num(), *GetFullName());
+			UE_LOGF(LogNiagara, Verbose, "Pruned %d/%d parameters from script %ls", NumRemoved, ParameterVariables.Num(), *GetFullName());
 		}
 
 		// when we are cooking we want to strip out some debug only data.  While this data is already intended for editor only it will
@@ -2052,8 +2052,8 @@ void UNiagaraScript::PostLoad()
 			FGuid BaseId = Source->GetCompileBaseId(Usage, UsageId);
 			if (BaseId.IsValid() == false)
 			{
-				UE_LOG(LogNiagara, Warning,
-					TEXT("Invalidating compile ids for script %s because it doesn't have a valid base id.  The owning asset will continue to compile on load until it is resaved."),
+				UE_LOGF(LogNiagara, Warning,
+					"Invalidating compile ids for script %ls because it doesn't have a valid base id.  The owning asset will continue to compile on load until it is resaved.",
 					*GetPathName());
 				InvalidateCompileResults(TEXT("Script didn't have a valid base id."));
 				Source->ForceGraphToRecompileOnNextCheck();
@@ -2338,13 +2338,13 @@ bool UNiagaraScript::AreScriptAndSourceSynchronized(const FGuid& VersionGuid) co
 				{
 					if (NewId.BaseScriptCompileHash != CachedScriptVMId.BaseScriptCompileHash)
 					{
-						UE_LOG(LogNiagara, Log, TEXT("AreScriptAndSourceSynchronized base script compile hashes don't match. %s != %s, script %s"),
+						UE_LOGF(LogNiagara, Log, "AreScriptAndSourceSynchronized base script compile hashes don't match. %ls != %ls, script %ls",
 							*NewId.BaseScriptCompileHash.ToString(), *CachedScriptVMId.BaseScriptCompileHash.ToString(), *GetPathName());
 					}
 
 					if (NewId.ReferencedCompileHashes.Num() != CachedScriptVMId.ReferencedCompileHashes.Num())
 					{
-						UE_LOG(LogNiagara, Log, TEXT("AreScriptAndSourceSynchronized num referenced compile hashes don't match. %d != %d, script %s"),
+						UE_LOGF(LogNiagara, Log, "AreScriptAndSourceSynchronized num referenced compile hashes don't match. %d != %d, script %ls",
 							NewId.ReferencedCompileHashes.Num(), CachedScriptVMId.ReferencedCompileHashes.Num(), *GetPathName());
 					}
 					else
@@ -2353,7 +2353,7 @@ bool UNiagaraScript::AreScriptAndSourceSynchronized(const FGuid& VersionGuid) co
 						{
 							if (NewId.ReferencedCompileHashes[i] != CachedScriptVMId.ReferencedCompileHashes[i])
 							{
-								UE_LOG(LogNiagara, Log, TEXT("AreScriptAndSourceSynchronized referenced compile hash %d doesn't match. %s != %s, script %s, source %s"),
+								UE_LOGF(LogNiagara, Log, "AreScriptAndSourceSynchronized referenced compile hash %d doesn't match. %ls != %ls, script %ls, source %ls",
 									i, *NewId.ReferencedCompileHashes[i].ToString(), *CachedScriptVMId.ReferencedCompileHashes[i].ToString(), *GetPathName(),
 									*HashCollector.BuildCompileHashSourceString(NewId.ReferencedCompileHashes[i]));
 							}
@@ -2413,13 +2413,13 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 			if (nullptr != RapidIterationParameters.FindParameterOffset(RISrcVarA))
 			{
 				RapidIterationParameters.RenameParameter(RISrcVarA, RIDestVarA.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted RI variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted RI variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 			else if (nullptr != RapidIterationParameters.FindParameterOffset(RISrcVarB))
 			{
 				RapidIterationParameters.RenameParameter(RISrcVarB, RIDestVarB.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted RI variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted RI variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 		}
@@ -2430,7 +2430,7 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 			if (VarIdx != INDEX_NONE)
 			{
 				GetVMExecutableData().Parameters.Parameters[VarIdx].SetName(RIDestVarA.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted exec param variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted exec param variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarA.GetName().ToString(), *RIDestVarA.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 
@@ -2438,7 +2438,7 @@ bool UNiagaraScript::HandleVariableRenames(const TMap<FNiagaraVariable, FNiagara
 			if (VarIdx != INDEX_NONE)
 			{
 				GetVMExecutableData().Parameters.Parameters[VarIdx].SetName(RIDestVarB.GetName());
-				UE_LOG(LogNiagara, Log, TEXT("Converted exec param  variable \"%s\" to \"%s\" in Script \"%s\""), *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
+				UE_LOGF(LogNiagara, Log, "Converted exec param  variable \"%ls\" to \"%ls\" in Script \"%ls\"", *RISrcVarB.GetName().ToString(), *RIDestVarB.GetName().ToString(), *GetFullName());
 				bConvertedAnything = true;
 			}
 		}
@@ -2524,7 +2524,7 @@ bool UNiagaraScript::BinaryToExecData(const UNiagaraScript* Script, const TArray
 
 	if (!ArchiveVersion.IsCompatible(GOldestLoadablePackageFileUEVersion))
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version"));
+		UE_LOGF(LogNiagara, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\nDeprecated object version");
 		return false;
 	}
 
@@ -2536,7 +2536,7 @@ bool UNiagaraScript::BinaryToExecData(const UNiagaraScript* Script, const TArray
 	FString ValidationErrors;
 	if (!ValidateExecData(Script, OutExecData, ValidationErrors))
 	{
-		UE_LOG(LogNiagara, Display, TEXT("Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%s"), *ValidationErrors);
+		UE_LOGF(LogNiagara, Display, "Failed to validate FNiagaraVMExecutableData received from DDC, rejecting!  Reasons:\n%ls", *ValidationErrors);
 		return false;
 	}
 
@@ -2555,7 +2555,7 @@ bool UNiagaraScript::ExecToBinaryData(const UNiagaraScript* Script, TArray<uint8
 	FString ValidationErrors;
 	if (!ValidateExecData(Script, InExecData, ValidationErrors))
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%s"), *ValidationErrors);
+		UE_LOGF(LogNiagara, Error, "Failed to validate FNiagaraVMExecutableData being pushed to DDC, rejecting!  Errors:\n%ls", *ValidationErrors);
 		return false;
 	}
 
@@ -2588,7 +2588,7 @@ void WriteTextFileToDisk(FString SaveDirectory, FString FileName, FString TextTo
 		{
 			if (FFileHelper::SaveStringToFile(TextToSave, *AbsoluteFilePath))
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Wrote file to %s"), *AbsoluteFilePath);
+				UE_LOGF(LogNiagara, Log, "Wrote file to %ls", *AbsoluteFilePath);
 				return;
 			}
 
@@ -2682,7 +2682,7 @@ void DumpNameMap(const TMap<FName, UNiagaraDataInterface*>& ObjectNameMap)
 {
 	for (const TPair<FName, UNiagaraDataInterface*>& Pair : ObjectNameMap)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("%s -> %s"), *Pair.Key.ToString(), *GetPathNameSafe(Pair.Value));
+		UE_LOGF(LogNiagara, Log, "%ls -> %ls", *Pair.Key.ToString(), *GetPathNameSafe(Pair.Value));
 	}
 }
 
@@ -2751,15 +2751,15 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 
 				if (Info.bIsPlaceholder == false)
 				{
-					UE_LOG(LogNiagara, Display, TEXT("We somehow ended up with a data interface that we couldn't match post compile. This shouldn't happen. Creating a dummy to prevent crashes. DataInterfaceInfoName:%s Object:%s"), *Info.Name.ToString(), *GetPathNameSafe(this));
-					UE_LOG(LogNiagara, Log, TEXT("Object to Name map contents:"));
+					UE_LOGF(LogNiagara, Display, "We somehow ended up with a data interface that we couldn't match post compile. This shouldn't happen. Creating a dummy to prevent crashes. DataInterfaceInfoName:%ls Object:%ls", *Info.Name.ToString(), *GetPathNameSafe(this));
+					UE_LOGF(LogNiagara, Log, "Object to Name map contents:");
 					DumpNameMap(ObjectNameMap);
 				}
 				check(CachedDefaultDataInterfaces[Idx].DataInterface != nullptr);
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Data Interface has no class, was it deleted? DataInterfaceInfoName:%s Object:%s"), *Info.Name.ToString(), *GetPathNameSafe(this));
+				UE_LOGF(LogNiagara, Log, "Data Interface has no class, was it deleted? DataInterfaceInfoName:%ls Object:%ls", *Info.Name.ToString(), *GetPathNameSafe(this));
 			}
 		}
 	}
@@ -2796,8 +2796,8 @@ void UNiagaraScript::SetVMCompilationResults(const FNiagaraVMExecutableDataId& I
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning,
-					TEXT("Could not cache resource shaders for rendering for script %s because it had an invalid cached script id. This should be fixed by force recompiling the owning asset using the 'Full Rebuild' option and then saving the asset."),
+				UE_LOGF(LogNiagara, Warning,
+					"Could not cache resource shaders for rendering for script %ls because it had an invalid cached script id. This should be fixed by force recompiling the owning asset using the 'Full Rebuild' option and then saving the asset.",
 					*GetPathName());
 			}
 		}
@@ -2824,25 +2824,25 @@ void UNiagaraScript::ProcessCompilationErrors(bool bCompileSucceeded, TConstArra
 
 	if (!bCompileSucceeded || (ShowShaderWarningsVariable && ShowShaderWarningsVariable->GetBool()))
 	{
-		UE_LOG(LogNiagara, Display, TEXT("There were issues for compilation of script \"%s\""), *GetFriendlyName());
+		UE_LOGF(LogNiagara, Display, "There were issues for compilation of script \"%ls\"", *GetFriendlyName());
 
 		if (!LogNiagara.IsSuppressed(ELogVerbosity::Verbose))
 		{
 			TArray<FString> OutputByLines;
 			CachedScriptVM.LastHlslTranslationGPU.ParseIntoArrayLines(OutputByLines, false);
 
-			UE_LOG(LogNiagara, Verbose, TEXT("Compile output as text:"));
-			UE_LOG(LogNiagara, Verbose, TEXT("==================================================================================="));
+			UE_LOGF(LogNiagara, Verbose, "Compile output as text:");
+			UE_LOGF(LogNiagara, Verbose, "===================================================================================");
 			for (int32 i = 0; i < OutputByLines.Num(); i++)
 			{
-				UE_LOG(LogNiagara, Verbose, TEXT("/*%04d*/\t\t%s"), i + 1, *OutputByLines[i]);
+				UE_LOGF(LogNiagara, Verbose, "/*%04d*/\t\t%ls", i + 1, *OutputByLines[i]);
 			}
-			UE_LOG(LogNiagara, Verbose, TEXT("==================================================================================="));
+			UE_LOGF(LogNiagara, Verbose, "===================================================================================");
 		}
 
 		for (const FShaderCompilerError& Error : CompilationErrors)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("%s"), *Error.GetErrorString())
+			UE_LOGF(LogNiagara, Warning, "%ls", *Error.GetErrorString())
 		}
 	}
 }
@@ -3042,7 +3042,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		if (RequestData.IsValid() == false)
 		{
 			COOK_STAT(Timer.TrackCyclesOnly());
-			UE_LOG(LogNiagara, Error, TEXT("Failed to precompile %s.  This is due to unexpected invalid or broken data.  Additional details should be in the log."), *GetPathName());
+			UE_LOGF(LogNiagara, Error, "Failed to precompile %ls.  This is due to unexpected invalid or broken data.  Additional details should be in the log.", *GetPathName());
 			return;
 		}
 
@@ -3052,7 +3052,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		if (RequestDuplicateData.IsValid() == false)
 		{
 			COOK_STAT(Timer.TrackCyclesOnly());
-			UE_LOG(LogNiagara, Error, TEXT("Failed to precompile duplicate %s.  This is due to unexpected invalid or broken data.  Additional details should be in the log."), *GetPathName());
+			UE_LOGF(LogNiagara, Error, "Failed to precompile duplicate %ls.  This is due to unexpected invalid or broken data.  Additional details should be in the log.", *GetPathName());
 			return;
 		}
 
@@ -3091,7 +3091,7 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Script '%s' is in-sync skipping compile.."), *GetFullName());
+		UE_LOGF(LogNiagara, Verbose, "Script '%ls' is in-sync skipping compile..", *GetFullName());
 	}
 }
 
@@ -3111,7 +3111,7 @@ bool UNiagaraScript::RequestExternallyManagedAsyncCompile(const TSharedPtr<FNiag
 			OutAsyncHandle = (uint32)INDEX_NONE;
 			CachedScriptVM.LastCompileStatus = ENiagaraScriptCompileStatus::NCS_Unknown;
 			CachedScriptVMId = LastGeneratedVMId;
-			UE_LOG(LogNiagara, Warning, TEXT("Requested compile of script '%s', which cannot be compiled!"), *GetFullName());
+			UE_LOGF(LogNiagara, Warning, "Requested compile of script '%ls', which cannot be compiled!", *GetFullName());
 			return false;
 		}
 
@@ -3122,13 +3122,13 @@ bool UNiagaraScript::RequestExternallyManagedAsyncCompile(const TSharedPtr<FNiag
 		Options.AdditionalDefines = LastGeneratedVMId.AdditionalDefines;
 		Options.AdditionalVariables = LastGeneratedVMId.AdditionalVariables;
 		OutAsyncHandle = NiagaraModule.StartScriptCompileJob(RequestData.Get(), RequestDuplicateData.Get(), Options);
-		UE_LOG(LogNiagara, Verbose, TEXT("Script '%s' is requesting compile.."), *GetFullName());
+		UE_LOGF(LogNiagara, Verbose, "Script '%ls' is requesting compile..", *GetFullName());
 		return true;
 	}
 	else
 	{
 		OutAsyncHandle = (uint32)INDEX_NONE;
-		UE_LOG(LogNiagara, Verbose, TEXT("Script '%s' is in-sync skipping compile.."), *GetFullName());
+		UE_LOGF(LogNiagara, Verbose, "Script '%ls' is in-sync skipping compile..", *GetFullName());
 		return false;
 	}
 }
@@ -3430,8 +3430,8 @@ void UNiagaraScript::BeginCacheForCookedPlatformData(const ITargetPlatform *Targ
 	{
 		if (HasIdsRequiredForShaderCaching() == false)
 		{
-			UE_LOG(LogNiagara, Warning,
-				TEXT("Could not cache cooked shader for script %s because it had an invalid cached script id.  This should be fixed by running the console command fx.PreventSystemRecompile with the owning system asset path as the argument and then resaving the assets."),
+			UE_LOGF(LogNiagara, Warning,
+				"Could not cache cooked shader for script %ls because it had an invalid cached script id.  This should be fixed by running the console command fx.PreventSystemRecompile with the owning system asset path as the argument and then resaving the assets.",
 				*GetPathName());
 			return;
 		}
@@ -3591,7 +3591,7 @@ void UNiagaraScript::CacheShadersForResources(FNiagaraShaderScript* ResourceToCa
 #if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
 		if (!bSuccess)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to compile Niagara shader %s for platform %s."),
+			UE_LOGF(LogNiagara, Warning, "Failed to compile Niagara shader %ls for platform %ls.",
 				*GetPathName(),
 				*LegacyShaderPlatformToShaderFormat(ResourceToCache->GetShaderPlatform()).ToString());
 
@@ -3716,7 +3716,7 @@ void UNiagaraScript::SyncAliases(const FNiagaraAliasContext& ResolveAliasesConte
 		if (GetVMExecutableData().Parameters.Parameters[i].IsValid() == false)
 		{
 			const FNiagaraVariable& InvalidParameter = GetVMExecutableData().Parameters.Parameters[i];
-			UE_LOG(LogNiagara, Error, TEXT("Invalid parameter found while syncing script aliases.  Script: %s Parameter Name: %s Parameter Type: %s"),
+			UE_LOGF(LogNiagara, Error, "Invalid parameter found while syncing script aliases.  Script: %ls Parameter Name: %ls Parameter Type: %ls",
 				*GetPathName(), *InvalidParameter.GetName().ToString(), InvalidParameter.GetType().IsValid() ? *InvalidParameter.GetType().GetName() : TEXT("Unknown"));
 			continue;
 		}
@@ -3888,7 +3888,7 @@ bool UNiagaraScript::SynchronizeExecutablesWithCompilation(const UNiagaraScript*
 
 void UNiagaraScript::InvalidateCompileResults(const FString& Reason)
 {
-	UE_LOG(LogNiagara, Verbose, TEXT("InvalidateCompileResults Script:%s Reason:%s"), *GetPathName(), *Reason);
+	UE_LOGF(LogNiagara, Verbose, "InvalidateCompileResults Script:%ls Reason:%ls", *GetPathName(), *Reason);
 	CachedScriptVM.Reset();
 	ScriptResource->Invalidate();
 	CachedScriptVMId.Invalidate();

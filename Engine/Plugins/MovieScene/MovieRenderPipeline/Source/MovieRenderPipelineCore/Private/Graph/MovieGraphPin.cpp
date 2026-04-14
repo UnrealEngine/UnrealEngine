@@ -25,7 +25,7 @@ bool UMovieGraphPin::AddEdgeTo(UMovieGraphPin* InOtherPin)
 {
 	if (!InOtherPin)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("AddEdgeTo: Invalid InOtherPin"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "AddEdgeTo: Invalid InOtherPin");
 		return false;
 	}
 
@@ -66,7 +66,7 @@ bool UMovieGraphPin::BreakEdgeTo(UMovieGraphPin* InOtherPin)
 {
 	if (!InOtherPin)
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("BreakEdgeTo: Invalid InOtherPin"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "BreakEdgeTo: Invalid InOtherPin");
 		return false;
 	}
 
@@ -238,7 +238,7 @@ TArray<UMovieGraphPin*> UMovieGraphPin::GetAllConnectedPins() const
 	{
 		if (!IsValid(Edge))
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("GetAllConnectedPins() - Found an invalid edge. This is typically caused by a node that is from a plugin that is not currently loaded."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "GetAllConnectedPins() - Found an invalid edge. This is typically caused by a node that is from a plugin that is not currently loaded.");
 			continue;
 		}
 

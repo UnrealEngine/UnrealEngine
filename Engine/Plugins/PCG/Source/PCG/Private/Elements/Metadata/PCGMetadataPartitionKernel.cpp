@@ -103,7 +103,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 	if (InputPinDesc->GetDataDescriptions().IsEmpty())
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("UPCGMetadataPartitionKernel: No analysis data found from count kernel."));
+		UE_LOGF(LogPCG, Verbose, "UPCGMetadataPartitionKernel: No analysis data found from count kernel.");
 		return nullptr;
 	}
 
@@ -111,7 +111,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 	if (AnalysisDataIndices.Num() != InputPinDesc->GetDataDescriptions().Num())
 	{
-		UE_LOG(LogPCG, Error, TEXT("UPCGMetadataPartitionKernel: Number of received analysis data items (%d) does not match input data count (%d)."),
+		UE_LOGF(LogPCG, Error, "UPCGMetadataPartitionKernel: Number of received analysis data items (%d) does not match input data count (%d).",
 			AnalysisDataIndices.Num(), InputPinDesc->GetDataDescriptions().Num());
 		return nullptr;
 	}
@@ -153,11 +153,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		}
 		else
 		{
-			UE_LOG(LogPCG, Warning, TEXT("UPCGMetadataPartitionKernel: No analysis data received."));
+			UE_LOGF(LogPCG, Warning, "UPCGMetadataPartitionKernel: No analysis data received.");
 
 			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 			{
-				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
+				UE_LOGF(LogPCG, Error, "Data was not read back.");
 			}
 
 			return nullptr;

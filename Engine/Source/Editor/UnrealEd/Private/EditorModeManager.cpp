@@ -1746,7 +1746,7 @@ bool FEditorModeTools::RequiresLegacyViewportInteractions() const
 				{
 					if (bViewportITF)
 					{
-						UE_LOG(LogEditorModes, Warning, TEXT("ITF Gizmos and Controls have been disabled. The \"%s\" Editor Mode requires the legacy systems."), *EdMode->GetModeInfo().Name.ToString())
+						UE_LOGF(LogEditorModes, Warning, "ITF Gizmos and Controls have been disabled. The \"%ls\" Editor Mode requires the legacy systems.", *EdMode->GetModeInfo().Name.ToString())
 					}
 					
 					bRequiresGizmos = true;

@@ -32,7 +32,7 @@ TSharedRef<SWidget> FChaosClothWeightedValueCustomization::MakeChildWidget(
 		return MakeNumericWidget<float>(StructurePropertyHandle, PropertyHandle);
 	}
 
-	UE_LOG(LogChaosClothEditor, Fatal, TEXT("Weighted values part of this customization must be floating point values in the unit interval."));
+	UE_LOGF(LogChaosClothEditor, Fatal, "Weighted values part of this customization must be floating point values in the unit interval.");
 	return SNullWidget::NullWidget;
 }
 

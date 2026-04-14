@@ -11,7 +11,7 @@ TUniquePtr<FSdpSession> FSdpParser::Parse(const FString& InSdpBody, const FStrin
 {
 	if (InSdpBody.IsEmpty())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Empty SDP body"));
+		UE_LOGF(LogRtspMedia, Error, "Empty SDP body");
 		return nullptr;
 	}
 
@@ -59,7 +59,7 @@ TUniquePtr<FSdpSession> FSdpParser::Parse(const FString& InSdpBody, const FStrin
 					FSdpMediaTrack MediaTrack;
 					if (!ParseMediaLine(Value, MediaTrack))
 					{
-						UE_LOG(LogRtspMedia, Warning, TEXT("SDP parser encountered invalid media line '%s'."), *Value);
+						UE_LOGF(LogRtspMedia, Warning, "SDP parser encountered invalid media line '%ls'.", *Value);
 						continue;
 					}
 					MediaTracks.Add(MoveTemp(MediaTrack));
@@ -75,7 +75,7 @@ TUniquePtr<FSdpSession> FSdpParser::Parse(const FString& InSdpBody, const FStrin
 				}
 				else
 				{
-					UE_LOG(LogRtspMedia, Verbose, TEXT("SDP parser encountered attribute line '%s' but no media track is defined at this point."), *Value);
+					UE_LOGF(LogRtspMedia, Verbose, "SDP parser encountered attribute line '%ls' but no media track is defined at this point.", *Value);
 				}
 				break;
 			default:
@@ -87,7 +87,7 @@ TUniquePtr<FSdpSession> FSdpParser::Parse(const FString& InSdpBody, const FStrin
 	// Split media tracks into video and audio within the final session
 	for (FSdpMediaTrack& MediaTrack : MediaTracks)
 	{
-		UE_LOG(LogRtspMedia, Verbose, TEXT("Parsed SDP track: Type: %s Codec: %s Clock Rate: %u Control URL: %s"), *MediaTrack.MediaType, *MediaTrack.Codec, MediaTrack.ClockRate, *MediaTrack.ControlUrl);
+		UE_LOGF(LogRtspMedia, Verbose, "Parsed SDP track: Type: %ls Codec: %ls Clock Rate: %u Control URL: %ls", *MediaTrack.MediaType, *MediaTrack.Codec, MediaTrack.ClockRate, *MediaTrack.ControlUrl);
 
 		if (MediaTrack.MediaType == TEXT("video"))
 		{
@@ -103,7 +103,7 @@ TUniquePtr<FSdpSession> FSdpParser::Parse(const FString& InSdpBody, const FStrin
 		// - message (irrelevant for RTSP)
 	}
 
-	UE_LOG(LogRtspMedia, Verbose, TEXT("Parsed SDP: %d video tracks, %d audio tracks"), Session->VideoTracks.Num(), Session->AudioTracks.Num());
+	UE_LOGF(LogRtspMedia, Verbose, "Parsed SDP: %d video tracks, %d audio tracks", Session->VideoTracks.Num(), Session->AudioTracks.Num());
 
 	return Session;
 }
@@ -125,7 +125,7 @@ bool FSdpParser::ParseMediaLine(const FString& InMediaLine, FSdpMediaTrack& OutM
 	}
 	else
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Ignoring malformed media line in SDP: %s"), *InMediaLine);
+		UE_LOGF(LogRtspMedia, Warning, "Ignoring malformed media line in SDP: %ls", *InMediaLine);
 		return false;
 	}
 }
@@ -169,7 +169,7 @@ bool FSdpParser::ParseRtpMap(const FString& InRtpMap, FSdpMediaTrack& InTrack)
 	int32 SpaceIndex;
 	if (!InRtpMap.FindChar(TEXT(' '), SpaceIndex))
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("SDP track does not contain format information"));
+		UE_LOGF(LogRtspMedia, Warning, "SDP track does not contain format information");
 		return false;
 	}
 
@@ -189,7 +189,7 @@ bool FSdpParser::ParseRtpMap(const FString& InRtpMap, FSdpMediaTrack& InTrack)
 		const int32 ParsedClockRate = FCString::Atoi(*ClockRateString);
 		if (ParsedClockRate <= 0)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("SDP parser found invalid clock rate: '%s'"), *ClockRateString);
+			UE_LOGF(LogRtspMedia, Warning, "SDP parser found invalid clock rate: '%ls'", *ClockRateString);
 			return false;
 		}
 		InTrack.ClockRate = static_cast<uint32>(ParsedClockRate);
@@ -252,11 +252,11 @@ bool FSdpParser::ParseFormatParameters(const FString& InFormatParameters, FSdpMe
 			{
 				if (HexDecode(ParameterValue, InTrack.AudioConfig))
 				{
-					UE_LOG(LogRtspMedia, Verbose, TEXT("Decoded AAC config: %d bytes"), InTrack.AudioConfig.Num());
+					UE_LOGF(LogRtspMedia, Verbose, "Decoded AAC config: %d bytes", InTrack.AudioConfig.Num());
 				}
 				else
 				{
-					UE_LOG(LogRtspMedia, Warning, TEXT("Failed to decode hex AAC configuration string: %s"), *ParameterValue);
+					UE_LOGF(LogRtspMedia, Warning, "Failed to decode hex AAC configuration string: %ls", *ParameterValue);
 					return false;
 				}
 			}
@@ -278,11 +278,11 @@ bool FSdpParser::ParseH264StreamPropertyParameterSets(const FString& InH264Strea
 		const FString SequenceParameterSetBase64String = Parts[0];
 		if (Base64Decode(SequenceParameterSetBase64String, InTrack.SequenceParameterSet))
 		{
-			UE_LOG(LogRtspMedia, Verbose, TEXT("Parsed sequence parameter set: %d bytes"), InTrack.SequenceParameterSet.Num());
+			UE_LOGF(LogRtspMedia, Verbose, "Parsed sequence parameter set: %d bytes", InTrack.SequenceParameterSet.Num());
 		}
 		else
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Failed to decode sequence parameter set from base 64 encoded string: %s"), *SequenceParameterSetBase64String);
+			UE_LOGF(LogRtspMedia, Warning, "Failed to decode sequence parameter set from base 64 encoded string: %ls", *SequenceParameterSetBase64String);
 			return false;
 		}
 	}
@@ -292,11 +292,11 @@ bool FSdpParser::ParseH264StreamPropertyParameterSets(const FString& InH264Strea
 		const FString PictureParameterSetBase64String = Parts[1];
 		if (Base64Decode(PictureParameterSetBase64String, InTrack.PictureParameterSet))
 		{
-			UE_LOG(LogRtspMedia, Verbose, TEXT("Parsed picture parameter set: %d bytes"), InTrack.PictureParameterSet.Num());
+			UE_LOGF(LogRtspMedia, Verbose, "Parsed picture parameter set: %d bytes", InTrack.PictureParameterSet.Num());
 		}
 		else
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Failed to decode picture parameter set from base 64 encoded string: %s"), *PictureParameterSetBase64String);
+			UE_LOGF(LogRtspMedia, Warning, "Failed to decode picture parameter set from base 64 encoded string: %ls", *PictureParameterSetBase64String);
 			return false;
 		}
 	}

@@ -32,25 +32,25 @@ bool UDataLinkOAuthSettings::BuildAuthToken(FStringView InAccessResponse, FDataL
 	const TSharedPtr<FJsonObject> ResponseJson = UE::DataLinkOAuth::ResponseStringToJsonObject(InAccessResponse);
 	if (!ResponseJson.IsValid())
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("Response %s could not be converted to a Json Object"), InAccessResponse.GetData());
+		UE_LOGF(LogDataLinkOAuth, Error, "Response %ls could not be converted to a Json Object", InAccessResponse.GetData());
 		return false;
 	}
 
 	if (!ResponseJson->TryGetStringField(TEXT("token_type"), OutAuthToken.TokenType))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("Response %s did not have a valid 'token_type' entry"), InAccessResponse.GetData());
+		UE_LOGF(LogDataLinkOAuth, Error, "Response %ls did not have a valid 'token_type' entry", InAccessResponse.GetData());
 		return false;
 	}
 
 	if (!ResponseJson->TryGetStringField(TEXT("access_token"), OutAuthToken.AccessToken))
 	{
-		UE_LOG(LogDataLinkOAuth, Error, TEXT("Response %s did not have a valid 'access_token' entry"), InAccessResponse.GetData());
+		UE_LOGF(LogDataLinkOAuth, Error, "Response %ls did not have a valid 'access_token' entry", InAccessResponse.GetData());
 		return false;
 	}
 
 	if (!ResponseJson->TryGetStringField(TEXT("refresh_token"), OutAuthToken.RefreshToken))
 	{
-		UE_LOG(LogDataLinkOAuth, Warning, TEXT("Response %s did not have a valid 'refresh_token' entry"), InAccessResponse.GetData());
+		UE_LOGF(LogDataLinkOAuth, Warning, "Response %ls did not have a valid 'refresh_token' entry", InAccessResponse.GetData());
 	}
 
 	uint32 ExpiresInSeconds = 0;
@@ -60,7 +60,7 @@ bool UDataLinkOAuthSettings::BuildAuthToken(FStringView InAccessResponse, FDataL
 	}
 	else
 	{
-		UE_LOG(LogDataLinkOAuth, Warning, TEXT("Response %s did not have a valid 'expires_in' entry"), InAccessResponse.GetData());
+		UE_LOGF(LogDataLinkOAuth, Warning, "Response %ls did not have a valid 'expires_in' entry", InAccessResponse.GetData());
 	}
 
 	return true;

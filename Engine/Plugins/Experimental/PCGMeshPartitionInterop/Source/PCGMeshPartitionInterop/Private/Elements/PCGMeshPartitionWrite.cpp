@@ -70,7 +70,7 @@ FPCGContext* FPCGWriteElement::CreateContext()
 bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOG(LogPCGMegaMeshInterop, Error, TEXT("PCG Mega Mesh writing is not supported at runtime."));
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh writing is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 
@@ -134,7 +134,7 @@ bool FPCGWriteElement::PrepareDataInternal(FPCGContext* InContext) const
 bool FPCGWriteElement::ExecuteInternal(FPCGContext* InContext) const
 {
 #if !WITH_EDITOR
-	UE_LOG(LogPCGMegaMeshInterop, Error, TEXT("PCG Mega Mesh writing is not supported at runtime."));
+	UE_LOGF(LogPCGMegaMeshInterop, Error, "PCG Mega Mesh writing is not supported at runtime.");
 	return true;
 #else // WITH_EDITOR
 

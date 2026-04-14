@@ -469,7 +469,7 @@ void UContentBrowserAliasDataSource::AddAliasImpl(const FAssetData& Asset, const
 
 	auto LogErrorMessage = [&Alias, &Asset](const TCHAR* Reason)
 	{
-		UE_LOG(LogContentBrowserAliasDataSource, Warning, TEXT("Cannot add alias %s for %s because: %s"), *Alias.ToString(), *Asset.GetObjectPathString(), Reason);
+		UE_LOGF(LogContentBrowserAliasDataSource, Warning, "Cannot add alias %ls for %ls because: %ls", *Alias.ToString(), *Asset.GetObjectPathString(), Reason);
 	};
 	
 	FContentBrowserUniqueAlias UniqueAlias = MakeTuple(Asset.GetSoftObjectPath(), Alias);
@@ -530,7 +530,7 @@ void UContentBrowserAliasDataSource::AddAliasImpl(const FAssetData& Asset, const
 	QueueItemDataUpdate(FContentBrowserItemDataUpdate::MakeItemAddedUpdate(CreateAssetFileItem(UniqueAlias)));
 
 	// This logging might get out of control if there ends up being hundreds of thousands of aliases.
-	//UE_LOG(LogContentBrowserAliasDataSource, VeryVerbose, TEXT("Adding alias %s for %s"), *AliasString, *Asset.ObjectPath.ToString());
+	//UE_LOGF(LogContentBrowserAliasDataSource, VeryVerbose, "Adding alias %ls for %ls", *AliasString, *Asset.ObjectPath.ToString());
 }
 
 void UContentBrowserAliasDataSource::RemoveFoldersRecursively(FStringView LeafFolder)
@@ -833,7 +833,7 @@ void UContentBrowserAliasDataSource::LogAliases() const
 		StringBuilder.Append(TEXT(" -> \""));
 		StringBuilder.Append(Alias.Value.ToString());
 		StringBuilder.AppendChar(TCHAR('"'));
-		UE_LOG(LogContentBrowserAliasDataSource, Log, TEXT("%s"), StringBuilder.ToString());
+		UE_LOGF(LogContentBrowserAliasDataSource, Log, "%ls", StringBuilder.ToString());
 	}
 }
 

@@ -305,7 +305,7 @@ void SChaosVDSceneQueryDataInspector::SetQueryDataToInspect(const TSharedPtr<FCh
 				FReply SelectionResponse = SelectParticleForCurrentQueryData();
 				if (!SelectionResponse.IsEventHandled())
 				{
-					UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Failed to auto select visited particle"), __func__);
+					UE_LOGF(LogChaosVDEditor, Warning, "[%s] Failed to auto select visited particle", __func__);
 				}
 			}
 		}
@@ -377,7 +377,7 @@ void SChaosVDSceneQueryDataInspector::HandleQueryStepSelectionUpdated(int32 NewS
 	// If we reach this point no need to clear the inspector, we have valid data. This is can be caused by the timeline widget going over as we no longer restrict th button actions
 	if (!QueryDataBeingInspected->SQVisitData.IsValidIndex(NewStepIndex))
 	{
-		UE_LOG(LogChaosVDEditor, VeryVerbose, TEXT("[%s] Attempted to process and invalid SQ Visit index | Input Index [%d] | Available SQ Visit Data Num [%d]"), ANSI_TO_TCHAR(__FUNCTION__), NewStepIndex, QueryDataBeingInspected->SQVisitData.Num())
+		UE_LOGF(LogChaosVDEditor, VeryVerbose, "[%ls] Attempted to process and invalid SQ Visit index | Input Index [%d] | Available SQ Visit Data Num [%d]", ANSI_TO_TCHAR(__FUNCTION__), NewStepIndex, QueryDataBeingInspected->SQVisitData.Num())
 		return;
 	}
 
@@ -394,7 +394,7 @@ void SChaosVDSceneQueryDataInspector::HandleQueryStepSelectionUpdated(int32 NewS
 	FReply SelectionResponse = SelectParticleForCurrentQueryData();
 	if (!SelectionResponse.IsEventHandled())
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Failed to auto select visited particle"), __func__);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Failed to auto select visited particle", __func__);
 	}
 
 	if (const TSharedPtr<FEditorModeTools> EditorModeToolsPtr = EditorModeToolsWeakPtr.Pin())
@@ -553,7 +553,7 @@ void SChaosVDSceneQueryDataInspector::HandleSubQueryNameSelected(TSharedPtr<FNam
 
 	ClearInspector();
 
-	UE_LOG(LogChaosVDEditor, Error,TEXT("[%s] Failed to find selected subquery."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogChaosVDEditor, Error,"[%ls] Failed to find selected subquery.", ANSI_TO_TCHAR(__FUNCTION__));
 }
 
 void SChaosVDSceneQueryDataInspector::ClearInspector()

@@ -14,7 +14,7 @@ bool FGitSourceControlRevision::Get(FString& InOutFilename, EConcurrency::Type I
 {
 	if (InConcurrency != EConcurrency::Synchronous)
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("Only EConcurrency::Synchronous is tested/supported for this operation."));
+		UE_LOGF(LogSourceControl, Warning, "Only EConcurrency::Synchronous is tested/supported for this operation.");
 	}
 
 	FGitSourceControlModule& GitSourceControl = FModuleManager::LoadModuleChecked<FGitSourceControlModule>("GitSourceControl");

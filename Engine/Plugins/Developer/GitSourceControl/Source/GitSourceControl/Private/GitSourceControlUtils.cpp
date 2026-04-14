@@ -31,7 +31,7 @@ FGitScopedTempFile::FGitScopedTempFile(const FText& InText)
 	Filename = FPaths::CreateTempFilename(*FPaths::ProjectLogDir(), TEXT("Git-Temp"), TEXT(".txt"));
 	if(!FFileHelper::SaveStringToFile(InText.ToString(), *Filename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to write to temp file: %s"), *Filename);
+		UE_LOGF(LogSourceControl, Error, "Failed to write to temp file: %ls", *Filename);
 	}
 }
 
@@ -41,7 +41,7 @@ FGitScopedTempFile::~FGitScopedTempFile()
 	{
 		if(!FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*Filename))
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Failed to delete temp file: %s"), *Filename);
+			UE_LOGF(LogSourceControl, Error, "Failed to delete temp file: %ls", *Filename);
 		}
 	}
 }
@@ -102,7 +102,7 @@ static bool RunCommandInternalRaw(const FString& InCommand, const FString& InPat
 	FullCommand += LogableCommand;
 
 #if UE_BUILD_DEBUG
-	UE_LOG(LogSourceControl, Log, TEXT("RunCommandInternalRaw: 'git %s'"), *LogableCommand);
+	UE_LOGF(LogSourceControl, Log, "RunCommandInternalRaw: 'git %ls'", *LogableCommand);
 #endif
 
 	FString PathToGitOrEnvBinary = InPathToGitBinary;
@@ -135,22 +135,22 @@ static bool RunCommandInternalRaw(const FString& InCommand, const FString& InPat
 
 	if (OutResults.IsEmpty())
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("RunCommandInternalRaw: 'OutResults=n/a'"));
+		UE_LOGF(LogSourceControl, Log, "RunCommandInternalRaw: 'OutResults=n/a'");
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("RunCommandInternalRaw(%s): OutResults=\n%s"), *InCommand, *OutResults);
+		UE_LOGF(LogSourceControl, Log, "RunCommandInternalRaw(%ls): OutResults=\n%ls", *InCommand, *OutResults);
 	}
 
 	if(ReturnCode != 0)
 	{
 		if (OutErrors.IsEmpty())
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("RunCommandInternalRaw: 'OutErrors=n/a'"));
+			UE_LOGF(LogSourceControl, Warning, "RunCommandInternalRaw: 'OutErrors=n/a'");
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("RunCommandInternalRaw(%s): OutErrors=\n%s"), *InCommand, *OutErrors);
+			UE_LOGF(LogSourceControl, Warning, "RunCommandInternalRaw(%ls): OutErrors=\n%ls", *InCommand, *OutErrors);
 		}
 	}
 #endif
@@ -1061,24 +1061,24 @@ bool RunDumpToFile(const FString& InPathToGitBinary, const FString& InRepository
 			// Save buffer into temp file
 			if(FFileHelper::SaveArrayToFile(BinaryFileContent, *InDumpFileName))
 			{
-				UE_LOG(LogSourceControl, Log, TEXT("Writed '%s' (%do)"), *InDumpFileName, BinaryFileContent.Num());
+				UE_LOGF(LogSourceControl, Log, "Writed '%ls' (%do)", *InDumpFileName, BinaryFileContent.Num());
 			}
 			else
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("Could not write %s"), *InDumpFileName);
+				UE_LOGF(LogSourceControl, Error, "Could not write %ls", *InDumpFileName);
 				ReturnCode = -1;
 			}
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("DumpToFile: ReturnCode=%d"), ReturnCode);
+			UE_LOGF(LogSourceControl, Error, "DumpToFile: ReturnCode=%d", ReturnCode);
 		}
 
 		FPlatformProcess::CloseProc(ProcessHandle);
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Failed to launch 'git cat-file'"));
+		UE_LOGF(LogSourceControl, Error, "Failed to launch 'git cat-file'");
 	}
 
 	FPlatformProcess::ClosePipe(PipeRead, PipeWrite);

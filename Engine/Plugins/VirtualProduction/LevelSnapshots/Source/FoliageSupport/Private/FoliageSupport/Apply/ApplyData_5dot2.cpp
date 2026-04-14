@@ -28,7 +28,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 			UFoliageType* FoliageType = AssetIt->Key.LoadSynchronous();
 			if (!FoliageType)
 			{
-				UE_LOG(LogLevelSnapshots, Warning, TEXT("Foliage type %s is missing. Component %s will not be restored."), *AssetIt->Key.ToString(), *FoliageInfoData.GetComponentName().Get(NAME_None).ToString());
+				UE_LOGF(LogLevelSnapshots, Warning, "Foliage type %ls is missing. Component %ls will not be restored.", *AssetIt->Key.ToString(), *FoliageInfoData.GetComponentName().Get(NAME_None).ToString());
 				continue;
 			}
 
@@ -74,7 +74,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 			UFoliageType* FoliageType = InstanceData.FindOrRecreateSubobject(FoliageActor);
 			if (!FoliageType)
 			{
-				UE_LOG(LogLevelSnapshots, Error, TEXT("Failed to recreate foliage type. Skipping..."));
+				UE_LOGF(LogLevelSnapshots, Error, "Failed to recreate foliage type. Skipping...");
 				continue;
 			}
 
@@ -90,7 +90,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 
 			if (!InstanceData.ApplyToFoliageType(Archive, FoliageType))
 			{
-				UE_LOG(LogLevelSnapshots, Warning, TEXT("Skipping restoration of foliage item due to errors."));
+				UE_LOGF(LogLevelSnapshots, Warning, "Skipping restoration of foliage item due to errors.");
 				continue;
 			}
 				

@@ -82,7 +82,7 @@ void FWaveTransformationMarkers::ProcessAudio(Audio::FWaveformTransformationWave
 	{
 		InputAudioNum -= ExtraSamples; // trim out samples beyond last full frame
 
-		UE_LOG(LogWaveformTransformation, Log, TEXT("Invalid number of Samples, number of samples not divisible by the channel count."));
+		UE_LOGF(LogWaveformTransformation, Log, "Invalid number of Samples, number of samples not divisible by the channel count.");
 	}
 
 	if (InputAudioNum < InOutWaveInfo.NumChannels)
@@ -217,7 +217,7 @@ void UWaveformTransformationMarkers::UpdateConfiguration(FWaveTransformUObjectCo
 			{
 				bHasLoggedCutByLoop = true;
 
-				UE_LOG(LogWaveformTransformation, Log, TEXT("Cutting a loop point with a trim!"));
+				UE_LOGF(LogWaveformTransformation, Log, "Cutting a loop point with a trim!");
 			}
 		}
 	}

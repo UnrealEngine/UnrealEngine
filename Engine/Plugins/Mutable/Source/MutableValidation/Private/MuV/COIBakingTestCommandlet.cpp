@@ -30,9 +30,9 @@ bool bWasInstanceUpdateSuccessful = false;
 
 void OnCustomizableObjectCompilationEnd(const FCompileCallbackParams& CompilationParameters)
 {
-	UE_LOG(LogMutable,Display,
-		TEXT("The Customizable Object finished the compilation with state : "
-		"RequestFailed : %hhd , bWarnings : %hhd , bErrors : %hhd , bSkipped : %hhd , bCompiled : %hhd."),
+	UE_LOGF(LogMutable,Display,
+		"The Customizable Object finished the compilation with state : "
+		"RequestFailed : %hhd , bWarnings : %hhd , bErrors : %hhd , bSkipped : %hhd , bCompiled : %hhd.",
 		CompilationParameters.bRequestFailed,
 		CompilationParameters.bWarnings,
 		CompilationParameters.bErrors,

@@ -225,7 +225,7 @@ TArray<UMQTTSubscriptionObject*> UMQTTClientObject::SubscribeMany(
 					
 					if(!SubscriptionObject)
 					{
-						UE_LOG(LogMQTTCore, Error, TEXT("Failed to find SubscriptionObject for topic: '%s'"), *Subscription->GetTopic().ToString());
+						UE_LOGF(LogMQTTCore, Error, "Failed to find SubscriptionObject for topic: '%ls'", *Subscription->GetTopic().ToString());
 						continue;
 					}
 					

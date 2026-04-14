@@ -2105,7 +2105,7 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
 	// Cannot use playlists that contain an #EXT-X-PROGRAM-DATE-TIME tag.
 	if (bHasProgramDateTime)
 	{
-		UE_LOG(LogElectraPlayer, Warning, TEXT("HLS stream uses program-date-time, cannot use as replay event."));
+		UE_LOGF(LogElectraPlayer, Warning, "HLS stream uses program-date-time, cannot use as replay event.");
 		return;
 	}
 
@@ -2116,14 +2116,14 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
 		{
 			if (!UnixEpoch::ParseFloatString(ReplayEvent.BaseStartTime, frgs[i].Value))
 			{
-				UE_LOG(LogElectraPlayer, Warning, TEXT("Could not parse the custom UTC now value, disabling replay event."));
+				UE_LOGF(LogElectraPlayer, Warning, "Could not parse the custom UTC now value, disabling replay event.");
 				return;
 			}
 			break;
 		}
 		else if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCUrl))
 		{
-			UE_LOG(LogElectraPlayer, Warning, TEXT("Fetching UTC time from a custom URL for a replay event is not supported with HLS."));
+			UE_LOGF(LogElectraPlayer, Warning, "Fetching UTC time from a custom URL for a replay event is not supported with HLS.");
 		}
 	}
 

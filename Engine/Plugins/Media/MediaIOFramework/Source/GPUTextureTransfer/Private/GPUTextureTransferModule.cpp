@@ -103,7 +103,7 @@ UE::GPUTextureTransfer::TextureTransferPtr FGPUTextureTransferModule::GetTexture
 #if DVP_SUPPORTED_PLATFORM
 	if (!IsInitialized())
 	{
-		UE_LOG(LogGPUTextureTransfer, Warning, TEXT("GetTextureTransfer was called without initializing the library. This will cause a hitch since we have to block while waiting for the library to finish initializing."));
+		UE_LOGF(LogGPUTextureTransfer, Warning, "GetTextureTransfer was called without initializing the library. This will cause a hitch since we have to block while waiting for the library to finish initializing.");
 		Initialize();
 
 		// Initialization is done on the rendering thread.
@@ -118,7 +118,7 @@ UE::GPUTextureTransfer::TextureTransferPtr FGPUTextureTransferModule::GetTexture
 		UE::GPUTextureTransfer::ERHI SupportedRHI = ConvertRHI(RHIGetInterfaceType());
 		if (SupportedRHI == UE::GPUTextureTransfer::ERHI::Invalid) 
 		{
-			UE_LOG(LogGPUTextureTransfer, Error, TEXT("The current RHI is not supported with GPU Texture Transfer."));
+			UE_LOGF(LogGPUTextureTransfer, Error, "The current RHI is not supported with GPU Texture Transfer.");
 			return nullptr;
 		}
 	
@@ -166,7 +166,7 @@ bool FGPUTextureTransferModule::LoadGPUDirectBinary()
 	TextureTransferHandle = FPlatformProcess::GetDllHandle(*DVPDll);
 	if (TextureTransferHandle == nullptr)
 	{
-		UE_LOG(LogGPUTextureTransfer, Display, TEXT("Failed to load required library %s. GPU Texture transfer will not be functional."), *DVPDll);
+		UE_LOGF(LogGPUTextureTransfer, Display, "Failed to load required library %ls. GPU Texture transfer will not be functional.", *DVPDll);
 	}
 
 	FPlatformProcess::PopDllDirectory(*GPUDirectPath);
@@ -196,7 +196,7 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 	{
 		bInitializationSuccess = false;
 		// Render doc clashes with GPU Direct.
-		UE_LOG(LogGPUTextureTransfer, Display, TEXT("GPU Texture Transfer disabled because render is attached."))
+		UE_LOGF(LogGPUTextureTransfer, Display, "GPU Texture Transfer disabled because render is attached.")
 	}
 
 	if (bInitializationSuccess)
@@ -244,7 +244,7 @@ void FGPUTextureTransferModule::InitializeTextureTransfer()
 		}
 
 		const uint8 RHIIndex = static_cast<uint8>(RHI);
-		UE_LOG(LogGPUTextureTransfer, Display, TEXT("Initializing GPU Texture transfer"));
+		UE_LOGF(LogGPUTextureTransfer, Display, "Initializing GPU Texture transfer");
 		if (TextureTransfer->Initialize())
 		{
 			TransferObjects[RHIIndex] = TextureTransfer;

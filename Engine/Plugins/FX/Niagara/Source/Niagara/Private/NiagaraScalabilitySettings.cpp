@@ -39,7 +39,7 @@ void UNiagaraSystemReadinessSettings::PostEditChangeProperty(FPropertyChangedEve
 		{
 			if (Seen.Contains(Curr))
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Cannot set Parent! Found circular chain of parent settings assets."));
+				UE_LOGF(LogNiagara, Warning, "Cannot set Parent! Found circular chain of parent settings assets.");
 				Parent = nullptr;
 				break;
 			}

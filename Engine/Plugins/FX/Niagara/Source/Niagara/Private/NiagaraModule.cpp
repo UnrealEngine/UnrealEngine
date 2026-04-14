@@ -151,7 +151,7 @@ void INiagaraModule::OnUseGlobalFXBudgetChanged(IConsoleVariable* Variable)
 	if (UseGlobalFXBudget() && FFXBudget::Enabled() == false && !IsRunningCommandlet())
 	{
 		//FFXBudget::SetEnabled(true);
-		UE_LOG(LogNiagara, Warning, TEXT("Niagara has enabled fx.Niagara.UseGlobalFXBudget but fx.Budget.Enabled is false so global FX budgetting will still be disabled. Consider also enabling fx.Budget.Enabled."));
+		UE_LOGF(LogNiagara, Warning, "Niagara has enabled fx.Niagara.UseGlobalFXBudget but fx.Budget.Enabled is false so global FX budgetting will still be disabled. Consider also enabling fx.Budget.Enabled.");
 	}
 }
 
@@ -1144,7 +1144,7 @@ bool FNiagaraTypeDefinition::AppendCompileHash(FNiagaraCompileHashVisitor* InVis
 #if WITH_EDITORONLY_DATA
 	if (UnderlyingType != UT_None && ClassStructOrEnum == nullptr)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Invalid data in niagara type definition, might be due to broken serialization or missing DI implementation"));
+		UE_LOGF(LogNiagara, Error, "Invalid data in niagara type definition, might be due to broken serialization or missing DI implementation");
 		return false;
 	}
 
@@ -1177,7 +1177,7 @@ bool FNiagaraTypeDefinition::AppendCompileHash(FNiagaraCompileHashVisitor* InVis
 			{
 				PathName.Reset();
 				TempDI->GetPathName(nullptr, PathName);
-				UE_LOG(LogNiagara, Warning, TEXT("Unable to generate AppendCompileHash for DI %s"), PathName.ToString());
+				UE_LOGF(LogNiagara, Warning, "Unable to generate AppendCompileHash for DI %ls", PathName.ToString());
 			}
 		}
 	}
@@ -1360,13 +1360,13 @@ void FNiagaraTypeDefinition::RecreateUserDefinedTypeRegistry()
 				bool bRedirectorFollowed = Redirector && (Redirector->DestinationObject == Obj);
 				if (!bRedirectorFollowed && Obj->GetPathName() != AssetRefPathNamePreResolve.ToString())
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%s\" Now: \"%s\""), *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
+					UE_LOGF(LogNiagara, Warning, "Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%ls\" Now: \"%ls\"", *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
 				}
 
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Could not find additional parameter/payload type: %s"), *AssetRef.ToString());
+				UE_LOGF(LogNiagara, Warning, "Could not find additional parameter/payload type: %ls", *AssetRef.ToString());
 			}
 		}
 		
@@ -1401,12 +1401,12 @@ void FNiagaraTypeDefinition::RecreateUserDefinedTypeRegistry()
 				bool bRedirectorFollowed = Redirector && (Redirector->DestinationObject == Obj);
 				if (!bRedirectorFollowed && Obj->GetPathName() != AssetRefPathNamePreResolve.ToString())
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%s\" Now: \"%s\""), *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
+					UE_LOGF(LogNiagara, Warning, "Additional parameter/payload enum has moved from where it was in settings (this may cause errors at runtime): Was: \"%ls\" Now: \"%ls\"", *AssetRefPathNamePreResolve.ToString(), *Obj->GetPathName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Could not find additional parameter/payload enum: %s"), *AssetRef.ToString());
+				UE_LOGF(LogNiagara, Warning, "Could not find additional parameter/payload enum: %ls", *AssetRef.ToString());
 			}
 		}
 	}

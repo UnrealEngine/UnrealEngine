@@ -34,7 +34,7 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverSimContext& Sim
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -57,7 +57,7 @@ void UChaosSwimmingMode::GenerateMove_Implementation(const FMoverSimContext& Sim
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosSwimmingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosSwimmingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
@@ -246,7 +246,7 @@ void UChaosSwimmingMode::SimulationTick_Implementation(const FSimulationTickPara
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosSwimmingMode. Check you have a Chaos Backend");
 		return;
 	}
 

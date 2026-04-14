@@ -97,7 +97,7 @@ void FDataLinkPreviewTool::RunPreview()
 {
 	if (!CanRunPreview())
 	{
-		UE_LOG(LogDataLinkEditor, Error, TEXT("[%s] Data Link execution is in progress!"), Executor->GetContextName().GetData());
+		UE_LOGF(LogDataLinkEditor, Error, "[%ls] Data Link execution is in progress!", Executor->GetContextName().GetData());
 		return;
 	}
 

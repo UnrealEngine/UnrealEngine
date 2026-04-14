@@ -152,83 +152,83 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperDefinitionTest, "RigMapper.RigMapperD
 
 bool FRigMapperDefinitionTest::RunTest(const FString& InParameters)
 {
-	UE_LOG(LogRigMapperTest, Log, TEXT("Starting RigMapperDefinitionsTest1: No errors or warnings expected"));
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperDefinitionsTest1: No errors or warnings expected");
 	
 	TArray<URigMapperDefinition*> Definitions = CreateValidRigMapperDefinitions1();
 	URigMapperDefinition* RigMapperDefinition1 = Definitions[0];
 
 	if (!RigMapperDefinition1)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition1 asset"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition1 asset");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Checking validity"));
+	UE_LOGF(LogRigMapperTest, Log, "Checking validity");
 
 	// check that asset is valid
 	if (!RigMapperDefinition1->IsDefinitionValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition1 should be valid"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition1 should be valid");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Checking validation"));
+	UE_LOGF(LogRigMapperTest, Log, "Checking validation");
 	
 	// also check Validate method
 	if (!RigMapperDefinition1->Validate())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition1 should be valid"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition1 should be valid");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Checking Json Export"));
+	UE_LOGF(LogRigMapperTest, Log, "Checking Json Export");
 
 	// test that we can save and re-load the asset from a json string
 	FString JsonString1;
 	bool bExported = RigMapperDefinition1->ExportAsJsonString(JsonString1);
 	if (!bExported)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to export RigMapperDefinition1 asset as a Json String"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to export RigMapperDefinition1 asset as a Json String");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Checking Json import from previous export"));
+	UE_LOGF(LogRigMapperTest, Log, "Checking Json import from previous export");
 	
 	// load back in to a second definition
 	URigMapperDefinition* RigMapperDefinition2 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	bool bImported = RigMapperDefinition2->LoadFromJsonString(JsonString1);
 	if (!bImported)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to import RigMapperDefinition asset from a Json String"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to import RigMapperDefinition asset from a Json String");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Checking Json export from previous import"));
+	UE_LOGF(LogRigMapperTest, Log, "Checking Json export from previous import");
 	
 	FString JsonString2;
 	bExported = RigMapperDefinition2->ExportAsJsonString(JsonString2);
 	if (!bExported)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to export RigMapperDefinition2 asset as a Json String"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to export RigMapperDefinition2 asset as a Json String");
 		return false;
 	}
 	
 	// check the same json string and also that functionally correct
 	if (JsonString1 != JsonString2)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition Json export does not give the same result when re-imported"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition Json export does not give the same result when re-imported");
 		return false;
 	}
 
 	if (RigMapperDefinition2->Inputs != RigMapperDefinition1->Inputs)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition Json export does not give the same result when re-imported (Inputs)"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition Json export does not give the same result when re-imported (Inputs)");
 		return false;
 	}
 
 	if (RigMapperDefinition2->NullOutputs != RigMapperDefinition1->NullOutputs)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition Json export does not give the same result when re-imported (NullOutputs)"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition Json export does not give the same result when re-imported (NullOutputs)");
 		return false;
 	}
 
@@ -237,49 +237,49 @@ bool FRigMapperDefinitionTest::RunTest(const FString& InParameters)
 	RigMapperDefinition2->Outputs.GetKeys(OutputsKeys2);
 	if (OutputsKeys1 != OutputsKeys2)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition Json export does not give the same result when re-imported (Outputs)"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition Json export does not give the same result when re-imported (Outputs)");
 		return false;
 	}
 	for (int32 Key = 0; Key < OutputsKeys1.Num(); ++Key)
 	{
 		if (RigMapperDefinition1->Outputs[OutputsKeys1[Key]] != RigMapperDefinition2->Outputs[OutputsKeys1[Key]])
 		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition Json export does not give the same result when re-imported (Outputs)"));
+			UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition Json export does not give the same result when re-imported (Outputs)");
 			return false;
 		}
 	}
 	
 	if (RigMapperDefinition1->Features != RigMapperDefinition2->Features)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition Json export does not give the same result when re-imported (Features)"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition Json export does not give the same result when re-imported (Features)");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Checking Json file export"));
+	UE_LOGF(LogRigMapperTest, Log, "Checking Json file export");
 	
 	// repeat the test above but from file
 	FString Path = FPaths::ProjectSavedDir() / TEXT("test_export.json");
 	bExported = RigMapperDefinition1->ExportAsJsonFile({ Path });
 	if (!bExported)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to export RigMapperDefinition1 asset as a Json file"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to export RigMapperDefinition1 asset as a Json file");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Checking Json file export round trip"));
+	UE_LOGF(LogRigMapperTest, Log, "Checking Json file export round trip");
 
 	URigMapperDefinition* RigMapperDefinition3 = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	bImported = RigMapperDefinition3->LoadFromJsonString(JsonString1);
 	if (!bImported)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to import RigMapperDefinition asset from file"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to import RigMapperDefinition asset from file");
 		return false;
 	}
 	FString JsonString3;
 	bExported = RigMapperDefinition3->ExportAsJsonString(JsonString3);
 	if (!bExported || JsonString3 != JsonString1 )
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("File-based json export / import of RigMapperDefinition did not work"));
+		UE_LOGF(LogRigMapperTest, Error, "File-based json export / import of RigMapperDefinition did not work");
 		return false;
 	}
 
@@ -289,25 +289,25 @@ bool FRigMapperDefinitionTest::RunTest(const FString& InParameters)
 		|| !RigMapperDefinition2->Features.SDKs.IsEmpty() || !RigMapperDefinition2->Features.Multiply.IsEmpty()
 		|| !RigMapperDefinition2->NullOutputs.IsEmpty())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition expected to be empty and is not"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition expected to be empty and is not");
 		return false;
 	}
 
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Starting RigMapperDefinitionsTest2: Error(s) and Warning(s) expected"));
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperDefinitionsTest2: Error(s) and Warning(s) expected");
 	
 	// construct a couple of invalid definitions and check these are flagged as invalid
 	TArray<URigMapperDefinition*> Definitions2 = CreateInvalidRigMapperDefinitions2();
 	
 	if (Definitions2[0]->IsDefinitionValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition should be invalid"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition should be invalid");
 		return false;
 	}
 
 	if (Definitions2[1]->IsDefinitionValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperDefinition should be invalid"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperDefinition should be invalid");
 		return false;
 	}
 
@@ -353,7 +353,7 @@ bool InitializeRigMapping(const TArray<URigMapperDefinition*> & InRigMapperDefin
 	{
 		if (!InRigMapperDefinitions[i])
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid definition at index %d"), i)
+			UE_LOGF(LogTemp, Error, "Invalid definition at index %d", i)
 			return false;
 		}
 	}
@@ -366,7 +366,7 @@ bool InitializeRigMapping(const TArray<URigMapperDefinition*> & InRigMapperDefin
 
 		if (!RigMapper->LoadDefinition(Definition))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Could not load definition %s"), *Definition->GetPathName())
+			UE_LOGF(LogTemp, Error, "Could not load definition %ls", *Definition->GetPathName())
 			OutRigMappers.Empty();
 			return false;
 		}
@@ -446,7 +446,7 @@ bool FRigMapperTest::RunTest(const FString& InParameters)
 	RigMapperDefinitions = CreateValidRigMapperDefinitions1();
 	if (RigMapperDefinitions.Num() != 2)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition assets"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets");
 		return false;
 	}
 
@@ -456,7 +456,7 @@ bool FRigMapperTest::RunTest(const FString& InParameters)
 	bool bInitialized = InitializeRigMapping(RigMapperDefinitions, RigMappers, IndexMaps);
 	if (!bInitialized)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize RigMapping"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to initialize RigMapping");
 		return false;
 	}
 
@@ -510,34 +510,34 @@ bool FRigMapperTest::RunTest(const FString& InParameters)
 	const double* OutputVal9 = Outputs.Find(FString(TEXT("OutputVal9")));
 	if (!OutputVal9)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Could not find Output Value 9 (TestWSFeature3)"));
+		UE_LOGF(LogRigMapperTest, Error, "Could not find Output Value 9 (TestWSFeature3)");
 		return false;
 	}
 	if (!FMath::IsNearlyEqual(*OutputVal9, 0.5755, SMALL_NUMBER))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 9 (TestWSFeature3): %f instead of 0.5755"), *OutputVal9);
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 9 (TestWSFeature3): %f instead of 0.5755", *OutputVal9);
 		return false;
 	}
 	const double* OutputVal10 = Outputs.Find(FString(TEXT("OutputVal10")));
 	if (!OutputVal10)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Could not find Output Value 10 (TestMultFeature3)"));
+		UE_LOGF(LogRigMapperTest, Error, "Could not find Output Value 10 (TestMultFeature3)");
 		return false;
 	}
 	if (!FMath::IsNearlyEqual(*OutputVal10, 0.096, SMALL_NUMBER))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 10 (TestMultFeature3): %f instead of 0.096"), *OutputVal10);
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 10 (TestMultFeature3): %f instead of 0.096", *OutputVal10);
 		return false;
 	}
 	const double* OutputVal11 = Outputs.Find(FString(TEXT("OutputVal11")));
 	if (!OutputVal11)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Could not find Output Value 11 (TestSdkFeature3)"));
+		UE_LOGF(LogRigMapperTest, Error, "Could not find Output Value 11 (TestSdkFeature3)");
 		return false;
 	}
 	if (!FMath::IsNearlyEqual(*OutputVal11, 0.35, SMALL_NUMBER))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 11 (TestSdkFeature3): %f instead of 0.35"), *OutputVal11);
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 11 (TestSdkFeature3): %f instead of 0.35", *OutputVal11);
 		return false;
 	}
 
@@ -553,14 +553,14 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 	const TArray<URigMapperDefinition*> RigMapperDefinitions = CreateValidRigMapperDefinitions1();
 	if (RigMapperDefinitions.Num() != 2)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition assets"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets");
 		return false;
 	}
 
 	FRigMapperProcessor Processor(RigMapperDefinitions);
 	if (!Processor.IsValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize RigMapperProcessor"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to initialize RigMapperProcessor");
 		return false;
 	}
 
@@ -583,7 +583,7 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 	FRigMapperProcessor::FPoseValues OutputValues;
 	if (!Processor.EvaluateFrame(InputNames, InputValues, OutputValues))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("RigMapperProcessor failed to evaluate input values"));
+		UE_LOGF(LogRigMapperTest, Error, "RigMapperProcessor failed to evaluate input values");
 		return false;
 	}
 	const TArray<FName>& OutputNames = Processor.GetOutputNames();
@@ -626,51 +626,51 @@ bool FRigMapperProcessorTest::RunTest(const FString& InParameters)
 	int32 OutputIndex = OutputNames.Find(FName(TEXT("OutputVal9")));
 	if (!OutputValues.IsValidIndex(OutputIndex))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid index for Output Value 9 (TestWSFeature3): %d"), OutputIndex);
+		UE_LOGF(LogRigMapperTest, Error, "Invalid index for Output Value 9 (TestWSFeature3): %d", OutputIndex);
 		return false;
 	}
 	if (!OutputValues[OutputIndex].IsSet())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 9 (TestWSFeature3)"));
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 9 (TestWSFeature3)");
 		return false;
 	}
 	if (!FMath::IsNearlyEqual(OutputValues[OutputIndex].GetValue(), 0.5755, 0.00001))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 9 (TestWSFeature3): %f instead of 0.5755"), OutputValues[OutputIndex].GetValue());
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 9 (TestWSFeature3): %f instead of 0.5755", OutputValues[OutputIndex].GetValue());
 		return false;
 	}
 
 	OutputIndex = OutputNames.Find(FName(TEXT("OutputVal10")));
 	if (!OutputValues.IsValidIndex(OutputIndex))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid index for Output Value 10 (TestMultFeature3): %d"), OutputIndex);
+		UE_LOGF(LogRigMapperTest, Error, "Invalid index for Output Value 10 (TestMultFeature3): %d", OutputIndex);
 		return false;
 	}
 	if (!OutputValues[OutputIndex].IsSet())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 10 (TestMultFeature3)"));
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 10 (TestMultFeature3)");
 		return false;
 	}
 	if (!FMath::IsNearlyEqual(OutputValues[OutputIndex].GetValue(), 0.096, 0.00001))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 10 (TestMultFeature3): %f instead of 0.096"), OutputValues[OutputIndex].GetValue());
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 10 (TestMultFeature3): %f instead of 0.096", OutputValues[OutputIndex].GetValue());
 		return false;
 	}
 
 	OutputIndex = OutputNames.Find(FName(TEXT("OutputVal11")));
 	if (!OutputValues.IsValidIndex(OutputIndex))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid index for Output Value 11 (TestSdkFeature3): %d"), OutputIndex);
+		UE_LOGF(LogRigMapperTest, Error, "Invalid index for Output Value 11 (TestSdkFeature3): %d", OutputIndex);
 		return false;
 	}
 	if (!OutputValues[OutputIndex].IsSet())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 11 (TestSdkFeature3)"));
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 11 (TestSdkFeature3)");
 		return false;
 	}
 	if (!FMath::IsNearlyEqual(OutputValues[OutputIndex].GetValue(), 0.35, 0.00001))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Invalid value for Output Value 11 (TestSdkFeature3): %f instead of 0.35"), OutputValues[OutputIndex].GetValue());
+		UE_LOGF(LogRigMapperTest, Error, "Invalid value for Output Value 11 (TestSdkFeature3): %f instead of 0.35", OutputValues[OutputIndex].GetValue());
 		return false;
 	}
 
@@ -682,13 +682,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(RigMapperLinkedDefinitionsTest, "RigMapper.RigM
 
 bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 {
-	UE_LOG(LogRigMapperTest, Log, TEXT("Starting RigMapperLinkedDefinitionsTest1: No error or warning expected"));
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest1: No error or warning expected");
 	
 	// create two rigmapper definitions
 	TArray<URigMapperDefinition*> RigMapperDefinitions1 = CreateValidRigMapperDefinitions1();
 	if (RigMapperDefinitions1.Num() != 2)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition assets"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition assets");
 		return false;
 	}
 
@@ -696,14 +696,14 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	URigMapperLinkedDefinitions * LinkedDefinitions1 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions1)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create a RigMapperLinkedDefinitions"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions");
 		return false;
 	}
 
 	LinkedDefinitions1->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions1)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition");
 		return false;
 	}
 
@@ -712,7 +712,7 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 
 	if (!bBaked)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to bake definitions"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to bake definitions");
 		return false;
 	}
 
@@ -727,7 +727,7 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	bool bInitialized = InitializeRigMapping(BakedRigMapperDefinitions, RigMappers, IndexMaps);
 	if (!bInitialized)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize RigMapping"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to initialize RigMapping");
 		return false;
 	}
 
@@ -751,20 +751,20 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	if (!OutputVal9 || !OutputVal10 || !OutputVal11 || !FMath::IsNearlyEqual(*OutputVal9, 0.5755, SMALL_NUMBER)
 		|| !FMath::IsNearlyEqual(*OutputVal10, 0.096, SMALL_NUMBER) || !FMath::IsNearlyEqual(*OutputVal11, 0.35, SMALL_NUMBER))
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Output values for tested baked rig-mapping are not as expected"));
+		UE_LOGF(LogRigMapperTest, Error, "Output values for tested baked rig-mapping are not as expected");
 		return false;
 	}
 
 	// test other methods
 	if (!LinkedDefinitions1->AreLinkedDefinitionsValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("LinkedDefinitions are expected to be valid, and are not"));
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions are expected to be valid, and are not");
 		return false;
 	}
 
 	if (!LinkedDefinitions1->Validate())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("LinkedDefinitions are expected to be valid, and are not"));
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions are expected to be valid, and are not");
 		return false;
 	}
 
@@ -772,13 +772,13 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	const TArray<FRigMapperFeature::FBakedInput> BakedInputs = LinkedDefinitions1->GetBakedInputs(PairedOutputs);
 	if (BakedInputs.Num() != PairedOutputs.Num())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("The number of baked inputs do not match the expected number of outputs"))
+		UE_LOGF(LogRigMapperTest, Error, "The number of baked inputs do not match the expected number of outputs")
 			return false;
 	}
 
 	// no explicit test for GetBakedInputRec here
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Starting RigMapperLinkedDefinitionsTest2: No error or warning expected"));
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest2: No error or warning expected");
 	
 	// test for a case where one of the NullOutputs is used; this should still be valid
 	TArray<URigMapperDefinition*> RigMapperDefinitions2 = CreateValidRigMapperDefinitions2();
@@ -786,14 +786,14 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	URigMapperLinkedDefinitions* LinkedDefinitions2 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions2)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create a RigMapperLinkedDefinitions"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions");
 		return false;
 	}
 
 	LinkedDefinitions2->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions2)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition");
 		return false;
 	}
 
@@ -802,19 +802,19 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 
 	if (!bBaked)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to bake definitions"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to bake definitions");
 		return false;
 	}
 
 	if (!LinkedDefinitions2->AreLinkedDefinitionsValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("LinkedDefinitions are expected to be valid, and are not"));
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions are expected to be valid, and are not");
 		return false;
 	}
 
 	// now test for a couple of invalid cases and check that validation catches these
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Starting RigMapperLinkedDefinitionsTest3: Error(s) and Warning(s) expected"));
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest3: Error(s) and Warning(s) expected");
 
 	// case 1 is definitions which are valid individually but are missing an input to the second set of definitions
 	TArray<URigMapperDefinition*> RigMapperDefinitions3 = CreateInvalidRigMapperDefinitions1();
@@ -822,14 +822,14 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	URigMapperLinkedDefinitions* LinkedDefinitions3 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions3)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create a RigMapperLinkedDefinitions"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions");
 		return false;
 	}
 
 	LinkedDefinitions3->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions3)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition");
 		return false;
 	}
 
@@ -838,17 +838,17 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 
 	if (bBaked)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Successfully baked invalid definitions 3 which is not expected"));
+		UE_LOGF(LogRigMapperTest, Error, "Successfully baked invalid definitions 3 which is not expected");
 		return false;
 	}
 
 	if (LinkedDefinitions3->AreLinkedDefinitionsValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("LinkedDefinitions 3 are expected to be invalid, and are actually valid"));
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 3 are expected to be invalid, and are actually valid");
 		return false;
 	}
 
-	UE_LOG(LogRigMapperTest, Log, TEXT("Starting RigMapperLinkedDefinitionsTest4: Error(s) and Warning(s) expected"));
+	UE_LOGF(LogRigMapperTest, Log, "Starting RigMapperLinkedDefinitionsTest4: Error(s) and Warning(s) expected");
 	
 	// case 2 is simply an example where the individual definitions are invalid
 	TArray<URigMapperDefinition*> RigMapperDefinitions4 = CreateInvalidRigMapperDefinitions1();
@@ -856,14 +856,14 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 	URigMapperLinkedDefinitions* LinkedDefinitions4 = NewObject<URigMapperLinkedDefinitions>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions4)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create a RigMapperLinkedDefinitions"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create a RigMapperLinkedDefinitions");
 		return false;
 	}
 
 	LinkedDefinitions4->BakedDefinition = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
 	if (!LinkedDefinitions4)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to create RigMapperDefinition"));
+		UE_LOGF(LogRigMapperTest, Error, "Failed to create RigMapperDefinition");
 		return false;
 	}
 
@@ -872,13 +872,13 @@ bool RigMapperLinkedDefinitionsTest::RunTest(const FString& InParameters)
 
 	if (bBaked)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Successfully baked invalid definitions 4 which is not expected"));
+		UE_LOGF(LogRigMapperTest, Error, "Successfully baked invalid definitions 4 which is not expected");
 		return false;
 	}
 
 	if (LinkedDefinitions4->AreLinkedDefinitionsValid())
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("LinkedDefinitions 4 are expected to be invalid, and are actually valid"));
+		UE_LOGF(LogRigMapperTest, Error, "LinkedDefinitions 4 are expected to be invalid, and are actually valid");
 		return false;
 	}
 
@@ -955,7 +955,7 @@ bool AreMapsEqualWithTolerance(const TMap<FString, double>& InExpectedMap, const
 			// Key not found in the second map
 			if (!InAllowedMissingOutputControls.Find(ExpectedPair.Key))
 			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Control %s with value %f not found in actual output"), *ExpectedPair.Key, ExpectedPair.Value);
+				UE_LOGF(LogRigMapperTest, Error, "Control %ls with value %f not found in actual output", *ExpectedPair.Key, ExpectedPair.Value);
 				bResult = false;
 			}
 			continue;
@@ -969,11 +969,11 @@ bool AreMapsEqualWithTolerance(const TMap<FString, double>& InExpectedMap, const
 				((FMath::IsNearlyEqual(ExpectedPair.Value, 0) && *ValueInActualMap < 0) ||
 				(FMath::IsNearlyEqual(*ValueInActualMap, 0) && ExpectedPair.Value < 0)))
 			{
-				UE_LOG(LogRigMapperTest, Warning, TEXT("Control %s contains different expected and actual values; mote that curves get clamped in range 0-1 by the animation system so this is not a problem.: %f, %f"), *ExpectedPair.Key, ExpectedPair.Value, *ValueInActualMap);
+				UE_LOGF(LogRigMapperTest, Warning, "Control %ls contains different expected and actual values; mote that curves get clamped in range 0-1 by the animation system so this is not a problem.: %f, %f", *ExpectedPair.Key, ExpectedPair.Value, *ValueInActualMap);
 			}
 			else
 			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Control %s contains different expected and actual values: %f, %f"), *ExpectedPair.Key, ExpectedPair.Value, *ValueInActualMap);
+				UE_LOGF(LogRigMapperTest, Error, "Control %ls contains different expected and actual values: %f, %f", *ExpectedPair.Key, ExpectedPair.Value, *ValueInActualMap);
 				bResult = false;
 			}
 		}
@@ -986,7 +986,7 @@ bool AreMapsEqualWithTolerance(const TMap<FString, double>& InExpectedMap, const
 		if (ValueInExpectedMap == nullptr)
 		{
 			// Key not found in the first map
-			UE_LOG(LogRigMapperTest, Error, TEXT("Additional control %s found in actual output"), *ActualPair.Key);
+			UE_LOGF(LogRigMapperTest, Error, "Additional control %ls found in actual output", *ActualPair.Key);
 			bResult = false;
 		}
 	}
@@ -1047,7 +1047,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 	LowToHighDef = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *LowToHighDefPath);
 	if (!LowToHighDef)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *LowToHighDefPath);
+		UE_LOGF(LogRigMapperTest, Error, "Failed to load asset from path: %ls", *LowToHighDefPath);
 		return false;
 	}
 
@@ -1055,7 +1055,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 
 	if (!HighToLowDef)
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *HighToLowDefPath);
+		UE_LOGF(LogRigMapperTest, Error, "Failed to load asset from path: %ls", *HighToLowDefPath);
 		return false;
 	}
 
@@ -1098,14 +1098,14 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 			URigMapperDefinition* FNH_FNM = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *FNH_FNMDefPath);
 			if (!FNH_FNM)
 			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *FNH_FNMDefPath);
+				UE_LOGF(LogRigMapperTest, Error, "Failed to load asset from path: %ls", *FNH_FNMDefPath);
 				return false;
 			}
 			FString FNM_FNHDefPath = TEXT("/RigMapper/Definitions/Raw/RM_FNM_FNH.RM_FNM_FNH");
 			URigMapperDefinition* FNM_FNH = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *FNM_FNHDefPath);
 			if (!FNM_FNH)
 			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *FNM_FNHDefPath);
+				UE_LOGF(LogRigMapperTest, Error, "Failed to load asset from path: %ls", *FNM_FNHDefPath);
 				return false;
 			}
 			RigMapperDefinitions = { LowToHighDef, FNH_FNM, FNM_FNH, HighToLowDef };
@@ -1120,13 +1120,13 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 		bool bInitialized = InitializeRigMapping(RigMapperDefinitions, RigMappers, IndexMaps);
 		if (!bInitialized)
 		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize RigMapping"));
+			UE_LOGF(LogRigMapperTest, Error, "Failed to initialize RigMapping");
 			return false;
 		}
 
 		if (CurveDataRigMapperInputs.IsEmpty())
 		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("Expected test data to contain at least one frame"));
+			UE_LOGF(LogRigMapperTest, Error, "Expected test data to contain at least one frame");
 			return false;
 		}
 
@@ -1140,7 +1140,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 					CurveDataRigMapperInputs[Frame].Add(LowToHighDef->Inputs[Input], 0);
 					if (Frame == 0)
 					{
-						UE_LOG(LogRigMapperTest, Warning, TEXT("Missing value in test anim sequence for control: %s , setting to 0"), *LowToHighDef->Inputs[Input]);
+						UE_LOGF(LogRigMapperTest, Warning, "Missing value in test anim sequence for control: %ls , setting to 0", *LowToHighDef->Inputs[Input]);
 					}
 				}
 			}
@@ -1155,7 +1155,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 			// check that the round trip gives outputs which are identical to the inputs
 			if (!AreMapsEqualWithTolerance(CurveDataRigMapperInputs[Frame], Outputs, CurveIdentifier, {}, Tolerance))
 			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Frame %d contains different values for LowToHigh->HighToLow round trip test"), Frame);
+				UE_LOGF(LogRigMapperTest, Error, "Frame %d contains different values for LowToHigh->HighToLow round trip test", Frame);
 				bResult = false;
 			}
 		}
@@ -1163,7 +1163,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 	else
 	{
 		// warn, but don't fail, as this test will only work in Beehive project
-		UE_LOG(LogRigMapperTest, Warning, TEXT("Failed to load test animation sequence from path: %s . Note that this test data is only available in project Sandbox/Anim/Beehive"), *TestAnimSequencePath);
+		UE_LOGF(LogRigMapperTest, Warning, "Failed to load test animation sequence from path: %ls . Note that this test data is only available in project Sandbox/Anim/Beehive", *TestAnimSequencePath);
 	}
 
 	return bResult;
@@ -1235,7 +1235,7 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 	RigMapperDefinitionsBaked[0] = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *BakedDefinitionPath);
 	if (!RigMapperDefinitionsBaked[0])
 	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *BakedDefinitionPath);
+		UE_LOGF(LogRigMapperTest, Error, "Failed to load asset from path: %ls", *BakedDefinitionPath);
 		return false;
 	}
 
@@ -1244,7 +1244,7 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 		RigMapperDefinitionsUnbaked[Def] = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *UnbakedDefinitionPaths[Def]);
 		if (!RigMapperDefinitionsUnbaked[Def])
 		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *UnbakedDefinitionPaths[Def]);
+			UE_LOGF(LogRigMapperTest, Error, "Failed to load asset from path: %ls", *UnbakedDefinitionPaths[Def]);
 			return false;
 		}
 	}
@@ -1260,20 +1260,20 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 		bool bInitialized = InitializeRigMapping(RigMapperDefinitionsUnbaked, RigMappersUnbaked, IndexMapsUnbaked);
 		if (!bInitialized)
 		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize unbaked RigMapping"));
+			UE_LOGF(LogRigMapperTest, Error, "Failed to initialize unbaked RigMapping");
 			return false;
 		}
 
 		bInitialized = InitializeRigMapping(RigMapperDefinitionsBaked, RigMappersBaked, IndexMapsBaked);
 		if (!bInitialized)
 		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize baked RigMapping"));
+			UE_LOGF(LogRigMapperTest, Error, "Failed to initialize baked RigMapping");
 			return false;
 		}
 
 		if (CurveDataRigMapperInputs.IsEmpty())
 		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("Expected test data to contain at least one frame"));
+			UE_LOGF(LogRigMapperTest, Error, "Expected test data to contain at least one frame");
 			return false;
 		}
 
@@ -1287,7 +1287,7 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 					CurveDataRigMapperInputs[Frame].Add(RigMapperDefinitionsBaked[0]->Inputs[Input], 0);
 					if (Frame == 0)
 					{
-						UE_LOG(LogRigMapperTest, Warning, TEXT("Missing value in test anim sequence for control: %s , setting to 0"), *RigMapperDefinitionsBaked[0]->Inputs[Input]);
+						UE_LOGF(LogRigMapperTest, Warning, "Missing value in test anim sequence for control: %ls , setting to 0", *RigMapperDefinitionsBaked[0]->Inputs[Input]);
 					}
 				}
 			}
@@ -1303,7 +1303,7 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 			// check that the round trip gives outputs which are identical to the inputs
 			if (!AreMapsEqualWithTolerance(OutputsUnbaked, OutputsBaked, CurveIdentifier, {}, Tolerance))
 			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Frame %d contains different values for unbaked vs. baked definition test"), Frame);
+				UE_LOGF(LogRigMapperTest, Error, "Frame %d contains different values for unbaked vs. baked definition test", Frame);
 				bResult = false;
 			}
 		}
@@ -1311,7 +1311,7 @@ bool FTestRigMapperCompareBakedVsUnbakedPluginDefinitions::RunTest(const FString
 	else
 	{
 		// warn, but don't fail, as this test will only work in Beehive project
-		UE_LOG(LogRigMapperTest, Warning, TEXT("Failed to load test animation sequence from path: %s . Note that this test data is only available in project Sandbox/Anim/Beehive"), *TestAnimSequencePath);
+		UE_LOGF(LogRigMapperTest, Warning, "Failed to load test animation sequence from path: %ls . Note that this test data is only available in project Sandbox/Anim/Beehive", *TestAnimSequencePath);
 	}
 
 	return bResult;

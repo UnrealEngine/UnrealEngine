@@ -280,7 +280,7 @@ bool FAppleProResEncoder::Initialize()
 	// Manually loading the toolbox library, on demand only.
 	if (!UE::AppleProResMedia::LoadProResToolbox())
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize ProRes Encoder."));
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to initialize ProRes Encoder.");
 		return false;
 	}
 	
@@ -288,7 +288,7 @@ bool FAppleProResEncoder::Initialize()
 	Encoder = PROpenEncoder(FMath::Max(Options.MaxNumberOfEncodingThreads, 0), /*ThreadStartupCallback*/ nullptr);
 	if (!Encoder)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize ProRes Encoder."));
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to initialize ProRes Encoder.");
 		return false;
 	}
 
@@ -304,7 +304,7 @@ bool FAppleProResEncoder::Initialize()
 	// Delete the file on disk if it already exists as ProRes doesn't handle that for us.
 	if (IFileManager::Get().FileExists(*Options.OutputFilename))
 	{
-		UE_LOG(LogAppleProResMedia, Display, TEXT("Deleting existing file \"%s\" (%d bytes) before initializing new one."), *Options.OutputFilename, IFileManager::Get().FileSize(*Options.OutputFilename));
+		UE_LOGF(LogAppleProResMedia, Display, "Deleting existing file \"%ls\" (%d bytes) before initializing new one.", *Options.OutputFilename, IFileManager::Get().FileSize(*Options.OutputFilename));
 		IFileManager::Get().Delete(*Options.OutputFilename);
 	}
 
@@ -312,7 +312,7 @@ bool FAppleProResEncoder::Initialize()
 	PRStatus Status = ProResFileWriterCreate(TCHAR_TO_ANSI(*Options.OutputFilename), /*Out*/ &FileWriter);
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to create file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to create file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -328,7 +328,7 @@ bool FAppleProResEncoder::Initialize()
 	Status = ProResFileWriterSetMovieTimescale(FileWriter, ProResTimescale);
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to set Movie Timescale"));
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to set Movie Timescale");
 		return false;
 	}
 
@@ -337,13 +337,13 @@ bool FAppleProResEncoder::Initialize()
 		Status = ProResFileWriterAddTrack(FileWriter, kPRMediaType_Video, &VideoTrackId);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add video track to file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to add video track to file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 		Status = ProResFileWriterSetTrackMediaTimescale(FileWriter, VideoTrackId, ProResTimescale);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to set video track timescale to file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to set video track timescale to file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 	}
@@ -355,7 +355,7 @@ bool FAppleProResEncoder::Initialize()
 			Status = ProResFileWriterAddTrack(FileWriter, kPRMediaType_Audio, &AudioTrackId);
 			if (Status != 0)
 			{
-				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add audio track to file writer at path: \"%s\"."), *Options.OutputFilename);
+				UE_LOGF(LogAppleProResMedia, Error, "Failed to add audio track to file writer at path: \"%ls\".", *Options.OutputFilename);
 				return false;
 			}
 		
@@ -369,7 +369,7 @@ bool FAppleProResEncoder::Initialize()
 			Status = ProResFileWriterSetTrackMediaTimescale(FileWriter, AudioTrackId, ProResAudioTimescale);
 			if (Status != 0)
 			{
-				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to set audio track timescale to file writer at path: \"%s\"."), *Options.OutputFilename);
+				UE_LOGF(LogAppleProResMedia, Error, "Failed to set audio track timescale to file writer at path: \"%ls\".", *Options.OutputFilename);
 				return false;
 			}
 		}
@@ -380,13 +380,13 @@ bool FAppleProResEncoder::Initialize()
 		Status = ProResFileWriterAddTrack(FileWriter, kPRMediaType_Timecode, &TimecodeTrackId);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add timecode track to file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to add timecode track to file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 		Status = ProResFileWriterSetTrackMediaTimescale(FileWriter, TimecodeTrackId, ProResTimescale);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to set timecode track timescale to file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to set timecode track timescale to file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 	}
@@ -396,14 +396,14 @@ bool FAppleProResEncoder::Initialize()
 		bool bSuccess = InitializeVideoTrack();
 		if (!bSuccess)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize video track with specified settings for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to initialize video track with specified settings for file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 
 		bSuccess = InitializeTimecodeTrack();
 		if (!bSuccess)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize timecode track with specified settings for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to initialize timecode track with specified settings for file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 
@@ -412,7 +412,7 @@ bool FAppleProResEncoder::Initialize()
 			bSuccess = InitializeAudioTrack();
 			if (!bSuccess)
 			{
-				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize audio track with specified settings for file writer at path: \"%s\"."), *Options.OutputFilename);
+				UE_LOGF(LogAppleProResMedia, Error, "Failed to initialize audio track with specified settings for file writer at path: \"%ls\".", *Options.OutputFilename);
 				return false;
 			}
 		}
@@ -421,7 +421,7 @@ bool FAppleProResEncoder::Initialize()
 	Status = ProResFileWriterBeginSession(FileWriter, CurrentVideoTime);
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to begin session with file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to begin session with file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -443,7 +443,7 @@ bool FAppleProResEncoder::InitializeVideoTrack()
 	PRStatus Status = ProResFileWriterSetTrackPreferredChunkSize(FileWriter, VideoTrackId, MaxFrameCount * TargetCompressedFrameSize);
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to set preferred chunk size for video track for file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to set preferred chunk size for video track for file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -475,7 +475,7 @@ bool FAppleProResEncoder::InitializeVideoTrack()
 
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to create a VideoFormatDescription from settings for file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to create a VideoFormatDescription from settings for file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -503,7 +503,7 @@ bool FAppleProResEncoder::InitializeTimecodeTrack()
 		&TimecodeFormatDescription);
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to create a TimecodeFormatDescription from settings for file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to create a TimecodeFormatDescription from settings for file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -543,7 +543,7 @@ bool FAppleProResEncoder::InitializeAudioTrack()
 
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to create a AudioFormatDescription from settings for file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to create a AudioFormatDescription from settings for file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -562,13 +562,13 @@ void FAppleProResEncoder::Finalize()
 		PRStatus Status = ProResFileWriterMarkEndOfDataForTrack(FileWriter, VideoTrackId);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Mark End of Data for Video Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to Mark End of Data for Video Track for file writer at path: \"%ls\".", *Options.OutputFilename);
 		}
 
 		Status = ProResFileWriterMarkEndOfDataForTrack(FileWriter, TimecodeTrackId);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Mark End of Data for Timecode Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to Mark End of Data for Timecode Track for file writer at path: \"%ls\".", *Options.OutputFilename);
 		}
 
 		if (Options.bIncludeAudio)
@@ -576,7 +576,7 @@ void FAppleProResEncoder::Finalize()
 			Status = ProResFileWriterMarkEndOfDataForTrack(FileWriter, AudioTrackId);
 			if (Status != 0)
 			{
-				UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Mark End of Data for Audio Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+				UE_LOGF(LogAppleProResMedia, Error, "Failed to Mark End of Data for Audio Track for file writer at path: \"%ls\".", *Options.OutputFilename);
 			}
 		}
 
@@ -585,19 +585,19 @@ void FAppleProResEncoder::Finalize()
 		Status = ProResFileWriterEndSession(FileWriter, CurrentVideoTime);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to End Writer Session for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to End Writer Session for file writer at path: \"%ls\".", *Options.OutputFilename);
 		}
 
 		Status = ProResFileWriterFinish(FileWriter);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Finish Writer Session for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to Finish Writer Session for file writer at path: \"%ls\".", *Options.OutputFilename);
 		}
 
 		Status = ProResFileWriterInvalidate(FileWriter);
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Invalidate Writer for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to Invalidate Writer for file writer at path: \"%ls\".", *Options.OutputFilename);
 		}
 	}
 
@@ -686,7 +686,7 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 	int ReturnValue = PREncodeFrame(Encoder, &EncodingParams, &SourceFrame, OutputFrameBuffer.GetData(), MaxCompressedFrameSize, &ActualCompressedFrameSize, &bAllOpaqueAlpha);
 	if (ReturnValue != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to encode frame for Video Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to encode frame for Video Track for file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -717,7 +717,7 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 
 	if (Status != 0)
 	{
-		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add sample to Video Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+		UE_LOGF(LogAppleProResMedia, Error, "Failed to add sample to Video Track for file writer at path: \"%ls\".", *Options.OutputFilename);
 		return false;
 	}
 
@@ -743,7 +743,7 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add sample to Timecode Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to add sample to Timecode Track for file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 	}
@@ -803,7 +803,7 @@ bool FAppleProResEncoder::WriteAudioSample(const TArrayView<int16>& InAudioSampl
 
 		if (Status != 0)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to add sample to Audio Track for file writer at path: \"%s\"."), *Options.OutputFilename);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to add sample to Audio Track for file writer at path: \"%ls\".", *Options.OutputFilename);
 			return false;
 		}
 

@@ -64,7 +64,7 @@ void UAudioGameplayVolumeProxy::InitFromComponent(const UAudioGameplayVolumeComp
 {
 	if (!Component || !Component->GetWorld())
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeProxy - Attempted Init from invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeProxy - Attempted Init from invalid volume component!");
 		return;
 	}
 	

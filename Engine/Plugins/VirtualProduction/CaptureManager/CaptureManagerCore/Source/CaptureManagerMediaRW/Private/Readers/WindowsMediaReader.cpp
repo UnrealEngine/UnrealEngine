@@ -17,7 +17,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogWindowsReader, Log, All);
 	if (FAILED(Result))                                                              \
 	{                                                                                \
 		FText ErrorMessage = FWindowsRWHelpers::CreateErrorMessage(Result, Message); \
-		UE_LOG(LogWindowsReader, Error, TEXT("%s"), *ErrorMessage.ToString());  \
+		UE_LOGF(LogWindowsReader, Error, "%ls", *ErrorMessage.ToString());  \
 		return ErrorMessage;                                                         \
 	}
 
@@ -25,7 +25,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogWindowsReader, Log, All);
 	if (FAILED(Result))                                                              \
 	{                                                                                \
 		FText ErrorMessage = FWindowsRWHelpers::CreateErrorMessage(Result, Message); \
-		UE_LOG(LogWindowsReader, Error, TEXT("%s"), *ErrorMessage.ToString());  \
+		UE_LOGF(LogWindowsReader, Error, "%ls", *ErrorMessage.ToString());  \
 		return MakeError(MoveTemp(ErrorMessage));                                    \
 	}
 
@@ -131,7 +131,7 @@ TValueOrError<TUniquePtr<UE::CaptureManager::FMediaAudioSample>, FText> FWindows
 	{
 		FText ErrorMessage = FText::Format(LOCTEXT("NextAudio_FailedToObtainSampleFlags", "Failed to read the next sample: Flags({0})"), 
 										   FText::FromString(FString::Printf(TEXT("%d"), Flags)));
-		UE_LOG(LogWindowsReader, Error, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogWindowsReader, Error, "%ls", *ErrorMessage.ToString());
 		
 		return MakeError(ErrorMessage);
 	}
@@ -324,7 +324,7 @@ TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> FWindo
 	{
 		FText ErrorMessage = FText::Format(LOCTEXT("NextVideo_FailedToObtainSampleFlags", "Failed to read the next sample: Flags({0})"),
 										   FText::FromString(FString::Printf(TEXT("%d"), Flags)));
-		UE_LOG(LogWindowsReader, Error, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogWindowsReader, Error, "%ls", *ErrorMessage.ToString());
 
 		return MakeError(ErrorMessage);
 	}

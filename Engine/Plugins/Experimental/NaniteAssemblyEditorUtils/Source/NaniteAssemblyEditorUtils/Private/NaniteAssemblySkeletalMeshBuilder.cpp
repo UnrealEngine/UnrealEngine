@@ -8,15 +8,15 @@ static bool ValidateValidMeshAndSkeleton(const TCHAR* Label, const USkeletalMesh
 {
 	if (Mesh == nullptr)
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[%s] Target Skeletal Mesh is not valid."),
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[%ls] Target Skeletal Mesh is not valid.",
 			Label);
 		return false;
 	}
 	else if (Mesh->GetSkeleton() == nullptr)
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[%s] Target Skeletal Mesh has no valid skeleton: %s"),
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[%ls] Target Skeletal Mesh has no valid skeleton: %ls",
 			Label,
 			*Mesh->GetName());
 		return false;
@@ -98,8 +98,8 @@ bool UNaniteAssemblySkeletalMeshBuilder::FinishAssemblyBuild(USkeletalMesh*& Out
 	Params.bMarkPackageDirty = true;
 	if (!Builder.ApplyToSkeletalMesh(*TargetMesh, Params))
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Display,
-			TEXT("[FinishSkeletalMeshAssemblyBuild] Assembly build failed. No assembly parts were added."));
+		UE_LOGF(LogNaniteAssemblyBuilder, Display,
+			"[FinishSkeletalMeshAssemblyBuild] Assembly build failed. No assembly parts were added.");
 		return false;
 	}
 
@@ -239,16 +239,16 @@ bool UNaniteAssemblySkeletalMeshBuilder::ValidateBindings(TArrayView<const FNani
 	{
 		if (Binding.BoneInfluences.Num() == 0)
 		{
-			UE_LOG(LogNaniteAssemblyBuilder, Error,
-				TEXT("[AddAssemblyParts] An invalid binding was encountered with 0 bone influences."));
+			UE_LOGF(LogNaniteAssemblyBuilder, Error,
+				"[AddAssemblyParts] An invalid binding was encountered with 0 bone influences.");
 			return false;
 		}
 		for (const auto& BoneInfluence : Binding.BoneInfluences)
 		{
 			if(!RefSkel.IsValidIndex(BoneInfluence.BoneIndex))
 			{
-				UE_LOG(LogNaniteAssemblyBuilder, Error,
-					TEXT("[AddAssemblyParts] Binding with invalid bone index %d encountered."),
+				UE_LOGF(LogNaniteAssemblyBuilder, Error,
+					"[AddAssemblyParts] Binding with invalid bone index %d encountered.",
 					BoneInfluence.BoneIndex);
 				return false;
 			}

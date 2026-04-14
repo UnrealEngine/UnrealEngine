@@ -81,8 +81,8 @@ void UMovieScene3DTransformTrackRecorder::CreateTrackImpl()
 		FTransformFileHeader Header(TickResolution, SerializedType, ObjectGuid);
 		if (!TransformSerializer.OpenForWrite(FileName, Header, Error))
 		{
-			//UE_LOG(LogFrameTransport, Error, TEXT("Cannot open frame debugger cache %s. Failed to create archive."), *InFilename);
-			UE_LOG(TransformSerialization, Warning, TEXT("Error Opening Transform Sequencer File: Object '%s' Error '%s'"), *(Name), *(Error.ToString()));
+			//UE_LOGF(LogFrameTransport, Error, "Cannot open frame debugger cache %ls. Failed to create archive.", *InFilename);
+			UE_LOGF(TransformSerialization, Warning, "Error Opening Transform Sequencer File: Object '%ls' Error '%ls'", *(Name), *(Error.ToString()));
 		}
 	}
 }
@@ -542,7 +542,7 @@ void UMovieScene3DTransformTrackRecorder::PostProcessAnimationData(UMovieSceneAn
 				if (RootBoneName == NAME_None)
 				{
 					FString ObjectToRecordName = ObjectToRecord.IsValid() ? ObjectToRecord->GetName() : TEXT("Unnamed_Actor");
-					UE_LOG(LogTakesCore, Log, TEXT("No Root Found for (%s)"), *ObjectToRecordName);
+					UE_LOGF(LogTakesCore, Log, "No Root Found for (%ls)", *ObjectToRecordName);
 					return;
 				}
 

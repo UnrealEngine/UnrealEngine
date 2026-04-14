@@ -60,7 +60,7 @@ namespace UE::UAF::Editor
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Asset Wizard: Failed to duplicate asset: %s"), *TemplateAsset->GetFullName());
+					UE_LOGF(LogAnimation, Warning, "Asset Wizard: Failed to duplicate asset: %ls", *TemplateAsset->GetFullName());
 					bFailedToInstantiateTemplateAssets = true;
 					break;
 				}
@@ -127,7 +127,7 @@ namespace UE::UAF::Editor
 
 					if (!Blueprint)
 					{
-						UE_LOG(LogAnimation, Error, TEXT("Asset Wizard: Failed to create blueprint"));
+						UE_LOGF(LogAnimation, Error, "Asset Wizard: Failed to create blueprint");
 					}
 				}
 				else
@@ -136,7 +136,7 @@ namespace UE::UAF::Editor
 
 					if (!Blueprint)
 					{
-						UE_LOG(LogAnimation, Error, TEXT("Asset Wizard: Failed to load blueprint to modify"));
+						UE_LOGF(LogAnimation, Error, "Asset Wizard: Failed to load blueprint to modify");
 					}
 				}
 

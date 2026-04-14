@@ -4288,7 +4288,7 @@ bool FLinkerLoad::VerifyImportInner(const int32 ImportIndex, FString& WarningSuf
 								// This means we managed to walk up the chain and all objects were a match
 								if (!ImportOuterResource && !ExportOuterResource)
 								{
-									UE_LOG(LogLinker, Verbose, TEXT("Assigning %s as linker to object %s in %s"), *DynamicImportLinker->GetLinker()->LinkerRoot->GetName(), *Import.ObjectName.ToString(), *LinkerRoot->GetName());
+									UE_LOGF(LogLinker, Verbose, "Assigning %ls as linker to object %ls in %ls", *DynamicImportLinker->GetLinker()->LinkerRoot->GetName(), *Import.ObjectName.ToString(), *LinkerRoot->GetName());
 									Import.SourceLinker = DynamicImportLinker;
 									break;
 								}

@@ -26,7 +26,7 @@ bool RegisterConversionNode(const Metasound::FVertexName& FromPin, const Metasou
 	static bool bAlreadyRegisteredThisConverter = false;
 	if (bAlreadyRegisteredThisConverter)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Tried to call REGISTER_METASOUND_CONVERTER twice with the same class. ignoring the second call. Likely because REGISTER_METASOUND_CONVERTER is in a header that's used in multiple modules. Consider moving it to a private header or cpp file."))
+		UE_LOGF(LogMetaSound, Error, "Tried to call REGISTER_METASOUND_CONVERTER twice with the same class. ignoring the second call. Likely because REGISTER_METASOUND_CONVERTER is in a header that's used in multiple modules. Consider moving it to a private header or cpp file.")
 		return false;
 	}
 

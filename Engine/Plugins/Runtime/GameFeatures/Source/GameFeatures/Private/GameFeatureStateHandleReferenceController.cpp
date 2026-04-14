@@ -169,13 +169,13 @@ void FGameFeatureStateHandleReferenceController::RegisterNewStateHandle(const FG
 	FScopeLock Lock(&Internal->StateHandlesLock);
 	if (Internal->StateHandles.Contains(StateHandleId))
 	{
-		UE_LOG(LogGameFeatureStateHandle, Error, TEXT("Registering a StateHandle that already exists, each StateHandle should be uniquely added"));
+		UE_LOGF(LogGameFeatureStateHandle, Error, "Registering a StateHandle that already exists, each StateHandle should be uniquely added");
 		return;
 	}
 
 	Internal->StateHandles.Add(StateHandleId, FGameFeatureStateHandleInternal(Owner, Options));
 
-	UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Registered new StateHandle: %s %s"), *Owner, *StateHandle.ToString());
+	UE_LOGF(LogGameFeatureStateHandle, Verbose, "Registered new StateHandle: %ls %ls", *Owner, *StateHandle.ToString());
 }
 
 void FGameFeatureStateHandleReferenceController::UnregisterStateHandle(const FGameFeatureStateHandle& StateHandle)
@@ -183,7 +183,7 @@ void FGameFeatureStateHandleReferenceController::UnregisterStateHandle(const FGa
 	if (!IsEngineExitRequested())
 	{
 		FScopeLock Lock(&Internal->StateHandlesLock);
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Unregistereing and invalidating StateHandle: %s %i"), *StateHandle.ToString(), Internal->StateHandles.Num());
+		UE_LOGF(LogGameFeatureStateHandle, Verbose, "Unregistereing and invalidating StateHandle: %ls %i", *StateHandle.ToString(), Internal->StateHandles.Num());
 
 		Internal->StateHandles.Remove(StateHandle.GetUniqueId());
 	}
@@ -282,7 +282,7 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGui
 
 	if (!StateHandleId.IsValid())
 	{
-		UE_LOG(LogGameFeatureStateHandle, Error, TEXT("State Handle was not found valid. Make sure you called InitAndRegister when using GameFeatureStateHandle so it gets registered"));
+		UE_LOGF(LogGameFeatureStateHandle, Error, "State Handle was not found valid. Make sure you called InitAndRegister when using GameFeatureStateHandle so it gets registered");
 		return;
 	}
 
@@ -296,7 +296,7 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGui
 	FGameFeatureStateHandleInternal* InternalHandle = Internal->StateHandles.Find(StateHandleId);
 	if (InternalHandle == nullptr)
 	{
-		UE_LOG(LogGameFeatureStateHandle, Error, TEXT("Internal State Handle was not found for State Handle past in. Make sure you called InitAndRegister when using GameFeatureStateHandle so it gets registered (%s)"), *StateHandleId.ToString());
+		UE_LOGF(LogGameFeatureStateHandle, Error, "Internal State Handle was not found for State Handle past in. Make sure you called InitAndRegister when using GameFeatureStateHandle so it gets registered (%ls)", *StateHandleId.ToString());
 		return;
 	}
 
@@ -319,7 +319,7 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGui
 		AllGFPDependencies.Add(GameFeaturePluginURL, PluginState);
 	}
 
-	UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Adding reference to %s (%s) and depends. Self + Depends count: %i"), *PluginName, *UE::GameFeatures::ToString(PluginState), AllGFPDependencies.Num());
+	UE_LOGF(LogGameFeatureStateHandle, Verbose, "Adding reference to %ls (%ls) and depends. Self + Depends count: %i", *PluginName, *UE::GameFeatures::ToString(PluginState), AllGFPDependencies.Num());
 	for (const TPair<FString, EGameFeaturePluginState>& Depends : AllGFPDependencies)
 	{
 		FString DependPluginName = GetPluginNameFromURL(Depends.Key);
@@ -330,7 +330,7 @@ void FGameFeatureStateHandleReferenceController::AddOrUpdateReference(const FGui
 		// Add or Update our InternalHandle on the Depends it requires at a min state
 		InternalHandle->AddOrUpdateOwnershipIfHighestDestState(DependPluginName, Depends.Value);
 
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends %s (%s)"), *DependPluginName, *UE::GameFeatures::ToString(Depends.Value));
+		UE_LOGF(LogGameFeatureStateHandle, Verbose, "  depends %ls (%ls)", *DependPluginName, *UE::GameFeatures::ToString(Depends.Value));
 	}
 }
 
@@ -371,7 +371,7 @@ bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const 
 		if (GameFeatures.GetGameFeaturePluginDetails(PluginURL, PluginDetails))
 		{
 			OutTransitionState = UGameFeaturesSubsystem::ConvertInitialFeatureStateToTargetState(PluginDetails.BuiltInAutoState);
-			UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("   depends '%s' has no references left and was a builtin -> (%s)"), *GetPluginNameFromURL(PluginURL), *UE::GameFeatures::ToString(OutTransitionState));
+			UE_LOGF(LogGameFeatureStateHandle, Verbose, "   depends '%ls' has no references left and was a builtin -> (%ls)", *GetPluginNameFromURL(PluginURL), *UE::GameFeatures::ToString(OutTransitionState));
 
 			return true;
 		}
@@ -392,7 +392,7 @@ bool FGameFeatureStateHandleReferenceController::GetDowngradedTargetState(const 
 			}
 		}
 
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' downgrading to -> (%s)"), *GetPluginNameFromURL(PluginURL), *UE::GameFeatures::ToString(OutTransitionState));
+		UE_LOGF(LogGameFeatureStateHandle, Verbose, "  depends '%ls' downgrading to -> (%ls)", *GetPluginNameFromURL(PluginURL), *UE::GameFeatures::ToString(OutTransitionState));
 		return true;
 	}
 
@@ -444,11 +444,11 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 
 	if (PluginsToDowngrade.IsEmpty())
 	{
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Removing References and Downgrading %i/%i GFPs that was owned from '%s'"), PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandleOwner);
+		UE_LOGF(LogGameFeatureStateHandle, Verbose, "Removing References and Downgrading %i/%i GFPs that was owned from '%ls'", PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandleOwner);
 	}
 	else
 	{
-		UE_LOG(LogGameFeatureStateHandle, Display, TEXT("Removing References and Downgrading %i/%i GFPs that was owned from '%s'"), PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandleOwner);
+		UE_LOGF(LogGameFeatureStateHandle, Display, "Removing References and Downgrading %i/%i GFPs that was owned from '%ls'", PluginsToDowngrade.Num(), PluginsToRemoveRefences.Num(), *StateHandleOwner);
 	}
 
 	// return early if we have no downgrades to do
@@ -507,20 +507,20 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 				}
 				else
 				{
-					UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  failed to convert PluginState (%s) to TargetState, unsure what state downgrade plugin '%s'"), *UE::GameFeatures::ToString(TransitionState), *PluginName);
+					UE_LOGF(LogGameFeatureStateHandle, Error, "  failed to convert PluginState (%ls) to TargetState, unsure what state downgrade plugin '%ls'", *UE::GameFeatures::ToString(TransitionState), *PluginName);
 				}
 			}
 			else
 			{
 				if (EnumHasAnyFlags(Options, EGameFeatureStateHandleOptions::KeepRegistered))
 				{
-					UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin should be Terminating but StateHandle.KeepRegistered -> (Registered)"), *PluginName);
+					UE_LOGF(LogGameFeatureStateHandle, Verbose, "  depends '%ls' has no references left and was not builtin should be Terminating but StateHandle.KeepRegistered -> (Registered)", *PluginName);
 					PluginsToMoveToRegistered.Add(PluginURL);
 				}
 				else
 				{
 					// TODO do we need to uninstall, install handles or is terminate just fine as it will transition through Uninstall
-					UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("  depends '%s' has no references left and was not builtin or was a UEFN island -> (Terminating)"), *PluginName);
+					UE_LOGF(LogGameFeatureStateHandle, Verbose, "  depends '%ls' has no references left and was not builtin or was a UEFN island -> (Terminating)", *PluginName);
 					PluginsToMoveToTerminate.Add(PluginURL);
 				}
 			}
@@ -532,7 +532,7 @@ void FGameFeatureStateHandleReferenceController::RemoveReferences(const FGameFea
 		}
 		else
 		{
-			UE_LOG(LogGameFeatureStateHandle, Error, TEXT("  depends '%s' was not in our ref count system, which should not be possible"), *PluginName);
+			UE_LOGF(LogGameFeatureStateHandle, Error, "  depends '%ls' was not in our ref count system, which should not be possible", *PluginName);
 		}
 	}
 
@@ -699,7 +699,7 @@ void FGameFeatureStateHandleReferenceController::LoadBuiltInGameFeaturePlugins_A
 					}
 					else
 					{
-						UE_LOG(LogGameFeatureStateHandle, Error, TEXT("Failed to add reference to plugin '%s'. Unable to find matching PluginURL."), *Result.Key);
+						UE_LOGF(LogGameFeatureStateHandle, Error, "Failed to add reference to plugin '%ls'. Unable to find matching PluginURL.", *Result.Key);
 					}
 				}
 			}
@@ -716,7 +716,7 @@ void FGameFeatureStateHandleReferenceController::ResetGameFeatureStateHandle(con
 	}
 	else if (IsEngineExitRequested())
 	{
-		UE_LOG(LogGameFeatureStateHandle, Verbose, TEXT("Requesting a reset but the Engine is Exiting. This should have likely been done before we existed the Engine. StateHandle Owner '%s'"), *StateHandle.ToString());
+		UE_LOGF(LogGameFeatureStateHandle, Verbose, "Requesting a reset but the Engine is Exiting. This should have likely been done before we existed the Engine. StateHandle Owner '%ls'", *StateHandle.ToString());
 		OnComplete(true);
 	}
 	else

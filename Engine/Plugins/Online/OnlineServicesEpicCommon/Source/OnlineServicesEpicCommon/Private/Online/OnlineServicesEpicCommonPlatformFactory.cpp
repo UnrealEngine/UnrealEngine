@@ -38,13 +38,13 @@ IEOSPlatformHandlePtr FOnlineServicesEpicCommonPlatformFactory::CreatePlatform(F
 	IEOSSDKManager* const SDKManager = IEOSSDKManager::Get();
 	if (!SDKManager)
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] EOSSDK has not been loaded."));
+		UE_LOGF(LogOnlineServices, Error, "[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] EOSSDK has not been loaded.");
 		return {};
 	}
 
 	if (!SDKManager->IsInitialized())
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] EOSSDK has not been initialized."));
+		UE_LOGF(LogOnlineServices, Error, "[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] EOSSDK has not been initialized.");
 		return {};
 	}
 
@@ -63,7 +63,7 @@ IEOSPlatformHandlePtr FOnlineServicesEpicCommonPlatformFactory::CreatePlatform(F
 		PlatformConfigName = SDKManager->GetDefaultPlatformConfigName();
 		if (PlatformConfigName.IsEmpty())
 		{
-			UE_LOG(LogOnlineServices, Verbose, TEXT("[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] Could not find platform config."));
+			UE_LOGF(LogOnlineServices, Verbose, "[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] Could not find platform config.");
 			return {};
 		}
 	}
@@ -71,7 +71,7 @@ IEOSPlatformHandlePtr FOnlineServicesEpicCommonPlatformFactory::CreatePlatform(F
 	IEOSPlatformHandlePtr EOSPlatformHandle = SDKManager->CreatePlatform(PlatformConfigName, InstanceName);
 	if (!EOSPlatformHandle)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] Failed to create platform."));
+		UE_LOGF(LogOnlineServices, Warning, "[FOnlineServicesEpicCommonPlatformFactory::CreatePlatform] Failed to create platform.");
 	}
 
 	return EOSPlatformHandle;
@@ -113,7 +113,7 @@ FString FOnlineServicesEpicCommonPlatformFactory::LoadEOSPlatformConfig(IEOSSDKM
 
 	// Instead of specifying this config under the OnlineServices.EOS section, options should be moved to a new EOSSDK.Platform.<name> section so
 	// all modules relying on the EOSSDK can share the same config and platform instance. See FEOSSDKManager::GetPlatformConfig for details.
-	UE_LOG(LogOnlineServices, Warning, TEXT("[LoadEOSPlatformConfig] Using legacy config from %s, use EOSShared named config instead."), *ConfigSectionName);
+	UE_LOGF(LogOnlineServices, Warning, "[LoadEOSPlatformConfig] Using legacy config from %ls, use EOSShared named config instead.", *ConfigSectionName);
 
 	GConfig->GetString(*ConfigSectionName, TEXT("SandboxId"), PlatformConfig.SandboxId, GEngineIni);
 	GConfig->GetString(*ConfigSectionName, TEXT("DeploymentId"), PlatformConfig.DeploymentId, GEngineIni);

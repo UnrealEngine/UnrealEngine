@@ -42,7 +42,7 @@ void UMediaFrameworkCapturePanel::AddRenderTargetCapture(UMediaOutput* MediaOutp
 {
 	if (MediaOutput == nullptr || RenderTarget == nullptr)
 	{
-		UE_LOG(LogMediaFrameworkUtilitiesEditor, Warning, TEXT("Invalid media output or render target."));
+		UE_LOGF(LogMediaFrameworkUtilitiesEditor, Warning, "Invalid media output or render target.");
 		return;
 	}
 
@@ -78,7 +78,7 @@ void UMediaFrameworkCapturePanel::AddViewportCapture(UMediaOutput* MediaOutput, 
 {
 	if (MediaOutput == nullptr || Camera == nullptr)
 	{
-		UE_LOG(LogMediaFrameworkUtilitiesEditor, Warning, TEXT("Invalid media output or camera actor."));
+		UE_LOGF(LogMediaFrameworkUtilitiesEditor, Warning, "Invalid media output or camera actor.");
 		return;
 	}
 

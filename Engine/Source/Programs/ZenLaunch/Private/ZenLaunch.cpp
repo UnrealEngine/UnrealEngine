@@ -73,7 +73,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			LexFromString(SponsorProcessID, SponsorProcessIDString);
 			if (SponsorProcessID == 0)
 			{
-				UE_LOG(LogZenLaunch, Warning, TEXT("Skipping invalid sponsor process ID: %s"), *SponsorProcessIDString);
+				UE_LOGF(LogZenLaunch, Warning, "Skipping invalid sponsor process ID: %ls", *SponsorProcessIDString);
 				continue;
 			}
 
@@ -85,7 +85,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 			if (!SponsorProcess.IsValid() || !FPlatformProcess::IsProcRunning(SponsorProcess))
 			{
-				UE_LOG(LogZenLaunch, Warning, TEXT("Skipping sponsor process ID because the process is not accessible and running: %s"), *SponsorProcessIDString);
+				UE_LOGF(LogZenLaunch, Warning, "Skipping sponsor process ID because the process is not accessible and running: %ls", *SponsorProcessIDString);
 				continue;
 			}
 
@@ -95,9 +95,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (!bHasSponsorNone && SponsorProcessIDs.IsEmpty())
 	{
-		UE_LOG(LogZenLaunch, Error, TEXT("No valid sponsor process IDs (or -Sponsor=None) supplied on the commandline. ")
-			TEXT("\n\tPlease supply process IDs via -Sponsor=X,Y,Z. ZenServer will stay running until these processes exit.")
-			TEXT("\n\tOr pass -Sponsor=None to indicate the zenserver should run until closed via a `zen down` call."));
+		UE_LOGF(LogZenLaunch, Error, "No valid sponsor process IDs (or -Sponsor=None) supplied on the commandline. " "\n\tPlease supply process IDs via -Sponsor=X,Y,Z. ZenServer will stay running until these processes exit." "\n\tOr pass -Sponsor=None to indicate the zenserver should run until closed via a `zen down` call.");
 		return 1;
 	}
 	if (bHasSponsorNone)
@@ -110,8 +108,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	if (!ZenServiceSettings.IsAutoLaunch())
 	{
-		UE_LOG(LogZenLaunch, Display, TEXT("Cannot set ZenServer process lifetime because the ZenServer was manually launched. ")
-			TEXT("\n\tProcess lifetime is settable only for AutoLaunched ZenServers."));
+		UE_LOGF(LogZenLaunch, Display, "Cannot set ZenServer process lifetime because the ZenServer was manually launched. " "\n\tProcess lifetime is settable only for AutoLaunched ZenServers.");
 		return 0;
 	}
 
@@ -119,26 +116,24 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		if (ZenServiceInstance.GetServiceSettings().SettingsVariant.Get<UE::Zen::FServiceAutoLaunchSettings>().bLimitProcessLifetime)
 		{
-			UE_LOG(LogZenLaunch, Error, TEXT("Failed to set zen to run unsponsored; unknown error. ")
-				TEXT("\n\tUE-ZenLimitProcessLifetime=false was set but upon creation bLimitProcessLifetime=true."));
+			UE_LOGF(LogZenLaunch, Error, "Failed to set zen to run unsponsored; unknown error. " "\n\tUE-ZenLimitProcessLifetime=false was set but upon creation bLimitProcessLifetime=true.");
 			return 1;
 		}
 
-		UE_LOG(LogZenLaunch, Display, TEXT("ZenServer is now running unsponsored; it will remain running until `zen down` is called."));
+		UE_LOGF(LogZenLaunch, Display, "ZenServer is now running unsponsored; it will remain running until `zen down` is called.");
 		return 0;
 	}
 	else
 	{
 		if (!ZenServiceInstance.GetServiceSettings().SettingsVariant.Get<UE::Zen::FServiceAutoLaunchSettings>().bLimitProcessLifetime)
 		{
-			UE_LOG(LogZenLaunch, Display, TEXT("ZenServer settings specify bLimitProcessLifetime=false, so sponsors were ignored. ")
-				TEXT("\n\tZenServer is now running unsponsored; it will remain running until `zen down` is called."));
+			UE_LOGF(LogZenLaunch, Display, "ZenServer settings specify bLimitProcessLifetime=false, so sponsors were ignored. " "\n\tZenServer is now running unsponsored; it will remain running until `zen down` is called.");
 			return 0;
 		}
 
 		if (!ZenServiceInstance.AddSponsorProcessIDs(SponsorProcessIDs))
 		{
-			UE_LOG(LogZenLaunch, Error, TEXT("Failed to add sponsor process IDs to launched ZenServer."));
+			UE_LOGF(LogZenLaunch, Error, "Failed to add sponsor process IDs to launched ZenServer.");
 			return 1;
 		}
 
@@ -147,8 +142,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		{
 			SponsorProcessIDStrs.Add(LexToString(ID));
 		}
-		UE_LOG(LogZenLaunch, Display, TEXT("ZenServer is now running with sponsor ids [%s]. ")
-			TEXT("\n\tIt will remain running until those processes exit or zen down is called."),
+		UE_LOGF(LogZenLaunch, Display, "ZenServer is now running with sponsor ids [%ls]. " "\n\tIt will remain running until those processes exit or zen down is called.",
 			*FString::Join(SponsorProcessIDStrs, TEXT(",")));
 		return 0;
 	}

@@ -19,7 +19,7 @@ FOnlineFrameworkCommonModule::~FOnlineFrameworkCommonModule() = default;
 FOnlineFrameworkCommonModule* FOnlineFrameworkCommonModule::Get()
 {
 	FOnlineFrameworkCommonModule* Module = FModuleManager::GetModulePtr<FOnlineFrameworkCommonModule>("OnlineFrameworkCommon");
-	UE_CLOG(!Module, LogOnlineFrameworkCommon, Error, TEXT("%hs Module not loaded."), __FUNCTION__);
+	UE_CLOGF(!Module, LogOnlineFrameworkCommon, Error, "%s Module not loaded.", __FUNCTION__);
 	return Module;
 }
 
@@ -82,7 +82,7 @@ void FOnlineFrameworkCommonModule::UpdateFromConfig()
 		}
 		else
 		{
-			UE_LOG(LogOnlineFrameworkCommon, Warning, TEXT("%hs Failed to parse line [%s]"), __FUNCTION__, *ConfigString);
+			UE_LOGF(LogOnlineFrameworkCommon, Warning, "%s Failed to parse line [%ls]", __FUNCTION__, *ConfigString);
 		}
 	}
 }

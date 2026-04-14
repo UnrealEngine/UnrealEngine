@@ -691,8 +691,8 @@ namespace Metasound::Engine
 							{
 								if (ClassName != FInputNodeTemplate::GetChecked().ClassName)
 								{
-									UE_LOG(LogMetaSound, Error,
-										TEXT("Template node of class '%s' currently not supported for configuration reflection")
+									UE_LOGF(LogMetaSound, Error,
+										"Template node of class '%ls' currently not supported for configuration reflection"
 										, *Class->Metadata.GetClassName().ToString());
 									continue;
 								}
@@ -989,8 +989,8 @@ namespace Metasound::Engine
 		FMetaSoundNodeHandle NodeHandle;
 		if (NodeNameToHandle.Contains(InputNode.NodeName))
 		{
-			UE_LOG(LogMetaSound, Error,
-				TEXT("Node with name '%s' already exists. Failed to add node instance to MetaSound graph"),
+			UE_LOGF(LogMetaSound, Error,
+				"Node with name '%ls' already exists. Failed to add node instance to MetaSound graph",
 				*InputNode.InputName.ToString());
 			StepResult = EMetaSoundBuilderResult::Failed;
 		}
@@ -1014,8 +1014,8 @@ namespace Metasound::Engine
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Error,
-						TEXT("Input Node could not be added: Input '%s' not found (must add input first)"),
+					UE_LOGF(LogMetaSound, Error,
+						"Input Node could not be added: Input '%ls' not found (must add input first)",
 						*InputNode.InputName.ToString());
 				}
 			}
@@ -1063,7 +1063,7 @@ namespace Metasound::Engine
 
 		if (NodeNameToHandle.Contains(Node.Name))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add variable set node to MetaSound graph"), *Node.Name.ToString());
+			UE_LOGF(LogMetaSound, Error, "Node with name '%ls' already exists. Failed to add variable set node to MetaSound graph", *Node.Name.ToString());
 		}
 		else
 		{
@@ -1094,7 +1094,7 @@ namespace Metasound::Engine
 
 		if (NodeNameToHandle.Contains(Node.Name))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add variable get node to MetaSound graph"), *Node.Name.ToString());
+			UE_LOGF(LogMetaSound, Error, "Node with name '%ls' already exists. Failed to add variable get node to MetaSound graph", *Node.Name.ToString());
 		}
 		else
 		{
@@ -1121,7 +1121,7 @@ namespace Metasound::Engine
 
 		if (NodeNameToHandle.Contains(Node.Name))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add variable get delayed node to MetaSound graph"), *Node.Name.ToString());
+			UE_LOGF(LogMetaSound, Error, "Node with name '%ls' already exists. Failed to add variable get delayed node to MetaSound graph", *Node.Name.ToString());
 		}
 		else
 		{
@@ -1149,7 +1149,7 @@ namespace Metasound::Engine
 		FMetaSoundNodeHandle NodeHandle;
 		if (NodeNameToHandle.Contains(Node.Name))
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add node instance to MetaSound graph"), *Node.Name.ToString());
+			UE_LOGF(LogMetaSound, Error, "Node with name '%ls' already exists. Failed to add node instance to MetaSound graph", *Node.Name.ToString());
 			Result = EMetaSoundBuilderResult::Failed;
 		}
 		else if (Node.ClassName.IsValid())
@@ -1201,13 +1201,13 @@ namespace Metasound::Engine
 			}
 			else
 			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to find input node with name '%s' to connect"), *Edge.InputNode.ToString());
+				UE_LOGF(LogMetaSound, Error, "Failed to find input node with name '%ls' to connect", *Edge.InputNode.ToString());
 				StepResult = EMetaSoundBuilderResult::Failed;
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to find output node with name '%s' to connect"), *Edge.OutputNode.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to find output node with name '%ls' to connect", *Edge.OutputNode.ToString());
 			StepResult = EMetaSoundBuilderResult::Failed;
 		}
 
@@ -1239,7 +1239,7 @@ namespace Metasound::Engine
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to find node with name '%s': Graph input to node input connection failed"), *Edge.Node.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to find node with name '%ls': Graph input to node input connection failed", *Edge.Node.ToString());
 			StepResult = EMetaSoundBuilderResult::Failed;
 		}
 
@@ -1272,7 +1272,7 @@ namespace Metasound::Engine
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to find node with name '%s': Graph output to node input connection failed"), *Edge.Node.ToString());
+			UE_LOGF(LogMetaSound, Error, "Failed to find node with name '%ls': Graph output to node input connection failed", *Edge.Node.ToString());
 			StepResult = EMetaSoundBuilderResult::Failed;
 		}
 
@@ -1336,7 +1336,7 @@ namespace Metasound::Engine
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("FDocumentConfigurator::SetBuildPage: Page '%s' not found in MetaSound settings"), *PageName.ToString());
+			UE_LOGF(LogMetaSound, Error, "FDocumentConfigurator::SetBuildPage: Page '%ls' not found in MetaSound settings", *PageName.ToString());
 			Result = EMetaSoundBuilderResult::Failed;
 		}
 

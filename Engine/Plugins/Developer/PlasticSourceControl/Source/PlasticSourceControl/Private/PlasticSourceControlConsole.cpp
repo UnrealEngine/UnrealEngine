@@ -41,6 +41,6 @@ void FPlasticSourceControlConsole::ExecutePlasticConsoleCommand(const TArray<FSt
 	PlasticSourceControlUtils::RunCommand(Command, Parameters, TArray<FString>(), Results, Errors);
 	if (Results.Len() > 200) // RunCommand() already log all command results up to 200 characters (limit to avoid long wall of text like XML)
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("Output:\n%s"), *Results);
+		UE_LOGF(LogSourceControl, Log, "Output:\n%ls", *Results);
 	}
 }

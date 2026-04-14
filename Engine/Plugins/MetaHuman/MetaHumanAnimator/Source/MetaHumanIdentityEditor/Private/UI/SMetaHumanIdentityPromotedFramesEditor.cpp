@@ -840,7 +840,7 @@ void SMetaHumanIdentityPromotedFramesEditor::AddButtonsForPromotedFrames(const T
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanIdentity, Error, TEXT("Trying to add invalid Promoted Frame of index %d for Pose '%s'"), PromotedFrameIndex, *IdentityPose->GetName());
+				UE_LOGF(LogMetaHumanIdentity, Error, "Trying to add invalid Promoted Frame of index %d for Pose '%ls'", PromotedFrameIndex, *IdentityPose->GetName());
 			}
 		}
 	}
@@ -1116,7 +1116,7 @@ void SMetaHumanIdentityPromotedFramesEditor::HandleOnAddPromotedFrameClicked()
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Error creating new Promoted Frame for Pose '%s'"), *IdentityPose->GetName());
+			UE_LOGF(LogMetaHumanIdentity, Error, "Error creating new Promoted Frame for Pose '%ls'", *IdentityPose->GetName());
 		}
 	}
 }

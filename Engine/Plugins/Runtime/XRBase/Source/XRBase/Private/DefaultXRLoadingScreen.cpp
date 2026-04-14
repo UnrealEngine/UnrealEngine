@@ -24,7 +24,7 @@ IStereoLayers* FDefaultXRLoadingScreen::GetStereoLayers() const
 		if (!StereoLayers || !StereoLayers->SupportsLayerState())
 		{
 			StereoLayers = nullptr;
-			UE_LOG(LogHMD, Warning, TEXT("FDefaultXRLoadingScreen requires a working IStereoLayers implementation supporting IStereoLayers::Push/PopLayerState."));
+			UE_LOGF(LogHMD, Warning, "FDefaultXRLoadingScreen requires a working IStereoLayers implementation supporting IStereoLayers::Push/PopLayerState.");
 		}
 	}
 	return StereoLayers;

@@ -75,7 +75,7 @@ UPackage* UPCGLevelToAsset::CreateOrUpdatePCGAsset(UWorld* World, const FPCGAsse
 
 	if (ULevelStreaming::FindStreamingLevel(World->PersistentLevel) != nullptr)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to create asset from sub-level. If level is currently loaded as a sub-level, unload it first and try exporting again."));
+		UE_LOGF(LogPCGEditor, Error, "Unable to create asset from sub-level. If level is currently loaded as a sub-level, unload it first and try exporting again.");
 		return nullptr;
 	}
 
@@ -91,7 +91,7 @@ UPackage* UPCGLevelToAsset::CreateOrUpdatePCGAsset(UWorld* World, const FPCGAsse
 
 	if (!Exporter)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to create Level to Settings exporter."));
+		UE_LOGF(LogPCGEditor, Error, "Unable to create Level to Settings exporter.");
 		return nullptr;
 	}
 
@@ -113,14 +113,14 @@ UPackage* UPCGLevelToAsset::UpdateAsset(const FAssetData& PCGAsset)
 	UPCGDataAsset* Asset = Cast<UPCGDataAsset>(PCGAsset.GetAsset());
 	if (!Asset)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Asset '%s' isn't a PCG data asset or could not be properly loaded."), *PCGAsset.GetObjectPathString());
+		UE_LOGF(LogPCGEditor, Error, "Asset '%ls' isn't a PCG data asset or could not be properly loaded.", *PCGAsset.GetObjectPathString());
 		return nullptr;
 	}
 
 	UPackage* Package = Asset->GetPackage();
 	if (!Package)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("Unable to retrieve package from Asset '%s'."), *PCGAsset.GetObjectPathString());
+		UE_LOGF(LogPCGEditor, Error, "Unable to retrieve package from Asset '%ls'.", *PCGAsset.GetObjectPathString());
 		return nullptr;
 	}
 
@@ -129,7 +129,7 @@ UPackage* UPCGLevelToAsset::UpdateAsset(const FAssetData& PCGAsset)
 
 	if (!World)
 	{
-		UE_LOG(LogPCGEditor, Error, TEXT("PCG asset was unable to load world '%s'."), *Asset->ObjectPath.ToString());
+		UE_LOGF(LogPCGEditor, Error, "PCG asset was unable to load world '%ls'.", *Asset->ObjectPath.ToString());
 		return nullptr;
 	}
 

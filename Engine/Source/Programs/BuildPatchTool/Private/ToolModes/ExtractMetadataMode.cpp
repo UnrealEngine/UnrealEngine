@@ -75,7 +75,7 @@ public:
 						FString OutputString = FMetadataSerialiser::SerialiseMetadata(*Manifest.Get(), OutputFormat);
 						// Save the output
 						FFileHelper::SaveStringToFile(OutputString, *OutputFilename);
-						UE_LOG(LogBuildPatchTool, Display, TEXT("Manifest meta saved: %s"), *OutputFilename);
+						UE_LOGF(LogBuildPatchTool, Display, "Manifest meta saved: %ls", *OutputFilename);
 						// Open the output
 						if (bOpenOutputFiles)
 						{
@@ -84,13 +84,13 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogBuildPatchTool, Error, TEXT("Failed to read file: %s"), *InputFilename);
+						UE_LOGF(LogBuildPatchTool, Error, "Failed to read file: %ls", *InputFilename);
 						bResult = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogBuildPatchTool, Warning, TEXT("Skipping unknown file type: %s"), *FPaths::GetExtension(InputFilename));
+					UE_LOGF(LogBuildPatchTool, Warning, "Skipping unknown file type: %ls", *FPaths::GetExtension(InputFilename));
 				}
 				return bResult;
 			};
@@ -127,7 +127,7 @@ private:
 			LexFromString(OutputFormat, *OutputFormatString);
 			if (OutputFormat == EMetadataOutputFormat::InvalidOrMax)
 			{
-				UE_LOG(LogBuildPatchTool, Error, TEXT("Invalid arg: -OutputFormat=%s. OutputFormat was provided, but not recognized."), *OutputFormatString);
+				UE_LOGF(LogBuildPatchTool, Error, "Invalid arg: -OutputFormat=%ls. OutputFormat was provided, but not recognized.", *OutputFormatString);
 				return false;
 			}
 		}
@@ -153,7 +153,7 @@ private:
 
 					if (InputOutputPair.Get<0>().IsEmpty() || InputOutputPair.Get<1>().IsEmpty())
 					{
-						UE_LOG(LogBuildPatchTool, Error, TEXT("InputFile and OutputFile arguments can't be empty"));
+						UE_LOGF(LogBuildPatchTool, Error, "InputFile and OutputFile arguments can't be empty");
 						return false;
 					}
 
@@ -162,7 +162,7 @@ private:
 				else
 				{
 					// FAIL
-					UE_LOG(LogBuildPatchTool, Error, TEXT("InputFile and OutputFile parameters must be provided as pairs."));
+					UE_LOGF(LogBuildPatchTool, Error, "InputFile and OutputFile parameters must be provided as pairs.");
 					return false;
 				}
 			}
@@ -170,7 +170,7 @@ private:
 
 		if (InputOutputPairs.Num() < 1)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("At least one InputFile/OutputFile pair must be specified"));
+			UE_LOGF(LogBuildPatchTool, Error, "At least one InputFile/OutputFile pair must be specified");
 			return false;
 		}
 
@@ -178,7 +178,7 @@ private:
 		FString ParseErrorMessage;
 		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 			return false;
 		}
 

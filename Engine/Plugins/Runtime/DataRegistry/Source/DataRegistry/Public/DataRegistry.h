@@ -155,13 +155,13 @@ public:
 		const FDataRegistryCacheGetResult Result = GetAllCachedItems(CachedItemMap, ItemTypeStruct);
 		if (!Result.WasFound())
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry Data found (%s)  Registry:%s"), __FUNCTION__, *ContextString, *RegistryType.ToString());
+			UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry Data found (%ls)  Registry:%ls", __FUNCTION__, *ContextString, *RegistryType.ToString());
 			return;
 		}
 
 		if (ItemTypeStruct == nullptr || !ItemTypeStruct->IsChildOf(T::StaticStruct()))
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] Registry has incorrect row type (%s)  Registry:%s"), __FUNCTION__, *ContextString, *RegistryType.ToString());
+			UE_LOGF(LogDataRegistry, Warning, "[%s] Registry has incorrect row type (%ls)  Registry:%ls", __FUNCTION__, *ContextString, *RegistryType.ToString());
 			return;
 		}
 
@@ -185,13 +185,13 @@ public:
 		const FDataRegistryCacheGetResult Result = GetAllCachedItems(CachedItemMap, ItemTypeStruct);
 		if (!Result.WasFound())
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry Data found (%s)  Registry:%s"), __FUNCTION__, ContextString, *RegistryType.ToString());
+			UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry Data found (%ls)  Registry:%ls", __FUNCTION__, ContextString, *RegistryType.ToString());
 			return;
 		}
 
 		if (ItemTypeStruct == nullptr || !ItemTypeStruct->IsChildOf(T::StaticStruct()))
 		{
-			UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] Registry has incorrect row type (%s)  Registry:%s"), __FUNCTION__, ContextString, *RegistryType.ToString());
+			UE_LOGF(LogDataRegistry, Warning, "[%s] Registry has incorrect row type (%ls)  Registry:%ls", __FUNCTION__, ContextString, *RegistryType.ToString());
 			return;
 		}
 

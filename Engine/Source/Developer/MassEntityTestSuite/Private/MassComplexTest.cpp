@@ -125,7 +125,7 @@ struct FComplex_CreateEntitiesParallel : FProcessingPhasesTestBase
 		CreateIntsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(IntsComposition);
 		CreateIntsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating IntsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "Begin Creating IntsArchetype");
 
 				TArray<FMassEntityHandle> Entities;
 				EntityManager->BatchReserveEntities(NumToSpawn, Entities);
@@ -136,7 +136,7 @@ struct FComplex_CreateEntitiesParallel : FProcessingPhasesTestBase
 					EntityView.GetFragmentData<FTestFragment_Int>().Value = 1;
 				}
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating IntsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "End Creating IntsArchetype");
 			};
 		PhaseManager->RegisterDynamicProcessor(*CreateIntsProcessor);
 
@@ -147,7 +147,7 @@ struct FComplex_CreateEntitiesParallel : FProcessingPhasesTestBase
 		CreateFloatsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(FloatsComposition);
 		CreateFloatsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating FloatsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "Begin Creating FloatsArchetype");
 
 				TArray<FMassEntityHandle> Entities;
 				EntityManager->BatchReserveEntities(NumToSpawn, Entities);
@@ -158,7 +158,7 @@ struct FComplex_CreateEntitiesParallel : FProcessingPhasesTestBase
 					EntityView.GetFragmentData<FTestFragment_Float>().Value = 1.0f;
 				}
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating FloatsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "End Creating FloatsArchetype");
 			};
 		PhaseManager->RegisterDynamicProcessor(*CreateFloatsProcessor);
 
@@ -169,7 +169,7 @@ struct FComplex_CreateEntitiesParallel : FProcessingPhasesTestBase
 		CreateLargeProcessor->GetEntityCreationRequirements().AddCreatedArchetype(LargeComposition);
 		CreateLargeProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating LargeArchetype")); 
+				UE_LOGF(LogMassComplexTest, Log, "Begin Creating LargeArchetype"); 
 
 				TArray<FMassEntityHandle> Entities;
 				EntityManager->BatchReserveEntities(NumToSpawn, Entities);
@@ -178,7 +178,7 @@ struct FComplex_CreateEntitiesParallel : FProcessingPhasesTestBase
 					Context.BuildEntity(LargeArchetype, Entities[i]);
 				}
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating LargeArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "End Creating LargeArchetype");
 			};
 		PhaseManager->RegisterDynamicProcessor(*CreateLargeProcessor);
 
@@ -270,7 +270,7 @@ struct FComplex_CreateEntitiesDuringQuery : FProcessingPhasesTestBase
 		ObserverManager.AddObserverInstance(FTestFragment_Float::StaticStruct(), EMassObservedOperationFlags::CreateEntity, TestObserver);
 		TestObserver->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Observing Created Entities"));
+				UE_LOGF(LogMassComplexTest, Log, "Observing Created Entities");
 
 				TestObserver->EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 					{
@@ -280,7 +280,7 @@ struct FComplex_CreateEntitiesDuringQuery : FProcessingPhasesTestBase
 						}
 					});
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Observing Created Entities"));
+				UE_LOGF(LogMassComplexTest, Log, "End Observing Created Entities");
 			};
 
 		TArray<FMassEntityHandle> Created;
@@ -300,7 +300,7 @@ struct FComplex_CreateEntitiesDuringQuery : FProcessingPhasesTestBase
 
 		CreateEntitiesProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating Entities During Query"));
+				UE_LOGF(LogMassComplexTest, Log, "Begin Creating Entities During Query");
 
 				CreateEntitiesProcessor->EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 					{
@@ -311,7 +311,7 @@ struct FComplex_CreateEntitiesDuringQuery : FProcessingPhasesTestBase
 						}
 					});
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating Entities During Query"));
+				UE_LOGF(LogMassComplexTest, Log, "End Creating Entities During Query");
 			};
 		PhaseManager->RegisterDynamicProcessor(*CreateEntitiesProcessor);
 
@@ -481,7 +481,7 @@ struct FComplex_BatchedCreateEntitiesParallel : FProcessingPhasesTestBase
 		CreateIntsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(IntsComposition);
 		CreateIntsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating IntsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "Begin Creating IntsArchetype");
 
 				TArray<FMassEntityHandle> Created;
 				Created.Reserve(NumToSpawn);
@@ -491,7 +491,7 @@ struct FComplex_BatchedCreateEntitiesParallel : FProcessingPhasesTestBase
 					Context.BuildEntity(IntsArchetype, Created[i]);
 				}
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating IntsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "End Creating IntsArchetype");
 			};
 		PhaseManager->RegisterDynamicProcessor(*CreateIntsProcessor);
 
@@ -502,7 +502,7 @@ struct FComplex_BatchedCreateEntitiesParallel : FProcessingPhasesTestBase
 		CreateFloatsProcessor->GetEntityCreationRequirements().AddCreatedArchetype(FloatsComposition);
 		CreateFloatsProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating FloatsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "Begin Creating FloatsArchetype");
 
 				TArray<FMassEntityHandle> Created;
 				Created.Reserve(NumToSpawn);
@@ -512,7 +512,7 @@ struct FComplex_BatchedCreateEntitiesParallel : FProcessingPhasesTestBase
 					Context.BuildEntity(FloatsArchetype, Created[i]);
 				}
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating FloatsArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "End Creating FloatsArchetype");
 			};
 		PhaseManager->RegisterDynamicProcessor(*CreateFloatsProcessor);
 
@@ -523,7 +523,7 @@ struct FComplex_BatchedCreateEntitiesParallel : FProcessingPhasesTestBase
 		CreateLargeProcessor->GetEntityCreationRequirements().AddCreatedArchetype(LargeComposition);
 		CreateLargeProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating LargeArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "Begin Creating LargeArchetype");
 
 				TArray<FMassEntityHandle> Created;
 				Created.Reserve(NumToSpawn);
@@ -533,7 +533,7 @@ struct FComplex_BatchedCreateEntitiesParallel : FProcessingPhasesTestBase
 					Context.BuildEntity(LargeArchetype, Created[i]);
 				}
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Creating LargeArchetype"));
+				UE_LOGF(LogMassComplexTest, Log, "End Creating LargeArchetype");
 			};
 		PhaseManager->RegisterDynamicProcessor(*CreateLargeProcessor);
 
@@ -619,12 +619,12 @@ struct FComplex_CreateEntitiesDeferred : FProcessingPhasesTestBase
 				Context.Defer().PushCommand<FMassDeferredCreateCommand>(
 					[this](FMassEntityManager& DeferredEntityManager)
 					{
-						UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating IntsArchetype"));
+						UE_LOGF(LogMassComplexTest, Log, "Begin Creating IntsArchetype");
 						for (int32 i = 0; i < NumToSpawn; ++i)
 						{
 							DeferredEntityManager.CreateEntity(IntsArchetype);
 						}
-						UE_LOG(LogMassComplexTest, Log, TEXT("End Creating IntsArchetype"));
+						UE_LOGF(LogMassComplexTest, Log, "End Creating IntsArchetype");
 					}
 				);
 			};
@@ -638,12 +638,12 @@ struct FComplex_CreateEntitiesDeferred : FProcessingPhasesTestBase
 				Context.Defer().PushCommand<FMassDeferredCreateCommand>(
 					[this](FMassEntityManager& DeferredEntityManager)
 					{
-						UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating FloatsArchetype"));
+						UE_LOGF(LogMassComplexTest, Log, "Begin Creating FloatsArchetype");
 						for (int32 i = 0; i < NumToSpawn; ++i)
 						{
 							DeferredEntityManager.CreateEntity(FloatsArchetype);
 						}
-						UE_LOG(LogMassComplexTest, Log, TEXT("End Creating FloatsArchetype"));
+						UE_LOGF(LogMassComplexTest, Log, "End Creating FloatsArchetype");
 					}
 				);
 			};
@@ -754,7 +754,7 @@ struct FComplex_DestroyEntitiesDuringQuery : FProcessingPhasesTestBase
 
 		DestroyEntitiesProcessor->ExecutionFunction = [this](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 			{
-				UE_LOG(LogMassComplexTest, Log, TEXT("Begin Destroying Entities (CVar Synchronous)"));
+				UE_LOGF(LogMassComplexTest, Log, "Begin Destroying Entities (CVar Synchronous)");
 
 				DestroyEntitiesProcessor->EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
 					{
@@ -768,7 +768,7 @@ struct FComplex_DestroyEntitiesDuringQuery : FProcessingPhasesTestBase
 						}
 					});
 
-				UE_LOG(LogMassComplexTest, Log, TEXT("End Destroying Entities (CVar Synchronous)"));
+				UE_LOGF(LogMassComplexTest, Log, "End Destroying Entities (CVar Synchronous)");
 			};
 
 		PhaseManager->RegisterDynamicProcessor(*DestroyEntitiesProcessor);

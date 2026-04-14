@@ -36,7 +36,7 @@ bool UMovieGraphValueView::AddProperty(const FName& InPropertyName, const EMovie
 {
 	if (!bAllowPropertyAddRemove)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Adding properties via this value view is not allowed; it was marked as non-mutable."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Adding properties via this value view is not allowed; it was marked as non-mutable.");
 		return false;
 	}
 
@@ -58,7 +58,7 @@ bool UMovieGraphValueView::AddProperties(const TArray<FMovieGraphValueViewProper
 {
 	if (!bAllowPropertyAddRemove)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Adding properties via this value view is not allowed; it was marked as non-mutable."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Adding properties via this value view is not allowed; it was marked as non-mutable.");
 		return false;
 	}
 
@@ -90,7 +90,7 @@ bool UMovieGraphValueView::RemoveProperty(const FName& InPropertyName)
 {
 	if (!bAllowPropertyAddRemove)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Removing properties via this value view is not allowed; it was marked as non-mutable."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Removing properties via this value view is not allowed; it was marked as non-mutable.");
 		return false;
 	}
 
@@ -104,7 +104,7 @@ void UMovieGraphValueView::RemoveAllProperties()
 {
 	if (!bAllowPropertyAddRemove)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Removing properties via this value view is not allowed; it was marked as non-mutable."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Removing properties via this value view is not allowed; it was marked as non-mutable.");
 		return;
 	}
 

@@ -46,7 +46,7 @@ void UChaosVDGeneralSettings::SetTransportModeForTargetType(EBuildTargetType Tar
 			const FString ErrorMessage = FString::Printf(TEXT("[%hs Changing transport mode in the selected target type is not supported. Target type [%s]]"), __func__, LexToString(TargetType));
 
 			ensureMsgf(false, TEXT("[%s]"), *ErrorMessage);
-			UE_LOG(LogChaosVDEditor, Error, TEXT("[%s]"),*ErrorMessage);
+			UE_LOGF(LogChaosVDEditor, Error, "[%ls]",*ErrorMessage);
 			return;
 		}
 	}

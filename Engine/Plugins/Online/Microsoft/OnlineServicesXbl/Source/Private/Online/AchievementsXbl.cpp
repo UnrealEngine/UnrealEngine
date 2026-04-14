@@ -105,7 +105,7 @@ namespace UE::Online {
 							if (!AchievementState)
 							{
 								InAsyncOp.SetError(Errors::NotFound());
-								UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: No state found attempting to unlock achievement [%s]"), __FUNCTION__, *AchievementId);
+								UE_LOGF(LogOnlineServices, Verbose, "[%s]: No state found attempting to unlock achievement [%ls]", __FUNCTION__, *AchievementId);
 								continue;
 							}
 
@@ -118,7 +118,7 @@ namespace UE::Online {
 
 							if(FAILED(Result))
 							{
-								UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Error [%s] from request to update achievement [%s]"), __FUNCTION__,
+								UE_LOGF(LogOnlineServices, Verbose, "[%s]: Error [%ls] from request to update achievement [%ls]", __FUNCTION__,
 									*Errors::FromHRESULT(Result).GetLogString(), *AchievementId);
 
 							}			
@@ -126,7 +126,7 @@ namespace UE::Online {
 						}
 						if (Unlocks == 0)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: No ahievements updated"), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: No ahievements updated", __FUNCTION__);
 							InAsyncOp.SetError(Errors::InvalidParams());
 						}
 						else
@@ -150,12 +150,12 @@ namespace UE::Online {
 							if (!AchievementState)
 							{
 								InAsyncOp.SetError(Errors::NotFound());
-								UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: No state found attempting to unlock achievement [%s]"), __FUNCTION__, *AchievementName);
+								UE_LOGF(LogOnlineServices, Verbose, "[%s]: No state found attempting to unlock achievement [%ls]", __FUNCTION__, *AchievementName);
 								continue;
 							}
 							if (FMath::IsNearlyEqual(AchievementState->Progress,1.0f,UE_KINDA_SMALL_NUMBER))
 							{
-								UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Attempting to unlock achievement [%s] already unlocked"), __FUNCTION__, *AchievementName);
+								UE_LOGF(LogOnlineServices, Verbose, "[%s]: Attempting to unlock achievement [%ls] already unlocked", __FUNCTION__, *AchievementName);
 								return;
 							}
 							int64 AchievementId = GetAchievementIdFromName(AchievementName);
@@ -172,7 +172,7 @@ namespace UE::Online {
 						}
 						if (Unlocks == 0)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: No valid ahievements to unlock, requested are either unknown or already unlocked"), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: No valid ahievements to unlock, requested are either unknown or already unlocked", __FUNCTION__);
 							InAsyncOp.SetError(Errors::InvalidParams());
 						}
 						else
@@ -275,7 +275,7 @@ namespace UE::Online {
 					FOnlineError Error = Errors::FromHRESULT(Result);
 					Op.SetError(MoveTemp(Error));
 					Promise->EmplaceValue();
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query achievements. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query achievements. Error %ls", __FUNCTION__, *Error.GetLogString());
 					return Future;
 				}
 				return Future;
@@ -288,7 +288,7 @@ namespace UE::Online {
 					if (FAILED(Result))
 					{
 						FOnlineError Error = Errors::FromHRESULT(Result);
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed query achievements. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed query achievements. Error %ls", __FUNCTION__, *Error.GetLogString());
 						Op.SetError(MoveTemp(Error));
 						return;
 					}
@@ -299,7 +299,7 @@ namespace UE::Online {
 					{
 						XblAchievementsResultCloseHandle(ResultHandle);
 						FOnlineError Error = Errors::FromHRESULT(Result);
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed get query achievement result. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed get query achievement result. Error %ls", __FUNCTION__, *Error.GetLogString());
 						Op.SetError(MoveTemp(Error));
 						return;
 					}
@@ -393,13 +393,13 @@ namespace UE::Online {
 
 		if (!FFileHelper::LoadFileToString(JsonText, *JsonConfigFilename))
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to find json OnlineService achievements config: %s"), __FUNCTION__, *JsonConfigFilename);
+			UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to find json OnlineService achievements config: %ls", __FUNCTION__, *JsonConfigFilename);
 			return false;
 		}
 
 		if (!AchievementsConfig.FromJson(JsonText))
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to parse json OSS achievements config: %s"), __FUNCTION__, *JsonConfigFilename);
+			UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to parse json OSS achievements config: %ls", __FUNCTION__, *JsonConfigFilename);
 			return false;
 		}
 

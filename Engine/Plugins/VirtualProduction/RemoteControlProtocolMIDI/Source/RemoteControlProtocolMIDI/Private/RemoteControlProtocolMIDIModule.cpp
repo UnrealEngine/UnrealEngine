@@ -74,7 +74,7 @@ void FRemoteControlProtocolMIDIModule::HandleMIDIDevicesUpdated(FMIDIDeviceColle
 		{
 			if(!ensure(IsValid(Preset)))
 			{
-				UE_LOG(LogRemoteControlProtocolMIDI, Error, TEXT("Attempted to load an invalid Preset: %s"), *Preset->GetFName().ToString());
+				UE_LOGF(LogRemoteControlProtocolMIDI, Error, "Attempted to load an invalid Preset: %ls", *Preset->GetFName().ToString());
 				return;
 			}
 		

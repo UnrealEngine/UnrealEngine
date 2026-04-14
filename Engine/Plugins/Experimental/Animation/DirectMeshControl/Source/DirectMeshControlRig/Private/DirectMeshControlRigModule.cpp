@@ -21,7 +21,7 @@ void FDirectMeshControlRigModule::ShutdownModule()
 
 void FDirectMeshControlRigModule::OnPostEngineInit() const
 {
-	UE_LOG(LogTemp, Warning, TEXT("FDirectMeshControlRigModule::OnPostEngineInit"));
+	UE_LOGF(LogTemp, Warning, "FDirectMeshControlRigModule::OnPostEngineInit");
 	
 	FShapeProxyComponentProviderRegistry& Registry = FShapeProxyComponentProviderRegistry::Get();
 	Registry.RegisterProvider<UDirectMeshControlProxy, UDirectMeshControlComponent>(
@@ -30,7 +30,7 @@ void FDirectMeshControlRigModule::OnPostEngineInit() const
 			UDirectMeshControlProxy* DMCProxy = Cast<UDirectMeshControlProxy>(Proxy);
 			if (USkeletalMesh* SkeletalMesh = DMCProxy ? DMCProxy->GetTypedOuter<USkeletalMesh>() : nullptr)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("new proxy for %s"), *SkeletalMesh->GetName());
+				UE_LOGF(LogTemp, Warning, "new proxy for %ls", *SkeletalMesh->GetName());
 				
 				const FName UniqueName = MakeUniqueObjectName(Outer, UDirectMeshControlComponent::StaticClass(), TEXT("DirectMeshControlComponent_CtrlProxy"));
 				UDirectMeshControlComponent* DMCComponent = NewObject<UDirectMeshControlComponent>(Outer, UniqueName);
@@ -46,7 +46,7 @@ void FDirectMeshControlRigModule::OnPostEngineInit() const
 			UDirectMeshControlComponent* DMCComponent = Cast<UDirectMeshControlComponent>(Component);
 			if (SkeletalMesh && DMCComponent && DMCComponent->GetSkeletalMeshAsset() != SkeletalMesh)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("update component with %s"), *SkeletalMesh->GetName());
+				UE_LOGF(LogTemp, Warning, "update component with %ls", *SkeletalMesh->GetName());
 				
 				DMCComponent->SetSkeletalMesh(SkeletalMesh);
 				return true;

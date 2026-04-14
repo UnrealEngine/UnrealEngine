@@ -347,7 +347,7 @@ void UMetaSoundSettings::CacheCookedPageIDs(FName PlatformName) const
 
 			if (!PageSettings.IsEmpty() && !bCanTargetDefault)
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("No pages set to be targeted for platform '%s', forcing 'Default' page as target"), *PlatformName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "No pages set to be targeted for platform '%ls', forcing 'Default' page as target", *PlatformName.ToString());
 			}
 
 			CookPlatformTargetPageIDs.Add(Metasound::Frontend::DefaultPageID);
@@ -396,7 +396,7 @@ void UMetaSoundSettings::CacheCookedPageIDs(FName PlatformName) const
 
 			if (!PageSettings.IsEmpty() && !bCanCookDefault)
 			{
-				UE_LOG(LogMetaSound, Warning, TEXT("No pages set to be cook for platform '%s', forcing 'Default' page as only cooked page"), *PlatformName.ToString());
+				UE_LOGF(LogMetaSound, Warning, "No pages set to be cook for platform '%ls', forcing 'Default' page as only cooked page", *PlatformName.ToString());
 			}
 
 			CookPlatformPageOrder.Add(Metasound::Frontend::DefaultPageID);
@@ -490,7 +490,7 @@ const FMetaSoundPageSettings& UMetaSoundSettings::GetTargetPageSettings() const
 #if !NO_LOGGING
 		if (bWarnAccessBeforeInit)
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Target Page Settings accessed prior to 'PostInitProperties' being called.  Uninitialized PageSettings '%s' being returned."), *SettingsSet.Name.ToString());
+			UE_LOGF(LogMetaSound, Display, "Target Page Settings accessed prior to 'PostInitProperties' being called.  Uninitialized PageSettings '%ls' being returned.", *SettingsSet.Name.ToString());
 			bWarnAccessBeforeInit = false;
 		}
 #endif // !NO_LOGGING
@@ -626,19 +626,19 @@ void UMetaSoundSettings::PostInitProperties()
 
 	if (const FMetaSoundPageSettings* Page = FindPageSettings(TargetPageName))
 	{
-		UE_LOG(LogMetaSound, Display, TEXT("MetaSound Page Target Initialized to '%s'"), *GetTargetPageSettings().Name.ToString());
+		UE_LOGF(LogMetaSound, Display, "MetaSound Page Target Initialized to '%ls'", *GetTargetPageSettings().Name.ToString());
 	}
 	else
 	{
-		UE_LOG(LogMetaSound, Warning, TEXT("TargetPageName '%s' at time of 'UMetaSoundSettings::PostInitProperties' did not correspond to a valid page."), *TargetPageName.ToString());
+		UE_LOGF(LogMetaSound, Warning, "TargetPageName '%ls' at time of 'UMetaSoundSettings::PostInitProperties' did not correspond to a valid page.", *TargetPageName.ToString());
 		if (PageSettings.IsEmpty())
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Setting target to '%s' page settings."), *DefaultPageSettings.Name.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Setting target to '%ls' page settings.", *DefaultPageSettings.Name.ToString());
 			TargetPageName = DefaultPageSettings.Name;
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Setting target to highest project page settings '%s'."), *PageSettings.Last().Name.ToString());
+			UE_LOGF(LogMetaSound, Warning, "Setting target to highest project page settings '%ls'.", *PageSettings.Last().Name.ToString());
 			TargetPageName = PageSettings.Last().Name;
 		}
 	}
@@ -655,7 +655,7 @@ bool UMetaSoundSettings::SetTargetPage(FName PageName)
 		const FName TargetPage = TargetPageNameOverride.IsSet() ? *TargetPageNameOverride : TargetPageName;
 		if (TargetPage != PageSetting->Name)
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Target page override set to '%s'."), *TargetPage.ToString());
+			UE_LOGF(LogMetaSound, Display, "Target page override set to '%ls'.", *TargetPage.ToString());
 			TargetPageNameOverride = PageSetting->Name;
 			return true;
 		}

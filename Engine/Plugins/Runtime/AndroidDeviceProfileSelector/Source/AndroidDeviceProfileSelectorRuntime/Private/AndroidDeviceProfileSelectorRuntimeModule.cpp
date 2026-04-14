@@ -110,12 +110,12 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 
 		FAndroidDeviceProfileSelector::SetSelectorProperties(AndroidParams);
 
-		UE_LOG(LogAndroid, Log, TEXT("Checking %d rules from DeviceProfile ini file."), FAndroidDeviceProfileSelector::GetNumProfiles() );
-		UE_LOG(LogAndroid, Log, TEXT("  Default profile: %s"), * ProfileName);
-		UE_LOG(LogAndroid, Log, TEXT("  Android selector params: "));
+		UE_LOGF(LogAndroid, Log, "Checking %d rules from DeviceProfile ini file.", FAndroidDeviceProfileSelector::GetNumProfiles() );
+		UE_LOGF(LogAndroid, Log, "  Default profile: %ls", * ProfileName);
+		UE_LOGF(LogAndroid, Log, "  Android selector params: ");
 		for(auto& MapIt : AndroidParams)
 		{
-			UE_LOG(LogAndroid, Log, TEXT("  %s: %s"), *MapIt.Key, *MapIt.Value);
+			UE_LOGF(LogAndroid, Log, "  %ls: %ls", *MapIt.Key, *MapIt.Value);
 		}
 
 		const FString& DeviceMake = AndroidParams.FindByHashChecked(GetTypeHash(FAndroidProfileSelectorSourceProperties::SRC_DeviceMake), FAndroidProfileSelectorSourceProperties::SRC_DeviceMake);
@@ -133,14 +133,14 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 				if (DeviceModel == TEXT("HPE device"))
 				{
 					ProfileName = TEXT("Android_PC_Emulator");
-					UE_LOG(LogAndroid, Log, TEXT("Forced Profile: [Android_PC_Emulator]"));
+					UE_LOGF(LogAndroid, Log, "Forced Profile: [Android_PC_Emulator]");
 					return ProfileName;
 				}
 				
 				if (AndroidParams.FindByHashChecked(GetTypeHash(FAndroidProfileSelectorSourceProperties::SRC_GPUFamily), FAndroidProfileSelectorSourceProperties::SRC_GPUFamily).StartsWith(TEXT("Android Emulator")))
 				{
 					ProfileName = TEXT("Android_Emulator");
-					UE_LOG(LogAndroid, Log, TEXT("Forced Profile: [Android_Emulator]"));
+					UE_LOGF(LogAndroid, Log, "Forced Profile: [Android_Emulator]");
 					return ProfileName;
 				}
 			}
@@ -152,13 +152,13 @@ FString const FAndroidDeviceProfileSelectorRuntimeModule::GetRuntimeDeviceProfil
 		if (ConfigProfile != nullptr)
 		{
 			ProfileName = *ConfigProfile;
-			UE_LOG(LogAndroid, Log, TEXT("Using ConfigRules Profile: [%s]"), *ProfileName);
+			UE_LOGF(LogAndroid, Log, "Using ConfigRules Profile: [%ls]", *ProfileName);
 		}
 		else
 		{
 			// Find a match with the DeviceProfiles matching rules
 			ProfileName = FAndroidDeviceProfileSelector::FindMatchingProfile(ProfileName);
-			UE_LOG(LogAndroid, Log, TEXT("Selected Device Profile: [%s]"), *ProfileName);
+			UE_LOGF(LogAndroid, Log, "Selected Device Profile: [%ls]", *ProfileName);
 		}
 	}
 

@@ -183,7 +183,7 @@ namespace UE::DMX::GDTF
 		}
 		else
 		{
-			UE_LOG(LogDMXGDTF, Warning, TEXT("Failed to write DateTime to GDTF description. Current values do not form a valid DateTime"));
+			UE_LOGF(LogDMXGDTF, Warning, "Failed to write DateTime to GDTF description. Current values do not form a valid DateTime");
 		}
 
 		return *this;

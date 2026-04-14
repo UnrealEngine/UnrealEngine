@@ -911,7 +911,7 @@ void FConcertServerWorkspace::SetEndpoint(const FGuid& InEndpointId, const FConc
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set endpoint '%s' on live session '%s': %s"), *InEndpointId.ToString(), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set endpoint '%ls' on live session '%ls': %ls", *InEndpointId.ToString(), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -926,7 +926,7 @@ void FConcertServerWorkspace::SendSyncEndpointEvent(const FGuid& InTargetEndpoin
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to get endpoint '%s' from live session '%s': %s"), *InSyncEndpointId.ToString(), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to get endpoint '%ls' from live session '%ls': %ls", *InSyncEndpointId.ToString(), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -945,7 +945,7 @@ void FConcertServerWorkspace::AddConnectionActivity(const FConcertSyncConnection
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set connection activity '%s' on live session '%s': %s"), *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set connection activity '%ls' on live session '%ls': %ls", *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -961,7 +961,7 @@ void FConcertServerWorkspace::SendSyncConnectionActivityEvent(const FGuid& InTar
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to get connection activity '%s' from live session '%s': %s"), *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to get connection activity '%ls' from live session '%ls': %ls", *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -980,7 +980,7 @@ void FConcertServerWorkspace::AddLockActivity(const FConcertSyncLockActivity& In
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set lock activity '%s' on live session '%s': %s"), *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set lock activity '%ls' on live session '%ls': %ls", *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -996,7 +996,7 @@ void FConcertServerWorkspace::SendSyncLockActivityEvent(const FGuid& InTargetEnd
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to get lock activity '%s' from live session '%s': %s"), *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to get lock activity '%ls' from live session '%ls': %ls", *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1019,7 +1019,7 @@ void FConcertServerWorkspace::AddTransactionActivity(const FConcertSyncTransacti
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set transaction activity '%s' on live session '%s': %s"), *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set transaction activity '%ls' on live session '%ls': %ls", *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1044,7 +1044,7 @@ TOptional<FConcertWorkspaceSyncActivityEvent> FConcertServerWorkspace::SyncTrans
 
 		if (!LiveSession->GetSessionDatabase().GetTransactionEvent(SyncActivity.EventId, SyncActivity.EventData, bMetaDataOnly))
 		{
-			UE_LOG(LogConcert, Error, TEXT("Failed to get transaction event '%s' from live session '%s': %s"), *LexToString(SyncActivity.EventId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+			UE_LOGF(LogConcert, Error, "Failed to get transaction event '%ls' from live session '%ls': %ls", *LexToString(SyncActivity.EventId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 		}
 
 		FConcertWorkspaceSyncActivityEvent SyncEvent;
@@ -1054,7 +1054,7 @@ TOptional<FConcertWorkspaceSyncActivityEvent> FConcertServerWorkspace::SyncTrans
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to get transaction activity '%s' from live session '%s': %s"), *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to get transaction activity '%ls' from live session '%ls': %ls", *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 	return {};
 }
@@ -1092,7 +1092,7 @@ void FConcertServerWorkspace::AddPackageActivity(const FConcertSyncActivity& InP
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set package activity '%s' on live session '%s': %s"), *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set package activity '%ls' on live session '%ls': %ls", *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1121,8 +1121,8 @@ TOptional<FConcertWorkspaceSyncActivityEvent> FConcertServerWorkspace::MakeSyncA
 
 			if (!LiveSession->GetSessionDatabase().GetPackageEvent(SyncActivity.EventId, FillPackageEventFn) || FillPackageEventResponseCode == EConcertSessionResponseCode::Failed)
 			{
-				UE_LOG(LogConcert, Error,
-					   TEXT("Failed to get package event '%s' from live session '%s': %s"),
+				UE_LOGF(LogConcert, Error,
+					   "Failed to get package event '%ls' from live session '%ls': %ls",
 					   *LexToString(SyncActivity.EventId),
 					   *LiveSession->GetSession().GetName(),
 					   *LiveSession->GetSessionDatabase().GetLastError());
@@ -1130,7 +1130,7 @@ TOptional<FConcertWorkspaceSyncActivityEvent> FConcertServerWorkspace::MakeSyncA
 		}
 		else if (!LiveSession->GetSessionDatabase().GetPackageEventMetaData(SyncActivity.EventId, SyncActivity.EventData.PackageRevision, SyncActivity.EventData.Package.Info))
 		{
-			UE_LOG(LogConcert, Error, TEXT("Failed to get package event '%s' from live session '%s': %s"),
+			UE_LOGF(LogConcert, Error, "Failed to get package event '%ls' from live session '%ls': %ls",
 				   *LexToString(SyncActivity.EventId),
 				   *LiveSession->GetSession().GetName(),
 				   *LiveSession->GetSessionDatabase().GetLastError());
@@ -1143,7 +1143,7 @@ TOptional<FConcertWorkspaceSyncActivityEvent> FConcertServerWorkspace::MakeSyncA
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to get package activity '%s' from live session '%s': %s"),
+		UE_LOGF(LogConcert, Error, "Failed to get package activity '%ls' from live session '%ls': %ls",
 			   *LexToString(InSyncActivityId),
 			   *LiveSession->GetSession().GetName(),
 			   *LiveSession->GetSessionDatabase().GetLastError());
@@ -1188,7 +1188,7 @@ void FConcertServerWorkspace::OnAddReplicationActivity(const int64 ActivityId, c
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to set replication activity '%s' on live session '%s': %s"), *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to set replication activity '%ls' on live session '%ls': %ls", *LexToString(ActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}	
 }
 
@@ -1204,7 +1204,7 @@ void FConcertServerWorkspace::SendSyncReplicationActivityEvent(const FGuid& InTa
 	}
 	else
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to get replication activity '%s' from live session '%s': %s"), *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to get replication activity '%ls' from live session '%ls': %ls", *LexToString(InSyncActivityId), *LiveSession->GetSession().GetName(), *LiveSession->GetSessionDatabase().GetLastError());
 	}
 }
 
@@ -1223,7 +1223,7 @@ void FConcertServerWorkspace::PostActivityAdded(const int64 InActivityId)
 			{
 				check(ActivitySummary.GetStruct()->IsChildOf(FConcertSyncActivitySummary::StaticStruct()));
 				const FConcertSyncActivitySummary* ActivitySummaryPtr = (FConcertSyncActivitySummary*)ActivitySummary.GetStructMemory();
-				UE_LOG(LogConcert, Display, TEXT("Endpoint '%s' produced activity '%s': %s"), *Activity.EndpointId.ToString(), *LexToString(Activity.ActivityId), *ActivitySummaryPtr->ToDisplayText(FText::AsCultureInvariant(EndpointData.ClientInfo.DisplayName)).ToString());
+				UE_LOGF(LogConcert, Display, "Endpoint '%ls' produced activity '%ls': %ls", *Activity.EndpointId.ToString(), *LexToString(Activity.ActivityId), *ActivitySummaryPtr->ToDisplayText(FText::AsCultureInvariant(EndpointData.ClientInfo.DisplayName)).ToString());
 			}
 		}
 	}

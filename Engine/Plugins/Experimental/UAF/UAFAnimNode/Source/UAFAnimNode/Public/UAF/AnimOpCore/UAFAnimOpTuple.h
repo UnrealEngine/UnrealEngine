@@ -76,7 +76,7 @@ namespace UE::UAF
 			{
 				if (EvaluationStack.Num() < AnimOp.GetNumInputs()) [[unlikely]]
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Too few inputs provided, AnimOp will be skipped."));
+					UE_LOGF(LogAnimation, Warning, "Too few inputs provided, AnimOp will be skipped.");
 					return;
 				}
 

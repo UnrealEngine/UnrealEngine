@@ -882,7 +882,7 @@ namespace PlmXml
 		}
 		else
 		{
-			UE_LOG(LogDatasmithPlmXmlImport, Warning, TEXT("ProductInstance with id='%s' has partRef that doesn't refer to an existing ProductRevisionView"), *InstanceId)
+			UE_LOGF(LogDatasmithPlmXmlImport, Warning, "ProductInstance with id='%ls' has partRef that doesn't refer to an existing ProductRevisionView", *InstanceId)
 		}
 	}
 
@@ -930,7 +930,7 @@ namespace PlmXml
 
 					if (!ParsedPlmXml.DataSetNodes.Contains(DataSetId.Value))
 					{
-						UE_LOG(LogDatasmithPlmXmlImport, Warning, TEXT("DataSet with id='%s' referenced but not present in PLMXML"), *DataSetId.Value)
+						UE_LOGF(LogDatasmithPlmXmlImport, Warning, "DataSet with id='%ls' referenced but not present in PLMXML", *DataSetId.Value)
 					}
 					else
 					{
@@ -945,7 +945,7 @@ namespace PlmXml
 						{
 							if (!ParsedPlmXml.ExternalFileNodes.Contains(ExternalFileId.Value))
 							{
-								UE_LOG(LogDatasmithPlmXmlImport, Warning, TEXT("ExternalFile with id='%s' referenced but not present in PLMXML"), *ExternalFileId.Value)
+								UE_LOGF(LogDatasmithPlmXmlImport, Warning, "ExternalFile with id='%ls' referenced but not present in PLMXML", *ExternalFileId.Value)
 							}
 							else
 							{
@@ -1058,7 +1058,7 @@ namespace PlmXml
 									TSharedPtr<PlmXml::FImportedInstanceTreeNode>* Ptr = FoundImportedInstanceTreeNode->ChildInstances.Find(InstanceRef.Value);
 									if (!ensure(Ptr))
 									{
-										UE_LOG(LogDatasmithPlmXmlImport, Warning, TEXT("instanceRef '%s' doesn't correspond any ProductInstance"), *InstanceRef.Value);
+										UE_LOGF(LogDatasmithPlmXmlImport, Warning, "instanceRef '%ls' doesn't correspond any ProductInstance", *InstanceRef.Value);
 									}
 									else
 									{
@@ -1143,7 +1143,7 @@ namespace PlmXml
 		const FXmlNode* ProductDefNode = RootNode->FindChildNode("ProductDef");
 		if (!ProductDefNode)
 		{
-			UE_LOG(LogDatasmithPlmXmlImport, Warning, TEXT("PlmXml file has no ProductDef tag"));
+			UE_LOGF(LogDatasmithPlmXmlImport, Warning, "PlmXml file has no ProductDef tag");
 			return false;
 		}
 
@@ -1151,7 +1151,7 @@ namespace PlmXml
 		const FXmlNode* InstanceGraphNode = ProductDefNode->FindChildNode("InstanceGraph");
 		if (!InstanceGraphNode)
 		{
-			UE_LOG(LogDatasmithPlmXmlImport, Warning, TEXT("PlmXml file has no InstanceGraph node"));
+			UE_LOGF(LogDatasmithPlmXmlImport, Warning, "PlmXml file has no InstanceGraph node");
 			return false;
 		}
 
@@ -1172,7 +1172,7 @@ namespace PlmXml
 
 		if (!ImportContext.InstanceGraphRootRefs.Num())
 		{
-			UE_LOG(LogDatasmithPlmXmlImport, Warning, TEXT("PlmXml file has no rootRefs node"));
+			UE_LOGF(LogDatasmithPlmXmlImport, Warning, "PlmXml file has no rootRefs node");
 			return false;
 		}
 
@@ -1228,14 +1228,14 @@ bool FDatasmithPlmXmlImporter::OpenFile(const FString& InFilePath, const FDatasm
 
 	if (!PlmxmlFile.LoadFile(InFilePath))
 	{
-		UE_LOG(LogDatasmithPlmXmlImport, Error, TEXT("Couldn't open PlmXml file: %s"), *PlmxmlFile.GetLastError());
+		UE_LOGF(LogDatasmithPlmXmlImport, Error, "Couldn't open PlmXml file: %ls", *PlmxmlFile.GetLastError());
 		return false;
 	}
 
 	const FXmlNode* RootNode = PlmxmlFile.GetRootNode();
 	if (!RootNode)
 	{
-		UE_LOG(LogDatasmithPlmXmlImport, Error, TEXT("PlmXml file has no Root node"));
+		UE_LOGF(LogDatasmithPlmXmlImport, Error, "PlmXml file has no Root node");
 		return false;
 	}
 

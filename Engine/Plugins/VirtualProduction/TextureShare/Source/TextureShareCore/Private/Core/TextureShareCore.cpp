@@ -160,7 +160,7 @@ bool FTextureShareCore::LockInterprocessMemory(const uint32 MaxMillisecondsToWai
 		}
 
 		// Error. Process dead inside lock, so unlock and try again
-		UE_LOG(LogTextureShareCore, Error, TEXT("MemoryMutex deadlock. released"));
+		UE_LOGF(LogTextureShareCore, Error, "MemoryMutex deadlock. released");
 		InterprocessMemoryMutex->UnlockMutex();
 
 		if (InterprocessMemoryMutex->LockMutex(MaxMillisecondsToWait))
@@ -168,7 +168,7 @@ bool FTextureShareCore::LockInterprocessMemory(const uint32 MaxMillisecondsToWai
 			return true;
 		}
 
-		UE_LOG(LogTextureShareCore, Error, TEXT("MemoryMutex deadlock#2 in-row. Disable mem access"));
+		UE_LOGF(LogTextureShareCore, Error, "MemoryMutex deadlock#2 in-row. Disable mem access");
 
 		return false;
 	}
@@ -193,7 +193,7 @@ bool FTextureShareCore::InitializeInterprocessMemory()
 		InterprocessMemoryMutex = MakeShared<FTextureShareCoreInterprocessMutex, ESPMode::ThreadSafe>();
 		if (!InterprocessMemoryMutex.IsValid() || !InterprocessMemoryMutex->InitializeInterprocessMutex(InterprocessMemoryMutexName))
 		{
-			UE_LOG(LogTextureShareCore, Error, TEXT("Can't initialize process shared memory mutex"));
+			UE_LOGF(LogTextureShareCore, Error, "Can't initialize process shared memory mutex");
 
 			InterprocessMemoryMutex.Reset();
 
@@ -219,7 +219,7 @@ bool FTextureShareCore::InitializeInterprocessMemory()
 
 			if (!bResult)
 			{
-				UE_LOG(LogTextureShareCore, Error, TEXT("Can't initialize shared memory region"));
+				UE_LOGF(LogTextureShareCore, Error, "Can't initialize shared memory region");
 
 			InterprocessMemoryRegion.Reset();
 			InterprocessMemoryMutex.Reset();
@@ -231,7 +231,7 @@ bool FTextureShareCore::InitializeInterprocessMemory()
 	return true;
 }
 
-	UE_LOG(LogTextureShareCore, Error, TEXT("Can't lock process shared memory mutex"));
+	UE_LOGF(LogTextureShareCore, Error, "Can't lock process shared memory mutex");
 
 	return false;
 }
@@ -251,7 +251,7 @@ TSharedPtr<ITextureShareCoreObject, ESPMode::ThreadSafe> FTextureShareCore::GetO
 	{
 		if (InShareName.IsEmpty())
 		{
-			UE_LOG(LogTextureShareCore, Error, TEXT("GetGetOrCreate: the name is empty"));
+			UE_LOGF(LogTextureShareCore, Error, "GetGetOrCreate: the name is empty");
 
 			return nullptr;
 		}
@@ -271,13 +271,13 @@ TSharedPtr<ITextureShareCoreObject, ESPMode::ThreadSafe> FTextureShareCore::GetO
 		if (NewTextureShareCoreObject.IsValid() && NewTextureShareCoreObject->IsActive())
 		{
 			Objects.Add(ShareNameLwr, NewTextureShareCoreObject);
-			UE_LOG(LogTextureShareCore, Verbose, TEXT("Created object: '%s'"), *InShareName);
+			UE_LOGF(LogTextureShareCore, Verbose, "Created object: '%ls'", *InShareName);
 
 			return NewTextureShareCoreObject;
 		}
 
 		NewTextureShareCoreObject.Reset();
-		UE_LOG(LogTextureShareCore, Error, TEXT("Create Object: the object with name '%s' not created"), *InShareName);
+		UE_LOGF(LogTextureShareCore, Error, "Create Object: the object with name '%ls' not created", *InShareName);
 	}
 
 	return nullptr;
@@ -292,7 +292,7 @@ bool FTextureShareCore::RemoveCoreObject(const FString& InShareName)
 {
 	if (!InShareName.IsEmpty() && Objects.Remove(InShareName.ToLower()) > 0)
 	{
-		UE_LOG(LogTextureShareCore, Verbose, TEXT("Removed object '%s'"), *InShareName);
+		UE_LOGF(LogTextureShareCore, Verbose, "Removed object '%ls'", *InShareName);
 
 		return true;
 	}

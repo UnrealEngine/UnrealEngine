@@ -144,7 +144,7 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 
 		if (Mode.Get() == nullptr)
 		{
-			UE_LOG(LogChaosMover, Warning, TEXT("Invalid Movement Mode type '%s' detected. Mover actor will not function correctly."), *ModeName.ToString());
+			UE_LOGF(LogChaosMover, Warning, "Invalid Movement Mode type '%ls' detected. Mover actor will not function correctly.", *ModeName.ToString());
 			continue;
 		}
 
@@ -419,13 +419,13 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeSte
 				{
 					if (const FChaosMoverLaunchInputs* NetLaunchInputs = NetInputCmd.InputCollection.FindDataByType<FChaosMoverLaunchInputs>())
 					{
-						UE_LOG(LogTemp, Warning, TEXT("Removed Launch. Frame=%u, Value=%s"), TimeStep.ServerFrame, *NetLaunchInputs->LaunchVelocityOrImpulse.ToCompactString());
+						UE_LOGF(LogTemp, Warning, "Removed Launch. Frame=%u, Value=%ls", TimeStep.ServerFrame, *NetLaunchInputs->LaunchVelocityOrImpulse.ToCompactString());
 						NetInputCmd.InputCollection.RemoveDataByType(FChaosMoverLaunchInputs::StaticStruct());
 					}
 
 					if (const FChaosMoverLaunchInputs* LocalLaunchInputs = InputData.InputCmd.InputCollection.FindDataByType<FChaosMoverLaunchInputs>())
 					{
-						UE_LOG(LogTemp, Warning, TEXT("Added Launch. Frame=%u, Value=%s"), TimeStep.ServerFrame, *LocalLaunchInputs->LaunchVelocityOrImpulse.ToCompactString());
+						UE_LOGF(LogTemp, Warning, "Added Launch. Frame=%u, Value=%ls", TimeStep.ServerFrame, *LocalLaunchInputs->LaunchVelocityOrImpulse.ToCompactString());
 						FChaosMoverLaunchInputs& LaunchInputs = NetInputCmd.InputCollection.FindOrAddMutableDataByType<FChaosMoverLaunchInputs>();
 						LaunchInputs = *LocalLaunchInputs;
 					}
@@ -1367,7 +1367,7 @@ void UChaosMoverSimulation::SetControlledParticleKinematic()
 			if (ControlledRigidParticle->UpdateKinematicFromSimulation() == true)
 			{
 				// Should we instead call SetUpdateKinematicFromSimulation on the GT when some of the modes may animate kinematically?
-				UE_LOG(LogChaosMover, Warning, TEXT("The updated component for %s is not set to Update Kinematic from Simulation but is being moved kinematically"), *GetClass()->GetName());
+				UE_LOGF(LogChaosMover, Warning, "The updated component for %ls is not set to Update Kinematic from Simulation but is being moved kinematically", *GetClass()->GetName());
 			}
 		}
 	}

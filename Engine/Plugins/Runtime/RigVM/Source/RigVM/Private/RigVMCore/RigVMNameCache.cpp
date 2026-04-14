@@ -349,7 +349,7 @@ bool FRigVMNameCache::CheckCacheSize() const
 {
 	if(CVarRigVMNameCacheMaxSize.GetValueOnAnyThread() == NameCache.Num() || CVarRigVMNameCacheMaxSize.GetValueOnAnyThread() == BoolCache.Num())
 	{
-		UE_LOG(LogRigVM, Warning, TEXT("FRigVMNameCache exceeded maximum size of %d. You can change it using the 'RigVM.NameCacheMaxSize' console variable."), CVarRigVMNameCacheMaxSize.GetValueOnAnyThread());
+		UE_LOGF(LogRigVM, Warning, "FRigVMNameCache exceeded maximum size of %d. You can change it using the 'RigVM.NameCacheMaxSize' console variable.", CVarRigVMNameCacheMaxSize.GetValueOnAnyThread());
 		return false;
 	}
 	return true;

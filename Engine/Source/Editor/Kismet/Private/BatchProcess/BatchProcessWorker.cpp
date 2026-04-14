@@ -91,14 +91,14 @@ bool FBatchProcessWorker::LaunchLocalCoordinator(const FString& Command, FString
 	const bool bBindSuccessful = LocalCoordinatorSocket->Bind(*ListenAddr);
 	if(!bBindSuccessful)
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("Failed to bind debug coordinator listener"));
+		UE_LOGF(LogBatchProcess, Error, "Failed to bind debug coordinator listener");
 		return false;
 	}
 
 	const bool bListenSuccessful = LocalCoordinatorSocket->Listen(UE::Private::MaxDebugConnections);
 	if(!bListenSuccessful)
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("Failed to listen for debug coordinator"));
+		UE_LOGF(LogBatchProcess, Error, "Failed to listen for debug coordinator");
 		return false;
 	}
 
@@ -109,12 +109,12 @@ bool FBatchProcessWorker::LaunchLocalCoordinator(const FString& Command, FString
 	{
 		if((StartTime + Timeout) < FPlatformTime::Seconds())
 		{
-			UE_LOG(LogBatchProcess, Error, TEXT("Timed out waiting for debug coordinator to start"));
+			UE_LOGF(LogBatchProcess, Error, "Timed out waiting for debug coordinator to start");
 			return false;
 		}
 		else if(!FPlatformProcess::IsProcRunning(LocalCoordinator))
 		{
-			UE_LOG(LogBatchProcess, Error, TEXT("Debug coordinator exited unexpectedly"));
+			UE_LOGF(LogBatchProcess, Error, "Debug coordinator exited unexpectedly");
 			return false;
 		}
 
@@ -267,7 +267,7 @@ bool FBatchProcessWorker::PerformWork(const FString& CoordinatorAddrStr, int32 W
 			// and the socket send above succeeded against buffered data.
 			if (CoordinatorPid != 0 && !FPlatformProcess::IsApplicationRunning(CoordinatorPid))
 			{
-				UE_LOG(LogBatchProcess, Warning, TEXT("Coordinator process has exited; shutting down"));
+				UE_LOGF(LogBatchProcess, Warning, "Coordinator process has exited; shutting down");
 				HandleCleanup();
 				ClientState = EClientState::Error;
 				return false;
@@ -298,7 +298,7 @@ bool FBatchProcessWorker::PerformWork(const FString& CoordinatorAddrStr, int32 W
 	RootObject->SetBoolField(TEXT("Shutdown"), true);
 	if (!UE::Private::BatchProcessSocketHelpers::SendJsonValue(*ClientSocket, RootObject))
 	{
-		UE_LOG(LogBatchProcess, Warning, TEXT("Failed to send shutdown message to coordinator"));
+		UE_LOGF(LogBatchProcess, Warning, "Failed to send shutdown message to coordinator");
 	}
 
 	ClientSocket->Close();
@@ -313,14 +313,14 @@ bool FBatchProcessWorker::RunSingleCommand(const FString& JobJson)
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(JobJson);
 	if (!FJsonSerializer::Deserialize(Reader, Value) || !Value.IsValid())
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("--singlecommand: failed to parse JSON"));
+		UE_LOGF(LogBatchProcess, Error, "--singlecommand: failed to parse JSON");
 		return false;
 	}
 
 	const TSharedPtr<FJsonObject>* RootObjPtr;
 	if (!Value->TryGetObject(RootObjPtr))
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("--singlecommand: JSON root must be an object"));
+		UE_LOGF(LogBatchProcess, Error, "--singlecommand: JSON root must be an object");
 		return false;
 	}
 	const FJsonObject& RootObj = **RootObjPtr;
@@ -328,14 +328,14 @@ bool FBatchProcessWorker::RunSingleCommand(const FString& JobJson)
 	FString FunctionPath;
 	if (!RootObj.TryGetStringField(TEXT("Function"), FunctionPath))
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("--singlecommand: missing 'function' field"));
+		UE_LOGF(LogBatchProcess, Error, "--singlecommand: missing 'function' field");
 		return false;
 	}
 
 	const TArray<TSharedPtr<FJsonValue>>* ArgumentsArray;
 	if (!RootObj.TryGetArrayField(TEXT("Arguments"), ArgumentsArray) || ArgumentsArray->IsEmpty())
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("--singlecommand: missing or empty 'arguments' array"));
+		UE_LOGF(LogBatchProcess, Error, "--singlecommand: missing or empty 'arguments' array");
 		return false;
 	}
 
@@ -343,7 +343,7 @@ bool FBatchProcessWorker::RunSingleCommand(const FString& JobJson)
 	const UFunction* ResolvedFunction = FunctionSoftPtr.LoadSynchronous();
 	if (!ResolvedFunction)
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("--singlecommand: failed to resolve function: %s"), *FunctionPath);
+		UE_LOGF(LogBatchProcess, Error, "--singlecommand: failed to resolve function: %ls", *FunctionPath);
 		return false;
 	}
 
@@ -364,7 +364,7 @@ bool FBatchProcessWorker::RunSingleCommand(const FString& JobJson)
 		{
 			GLog->FlushThreadedLogs();
 			GLog->RemoveOutputDevice(&Capture);
-			UE_LOG(LogBatchProcess, Error, TEXT("--singlecommand: failed to parse argument: %s"), *FailReason.ToString());
+			UE_LOGF(LogBatchProcess, Error, "--singlecommand: failed to parse argument: %ls", *FailReason.ToString());
 			return false;
 		}
 		CDO->ProcessEvent(const_cast<UFunction*>(ResolvedFunction), ArgScope.GetStructMemory());
@@ -397,7 +397,7 @@ bool FBatchProcessWorker::Connect(const FString& CoordinatorAddrStr, int32 Worke
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	if (!SocketSubsystem)
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("No socket subsystem available"));
+		UE_LOGF(LogBatchProcess, Error, "No socket subsystem available");
 		return false;
 	}
 
@@ -409,14 +409,14 @@ bool FBatchProcessWorker::Connect(const FString& CoordinatorAddrStr, int32 Worke
 	CoordinatorAddr->SetPort(UE::Private::BatchProcessSocketHelpers::DefaultPortNumber);
 	if (!bIpValid)
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("Invalid coordinator IP: %s"), *CoordinatorAddrStr);
+		UE_LOGF(LogBatchProcess, Error, "Invalid coordinator IP: %ls", *CoordinatorAddrStr);
 		return false;
 	}
 
 	ClientSocket = SocketSubsystem->CreateSocket(NAME_Stream, UE::Private::BatchWorkerName, CoordinatorAddr->GetProtocolType());
 	if (!ClientSocket->Connect(*CoordinatorAddr))
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("Failed to connect to coordinator at %s"), *CoordinatorAddrStr);
+		UE_LOGF(LogBatchProcess, Error, "Failed to connect to coordinator at %ls", *CoordinatorAddrStr);
 		SocketSubsystem->DestroySocket(ClientSocket);
 		ClientSocket = nullptr;
 		return false;
@@ -424,7 +424,7 @@ bool FBatchProcessWorker::Connect(const FString& CoordinatorAddrStr, int32 Worke
 
 	if (!UE::Private::BatchProcessSocketHelpers::SendUint32(*ClientSocket, WorkerId))
 	{
-		UE_LOG(LogBatchProcess, Error, TEXT("Failed to send handshake ID to coordinator"));
+		UE_LOGF(LogBatchProcess, Error, "Failed to send handshake ID to coordinator");
 		SocketSubsystem->DestroySocket(ClientSocket);
 		ClientSocket = nullptr;
 		return false;

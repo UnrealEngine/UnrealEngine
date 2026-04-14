@@ -522,7 +522,7 @@ void FLiveLinkMessageBusSource::ResequenceAndPushFrame(const FLiveLinkSubjectKey
 
 			if (bShouldResync)
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Resequencer [%s] RESYNC: FrameId=%d (was %d), SceneTime=%d+%.4f - Flushing %d buffered frames"),
+				UE_LOGF(LogLiveLink, Warning, "Resequencer [%ls] RESYNC: FrameId=%d (was %d), SceneTime=%d+%.4f - Flushing %d buffered frames",
 					*SubjectKey.SubjectName.ToString(),
 					IncomingData->FrameId,
 					Resequencer.LastDeliveredFrameId.GetValue(),
@@ -740,7 +740,7 @@ void FLiveLinkMessageBusSource::FFrameResequencer::AddFrame(FLiveLinkFrameDataSt
 	if (IsFrameTooLate(Frame))
 	{
 		DroppedLateFrameCount++;
-		UE_LOG(LogLiveLink, Verbose, TEXT("Dropped late frame (already delivered later frame)"));
+		UE_LOGF(LogLiveLink, Verbose, "Dropped late frame (already delivered later frame)");
 		return;
 	}
 
@@ -805,7 +805,7 @@ bool FLiveLinkMessageBusSource::FFrameResequencer::TryPopNextFrame(FLiveLinkFram
 	// Check for buffer overflow
 	if (BufferedFrames.Num() >= MaxBufferSize)
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Resequencer buffer overflow (%d frames), flushing oldest"), BufferedFrames.Num());
+		UE_LOGF(LogLiveLink, Verbose, "Resequencer buffer overflow (%d frames), flushing oldest", BufferedFrames.Num());
 
 		PopOldestByBufferedTime();
 
@@ -821,7 +821,7 @@ bool FLiveLinkMessageBusSource::FFrameResequencer::TryPopNextFrame(FLiveLinkFram
 	// Check for timeout
 	if (CurrentTime - OldestFrameBufferTime > MaxWaitTimeSeconds)
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Resequencer timeout (%.3fs), flushing %d frames"), CurrentTime - OldestFrameBufferTime, BufferedFrames.Num());
+		UE_LOGF(LogLiveLink, Verbose, "Resequencer timeout (%.3fs), flushing %d frames", CurrentTime - OldestFrameBufferTime, BufferedFrames.Num());
 
 		PopOldestByBufferedTime();
 

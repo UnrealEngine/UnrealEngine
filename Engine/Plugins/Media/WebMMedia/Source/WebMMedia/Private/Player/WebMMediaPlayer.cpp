@@ -205,7 +205,7 @@ bool FWebMMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/
 	// open the media
 	if (!Url.StartsWith(TEXT("file://")))
 	{
-		UE_LOG(LogWebMMedia, Error, TEXT("Not supported URL: %s"), *Url);
+		UE_LOGF(LogWebMMedia, Error, "Not supported URL: %ls", *Url);
 		return false;
 	}
 
@@ -215,7 +215,7 @@ bool FWebMMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/
 	MkvReader.Reset(new FMkvFileReader());
 	if (!MkvReader->Open(*FilePath))
 	{
-		UE_LOG(LogWebMMedia, Error, TEXT("Failed opening video file: %s"), *FilePath);
+		UE_LOGF(LogWebMMedia, Error, "Failed opening video file: %ls", *FilePath);
 		return false;
 	}
 
@@ -223,7 +223,7 @@ bool FWebMMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/
 	{
 		MkvReader.Reset();
 
-		UE_LOG(LogWebMMedia, Error, TEXT("Error parsing matroska file: %s"), *FilePath);
+		UE_LOGF(LogWebMMedia, Error, "Error parsing matroska file: %ls", *FilePath);
 		return false;
 	}
 
@@ -836,7 +836,7 @@ bool FWebMMediaPlayer::SelectTrack(EMediaTrackType InTrackType, int32 InTrackInd
 			auto DefDurNanos = VideoTrack->GetDefaultDuration();
 			if (DefDurNanos == 0)
 			{
-				UE_LOG(LogWebMMedia, Error, TEXT("Video track default duration not present in file"));
+				UE_LOGF(LogWebMMedia, Error, "Video track default duration not present in file");
 			}
 			VideoFrameRate.Numerator = ETimespan::TicksPerSecond;
 			VideoFrameRate.Denominator = DefDurNanos / 100;
@@ -938,7 +938,7 @@ bool FWebMMediaPlayer::Seek(const FTimespan& InNewTime, const FMediaSeekParams& 
 {
 	if (CurrentState == EMediaState::Closed || CurrentState == EMediaState::Error)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("Cannot seek while closed or in error state"));
+		UE_LOGF(LogWebMMedia, Warning, "Cannot seek while closed or in error state");
 		return false;
 	}
 	SeekToTime = InNewTime;
@@ -1033,7 +1033,7 @@ bool FWebMMediaPlayer::MkvRead()
 	int32 NumOfTracks = Tracks->GetTracksCount();
 	if (NumOfTracks == 0)
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("File doesn't have any tracks"));
+		UE_LOGF(LogWebMMedia, Warning, "File doesn't have any tracks");
 		return false;
 	}
 
@@ -1050,7 +1050,7 @@ bool FWebMMediaPlayer::MkvRead()
 			}
 			else
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("File contains unsupported video track %d: %s"), i, UTF8_TO_TCHAR(Track->GetCodecId()));
+				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported video track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
 				continue;
 			}
 		}
@@ -1062,20 +1062,20 @@ bool FWebMMediaPlayer::MkvRead()
 			}
 			else
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("File contains unsupported audio track %d: %s"), i, UTF8_TO_TCHAR(Track->GetCodecId()));
+				UE_LOGF(LogWebMMedia, Warning, "File contains unsupported audio track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
 				continue;
 			}
 		}
 		else
 		{
-			UE_LOG(LogWebMMedia, Warning, TEXT("File contains unsupported track %d: %s"), i, UTF8_TO_TCHAR(Track->GetCodecId()));
+			UE_LOGF(LogWebMMedia, Warning, "File contains unsupported track %d: %ls", i, UTF8_TO_TCHAR(Track->GetCodecId()));
 			continue;
 		}
 	}
 
 	if (VideoTracks.IsEmpty() && AudioTracks.IsEmpty())
 	{
-		UE_LOG(LogWebMMedia, Warning, TEXT("File doesn't have usable video or audio."));
+		UE_LOGF(LogWebMMedia, Warning, "File doesn't have usable video or audio.");
 		return false;
 	}
 	return true;
@@ -1105,7 +1105,7 @@ void FWebMMediaPlayer::MkvSeekToNextValidBlock()
 		{
 			if (MkvCurrentCluster->GetFirst(MkvCurrentBlockEntry) != 0)
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("Something went wrong while seeking"));
+				UE_LOGF(LogWebMMedia, Warning, "Something went wrong while seeking");
 				bFileError = true;
 				return;
 			}
@@ -1114,7 +1114,7 @@ void FWebMMediaPlayer::MkvSeekToNextValidBlock()
 		{
 			if (MkvCurrentCluster->GetNext(MkvCurrentBlockEntry, MkvCurrentBlockEntry) != 0)
 			{
-				UE_LOG(LogWebMMedia, Warning, TEXT("Something went wrong while seeking"));
+				UE_LOGF(LogWebMMedia, Warning, "Something went wrong while seeking");
 				bFileError = true;
 				return;
 			}

@@ -51,7 +51,7 @@ void UMediaBundleTimeSynchronizationSource::PostEditChangeProperty(FPropertyChan
 			if (SynchronizableMediaSource == nullptr || !SynchronizableMediaSource->bUseTimeSynchronization)
 			{
 				// Warn the user that the MediaSource they just added isn't set for using time synchronization
-				UE_LOG(LogMediaFrameworkUtilities, Warning, TEXT("MediaSource '%s' doesn't have the option to use time synchronization enabled."), *MediaBundle->MediaSource->GetName());
+				UE_LOGF(LogMediaFrameworkUtilities, Warning, "MediaSource '%ls' doesn't have the option to use time synchronization enabled.", *MediaBundle->MediaSource->GetName());
 			}
 		}
 	}
@@ -177,21 +177,21 @@ bool UMediaBundleTimeSynchronizationSource::Open(const FTimeSynchronizationOpenD
 			UTimeSynchronizableMediaSource* SynchronizableMediaSource = TimeSynchronizationSource::GetTimeSynchronizableMediaSource(MediaBundle);
 			if (bUseForSynchronization && (SynchronizableMediaSource == nullptr || !SynchronizableMediaSource->bUseTimeSynchronization))
 			{
-				UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("MediaBundle '%s' doesn't support timecode synchronization"), *MediaBundle->GetName());
+				UE_LOGF(LogMediaFrameworkUtilities, Error, "MediaBundle '%ls' doesn't support timecode synchronization", *MediaBundle->GetName());
 			}
 			else
 			{
 				bResult = MediaBundle->OpenMediaSource();
 				if (!bResult)
 				{
-					UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("MediaBundle '%s' could not be started."), *MediaBundle->GetName());
+					UE_LOGF(LogMediaFrameworkUtilities, Error, "MediaBundle '%ls' could not be started.", *MediaBundle->GetName());
 				}
 				else
 				{
 					const auto& Player = MediaPlayer->GetPlayerFacade()->GetPlayer();
 					if (!Player.IsValid())
 					{
-						UE_LOG(LogMediaFrameworkUtilities, Error, TEXT("Player, for MediaBundle '%s', is invalid."), *MediaBundle->GetName());
+						UE_LOGF(LogMediaFrameworkUtilities, Error, "Player, for MediaBundle '%ls', is invalid.", *MediaBundle->GetName());
 						MediaBundle->CloseMediaSource();
 					}
 				}

@@ -178,7 +178,7 @@ TFuture<TArray<FStormSyncFileDependency>> FStormSyncCoreUtils::GetAvaFileDepende
 
 		if (!GetAvaFileDependenciesForPackages(PackageNames, FileDependencies, ErrorText, bInShouldValidatePackages))
 		{
-			UE_LOG(LogStormSyncCore, Error, TEXT("FStormSyncCoreUtils::GetAvaFileDependenciesAsync - Error: %s"), *ErrorText.ToString());
+			UE_LOGF(LogStormSyncCore, Error, "FStormSyncCoreUtils::GetAvaFileDependenciesAsync - Error: %ls", *ErrorText.ToString());
 			return FileDependencies;
 		}
 
@@ -278,12 +278,12 @@ bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, F
 	TArray64<uint8> ChunkBuffer;
 	ChunkBuffer.SetNumUninitialized(UE::StormSyncCore::Private::GetChunkBufferSize());
 
-	UE_LOG(LogStormSyncCore, Display, TEXT("FStormSyncCoreUtils::CreatePakBuffer - Creating Pak file for %d files."), PackageNames.Num());
+	UE_LOGF(LogStormSyncCore, Display, "FStormSyncCoreUtils::CreatePakBuffer - Creating Pak file for %d files.", PackageNames.Num());
 	
 	for (const FName& PackageName : PackageNames)
 	{
 		const FString PackageNameStr = PackageName.ToString();
-		UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::CreatePakBuffer - Handle `%s` file to add."), *PackageNameStr);
+		UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::CreatePakBuffer - Handle `%ls` file to add.", *PackageNameStr);
 
 		FString PackageFilepath;
 		if (!FPackageName::DoesPackageExist(PackageNameStr, &PackageFilepath))
@@ -324,7 +324,7 @@ bool FStormSyncCoreUtils::CreatePakBuffer(const TArray<FName>& InPackageNames, F
 		}
 	}
 
-	UE_LOG(LogStormSyncCore, Display, TEXT("Added %d files to %s, %lld bytes total, time %.2lfs."), FileCount, *OutPakArchive.GetArchiveName(), OutPakArchive.Tell() - StartOffset, FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogStormSyncCore, Display, "Added %d files to %ls, %lld bytes total, time %.2lfs.", FileCount, *OutPakArchive.GetArchiveName(), OutPakArchive.Tell() - StartOffset, FPlatformTime::Seconds() - StartTime);
 
 	return true;
 }
@@ -333,11 +333,11 @@ bool FStormSyncCoreUtils::ExtractPakBuffer(FArchive& InPakArchive, const FStormS
 {
 	if (!InPakArchive.IsLoading())
 	{
-		UE_LOG(LogStormSyncCore, Error, TEXT("FStormSyncCoreUtils:ExtractPakBuffer Cannot Extract package from non-reader archive \"%s\""), *InPakArchive.GetArchiveName());
+		UE_LOGF(LogStormSyncCore, Error, "FStormSyncCoreUtils:ExtractPakBuffer Cannot Extract package from non-reader archive \"%ls\"", *InPakArchive.GetArchiveName());
 		return false;
 	}
 	
-	UE_LOG(LogStormSyncCore, Display, TEXT("FStormSyncCoreUtils:ExtractPakBuffer Extracting package from archive of size: %lld"), InPakArchive.TotalSize());
+	UE_LOGF(LogStormSyncCore, Display, "FStormSyncCoreUtils:ExtractPakBuffer Extracting package from archive of size: %lld", InPakArchive.TotalSize());
 
 	bool bSuccess = true;
 
@@ -347,7 +347,7 @@ bool FStormSyncCoreUtils::ExtractPakBuffer(FArchive& InPakArchive, const FStormS
 	// Notify pack extraction process is starting
 	InExtractArgs.OnPakPreExtract.ExecuteIfBound(FileCount);
 
-	UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils:ExtractPakBuffer FileCount: %d"), FileCount);
+	UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils:ExtractPakBuffer FileCount: %d", FileCount);
 
 	TArray64<uint8> ChunkBuffer;
 	ChunkBuffer.SetNumUninitialized(UE::StormSyncCore::Private::GetChunkBufferSize());
@@ -461,7 +461,7 @@ FString FStormSyncCoreUtils::GetHumanReadableByteSize(uint64 InSize)
 
 TArray<FStormSyncFileModifierInfo> FStormSyncCoreUtils::GetSyncFileModifiers(const TArray<FName>& InPackageNames, const TArray<FStormSyncFileDependency>& InRemoteDependencies)
 {
-	UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::GetSyncFileModifiers - InPackageNames: %d, InRemoteDependencies: %d"), InPackageNames.Num(), InRemoteDependencies.Num());
+	UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::GetSyncFileModifiers - InPackageNames: %d, InRemoteDependencies: %d", InPackageNames.Num(), InRemoteDependencies.Num());
 
 	// If provided package names is empty, early out
 	if (InPackageNames.IsEmpty())
@@ -493,7 +493,7 @@ TArray<FStormSyncFileModifierInfo> FStormSyncCoreUtils::GetSyncFileModifiers(con
 			FStormSyncFileModifierInfo Modifier;
 			Modifier.ModifierOperation = EStormSyncModifierOperation::Missing;
 			Modifier.FileDependency = LocalDependency;
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tAdding Modifier: %s"), *Modifier.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tAdding Modifier: %ls", *Modifier.ToString());
 			Modifiers.Add(Modifier);
 		}
 	}
@@ -521,7 +521,7 @@ TArray<FStormSyncFileModifierInfo> FStormSyncCoreUtils::GetSyncFileModifiers(con
 			FStormSyncFileModifierInfo Modifier;
 			Modifier.ModifierOperation = EStormSyncModifierOperation::Addition;
 			Modifier.FileDependency = RemoteDependency;
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tAdding Modifier: %s"), *Modifier.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tAdding Modifier: %ls", *Modifier.ToString());
 			Modifiers.Add(Modifier);
 
 			continue;
@@ -537,19 +537,19 @@ TArray<FStormSyncFileModifierInfo> FStormSyncCoreUtils::GetSyncFileModifiers(con
 		// Check against FileSize
 		if (MatchingDependency->FileSize != RemoteDependency.FileSize)
 		{
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::GetSyncFileModifiers - Handle %s"), *RemoteDependency.PackageName.ToString());
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tLocal: %s"), *MatchingDependency->ToString());
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tRemote: %s"), *RemoteDependency.ToString());
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tDirty because of mismatch filesize %lld vs %lld"), MatchingDependency->FileSize, RemoteDependency.FileSize);
+			UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::GetSyncFileModifiers - Handle %ls", *RemoteDependency.PackageName.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tLocal: %ls", *MatchingDependency->ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tRemote: %ls", *RemoteDependency.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tDirty because of mismatch filesize %lld vs %lld", MatchingDependency->FileSize, RemoteDependency.FileSize);
 			bIsDirty = true;
 		}
 		// Check against File Hash
 		else if (MatchingDependency->FileHash != RemoteDependency.FileHash)
 		{
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::GetSyncFileModifiers - Handle %s"), *RemoteDependency.PackageName.ToString());
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tLocal: %s"), *MatchingDependency->ToString());
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tRemote: %s"), *RemoteDependency.ToString());
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tDirty because of mismatch file hash %s vs %s"), *MatchingDependency->FileHash, *RemoteDependency.FileHash);
+			UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::GetSyncFileModifiers - Handle %ls", *RemoteDependency.PackageName.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tLocal: %ls", *MatchingDependency->ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tRemote: %ls", *RemoteDependency.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tDirty because of mismatch file hash %ls vs %ls", *MatchingDependency->FileHash, *RemoteDependency.FileHash);
 			bIsDirty = true;
 		}
 
@@ -559,7 +559,7 @@ TArray<FStormSyncFileModifierInfo> FStormSyncCoreUtils::GetSyncFileModifiers(con
 			FStormSyncFileModifierInfo Modifier;
 			Modifier.ModifierOperation = EStormSyncModifierOperation::Overwrite;
 			Modifier.FileDependency = *MatchingDependency;
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("\tAdding Modifier: %s"), *Modifier.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "\tAdding Modifier: %ls", *Modifier.ToString());
 			Modifiers.Add(Modifier);
 		}
 	}
@@ -573,14 +573,14 @@ void FStormSyncCoreUtils::RecursiveGetDependencies(const FName& InPackageName, T
 	TArray<FAssetData> Assets;
 	if (!GetAssetData(InPackageName.ToString(), Assets, Dependencies))
 	{
-		UE_LOG(LogStormSyncCore, Warning, TEXT("FStormSyncCoreUtils::RecursiveGetDependencies - GetAssetData failed to load assets for %s"), *InPackageName.ToString());
+		UE_LOGF(LogStormSyncCore, Warning, "FStormSyncCoreUtils::RecursiveGetDependencies - GetAssetData failed to load assets for %ls", *InPackageName.ToString());
 		return;
 	}
 
 	for (const FName& Dependency : Dependencies)
 	{
 		const FString DependencyName = Dependency.ToString();
-		UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::RecursiveGetDependencies - Gather dependencies for %s"), *DependencyName);
+		UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::RecursiveGetDependencies - Gather dependencies for %ls", *DependencyName);
 
 		if (IsValidDependency(DependencyName))
 		{
@@ -595,7 +595,7 @@ void FStormSyncCoreUtils::RecursiveGetDependencies(const FName& InPackageName, T
 
 bool FStormSyncCoreUtils::IsValidDependency(const FString& InDependencyName)
 {
-	UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::IsValidDependency - Check dependency (%s)"), *InDependencyName);
+	UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::IsValidDependency - Check dependency (%ls)", *InDependencyName);
 
 	const UStormSyncCoreSettings* Settings = GetDefault<UStormSyncCoreSettings>();
 	check(Settings);
@@ -603,7 +603,7 @@ bool FStormSyncCoreUtils::IsValidDependency(const FString& InDependencyName)
 	// Filter out any references outside of /Game if user opted to only export /Game content
 	if (Settings->bExportOnlyGameContent && !InDependencyName.StartsWith(TEXT("/Game")))
 	{
-		UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::IsValidDependency - Filter out dependency \"%s\". Ignored by bExportOnlyGameContent setting"), *InDependencyName);
+		UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::IsValidDependency - Filter out dependency \"%ls\". Ignored by bExportOnlyGameContent setting", *InDependencyName);
 		return false;
 	}
 
@@ -616,7 +616,7 @@ bool FStormSyncCoreUtils::IsValidDependency(const FString& InDependencyName)
 	{
 		if (InDependencyName.StartsWith(IgnoredPackageName.ToString()))
 		{
-			UE_LOG(LogStormSyncCore, Verbose, TEXT("FStormSyncCoreUtils::IsValidDependency - Filter out dependency \"%s\". Ignored by \"%s\" IgnoredPackages setting"), *InDependencyName, *IgnoredPackageName.ToString());
+			UE_LOGF(LogStormSyncCore, Verbose, "FStormSyncCoreUtils::IsValidDependency - Filter out dependency \"%ls\". Ignored by \"%ls\" IgnoredPackages setting", *InDependencyName, *IgnoredPackageName.ToString());
 			return false;
 		}
 	}

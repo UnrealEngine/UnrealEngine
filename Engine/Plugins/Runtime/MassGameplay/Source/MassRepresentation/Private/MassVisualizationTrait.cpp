@@ -73,7 +73,7 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 	UMassRepresentationSubsystem* RepresentationSubsystem = Cast<UMassRepresentationSubsystem>(World.GetSubsystemBase(RepresentationSubsystemClass));
 	if (RepresentationSubsystem == nullptr && !BuildContext.IsInspectingData())
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Expecting a valid class for the representation subsystem"));
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation subsystem");
 		RepresentationSubsystem = UWorld::GetSubsystem<UMassRepresentationSubsystem>(&World);
 		check(RepresentationSubsystem);
 	}
@@ -85,7 +85,7 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 
 	if (!Params.RepresentationActorManagementClass)
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Expecting a valid class for the representation actor management"));
+		UE_LOGF(LogMassRepresentation, Error, "Expecting a valid class for the representation actor management");
 	}
 
 	FMassRepresentationFragment& RepresentationFragment = BuildContext.AddFragment_GetRef<FMassRepresentationFragment>();
@@ -225,9 +225,9 @@ bool UMassVisualizationTrait::ValidateParams() const
 				{
 					bIssuesFound = true;
 
-					UE_LOG(LogMassRepresentation, Error, TEXT("Trait %s is using StaticMeshInstance representation type for "
-						"LODRepresentation[%s] while the trait's StaticMeshInstanceDesc is not valid (has no Meshes). Entities "
-						"won't be visible at this LOD level.")
+					UE_LOGF(LogMassRepresentation, Error, "Trait %ls is using StaticMeshInstance representation type for "
+						"LODRepresentation[%ls] while the trait's StaticMeshInstanceDesc is not valid (has no Meshes). Entities "
+						"won't be visible at this LOD level."
 						, *GetPathName(), *UEnum::GetValueAsString(EMassLOD::Type(LODIndex)));
 				}
 			}

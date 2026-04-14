@@ -52,7 +52,7 @@ bool USteamNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 	ISocketSubsystem* SocketSubsystem = GetSocketSubsystem();
 	if (SocketSubsystem == NULL)
 	{
-		UE_LOG(LogNet, Warning, TEXT("Unable to find socket subsystem"));
+		UE_LOGF(LogNet, Warning, "Unable to find socket subsystem");
 		Error = TEXT("Unable to find socket subsystem");
 		return false;
 	}
@@ -71,7 +71,7 @@ bool USteamNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNotify, con
 
 	int32 AttemptPort = LocalAddr->GetPort();
 	int32 BoundPort = SocketSubsystem->BindNextPort(GetSocket(), *LocalAddr, MaxPortCountToTry + 1, 1);
-	UE_LOG(LogNet, Display, TEXT("%s bound to port %d"), *GetName(), BoundPort);
+	UE_LOGF(LogNet, Display, "%ls bound to port %d", *GetName(), BoundPort);
 	// Success.
 	return true;
 }

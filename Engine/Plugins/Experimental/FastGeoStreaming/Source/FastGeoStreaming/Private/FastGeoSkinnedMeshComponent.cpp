@@ -141,7 +141,7 @@ FPrimitiveSceneProxy* FFastGeoSkinnedMeshComponentBase::CreateSceneProxy(ESceneP
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogFastGeoStreaming, Verbose, TEXT("Skipping CreateSceneProxy for FastGeoSkinnedMeshComponent of %s (component PSOs are still compiling)"), *GetOwnerComponentCluster()->GetName());
+		UE_LOGF(LogFastGeoStreaming, Verbose, "Skipping CreateSceneProxy for FastGeoSkinnedMeshComponent of %ls (component PSOs are still compiling)", *GetOwnerComponentCluster()->GetName());
 		if (OutError)
 		{
 			*OutError = ESceneProxyCreationError::WaitingPSOs;

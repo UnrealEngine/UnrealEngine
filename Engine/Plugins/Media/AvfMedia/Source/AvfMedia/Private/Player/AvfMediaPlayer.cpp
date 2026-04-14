@@ -696,7 +696,7 @@ bool FAvfMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/)
 	// open media file
 	if (nsMediaUrl == nil)
 	{
-		UE_LOG(LogAvfMedia, Error, TEXT("Failed to open Media file: %s"), *Url);
+		UE_LOGF(LogAvfMedia, Error, "Failed to open Media file: %ls", *Url);
 
 		return false;
 	}
@@ -718,7 +718,7 @@ bool FAvfMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/)
 
 	if (!MediaPlayer)
 	{
-		UE_LOG(LogAvfMedia, Error, TEXT("Failed to create instance of an AVPlayer"));
+		UE_LOGF(LogAvfMedia, Error, "Failed to create instance of an AVPlayer");
 		return false;
 	}
 
@@ -742,7 +742,7 @@ bool FAvfMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/)
 
 	if (PlayerItem == nil)
 	{
-		UE_LOG(LogAvfMedia, Error, TEXT("Failed to open player item with Url: %s"), *Url);
+		UE_LOGF(LogAvfMedia, Error, "Failed to open player item with Url: %ls", *Url);
 		return false;
 	}
 
@@ -769,7 +769,7 @@ bool FAvfMediaPlayer::Open(const FString& Url, const IMediaOptions* /*Options*/)
 			NSDictionary *userInfo = [Error userInfo];
 			NSString *errstr = [[userInfo objectForKey : NSUnderlyingErrorKey] localizedDescription];
 
-			UE_LOG(LogAvfMedia, Warning, TEXT("Failed to load video tracks. [%s]"), *FString(errstr));
+			UE_LOGF(LogAvfMedia, Warning, "Failed to load video tracks. [%ls]", *FString(errstr));
 
 			PlayerTasks.Enqueue([this]()
 			{

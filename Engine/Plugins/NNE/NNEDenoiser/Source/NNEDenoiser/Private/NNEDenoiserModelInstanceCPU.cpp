@@ -27,31 +27,31 @@ namespace UE::NNEDenoiser::Private
 		TWeakInterfacePtr<INNERuntimeCPU> Runtime = UE::NNE::GetRuntime<INNERuntimeCPU>(RuntimeName);
 		if (!Runtime.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model instance. No CPU runtime '%s' found. Valid CPU runtimes are: "), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model instance. No CPU runtime '%ls' found. Valid CPU runtimes are: ", *RuntimeName);
 			for (const FString& Name : UE::NNE::GetAllRuntimeNames<INNERuntimeCPU>())
 			{
-				UE_LOG(LogNNEDenoiser, Log, TEXT("- %s"), *Name);
+				UE_LOGF(LogNNEDenoiser, Log, "- %ls", *Name);
 			}
 			return {};
 		}
 
 		if (Runtime->CanCreateModelCPU(&ModelData) != INNERuntimeCPU::ECanCreateModelCPUStatus::Ok)
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("%s on CPU can not create model"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "%ls on CPU can not create model", *RuntimeName);
 			return {};
 		}
 
 		TSharedPtr<UE::NNE::IModelCPU> Model = Runtime->CreateModelCPU(&ModelData);
 		if (!Model.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model using %s on CPU"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model using %ls on CPU", *RuntimeName);
 			return {};
 		}
 
 		TSharedPtr<UE::NNE::IModelInstanceCPU> ModelInstance = Model->CreateModelInstanceCPU();
 		if (!ModelInstance.IsValid())
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model instance using %s on CPU"), *RuntimeName);
+			UE_LOGF(LogNNEDenoiser, Log, "Could not create model instance using %ls on CPU", *RuntimeName);
 			return {};
 		}
 
@@ -157,7 +157,7 @@ namespace UE::NNEDenoiser::Private
 #if WITH_EDITOR
 		FilterExecuteTime += FPlatformTime::Cycles64();
 		const double FilterExecuteTimeMS = 1000.0 * FPlatformTime::ToSeconds64(FilterExecuteTime);
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Denoised on CPU in %.2f ms"), FilterExecuteTimeMS);
+		UE_LOGF(LogNNEDenoiser, Log, "Denoised on CPU in %.2f ms", FilterExecuteTimeMS);
 #endif
 		});
 

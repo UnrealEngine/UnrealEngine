@@ -185,7 +185,7 @@ void SetValueOnSelectedItems(
 			
 			if (!IsValid(ObjectToModify))
 			{
-				UE_LOG(LogObjectMixerEditor, Warning, TEXT("%hs: Row '%s' has no valid associated object to modify."), __FUNCTION__, *SelectedRow->GetDisplayString());
+				UE_LOGF(LogObjectMixerEditor, Warning, "%s: Row '%ls' has no valid associated object to modify.", __FUNCTION__, *SelectedRow->GetDisplayString());
 				continue;
 			}
 

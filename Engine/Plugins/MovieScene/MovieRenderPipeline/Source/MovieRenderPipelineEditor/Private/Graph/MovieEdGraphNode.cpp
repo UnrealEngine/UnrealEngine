@@ -196,7 +196,7 @@ EMovieGraphValueType UMoviePipelineEdGraphNodeBase::GetValueTypeFromPinType(cons
 		return *FoundValueType;
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Unable to convert pin type: category [%s], sub-category [%s]"), *InPinType.PinCategory.ToString(), *InPinType.PinSubCategory.ToString());
+	UE_LOGF(LogMovieRenderPipeline, Warning, "Unable to convert pin type: category [%ls], sub-category [%ls]", *InPinType.PinCategory.ToString(), *InPinType.PinSubCategory.ToString());
 	return EMovieGraphValueType::None;
 }
 
@@ -667,7 +667,7 @@ void UMoviePipelineEdGraphNodeBase::PostLoad()
 		// This should really be a warning, but currently you cannot delete an invalid node. So even if a user bypasses/disconnects an invalid node,
 		// they'll see this warning every time they render, which isn't ideal. There will be plenty of other warnings/errors that show up if they
 		// do not bypass the node.
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Found an invalid node during PostLoad(). It's probably from a plugin which is not currently loaded."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Found an invalid node during PostLoad(). It's probably from a plugin which is not currently loaded.");
 		return;
 	}
 

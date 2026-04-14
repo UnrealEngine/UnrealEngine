@@ -155,8 +155,8 @@ TArray<UClass*> UToolsetLibrary::GetDerivedClasses(UClass* BaseClass)
 			}
 			else
 			{
-				UE_LOG(LogToolsetRegistry, Warning,
-					TEXT("Unable to load subclass: %s"), *DerivedName.ToString());
+				UE_LOGF(LogToolsetRegistry, Warning,
+					"Unable to load subclass: %ls", *DerivedName.ToString());
 			}
 		}
 	}

@@ -173,7 +173,7 @@ bool FAvaOutlinerModifierDropHandler::DropModifiersInActor(AActor* InActor, EIte
 		return false;
 	}
 
-	UE_LOG(LogAvaOutlinerModifierDropHandler, Log, TEXT("Dropping %i modifier(s) on actor %s (Clone)")
+	UE_LOGF(LogAvaOutlinerModifierDropHandler, Log, "Dropping %i modifier(s) on actor %ls (Clone)"
 		, CloneModifiers.Num()
 		, *InActor->GetActorNameOrLabel());
 
@@ -201,7 +201,7 @@ bool FAvaOutlinerModifierDropHandler::DropModifiersInActor(AActor* InActor, EIte
 
 		if (!FailReason.IsEmpty())
 		{
-			UE_LOG(LogAvaOutlinerModifierDropHandler, Warning, TEXT("Dropping %i modifier(s) on actor %s (Clone) failed with reason : %s"),
+			UE_LOGF(LogAvaOutlinerModifierDropHandler, Warning, "Dropping %i modifier(s) on actor %ls (Clone) failed with reason : %ls",
 				CloneModifiers.Num(),
 				*InActor->GetActorNameOrLabel(),
 				*FailReason.ToString());
@@ -239,7 +239,7 @@ bool FAvaOutlinerModifierDropHandler::DropModifiersInModifier(UActorModifierCore
 
 	if (!MoveModifiers.IsEmpty())
 	{
-		UE_LOG(LogAvaOutlinerModifierDropHandler, Log, TEXT("Dropping %i modifier(s) %s modifier %s on actor %s (Move)")
+		UE_LOGF(LogAvaOutlinerModifierDropHandler, Log, "Dropping %i modifier(s) %ls modifier %ls on actor %ls (Move)"
 		, MoveModifiers.Num()
 		, Position == EActorModifierCoreStackPosition::After ? TEXT("after") : TEXT("before")
 		, *InTargetModifier->GetModifierName().ToString()
@@ -255,7 +255,7 @@ bool FAvaOutlinerModifierDropHandler::DropModifiersInModifier(UActorModifierCore
 	}
 	else if (!CloneModifiers.IsEmpty())
 	{
-		UE_LOG(LogAvaOutlinerModifierDropHandler, Log, TEXT("Dropping %i modifier(s) %s modifier %s on actor %s (Clone)")
+		UE_LOGF(LogAvaOutlinerModifierDropHandler, Log, "Dropping %i modifier(s) %ls modifier %ls on actor %ls (Clone)"
 		, CloneModifiers.Num()
 		, Position == EActorModifierCoreStackPosition::After ? TEXT("after") : TEXT("before")
 		, *InTargetModifier->GetModifierName().ToString()
@@ -283,7 +283,7 @@ bool FAvaOutlinerModifierDropHandler::DropModifiersInModifier(UActorModifierCore
 
 	if (!FailReason.IsEmpty())
 	{
-		UE_LOG(LogAvaOutlinerModifierDropHandler, Warning, TEXT("Dropping %i modifier(s) %s modifier %s on actor %s (%s) failed with reason : %s")
+		UE_LOGF(LogAvaOutlinerModifierDropHandler, Warning, "Dropping %i modifier(s) %ls modifier %ls on actor %ls (%ls) failed with reason : %ls"
 			, MoveModifiers.IsEmpty() ? CloneModifiers.Num() : MoveModifiers.Num()
 			, Position == EActorModifierCoreStackPosition::After ? TEXT("after") : TEXT("before")
 			, *InTargetModifier->GetModifierName().ToString()

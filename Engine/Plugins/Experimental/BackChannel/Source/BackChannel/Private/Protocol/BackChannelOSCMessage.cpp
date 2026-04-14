@@ -72,7 +72,7 @@ int FBackChannelOSCMessage::Read(const TCHAR* InName, FString& Value)
 	{
 		if (TagIndex == TagString.Len())
 		{
-			UE_LOG(LogBackChannel, Warning, TEXT("OSCMessage(%s): no more tags to read (expected 's', have %d tags). This can happen when the sender uses an older protocol version."), *Address, TagString.Len());
+			UE_LOGF(LogBackChannel, Warning, "OSCMessage(%ls): no more tags to read (expected 's', have %d tags). This can happen when the sender uses an older protocol version.", *Address, TagString.Len());
 			return 1;
 		}
 
@@ -80,7 +80,7 @@ int FBackChannelOSCMessage::Read(const TCHAR* InName, FString& Value)
 
 		if (CurrentTag != 's')
 		{
-			UE_LOG(LogBackChannel, Error, TEXT("OSCMessage: Requested tag 's' but next tag was %c"), CurrentTag);
+			UE_LOGF(LogBackChannel, Error, "OSCMessage: Requested tag 's' but next tag was %c", CurrentTag);
 			return 1;
 		}
 
@@ -140,7 +140,7 @@ TCHAR FBackChannelOSCMessage::ReadTag(const TCHAR ExpectedTag, bool SuppressWarn
 {
 	if (TagIndex == TagString.Len())
 	{
-		UE_CLOG(!SuppressWarning, LogBackChannel, Error, TEXT("OSCMessage: Cannot read tag %c, no more tags!"), ExpectedTag);
+		UE_CLOGF(!SuppressWarning, LogBackChannel, Error, "OSCMessage: Cannot read tag %c, no more tags!", ExpectedTag);
 		return 0;
 	}
 
@@ -148,7 +148,7 @@ TCHAR FBackChannelOSCMessage::ReadTag(const TCHAR ExpectedTag, bool SuppressWarn
 
 	if (CurrentTag != ExpectedTag)
 	{
-		UE_CLOG(!SuppressWarning, LogBackChannel, Error, TEXT("OSCMessage: Requested tag %c but next tag was %c"), ExpectedTag, CurrentTag);
+		UE_CLOGF(!SuppressWarning, LogBackChannel, Error, "OSCMessage: Requested tag %c but next tag was %c", ExpectedTag, CurrentTag);
 		return 0;
 	}
 
@@ -209,7 +209,7 @@ int FBackChannelOSCMessage::Read(const TCHAR* InName, void* OutBlob, int32 MaxBl
 			{
 				// don't read any data, just skip it all so subsequent reads don't access duff data
 				BufferIndex += RoundedArgumentSize(OutBlobSize);
-				UE_LOG(LogBackChannel, Error, TEXT("OSCMessage: buffer for reading blob was too small. Blob: %d bytes, buffer: %d"), OutBlobSize, MaxBlobSize);
+				UE_LOGF(LogBackChannel, Error, "OSCMessage: buffer for reading blob was too small. Blob: %d bytes, buffer: %d", OutBlobSize, MaxBlobSize);
 			}
 		}
 

@@ -36,7 +36,7 @@ FTG_Name UTG_Node::GetNodeName() const
 #if WITH_EDITOR
 void UTG_Node::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	UE_LOG(LogTextureGraph, VeryVerbose, TEXT("UTG_Node::PostEditChangeProperty."));
+	UE_LOGF(LogTextureGraph, VeryVerbose, "UTG_Node::PostEditChangeProperty.");
 }
 
 void UTG_Node::PostEditUndo()
@@ -145,7 +145,7 @@ void UTG_Node::NotifyGraphOfNodeChange(bool bIsTweaking)
 
 void UTG_Node::OnExpressionChangedWithoutVar(const FPropertyChangedEvent& PropertyChangedEvent)
 {
-	UE_LOG(LogTextureGraph, Verbose, TEXT("UTG_Node::PropertyChangedEvent ChangeType: %d"), PropertyChangedEvent.ChangeType);
+	UE_LOGF(LogTextureGraph, Verbose, "UTG_Node::PropertyChangedEvent ChangeType: %d", PropertyChangedEvent.ChangeType);
 
 	if (PropertyChangedEvent.Property)
 	{
@@ -243,7 +243,7 @@ void UTG_Node::Serialize(FArchive& Ar)
 
 	if (!Expression)
 	{
-		UE_LOG(LogTextureGraph, Verbose, TEXT("    %s Node: NUll Expression???"),
+		UE_LOGF(LogTextureGraph, Verbose, "    %ls Node: NUll Expression???",
 			(Ar.IsSaving() ? TEXT("Saved") : TEXT("Loaded")));
 		Expression = NewObject<UTG_Expression_Null>(this, UTG_Expression_Null::StaticClass(), NAME_None, RF_Transactional);
 	}
@@ -278,7 +278,7 @@ void UTG_Node::Serialize(FArchive& Ar)
 		}
 	}
 
-	UE_LOG(LogTextureGraph, VeryVerbose, TEXT("    %s Node: %s"),
+	UE_LOGF(LogTextureGraph, VeryVerbose, "    %ls Node: %ls",
 		(Ar.IsSaving() ? TEXT("Saved") : TEXT("Loaded")),
 		*GetId().ToString());
 }
@@ -553,7 +553,7 @@ int UTG_Node::GetAllOutputValues(TArray<FTG_Variant>& OutVariants, TArray<FName>
 				}
 				else
 				{
-					UE_LOG(LogTextureGraph, Warning, TEXT("Output %s failed to collect as variant"), *(Pin->GetAliasName().ToString()));
+					UE_LOGF(LogTextureGraph, Warning, "Output %ls failed to collect as variant", *(Pin->GetAliasName().ToString()));
 				}
 			}
 			else
@@ -595,7 +595,7 @@ int UTG_Node::GetAllOutputValues(TArray<FTG_Texture>& OutTextures, TArray<FName>
 			}
 			else
 			{
-				UE_LOG(LogTextureGraph, Log, TEXT("Output %s failed to collect as Texture"), *(Pin->GetAliasName().ToString()));
+				UE_LOGF(LogTextureGraph, Log, "Output %ls failed to collect as Texture", *(Pin->GetAliasName().ToString()));
 			}
 		}
 	}

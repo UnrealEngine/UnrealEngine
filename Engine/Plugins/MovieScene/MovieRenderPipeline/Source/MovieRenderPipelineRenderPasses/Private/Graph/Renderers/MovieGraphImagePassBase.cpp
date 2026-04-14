@@ -312,7 +312,7 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToSceneView(TSharedRef<FS
 			const URendererSettings* RenderSettings = GetDefault<URendererSettings>();
 			if (RenderSettings->bDefaultFeatureAutoExposure != false)
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!"));
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Camera Auto Exposure Method not supported by one or more render passes. Change the Auto Exposure Method to Manual!");
 				View->FinalPostProcessSettings.AutoExposureMethod = EAutoExposureMethod::AEM_Manual;
 			}
 		}
@@ -322,12 +322,12 @@ void FMovieGraphImagePassBase::ApplyMovieGraphOverridesToSceneView(TSharedRef<FS
 		bool bMethodWasUnsupported = false;
 		if (View->AntiAliasingMethod == AAM_TemporalAA && !SupportsGen4TAA(View->GetShaderPlatform()))
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("TAA was requested but this hardware does not support it."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "TAA was requested but this hardware does not support it.");
 			bMethodWasUnsupported = true;
 		}
 		else if (View->AntiAliasingMethod == AAM_TSR && !SupportsTSR(View->GetShaderPlatform()))
 		{
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("TSR was requested but this hardware does not support it."));
+			UE_LOGF(LogMovieRenderPipeline, Error, "TSR was requested but this hardware does not support it.");
 			bMethodWasUnsupported = true;
 		}
 
@@ -728,7 +728,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 				}
 				else
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+					UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 					return;
 				}
 			}
@@ -747,7 +747,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 				}
 				else
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+					UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 					return;
 				}
 				// TODO: Produce a warning when this happens as it causes stretched Additional PPMs and the user won't know why.
@@ -769,7 +769,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 			const float ElapsedConvertMs = float((ResizeConvertEndTime - ResizeConvertBeginTime) * 1000.0f);
 			const float ElapsedResizeMs = float((FPlatformTime::Seconds() - ResizeConvertEndTime) * 1000.0f);
 
-			UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Resize Convert Time: %8.2fms Resize Time: %8.2fms"), ElapsedConvertMs, ElapsedResizeMs);
+			UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Resize Convert Time: %8.2fms Resize Time: %8.2fms", ElapsedConvertMs, ElapsedResizeMs);
 
 			SamplePixelData = MakeUnique<TImagePixelData<FLinearColor>>(FIntPoint(TargetSize.X, TargetSize.Y), MoveTemp(NewPixelData), SampleStatePayload);
 
@@ -777,9 +777,7 @@ void AccumulateSample_TaskThread(TUniquePtr<FImagePixelData>&& InPixelData, cons
 			RawSize = SamplePixelData->GetSize();
 
 			// TODO: We'd like to push this into a more central warning system so that we don't have to spam it every frame.
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT(
-				"'Additional Post Process Materials' do not support 'Aspect Ratio Constraint' or 'Screen Percentage'. The resulting data has been resized to match which may result in a stretched/squashed image."
-			));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "'Additional Post Process Materials' do not support 'Aspect Ratio Constraint' or 'Screen Percentage'. The resulting data has been resized to match which may result in a stretched/squashed image.");
 		}
 				
 		const FIntPoint TileSize = SampleStatePayload->UnpaddedTileSize;

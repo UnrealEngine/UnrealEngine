@@ -110,8 +110,8 @@ void ValidateTree(UAvaTransitionTree& InTransitionTree)
 	// Clear evaluators if not allowed.
 	if (!EditorData->Evaluators.IsEmpty() && !EditorData->Schema->AllowEvaluators())
 	{
-		UE_LOG(LogAvaEditorTransition, Warning
-			, TEXT("%s: Resetting Evaluators due to current schema restrictions.")
+		UE_LOGF(LogAvaEditorTransition, Warning
+			, "%ls: Resetting Evaluators due to current schema restrictions."
 			, *TreeDebugName);
 
 		EditorData->Evaluators.Reset();
@@ -123,8 +123,8 @@ void ValidateTree(UAvaTransitionTree& InTransitionTree)
 		// Clear enter conditions if not allowed.
 		if (!State.EnterConditions.IsEmpty() && !EditorData->Schema->AllowEnterConditions())
 		{
-			UE_LOG(LogAvaEditorTransition, Warning
-				, TEXT("%s: Resetting Enter Conditions in state %s due to current schema restrictions.")
+			UE_LOGF(LogAvaEditorTransition, Warning
+				, "%ls: Resetting Enter Conditions in state %ls due to current schema restrictions."
 				, *TreeDebugName
 				, *State.GetName());
 
@@ -137,8 +137,8 @@ void ValidateTree(UAvaTransitionTree& InTransitionTree)
 			if (!State.Tasks.IsEmpty())
 			{
 				State.Tasks.Reset();
-				UE_LOG(LogAvaEditorTransition, Warning
-					, TEXT("%s: Resetting Tasks in state %s due to current schema restrictions.")
+				UE_LOGF(LogAvaEditorTransition, Warning
+					, "%ls: Resetting Tasks in state %ls due to current schema restrictions."
 					, *TreeDebugName
 					, *State.GetName());
 			}
@@ -154,8 +154,8 @@ void ValidateTree(UAvaTransitionTree& InTransitionTree)
 			if (State.SingleTask.Node.IsValid())
 			{
 				State.SingleTask.Reset();
-				UE_LOG(LogAvaEditorTransition, Warning
-					, TEXT("%s: Resetting Single Task in state %s due to current schema restrictions.")
+				UE_LOGF(LogAvaEditorTransition, Warning
+					, "%ls: Resetting Single Task in state %ls due to current schema restrictions."
 					, *TreeDebugName
 					, *State.GetName());
 			}

@@ -3840,7 +3840,7 @@ bool ALandscape::RenderMergedTextureInternal(const FTransform& InRenderAreaWorld
 
 	if (!FApp::CanEverRender())
 	{
-		UE_LOG(LogLandscape, Log, TEXT("RenderMergedTexture : Cannot render anything on landscape (%s) : the app doesn't have a valid rendering device "), *GetFullName());
+		UE_LOGF(LogLandscape, Log, "RenderMergedTexture : Cannot render anything on landscape (%ls) : the app doesn't have a valid rendering device ", *GetFullName());
 		return false;
 	}
 

@@ -270,12 +270,12 @@ void FPCGManualEditPanelManager::ShowManualEditPanel(UPCGGraph* InGraph)
 		}
 		else
 		{
-			UE_LOG(LogPCGEditor, Warning, TEXT("[ManualEdit] ShowManualEditPanel: No active viewport"));
+			UE_LOGF(LogPCGEditor, Warning, "[ManualEdit] ShowManualEditPanel: No active viewport");
 		}
 	}
 	else
 	{
-		UE_LOG(LogPCGEditor, Warning, TEXT("[ManualEdit] ShowManualEditPanel: No LevelEditor found"));
+		UE_LOGF(LogPCGEditor, Warning, "[ManualEdit] ShowManualEditPanel: No LevelEditor found");
 	}
 }
 

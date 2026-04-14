@@ -43,7 +43,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::Run()
 	{
 		Video.PathType = FTakeMetadataPathUtils::DetectPathType(Video.Path);
 		FString PathTypeString = FTakeMetadataPathUtils::PathTypeToString(Video.PathType.GetValue());
-		UE_LOG(LogCaptureConvertVideoData, Display, TEXT("PathType for %s is unspecified, setting to detected type %s"), *Video.Path, *PathTypeString);
+		UE_LOGF(LogCaptureConvertVideoData, Display, "PathType for %ls is unspecified, setting to detected type %ls", *Video.Path, *PathTypeString);
 	}
 	else
 	{
@@ -253,7 +253,7 @@ FCaptureConvertVideoData::FResult FCaptureConvertVideoData::CopyData()
 	{
 		FText ExtensionPostfix = Video.Format.IsEmpty() ? FText() : FText::Format(LOCTEXT("CaptureConvertVideo_Extension", " with specified extension .{0}"), FText::FromString(Video.Format));
 		FText Message = FText::Format(LOCTEXT("CaptureConvertVideo_EmptyData", "Copy image data failed. No image data found at {0}{1}"), FText::FromString(VideoFolderPath), ExtensionPostfix);
-		UE_LOG(LogCaptureConvertVideoData, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogCaptureConvertVideoData, Error, "%ls", *Message.ToString());
 
 		return MakeError(MoveTemp(Message));
 	}

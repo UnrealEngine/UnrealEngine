@@ -22,7 +22,7 @@ void UMultiServerPeerConnection::InitClientBeacon()
 	BeaconClient = GetWorld()->SpawnActor<AMultiServerBeaconClient>(OwningNode->GetUserBeaconClass());
 	if (BeaconClient)
 	{
-		UE_LOG(LogMultiServerReplication, Verbose, TEXT("Created multiserver client beacon %s."), *BeaconClient->GetName());
+		UE_LOGF(LogMultiServerReplication, Verbose, "Created multiserver client beacon %ls.", *BeaconClient->GetName());
 
 		BeaconClient->OnHostConnectionFailure().BindUObject(this, &ThisClass::OnBeaconConnectionFailure);
 		BeaconClient->SetOwningNode(OwningNode);
@@ -33,13 +33,13 @@ void UMultiServerPeerConnection::InitClientBeacon()
 		}
 		else
 		{
-			UE_LOG(LogMultiServerReplication, Verbose, TEXT("Failed to get connection info for client beacon %s"), *BeaconClient->GetName());
+			UE_LOGF(LogMultiServerReplication, Verbose, "Failed to get connection info for client beacon %ls", *BeaconClient->GetName());
 			OnBeaconConnectionFailure();
 		}
 	}
 	else
 	{
-		UE_LOG(LogMultiServerReplication, Warning, TEXT("Failed to init MultiServer client beacon for %s"), ToCStr(RemoteAddress));
+		UE_LOGF(LogMultiServerReplication, Warning, "Failed to init MultiServer client beacon for %ls", ToCStr(RemoteAddress));
 		OnBeaconConnectionFailure();
 	}
 }
@@ -50,7 +50,7 @@ void UMultiServerPeerConnection::DestroyClientBeacon()
 
 	if (BeaconClient)
 	{
-		UE_LOG(LogMultiServerReplication, Verbose, TEXT("Destroying MultiServer beacon client."));
+		UE_LOGF(LogMultiServerReplication, Verbose, "Destroying MultiServer beacon client.");
 
 		BeaconClient->OnHostConnectionFailure().Unbind();
 
@@ -87,13 +87,13 @@ float UMultiServerPeerConnection::GetRetryDelay()
 
 void UMultiServerPeerConnection::OnBeaconConnectionFailure()
 {
-	UE_LOG(LogMultiServerReplication, Log, TEXT("MultiServer beacon connection failed."));
+	UE_LOGF(LogMultiServerReplication, Log, "MultiServer beacon connection failed.");
 
 	DestroyClientBeacon();
 
 	float Delay = GetRetryDelay();
 
-	UE_LOG(LogMultiServerReplication, Log, TEXT("MultiServer peer connect retry in %.2f seconds, attempt #%d"), Delay, ConnectAttemptNum);
+	UE_LOGF(LogMultiServerReplication, Log, "MultiServer peer connect retry in %.2f seconds, attempt #%d", Delay, ConnectAttemptNum);
 
 	UWorld* World = GetWorld();
 	if (World)

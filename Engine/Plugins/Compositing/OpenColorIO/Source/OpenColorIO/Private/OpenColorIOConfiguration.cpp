@@ -203,7 +203,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 				if (ColorSpaceIndex < 0)
 				{
 					// Name not found, therefore we don't need to re-add this colorspace.
-					UE_LOG(LogOpenColorIO, Display, TEXT("Removing %s, not found."), *ExistingColorSpace.ToString());
+					UE_LOGF(LogOpenColorIO, Display, "Removing %ls, not found.", *ExistingColorSpace.ToString());
 					continue;
 				}
 
@@ -235,7 +235,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 
 				if (!bDisplayViewFound)
 				{
-					UE_LOG(LogOpenColorIO, Display, TEXT("Removing %s, not found."), *ExistingDisplayView.ToString());
+					UE_LOGF(LogOpenColorIO, Display, "Removing %ls, not found.", *ExistingDisplayView.ToString());
 				}
 			}
 
@@ -267,7 +267,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 		}
 		else
 		{
-			UE_LOG(LogOpenColorIO, Verbose, TEXT("Reload skipped, no differences identified."));
+			UE_LOGF(LogOpenColorIO, Verbose, "Reload skipped, no differences identified.");
 		}
 	}
 	else
@@ -280,7 +280,7 @@ void UOpenColorIOConfiguration::ReloadExistingColorspaces(bool bForce)
 
 	if (!MarkPackageDirty())
 	{
-		UE_LOG(LogOpenColorIO, Display, TEXT("%s should be resaved for faster loads. Changes in the config or the library version were detected."), *GetPathName());
+		UE_LOGF(LogOpenColorIO, Display, "%ls should be resaved for faster loads. Changes in the config or the library version were detected.", *GetPathName());
 	}
 #endif
 }
@@ -422,7 +422,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 
 	if (HasTransform(InSourceColorSpace, InDestinationColorSpace))
 	{
-		UE_LOG(LogOpenColorIO, Log, TEXT("OCIOConfig already contains %s to %s transform."), *InSourceColorSpace, *InDestinationColorSpace);
+		UE_LOGF(LogOpenColorIO, Log, "OCIOConfig already contains %ls to %ls transform.", *InSourceColorSpace, *InDestinationColorSpace);
 		return;
 	}
 
@@ -435,7 +435,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Warning, TEXT("Could not create color space transform from %s to %s. Verify your OCIO config file, it may have errors in it."), *InSourceColorSpace, *InDestinationColorSpace);
+		UE_LOGF(LogOpenColorIO, Warning, "Could not create color space transform from %ls to %ls. Verify your OCIO config file, it may have errors in it.", *InSourceColorSpace, *InDestinationColorSpace);
 	}
 }
 
@@ -448,7 +448,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 
 	if (HasTransform(InSourceColorSpace, InDisplay, InView, InDirection))
 	{
-		UE_LOG(LogOpenColorIO, Log, TEXT("OCIOConfig already contains %s to %s-%s transform."), *InSourceColorSpace, *InDisplay, *InView);
+		UE_LOGF(LogOpenColorIO, Log, "OCIOConfig already contains %ls to %ls-%ls transform.", *InSourceColorSpace, *InDisplay, *InView);
 		return;
 	}
 
@@ -461,7 +461,7 @@ void UOpenColorIOConfiguration::CreateColorTransform(const FString& InSourceColo
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Warning, TEXT("Could not create color space transform from %s to %s - %s. Verify your OCIO config file, it may have errors in it."), *InSourceColorSpace, *InDisplay, *InView);
+		UE_LOGF(LogOpenColorIO, Warning, "Could not create color space transform from %ls to %ls - %ls. Verify your OCIO config file, it may have errors in it.", *InSourceColorSpace, *InDisplay, *InView);
 	}
 }
 
@@ -653,11 +653,11 @@ void UOpenColorIOConfiguration::LoadConfiguration()
 			StartDirectoryWatch(FilePath);
 		}
 
-		UE_LOG(LogOpenColorIO, Verbose, TEXT("Loaded OCIO configuration file %s"), *FilePath);
+		UE_LOGF(LogOpenColorIO, Verbose, "Loaded OCIO configuration file %ls", *FilePath);
 	}
 	else
 	{
-		UE_LOG(LogOpenColorIO, Error, TEXT("Could not load OCIO configuration file %s. Verify that the path is good or that the file is valid."), *FilePath);
+		UE_LOGF(LogOpenColorIO, Error, "Could not load OCIO configuration file %ls. Verify that the path is good or that the file is valid.", *FilePath);
 	}
 #endif //WITH_OCIO
 }
@@ -670,7 +670,7 @@ bool UOpenColorIOConfiguration::GetHash(FString& OutHash) const
 		const FString CacheID = Config->GetCacheID();
 		if (CacheID.IsEmpty())
 		{
-			UE_LOG(LogOpenColorIO, Warning, TEXT("Failed to get cache ID: forcing constant transform recreation. Please fix invalid config."));
+			UE_LOGF(LogOpenColorIO, Warning, "Failed to get cache ID: forcing constant transform recreation. Please fix invalid config.");
 			return false;
 		}
 

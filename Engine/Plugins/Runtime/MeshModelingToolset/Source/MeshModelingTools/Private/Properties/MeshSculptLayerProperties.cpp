@@ -205,7 +205,7 @@ bool UMeshSculptLayerProperties::RemoveLayerAtIndex(const int32 IndexOfLayerToRe
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(IndexOfLayerToRemove))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not removed. Invalid index: %d."), IndexOfLayerToRemove);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not removed. Invalid index: %d.", IndexOfLayerToRemove);
 		return false;
 	}
 
@@ -271,7 +271,7 @@ FName UMeshSculptLayerProperties::GetLayerName(const int32 InIndex)
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return NAME_None;
 	}
 	
@@ -304,7 +304,7 @@ void UMeshSculptLayerProperties::SetLayerName(const int32 InIndex, const FName I
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return;
 	}
 	
@@ -322,19 +322,19 @@ void UMeshSculptLayerProperties::MoveLayer(const int32 InInitIndex, int32 InTarg
 	
 	if (!LayerWeights.IsValidIndex(InInitIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not moved. Invalid source index, %d."), InInitIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not moved. Invalid source index, %d.", InInitIndex);
 		return;
 	}
 
 	if (!LayerWeights.IsValidIndex(InTargetIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not moved. Invalid target index, %d."), InTargetIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not moved. Invalid target index, %d.", InTargetIndex);
 		return;
 	}
 
 	if (InInitIndex == InTargetIndex)
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not moved. Source and target index cannot be the same."));
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not moved. Source and target index cannot be the same.");
 		return;
 	}
 	
@@ -355,7 +355,7 @@ void UMeshSculptLayerProperties::SetActiveLayer(const int32 InIndex)
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return;
 	}
 	// account for the locked base layers
@@ -381,7 +381,7 @@ void UMeshSculptLayerProperties::SetLayerWeight(const int32 InIndex, double InWe
 	// ensure the provided index is valid
 	if (!LayerWeights.IsValidIndex(InIndex))
 	{
-		UE_LOG(LogSculptLayerProps, Warning, TEXT("Sculpt Layer not found. Invalid index: %d."), InIndex);
+		UE_LOGF(LogSculptLayerProps, Warning, "Sculpt Layer not found. Invalid index: %d.", InIndex);
 		return;
 	}
 	

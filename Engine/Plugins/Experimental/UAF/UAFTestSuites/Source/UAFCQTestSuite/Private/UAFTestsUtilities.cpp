@@ -11,14 +11,14 @@ namespace UAFTestsUtilities
 	{
 		if (!InClass || !InFactory)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid pointer instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
 			return nullptr;
 		}
 		
 		UPackage* NewPackage = CreatePackage(nullptr);
 		if (!NewPackage)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Unable to create UPackage instance."));
+			UE_LOGF(LogTemp, Error, "Unable to create UPackage instance.");
 			return nullptr;			
 		}
 		
@@ -31,7 +31,7 @@ namespace UAFTestsUtilities
 	{		
 		if (!InParentGraph)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UEdGraph instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid UEdGraph instance provided.");
 			return nullptr;
 		}
 		
@@ -63,7 +63,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UUAFRigVMAsset instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 		
@@ -75,7 +75,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UUAFRigVMAsset instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 		
@@ -87,13 +87,13 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UUAFRigVMAsset instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid UUAFRigVMAsset instance provided.");
 			return nullptr;
 		}
 
 		if (!InSharedVariables)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UAnimNextSharedVariables instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid UAnimNextSharedVariables instance provided.");
 			return nullptr;
 		}
 		
@@ -105,7 +105,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InParentGraph)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid UEdGraph instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid UEdGraph instance provided.");
 			return nullptr;
 		}
 				
@@ -117,7 +117,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset || !InLibraryNode)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid pointer instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
 			return nullptr;
 		}
 
@@ -147,7 +147,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid pointer instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
 			return false;
 		}
 		
@@ -160,7 +160,7 @@ namespace UAFTestsUtilities
 	{
 		if (!InAnimNextAsset)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid pointer instance provided."));
+			UE_LOGF(LogTemp, Error, "Invalid pointer instance provided.");
 			return false;
 		}
 		

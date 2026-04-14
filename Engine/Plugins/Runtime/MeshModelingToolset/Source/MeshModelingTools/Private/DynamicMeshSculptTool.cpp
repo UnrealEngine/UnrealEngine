@@ -378,7 +378,7 @@ void UDynamicMeshSculptTool::Shutdown(EToolShutdownType ShutdownType)
 
 	if (ShutdownType == EToolShutdownType::Accept && AreAllTargetsValid() == false)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Tool Target has become Invalid (possibly it has been Force Deleted). Aborting Tool."));
+		UE_LOGF(LogTemp, Error, "Tool Target has become Invalid (possibly it has been Force Deleted). Aborting Tool.");
 		ShutdownType = EToolShutdownType::Cancel;
 	}
 
@@ -1497,7 +1497,7 @@ bool UDynamicMeshSculptTool::UpdateBrushPosition(const FRay& WorldRay)
 		break;
 
 	default:
-		UE_LOG(LogTemp, Warning, TEXT("UDynamicMeshSculptTool: unknown brush type in UpdateBrushPosition"));
+		UE_LOGF(LogTemp, Warning, "UDynamicMeshSculptTool: unknown brush type in UpdateBrushPosition");
 		bHit = UpdateBrushPositionOnSculptMesh(WorldRay, false);
 		break;
 	}
@@ -2093,7 +2093,7 @@ void UDynamicMeshSculptTool::RemeshROIPass_ActiveRemesher(bool bHasPrecomputedRO
 			}
 		}
 	}
-	//UE_LOG(LogTemp, Warning, TEXT("Triangle Count %d after update"), Mesh->TriangleCount());
+	//UE_LOGF(LogTemp, Warning, "Triangle Count %d after update", Mesh->TriangleCount());
 
 	RemeshFinalTriangleROI = Remesher.ExtractFinalTriangleROI();
 }
@@ -2162,7 +2162,7 @@ void UDynamicMeshSculptTool::RemeshROIPass()
 			}
 		}
 	}
-	//UE_LOG(LogTemp, Warning, TEXT("Triangle Count %d after update"), Mesh->TriangleCount());
+	//UE_LOGF(LogTemp, Warning, "Triangle Count %d after update", Mesh->TriangleCount());
 
 	RemeshFinalTriangleROI = Remesher.ExtractFinalTriangleROI();
 }

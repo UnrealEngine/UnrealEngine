@@ -200,7 +200,7 @@ void FAnimNextSequenceTraceInfoCustomization::CustomizeChildren(TSharedRef<IProp
 	StructPropertyHandle->SetOnPropertyValueChanged(
 		FSimpleDelegate::CreateLambda([]
 		{
-			UE_LOG(LogTemp, Display, TEXT("PropertyChange"));
+			UE_LOGF(LogTemp, Display, "PropertyChange");
 		}));
 }
 

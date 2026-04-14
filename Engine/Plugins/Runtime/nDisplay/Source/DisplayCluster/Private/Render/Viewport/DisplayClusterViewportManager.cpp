@@ -280,8 +280,8 @@ FDisplayClusterViewportManager::~FDisplayClusterViewportManager()
 	{
 		// This is the wrong way to call the destructor.
 		// Lets show a message in the log
-		UE_LOG(LogDisplayClusterViewport, Error,
-			TEXT("~FDisplayClusterViewportManager() is called at an inappropriate time. The Release() function must be called before this."));
+		UE_LOGF(LogDisplayClusterViewport, Error,
+			"~FDisplayClusterViewportManager() is called at an inappropriate time. The Release() function must be called before this.");
 	}
 
 	UnregisterCallbacks();
@@ -933,14 +933,14 @@ FDisplayClusterViewport* FDisplayClusterViewportManager::CreateViewport(const FS
 	// Check viewport ID
 	if (InViewportBaseId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Wrong viewport ID"));
+		UE_LOGF(LogDisplayClusterViewport, Warning, "Wrong viewport ID");
 		return nullptr;
 	}
 
 	// ID must be unique
 	if (FindViewport(InViewportBaseId) != nullptr)
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Viewport '%s' already exists"), *InViewportBaseId);
+		UE_LOGF(LogDisplayClusterViewport, Warning, "Viewport '%ls' already exists", *InViewportBaseId);
 
 		return nullptr;
 	}
@@ -959,7 +959,7 @@ FDisplayClusterViewport* FDisplayClusterViewportManager::CreateViewport(const FS
 		}
 	}
 
-	UE_LOG(LogDisplayClusterViewport, Error, TEXT("Viewports '%s' not created."), *InViewportBaseId);
+	UE_LOGF(LogDisplayClusterViewport, Error, "Viewports '%ls' not created.", *InViewportBaseId);
 
 	return nullptr;
 }
@@ -1117,12 +1117,12 @@ TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayCluster
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterViewport, Warning, TEXT("Invalid projection policy: type '%s', RHI '%s', viewport '%s'"), *InConfigurationProjectionPolicy->Type, GDynamicRHI->GetName(), *ProjectionPolicyId);
+			UE_LOGF(LogDisplayClusterViewport, Warning, "Invalid projection policy: type '%ls', RHI '%ls', viewport '%ls'", *InConfigurationProjectionPolicy->Type, GDynamicRHI->GetName(), *ProjectionPolicyId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterViewport, Warning, TEXT("No projection factory found for projection type '%s'"), *InConfigurationProjectionPolicy->Type);
+		UE_LOGF(LogDisplayClusterViewport, Warning, "No projection factory found for projection type '%ls'", *InConfigurationProjectionPolicy->Type);
 	}
 
 	return nullptr;

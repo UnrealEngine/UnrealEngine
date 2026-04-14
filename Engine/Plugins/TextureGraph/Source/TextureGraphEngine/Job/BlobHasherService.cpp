@@ -27,7 +27,7 @@ void BlobHasherService::Add(BlobRef BlobObj)
 
 AsyncJobResultPtr BlobHasherService::Tick()
 {
-	UE_LOG(LogIdle_Svc, VeryVerbose, TEXT("Svc_BlobHasher::Tick"));
+	UE_LOGF(LogIdle_Svc, VeryVerbose, "Svc_BlobHasher::Tick");
 
 	static constexpr size_t MaxBlobs = 8;
 	BlobPtr BlobObjs[MaxBlobs];
@@ -79,7 +79,7 @@ AsyncJobResultPtr BlobHasherService::Tick()
 					HashType PrevHash = PrevHashes[BlobIndex];
 
 					check(CurrentHash->IsFinal());
-					UE_LOG(LogIdle_Svc, VeryVerbose, TEXT("Hashed BlobObj: %s => %llu [Total Blobs: %llu]"), *BlobObj->Name(), CurrentHash->Value(), TotalCount);
+					UE_LOGF(LogIdle_Svc, VeryVerbose, "Hashed BlobObj: %ls => %llu [Total Blobs: %llu]", *BlobObj->Name(), CurrentHash->Value(), TotalCount);
 
 					if (!TextureGraphEngine::IsDestroying())
 						TextureGraphEngine::GetBlobber()->UpdateBlobHash(PrevHash, BlobObj);

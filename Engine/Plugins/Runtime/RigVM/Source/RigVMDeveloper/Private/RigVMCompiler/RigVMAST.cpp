@@ -1062,7 +1062,7 @@ void FRigVMParserASTSettings::Report(EMessageSeverity::Type InSeverity, UObject*
 		}
 		else
 		{
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("%s"), *InMessage);
+			UE_LOGF(LogRigVMDeveloper, Display, "%ls", *InMessage);
 		}
 	}
 }

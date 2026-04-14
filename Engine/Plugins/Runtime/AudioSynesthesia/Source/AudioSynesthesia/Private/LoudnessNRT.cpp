@@ -123,7 +123,7 @@ void ULoudnessNRT::GetChannelLoudnessAtTime(const float InSeconds, const int32 I
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("LoudnessNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "LoudnessNRT does not contain channel %d", InChannel);
 			return;
 		}
 
@@ -151,7 +151,7 @@ void ULoudnessNRT::GetNormalizedChannelLoudnessAtTime(const float InSeconds, con
 
 		if (!LoudnessResult->ContainsChannel(InChannel))
 		{
-			UE_LOG(LogAudioSynesthesia, Warning, TEXT("LoudnessNRT does not contain channel %d"), InChannel);
+			UE_LOGF(LogAudioSynesthesia, Warning, "LoudnessNRT does not contain channel %d", InChannel);
 			return;
 		}
 

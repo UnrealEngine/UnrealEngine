@@ -642,13 +642,13 @@ bool FPBIKSolver::InitBones()
 
 	if (Bones.IsEmpty())
 	{
-		UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: no bones added to solver. Cannot initialize."));
+		UE_LOGF(LogPBIKSolver, Warning, "PBIK: no bones added to solver. Cannot initialize.");
 		return false;
 	}
 
 	if (Effectors.IsEmpty())
 	{
-		UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: no effectors added to solver. Cannot initialize."));
+		UE_LOGF(LogPBIKSolver, Warning, "PBIK: no effectors added to solver. Cannot initialize.");
 		return false;
 	}
 
@@ -665,13 +665,13 @@ bool FPBIKSolver::InitBones()
 
 	if (!SolverRoot)
 	{
-		UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: root bone not set or not found. Cannot initialize."));
+		UE_LOGF(LogPBIKSolver, Warning, "PBIK: root bone not set or not found. Cannot initialize.");
 		return false;
 	}
 
 	if (NumSolverRoots > 1)
 	{
-		UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: more than 1 bone was marked as solver root. Cannot initialize."));
+		UE_LOGF(LogPBIKSolver, Warning, "PBIK: more than 1 bone was marked as solver root. Cannot initialize.");
 		return false;
 	}
 
@@ -688,7 +688,7 @@ bool FPBIKSolver::InitBones()
 		const bool bIndexInRange = Bone.ParentIndex >= 0 && Bone.ParentIndex < Bones.Num();
 		if (!bIndexInRange)
 		{
-			UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: bone found with invalid parent index. Cannot initialize."));
+			UE_LOGF(LogPBIKSolver, Warning, "PBIK: bone found with invalid parent index. Cannot initialize.");
 			return false;
 		}
 
@@ -779,7 +779,7 @@ bool FPBIKSolver::InitBodies()
 			FBone* BodyBone = NextBone->bIsSolverRoot ? NextBone : NextBone->Parent;
 			if (!BodyBone)
 			{
-				UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: effector is on bone that is not on or below root bone."));
+				UE_LOGF(LogPBIKSolver, Warning, "PBIK: effector is on bone that is not on or below root bone.");
 				return false;
 			}
 
@@ -842,7 +842,7 @@ bool FPBIKSolver::InitConstraints()
 		const FBone* BodyBone = Effector.Bone->bIsSolverRoot ? Effector.Bone : Effector.Bone->Parent;
 		if (!BodyBone)
 		{
-			UE_LOG(LogPBIKSolver, Warning, TEXT("PBIK: effector is on bone that does not have a parent."));
+			UE_LOGF(LogPBIKSolver, Warning, "PBIK: effector is on bone that does not have a parent.");
 			return false;
 		}
 

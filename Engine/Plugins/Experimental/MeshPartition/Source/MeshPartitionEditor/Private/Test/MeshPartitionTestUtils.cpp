@@ -48,8 +48,8 @@ namespace UE::MeshPartition::TestUtils
 		UMeshPartitionDefinition* MeshPartitionDefinition = LoadObject<UMeshPartitionDefinition>(nullptr, TestAutomationDefaultDefinitionPath);
 		if (!MeshPartitionDefinition)
 		{
-			UE_LOG(LogMegaMeshEditor, Warning,
-				TEXT("CreateTestMesh: Failed to load MeshPartitionDefinition (%s)"), *TestAutomationDefaultDefinitionPath);
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"CreateTestMesh: Failed to load MeshPartitionDefinition (%ls)", *TestAutomationDefaultDefinitionPath);
 		}
 		MeshPartition->SetMeshPartitionDefinition(MeshPartitionDefinition);
 
@@ -92,13 +92,13 @@ namespace UE::MeshPartition::TestUtils
 	{
 		if (!IsValid(PatchActor))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreatePatchModifier: PatchActor is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreatePatchModifier: PatchActor is null or invalid");
 			return nullptr;
 		}
 
 		if (!IsValid(MeshPartition))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreatePatchModifier: MeshPartition is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreatePatchModifier: MeshPartition is null or invalid");
 			return nullptr;
 		}
 
@@ -115,7 +115,7 @@ namespace UE::MeshPartition::TestUtils
 		// NewObject should not return null in normal circumstances, but check for safety
 		if (!PatchModifier)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreatePatchModifier: Failed to create UPatchModifier object"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreatePatchModifier: Failed to create UPatchModifier object");
 			return nullptr;
 		}
 
@@ -131,7 +131,7 @@ namespace UE::MeshPartition::TestUtils
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("CreatePatchModifier: PatchActor has no root component, component will not be attached"));
+			UE_LOGF(LogMegaMeshEditor, Warning, "CreatePatchModifier: PatchActor has no root component, component will not be attached");
 		}
 
 		// Register the component
@@ -145,13 +145,13 @@ namespace UE::MeshPartition::TestUtils
 	{
 		if (!IsValid(Actor))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateRemeshModifier: Actor is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateRemeshModifier: Actor is null or invalid");
 			return nullptr;
 		}
 
 		if (!IsValid(MeshPartition))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateRemeshModifier: MeshPartition is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateRemeshModifier: MeshPartition is null or invalid");
 			return nullptr;
 		}
 
@@ -164,7 +164,7 @@ namespace UE::MeshPartition::TestUtils
 		// NewObject should not return null in normal circumstances, but check for safety
 		if (!RemeshModifier)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateRemeshModifier: Failed to create UMegaMeshRemeshModifier object"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateRemeshModifier: Failed to create UMegaMeshRemeshModifier object");
 			return nullptr;
 		}
 
@@ -180,8 +180,8 @@ namespace UE::MeshPartition::TestUtils
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Warning,
-				TEXT("CreateRemeshModifier: Actor has no root component, component will not be attached"));
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"CreateRemeshModifier: Actor has no root component, component will not be attached");
 		}
 
 		// Register the component
@@ -237,7 +237,7 @@ namespace UE::MeshPartition::TestUtils
 		UWorldPartition* WorldPartition = InWorld->GetWorldPartition();
 		if (!WorldPartition)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("WorldPartition is null."));
+			UE_LOGF(LogMegaMeshEditor, Error, "WorldPartition is null.");
 			return false;
 		}
 
@@ -245,7 +245,7 @@ namespace UE::MeshPartition::TestUtils
 			WorldPartition->CreateEditorLoaderAdapter<FLoaderAdapterShape>(InWorld, WorldBox, TEXT("Loaded Region"));
 		if (!EditorLoaderAdapter)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("Editor loader adapter creation failed."));
+			UE_LOGF(LogMegaMeshEditor, Error, "Editor loader adapter creation failed.");
 			return false;
 		}
 		EditorLoaderAdapter->GetLoaderAdapter()->SetUserCreated(true);

@@ -148,7 +148,7 @@ void UInterchangeMeshLODContainerNode::ValidateMorphTargets(UInterchangeBaseNode
 		if ((LODIndex != 0) && LODMorphTargetNames.Num() && !AllowedLODMorphTargetNames.Includes(LODMorphTargetNames))
 		{
 			//
-			UE_LOG(LogInterchangeMeshLODContainerNode, Display, TEXT("Invalid Morph Target configuration for Mesh [%s] at LOD [%i]: The set of Morph Targets used by lower LODs should include all Morph Targets used by higher LODs."), *DisplayLabel, LODIndex);
+			UE_LOGF(LogInterchangeMeshLODContainerNode, Display, "Invalid Morph Target configuration for Mesh [%ls] at LOD [%i]: The set of Morph Targets used by lower LODs should include all Morph Targets used by higher LODs.", *DisplayLabel, LODIndex);
 		}
 
 		Swap(AllowedLODMorphTargetNames, LODMorphTargetNames);

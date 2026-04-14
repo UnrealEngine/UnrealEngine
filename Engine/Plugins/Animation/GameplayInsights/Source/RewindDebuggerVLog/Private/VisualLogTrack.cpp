@@ -381,7 +381,7 @@ bool FVisualLogTrack::UpdateInternal()
 
 		if (Children.Num() != TrackCount)
 		{
-			UE_LOG(LogRewindDebugger, Verbose, TEXT("List changed because track count (%d) != current number of children (%d)"), TrackCount, Children.Num());
+			UE_LOGF(LogRewindDebugger, Verbose, "List changed because track count (%d) != current number of children (%d)", TrackCount, Children.Num());
 			bChanged = true;
 		}
 

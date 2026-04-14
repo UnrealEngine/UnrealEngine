@@ -219,7 +219,7 @@ bool FEXRImageWriteTask::GenerateFilePartsForResolution(const FIntPoint& Resolut
 		bSuccess = Layer->GetRawData(RawDataPtr, RawDataSize);
 		if (!bSuccess)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 			break;
 		}
 
@@ -331,7 +331,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 				
 				if (!GenerateFilePartsForResolution(Layer->GetSize(), { Layer.Get() }, LayerCompressionType, PartName, Part, QuantizedLayers))
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("There was an error writing layer '%s' to the EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch."), *LayerNames[Layer.Get()]);
+					UE_LOGF(LogMovieRenderPipelineIO, Error, "There was an error writing layer '%ls' to the EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch.", *LayerNames[Layer.Get()]);
 					bSuccess = false;
 					break;
 				}
@@ -358,7 +358,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 		
 		if (Parts.Num() == 0)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to write any layers to EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch."));
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to write any layers to EXR file. The pixel format may not be compatible with this image type, or there was a resolution mismatch.");
 			return false;
 		}
 		
@@ -395,7 +395,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 			{
 				if (Parts.Num() > 1)
 				{
-					UE_LOG(LogMovieRenderPipelineIO, Warning, TEXT("Multiple headers were created which is only supported for multi-part EXR files, only the first header will be used"));
+					UE_LOGF(LogMovieRenderPipelineIO, Warning, "Multiple headers were created which is only supported for multi-part EXR files, only the first header will be used");
 				}
 				
 				Imf::OutputFile ImfFile(OutputFile, Parts[0].Header);
@@ -406,7 +406,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 #if WITH_EDITOR
 		catch (const IEX_NAMESPACE::BaseExc& Exception)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Caught exception: %hs"), Exception.message().c_str());
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "Caught exception: %s", Exception.message().c_str());
 		}
 #endif
 		
@@ -419,7 +419,7 @@ bool FEXRImageWriteTask::WriteToDisk()
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to write image to '%s'. The pixel format may not be compatible with this image type, or there was an error writing to that filename."), *Filename);
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to write image to '%ls'. The pixel format may not be compatible with this image type, or there was an error writing to that filename.", *Filename);
 	}
 
 	return bSuccess;
@@ -490,7 +490,7 @@ int64 FEXRImageWriteTask::CompressRaw(Imf::Header& InHeader, Imf::FrameBuffer& I
 
 	if (InLayer->GetRawData(RawDataPtr, RawDataSize) == false)
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to retrieve raw data from image data for writing. Bailing."));
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to retrieve raw data from image data for writing. Bailing.");
 		return 0;
 	}
 		
@@ -544,7 +544,7 @@ bool FEXRImageWriteTask::EnsureWritableFile()
 	// We can't write to the file
 	else
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to write image to '%s'. Should Overwrite: %d - If we should have overwritten the file, we failed to delete the file. If we shouldn't have overwritten the file the file already exists so we can't replace it."), *Filename, bOverwriteFile);
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to write image to '%ls'. Should Overwrite: %d - If we should have overwritten the file, we failed to delete the file. If we shouldn't have overwritten the file the file already exists so we can't replace it.", *Filename, bOverwriteFile);
 		return false;
 	}
 }

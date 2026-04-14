@@ -315,7 +315,7 @@ namespace UE::UAF
 		{
 			if (EvaluationStack.Num() < AnimOp->GetNumInputs()) [[unlikely]]
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Too few inputs provided, AnimOp will be skipped."));
+				UE_LOGF(LogAnimation, Warning, "Too few inputs provided, AnimOp will be skipped.");
 				continue;
 			}
 
@@ -329,7 +329,7 @@ namespace UE::UAF
 		{
 			if (EvaluationStack.Num() > 1) [[unlikely]]
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Value evaluation produced too many results, first one will be used."));
+				UE_LOGF(LogAnimation, Warning, "Value evaluation produced too many results, first one will be used.");
 			}
 
 			const FValueBundleCoWRef* OutputBundleRef = EvaluationStack.Peek();
@@ -343,12 +343,12 @@ namespace UE::UAF
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Value evaluation produced a result not in local space, the bind pose will be used."));
+					UE_LOGF(LogAnimation, Warning, "Value evaluation produced a result not in local space, the bind pose will be used.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Value evaluation produced an empty result, the bind pose will be used."));
+				UE_LOGF(LogAnimation, Warning, "Value evaluation produced an empty result, the bind pose will be used.");
 			}
 		}
 

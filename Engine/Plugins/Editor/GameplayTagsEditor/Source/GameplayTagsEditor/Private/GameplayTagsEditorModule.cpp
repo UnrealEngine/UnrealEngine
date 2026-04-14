@@ -224,11 +224,11 @@ public:
 		{
 			if (bLogError)
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("%s"), *TextToDisplay.ToString())
+				UE_LOGF(LogGameplayTags, Error, "%ls", *TextToDisplay.ToString())
 			}
 			else
 			{
-				UE_LOG(LogGameplayTags, Display, TEXT("%s"), *TextToDisplay.ToString())
+				UE_LOGF(LogGameplayTags, Display, "%ls", *TextToDisplay.ToString())
 			}
 		}
 		else
@@ -241,7 +241,7 @@ public:
 			// Also log if error
 			if (bLogError)
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("%s"), *TextToDisplay.ToString())
+				UE_LOGF(LogGameplayTags, Error, "%ls", *TextToDisplay.ToString())
 			}
 		}
 	}
@@ -986,7 +986,7 @@ public:
 			}
 			else if (TagSourceNames.Num() > 1)
 			{
-				UE_LOG(LogGameplayTags, Display, TEXT("%d tag sources found for tag %s. Moving first found ini source only! (DefaultTagList or TagList)"), TagSourceNames.Num(), *TagToMove);
+				UE_LOGF(LogGameplayTags, Display, "%d tag sources found for tag %ls. Moving first found ini source only! (DefaultTagList or TagList)", TagSourceNames.Num(), *TagToMove);
 			}
 
 			// Move the first found .ini tag list only

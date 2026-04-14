@@ -90,29 +90,29 @@ struct FGenerateSODBStats
 
 static void PrintGenerateSODBUsage()
 {
-	UE_LOG(LogASDTool, Display, TEXT("GenerateSODB: generate State Object Database (.sodb) files for compute and graphics shaders"));
-	UE_LOG(LogASDTool, Display, TEXT("  Extracts shader DXBC bytecode from cooked shader archives and writes"));
-	UE_LOG(LogASDTool, Display, TEXT("  them into SODB files for DirectX Advanced Shader Delivery."));
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("Required flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ShaderCodeDir=<dir>: directory where the .ushaderbytecode files are located"));
-	UE_LOG(LogASDTool, Display, TEXT("    -OutputDir=<dir>: directory where the .sodb files will be created"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Name=<string>: application name (e.g. MyGame)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>: engine name (e.g. UnrealEngine5.8)"));
-	UE_LOG(LogASDTool, Display, TEXT("At least one collection source (required):"));
-	UE_LOG(LogASDTool, Display, TEXT("    -AllCompute: collect all compute shaders from bytecode archives"));
-	UE_LOG(LogASDTool, Display, TEXT("    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)"));
-	UE_LOG(LogASDTool, Display, TEXT("Optional grouping:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups"));
-	UE_LOG(LogASDTool, Display, TEXT("Optional filtering flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)"));
-	UE_LOG(LogASDTool, Display, TEXT("Optional misc flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -OneThread: don't parallelize extraction"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Clean: delete existing .sodb files in the output directory before generating"));
-	UE_LOG(LogASDTool, Display, TEXT("    -DirectWrite: write SODB via direct SQLite instead of D3D12 API (faster)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -SplitSODB: create separate SODB files per shader type (default: single file)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Help: print this help message"));
+	UE_LOGF(LogASDTool, Display, "GenerateSODB: generate State Object Database (.sodb) files for compute and graphics shaders");
+	UE_LOGF(LogASDTool, Display, "  Extracts shader DXBC bytecode from cooked shader archives and writes");
+	UE_LOGF(LogASDTool, Display, "  them into SODB files for DirectX Advanced Shader Delivery.");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Required flags:");
+	UE_LOGF(LogASDTool, Display, "    -ShaderCodeDir=<dir>: directory where the .ushaderbytecode files are located");
+	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>: directory where the .sodb files will be created");
+	UE_LOGF(LogASDTool, Display, "    -Name=<string>: application name (e.g. MyGame)");
+	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>: application exe filename (e.g. MyGame-Win64-Test.exe)");
+	UE_LOGF(LogASDTool, Display, "    -Engine=<string>: engine name (e.g. UnrealEngine5.8)");
+	UE_LOGF(LogASDTool, Display, "At least one collection source (required):");
+	UE_LOGF(LogASDTool, Display, "    -AllCompute: collect all compute shaders from bytecode archives");
+	UE_LOGF(LogASDTool, Display, "    -BundleDir=<dir>: directory of .upipelinecache files (graphics + compute PSOs)");
+	UE_LOGF(LogASDTool, Display, "Optional grouping:");
+	UE_LOGF(LogASDTool, Display, "    -ShkDir=<dir>: directory of SHK files -- routes compute shaders into named groups");
+	UE_LOGF(LogASDTool, Display, "Optional filtering flags:");
+	UE_LOGF(LogASDTool, Display, "    -ShaderType=<type1,type2,...>: only include specific shader types (e.g. FLumenCardCS,Global)");
+	UE_LOGF(LogASDTool, Display, "Optional misc flags:");
+	UE_LOGF(LogASDTool, Display, "    -OneThread: don't parallelize extraction");
+	UE_LOGF(LogASDTool, Display, "    -Clean: delete existing .sodb files in the output directory before generating");
+	UE_LOGF(LogASDTool, Display, "    -DirectWrite: write SODB via direct SQLite instead of D3D12 API (faster)");
+	UE_LOGF(LogASDTool, Display, "    -SplitSODB: create separate SODB files per shader type (default: single file)");
+	UE_LOGF(LogASDTool, Display, "    -Help: print this help message");
 }
 
 static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
@@ -142,18 +142,18 @@ static bool ParseGenerateSODBArgs(FGenerateSODBArgs& OutArgs)
 		OutArgs.AppName.IsEmpty() || OutArgs.ExeFilename.IsEmpty() || OutArgs.EngineName.IsEmpty())
 	{
 		PrintGenerateSODBUsage();
-		if (OutArgs.OutputDir.IsEmpty())        { UE_LOG(LogASDTool, Error, TEXT("No output directory specified.")); }
-		if (OutArgs.ShaderCodeDir.IsEmpty())    { UE_LOG(LogASDTool, Error, TEXT("No shader code directory specified.")); }
-		if (!bHasCollectionSource)              { UE_LOG(LogASDTool, Error, TEXT("Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)")); }
-		if (OutArgs.AppName.IsEmpty())          { UE_LOG(LogASDTool, Error, TEXT("Missing -Name")); }
-		if (OutArgs.ExeFilename.IsEmpty())      { UE_LOG(LogASDTool, Error, TEXT("Missing -ExeFilename")); }
-		if (OutArgs.EngineName.IsEmpty())       { UE_LOG(LogASDTool, Error, TEXT("Missing -Engine")); }
+		if (OutArgs.OutputDir.IsEmpty())        { UE_LOGF(LogASDTool, Error, "No output directory specified."); }
+		if (OutArgs.ShaderCodeDir.IsEmpty())    { UE_LOGF(LogASDTool, Error, "No shader code directory specified."); }
+		if (!bHasCollectionSource)              { UE_LOGF(LogASDTool, Error, "Specify at least one of: -AllCompute, -BundleDir (-ShkDir alone only sets up group routing)"); }
+		if (OutArgs.AppName.IsEmpty())          { UE_LOGF(LogASDTool, Error, "Missing -Name"); }
+		if (OutArgs.ExeFilename.IsEmpty())      { UE_LOGF(LogASDTool, Error, "Missing -ExeFilename"); }
+		if (OutArgs.EngineName.IsEmpty())       { UE_LOGF(LogASDTool, Error, "Missing -Engine"); }
 		return false;
 	}
 
 	if ((OutArgs.bSplitSODB || !OutArgs.ShaderTypeFilterStr.IsEmpty()) && OutArgs.ShkDir.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("-SplitSODB and -ShaderType require -ShkDir"));
+		UE_LOGF(LogASDTool, Error, "-SplitSODB and -ShaderType require -ShkDir");
 		return false;
 	}
 
@@ -177,7 +177,7 @@ static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 			const FString SODBPath = Args.OutputDir / Existing;
 			if (!IFileManager::Get().Delete(*SODBPath))
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to delete: %s"), *SODBPath);
+				UE_LOGF(LogASDTool, Warning, "Failed to delete: %ls", *SODBPath);
 			}
 		}
 
@@ -188,19 +188,19 @@ static int32 PrepareOutputDirectory(const FGenerateSODBArgs& Args)
 			const FString KeysPath = Args.OutputDir / Existing;
 			if (!IFileManager::Get().Delete(*KeysPath))
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to delete: %s"), *KeysPath);
+				UE_LOGF(LogASDTool, Warning, "Failed to delete: %ls", *KeysPath);
 			}
 		}
 
 		if (ExistingSODBs.Num() > 0 || ExistingKeys.Num() > 0)
 		{
-			UE_LOG(LogASDTool, Display, TEXT("Cleaned %d existing .sodb file(s) (and %d .sodb.keys files)."), ExistingSODBs.Num(), ExistingKeys.Num());
+			UE_LOGF(LogASDTool, Display, "Cleaned %d existing .sodb file(s) (and %d .sodb.keys files).", ExistingSODBs.Num(), ExistingKeys.Num());
 		}
 	}
 
 	if (!IFileManager::Get().MakeDirectory(*Args.OutputDir, true))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Cannot create directory '%s'."), *Args.OutputDir);
+		UE_LOGF(LogASDTool, Error, "Cannot create directory '%ls'.", *Args.OutputDir);
 		return 2;
 	}
 
@@ -239,7 +239,7 @@ static int32 SetupGroups(
 					ShaderTypeFilter.Add(Trimmed);
 				}
 			}
-			UE_LOG(LogASDTool, Display, TEXT("Shader type filter: %s (globals: %s)"), *Args.ShaderTypeFilterStr, bFilterGlobals ? TEXT("yes") : TEXT("no"));
+			UE_LOGF(LogASDTool, Display, "Shader type filter: %ls (globals: %ls)", *Args.ShaderTypeFilterStr, bFilterGlobals ? TEXT("yes") : TEXT("no"));
 		}
 		bool bHasShaderTypeFilter = !ShaderTypeFilter.IsEmpty() || bFilterGlobals;
 
@@ -265,7 +265,7 @@ static int32 SetupGroups(
 			TArray<FStableShaderKeyAndValue> Entries;
 			if (!UE::PipelineCacheUtilities::LoadStableKeysFile(ShkFilePath, Entries))
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to load SHK '%s'."), *ShkFilePath);
+				UE_LOGF(LogASDTool, Warning, "Failed to load SHK '%ls'.", *ShkFilePath);
 				continue;
 			}
 
@@ -306,7 +306,7 @@ static int32 SetupGroups(
 
 		if (OutGroups.IsEmpty())
 		{
-			UE_LOG(LogASDTool, Error, TEXT("No SM6 compute shader entries found in SHK files."));
+			UE_LOGF(LogASDTool, Error, "No SM6 compute shader entries found in SHK files.");
 			return 5;
 		}
 
@@ -315,7 +315,7 @@ static int32 SetupGroups(
 		{
 			TotalWanted += Pair.Value->WantedHashes.Num();
 		}
-		UE_LOG(LogASDTool, Display, TEXT("Set up %d SODB group(s), %d wanted compute shaders"), OutGroups.Num(), TotalWanted);
+		UE_LOGF(LogASDTool, Display, "Set up %d SODB group(s), %d wanted compute shaders", OutGroups.Num(), TotalWanted);
 	}
 	else
 	{
@@ -424,7 +424,7 @@ static void PreloadShaderCache(
 	}
 
 	double LoadSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
-	UE_LOG(LogASDTool, Display, TEXT("  Cached %d shaders from %d SM6 archives (%.2f s)"), (int32)TotalCached, SM6Files.Num(), LoadSeconds);
+	UE_LOGF(LogASDTool, Display, "  Cached %d shaders from %d SM6 archives (%.2f s)", (int32)TotalCached, SM6Files.Num(), LoadSeconds);
 }
 
 //--------------------------------------------------------------------------------------------------
@@ -442,7 +442,7 @@ static int32 CollectComputePSOs(
 {
 	if (ShaderCache.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Shader cache is empty -- nothing to collect compute PSOs from."));
+		UE_LOGF(LogASDTool, Error, "Shader cache is empty -- nothing to collect compute PSOs from.");
 		return 4;
 	}
 
@@ -482,7 +482,7 @@ static int32 CollectComputePSOs(
 			int32 NativeBytecodeOffset = 0;
 			if (!BuildComputeShaderRootSignature(FullBlob, D3D12_RESOURCE_BINDING_TIER_3, RootSigBlob, NativeBytecodeOffset))
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("Failed to build root signature for compute shader %s"), *Hash.ToString());
+				UE_LOGF(LogASDTool, Warning, "Failed to build root signature for compute shader %ls", *Hash.ToString());
 				++OutStats.ComputePSOsFailed;
 				continue;
 			}
@@ -521,7 +521,7 @@ static int32 CollectComputePSOs(
 		}
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("  Compute PSOs: %d written, %d failed (%.2f s)"),
+	UE_LOGF(LogASDTool, Display, "  Compute PSOs: %d written, %d failed (%.2f s)",
 		OutStats.ComputePSOsWritten, OutStats.ComputePSOsFailed,
 		FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles));
 
@@ -550,7 +550,7 @@ static int32 CollectPipelineFileCachePSOs(
 
 	if (CacheFiles.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("No .upipelinecache files found in '%s'"), *Args.BundleDir);
+		UE_LOGF(LogASDTool, Warning, "No .upipelinecache files found in '%ls'", *Args.BundleDir);
 		return 0;
 	}
 
@@ -585,7 +585,7 @@ static int32 CollectPipelineFileCachePSOs(
 		TSet<FPipelineCacheFileFormatPSO> PSOs;
 		if (!FPipelineFileCacheManager::LoadPipelineFileCacheInto(CachePath, PSOs))
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Failed to load pipeline cache '%s'"), *File);
+			UE_LOGF(LogASDTool, Warning, "Failed to load pipeline cache '%ls'", *File);
 			continue;
 		}
 
@@ -600,14 +600,14 @@ static int32 CollectPipelineFileCachePSOs(
 			const FCachedShaderEntry* Entry = ShaderCache.Find(Hash);
 			if (!Entry || Entry->DXBCData.IsEmpty())
 			{
-				UE_LOG(LogASDTool, Verbose, TEXT("  Shader not found in cache: %s"), *Hash.ToString());
+				UE_LOGF(LogASDTool, Verbose, "  Shader not found in cache: %ls", *Hash.ToString());
 				return false;
 			}
 			uint32 EntryDXBCMagic = 0;
 			if (Entry->DXBCData.Num() >= 4) { FMemory::Memcpy(&EntryDXBCMagic, Entry->DXBCData.GetData(), sizeof(uint32)); }
 			if (Entry->DXBCData.Num() >= 4 && EntryDXBCMagic != 0x43425844)
 			{
-				UE_LOG(LogASDTool, Warning, TEXT("  Shader has invalid DXBC magic: %s"), *Hash.ToString());
+				UE_LOGF(LogASDTool, Warning, "  Shader has invalid DXBC magic: %ls", *Hash.ToString());
 				return false;
 			}
 			OutDXBC     = Entry->DXBCData;
@@ -659,7 +659,7 @@ static int32 CollectPipelineFileCachePSOs(
 
 						if (!BuildGraphicsShaderRootSignature(TConstArrayView<TConstArrayView<uint8>>(StageBlobs), D3D12_RESOURCE_BINDING_TIER_3, RootSigBlob))
 						{
-							UE_LOG(LogASDTool, Warning, TEXT("  Root sig build failed for graphics PSO (key=%s)"), *PSOKeyHash.ToString());
+							UE_LOGF(LogASDTool, Warning, "  Root sig build failed for graphics PSO (key=%ls)", *PSOKeyHash.ToString());
 							++GraphicsFailed;
 							continue;
 						}
@@ -696,7 +696,7 @@ static int32 CollectPipelineFileCachePSOs(
 						else
 						{
 							++ComputeMissing;
-							UE_LOG(LogASDTool, Verbose, TEXT("  Bundle compute PSO not in Step 4a: %s"), *ComputeHash.ToString());
+							UE_LOGF(LogASDTool, Verbose, "  Bundle compute PSO not in Step 4a: %ls", *ComputeHash.ToString());
 						}
 					}
 					else
@@ -717,7 +717,7 @@ static int32 CollectPipelineFileCachePSOs(
 							}
 							else
 							{
-								UE_LOG(LogASDTool, Warning, TEXT("  Bundle compute root sig failed: %s"), *ComputeHash.ToString());
+								UE_LOGF(LogASDTool, Warning, "  Bundle compute root sig failed: %ls", *ComputeHash.ToString());
 								++ComputeDirectFailed;
 							}
 						}
@@ -742,19 +742,19 @@ static int32 CollectPipelineFileCachePSOs(
 
 	double BundleSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles);
 	int32 TotalBundleCompute = ComputeVerified + ComputeMissing + ComputeDirectWritten + ComputeDirectFailed;
-	UE_LOG(LogASDTool, Display, TEXT("  Bundle PSOs (%.2f s):"), BundleSeconds);
-	UE_LOG(LogASDTool, Display, TEXT("    Graphics:  %d processed  ->  %d written, %d duplicates, %d failed"),
+	UE_LOGF(LogASDTool, Display, "  Bundle PSOs (%.2f s):", BundleSeconds);
+	UE_LOGF(LogASDTool, Display, "    Graphics:  %d processed  ->  %d written, %d duplicates, %d failed",
 		TotalGraphicsProcessed, GraphicsWritten, GraphicsDuplicates, GraphicsFailed);
 	if (TotalBundleCompute > 0)
 	{
 		if (bComputeAlreadyCollected)
 		{
-			UE_LOG(LogASDTool, Display, TEXT("    Compute:   %d processed  ->  %d already collected, %d missing from ComputeCollection step"),
+			UE_LOGF(LogASDTool, Display, "    Compute:   %d processed  ->  %d already collected, %d missing from ComputeCollection step",
 				TotalBundleCompute, ComputeVerified, ComputeMissing);
 		}
 		else
 		{
-			UE_LOG(LogASDTool, Display, TEXT("    Compute:   %d processed  ->  %d written directly, %d failed"),
+			UE_LOGF(LogASDTool, Display, "    Compute:   %d processed  ->  %d written directly, %d failed",
 				TotalBundleCompute, ComputeDirectWritten, ComputeDirectFailed);
 		}
 	}
@@ -817,7 +817,7 @@ static int32 WriteSODBFiles(
 
 		if (!Writer->Open(SODBPath, ESODBOpenMode::Write))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to create SODB for group '%s': %s"), *Group.Name, *SODBPath);
+			UE_LOGF(LogASDTool, Error, "Failed to create SODB for group '%ls': %ls", *Group.Name, *SODBPath);
 			return 3;
 		}
 
@@ -825,13 +825,13 @@ static int32 WriteSODBFiles(
 
 		if (!Writer->WriteEntries(Group.CollectedEntries))
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Some entries failed to write for group '%s'."), *Group.Name);
+			UE_LOGF(LogASDTool, Warning, "Some entries failed to write for group '%ls'.", *Group.Name);
 		}
 
 		Writer->Close();
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("  Write time: %.2f s"), FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles));
+	UE_LOGF(LogASDTool, Display, "  Write time: %.2f s", FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycles));
 	return 0;
 }
 
@@ -845,8 +845,8 @@ static void PrintStats(
 	const TMap<FString, TUniquePtr<FSODBGroup>>& Groups,
 	const FGenerateSODBStats& Stats)
 {
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("=== Per-Group Results ==="));
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "=== Per-Group Results ===");
 
 	for (auto& Pair : Groups)
 	{
@@ -860,7 +860,7 @@ static void PrintStats(
 		{
 			// SHK-based group: show wanted vs written vs missing
 			int32 Missing = Wanted - Written;
-			UE_LOG(LogASDTool, Display, TEXT("  %-40s  wanted: %d  written: %d  missing: %d  DXIL: %.1f MB  -> %s"),
+			UE_LOGF(LogASDTool, Display, "  %-40ls  wanted: %d  written: %d  missing: %d  DXIL: %.1f MB  -> %ls",
 				*Group.Name, Wanted, Written, Missing, DXILSizeMB, *SODBPath);
 			if (Missing > 0)
 			{
@@ -869,10 +869,10 @@ static void PrintStats(
 				{
 					if (!Group.WrittenHashes.Contains(Hash))
 					{
-						UE_LOG(LogASDTool, Warning, TEXT("    Missing: %s"), *Hash.ToString());
+						UE_LOGF(LogASDTool, Warning, "    Missing: %ls", *Hash.ToString());
 						if (++Logged >= 10)
 						{
-							UE_LOG(LogASDTool, Warning, TEXT("    ... and %d more"), Missing - Logged);
+							UE_LOGF(LogASDTool, Warning, "    ... and %d more", Missing - Logged);
 							break;
 						}
 					}
@@ -882,16 +882,16 @@ static void PrintStats(
 		else
 		{
 			// Default group (no SHK): just show written count
-			UE_LOG(LogASDTool, Display, TEXT("  %-40s  written: %d  DXIL: %.1f MB  -> %s"),
+			UE_LOGF(LogASDTool, Display, "  %-40ls  written: %d  DXIL: %.1f MB  -> %ls",
 				*Group.Name, Written, DXILSizeMB, *SODBPath);
 		}
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("=== SODB Generation Summary ==="));
-	UE_LOG(LogASDTool, Display, TEXT("  Compute PSOs:           %d written  (%d failed)"),   Stats.ComputePSOsWritten,    Stats.ComputePSOsFailed);
-	UE_LOG(LogASDTool, Display, TEXT("  Graphics PSOs:          %d written  (%d failed)"),  Stats.GraphicsPSOsWritten, Stats.GraphicsPSOsFailed);
-	UE_LOG(LogASDTool, Display, TEXT("  Total time:             %.1f s"), Stats.ElapsedSeconds);
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "=== SODB Generation Summary ===");
+	UE_LOGF(LogASDTool, Display, "  Compute PSOs:           %d written  (%d failed)",   Stats.ComputePSOsWritten,    Stats.ComputePSOsFailed);
+	UE_LOGF(LogASDTool, Display, "  Graphics PSOs:          %d written  (%d failed)",  Stats.GraphicsPSOsWritten, Stats.GraphicsPSOsFailed);
+	UE_LOGF(LogASDTool, Display, "  Total time:             %.1f s", Stats.ElapsedSeconds);
 }
 
 //--------------------------------------------------------------------------------------------------

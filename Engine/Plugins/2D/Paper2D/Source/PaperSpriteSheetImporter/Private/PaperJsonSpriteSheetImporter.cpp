@@ -33,7 +33,7 @@ TSharedPtr<FJsonObject> ParseJSON(const FString& FileContents, const FString& Na
 		{
 			if (!bSilent)
 			{
-				UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to parse sprite descriptor file '%s'.  Error: '%s'"), *NameForErrors, *Reader->GetErrorMessage());
+				UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to parse sprite descriptor file '%ls'.  Error: '%ls'", *NameForErrors, *Reader->GetErrorMessage());
 			}
 			return nullptr;
 		}
@@ -42,7 +42,7 @@ TSharedPtr<FJsonObject> ParseJSON(const FString& FileContents, const FString& Na
 	{
 		if (!bSilent)
 		{
-			UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Sprite descriptor file '%s' was empty.  This sprite cannot be imported."), *NameForErrors);
+			UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Sprite descriptor file '%ls' was empty.  This sprite cannot be imported.", *NameForErrors);
 		}
 		return nullptr;
 	}
@@ -62,7 +62,7 @@ TSharedPtr<FJsonObject> ParseJSON(FArchive* const Stream, const FString& NameFor
 	{
 		if (!bSilent)
 		{
-			UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to parse sprite descriptor file '%s'.  Error: '%s'"), *NameForErrors, *Reader->GetErrorMessage());
+			UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to parse sprite descriptor file '%ls'.  Error: '%ls'", *NameForErrors, *Reader->GetErrorMessage());
 		}
 		return nullptr;
 	}
@@ -93,7 +93,7 @@ bool ParseMetaBlock(const FString& NameForErrors, TSharedPtr<FJsonObject>& Sprit
 			// Cool, we (mostly) know how to handle these sorts of files!
 			if (!bSilent)
 			{
-				UE_LOG(LogPaperSpriteSheetImporter, Log, TEXT("Parsing sprite sheet exported from '%s'"), *AppName);
+				UE_LOGF(LogPaperSpriteSheetImporter, Log, "Parsing sprite sheet exported from '%ls'", *AppName);
 			}
 		}
 		else if (!AppName.IsEmpty())
@@ -101,7 +101,7 @@ bool ParseMetaBlock(const FString& NameForErrors, TSharedPtr<FJsonObject>& Sprit
 			// It's got an app tag inside a meta block, so we'll take a crack at it
 			if (!bSilent)
 			{
-				UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Unexpected 'app' named '%s' while parsing sprite descriptor file '%s'.  Parsing will continue but the format may not be fully supported"), *AppName, *NameForErrors);
+				UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Unexpected 'app' named '%ls' while parsing sprite descriptor file '%ls'.  Parsing will continue but the format may not be fully supported", *AppName, *NameForErrors);
 			}
 		}
 		else
@@ -109,7 +109,7 @@ bool ParseMetaBlock(const FString& NameForErrors, TSharedPtr<FJsonObject>& Sprit
 			// Probably not a sprite sheet
 			if (!bSilent)
 			{
-				UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to parse sprite descriptor file '%s'.  Expected 'app' key indicating the exporter (might not be a sprite sheet)"), *NameForErrors);
+				UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to parse sprite descriptor file '%ls'.  Expected 'app' key indicating the exporter (might not be a sprite sheet)", *NameForErrors);
 			}
 			bLoadedSuccessfully = false;
 		}
@@ -118,7 +118,7 @@ bool ParseMetaBlock(const FString& NameForErrors, TSharedPtr<FJsonObject>& Sprit
 		{
 			if (!bSilent)
 			{
-				UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to parse sprite descriptor file '%s'.  Expected valid 'image' tag"), *NameForErrors);
+				UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to parse sprite descriptor file '%ls'.  Expected valid 'image' tag", *NameForErrors);
 			}
 			bLoadedSuccessfully = false;
 		}
@@ -127,7 +127,7 @@ bool ParseMetaBlock(const FString& NameForErrors, TSharedPtr<FJsonObject>& Sprit
 	{
 		if (!bSilent)
 		{
-			UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to parse sprite descriptor file '%s'.  Missing meta block"), *NameForErrors);
+			UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to parse sprite descriptor file '%ls'.  Missing meta block", *NameForErrors);
 		}
 		bLoadedSuccessfully = false;
 	}
@@ -229,7 +229,7 @@ static bool ParseFramesFromSpriteHash(TSharedPtr<FJsonObject> ObjectBlock, TArra
 		}
 		else
 		{
-			UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Frame %s is in an unexpected format"), *Frame.FrameName.ToString());
+			UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Frame %ls is in an unexpected format", *Frame.FrameName.ToString());
 			bLoadedSuccessfully = false;
 		}
 
@@ -289,7 +289,7 @@ static bool ParseFramesFromSpriteArray(const TArray<TSharedPtr<FJsonValue>>& Arr
 		}
 		else
 		{
-			UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Frame %s is in an unexpected format"), *Frame.FrameName.ToString());
+			UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Frame %ls is in an unexpected format", *Frame.FrameName.ToString());
 			bLoadedSuccessfully = false;
 		}
 	}
@@ -397,7 +397,7 @@ bool FPaperJsonSpriteSheetImporter::Import(TSharedPtr<FJsonObject> SpriteDescrip
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to parse sprite descriptor file '%s'.  Missing frames block"), *NameForErrors);
+					UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to parse sprite descriptor file '%ls'.  Missing frames block", *NameForErrors);
 				}
 				bLoadedSuccessfully = false;
 			}
@@ -407,7 +407,7 @@ bool FPaperJsonSpriteSheetImporter::Import(TSharedPtr<FJsonObject> SpriteDescrip
 		{
 			if (!bSilent)
 			{
-				UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to parse sprite descriptor file '%s'.  No frames loaded"), *NameForErrors);
+				UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to parse sprite descriptor file '%ls'.  No frames loaded", *NameForErrors);
 			}
 			bLoadedSuccessfully = false;
 		}
@@ -449,7 +449,7 @@ bool FPaperJsonSpriteSheetImporter::ImportTextures(const FString& LongPackagePat
 	ImageTexture = ImportOrReimportTexture((bIsReimporting && (ExistingBaseTextureName == ImageName)) ? ExistingBaseTexture : nullptr, SourceSheetImageFilename, TargetSubPath);
 	if (ImageTexture == nullptr)
 	{
-		UE_LOG(LogPaperSpriteSheetImporter, Warning, TEXT("Failed to import sprite sheet image '%s'."), *SourceSheetImageFilename);
+		UE_LOGF(LogPaperSpriteSheetImporter, Warning, "Failed to import sprite sheet image '%ls'.", *SourceSheetImageFilename);
 		bLoadedSuccessfully = false;
 	}
 

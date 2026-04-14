@@ -64,8 +64,8 @@ namespace Chaos::VisualDebugger
 			constexpr int32 MaxExpectedEntries = 256;
 			if (NumEntries < 0 || NumEntries > MaxExpectedEntries)
 			{
-				UE_LOG(LogChaosVDParticleExtraData, Warning,
-					TEXT("FChaosVDExtraDataCategory::Serialize - Invalid NumEntries (%d) for category '%s', expected 0..%d. Data may be corrupt."),
+				UE_LOGF(LogChaosVDParticleExtraData, Warning,
+					"FChaosVDExtraDataCategory::Serialize - Invalid NumEntries (%d) for category '%ls', expected 0..%d. Data may be corrupt.",
 					NumEntries, *CategoryName.ToString(), MaxExpectedEntries);
 				Ar.SetError();
 				return false;
@@ -91,8 +91,8 @@ namespace Chaos::VisualDebugger
 			constexpr int32 MaxExpectedCategories = 256;
 			if (NumCategories < 0 || NumCategories > MaxExpectedCategories)
 			{
-				UE_LOG(LogChaosVDParticleExtraData, Warning,
-					TEXT("FChaosVDParticleExtraData::Serialize - Invalid NumCategories (%d), expected 0..%d. Data may be corrupt."),
+				UE_LOGF(LogChaosVDParticleExtraData, Warning,
+					"FChaosVDParticleExtraData::Serialize - Invalid NumCategories (%d), expected 0..%d. Data may be corrupt.",
 					NumCategories, MaxExpectedCategories);
 				Ar.SetError();
 				return false;

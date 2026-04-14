@@ -130,7 +130,7 @@ void FCascade::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabM
 
 FCascade::~FCascade()
 {
-	UE_LOG(LogCascade,Log,TEXT("Quitting Cascade. FXSystem=0x%p"),GetFXSystem());
+	UE_LOGF(LogCascade,Log,"Quitting Cascade. FXSystem=0x%p",GetFXSystem());
 
 	GEditor->UnregisterForUndo(this);
 	// If the user opened the geometry properties window, we request it be destroyed.
@@ -185,7 +185,7 @@ FCascade::~FCascade()
 				}
 				else
 				{
-					UE_LOG(LogCascade, Warning, TEXT("Unable to locate Cascade floor mesh outer..."));
+					UE_LOGF(LogCascade, Warning, "Unable to locate Cascade floor mesh outer...");
 					EditorOptions->FloorMesh = TEXT("");
 				}
 
@@ -1091,13 +1091,13 @@ void FCascade::OnNewEmitter()
 		{
 			if (NewEmitter->AutogenerateLowestLODLevel(ParticleSystem->bRegenerateLODDuplicate) == false)
 			{
-				UE_LOG(LogCascade, Warning, TEXT("Failed to autogenerate lowest LOD level!"));
+				UE_LOGF(LogCascade, Warning, "Failed to autogenerate lowest LOD level!");
 			}
 		}
 
 		if (ExistingEmitter->LODLevels.Num() > 2)
 		{
-			UE_LOG(LogCascade, Log, TEXT("Generating existing LOD levels..."));
+			UE_LOGF(LogCascade, Log, "Generating existing LOD levels...");
 
 			// Walk the LOD levels of the existing emitter...
 			UParticleLODLevel* ExistingLOD;
@@ -1413,7 +1413,7 @@ void FCascade::CopyModuleToEmitter(UParticleModule* pkSourceModule, UParticleEmi
 				}
 				else
 				{
-					UE_LOG(LogCascade, Warning, TEXT("Missing dragged module!"));
+					UE_LOGF(LogCascade, Warning, "Missing dragged module!");
 				}
 			}
 		}
@@ -2787,7 +2787,7 @@ bool FCascade::DuplicateEmitter(UParticleEmitter* SourceEmitter, UParticleSystem
 	{
 		if (bShare == true)
 		{
-			UE_LOG(LogCascade, Warning, TEXT("Can't share modules across particle systems!"));
+			UE_LOGF(LogCascade, Warning, "Can't share modules across particle systems!");
 			bShare = false;
 		}
 	}
@@ -2975,7 +2975,7 @@ bool FCascade::DuplicateEmitter(UParticleEmitter* SourceEmitter, UParticleSystem
 
 			if (DestLODCount != NewLODCount)
 			{
-				UE_LOG(LogCascade, Log, TEXT("Generating existing LOD levels..."));
+				UE_LOGF(LogCascade, Log, "Generating existing LOD levels...");
 
 				if (DestLODCount < NewLODCount)
 				{
@@ -3090,7 +3090,7 @@ void FCascade::AddNewEmitter(int32 PositionOffset)
 
 	if (EmitterIndex != -1)
 	{
-		UE_LOG(LogCascade, Log, TEXT("Insert New Emitter Before %d"), EmitterIndex);
+		UE_LOGF(LogCascade, Log, "Insert New Emitter Before %d", EmitterIndex);
 
 		// Fake create it at the end
 		OnNewEmitter();
@@ -3360,7 +3360,7 @@ void FCascade::RegenerateLowestLOD(bool bDupeHighest)
 
 	if ( EAppReturnType::Yes == FMessageDialog::Open(EAppMsgType::YesNo, WarningMessage) )
 	{
-		UE_LOG(LogCascade, Log, TEXT("Regenerate Lowest LOD levels!"));
+		UE_LOGF(LogCascade, Log, "Regenerate Lowest LOD levels!");
 
 		FText Transaction = NSLOCTEXT("UnrealEd", "CascadeRegenerateLowestLOD", "Regenerate Lowest LOD");
 
@@ -3379,7 +3379,7 @@ void FCascade::RegenerateLowestLOD(bool bDupeHighest)
 				}
 				if (Emitter->AutogenerateLowestLODLevel(ParticleSystem->bRegenerateLODDuplicate) == false)
 				{
-					UE_LOG(LogCascade, Warning, TEXT("Failed to autogenerate lowest LOD level!"));
+					UE_LOGF(LogCascade, Warning, "Failed to autogenerate lowest LOD level!");
 				}
 
 				Emitter->UpdateModuleLists();
@@ -3430,7 +3430,7 @@ void FCascade::RegenerateLowestLOD(bool bDupeHighest)
 	}
 	else
 	{
-		UE_LOG(LogCascade, Log, TEXT("CANCELLED Regenerate Lowest LOD levels!"));
+		UE_LOGF(LogCascade, Log, "CANCELLED Regenerate Lowest LOD levels!");
 	}
 
 	UpdateLODLevel();
@@ -3472,7 +3472,7 @@ void FCascade::AddLOD(bool bBeforeCurrent)
 			CurrentLODIndex++;
 		}
 
-		UE_LOG(LogCascade, Log, TEXT("Inserting LOD level at %d"), CurrentLODIndex);
+		UE_LOGF(LogCascade, Log, "Inserting LOD level at %d", CurrentLODIndex);
 
 		FText Transaction = NSLOCTEXT("UnrealEd", "CascadeLODAdd", "Add LOD");
 
@@ -3584,7 +3584,7 @@ bool FCascade::EndTransaction(const FText& Description)
 
 	if ( !Description.EqualTo( TransactionDescription ) )
 	{
-		UE_LOG(LogCascade, Log, TEXT("Cascade -   EndTransaction = %s --- Curr = %s"), *Description.ToString(), *TransactionDescription.ToString());
+		UE_LOGF(LogCascade, Log, "Cascade -   EndTransaction = %ls --- Curr = %ls", *Description.ToString(), *TransactionDescription.ToString());
 		return false;
 	}
 
@@ -4766,7 +4766,7 @@ void FCascade::OnSetRandomSeed()
 		int32 RandomSeed = FMath::RoundToInt(static_cast<float>(RAND_MAX) * RandomStream.FRand());
 		if (SelectedModule->SetRandomSeedEntry(0, RandomSeed) == false)
 		{
-			UE_LOG(LogCascade, Warning, TEXT("Failed to set random seed entry on module %s"), *(SelectedModule->GetClass()->GetName()));
+			UE_LOGF(LogCascade, Warning, "Failed to set random seed entry on module %ls", *(SelectedModule->GetClass()->GetName()));
 		}
 
 		ParticleSystemComponent->PostEditChange();
@@ -4790,7 +4790,7 @@ void FCascade::OnConvertToSeeded()
 		UClass* CurrentClass = SelectedModule->GetClass();
 		check(CurrentClass);
 		FString ClassName = CurrentClass->GetName();
-		UE_LOG(LogCascade, Log, TEXT("Non-seeded module %s"), *ClassName);
+		UE_LOGF(LogCascade, Log, "Non-seeded module %ls", *ClassName);
 		// This only works if the seeded version is names <ClassName>_Seeded!!!!
 		FString SeededClassName = ClassName + TEXT("_Seeded");
 		UClass* SeededClass = UClass::TryFindTypeSlow<UClass>(SeededClassName);
@@ -4820,7 +4820,7 @@ void FCascade::OnConvertToSeeded()
 				BeginTransaction( Transaction );
 				if (ConvertModuleToSeeded(ParticleSystem, SelectedEmitter, ConvertModuleIdx, SeededClass, true) == false)
 				{
-					UE_LOG(LogCascade, Warning, TEXT("Failed to convert module!"));
+					UE_LOGF(LogCascade, Warning, "Failed to convert module!");
 				}
 				EndTransaction(Transaction);
 
@@ -4844,21 +4844,21 @@ void ParticleSystem_DumpInfo(UParticleSystem* InParticleSystem)
 #if UE_BUILD_DEBUG
 	if (InParticleSystem != NULL)
 	{
-		UE_LOG(LogCascade, Log, TEXT("Dumping info for %s"), *(InParticleSystem->GetPathName()));
-		UE_LOG(LogCascade, Log, TEXT("\tEmitterCount = %d"), InParticleSystem->Emitters.Num());
+		UE_LOGF(LogCascade, Log, "Dumping info for %ls", *(InParticleSystem->GetPathName()));
+		UE_LOGF(LogCascade, Log, "\tEmitterCount = %d", InParticleSystem->Emitters.Num());
 		for (int32 EmitterIdx = 0; EmitterIdx < InParticleSystem->Emitters.Num(); EmitterIdx++)
 		{
-			UE_LOG(LogCascade, Log, TEXT("\t\tEmitter %d"), EmitterIdx);
+			UE_LOGF(LogCascade, Log, "\t\tEmitter %d", EmitterIdx);
 			UParticleEmitter* Emitter = InParticleSystem->Emitters[EmitterIdx];
 			if (Emitter != NULL)
 			{
-				UE_LOG(LogCascade, Log, TEXT("\t\t\tLODLevels %d"), Emitter->LODLevels.Num());
+				UE_LOGF(LogCascade, Log, "\t\t\tLODLevels %d", Emitter->LODLevels.Num());
 				for (int32 LODIdx = 0; LODIdx < Emitter->LODLevels.Num(); LODIdx++)
 				{
 					UParticleLODLevel* LODLevel = Emitter->LODLevels[LODIdx];
 					if (LODLevel != NULL)
 					{
-						UE_LOG(LogCascade, Log, TEXT("\t\t\t\tLODLevel %d"), LODIdx);
+						UE_LOGF(LogCascade, Log, "\t\t\t\tLODLevel %d", LODIdx);
 						FString ModuleDump = TEXT("\t\t\t\t");
 
 						for (int32 ModuleIdx = 0; ModuleIdx < LODLevel->Modules.Num(); ModuleIdx++)
@@ -4866,17 +4866,17 @@ void ParticleSystem_DumpInfo(UParticleSystem* InParticleSystem)
 							UParticleModule* Module = LODLevel->Modules[ModuleIdx];
 							ModuleDump += FString::Printf(TEXT("0x%08" PTRINT_FMT ","), PTRINT(Module));
 						}
-						UE_LOG(LogCascade, Log, TEXT("%s"), *ModuleDump);
+						UE_LOGF(LogCascade, Log, "%ls", *ModuleDump);
 					}
 					else
 					{
-						UE_LOG(LogCascade, Log, TEXT("\t\t\t\t*** NULL"));
+						UE_LOGF(LogCascade, Log, "\t\t\t\t*** NULL");
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogCascade, Log, TEXT("\t\t\t*** NULL"));
+				UE_LOGF(LogCascade, Log, "\t\t\t*** NULL");
 			}
 		}
 	}
@@ -4992,7 +4992,7 @@ bool FCascade::ConvertAllModulesToSeeded(UParticleSystem* ParticleSystem)
 						UClass* CurrentClass = Module->GetClass();
 						check(CurrentClass);
 						FString ClassName = CurrentClass->GetName();
-						UE_LOG(LogCascade, Log, TEXT("Non-seeded module %s"), *ClassName);
+						UE_LOGF(LogCascade, Log, "Non-seeded module %ls", *ClassName);
 						// This only works if the seeded version is names <ClassName>_Seeded!!!!
 						FString SeededClassName = ClassName + TEXT("_Seeded");
 						UClass* SeededClass = UClass::TryFindTypeSlow<UClass>(SeededClassName);

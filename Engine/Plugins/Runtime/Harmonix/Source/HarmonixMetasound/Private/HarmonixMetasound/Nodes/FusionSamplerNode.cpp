@@ -325,7 +325,7 @@ namespace HarmonixMetasound
 				TRefCountedAudioRenderableWithQueuedChanges<FFusionPatchData>* PatchData = FusionPatchDataPtr;
 				if (PatchData->HasUpdate())
 				{
-					UE_LOG(LogFusionSamplerPlayer, Log, TEXT("Has update, resetting fusion patch data."));
+					UE_LOGF(LogFusionSamplerPlayer, Log, "Has update, resetting fusion patch data.");
 					SetPatchAndOverrides(PatchData->GetUpdate());
 				}
 			}
@@ -546,7 +546,7 @@ namespace HarmonixMetasound
 		{
 			if (!SyncLinkOutPin->GetTask().IsCompleted())
 			{
-				UE_LOG(LogFusionSamplerPlayer, Warning, TEXT("FusionSamplerOperator is running multi-threaded, and the Execute method was called again before the last render was complete!"));
+				UE_LOGF(LogFusionSamplerPlayer, Warning, "FusionSamplerOperator is running multi-threaded, and the Execute method was called again before the last render was complete!");
 			}
 			SyncLinkOutPin->Reset();
 		}

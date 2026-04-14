@@ -1081,7 +1081,7 @@ void FSequencerTrailHierarchy::PinTrail(FGuid InGuid)
 		{
 			if (Settings->GetNumPinned() >= Settings->MaxNumberPinned)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("MotionTrails: Cannot Pin trail %s Max number reached. Please delete pinned trail if you want to add this one."), *(*Trail)->GetName().ToString());
+				UE_LOGF(LogTemp, Warning, "MotionTrails: Cannot Pin trail %ls Max number reached. Please delete pinned trail if you want to add this one.", *(*Trail)->GetName().ToString());
 				return;
 			}
 
@@ -1188,7 +1188,7 @@ FGuid FSequencerTrailHierarchy::PinComponent(USceneComponent* InSceneComponent, 
 	}
 	if (MainTrack.IsValid() == false) //no binding or no tracks so bail
 	{
-		UE_LOG(LogTemp, Warning, TEXT("MotionTrails: No binding or tracks for pinned component. Please make sure it is added to Sequencer."));
+		UE_LOGF(LogTemp, Warning, "MotionTrails: No binding or tracks for pinned component. Please make sure it is added to Sequencer.");
 		return FGuid();
 	}
 

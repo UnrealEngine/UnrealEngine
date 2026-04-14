@@ -57,7 +57,7 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimC
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -65,14 +65,14 @@ void UChaosWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimC
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
 		return;
 	}
 
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
@@ -226,7 +226,7 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on ChaosWalkingMode. Check you have a Chaos Backend");
 		return;
 	}
 
@@ -234,14 +234,14 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 	const FCharacterDefaultInputs* CharacterInputs = Params.StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	if (!DefaultSimInputs || !CharacterInputs)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("ChaosWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs"));
+		UE_LOGF(LogChaosMover, Warning, "ChaosWalkingMode requires FChaosMoverSimulationDefaultInputs and FCharacterDefaultInputs");
 		return;
 	}
 
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();
@@ -557,7 +557,7 @@ void UChaosWalkingMode::ModifyContacts(const FMoverTimeStep& TimeStep, const UE:
 	TStrongObjectPtr<const USharedChaosCharacterMovementSettings> SharedSettingsStrongPtr = SharedSettingsWeakPtr.Pin();
 	if (!SharedSettingsStrongPtr)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)"));
+		UE_LOGF(LogChaosMover, Warning, "UChaosWalkingMode unable to read from shared settings (USharedChaosCharacterMovementSettings)");
 		return;
 	}
 	const USharedChaosCharacterMovementSettings* SharedSettings = SharedSettingsStrongPtr.Get();

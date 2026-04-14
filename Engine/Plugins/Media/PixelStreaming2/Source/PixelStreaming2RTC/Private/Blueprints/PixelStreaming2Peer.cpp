@@ -299,7 +299,7 @@ void UPixelStreaming2Peer::OnRoomStateUpdate(const EpicRtcRoomState State)
 void UPixelStreaming2Peer::OnRoomJoinedUpdate(EpicRtcParticipantInterface* Participant)
 {
 	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
-	UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Player (%s) joined"), *ParticipantId);
+	UE_LOGF(LogPixelStreaming2RTC, Log, "Player (%ls) joined", *ParticipantId);
 }
 
 void UPixelStreaming2Peer::OnRoomLeftUpdate(const EpicRtcStringView ParticipantId)
@@ -310,7 +310,7 @@ void UPixelStreaming2Peer::OnAudioTrackUpdate(EpicRtcParticipantInterface* Parti
 {
 	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 	FString VideoTrackId{ (int32)AudioTrack->GetId()._length, AudioTrack->GetId()._ptr };
-	UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("UPixelStreaming2Peer::OnAudioTrackUpdate(Participant [%s], VideoTrack [%s])"), *ParticipantId, *VideoTrackId);
+	UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "UPixelStreaming2Peer::OnAudioTrackUpdate(Participant [%ls], VideoTrack [%ls])", *ParticipantId, *VideoTrackId);
 
 	if (AudioTrack->IsRemote())
 	{
@@ -329,7 +329,7 @@ void UPixelStreaming2Peer::OnVideoTrackUpdate(EpicRtcParticipantInterface* Parti
 {
 	FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 	FString VideoTrackId{ (int32)VideoTrack->GetId()._length, VideoTrack->GetId()._ptr };
-	UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("UPixelStreaming2Peer::OnVideoTrackUpdate(Participant [%s], VideoTrack [%s])"), *ParticipantId, *VideoTrackId);
+	UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "UPixelStreaming2Peer::OnVideoTrackUpdate(Participant [%ls], VideoTrack [%ls])", *ParticipantId, *VideoTrackId);
 
 	if (VideoTrack->IsRemote())
 	{

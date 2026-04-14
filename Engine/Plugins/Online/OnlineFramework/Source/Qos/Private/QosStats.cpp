@@ -41,11 +41,11 @@ const FString FQosDatacenterStats::QosStats_ChosenSubRegionPing = TEXT("ChosenSu
 inline void PrintEventAndAttributes(const FString& StatsEvent, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 #if DEBUG_QOS_STATS
-	UE_LOG(LogQos, Display, TEXT("Event: %s"), *StatsEvent);
+	UE_LOGF(LogQos, Display, "Event: %ls", *StatsEvent);
 	for (int32 AttrIdx = 0; AttrIdx<Attributes.Num(); AttrIdx++)
 	{
 		const FAnalyticsEventAttribute& Attr = Attributes[AttrIdx];
-		UE_LOG(LogQos, Display, TEXT("\t%s : %s"), *Attr.GetName(), *Attr.GetValue());
+		UE_LOGF(LogQos, Display, "\t%ls : %ls", *Attr.GetName(), *Attr.GetValue());
 	}
 #endif
 }

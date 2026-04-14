@@ -2389,7 +2389,7 @@ int32 RoundtripViaLinkerBatch(
 			{
 				FPlainPropsLinkerSandbox::LoadPlainPropsPackage(Package);
 			}
-			UE_LOG(LogPlainPropsUObject, Display, TEXT("Loaded %d plainprops packages in %.2f s"),
+			UE_LOGF(LogPlainPropsUObject, Display, "Loaded %d plainprops packages in %.2f s",
 				NumPackages, FPlatformTime::Seconds() - Start);
 		}
 
@@ -2416,7 +2416,7 @@ int32 RoundtripViaLinkerBatch(
 			{
 				FPlainPropsLinkerSandbox::LoadBaselinePackage(Package);
 			}
-			UE_LOG(LogPlainPropsUObject, Display, TEXT("Loaded %d baseline packages in %.2f s"),
+			UE_LOGF(LogPlainPropsUObject, Display, "Loaded %d baseline packages in %.2f s",
 				NumPackages, FPlatformTime::Seconds() - Start);
 		}
 

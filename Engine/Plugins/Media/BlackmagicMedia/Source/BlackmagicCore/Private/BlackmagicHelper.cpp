@@ -295,7 +295,7 @@ namespace BlackmagicDesign
 					HRESULT Result = DeckLinkItt->QueryInterface(IID_IDeckLinkProfileAttributes, (void**)&DeckLinkAttributes);
 					if (Result != S_OK)
 					{
-						UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkAttributes interface looking for device identifier '%d' - result = %08x."), InIdentifier, Result);
+						UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkAttributes interface looking for device identifier '%d' - result = %08x.", InIdentifier, Result);
 						break;
 					}
 

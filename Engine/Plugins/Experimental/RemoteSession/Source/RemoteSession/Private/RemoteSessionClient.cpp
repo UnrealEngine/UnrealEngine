@@ -61,7 +61,7 @@ FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress)
 	// OnReceiveHello will enable PixelStreaming if supported by both host and client
 	bIsUsingPixelStreaming = false;
 
-	UE_LOG(LogRemoteSession, Display, TEXT("Will attempt to connect to %s.."), *HostAddress);
+	UE_LOGF(LogRemoteSession, Display, "Will attempt to connect to %ls..", *HostAddress);
 }
 
 FRemoteSessionClient::~FRemoteSessionClient()
@@ -135,7 +135,7 @@ void FRemoteSessionClient::CheckConnection()
 	{
 		CreateOSCConnection(Connection.ToSharedRef());
 		
-		UE_LOG(LogRemoteSession, Log, TEXT("Connected to host at %s"), *HostAddress);
+		UE_LOGF(LogRemoteSession, Log, "Connected to host at %ls", *HostAddress);
 
 		IsConnecting = false;
 
@@ -163,7 +163,7 @@ void FRemoteSessionClient::CheckConnection()
 				Msg = TEXT("Failed to check for connection. Aborting.");
 			}
 			
-			UE_LOG(LogRemoteSession, Log, TEXT("%s"), *Msg);
+			UE_LOGF(LogRemoteSession, Log, "%ls", *Msg);
 			
 			CloseConnections();
 			TimeConnectionAttemptStarted = FPlatformTime::Seconds();
@@ -227,7 +227,7 @@ void FRemoteSessionClient::OnReceiveHello(IBackChannelPacket& Message)
 	bool bLocalPSCapable = FModuleManager::Get().IsModuleLoaded("PixelStreaming2");
 	bIsUsingPixelStreaming = bLocalPSCapable && RemotePixelStreamingVersion == TEXT("PS2");
 
-	UE_LOG(LogRemoteSession, Log, TEXT("Negotiated streaming mode: %s (host PSVersion: %s, local PS2 module: %s)"),
+	UE_LOGF(LogRemoteSession, Log, "Negotiated streaming mode: %ls (host PSVersion: %ls, local PS2 module: %ls)",
 		bIsUsingPixelStreaming ? TEXT("PixelStreaming") : TEXT("MJPEG"),
 		RemotePixelStreamingVersion.IsEmpty() ? TEXT("none") : *RemotePixelStreamingVersion,
 		bLocalPSCapable ? TEXT("loaded") : TEXT("not loaded"));
@@ -248,7 +248,7 @@ void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
 
 		if (NumChannels == 0)
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Received ChannelList messsage with no channels!"));
+			UE_LOGF(LogRemoteSession, Error, "Received ChannelList messsage with no channels!");
 
 		}
 		int ChannelTags = (OSCMessage.GetArgumentCount() - 1) / 2;
@@ -284,12 +284,12 @@ void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
 		
 		if (ChannelName.Len() && ChannelMode > ERemoteSessionChannelMode::Unknown)
 		{
-			UE_LOG(LogRemoteSession, Log, TEXT("Remote host supports channel %s with mode %s"), *ChannelName, ::LexToString((ERemoteSessionChannelMode)ChannelMode));
+			UE_LOGF(LogRemoteSession, Log, "Remote host supports channel %ls with mode %ls", *ChannelName, ::LexToString((ERemoteSessionChannelMode)ChannelMode));
 			AvailableChannels.Emplace(MoveTemp(ChannelName), ChannelMode);
 		}
 		else
 		{
-			UE_LOG(LogRemoteSession, Error, TEXT("Failed to read channel from ChannelSelection message!"));
+			UE_LOGF(LogRemoteSession, Error, "Failed to read channel from ChannelSelection message!");
 		}
 	}
 
@@ -299,7 +299,7 @@ void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)
 		AsyncTask(ENamedThreads::GameThread, [this] {
 				CreateChannels(AvailableChannels);
 			});
-		UE_LOG(LogRemoteSession, Log, TEXT("Creating all channels for legacy connection"));
+		UE_LOGF(LogRemoteSession, Log, "Creating all channels for legacy connection");
 	}
 	else
 	{

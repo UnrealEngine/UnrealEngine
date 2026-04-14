@@ -25,7 +25,7 @@ void FScreenReaderBase::Activate()
 	if (!IsActive())
 	{
 		checkf(PlatformApplication.IsValid(), TEXT("Trying to activate the screen reader with an invalid platform aplication."));
-		UE_LOG(LogScreenReader, Verbose, TEXT("Activating screen reader."));
+		UE_LOGF(LogScreenReader, Verbose, "Activating screen reader.");
 		// Set the screen reader application message handler to be the platform's message handler 
 		// This allows the screen reader to intercept all applications before passing them on to Slate 
 		PlatformApplication.Pin()->SetMessageHandler(ScreenReaderApplicationMessageHandler);
@@ -42,7 +42,7 @@ void FScreenReaderBase::Deactivate()
 {
 	if (IsActive())
 	{
-		UE_LOG(LogScreenReader, Verbose, TEXT("Deactivating screen reader."));
+		UE_LOGF(LogScreenReader, Verbose, "Deactivating screen reader.");
 		OnDeactivate();
 		TSharedRef<FGenericAccessibleMessageHandler> AccessibleMessageHandler = PlatformApplication.Pin()->GetAccessibleMessageHandler();
 		AccessibleMessageHandler->UnbindAccessibleEventDelegate();

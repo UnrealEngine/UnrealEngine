@@ -116,9 +116,9 @@ void FChaosClothAssetUSDImportNode::UpdateImportedAssets()
 			{
 				ImportedAssets.Emplace(AssetDatum.GetAsset());  // GetAsset does not handle redirects
 
-				UE_LOG(LogChaosClothAssetDataflowNodes,
+				UE_LOGF(LogChaosClothAssetDataflowNodes,
 					Verbose,
-					TEXT("Imported USD Object %s of type %s, path: %s"),
+					"Imported USD Object %ls of type %ls, path: %ls",
 					*AssetDatum.AssetName.ToString(),
 					*AssetDatum.AssetClassPath.ToString(),
 					*AssetDatum.GetFullName());

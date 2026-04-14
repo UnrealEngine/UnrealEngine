@@ -78,7 +78,7 @@ void UConsoleVariablesAsset::ExecuteSavedCommands(UObject* WorldContextObject, b
 	}
 	else
 	{
-		UE_LOG(LogConsoleVariablesEditorRuntime, Error, TEXT("%hs: Could not get world from WorldContextObject"), __FUNCTION__);
+		UE_LOGF(LogConsoleVariablesEditorRuntime, Error, "%s: Could not get world from WorldContextObject", __FUNCTION__);
 	}
 }
 
@@ -116,7 +116,7 @@ void UConsoleVariablesAsset::AddOrSetConsoleObjectSavedData(const FConsoleVariab
 	for (int32 CommandIndex = 0; CommandIndex < SavedCommandsLocal.Num(); CommandIndex++)
 	{
 		FConsoleVariablesEditorAssetSaveData& SavedCommand = SavedCommandsLocal[CommandIndex];
-		UE_LOG(LogConsoleVariablesEditorRuntime, VeryVerbose, TEXT("%hs: Command named '%s' at Index %i"),
+		UE_LOGF(LogConsoleVariablesEditorRuntime, VeryVerbose, "%s: Command named '%ls' at Index %i",
 			__FUNCTION__, *SavedCommand.CommandName, CommandIndex);
 	}
 }
@@ -127,7 +127,7 @@ bool UConsoleVariablesAsset::RemoveConsoleVariable(const FString& InCommandStrin
 	int32 RemoveCount = 0;
 	while (FindSavedDataByCommandString(InCommandString, ExistingData, ESearchCase::IgnoreCase))
 	{
-		UE_LOG(LogConsoleVariablesEditorRuntime, VeryVerbose, TEXT("%hs: Removing %s from editable asset"),
+		UE_LOGF(LogConsoleVariablesEditorRuntime, VeryVerbose, "%s: Removing %ls from editable asset",
 			__FUNCTION__, *InCommandString);
 		
 		if (SavedCommands.Remove(ExistingData) > 0)

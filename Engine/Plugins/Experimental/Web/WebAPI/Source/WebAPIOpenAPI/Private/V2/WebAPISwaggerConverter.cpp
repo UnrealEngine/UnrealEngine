@@ -545,7 +545,7 @@ namespace UE::WebAPI::Swagger
 		// Add struct as it's own model, and reference it as this properties type
 		else if (OutProperty->Type.ToString(true).IsEmpty())
 		{
-			UE_LOG(LogWebAPIOpenAPI, Error, TEXT("Shouldn't hit this!"));
+			UE_LOGF(LogWebAPIOpenAPI, Error, "Shouldn't hit this!");
 		}
 
 		return true;

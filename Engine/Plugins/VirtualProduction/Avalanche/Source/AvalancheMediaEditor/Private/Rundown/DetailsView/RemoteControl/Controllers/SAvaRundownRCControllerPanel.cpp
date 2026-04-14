@@ -177,7 +177,7 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 							// we need to add the default value (flagged as default) in the current page.
 							if (!SetSelectedPageControllerValue(VirtualProperty, *DefaultControllerValue))
 							{
-								UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Controller \"%s\" (id:%s): failed to set value in currently selected page."),
+								UE_LOGF(LogAvaPlayableRemoteControl, Error, "Controller \"%ls\" (id:%ls): failed to set value in currently selected page.",
 									*VirtualProperty->DisplayName.ToString(), *VirtualProperty->Id.ToString());
 							}
 
@@ -185,7 +185,7 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 						}
 						else
 						{
-							UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Controller \"%s\" (id:%s) doesn't have a template default value."),
+							UE_LOGF(LogAvaPlayableRemoteControl, Error, "Controller \"%ls\" (id:%ls) doesn't have a template default value.",
 								*VirtualProperty->DisplayName.ToString(), *VirtualProperty->Id.ToString());
 						}
 					}
@@ -203,16 +203,16 @@ void SAvaRundownRCControllerPanel::RefreshForManagedInstance(int32 InInstanceInd
 								// We want to be able to do this without affecting the entity values (preserve WYSIWYG), thus we disable behaviors.
 								if (Failed(RemoteControlResult = SetValueOfController(VirtualProperty, ControllerValueFromPage->Value, /*bInBehaviorsEnabled*/ false)))
 								{
-									UE_LOG(LogAvaPlayableRemoteControl, Error,
-										TEXT("Controller \"%s\" (id:%s): failed to set value in currently selected page: %s."),
+									UE_LOGF(LogAvaPlayableRemoteControl, Error,
+										"Controller \"%ls\" (id:%ls): failed to set value in currently selected page: %ls.",
 										*VirtualProperty->DisplayName.ToString(), *VirtualProperty->Id.ToString(), *EnumToString(RemoteControlResult));
 								}
 							}
 						}
 						else
 						{
-							UE_LOG(LogAvaPlayableRemoteControl, Error,
-								TEXT("Controller \"%s\" (id:%s): failed to get value in currently selected page: %s."),
+							UE_LOGF(LogAvaPlayableRemoteControl, Error,
+								"Controller \"%ls\" (id:%ls): failed to get value in currently selected page: %ls.",
 								*VirtualProperty->DisplayName.ToString(), *VirtualProperty->Id.ToString(), *EnumToString(RemoteControlResult));
 						}
 					}
@@ -343,7 +343,7 @@ void SAvaRundownRCControllerPanel::OnRemoteControlControllerModified(URemoteCont
 
 				if (Failed(Result))
 				{
-					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to get value of controller \"%s\" (id:%s): %s."),
+					UE_LOGF(LogAvaPlayableRemoteControl, Error, "Unable to get value of controller \"%ls\" (id:%ls): %ls.",
 						   *Controller->DisplayName.ToString(), *Controller->Id.ToString(), *EnumToString(Result));
 					continue;
 				}
@@ -357,7 +357,7 @@ void SAvaRundownRCControllerPanel::OnRemoteControlControllerModified(URemoteCont
 
 				if (!SetSelectedPageControllerValue(Controller, ControllerValue))
 				{
-					UE_LOG(LogAvaPlayableRemoteControl, Error, TEXT("Unable to set page controller value for: \"%s\""), *Controller->DisplayName.ToString());
+					UE_LOGF(LogAvaPlayableRemoteControl, Error, "Unable to set page controller value for: \"%ls\"", *Controller->DisplayName.ToString());
 					continue;
 				}
 

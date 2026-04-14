@@ -25,7 +25,7 @@ namespace UE::NNEModelTests::Private
 	{
 		if (!FPaths::FileExists(AbsolutePath))
 		{
-			UE_LOG(LogNNEModelTests, Error, TEXT("Unable to find the file %s"), *AbsolutePath);
+			UE_LOGF(LogNNEModelTests, Error, "Unable to find the file %ls", *AbsolutePath);
 			return false;
 		}
 

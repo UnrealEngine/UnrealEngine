@@ -207,7 +207,7 @@ void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJob
 	const int32 PathLimit = FPlatformMisc::GetExternalAppMaxPathLength() - kMaxFilePathSuffixLenWithNullChar;
 	if (BaseFilePath.Len() > PathLimit)
 	{
-		UE_LOG(LogShaderCompilers, Error, TEXT("Distributed job batch exceeded path limit: Length=%d, Limit=%d, Path=%s"), BaseFilePath.Len(), PathLimit, *BaseFilePath);
+		UE_LOGF(LogShaderCompilers, Error, "Distributed job batch exceeded path limit: Length=%d, Limit=%d, Path=%ls", BaseFilePath.Len(), PathLimit, *BaseFilePath);
 	}
 
 	TStringBuilder<1024> BaseFilePathBuilder;
@@ -317,7 +317,7 @@ static int32 GetNumberOfShaderJobs(const TSparseArray<TUniquePtr<FDistributedSha
 
 static void ReportShaderCompileWorkerDistributedDiagnostics(const TSparseArray<TUniquePtr<FDistributedShaderCompilerTask>>& InDispatchedTasks, int32 MaxJobsToReport = 50)
 {
-	UE_LOG(LogShaderCompilers, Display, TEXT("======= ShaderCompileWorker-Distributed Diagnostics ======="));
+	UE_LOGF(LogShaderCompilers, Display, "======= ShaderCompileWorker-Distributed Diagnostics =======");
 
 	FString JobDiagnostics;
 
@@ -337,8 +337,8 @@ static void ReportShaderCompileWorkerDistributedDiagnostics(const TSparseArray<T
 				Task->ShaderJobs[JobIndex]->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num(), TEXT("  "));
 			}
 
-			UE_LOG(
-				LogShaderCompilers, Display, TEXT("Task [%d/%d]:\n%s"),
+			UE_LOGF(
+				LogShaderCompilers, Display, "Task [%d/%d]:\n%ls",
 				TaskIndex + 1, InDispatchedTasks.Num(), *JobDiagnostics
 			);
 		}
@@ -349,7 +349,7 @@ static void ReportShaderCompileWorkerDistributedDiagnostics(const TSparseArray<T
 	{
 		const int32 NumRemainingTasks = InDispatchedTasks.Num() - TotalTasksReported;
 		const int32 NumRemainingJobs = TotalNumJobs - TotalJobsReported;
-		UE_LOG(LogShaderCompilers, Display, TEXT("%d more %s, %d more %s ..."), NumRemainingTasks, NumRemainingTasks == 1 ? TEXT("task") : TEXT("tasks"), NumRemainingJobs, NumRemainingJobs == 1 ? TEXT("job") : TEXT("jobs"));
+		UE_LOGF(LogShaderCompilers, Display, "%d more %ls, %d more %ls ...", NumRemainingTasks, NumRemainingTasks == 1 ? TEXT("task") : TEXT("tasks"), NumRemainingJobs, NumRemainingJobs == 1 ? TEXT("job") : TEXT("jobs"));
 	}
 }
 
@@ -395,7 +395,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 			const int32 NumJobs = Manager->AllJobs.GetPendingJobs(EShaderCompilerWorkerType::Distributed, Priority, MinBatchSize, INT32_MAX, PendingJobs);
 			if (NumJobs > 0)
 			{
-				UE_LOG(LogShaderCompilers, Verbose, TEXT("Started %d 'Distributed' shader compile jobs with '%s' priority"),
+				UE_LOGF(LogShaderCompilers, Verbose, "Started %d 'Distributed' shader compile jobs with '%ls' priority",
 					NumJobs,
 					ShaderCompileJobPriorityToString((EShaderCompileJobPriority)PriorityIndex));
 			}
@@ -416,7 +416,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		// Just to provide typical numbers: the number of total jobs is usually in tens of thousands at most, oftentimes in low thousands. Thus JobsPerBatch when calculated as a log2 rarely reaches the value of 16,
 		// and that seems to be a sweet spot: lowering it does not result in faster completion, while increasing the number of jobs per batch slows it down.
 		const uint32 JobsPerBatch = FMath::Max(MinJobsPerBatch, FMath::FloorToInt(FMath::LogX(2.f, PendingJobs.Num() + NumDispatchedJobs)));
-		UE_LOG(LogShaderCompilers, Log, TEXT("Current jobs: %d, Batch size: %d, Num Already Dispatched: %d"), PendingJobs.Num(), JobsPerBatch, NumDispatchedJobs);
+		UE_LOGF(LogShaderCompilers, Log, "Current jobs: %d, Batch size: %d, Num Already Dispatched: %d", PendingJobs.Num(), JobsPerBatch, NumDispatchedJobs);
 
 
 		struct FJobBatch
@@ -538,7 +538,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 
 		if (Result.ReturnCode != 0)
 		{
-			UE_LOG(LogShaderCompilers, Error, TEXT("Shader compiler returned a non-zero error code (%d)."), Result.ReturnCode);
+			UE_LOGF(LogShaderCompilers, Error, "Shader compiler returned a non-zero error code (%d).", Result.ReturnCode);
 		}
 
 
@@ -581,7 +581,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 			if (!bCompileJobsSucceeded)
 			{
 				// Reading result from distributed job failed, so recompile shaders in current job batch locally
-				UE_LOG(LogShaderCompilers, Display, TEXT("Rescheduling shader compilation to run locally after distributed job failed: %s"), *Task->OutputFilePath);
+				UE_LOGF(LogShaderCompilers, Display, "Rescheduling shader compilation to run locally after distributed job failed: %ls", *Task->OutputFilePath);
 
 				FString JobDiagnostics;
 				for (int32 JobIndex = 0; JobIndex < Task->ShaderJobs.Num(); ++JobIndex)
@@ -591,7 +591,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 					// Rescheduling jobs after distributed readback failed should be rare, so display all job details with default verbosity
 					JobDiagnostics.Empty();
 					Job->AppendDiagnostics(JobDiagnostics, JobIndex, Task->ShaderJobs.Num());
-					UE_LOG(LogShaderCompilers, Display, TEXT("Executing %s"), *JobDiagnostics);
+					UE_LOGF(LogShaderCompilers, Display, "Executing %ls", *JobDiagnostics);
 
 					// Dumping debug info in case the compile job crashes the cooker
 					FShaderCompileInternalUtilities::DumpDebugInfo(*Job);
@@ -619,7 +619,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		else
 		{
 			// The compile job was canceled. Return the jobs to the manager's compile queue.
-			UE_LOG(LogShaderCompilers, Display, TEXT("Distributed build task did not complete; returning %d jobs to the compile queue"), Task->ShaderJobs.Num());
+			UE_LOGF(LogShaderCompilers, Display, "Distributed build task did not complete; returning %d jobs to the compile queue", Task->ShaderJobs.Num());
 			FScopeLock Lock(&Manager->CompileQueueSection);
 			Manager->AllJobs.SubmitJobs(Task->ShaderJobs);
 		}
@@ -653,7 +653,7 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 		ReportShaderCompileWorkerDistributedDiagnostics(DispatchedTasks);
 		TransferJobsToLocalWorker(MoveTemp(DispatchedTasks));
 
-		UE_LOG(LogShaderCompilers, Warning, TEXT("Shutting down distributed shader compiling thread due to heartbeat failure"));
+		UE_LOGF(LogShaderCompilers, Warning, "Shutting down distributed shader compiling thread due to heartbeat failure");
 
 		Stop();
 	}

@@ -237,7 +237,7 @@ int32 NumberOfWorkerThreadsDesired()
 	int32 NumThreadsOverride = NumberOfCores;
 	FParse::Value(FCommandLine::Get(), TEXT("NumWorkerThreads="), NumThreadsOverride);
 	int32 DesiredNumberOfThreads = FMath::Max(NumberOfCores - 1, NumThreadsOverride);
-	UE_LOG(LogBuildPatchTool, Log, TEXT("Desired number of threads is [%d] based on NumberOfCores [%d] and NumThreadsOverride [%d]."), DesiredNumberOfThreads, NumberOfCores, NumThreadsOverride);
+	UE_LOGF(LogBuildPatchTool, Log, "Desired number of threads is [%d] based on NumberOfCores [%d] and NumThreadsOverride [%d].", DesiredNumberOfThreads, NumberOfCores, NumThreadsOverride);
 	// need to spawn at least one worker thread (see FTaskGraphImplementation)
 	return FMath::Max(FMath::Min(DesiredNumberOfThreads, MaxThreads), 1);
 }
@@ -251,14 +251,14 @@ void CheckAndReallocThreadPool()
 
 		if (ThreadsSpawned < DesiredThreadCount)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("Engine only spawned %d worker threads, bumping up to %d!"), ThreadsSpawned, DesiredThreadCount);
+			UE_LOGF(LogBuildPatchTool, Log, "Engine only spawned %d worker threads, bumping up to %d!", ThreadsSpawned, DesiredThreadCount);
 			GThreadPool->Destroy();
 			GThreadPool = FQueuedThreadPool::Allocate();
 			verify(GThreadPool->Create(DesiredThreadCount, 128 * 1024));
 		}
 		else
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("Continuing with %d spawned worker threads."), ThreadsSpawned);
+			UE_LOGF(LogBuildPatchTool, Log, "Continuing with %d spawned worker threads.", ThreadsSpawned);
 		}
 	}
 }
@@ -277,7 +277,7 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 	FCmdLineProcessor CmdLineProcessor(ArgC, ArgV, WorkingDirectory::LaunchDirectoryPath, [](const FString& LogLine)
 	{
 		FGenericPlatformMisc::LocalPrint(*(LogLine + TEXT("\n")));
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *LogLine);
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *LogLine);
 	});
 	FCommandLine::Set(*CmdLineProcessor.GetEngineString());
 
@@ -332,9 +332,9 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 	// Explicitly set the current culture to the supported value
 	FInternationalization::Get().SetCurrentCulture("en");
 
-	UE_LOG(LogBuildPatchTool, Log, TEXT("BuildPatchTool v%s %s"), BUILDPATCHTOOL_VERSION_STRING, LexToString(FApp::GetBuildConfiguration()));
-	UE_LOG(LogBuildPatchTool, Log, TEXT("Received  commandline: %s"), *(GetRedactedCommandLine(*CmdLineProcessor.GetOriginalCommandLine())))
-	UE_LOG(LogBuildPatchTool, Log, TEXT("Processed commandline: %s"), *(GetRedactedCommandLine(*FullCommandLine)));
+	UE_LOGF(LogBuildPatchTool, Log, "BuildPatchTool v%ls %ls", BUILDPATCHTOOL_VERSION_STRING, LexToString(FApp::GetBuildConfiguration()));
+	UE_LOGF(LogBuildPatchTool, Log, "Received  commandline: %ls", *(GetRedactedCommandLine(*CmdLineProcessor.GetOriginalCommandLine())))
+	UE_LOGF(LogBuildPatchTool, Log, "Processed commandline: %ls", *(GetRedactedCommandLine(*FullCommandLine)));
 
 	// Allow QA to test crashes are handled appropriately
 	bool bForceCrashSpecified = CmdLineProcessor.ContainsFlag(TEXT("-forceCrash"));
@@ -350,8 +350,8 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 	EReturnCode ReturnCode = RunBuildPatchTool(*FullCommandLine);
 	if (ReturnCode != EReturnCode::OK)
 	{
-		UE_LOG(LogBuildPatchTool, Error, TEXT("Tool exited with %s (%d)"), LexToString(ReturnCode), (int32)ReturnCode);
-		UE_LOG(LogBuildPatchTool, Error, TEXT("For more details, see log file at %s"), *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
+		UE_LOGF(LogBuildPatchTool, Error, "Tool exited with %ls (%d)", LexToString(ReturnCode), (int32)ReturnCode);
+		UE_LOGF(LogBuildPatchTool, Error, "For more details, see log file at %ls", *FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename()));
 	}
 	return ReturnCode;
 }

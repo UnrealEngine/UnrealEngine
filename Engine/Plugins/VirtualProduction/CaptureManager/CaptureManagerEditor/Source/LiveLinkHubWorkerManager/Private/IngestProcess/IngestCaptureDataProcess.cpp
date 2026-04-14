@@ -63,7 +63,7 @@ TValueOrError<FIngestProcessResult, FText> FIngestCaptureDataProcess::StartInges
 	{
 		FText Message = FText::Format(LOCTEXT("StartIngestProcess_TakeFileMissing", "Ingest capture data file is not found: {0}"),
 			FText::FromString(*InTakeStoragePath));
-		UE_LOG(LogCaptureManagerIngest, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogCaptureManagerIngest, Error, "%ls", *Message.ToString());
 		return MakeError(MoveTemp(Message));
 	}
 
@@ -76,7 +76,7 @@ TValueOrError<FIngestProcessResult, FText> FIngestCaptureDataProcess::StartInges
 			IngestCaptureDataParseResult.GetError(),
 			FText::FromString(*InTakeStoragePath));
 
-		UE_LOG(LogCaptureManagerIngest, Error, TEXT("%s"), *Message.ToString());
+		UE_LOGF(LogCaptureManagerIngest, Error, "%ls", *Message.ToString());
 		return MakeError(MoveTemp(Message));
 	}
 

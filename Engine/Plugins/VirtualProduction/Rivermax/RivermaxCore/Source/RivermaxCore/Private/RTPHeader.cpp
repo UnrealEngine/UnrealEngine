@@ -89,7 +89,7 @@ namespace UE::RivermaxCore::Private
 
 			if (SRD2.bHasContinuation == true)
 			{
-				UE_LOG(LogRivermax, Verbose, TEXT("Received SRD with more than 2 SRD which isn't supported."));
+				UE_LOGF(LogRivermax, Verbose, "Received SRD with more than 2 SRD which isn't supported.");
 			}
 		}
 	}

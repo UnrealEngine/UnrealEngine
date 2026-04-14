@@ -19,8 +19,8 @@ void FQuicServer::StartEndpoint()
 	{
 		const EQuicEndpointError ListenerError = QuicUtils::ConvertQuicStatus(Status);
 
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Could not open listener: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Could not open listener: %ls.",
 			*QuicUtils::GetEndpointErrorString(ListenerError));
 
 		return;
@@ -33,8 +33,8 @@ void FQuicServer::StartEndpoint()
 	{
 		const EQuicEndpointError ListenerError = QuicUtils::ConvertQuicStatus(Status);
 
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Could not start listener: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Could not start listener: %ls.",
 			*QuicUtils::GetEndpointErrorString(ListenerError));
 
 		return;
@@ -51,8 +51,8 @@ void FQuicServer::StartEndpoint()
 
 	});
 
-	UE_LOG(LogQuicMessagingTransport, Display,
-		TEXT("[QuicServer] Started server. Listening on %s."),
+	UE_LOGF(LogQuicMessagingTransport, Display,
+		"[QuicServer] Started server. Listening on %ls.",
 		*GetEndpointFromAddress(Address).ToString());
 }
 
@@ -64,8 +64,8 @@ void FQuicServer::StopEndpoint()
 		return;
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose, 
-		TEXT("[QuicServer] Stopping server ..."));
+	UE_LOGF(LogQuicMessagingTransport, Verbose, 
+		"[QuicServer] Stopping server ...");
 
 	Stop();
 
@@ -90,8 +90,8 @@ void FQuicServer::StopEndpoint()
 		ShutdownAllHandlers();
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose, 
-		TEXT("[QuicServer] Stopped server."));
+	UE_LOGF(LogQuicMessagingTransport, Verbose, 
+		"[QuicServer] Stopped server.");
 }
 
 
@@ -189,8 +189,8 @@ void FQuicServer::ConsumeOutboundMessages()
 
 			if (!ServerHandler)
 			{
-				UE_LOG(LogQuicMessagingTransport, Error,
-					TEXT("[QuicServer] Could not find server handler when preparing outbound message: %s"),
+				UE_LOGF(LogQuicMessagingTransport, Error,
+					"[QuicServer] Could not find server handler when preparing outbound message: %ls",
 					*OutboundMessage.Recipient.ToString());
 
 				continue;
@@ -297,8 +297,8 @@ void FQuicServer::AddConnectionAttempt(const FIPv4Endpoint& ConnectingEndpoint)
 
 	ConnectionCooldown.Add(ClearedEndpoint, CooldownExpires);
 
-	UE_LOG(LogQuicMessagingTransport, Warning,
-		TEXT("Connection cooldown of %d seconds for IP %s."),
+	UE_LOGF(LogQuicMessagingTransport, Warning,
+		"Connection cooldown of %d seconds for IP %ls.",
 		CooldownSeconds, *ClearedEndpoint.ToInternetAddr()->ToString(false));
 }
 
@@ -367,8 +367,8 @@ void FQuicServer::CollectStatistics()
 
 		if (Status != QUIC_STATUS_SUCCESS)
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[QuicServer] Could not collect statistics: %s."),
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[QuicServer] Could not collect statistics: %ls.",
 				*QuicUtils::ConvertResult(Status));
 
 			return;
@@ -411,8 +411,8 @@ void FQuicServer::DisconnectHandler(const FIPv4Endpoint& HandlerEndpoint)
 
 	if (!Handler)
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Could not find handler to disconnect: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Could not find handler to disconnect: %ls.",
 			*HandlerEndpoint.ToString());
 
 		return;
@@ -466,8 +466,8 @@ void FQuicServer::SendHello(FIPv4Endpoint RemoteEndpoint)
 	
 	EnqueueOutboundMessage(OutboundMessage);
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Sent hello to handler %s."), *RemoteEndpoint.ToString());
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Sent hello to handler %ls.", *RemoteEndpoint.ToString());
 }
 
 
@@ -510,8 +510,8 @@ void FQuicServer::SendBye(const FIPv4Endpoint& HandlerEndpoint)
 
 		if (!ServerHandler)
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[QuicServer] Could not find server handler when sending bye message: %s"),
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[QuicServer] Could not find server handler when sending bye message: %ls",
 				*OutboundMessage.Recipient.ToString());
 
 			return;
@@ -522,8 +522,8 @@ void FQuicServer::SendBye(const FIPv4Endpoint& HandlerEndpoint)
 
 	SendToStream(HandlerConnection, OutboundMessage);
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Sent bye to handler %s."), *HandlerEndpoint.ToString());
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Sent bye to handler %ls.", *HandlerEndpoint.ToString());
 }
 
 
@@ -647,8 +647,8 @@ QUIC_STATUS FQuicServer::ServerConnectionCallback(HQUIC Connection,
 
 	default:
 
-		UE_LOG(LogQuicMessagingTransport, Warning,
-			TEXT("[QuicServer] Received unhandled connection event: %d"), Event->Type);
+		UE_LOGF(LogQuicMessagingTransport, Warning,
+			"[QuicServer] Received unhandled connection event: %d", Event->Type);
 
 		break;
 
@@ -727,8 +727,8 @@ QUIC_STATUS FQuicServer::ServerStreamCallback(HQUIC Stream,
 
 	default:
 
-		UE_LOG(LogQuicMessagingTransport, Warning,
-			TEXT("[QuicServer] Received unhandled stream event: %d"), Event->Type);
+		UE_LOGF(LogQuicMessagingTransport, Warning,
+			"[QuicServer] Received unhandled stream event: %d", Event->Type);
 
 		break;
 
@@ -777,8 +777,8 @@ QUIC_STATUS FQuicServer::OnListenerNewConnection(QUIC_LISTENER_EVENT* Event)
 		Handlers.Add(HandlerEndpoint, Handler);
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Connection attempt by client: %s."),
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Connection attempt by client: %ls.",
 		*HandlerEndpoint.ToString());
 
 	return Status;
@@ -804,8 +804,8 @@ void FQuicServer::OnConnectionConnected(HQUIC Connection)
 
 	EndpointConnectedDelegate.ExecuteIfBound(HandlerEndpoint);
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Handshake completed. Handler: %s."), *HandlerEndpoint.ToString());
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Handshake completed. Handler: %ls.", *HandlerEndpoint.ToString());
 }
 
 
@@ -825,14 +825,14 @@ void FQuicServer::OnConnectionShutdownByTransport(HQUIC Connection, QuicUtils::H
 		}
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Connection end (by transport). Handler: %s."),
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Connection end (by transport). Handler: %ls.",
 		*HandlerEndpoint.ToString());
 
 	if (HandlerError != EQuicEndpointError::Normal)
 	{
-		UE_LOG(LogQuicMessagingTransport, Verbose,
-			TEXT("[QuicServer] Handler: %s / shutdown reason: %s."),
+		UE_LOGF(LogQuicMessagingTransport, Verbose,
+			"[QuicServer] Handler: %ls / shutdown reason: %ls.",
 			*HandlerEndpoint.ToString(), *QuicUtils::GetEndpointErrorString(HandlerError));
 	}
 }
@@ -852,8 +852,8 @@ void FQuicServer::OnConnectionShutdownByPeer(HQUIC Connection, QUIC_UINT62 Error
 		}
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Connection end (by peer). Handler: %s / Error code: %d."),
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Connection end (by peer). Handler: %ls / Error code: %d.",
 		*HandlerEndpoint.ToString(), ErrorCode);
 }
 
@@ -880,8 +880,8 @@ void FQuicServer::OnConnectionShutdownComplete(HQUIC Connection, BOOLEAN AppClos
 		}
 	}
 
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Connection shutdown complete. Handler: %s."),
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Connection shutdown complete. Handler: %ls.",
 		*HandlerEndpoint.ToString());
 }
 
@@ -903,16 +903,16 @@ void FQuicServer::OnConnectionPeerStreamStarted(HQUIC Connection, HQUIC Stream)
 		InboundBuffers.Add(AddressStreamKey, InboundBuffer);
 	}
 
-	UE_LOG(LogQuicMessagingTransport, VeryVerbose,
-		TEXT("[QuicServer] Peer stream started. Handler: %s / StreamId: %d."),
+	UE_LOGF(LogQuicMessagingTransport, VeryVerbose,
+		"[QuicServer] Peer stream started. Handler: %ls / StreamId: %d.",
 		*HandlerEndpoint.ToString(), StreamId);
 }
 
 
 void FQuicServer::OnConnectionResumed()
 {
-	UE_LOG(LogQuicMessagingTransport, Verbose,
-		TEXT("[QuicServer] Connection resumed."));
+	UE_LOGF(LogQuicMessagingTransport, Verbose,
+		"[QuicServer] Connection resumed.");
 }
 
 
@@ -943,8 +943,8 @@ void FQuicServer::SendToStream(
 	if (QUIC_FAILED(Status = MsQuic->StreamOpen(Connection, QUIC_STREAM_OPEN_FLAG_UNIDIRECTIONAL,
 		ServerStreamCallback, StreamCallbackInfo, &Stream)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Could not open stream: %d."), QuicUtils::ConvertQuicStatus(Status));
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Could not open stream: %d.", QuicUtils::ConvertQuicStatus(Status));
 		return;
 	}
 
@@ -953,8 +953,8 @@ void FQuicServer::SendToStream(
 	 */
 	if (QUIC_FAILED(Status = MsQuic->StreamStart(Stream, QUIC_STREAM_START_FLAG_NONE)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Could not start stream: %d."), QuicUtils::ConvertQuicStatus(Status));
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Could not start stream: %d.", QuicUtils::ConvertQuicStatus(Status));
 
 		MsQuic->StreamClose(Stream);
 		return;
@@ -977,8 +977,8 @@ void FQuicServer::SendToStream(
 	if (QUIC_FAILED(Status = MsQuic->StreamSend(Stream, &*MetaBuffer, 1,
 		OutboundMessage.bHasPayload ? QUIC_SEND_FLAG_NONE : QUIC_SEND_FLAG_FIN, PeerAddress)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Could not send meta on stream: %d."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Could not send meta on stream: %d.",
 			QuicUtils::ConvertQuicStatus(Status));
 		
 		MsQuic->StreamShutdown(Stream, QUIC_STREAM_SHUTDOWN_FLAG_ABORT, 0);
@@ -997,8 +997,8 @@ void FQuicServer::SendToStream(
 	if (QUIC_FAILED(Status = MsQuic->StreamSend(Stream,
 		&*MessageBuffer, 1, QUIC_SEND_FLAG_FIN, PeerAddress)))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Could not send message on stream: %d."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Could not send message on stream: %d.",
 			QuicUtils::ConvertQuicStatus(Status));
 		
 		MsQuic->StreamShutdown(Stream, QUIC_STREAM_SHUTDOWN_FLAG_ABORT, 0);
@@ -1017,8 +1017,8 @@ bool FQuicServer::ReceiveFromStream(const FInboundQuicBuffer& QuicBuffer)
 
 	if (!Buffer)
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Invalid inbound buffer in ReceiveFromStream %d."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Invalid inbound buffer in ReceiveFromStream %d.",
 			QuicBuffer.StreamId);
 
 		return false;
@@ -1061,8 +1061,8 @@ bool FQuicServer::ReceiveFromStream(const FInboundQuicBuffer& QuicBuffer)
 
 				if (!Handler)
 				{
-					UE_LOG(LogQuicMessagingTransport, Error,
-						TEXT("[QuicServer] Cannot check authentication status of invalid handler %s."),
+					UE_LOGF(LogQuicMessagingTransport, Error,
+						"[QuicServer] Cannot check authentication status of invalid handler %ls.",
 						*HandlerAddress.ToString());
 
 					return false;
@@ -1070,8 +1070,8 @@ bool FQuicServer::ReceiveFromStream(const FInboundQuicBuffer& QuicBuffer)
 
 				if (!(*Handler)->bAuthenticated)
 				{
-					UE_LOG(LogQuicMessagingTransport, Error,
-						TEXT("[QuicServer] Unauthenticated handler sending data."));
+					UE_LOGF(LogQuicMessagingTransport, Error,
+						"[QuicServer] Unauthenticated handler sending data.");
 
 					return false;
 				}
@@ -1085,8 +1085,8 @@ bool FQuicServer::ReceiveFromStream(const FInboundQuicBuffer& QuicBuffer)
 		if (Buffer->MessageHeader.MessageType == EQuicMessageType::Authentication
 			&& InboundData->Num() > static_cast<int32>(ServerConfig->MaxAuthenticationMessageSize))
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[QuicServer] Authentication message size too large."));
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[QuicServer] Authentication message size too large.");
 
 			return false;
 		}
@@ -1114,8 +1114,8 @@ void FQuicServer::ReachedEndOfStream(const FInboundQuicBuffer& QuicBuffer)
 
 		if (!InboundBuffers.RemoveAndCopyValue(AddressStreamKey, InboundBuffer))
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[QuicServer] Invalid inbound buffer in ReachedEndOfStream."));
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[QuicServer] Invalid inbound buffer in ReachedEndOfStream.");
 
 			return;
 		}
@@ -1127,8 +1127,8 @@ void FQuicServer::ReachedEndOfStream(const FInboundQuicBuffer& QuicBuffer)
 	// Transmitted message size smaller than expected
 	if (InboundData->Num() < static_cast<int32>(MessageHeader.SerializedMessageSize))
 	{
-		UE_LOG(LogQuicMessagingTransport, Error,
-			TEXT("[QuicServer] Transmitted message size smaller than expected %d / %d / %d."),
+		UE_LOGF(LogQuicMessagingTransport, Error,
+			"[QuicServer] Transmitted message size smaller than expected %d / %d / %d.",
 			QuicBuffer.StreamId, InboundData->Num(), MessageHeader.SerializedMessageSize);
 
 		return;
@@ -1154,8 +1154,8 @@ QUIC_ADDR FQuicServer::GetRemoteAddress(HQUIC Connection) const
 		if (QUIC_FAILED(Status = MsQuic->GetParam(Connection,
 			QUIC_PARAM_CONN_REMOTE_ADDRESS, &RemoteAddressSize, &RemoteAddress)))
 		{
-			UE_LOG(LogQuicMessagingTransport, Error,
-				TEXT("[QuicServer] Could not get QUIC address from connection: %s."),
+			UE_LOGF(LogQuicMessagingTransport, Error,
+				"[QuicServer] Could not get QUIC address from connection: %ls.",
 				*QuicUtils::ConvertResult(Status));
 		}
 	}

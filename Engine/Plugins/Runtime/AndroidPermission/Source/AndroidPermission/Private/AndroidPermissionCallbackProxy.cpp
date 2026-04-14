@@ -21,7 +21,7 @@ UAndroidPermissionCallbackProxy *UAndroidPermissionCallbackProxy::GetInstance()
 		pProxy->AddToRoot();
 
 	}
-	UE_LOG(LogAndroidPermission, Log, TEXT("UAndroidPermissionCallbackProxy::GetInstance"));
+	UE_LOGF(LogAndroidPermission, Log, "UAndroidPermissionCallbackProxy::GetInstance");
 	return pProxy;
 }
 
@@ -41,7 +41,7 @@ JNI_METHOD void Java_com_google_vr_sdk_samples_permission_PermissionHelper_onAcq
 	}
 	env->ReleaseIntArrayElements(grantResults, jarrGranted, 0);
 
-	UE_LOG(LogAndroidPermission, Log, TEXT("PermissionHelper_onAcquirePermissions %s %d (%d), Broadcasting..."),
+	UE_LOGF(LogAndroidPermission, Log, "PermissionHelper_onAcquirePermissions %ls %d (%d), Broadcasting...",
 		*(arrPermissions[0]), arrGranted[0], num);
 
 	if (FTaskGraphInterface::IsRunning())

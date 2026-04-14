@@ -375,7 +375,7 @@ void FBatchProcessCoordinator::ReceiveHandshakes()
 
 		Worker.Socket = Socket;
 		const double BootElapsed = FPlatformTime::Seconds() - Worker.LastStateChangeTime;
-		UE_LOG(LogBatchProcess, Display, TEXT("Worker %d ready  (boot: %.1fs)"), WorkerId, BootElapsed);
+		UE_LOGF(LogBatchProcess, Display, "Worker %d ready  (boot: %.1fs)", WorkerId, BootElapsed);
 		Worker.WorkerState = EWorkerState::WaitingForWork;
 		PendingWorkerSockets.RemoveAt(Idx);
 	}

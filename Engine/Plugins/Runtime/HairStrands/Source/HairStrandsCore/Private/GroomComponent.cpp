@@ -2035,7 +2035,7 @@ void UGroomComponent::SetEnableSimulation(bool bInEnableSimulation)
 	}
 	else
 	{
-		UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - To be able to enable/disable the simulation from component you must enable the overide settings boolean in the simulatin settings."), *GetPathName());
+		UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - To be able to enable/disable the simulation from component you must enable the overide settings boolean in the simulatin settings.", *GetPathName());
 	}
 }
 
@@ -2076,7 +2076,7 @@ FPrimitiveSceneProxy* UGroomComponent::CreateSceneProxy()
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogHairStrands, Verbose, TEXT("Skipping CreateSceneProxy for UGroomComponent %s (UGroomComponent PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogHairStrands, Verbose, "Skipping CreateSceneProxy for UGroomComponent %ls (UGroomComponent PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -2243,7 +2243,7 @@ void UGroomComponent::CheckHairStrandsUsage(int32 ElementIndex) const
 	const bool bValidUsage = OverrideMaterial && OverrideMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_HairStrands);
 	if(!OverrideMaterial || !bValidUsage)
 	{		
-		UE_CLOG(OverrideMaterial && !bValidUsage, LogHairStrands, Warning, TEXT("Material with missing usage flag was applied to hair strands %s"), *OverrideMaterial->GetPathName());
+		UE_CLOGF(OverrideMaterial && !bValidUsage, LogHairStrands, Warning, "Material with missing usage flag was applied to hair strands %ls", *OverrideMaterial->GetPathName());
 	}
 }
 
@@ -2536,7 +2536,7 @@ static UGeometryCacheComponent* ValidateBindingAsset_GeometryCache(
 		}
 		Name += Component->GetName() + "/" + GroomAsset->GetName();
 
-		UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - Groom is bound to a GeometryCache which has too many sections (%d), which is higher than the maximum supported for hair binding (%d). The groom binding will be disbled on this component."), *Name, GeometryCacheComponent->GetNumMaterials(), GetHairStrandsMaxSectionCount());
+		UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Groom is bound to a GeometryCache which has too many sections (%d), which is higher than the maximum supported for hair binding (%d). The groom binding will be disbled on this component.", *Name, GeometryCacheComponent->GetNumMaterials(), GetHairStrandsMaxSectionCount());
 	}
 
 	const bool bIsBindingCompatible =
@@ -2587,7 +2587,7 @@ static USkeletalMeshComponent* ValidateBindingAsset_SkeletalMesh(
 		}
 		Name += Component->GetName() + "/" + GroomAsset->GetName();
 
-		UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - Groom is bound to a skeletal mesh which has too many sections (%d), which is higher than the maximum supported for hair binding (%d). The groom binding will be disbled on this component."), *Name, SkeletalMeshComponent->GetNumMaterials(), GetHairStrandsMaxSectionCount());
+		UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Groom is bound to a skeletal mesh which has too many sections (%d), which is higher than the maximum supported for hair binding (%d). The groom binding will be disbled on this component.", *Name, SkeletalMeshComponent->GetNumMaterials(), GetHairStrandsMaxSectionCount());
 	}
 
 	const bool bIsBindingCompatible =
@@ -2651,7 +2651,7 @@ static USkeletalMeshComponent* ValidateBindingAsset_SkeletalMesh(
 
 				if (BindingType == EGroomBindingType::Skinning && (!bSupportSkinCache && !IsHairManualSkinCacheEnabled()) && bIsVisible)
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] Groom asset (Group:%d/%d) is set to use Skinning at LOD %d/%d while the parent skel. mesh does not support skin. cache at this LOD - Groom:%s - Skel.Mesh:%s"),
+					UE_LOGF(LogHairStrands, Warning, "[Groom] Groom asset (Group:%d/%d) is set to use Skinning at LOD %d/%d while the parent skel. mesh does not support skin. cache at this LOD - Groom:%ls - Skel.Mesh:%ls",
 						GroupIt,
 						GroupCount,
 						LODIt,
@@ -3421,7 +3421,7 @@ void UGroomComponent::PostLoad()
 	// Warning in case the groom is using a guide cache, but the GetEnableSimulationCache() is disabled.
 	if (GroomAsset && GroomCache && GroomCache->GetType() == EGroomCacheType::Guides && !GroomAsset->GetEnableSimulationCache())
 	{
-		UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - The groom instance tries to use a guide-cache, but 'Enable Guide-Cache Support' option is not enabled on the groom asset. Because of this, the Guide-Cache won't be used."), *GetPathName());
+		UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - The groom instance tries to use a guide-cache, but 'Enable Guide-Cache Support' option is not enabled on the groom asset. Because of this, the Guide-Cache won't be used.", *GetPathName());
 	}
 }
 
@@ -4238,7 +4238,7 @@ void UGroomComponent::ValidateMaterials(bool bMapCheck) const
 				}
 				else
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - Groom's material needs to enable the UseHairStrands option. Groom's material will be replaced with default hair strands shader in editor."), *Name);
+					UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Groom's material needs to enable the UseHairStrands option. Groom's material will be replaced with default hair strands shader in editor.", *Name);
 				}
 			} break;
 			case EHairMaterialCompatibility::Invalid_ShadingModel:
@@ -4252,7 +4252,7 @@ void UGroomComponent::ValidateMaterials(bool bMapCheck) const
 				}
 				else
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - Groom's material needs to have Hair shading model. Groom's material will be replaced with default hair strands shader in editor."), *Name);
+					UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Groom's material needs to have Hair shading model. Groom's material will be replaced with default hair strands shader in editor.", *Name);
 				}
 			}break;
 			case EHairMaterialCompatibility::Invalid_BlendMode:
@@ -4266,7 +4266,7 @@ void UGroomComponent::ValidateMaterials(bool bMapCheck) const
 				}
 				else
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - Groom's material needs to have Opaque blend mode. Groom's material will be replaced with default hair strands shader in editor."), *Name);
+					UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Groom's material needs to have Opaque blend mode. Groom's material will be replaced with default hair strands shader in editor.", *Name);
 				}
 			}break;
 			// Disable this warning as it is not really useful, and spams the log when editing parameters, since it is invoke on Invalidation & on PostEditChange
@@ -4282,7 +4282,7 @@ void UGroomComponent::ValidateMaterials(bool bMapCheck) const
 				}
 				else
 				{
-					UE_LOG(LogHairStrands, Warning, TEXT("[Groom] %s - Groom's material is not set and will fallback on default hair strands shader in editor."), *Name);
+					UE_LOGF(LogHairStrands, Warning, "[Groom] %ls - Groom's material is not set and will fallback on default hair strands shader in editor.", *Name);
 				}
 			}break;
 			#endif
@@ -4399,10 +4399,10 @@ void DumpLoadedGroomComponent(IConsoleVariable* InCVarPakTesterEnabled)
 
 	FGroomComponentMemoryStats TotalMemory;
 
-	UE_LOG(LogHairStrands, Log, TEXT("[Groom] ##### UGroomComponent #####"));
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
-	UE_LOG(LogHairStrands, Log, TEXT("--  No.  - LOD -          GPU (     Common|     Guides|    Strands|      Cards|     Meshes) - Asset Name "));
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
+	UE_LOGF(LogHairStrands, Log, "[Groom] ##### UGroomComponent #####");
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
+	UE_LOGF(LogHairStrands, Log, "--  No.  - LOD -          GPU (     Common|     Guides|    Strands|      Cards|     Meshes) - Asset Name ");
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
 	FString OutputData;
 	for (TObjectIterator<UGroomComponent> ComponentIt; ComponentIt; ++ComponentIt)
 	{
@@ -4417,9 +4417,9 @@ void DumpLoadedGroomComponent(IConsoleVariable* InCVarPakTesterEnabled)
 				
 				if (bDetails)
 				{
-//					UE_LOG(LogHairStrands, Log, TEXT("--  No.  - LOD -    GPU Total (    Common|     Guides|    Strands|      Cards|     Meshes) - Asset Name "));
-//					UE_LOG(LogHairStrands, Log, TEXT("-- 00/00 -  00 -  0000.0Mb (0000.0Mb |0000.0Mb|0000.0Mb |0000.0Mb) -  0000.0Mb (0000.0Mb|0000.0Mb|0000.0Mb|0000.0Mb) - AssetName"));
-					UE_LOG(LogHairStrands, Log, TEXT("-- %2d/%2d -  %2d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) - %s"), 
+//					UE_LOGF(LogHairStrands, Log, "--  No.  - LOD -    GPU Total (    Common|     Guides|    Strands|      Cards|     Meshes) - Asset Name ");
+//					UE_LOGF(LogHairStrands, Log, "-- 00/00 -  00 -  0000.0Mb (0000.0Mb |0000.0Mb|0000.0Mb |0000.0Mb) -  0000.0Mb (0000.0Mb|0000.0Mb|0000.0Mb|0000.0Mb) - AssetName");
+					UE_LOGF(LogHairStrands, Log, "-- %2d/%2d -  %2d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb) - %ls", 
 						GroupIt,
 						GroupCount,
                         Instance->Cards.LODs.Num(), 
@@ -4438,8 +4438,8 @@ void DumpLoadedGroomComponent(IConsoleVariable* InCVarPakTesterEnabled)
 		}
 	}
 
-	UE_LOG(LogHairStrands, Log, TEXT("----------------------------------------------------------------------------------------------------------------------------------------------------------------"));
-	UE_LOG(LogHairStrands, Log, TEXT("-- C:%3d|G:%3d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb)"),
+	UE_LOGF(LogHairStrands, Log, "----------------------------------------------------------------------------------------------------------------------------------------------------------------");
+	UE_LOGF(LogHairStrands, Log, "-- C:%3d|G:%3d -  %9.3fMb (%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb|%9.3fMb)",
 		Total_Component,
 		Total_Group,
         TotalMemory.GetTotalSize() * ToMb,

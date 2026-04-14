@@ -51,7 +51,7 @@ public:
 
 			FileName = FDateTime::Now().ToString() + AutosaveFileExtension;
 
-			UE_LOG(LogLiveLinkHub, Log, TEXT("Performing autosave to file %s"), *FileName);
+			UE_LOGF(LogLiveLinkHub, Log, "Performing autosave to file %ls", *FileName);
 			FString SavePath = FPaths::Combine(FPlatformProcess::UserSettingsDir(), *FApp::GetEpicProductIdentifier(), TEXT("LiveLinkHub"), TEXT("Autosaves"), FileName);
 			
 			if (TSharedPtr<ILiveLinkHubSessionManager> SessionManager = Hub->GetSessionManager())
@@ -69,7 +69,7 @@ public:
 			{
 				FLiveLinkHubSessionFile* File = Algo::MinElementBy(Autosaves, &FLiveLinkHubSessionFile::LastModificationDate);
 
-				UE_LOG(LogLiveLinkHub, Log, TEXT("Reached max number of autosave files. Deleting autosave %s"), *File->FileName);
+				UE_LOGF(LogLiveLinkHub, Log, "Reached max number of autosave files. Deleting autosave %ls", *File->FileName);
 				FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*File->FilePath);
 			}
 		}

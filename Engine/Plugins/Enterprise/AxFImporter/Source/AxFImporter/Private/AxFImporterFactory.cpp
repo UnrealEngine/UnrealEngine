@@ -128,7 +128,7 @@ UObject* UAxFImporterFactory::FactoryCreateFile(UClass*           InClass,
 	AdditionalImportedObjects.Empty();
 	if (!AxFImporterModule->GetAxFImporter().IsLoaded())
 	{
-		UE_LOG(LogAxFImporter, Error, TEXT("AxF Decoding library wan't loaded!"));
+		UE_LOGF(LogAxFImporter, Error, "AxF Decoding library wan't loaded!");
 		return nullptr;
 	}
 
@@ -188,7 +188,7 @@ UObject* UAxFImporterFactory::FactoryCreateFile(UClass*           InClass,
 	const int ElapsedMin = int(ElapsedSeconds / 60.f);
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 
-	UE_LOG(LogAxFImporter, Log, TEXT("Imported %s in [%d min %.3f s]"), *Filepath, ElapsedMin, ElapsedSeconds);
+	UE_LOGF(LogAxFImporter, Log, "Imported %ls in [%d min %.3f s]", *Filepath, ElapsedMin, ElapsedSeconds);
 #else
 	TArray<AxFImporterLogging::FLogMessage> Error;
 	Error.Emplace(AxFImporterLogging::EMessageSeverity::Error, TEXT("AxF Plugin was not compiled with the AxF SDK!"));
@@ -306,7 +306,7 @@ EReimportResult::Type UAxFImporterFactory::Reimport(UObject* Obj)
 
 	if (!AxFImporterModule->GetAxFImporter().IsLoaded())
 	{
-		UE_LOG(LogAxFImporter, Error, TEXT("AxF Decoding library wan't loaded!"));
+		UE_LOGF(LogAxFImporter, Error, "AxF Decoding library wan't loaded!");
 		return EReimportResult::Failed;
 	}
 

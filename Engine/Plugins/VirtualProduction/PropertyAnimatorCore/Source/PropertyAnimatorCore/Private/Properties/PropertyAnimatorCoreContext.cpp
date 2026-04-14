@@ -128,7 +128,7 @@ void UPropertyAnimatorCoreContext::PostLoad()
 		TSet<FPropertyAnimatorCoreData> ResolvedProperties;
 		if (PropertyResolver->FixUpProperty(AnimatedProperty))
 		{
-			UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Fixed up property %s using %s resolver"), *AnimatedProperty.GetPropertyDisplayName(), *PropertyResolver->GetResolverName().ToString())
+			UE_LOGF(LogPropertyAnimatorCore, Log, "Fixed up property %ls using %ls resolver", *AnimatedProperty.GetPropertyDisplayName(), *PropertyResolver->GetResolverName().ToString())
 		}
 	}
 
@@ -141,12 +141,12 @@ void UPropertyAnimatorCoreContext::PostLoad()
 
 		if (DeltaPropertyValues.RenameProperty(OldPropertyPath, NewPropertyPath) == EPropertyBagAlterationResult::Success)
 		{
-			UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Property %s in delta property bag migrated successfully %s to %s"), *Property.GetPropertyDisplayName(), *OldPropertyPath.ToString(), *NewPropertyPath.ToString());
+			UE_LOGF(LogPropertyAnimatorCore, Log, "Property %ls in delta property bag migrated successfully %ls to %ls", *Property.GetPropertyDisplayName(), *OldPropertyPath.ToString(), *NewPropertyPath.ToString());
 		}
 
 		if (OriginalPropertyValues.RenameProperty(OldPropertyPath, NewPropertyPath) == EPropertyBagAlterationResult::Success)
 		{
-			UE_LOG(LogPropertyAnimatorCore, Log, TEXT("Property %s in absolute property bag migrated successfully %s to %s"), *Property.GetPropertyDisplayName(), *OldPropertyPath.ToString(), *NewPropertyPath.ToString());
+			UE_LOGF(LogPropertyAnimatorCore, Log, "Property %ls in absolute property bag migrated successfully %ls to %ls", *Property.GetPropertyDisplayName(), *OldPropertyPath.ToString(), *NewPropertyPath.ToString());
 		}
 	}
 
@@ -323,7 +323,7 @@ bool UPropertyAnimatorCoreContext::ResolvePropertyOwner(AActor* InNewOwner)
 		return true;
 	}
 
-	UE_LOG(LogPropertyAnimatorCore, Warning, TEXT("Could not resolve property %s on actor %s"), *AnimatedProperty.GetLocatorPath(), NewOwningActor ? *NewOwningActor->GetActorNameOrLabel() : TEXT("Invalid"))
+	UE_LOGF(LogPropertyAnimatorCore, Warning, "Could not resolve property %ls on actor %ls", *AnimatedProperty.GetLocatorPath(), NewOwningActor ? *NewOwningActor->GetActorNameOrLabel() : TEXT("Invalid"))
 
 	return false;
 }

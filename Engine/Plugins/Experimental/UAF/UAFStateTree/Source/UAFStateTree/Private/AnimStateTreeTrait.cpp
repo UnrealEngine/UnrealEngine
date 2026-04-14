@@ -102,14 +102,14 @@ namespace UE::UAF
 #if ENABLE_ANIM_DEBUG 
 			if (!InstanceData->StateTree->IsReadyToRun())
 			{
-				UE_LOG(LogAnimation, Error, TEXT("StateTree cannot be ran, may have failed compilation StateTree: %s"), *InstanceData->StateTree->GetOuter()->GetFName().ToString());
+				UE_LOGF(LogAnimation, Error, "StateTree cannot be ran, may have failed compilation StateTree: %ls", *InstanceData->StateTree->GetOuter()->GetFName().ToString());
 				StateTreeExecutionContext.Stop(EStateTreeRunStatus::Failed);
 				return;
 			}
 
 			if (!OwnerGraphInstance.LayoutMatches(InstanceData->StateTree->GetDefaultParameters()))
 			{
-				UE_LOG(LogAnimation, Error, TEXT("Anim StateTree Parameter Layout Mismatch: %s - StateTree: %s"), *Owner->GetFName().ToString(), *InstanceData->StateTree->GetOuter()->GetFName().ToString());
+				UE_LOGF(LogAnimation, Error, "Anim StateTree Parameter Layout Mismatch: %ls - StateTree: %ls", *Owner->GetFName().ToString(), *InstanceData->StateTree->GetOuter()->GetFName().ToString());
 				StateTreeExecutionContext.Stop(EStateTreeRunStatus::Failed);
 				return;
 			}
@@ -166,11 +166,11 @@ namespace UE::UAF
 						if (InstanceData->StateTreeExternalParameters.Add(Copy, MemoryPtr))
 						{
 #if ENABLE_ANIM_DEBUG 
-							UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Mapped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
+							UE_CLOGF(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, "Mapped: Source: %ls\nTarget: %lsSize: %i\nOffset: %i\nType: %ls", *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
 						}
 						else
 						{
-							UE_CLOG(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("Skipped: Source: %s\nTarget: %sSize: %i\nOffset: %i\nType: %s"), *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
+							UE_CLOGF(CVarLogPropertyBindingMemoryPtrInfo.GetValueOnAnyThread(), LogAnimation, Warning, "Skipped: Source: %ls\nTarget: %lsSize: %i\nOffset: %i\nType: %ls", *Copy.SourceLeafProperty->GetName(), *Copy.TargetLeafProperty->GetName(), Copy.CopySize, RequiredOffset, *FindObject<UEnum>(nullptr, TEXT("/Script/PropertyBindingUtils.EPropertyCopyType"))->GetNameStringByValue(static_cast<int64>(Copy.Type)));
 #endif // ENABLE_ANIM_DEBUG 
 						}
 					}

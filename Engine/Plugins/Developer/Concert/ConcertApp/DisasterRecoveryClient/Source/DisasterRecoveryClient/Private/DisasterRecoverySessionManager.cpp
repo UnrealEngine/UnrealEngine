@@ -512,7 +512,7 @@ TFuture<bool> FDisasterRecoverySessionManager::HasRecoverableCandidates()
 	auto OnErrorFn = [Promise](const FText& ErrorMsg)
 	{
 		// If an error occurred during the process log it, something is likely wrong with the implementation, returning a 'no candidate found' is the best return value in this case.
-		UE_LOG(LogDisasterRecovery, Error, TEXT("Unexpected error occurred when looking for recoverable candidate. Error: %s"), *ErrorMsg.ToString());
+		UE_LOGF(LogDisasterRecovery, Error, "Unexpected error occurred when looking for recoverable candidate. Error: %ls", *ErrorMsg.ToString());
 		Promise->SetValue(false);
 	};
 
@@ -754,7 +754,7 @@ TFuture<TPair<bool, FText>> FDisasterRecoverySessionManager::CreateAndJoinSessio
 		}
 		else // Failed, but was aborted first.
 		{
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("CreateAndJoinSession Aborted (OnErrorFn). RepositoryID: %s"), *RepositoryId.ToString());
+			UE_LOGF(LogDisasterRecovery, Verbose, "CreateAndJoinSession Aborted (OnErrorFn). RepositoryID: %ls", *RepositoryId.ToString());
 			Promise->SetValue(MakeTuple(false, DisasterRecoveryUtil::GetOperationAbortedMessage()));
 		}
 	};
@@ -768,7 +768,7 @@ TFuture<TPair<bool, FText>> FDisasterRecoverySessionManager::CreateAndJoinSessio
 		}
 		else // Was aborted while creating/joining.
 		{
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("CreateAndJoinSession Aborted (OnSessionJoinedFn). RepositoryID: %s"), *RepositoryId.ToString());
+			UE_LOGF(LogDisasterRecovery, Verbose, "CreateAndJoinSession Aborted (OnSessionJoinedFn). RepositoryID: %ls", *RepositoryId.ToString());
 			Promise->SetValue(MakeTuple(false, DisasterRecoveryUtil::GetOperationAbortedMessage()));
 		}
 	};
@@ -779,7 +779,7 @@ TFuture<TPair<bool, FText>> FDisasterRecoverySessionManager::CreateAndJoinSessio
 
 		if (RepositoryId != CurrentSessionRepositoryId) // Aborted?
 		{
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("CreateAndJoinSession Aborted (OnRepositoryMountedFn). RepositoryID: %s"), *RepositoryId.ToString());
+			UE_LOGF(LogDisasterRecovery, Verbose, "CreateAndJoinSession Aborted (OnRepositoryMountedFn). RepositoryID: %ls", *RepositoryId.ToString());
 			Promise->SetValue(MakeTuple(false, DisasterRecoveryUtil::GetOperationAbortedMessage()));
 			return;
 		}
@@ -845,9 +845,9 @@ TFuture<TPair<bool, FText>> FDisasterRecoverySessionManager::RestoreAndJoinSessi
 		if (RepositoryId == CurrentSessionRepositoryId) // Wasn't aborted.
 		{
 			// 5 - Persist the local changes and signal completion to the client.
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("Persisting recovered changes..."));
+			UE_LOGF(LogDisasterRecovery, Verbose, "Persisting recovered changes...");
 			SyncClient->PersistAllSessionChanges();
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("...Persisting recovered changes -> Done"));
+			UE_LOGF(LogDisasterRecovery, Verbose, "...Persisting recovered changes -> Done");
 			Promise->SetValue(MakeTuple(true, FText()));
 			// Note: The restored session is added and notified in OnRecoverySessionStartup().
 		}
@@ -941,7 +941,7 @@ void FDisasterRecoverySessionManager::LeaveSession()
 	// If a task chain was started to create/restore a session.
 	if (HasInProgressSession())
 	{
-		UE_LOG(LogDisasterRecovery, Verbose, TEXT("Leaving session '%s'. RepositoryID: %s)"), *CurrentSessionName, *CurrentSessionRepositoryId.ToString());
+		UE_LOGF(LogDisasterRecovery, Verbose, "Leaving session '%ls'. RepositoryID: %ls)", *CurrentSessionName, *CurrentSessionRepositoryId.ToString());
 
 		// Disconnect from the session (if the connection started).
 		SyncClient->GetConcertClient()->DisconnectSession();
@@ -980,7 +980,7 @@ void FDisasterRecoverySessionManager::OnRecoverySessionStartup(TSharedRef<IConce
 		// That is the expected session.
 		if (CurrentSessionName == InSession->GetSessionInfo().SessionName)
 		{
-			UE_LOG(LogDisasterRecovery, Verbose, TEXT("Recovery session '%s' started. RepositoryID: %s)"), *CurrentSessionName, *CurrentSessionRepositoryId.ToString());
+			UE_LOGF(LogDisasterRecovery, Verbose, "Recovery session '%ls' started. RepositoryID: %ls)", *CurrentSessionName, *CurrentSessionRepositoryId.ToString());
 
 			// Store information about the newly created/restored session.
 			FDisasterRecoverySession& RecoverySession = RecoveryInfo.ActiveSessions.AddDefaulted_GetRef();
@@ -1026,7 +1026,7 @@ void FDisasterRecoverySessionManager::OnRecoverySessionShutdown(TSharedRef<IConc
 				{
 					RecoveryInfo.RecentSessions[0].Flags |= static_cast<uint8>(EDisasterRecoverySessionFlags::DebuggerAttached);
 				}
-				UE_LOG(LogDisasterRecovery, Verbose, TEXT("Recovery session '%s' was shutdown normally"), *InSession->GetSessionInfo().SessionName);
+				UE_LOGF(LogDisasterRecovery, Verbose, "Recovery session '%ls' was shutdown normally", *InSession->GetSessionInfo().SessionName);
 				return true; // Remove from the active list.
 			}
 			return false; // Keep it in the active list.

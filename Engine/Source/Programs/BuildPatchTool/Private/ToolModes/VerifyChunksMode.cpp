@@ -68,13 +68,13 @@ private:
 		// Get all required parameters.
 		if (!PARSE_SWITCH(SearchPath))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("SearchPath is a required parameter"));
+			UE_LOGF(LogBuildPatchTool, Error, "SearchPath is a required parameter");
 			return false;
 		}
 
 		if (SearchPath.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("SearchPath argument can't be empty"));
+			UE_LOGF(LogBuildPatchTool, Error, "SearchPath argument can't be empty");
 			return false;
 		}
 
@@ -88,7 +88,7 @@ private:
 		FString ParseErrorMessage;
 		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 			return false;
 		}
 
@@ -99,12 +99,12 @@ private:
 
 	void LogConfig() const
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for VerifyChunksMode------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   SearchPath: %s"), *SearchPath);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
+		UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for VerifyChunksMode------");
+		UE_LOGF(LogBuildPatchTool, Log, "   SearchPath: %ls", *SearchPath);
+		UE_LOGF(LogBuildPatchTool, Log, "   OutputFile: %ls", *OutputFile);
 		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+			UE_LOGF(LogBuildPatchTool, Log, "   AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 		}
 	}
 

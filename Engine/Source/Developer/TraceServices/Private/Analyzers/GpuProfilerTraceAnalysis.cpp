@@ -56,32 +56,32 @@ void FGpuProfilerAnalyzer::OnAnalysisEnd()
 {
 	if (ErrorData.NumInterleavedEvents > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Number of interleaved events: %u, max error %f"), ErrorData.NumInterleavedEvents, ErrorData.InterleavedEventsMaxDelta);
+		UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Number of interleaved events: %u, max error %f", ErrorData.NumInterleavedEvents, ErrorData.InterleavedEventsMaxDelta);
 	}
 
 	if (ErrorData.NumInterleavedAndReversedEvents > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Number of interleaved and reversed events: %u, max error %f"), ErrorData.NumInterleavedAndReversedEvents, ErrorData.InterleavedAndReversedEventsMaxDelta);
+		UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Number of interleaved and reversed events: %u, max error %f", ErrorData.NumInterleavedAndReversedEvents, ErrorData.InterleavedAndReversedEventsMaxDelta);
 	}
 
 	if (ErrorData.NumMismatchedEvents > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Number of mismatched events: %u"), ErrorData.NumMismatchedEvents);
+		UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Number of mismatched events: %u", ErrorData.NumMismatchedEvents);
 	}
 
 	if (ErrorData.NumNegativeDurationEvents > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Number of negative duration events: %u, max error %f"), ErrorData.NumNegativeDurationEvents, ErrorData.NegativeDurationEventsMaxDelta);
+		UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Number of negative duration events: %u, max error %f", ErrorData.NumNegativeDurationEvents, ErrorData.NegativeDurationEventsMaxDelta);
 	}
 
 	if (ErrorData.NumTimerWarnings > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Number of timer/metadata warnings: %u"), ErrorData.NumTimerWarnings);
+		UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Number of timer/metadata warnings: %u", ErrorData.NumTimerWarnings);
 	}
 
 	if (Queues.Num() > 0 || TimerMap.Num() > 0)
 	{
-		UE_LOG(LogTraceServices, Log, TEXT("[GpuProfiler] Analysis completed (%u queues, %d timers, %d breadcrumb specs, %d breadcrumb names)."),
+		UE_LOGF(LogTraceServices, Log, "[GpuProfiler] Analysis completed (%u queues, %d timers, %d breadcrumb specs, %d breadcrumb names).",
 			Queues.Num(), TimerMap.Num(), SpecIdToTimerIdMap.Num(), BreadcrumbMap.Num());
 	}
 }
@@ -189,7 +189,7 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 			check(Timer);
 			if (Timer->HasValidMetadataSpecId())
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Empty metadata for a timing event while its timer %u (%s) has valid metadata spec id (%u) !!!"), TimerId, Timer->Name, Timer->MetadataSpecId);
+				UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Empty metadata for a timing event while its timer %u (%ls) has valid metadata spec id (%u) !!!", TimerId, Timer->Name, Timer->MetadataSpecId);
 			}
 		}
 #endif
@@ -393,7 +393,7 @@ void FGpuProfilerAnalyzer::BeginEvent(FQueue& Queue, int32 StackIndex, double Be
 			if (++ErrorData.NumWarnings < ErrorData.NumMaxWarnings)
 			{
 				uint32 OriginalBeginEventTimerId = TimingProfilerProvider.GetOriginalTimerIdFromMetadata(BeginEventTimerId);
-				UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Queue %u %s BEGIN %d \"%s\" : Time %f < %f (last) !!!"),
+				UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Queue %u %ls BEGIN %d \"%ls\" : Time %f < %f (last) !!!",
 					Queue.Id,
 					StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
 					int32(BeginEventTimerId), GetTimerName(OriginalBeginEventTimerId),
@@ -428,7 +428,7 @@ void FGpuProfilerAnalyzer::EndEvent(FQueue& Queue, int32 StackIndex, double EndE
 		++ErrorData.NumMismatchedEvents;
 		if (++ErrorData.NumWarnings < ErrorData.NumMaxWarnings)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Queue %u %s END %d \"%s\" (%f) != BEGIN %d \"%s\" (%f) !!!"),
+			UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Queue %u %ls END %d \"%ls\" (%f) != BEGIN %d \"%ls\" (%f) !!!",
 				Queue.Id,
 				StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
 				int32(EndEventTimerId), GetTimerName(EndEventTimerId), EndEventTime,
@@ -443,7 +443,7 @@ void FGpuProfilerAnalyzer::EndEvent(FQueue& Queue, int32 StackIndex, double EndE
 		{
 			if (EndEventTimerId == InvalidTimerId)
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Queue %u %s END : Time %f < %f (BEGIN %d \"%s\") !!!"),
+				UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Queue %u %ls END : Time %f < %f (BEGIN %d \"%ls\") !!!",
 					Queue.Id,
 					StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
 					EndEventTime, BeginEvent.Time,
@@ -451,7 +451,7 @@ void FGpuProfilerAnalyzer::EndEvent(FQueue& Queue, int32 StackIndex, double EndE
 			}
 			else
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Queue %u %s END %d \"%s\" : Time %f < %f (BEGIN %d \"%s\") !!!"),
+				UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Queue %u %ls END %d \"%ls\" : Time %f < %f (BEGIN %d \"%ls\") !!!",
 					Queue.Id,
 					StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
 					int32(EndEventTimerId), GetTimerName(EndEventTimerId),
@@ -476,14 +476,14 @@ void FGpuProfilerAnalyzer::EndEvent(FQueue& Queue, int32 StackIndex, double EndE
 			{
 				if (EndEventTimerId == InvalidTimerId)
 				{
-					UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Queue %u %s END : Time %f < %f (last) !!!"),
+					UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Queue %u %ls END : Time %f < %f (last) !!!",
 						Queue.Id,
 						StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
 						EndEventTime, LastTimestamp);
 				}
 				else
 				{
-					UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] Queue %u %s END %d \"%s\" : Time %f < %f (last) !!!"),
+					UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] Queue %u %ls END %d \"%ls\" : Time %f < %f (last) !!!",
 						Queue.Id,
 						StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
 						int32(EndEventTimerId), GetTimerName(EndEventTimerId),
@@ -616,7 +616,7 @@ void FGpuProfilerAnalyzer::OnEventBreadcrumbSpec(const FOnEventContext& Context)
 			{
 				const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider.GetMetadataSpec(PreviousTimer->MetadataSpecId);
 				check(PreviousMetadataSpec);
-				UE_LOG(LogTraceServices, Warning, TEXT("[GpuProfiler] EventBreadcrumbSpec -- de-duplicated timer for SpecId %u -- old: %u (%s) metadata=\"%s\" (%d fields) --> new: %u (%s) metadata=\"%s\" (%d fields) !!!"),
+				UE_LOGF(LogTraceServices, Warning, "[GpuProfiler] EventBreadcrumbSpec -- de-duplicated timer for SpecId %u -- old: %u (%ls) metadata=\"%ls\" (%d fields) --> new: %u (%ls) metadata=\"%ls\" (%d fields) !!!",
 					SpecId,
 					PreviousTimer->Id, PreviousTimer->Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
 					TimerId, *Name, Spec.Format, Spec.FieldNames.Num());

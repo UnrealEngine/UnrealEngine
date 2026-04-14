@@ -122,7 +122,7 @@ FMDLImporter::FMDLImporter(const FString& PluginPath)
 		}
 		else
 		{
-			UE_LOG(LogMDLImporter, Warning, TEXT("No MDL user path: %s"), *MdlUserPath);
+			UE_LOGF(LogMDLImporter, Warning, "No MDL user path: %ls", *MdlUserPath);
 		}
 
 		DistillationMapHandler.Reset(new FMDLMapHandler(*MdlContext));
@@ -130,7 +130,7 @@ FMDLImporter::FMDLImporter(const FString& PluginPath)
 	}
 	else
 	{
-		UE_LOG(LogMDLImporter, Error, TEXT("The MDL SDK library failed to load."));
+		UE_LOGF(LogMDLImporter, Error, "The MDL SDK library failed to load.");
 		MdlContext.Reset();
 	}
 }
@@ -239,7 +239,7 @@ bool FMDLImporter::LoadModule(const FString& InModuleName, const UMDLImporterOpt
 	MdlContext->GetDistiller()->SetBakingSettings(InImporterOptions.BakingResolution, InImporterOptions.BakingSamples);
 	MdlContext->GetDistiller()->SetMetersPerSceneUnit(InImporterOptions.MetersPerSceneUnit);
 
-	UE_LOG(LogMDLImporter, Log, TEXT("MDL module %s has %d materials"), *InModuleName, OutMaterials.Count());
+	UE_LOGF(LogMDLImporter, Log, "MDL module %ls has %d materials", *InModuleName, OutMaterials.Count());
 	if (OutMaterials.Count() == 0)
 	{
 		LogMessages.Emplace(MDLImporterLogging::EMessageSeverity::Error, TEXT("No materials are present in the MDL module!"));

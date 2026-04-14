@@ -296,7 +296,7 @@ bool FPVGrowerElement::ExecuteInternal(FPCGContext* InContext) const
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Log, TEXT("Invalid Input Data for FPVGrowerElement"));
+				UE_LOGF(LogProceduralVegetation, Log, "Invalid Input Data for FPVGrowerElement");
 			}
 		}
 		else

@@ -365,7 +365,7 @@ void UContentBrowserFileDataSource::Initialize(const ContentBrowserFileData::FFi
 	}
 	else
 	{
-		UE_LOG(LogContentBrowserFileDataSource, Error, TEXT("UContentBrowserFileDataSource '%s': Unable to start data source, support for threads is required."), *GetFullName());
+		UE_LOGF(LogContentBrowserFileDataSource, Error, "UContentBrowserFileDataSource '%ls': Unable to start data source, support for threads is required.", *GetFullName());
 	}
 
 	// Bind the asset specific menu extensions

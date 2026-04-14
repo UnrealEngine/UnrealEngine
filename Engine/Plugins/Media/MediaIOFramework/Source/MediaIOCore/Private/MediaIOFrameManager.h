@@ -329,7 +329,7 @@ namespace UE::MediaCaptureData
 		{
 			if (ReadbackTexture->IsReady() == false)
 			{
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("Fence for texture readback was not ready"));
+				UE_LOGF(LogMediaIOCore, Verbose, "Fence for texture readback was not ready");
 			}
 
 			int32 ReadbackWidth;
@@ -401,7 +401,7 @@ namespace UE::MediaCaptureData
 		{
 			if (ReadbackBuffer->IsReady() == false)
 			{
-				UE_LOG(LogMediaIOCore, Verbose, TEXT("Fence for buffer readback was not ready, blocking."));
+				UE_LOGF(LogMediaIOCore, Verbose, "Fence for buffer readback was not ready, blocking.");
 				RHICmdList.BlockUntilGPUIdle();
 			}
 

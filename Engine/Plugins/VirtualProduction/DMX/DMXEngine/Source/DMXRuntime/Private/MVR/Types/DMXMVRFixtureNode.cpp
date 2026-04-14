@@ -495,14 +495,14 @@ bool UDMXMVRFixtureNode::InitializeFromFixtureXmlNode(const FXmlNode& FixtureXml
 	if (!ParseName(FixtureXmlNode, Name))
 	{
 		// Non-optional
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot parse Fixture Node as MVR Fixture Name. Failed to parse MVR Node %s."), *FixtureXmlNode.GetTag());
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot parse Fixture Node as MVR Fixture Name. Failed to parse MVR Node %ls.", *FixtureXmlNode.GetTag());
 		return false;
 	}
 
 	if(!ParseUUID(FixtureXmlNode, UUID))
 	{
 		// Non-optional
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot parse Fixture '%s' from MVR. Failed to parse MVR UUID."), *Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot parse Fixture '%ls' from MVR. Failed to parse MVR UUID.", *Name);
 		return false;
 	}
 
@@ -510,21 +510,21 @@ bool UDMXMVRFixtureNode::InitializeFromFixtureXmlNode(const FXmlNode& FixtureXml
 	if (Matrix.IsSet() && !Matrix.GetValue().IsValid())
 	{
 		// Mend invalid transforms
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Imported Fixture '%s' from MVR but its Transformation Matrix is not valid, using Identity instead."), *Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Imported Fixture '%ls' from MVR but its Transformation Matrix is not valid, using Identity instead.", *Name);
 		Matrix = FTransform::Identity;
 	}
 
 	if (!ParseGDTFSpec(FixtureXmlNode, GDTFSpec))
 	{
 		// Non-optional
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot parse Fixture '%s' from MVR. No valid GDTF Spec specified."), *Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot parse Fixture '%ls' from MVR. No valid GDTF Spec specified.", *Name);
 		return false;
 	}
 
 	if (!ParseGDTFMode(FixtureXmlNode, GDTFMode))
 	{
 		// Non-optional
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot parse Fixture '%s' from MVR. No valid GDTF Mode specified."), *Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot parse Fixture '%ls' from MVR. No valid GDTF Mode specified.", *Name);
 		return false;
 	}
 
@@ -535,21 +535,21 @@ bool UDMXMVRFixtureNode::InitializeFromFixtureXmlNode(const FXmlNode& FixtureXml
 	if (!ParseFixtureID(FixtureXmlNode, FixtureID))
 	{
 		// Non-optional, mend with empty string
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Imported Fixture '%s' from MVR. No valid Fixture Id specified. Fixture Id set to Fixture Name."), *Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Imported Fixture '%ls' from MVR. No valid Fixture Id specified. Fixture Id set to Fixture Name.", *Name);
 		FixtureID = TEXT("");
 	}
 
 	if (!ParseUnitNumber(FixtureXmlNode, UnitNumber))
 	{
 		// Non-optional, but defaulted by standard
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Imported Fixture '%s' from MVR. No valid Unit Number specified. Unit Number set to ''0'."), *Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Imported Fixture '%ls' from MVR. No valid Unit Number specified. Unit Number set to ''0'.", *Name);
 		UnitNumber = 0;
 	}
 
 	if (!ParseAddresses(FixtureXmlNode, Addresses))
 	{
 		// Non-optional
-		UE_LOG(LogDMXRuntime, Warning, TEXT("Cannot parse Fixture '%s' from MVR. No valid Addresses specified."), *Name);
+		UE_LOGF(LogDMXRuntime, Warning, "Cannot parse Fixture '%ls' from MVR. No valid Addresses specified.", *Name);
 		return false;
 	}
 
@@ -733,7 +733,7 @@ bool UDMXMVRFixtureNode::IsValid(bool bLogInvalidReason) const
 	{
 		if (bLogInvalidReason)
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Fixture '%s' is not a valid MVR Fixture, its Fixture UUID is invalid."), *BeautifulName);
+			UE_LOGF(LogDMXRuntime, Warning, "Fixture '%ls' is not a valid MVR Fixture, its Fixture UUID is invalid.", *BeautifulName);
 		}
 		return false;
 	}
@@ -742,7 +742,7 @@ bool UDMXMVRFixtureNode::IsValid(bool bLogInvalidReason) const
 	{
 		if (bLogInvalidReason)
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Fixture '%s' is not a valid MVR Fixture, its GDTFSpec is empty."), *BeautifulName);
+			UE_LOGF(LogDMXRuntime, Warning, "Fixture '%ls' is not a valid MVR Fixture, its GDTFSpec is empty.", *BeautifulName);
 		}
 		return false;
 	}
@@ -751,7 +751,7 @@ bool UDMXMVRFixtureNode::IsValid(bool bLogInvalidReason) const
 	{
 		if (bLogInvalidReason)
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Fixture '%s' is not a valid MVR Fixture, its GDTFMode is empty."), *BeautifulName);
+			UE_LOGF(LogDMXRuntime, Warning, "Fixture '%ls' is not a valid MVR Fixture, its GDTFMode is empty.", *BeautifulName);
 		}
 		return false;
 	}
@@ -760,7 +760,7 @@ bool UDMXMVRFixtureNode::IsValid(bool bLogInvalidReason) const
 	{		
 		if (bLogInvalidReason)
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Fixture '%s' is not a valid MVR Fixture, its Universe is < 0 or larger than the Range supported by UE."), *BeautifulName);
+			UE_LOGF(LogDMXRuntime, Warning, "Fixture '%ls' is not a valid MVR Fixture, its Universe is < 0 or larger than the Range supported by UE.", *BeautifulName);
 		}
 		return false;
 	}
@@ -769,7 +769,7 @@ bool UDMXMVRFixtureNode::IsValid(bool bLogInvalidReason) const
 	{
 		if (bLogInvalidReason)
 		{
-			UE_LOG(LogDMXRuntime, Warning, TEXT("Fixture '%s' is not a valid MVR Fixture, its Address is < 1 or > 512."), *BeautifulName);
+			UE_LOGF(LogDMXRuntime, Warning, "Fixture '%ls' is not a valid MVR Fixture, its Address is < 1 or > 512.", *BeautifulName);
 		}
 		return false;
 	}

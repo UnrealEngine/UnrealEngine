@@ -87,12 +87,12 @@ float FBarMap::MusicTimestampToTick(const FMusicTimestamp& Timestamp) const
 	{
 		if (Beat >= 0.0f)
 		{
-			UE_LOG(LogMIDI, Warning, TEXT("Beat %f specified in Music Timestamp! Beats in Music Timestamps are '1' based. Beat 1.0 is the first beat in the specified bar. Adding 1.0 to the specified Beat!"), Beat);
+			UE_LOGF(LogMIDI, Warning, "Beat %f specified in Music Timestamp! Beats in Music Timestamps are '1' based. Beat 1.0 is the first beat in the specified bar. Adding 1.0 to the specified Beat!", Beat);
 			Beat += 1.0f;
 		}
 		else
 		{
-			UE_LOG(LogMIDI, Warning, TEXT("Negative beat (%f) specified in Music Timestamp. This is not allowed! Beats are '1' based in Music Timestamps and must be positive. Using beat 1!"), Beat);
+			UE_LOGF(LogMIDI, Warning, "Negative beat (%f) specified in Music Timestamp. This is not allowed! Beats are '1' based in Music Timestamps and must be positive. Using beat 1!", Beat);
 			Beat = 1.0f;
 		}
 	}
@@ -178,7 +178,7 @@ int32 FBarMap::BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar
 {
 	if (BeatInBar < 1)
 	{
-		UE_LOG(LogMIDI, Warning, TEXT("Beat %d specified as a \"beat in bar\". Beat 1 is the first beat in a bar. Using Beat 1!"), BeatInBar);
+		UE_LOGF(LogMIDI, Warning, "Beat %d specified as a \"beat in bar\". Beat 1 is the first beat in a bar. Using Beat 1!", BeatInBar);
 		BeatInBar = 0;
 	}
 	else
@@ -210,11 +210,11 @@ int32 FBarMap::BarBeatTickIncludingCountInToTick(int32 BarIndex, int32 BeatInBar
 	int32 TicksPerBeat = GetTicksInBeatAfterPoint(TimeSigIndex);
 	if (BeatInBar >= Points[TimeSigIndex].TimeSignature.Numerator)
 	{
-		UE_LOG(LogMIDI, Warning, TEXT("BarBeatTickToAbsoluteTick: Supplied 'BeatInBar' is greater than the number of beats in the specified bar!"));
+		UE_LOGF(LogMIDI, Warning, "BarBeatTickToAbsoluteTick: Supplied 'BeatInBar' is greater than the number of beats in the specified bar!");
 	}
 	if (TickInBeat >= TicksPerBeat)
 	{
-		UE_LOG(LogMIDI, Warning, TEXT("BarBeatTickToAbsoluteTick: Supplied 'TickInBeat' is greater than the number of ticks in each beat at the specified bar!"));
+		UE_LOGF(LogMIDI, Warning, "BarBeatTickToAbsoluteTick: Supplied 'TickInBeat' is greater than the number of ticks in each beat at the specified bar!");
 	}
 	return Points[TimeSigIndex].StartTick +
 			(BarDelta * GetTicksInBarAfterPoint(TimeSigIndex)) +
@@ -485,7 +485,7 @@ bool FBarMap::AddTimeSignatureAtBarIncludingCountIn(int32 BarIndex, int32 Numera
 			if (Points[0].BarIndex == 0 && Points[0].TimeSignature.Numerator == Numerator && Points[0].TimeSignature.Denominator == Denominator)
 			{
 				// Some DAWs are exporting midi with multiple duplicate time signatures in the file. (Looking at you Ableton!)
-				UE_LOG(LogMIDI, VeryVerbose, TEXT("Ignoring duplicate time signature at beginning of the MIDI data."));
+				UE_LOGF(LogMIDI, VeryVerbose, "Ignoring duplicate time signature at beginning of the MIDI data.");
 				return true;
 			}
 

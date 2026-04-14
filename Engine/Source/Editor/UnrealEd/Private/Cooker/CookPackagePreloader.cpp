@@ -285,8 +285,8 @@ bool FPackagePreloader::TryPreload()
 						}
 						else if (!FPackagePreloader::IsPackageLoaded(PackageName))
 						{
-							UE_LOG(LogCook, Error,
-								TEXT("Package %s finished loading asynchronously, but IsPackageLoaded returned false. We will try to recover, but this error is unexpected."),
+							UE_LOGF(LogCook, Error,
+								"Package %ls finished loading asynchronously, but IsPackageLoaded returned false. We will try to recover, but this error is unexpected.",
 								*PackageName.ToString());
 							AsyncRequest->SetFailed();
 						}

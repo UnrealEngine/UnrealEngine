@@ -131,7 +131,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSceneImportAssetFactory:
 
 	if (!SceneImportAsset)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create InterchangeSceneImportAsset asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create InterchangeSceneImportAsset asset %ls", *Arguments.AssetName);
 	}
 	//Getting the file Hash will cache it into the source data
 	else if (ensure(Arguments.SourceData))

@@ -49,7 +49,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 		virtual void Dispatch(FRDGBuilder& GraphBuilder, TConstArrayView<FTensorRDGRef> InputTensors, TConstArrayView<FTensorRDGRef> OutputTensors) override
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Size: Output should be constant and already uploaded to GPU memory. Dispatch should not need to be called."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Size: Output should be constant and already uploaded to GPU memory. Dispatch should not need to be called.");
 		}
 	};
 

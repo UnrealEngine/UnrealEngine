@@ -490,11 +490,11 @@ void UTrajectoryExportOperation::NotifyUserOfResults(const FTrajectoryExportCont
 		// Log details of what assets were created
 		if (GeneratedAsset.IsValid())
 		{
-			UE_LOG(LogTemp, Display, TEXT("Export trajectory - New Asset Created: %s"), *GeneratedAsset->GetName());
+			UE_LOGF(LogTemp, Display, "Export trajectory - New Asset Created: %ls", *GeneratedAsset->GetName());
 		}
 		else
 		{
-			UE_LOG(LogTemp, Display, TEXT("Export trajectory - Asset Modified: %s"), *AssetToProcess->GetName());
+			UE_LOGF(LogTemp, Display, "Export trajectory - Asset Modified: %ls", *AssetToProcess->GetName());
 		}
 		
 		// Notify user that export was completed

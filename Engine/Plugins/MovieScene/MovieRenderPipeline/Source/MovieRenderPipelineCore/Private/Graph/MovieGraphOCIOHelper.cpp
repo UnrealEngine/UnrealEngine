@@ -91,7 +91,7 @@ TMap<FString, FString> FMovieGraphOCIOHelper::ResolveOpenColorIOContext(const TM
 		}
 
 		const FString& ResolvedValue = OutContext.Add(Pair.Key, FString::Format(*Pair.Value, NamedArgs));
-		UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("OCIO Context Key/Value: %s / %s"), *Pair.Key, *ResolvedValue);
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "OCIO Context Key/Value: %ls / %ls", *Pair.Key, *ResolvedValue);
 	}
 
 	return OutContext;
@@ -114,7 +114,7 @@ FPixelPreProcessor FMovieGraphOCIOHelper::CreateOpenColorIOPixelPreProcessor(con
 		}
 	}
 
-	UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid configuration source or conversion settings, bypassing OpenColorIO transform."));
+	UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid configuration source or conversion settings, bypassing OpenColorIO transform.");
 
 	return {};
 }
@@ -126,9 +126,8 @@ void FMovieGraphOCIOHelper::ValidateDisableTonecurve(const UE::MovieGraph::FMovi
 	{
 		UE_CALL_ONCE([]
 			{
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT(
-					"The OCIO transform did not receive scene-referred linear colors, which most standard workflows expect."
-					"You may wish to disable the tonecurve on your renderer node(s)."));
+				UE_LOGF(LogMovieRenderPipeline, Warning, "The OCIO transform did not receive scene-referred linear colors, which most standard workflows expect."
+					"You may wish to disable the tonecurve on your renderer node(s).");
 			});
 	}
 }

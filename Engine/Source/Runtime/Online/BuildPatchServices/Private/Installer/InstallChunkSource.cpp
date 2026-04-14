@@ -53,7 +53,7 @@ namespace BuildPatchServices
 						// We can't ever be trying to delete a file when a read is active on it,
 						// as this means that a file is trying to read from it after harvesting has
 						// completed, which should ensure no chunks are read.
-						UE_LOG(LogInstallChunkSource, Error, TEXT("Critical error: trying to delete %s while read lock is held."), *FilePath);
+						UE_LOGF(LogInstallChunkSource, Error, "Critical error: trying to delete %ls while read lock is held.", *FilePath);
 
 						// We don't want to just crash, so take the lock in order to wait for the
 						// other thread to finish. Then we hope that nothing else is queued :grimacing:
@@ -193,7 +193,7 @@ namespace BuildPatchServices
 				if (!InstalledFileManifest)
 				{
 					// Should never happen?
-					UE_LOG(LogInstallChunkSource, Error, TEXT("Missing file manifest from file provided from manifest? %s"), *InstalledFileName);
+					UE_LOGF(LogInstallChunkSource, Error, "Missing file manifest from file provided from manifest? %ls", *InstalledFileName);
 					continue;
 				}
 
@@ -244,7 +244,7 @@ namespace BuildPatchServices
 						const FChunkInfo* ChunkInfoPtr = InstalledManifest->GetChunkInfo(ChunkPart.Guid);
 						if (!ChunkInfoPtr)
 						{
-							UE_LOG(LogInstallChunkSource, Display, TEXT("Missing chunk info for guid: %s"), *LexToString(ChunkPart.Guid));
+							UE_LOGF(LogInstallChunkSource, Display, "Missing chunk info for guid: %ls", *LexToString(ChunkPart.Guid));
 							continue;
 						}
 
@@ -299,7 +299,7 @@ namespace BuildPatchServices
 					}
 				}
 
-				UE_CLOG(ChunksForFile, LogInstallChunkSource, Verbose, TEXT("%s produced %d chunks"), *InstalledFileName, ChunksForFile);
+				UE_CLOGF(ChunksForFile, LogInstallChunkSource, Verbose, "%ls produced %d chunks", *InstalledFileName, ChunksForFile);
 			}
 
 			// Move the full chunks we have available over to our internal structures.
@@ -334,7 +334,7 @@ namespace BuildPatchServices
 				AvailableInBuilds.Add(ChunkAssemblyPair.Key);
 			}
 
-			UE_LOG(LogInstallChunkSource, Verbose, TEXT("Got %u complete chunks, %u incomplete chunks, %u repeat chunks"), CompleteChunks, IncompleteChunks, ChunksInAnotherSource);
+			UE_LOGF(LogInstallChunkSource, Verbose, "Got %u complete chunks, %u incomplete chunks, %u repeat chunks", CompleteChunks, IncompleteChunks, ChunksInAnotherSource);
 			if (CompleteChunks)
 			{
 				InstallationSources.Add(InstallationSourcePair);
@@ -342,7 +342,7 @@ namespace BuildPatchServices
 
 		}
 
-		UE_LOG(LogInstallChunkSource, Log, TEXT("Useful Sources:%d/%d. Available Chunks:%d/%d."), InstallationSources.Num(), InInstallationSources.Num(), AvailableInBuilds.Num(), ChunksThatWillBeNeeded.Num());
+		UE_LOGF(LogInstallChunkSource, Log, "Useful Sources:%d/%d. Available Chunks:%d/%d.", InstallationSources.Num(), InInstallationSources.Num(), AvailableInBuilds.Num(), ChunksThatWillBeNeeded.Num());
 	}
 
 	FInstallChunkSource::~FInstallChunkSource()
@@ -421,11 +421,11 @@ namespace BuildPatchServices
 			{
 				if (!ChunkSource)
 				{
-					UE_LOG(LogInstallChunkSource, Error, TEXT("Chunk %s not found in sources."), *DataId.ToString());
+					UE_LOGF(LogInstallChunkSource, Error, "Chunk %ls not found in sources.", *DataId.ToString());
 				}
 				else
 				{
-					UE_LOG(LogInstallChunkSource, Error, TEXT("Chunk info for %s not found in install manifest."), *DataId.ToString());
+					UE_LOGF(LogInstallChunkSource, Error, "Chunk info for %ls not found in install manifest.", *DataId.ToString());
 				}
 				ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
 				InstallChunkSourceStat->OnLoadComplete(DataId, IInstallChunkSourceStat::ELoadResult::MissingPartInfo, ActivityRecord);
@@ -446,7 +446,7 @@ namespace BuildPatchServices
 					// The manifest gave us more chunk parts than we needed to generate the full chunk. This shouldn't happen,
 					// and so conceptually is an error, but since we have all the data we can technically proceed.
 					// This seems to happen with some regularity - need to understand why.
-					//UE_LOG(LogInstallChunkSource, Display, TEXT("Chunk %s had more chunk sources than necessary to re-assemble"), *WriteToString<40>(DataId));
+					//UE_LOGF(LogInstallChunkSource, Display, "Chunk %ls had more chunk sources than necessary to re-assemble", *WriteToString<40>(DataId));
 					break;
 				}
 				const FChunkSourceDetails& FileChunkPart = ChunkSource->operator[](FileChunkPartsIdx);
@@ -456,7 +456,7 @@ namespace BuildPatchServices
 				if (ChunkEndLocation > DestinationBuffer.GetSize())
 				{
 					// The chunk metadata tried to assemble larger than the chunk itself - error
-					UE_LOG(LogInstallChunkSource, Error, TEXT("Chunk %s assembled larger than the actual chunk size (chunk wanted end %u vs buffer size %llu"), *WriteToString<40>(DataId), ChunkEndLocation, DestinationBuffer.GetSize());
+					UE_LOGF(LogInstallChunkSource, Error, "Chunk %ls assembled larger than the actual chunk size (chunk wanted end %u vs buffer size %llu", *WriteToString<40>(DataId), ChunkEndLocation, DestinationBuffer.GetSize());
 					Result = IInstallChunkSourceStat::ELoadResult::InvalidChunkParts;
 					break;
 				}
@@ -491,7 +491,7 @@ namespace BuildPatchServices
 
 				if (OpenedFile == nullptr)
 				{
-					UE_LOG(LogInstallChunkSource, Error, TEXT("Failed to open: %s on chunk %s"), *FileChunkPart.InstalledFileManifest->Filename, *LexToString(DataId));
+					UE_LOGF(LogInstallChunkSource, Error, "Failed to open: %ls on chunk %ls", *FileChunkPart.InstalledFileManifest->Filename, *LexToString(DataId));
 					Result = IInstallChunkSourceStat::ELoadResult::OpenFileFail;
 					break;
 				}
@@ -513,7 +513,7 @@ namespace BuildPatchServices
 						// This used to be allowed but in advance of multi threaded reading we want to make sure this
 						// doesn't happen anymore (already shouldn't be...)
 						OpenedFile->FileHandleLock.Unlock();
-						UE_LOG(LogInstallChunkSource, Error, TEXT("Chunk %s had overlapping chunk parts"), *WriteToString<40>(DataId));
+						UE_LOGF(LogInstallChunkSource, Error, "Chunk %ls had overlapping chunk parts", *WriteToString<40>(DataId));
 						Result = IInstallChunkSourceStat::ELoadResult::InvalidChunkParts;
 						break;
 					}

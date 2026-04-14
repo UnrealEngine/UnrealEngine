@@ -577,7 +577,7 @@ int32 SAudioCurveView::PaintCurves(const FGeometry& AllottedGeometry, const FSla
 
 	if (PointDataPerCurve->Num() != MetadataPerCurve->Num())
 	{
-		UE_LOG(LogAudioInsights, Warning, TEXT("Invalid audio curve view data. Metadata and point curve data nums do not match."))
+		UE_LOGF(LogAudioInsights, Warning, "Invalid audio curve view data. Metadata and point curve data nums do not match.")
 		return LayerId;
 	}
 

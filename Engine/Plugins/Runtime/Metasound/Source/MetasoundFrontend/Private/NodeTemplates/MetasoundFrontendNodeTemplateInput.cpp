@@ -63,7 +63,7 @@ namespace Metasound::Frontend
 				// If connections are present, add a location for safety.  Try adding near existing node.
 				if (!ConnectedVertices.IsEmpty())
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("Template node being generated for input '%s' had no editor location set.  Procedurally placing near connected node."), *InputName.ToString());
+					UE_LOGF(LogMetaSound, Display, "Template node being generated for input '%ls' had no editor location set.  Procedurally placing near connected node.", *InputName.ToString());
 					FVector2D NewLocation;
 					if (const FMetasoundFrontendNode* Node = InOutBuilder.FindNode(ConnectedVertices.Last().NodeID))
 					{

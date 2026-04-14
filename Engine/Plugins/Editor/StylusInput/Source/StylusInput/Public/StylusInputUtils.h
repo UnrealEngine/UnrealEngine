@@ -12,22 +12,22 @@ namespace UE::StylusInput::Private
 
 	inline void LogError(const FString& Preamble, const FString& Message)
 	{
-		UE_LOG(LogStylusInput, Error, TEXT("%s: %s"), *Preamble, *Message);
+		UE_LOGF(LogStylusInput, Error, "%ls: %ls", *Preamble, *Message);
 	}
 
 	inline void LogWarning(const FString& Preamble, const FString& Message)
 	{
-		UE_LOG(LogStylusInput, Warning,  TEXT("%s: %s"), *Preamble, *Message);
+		UE_LOGF(LogStylusInput, Warning,  "%ls: %ls", *Preamble, *Message);
 	}
 
 	inline void Log(const FString& Preamble, const FString& Message)
 	{
-		UE_LOG(LogStylusInput, Log,  TEXT("%s: %s"), *Preamble, *Message);
+		UE_LOGF(LogStylusInput, Log,  "%ls: %ls", *Preamble, *Message);
 	}
 
 	inline void LogVerbose(const FString& Preamble, const FString& Message)
 	{
-		UE_LOG(LogStylusInput, Verbose,  TEXT("%s: %s"), *Preamble, *Message);
+		UE_LOGF(LogStylusInput, Verbose,  "%ls: %ls", *Preamble, *Message);
 	}
 
 	template <typename DataType, bool ThreadSafe>

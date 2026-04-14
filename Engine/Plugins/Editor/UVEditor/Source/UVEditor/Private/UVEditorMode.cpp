@@ -1488,7 +1488,7 @@ void UUVEditorMode::PopulateUDIMsByAsset(int32 AssetId, TArray<FUDIMSpecifier>& 
 		{
 			if (Tile.X >= 10 || Tile.X < 0 || Tile.Y < 0)
 			{
-				UE_LOG(LogUVEditor, Warning, TEXT("Tile <%d,%d> is out of bounds of the UDIM10 convention, skipping..."), Tile.X, Tile.Y);
+				UE_LOGF(LogUVEditor, Warning, "Tile <%d,%d> is out of bounds of the UDIM10 convention, skipping...", Tile.X, Tile.Y);
 			}
 			else
 			{

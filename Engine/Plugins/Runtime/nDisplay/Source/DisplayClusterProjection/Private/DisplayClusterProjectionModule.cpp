@@ -67,12 +67,12 @@ FDisplayClusterProjectionModule::FDisplayClusterProjectionModule()
 	Factory = MakeShared<FDisplayClusterProjectionVIOSOPolicyFactory>();
 	ProjectionPolicyFactories.Emplace(DisplayClusterProjectionStrings::projection::VIOSO, Factory);
 
-	UE_LOG(LogDisplayClusterProjection, Log, TEXT("Projection module has been instantiated"));
+	UE_LOGF(LogDisplayClusterProjection, Log, "Projection module has been instantiated");
 }
 
 FDisplayClusterProjectionModule::~FDisplayClusterProjectionModule()
 {
-	UE_LOG(LogDisplayClusterProjection, Log, TEXT("Projection module has been destroyed"));
+	UE_LOGF(LogDisplayClusterProjection, Log, "Projection module has been destroyed");
 }
 
 
@@ -81,39 +81,39 @@ FDisplayClusterProjectionModule::~FDisplayClusterProjectionModule()
 //////////////////////////////////////////////////////////////////////////////////////////////
 void FDisplayClusterProjectionModule::StartupModule()
 {
-	UE_LOG(LogDisplayClusterProjection, Log, TEXT("Projection module startup"));
+	UE_LOGF(LogDisplayClusterProjection, Log, "Projection module startup");
 
 	IDisplayClusterRenderManager* RenderMgr = IDisplayCluster::Get().GetRenderMgr();
 	if (RenderMgr)
 	{
 		for (auto it = ProjectionPolicyFactories.CreateIterator(); it; ++it)
 		{
-			UE_LOG(LogDisplayClusterProjection, Log, TEXT("Registering <%s> projection policy factory..."), *it->Key);
+			UE_LOGF(LogDisplayClusterProjection, Log, "Registering <%ls> projection policy factory...", *it->Key);
 
 			if (!RenderMgr->RegisterProjectionPolicyFactory(it->Key, it->Value))
 			{
-				UE_LOG(LogDisplayClusterProjection, Warning, TEXT("Couldn't register <%s> projection policy factory"), *it->Key);
+				UE_LOGF(LogDisplayClusterProjection, Warning, "Couldn't register <%ls> projection policy factory", *it->Key);
 			}
 		}
 	}
 
-	UE_LOG(LogDisplayClusterProjection, Log, TEXT("Projection module has started"));
+	UE_LOGF(LogDisplayClusterProjection, Log, "Projection module has started");
 }
 
 void FDisplayClusterProjectionModule::ShutdownModule()
 {
-	UE_LOG(LogDisplayClusterProjection, Log, TEXT("Projection module shutdown"));
+	UE_LOGF(LogDisplayClusterProjection, Log, "Projection module shutdown");
 
 	IDisplayClusterRenderManager* RenderMgr = IDisplayCluster::Get().GetRenderMgr();
 	if (RenderMgr)
 	{
 		for (auto it = ProjectionPolicyFactories.CreateConstIterator(); it; ++it)
 		{
-			UE_LOG(LogDisplayClusterProjection, Log, TEXT("Un-registering <%s> projection factory..."), *it->Key);
+			UE_LOGF(LogDisplayClusterProjection, Log, "Un-registering <%ls> projection factory...", *it->Key);
 
 			if (!RenderMgr->UnregisterProjectionPolicyFactory(it->Key))
 			{
-				UE_LOG(LogDisplayClusterProjection, Warning, TEXT("An error occurred during un-registering the <%s> projection factory"), *it->Key);
+				UE_LOGF(LogDisplayClusterProjection, Warning, "An error occurred during un-registering the <%ls> projection factory", *it->Key);
 			}
 		}
 	}
@@ -134,7 +134,7 @@ TSharedPtr<IDisplayClusterProjectionPolicyFactory> FDisplayClusterProjectionModu
 		return ProjectionPolicyFactories[ProjectionType];
 	}
 
-	UE_LOG(LogDisplayClusterProjection, Warning, TEXT("No <%s> projection factory available"), *ProjectionType);
+	UE_LOGF(LogDisplayClusterProjection, Warning, "No <%ls> projection factory available", *ProjectionType);
 
 	return nullptr;
 }

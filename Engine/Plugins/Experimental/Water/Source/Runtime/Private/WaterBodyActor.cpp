@@ -299,7 +299,7 @@ void AWaterBody::InitializeBody()
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (WaterBodyComponentClass)
 			{
-				UE_LOG(LogWater, Error, TEXT("Found non-null deprecated setting for %s water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting."), *UEnum::GetValueAsString(GetWaterBodyType()));
+				UE_LOGF(LogWater, Error, "Found non-null deprecated setting for %ls water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting.", *UEnum::GetValueAsString(GetWaterBodyType()));
 			}
 			else
 			{
@@ -312,7 +312,7 @@ void AWaterBody::InitializeBody()
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (WaterBodyComponentClass)
 			{
-				UE_LOG(LogWater, Error, TEXT("Found non-null deprecated setting for %s water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting."), *UEnum::GetValueAsString(GetWaterBodyType()));
+				UE_LOGF(LogWater, Error, "Found non-null deprecated setting for %ls water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting.", *UEnum::GetValueAsString(GetWaterBodyType()));
 			}
 			else
 			{
@@ -325,7 +325,7 @@ void AWaterBody::InitializeBody()
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (WaterBodyComponentClass)
 			{
-				UE_LOG(LogWater, Error, TEXT("Found non-null deprecated setting for %s water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting."), *UEnum::GetValueAsString(GetWaterBodyType()));
+				UE_LOGF(LogWater, Error, "Found non-null deprecated setting for %ls water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting.", *UEnum::GetValueAsString(GetWaterBodyType()));
 			}
 			else
 			{
@@ -338,7 +338,7 @@ void AWaterBody::InitializeBody()
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (WaterBodyComponentClass)
 			{
-				UE_LOG(LogWater, Error, TEXT("Found non-null deprecated setting for %s water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting."), *UEnum::GetValueAsString(GetWaterBodyType()));
+				UE_LOGF(LogWater, Error, "Found non-null deprecated setting for %ls water bodies. Global WaterBodyComponent class overrides are no longer supported. Please create a new WaterBodyActor class within the same plugin as the component class to override the setting.", *UEnum::GetValueAsString(GetWaterBodyType()));
 			}
 			else
 			{

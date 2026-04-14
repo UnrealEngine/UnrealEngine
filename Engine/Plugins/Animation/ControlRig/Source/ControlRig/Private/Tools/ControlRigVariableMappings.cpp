@@ -234,7 +234,7 @@ void FControlRigVariableMappings::UpdateCurveInputs(UControlRig* InControlRig, c
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("[%s] Missing Input Variable [%s]"), *GetNameSafe(InControlRig->GetClass()), *InBulkElement.SourceName.ToString());
+					UE_LOGF(LogAnimation, Warning, "[%ls] Missing Input Variable [%ls]", *GetNameSafe(InControlRig->GetClass()), *InBulkElement.SourceName.ToString());
 				}
 			});
 	}
@@ -256,7 +256,7 @@ void FControlRigVariableMappings::UpdateCurveOutputs(UControlRig* InControlRig, 
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("[%s] Missing Output Variable [%s]"), *GetNameSafe(InControlRig->GetClass()), *InBulkElement.SourceName.ToString());
+					UE_LOGF(LogAnimation, Warning, "[%ls] Missing Output Variable [%ls]", *GetNameSafe(InControlRig->GetClass()), *InBulkElement.SourceName.ToString());
 				}
 
 				return 0.0f;

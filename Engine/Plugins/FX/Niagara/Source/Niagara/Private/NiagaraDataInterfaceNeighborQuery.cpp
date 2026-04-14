@@ -90,7 +90,7 @@ void FNDINeighborQueryInstanceData_RT::ResizeBuffers(FRDGBuilder& GraphBuilder)
 	{
 		if (NumTotalCells > (uint32)GMaxNiagaraNeighborQueryCells)
 		{
-			UE_LOG(LogNiagara, Verbose, TEXT("NiagaraDataInterfaceNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %u exceeds the maximum of %d ."), NumCells.X, NumCells.Y, NumCells.Z, NumTotalCells, GMaxNiagaraNeighborQueryCells);
+			UE_LOGF(LogNiagara, Verbose, "NiagaraDataInterfaceNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %u exceeds the maximum of %d .", NumCells.X, NumCells.Y, NumCells.Z, NumTotalCells, GMaxNiagaraNeighborQueryCells);
 			// Do NOT clear bNeedsRealloc — cell buffers were not allocated, so subsequent
 			// frames must retry. Slot-sized buffers above may have succeeded, but the system
 			// is not functional without cell buffers.
@@ -458,7 +458,7 @@ void UNiagaraDataInterfaceNeighborQuery::SetShaderParameters(const FNiagaraDataI
 		else
 		{
 			// Read stage: counting sort has completed, read results
-			UE_LOG(LogNiagara, Verbose, TEXT("NeighborQuery::SetShaderParameters(READ) — NumCells=(%d,%d,%d) bCountOnly=%d CellOffsetValid=%d ParticleListValid=%d AcquireTagListValid=%d"),
+			UE_LOGF(LogNiagara, Verbose, "NeighborQuery::SetShaderParameters(READ) — NumCells=(%d,%d,%d) bCountOnly=%d CellOffsetValid=%d ParticleListValid=%d AcquireTagListValid=%d",
 				ProxyData->NumCells.X, ProxyData->NumCells.Y, ProxyData->NumCells.Z,
 				ProxyData->bCountOnly, ProxyData->CellOffsetBuffer.IsValid(), ProxyData->ParticleListBuffer.IsValid(), ProxyData->AcquireTagListBuffer.IsValid());
 			ShaderParameters->CellCount = ProxyData->CellCountBuffer.GetOrCreateSRV(GraphBuilder);
@@ -483,7 +483,7 @@ void UNiagaraDataInterfaceNeighborQuery::SetShaderParameters(const FNiagaraDataI
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("NeighborQuery::SetShaderParameters — FALLBACK: ProxyData=%p CellCountValid=%d. All buffers set to empty."),
+		UE_LOGF(LogNiagara, Warning, "NeighborQuery::SetShaderParameters — FALLBACK: ProxyData=%p CellCountValid=%d. All buffers set to empty.",
 			ProxyData, ProxyData ? ProxyData->CellCountBuffer.IsValid() : false);
 
 		ShaderParameters->NumCells = FIntVector::ZeroValue;
@@ -563,7 +563,7 @@ void UNiagaraDataInterfaceNeighborQuery::SetNumCells(FVectorVMExternalFunctionCo
 		const uint64 NumTotalCells = (uint64) NewNumCellsX * NewNumCellsY * NewNumCellsZ;
 		if (NumTotalCells == 0 || NumTotalCells > (uint64)GMaxNiagaraNeighborQueryCells)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("NiagaraDataInterfaceNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %llu exceeds the maximum of %d for '%s'."), NewNumCellsX, NewNumCellsY, NewNumCellsZ, NumTotalCells, GMaxNiagaraNeighborQueryCells, *GetFullNameSafe(this));
+			UE_LOGF(LogNiagara, Error, "NiagaraDataInterfaceNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %llu exceeds the maximum of %d for '%ls'.", NewNumCellsX, NewNumCellsY, NewNumCellsZ, NumTotalCells, GMaxNiagaraNeighborQueryCells, *GetFullNameSafe(this));
 			bSuccess = false;
 		}
 
@@ -641,7 +641,7 @@ void FNiagaraDataInterfaceProxyNeighborQuery::ResetData(const FNDIGpuComputeRese
 		return;
 	}
 
-	UE_LOG(LogNiagara, Verbose, TEXT("NeighborQuery::ResetData — NumCells=(%d,%d,%d) NumParticles=%u AllocatedSlots=%u AllocatedCells=%u bUsePersistentIDs=%d"),
+	UE_LOGF(LogNiagara, Verbose, "NeighborQuery::ResetData — NumCells=(%d,%d,%d) NumParticles=%u AllocatedSlots=%u AllocatedCells=%u bUsePersistentIDs=%d",
 		ProxyData->NumCells.X, ProxyData->NumCells.Y, ProxyData->NumCells.Z,
 		ProxyData->NumParticles, ProxyData->AllocatedNumSlots, ProxyData->AllocatedNumCells, ProxyData->bUsePersistentIDs);
 
@@ -680,7 +680,7 @@ void FNiagaraDataInterfaceProxyNeighborQuery::PreStage(const FNDIGpuComputePreSt
 		const uint32 NewNumParticles = FMath::Max(SrcInstances, DstInstances);
 		const uint64 NeededSlots = (uint64) NewNumParticles * ProxyData.MaxCellsPerParticle;
 
-		UE_LOG(LogNiagara, Verbose, TEXT("NeighborQuery::PreStage — SrcInstances=%u DstInstances=%u → NumParticles=%u  NumSlots=%llu  AllocatedSlots=%u  bNeedsRealloc=%d"),
+		UE_LOGF(LogNiagara, Verbose, "NeighborQuery::PreStage — SrcInstances=%u DstInstances=%u → NumParticles=%u  NumSlots=%llu  AllocatedSlots=%u  bNeedsRealloc=%d",
 			SrcInstances, DstInstances, NewNumParticles, NeededSlots, ProxyData.AllocatedNumSlots, ProxyData.bNeedsRealloc);
 
 		ProxyData.NumParticles = NewNumParticles;
@@ -729,7 +729,7 @@ void FNiagaraDataInterfaceProxyNeighborQuery::PostStage(const FNDIGpuComputePost
 	FNDINeighborQueryInstanceData_RT& ProxyData = SystemInstancesToProxyData_RT.FindChecked(Context.GetSystemInstanceID());
 	if (!ProxyData.CellIdBuffer.IsValid() || !ProxyData.CellCountBuffer.IsValid())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("NeighborQuery::PostStage — skipped: CellIdBuffer.IsValid()=%d CellCountBuffer.IsValid()=%d"),
+		UE_LOGF(LogNiagara, Warning, "NeighborQuery::PostStage — skipped: CellIdBuffer.IsValid()=%d CellCountBuffer.IsValid()=%d",
 			ProxyData.CellIdBuffer.IsValid(), ProxyData.CellCountBuffer.IsValid());
 		return;
 	}
@@ -740,11 +740,11 @@ void FNiagaraDataInterfaceProxyNeighborQuery::PostStage(const FNDIGpuComputePost
 	const uint64 NumSlots64 = (uint64)ProxyData.NumParticles * ProxyData.MaxCellsPerParticle;
 	if (NumSlots64 > ProxyData.AllocatedNumSlots)
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("NeighborQuery::PostStage — NumSlots (%llu) exceeds AllocatedNumSlots (%u), clamping."), NumSlots64, ProxyData.AllocatedNumSlots);
+		UE_LOGF(LogNiagara, Warning, "NeighborQuery::PostStage — NumSlots (%llu) exceeds AllocatedNumSlots (%u), clamping.", NumSlots64, ProxyData.AllocatedNumSlots);
 	}
 	const uint32 NumSlots = (uint32)FMath::Min<uint64>(NumSlots64, ProxyData.AllocatedNumSlots);
 
-	UE_LOG(LogNiagara, Verbose, TEXT("NeighborQuery::PostStage — NumParticles=%u MaxCellsPerParticle=%u NumSlots=%u NumTotalCells=%u bCountOnly=%d bUsePersistentIDs=%d AcquireTagValid=%d AcquireTagListValid=%d CellOffsetValid=%d ParticleListValid=%d"),
+	UE_LOGF(LogNiagara, Verbose, "NeighborQuery::PostStage — NumParticles=%u MaxCellsPerParticle=%u NumSlots=%u NumTotalCells=%u bCountOnly=%d bUsePersistentIDs=%d AcquireTagValid=%d AcquireTagListValid=%d CellOffsetValid=%d ParticleListValid=%d",
 		ProxyData.NumParticles, ProxyData.MaxCellsPerParticle, NumSlots, NumTotalCells,
 		ProxyData.bCountOnly, ProxyData.bUsePersistentIDs,
 		ProxyData.AcquireTagBuffer.IsValid(), ProxyData.AcquireTagListBuffer.IsValid(),
@@ -920,7 +920,7 @@ void UNiagaraDataInterfaceNeighborQuery::GetFeedback(UNiagaraSystem* InAsset, UN
 			));
 
 			// #todo(dmp): duplicate error since it doesn't propagate properly
-			UE_LOG(LogNiagara, Error, TEXT("NiagaraDataInterfaceNeighborQuery - Emitter must have Persistent IDs enabled for NeighborQuery or uncheck 'Use Persistent IDs'"));
+			UE_LOGF(LogNiagara, Error, "NiagaraDataInterfaceNeighborQuery - Emitter must have Persistent IDs enabled for NeighborQuery or uncheck 'Use Persistent IDs'");
 		}
 	}
 }

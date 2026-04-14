@@ -330,7 +330,7 @@ UInterchangeMaterialInstanceFactoryNode* UGLTFPipelineSettings::BuildMaterialIns
 	}
 	else
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("[Interchange] Failed to load MaterialParent for ParentIdentifier: %s"), *ParentIdentifier);
+		UE_LOGF(LogInterchangePipeline, Warning, "[Interchange] Failed to load MaterialParent for ParentIdentifier: %ls", *ParentIdentifier);
 		return nullptr;
 	}
 
@@ -442,7 +442,7 @@ void UInterchangeGLTFPipeline::AdjustSettingsForContext(const FInterchangePipeli
 	TArray<FString> MaterialInstanceIssues = GLTFPipelineSettings->ValidateMaterialInstancesAndParameters();
 	for (const FString& MaterialInstanceIssue : MaterialInstanceIssues)
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("%s"), *MaterialInstanceIssue);
+		UE_LOGF(LogInterchangePipeline, Warning, "%ls", *MaterialInstanceIssue);
 	}
 }
 

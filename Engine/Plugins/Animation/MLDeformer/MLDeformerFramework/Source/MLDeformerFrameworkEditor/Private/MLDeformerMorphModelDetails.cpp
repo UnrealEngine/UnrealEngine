@@ -115,7 +115,7 @@ namespace UE::MLDeformer
 					const TObjectPtr<UMaterialInterface> MaterialInterface = Materials[MaterialIndex].MaterialInterface;
 					if (MaterialInterface && !MaterialInterface->GetUsageByFlag(MATUSAGE_MorphTargets))
 					{
-						UE_LOG(LogMLDeformer, Warning, TEXT("Material '%s' (Index=%d) has the 'Used with Morph Targets' property disabled, while no deformer graph or skin cache is used. This can cause issues with ML Deformer."),
+						UE_LOGF(LogMLDeformer, Warning, "Material '%ls' (Index=%d) has the 'Used with Morph Targets' property disabled, while no deformer graph or skin cache is used. This can cause issues with ML Deformer.",
 							*Materials[MaterialIndex].MaterialSlotName.ToString(), MaterialIndex);
 						bHasMaterialErrors = true;
 					}

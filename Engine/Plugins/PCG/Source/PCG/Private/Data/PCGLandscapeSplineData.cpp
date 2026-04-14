@@ -48,7 +48,7 @@ bool UPCGLandscapeSplineData::CheckSpline() const
 	{
 		if (!bLoggedInvalidSpline)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Invalid landscape spline component"));
+			UE_LOGF(LogPCG, Warning, "Invalid landscape spline component");
 			bLoggedInvalidSpline = true;
 		}
 		
@@ -336,7 +336,7 @@ const UPCGBasePointData* UPCGLandscapeSplineData::CreateBasePointData(FPCGContex
 
 	if (CheckSpline())
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Landscape spline %s generated %d points"), *Spline->GetFName().ToString(), Data->GetNumPoints());
+		UE_LOGF(LogPCG, Verbose, "Landscape spline %ls generated %d points", *Spline->GetFName().ToString(), Data->GetNumPoints());
 	}
 
 	return Data;

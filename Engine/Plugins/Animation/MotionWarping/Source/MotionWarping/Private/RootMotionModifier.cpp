@@ -55,13 +55,13 @@ FTransform FMotionWarpingTarget::GetTargetTransformFromComponent(const USceneCom
 {
 	if (Comp == nullptr)
 	{
-		UE_LOG(LogMotionWarping, Warning, TEXT("FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Component"));
+		UE_LOGF(LogMotionWarping, Warning, "FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Component");
 		return FTransform::Identity;
 	}
 
 	if (Comp->DoesSocketExist(BoneName) == false)
 	{
-		UE_LOG(LogMotionWarping, Warning, TEXT("FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Bone or Socket. Comp: %s Owner: %s BoneName: %s"),
+		UE_LOGF(LogMotionWarping, Warning, "FMotionWarpingTarget::GetTargetTransformFromComponent: Invalid Bone or Socket. Comp: %ls Owner: %ls BoneName: %ls",
 			*GetNameSafe(Comp), *GetNameSafe(Comp->GetOwner()), *BoneName.ToString());
 
 		return Comp->GetComponentTransform();
@@ -157,7 +157,7 @@ void FMotionWarpingTarget::CacheOffset(const FTransform& InTransform)
 		}
 		else
 		{
-			UE_LOG(LogMotionWarping, Warning, TEXT("Motion warping offset is set to VectorFromTargetToOwner but avator actor is invalid"))
+			UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to VectorFromTargetToOwner but avator actor is invalid")
 		}
 	}
 }
@@ -189,7 +189,7 @@ void FMotionWarpingTarget::RecalculateOffset(FTransform& InTransform) const
 			}
 			else
 			{
-				UE_LOG(LogMotionWarping, Warning, TEXT("Motion warping offset is set to VectorFromOwnerToTarget but avator actor is invalid"))
+				UE_LOGF(LogMotionWarping, Warning, "Motion warping offset is set to VectorFromOwnerToTarget but avator actor is invalid")
 			}
 			break;
 			
@@ -280,7 +280,7 @@ void URootMotionModifier::Update(const FMotionWarpingUpdateContext& Context)
 	// Mark for removal if our animation is not relevant anymore
 	if (!Context.Animation.IsValid() || Context.Animation.Get() != Animation)
 	{
-		UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier for removal. Reason: Animation is not valid. Char: %s Current Animation: %s. Window: Animation: %s [%f %f] [%f %f]"),
+		UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier for removal. Reason: Animation is not valid. Char: %ls Current Animation: %ls. Window: Animation: %ls [%f %f] [%f %f]",
 			*GetNameSafe(ActorOwner), *GetNameSafe(Context.Animation.Get()), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition);
 
 		SetState(ERootMotionModifierState::MarkedForRemoval);
@@ -296,7 +296,7 @@ void URootMotionModifier::Update(const FMotionWarpingUpdateContext& Context)
 	// Mark for removal if the animation already passed the warping window
 	if (PreviousPosition >= EndTime)
 	{
-		UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier for removal. Reason: Window has ended. Char: %s Animation: %s [%f %f] [%f %f]"),
+		UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier for removal. Reason: Window has ended. Char: %ls Animation: %ls [%f %f] [%f %f]",
 			*GetNameSafe(ActorOwner), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition);
 
 		SetState(ERootMotionModifierState::MarkedForRemoval);
@@ -310,7 +310,7 @@ void URootMotionModifier::Update(const FMotionWarpingUpdateContext& Context)
 		const float ActualDelta = CurrentPosition - PreviousPosition;
 		if (!FMath::IsNearlyZero(FMath::Abs(ActualDelta - ExpectedDelta), KINDA_SMALL_NUMBER))
 		{
-			UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier for removal. Reason: CurrentPosition manually changed. PrevPos: %f CurrPos: %f DeltaTime: %f ExpectedDelta: %f ActualDelta: %f"),
+			UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier for removal. Reason: CurrentPosition manually changed. PrevPos: %f CurrPos: %f DeltaTime: %f ExpectedDelta: %f ActualDelta: %f",
 				PreviousPosition, CurrentPosition, Context.DeltaSeconds, ExpectedDelta, ActualDelta);
 
 			SetState(ERootMotionModifierState::MarkedForRemoval);
@@ -396,7 +396,7 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 		// Disable if there is no target for us
 		if (WarpTargetPtr == nullptr)
 		{
-			UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: Marking RootMotionModifier as Disabled. Reason: Invalid Warp Target (%s). Char: %s Animation: %s [%f %f] [%f %f]"),
+			UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: Marking RootMotionModifier as Disabled. Reason: Invalid Warp Target (%ls). Char: %ls Animation: %ls [%f %f] [%f %f]",
 				*WarpTargetName.ToString(), *GetNameSafe(OwnerComp->GetOwner()), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition);
 
 			SetState(ERootMotionModifierState::Disabled);
@@ -634,7 +634,7 @@ void URootMotionModifier_Warp::PrintLog(const FString& Name, const FTransform& O
 		const float Speed = WarpedRootMotion.GetTranslation().Size() / DeltaSeconds;
 		const float EndTimeOffset = CurrentPosition - EndTime;
 
-		UE_LOG(LogMotionWarping, Log, TEXT("%s NetMode: %d Char: %s Anim: %s Win: [%f %f][%f %f] DT: %f WT: %f ETOffset: %f Dist2D: %f Z: %f FDist2D: %f FZ: %f Dot: %f Delta: %s (%f) FDelta: %s (%f) Speed: %f Loc: %s FLoc: %s Rot: %s FRot: %s"),
+		UE_LOGF(LogMotionWarping, Log, "%ls NetMode: %d Char: %ls Anim: %ls Win: [%f %f][%f %f] DT: %f WT: %f ETOffset: %f Dist2D: %f Z: %f FDist2D: %f FZ: %f Dot: %f Delta: %ls (%f) FDelta: %ls (%f) Speed: %f Loc: %ls FLoc: %ls Rot: %ls FRot: %ls",
 			*Name, (int32)ActorOwner->GetWorld()->GetNetMode(), *GetNameSafe(ActorOwner), *GetNameSafe(Animation.Get()), StartTime, EndTime, PreviousPosition, CurrentPosition, DeltaSeconds, ActorOwner->GetWorld()->GetTimeSeconds(), EndTimeOffset,
 			CurrentDist2D, (GetTargetLocation().Z - CurrentLocation.Z), FutureDist2D, (GetTargetLocation().Z - FutureLocation.Z), Dot,
 			*OriginalRootMotion.GetTranslation().ToString(), OriginalRootMotion.GetTranslation().Size(), *WarpedRootMotion.GetTranslation().ToString(), WarpedRootMotion.GetTranslation().Size(), Speed,

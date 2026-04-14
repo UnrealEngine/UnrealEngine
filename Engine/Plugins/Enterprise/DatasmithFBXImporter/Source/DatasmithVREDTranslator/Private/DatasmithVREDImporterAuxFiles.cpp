@@ -128,7 +128,7 @@ void ParseVariantSet(const FXmlNode* InVariantSetNode, FVREDCppVariant* OutVaria
 	OutVariantSet->Type = EVREDCppVariantType::VariantSet;
 	OutVariantSet->VariantSet.VariantSetGroupName = VariantSetGroup;
 
-	UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("VariantSet '%s' imported within group '%s'"), *OutVariantSet->Name, *VariantSetGroup);
+	UE_LOGF(LogDatasmithVREDImport, Verbose, "VariantSet '%ls' imported within group '%ls'", *OutVariantSet->Name, *VariantSetGroup);
 
 	for (const FXmlNode* VariantSet : FXmlNodeChildren(InVariantSetNode))
 	{
@@ -139,13 +139,13 @@ void ParseVariantSet(const FXmlNode* InVariantSetNode, FVREDCppVariant* OutVaria
 		if (Tag == TEXT("SequentialAnimation"))
 		{
 			OutVariantSet->VariantSet.bSequentialAnimation = VariantSet->GetContent() == TEXT("true");
-			UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("VariantSet '%s' has SequentialAnimation '%s'"), *OutVariantSet->Name, OutVariantSet->VariantSet.bSequentialAnimation ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "VariantSet '%ls' has SequentialAnimation '%ls'", *OutVariantSet->Name, OutVariantSet->VariantSet.bSequentialAnimation ? TEXT("true") : TEXT("false"));
 		}
 
 		else if (Tag == TEXT("AnimationRef"))
 		{
 			OutVariantSet->VariantSet.AnimClips.Emplace(SetRef);
-			UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("VariantSet '%s' has AnimationRef '%s'"), *OutVariantSet->Name, *SetRef);
+			UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "VariantSet '%ls' has AnimationRef '%ls'", *OutVariantSet->Name, *SetRef);
 		}
 
 		//Only actual variant sets have SetRef and SetState defined
@@ -177,14 +177,14 @@ bool LoadMatsFile(const TCHAR* InFilePath, FDatasmithVREDImportMatsResult& OutRe
 	TArray<FString> FileContentLines;
 	if (!FFileHelper::LoadFileToStringArray(FileContentLines, InFilePath))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't read mats file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't read mats file: %ls", InFilePath);
 	}
 
 	FString FileContent = FString::Join(FileContentLines, TEXT("\n"));
 
 	if (!MatsFile.LoadFile(FileContent, EConstructMethod::ConstructFromBuffer))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't open mats file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't open mats file: %ls", InFilePath);
 		return false;
 	}
 
@@ -333,7 +333,7 @@ bool LoadMatsFile(const TCHAR* InFilePath, FDatasmithVREDImportMatsResult& OutRe
 
 						if (TexType.IsEmpty() || Path.IsEmpty())
 						{
-							UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Empty texture path ('%s') or type ('%s')"), *Path, *TexType);
+							UE_LOGF(LogDatasmithVREDImport, Warning, "Empty texture path ('%ls') or type ('%ls')", *Path, *TexType);
 							continue;
 						}
 
@@ -519,7 +519,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 	TArray<FString> FileContentLines;
 	if(!FFileHelper::LoadFileToStringArray(FileContentLines, InFilePath))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't read VAR file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't read VAR file: %ls", InFilePath);
 	}
 
 	FixVREDXml(FileContentLines);
@@ -529,7 +529,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 
 	if (!VarFile.LoadFile(FileContent, EConstructMethod::ConstructFromBuffer))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't open VAR file: %s"), *VarFile.GetLastError());
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't open VAR file: %ls", *VarFile.GetLastError());
 		return false;
 	}
 
@@ -578,7 +578,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 		//Geometry variants
 		else if (VariantTypeNode->GetTag() == TEXT("NodeVariant"))
 		{
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Geometry variant '%s' imported"), *TargetNodeName);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "Geometry variant '%ls' imported", *TargetNodeName);
 			VariantSwitch->Type = EVREDCppVariantType::Geometry;
 
 			// Collect all command (!All, !Enable, etc) and non-command States of this switch
@@ -607,7 +607,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 			//It's important these are named after the visible mesh for package variants
 			for (const FString& Geom : VariantSwitch->Geometry.TargetNodes)
 			{
-				UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tGeometry variant '%s' has state %s"), *TargetNodeName, *Geom);
+				UE_LOGF(LogDatasmithVREDImport, Verbose, "\tGeometry variant '%ls' has state %ls", *TargetNodeName, *Geom);
 
 				FVREDCppVariantGeometryOption* MeshVariant = new(VariantSwitch->Geometry.Options) FVREDCppVariantGeometryOption;
 
@@ -630,7 +630,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 				{
 					VariantSwitch->Geometry.TargetNodes.AddUnique(TargetNodeName);
 
-					UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tGeometry variant '%s' has state %s"), *TargetNodeName, *Command);
+					UE_LOGF(LogDatasmithVREDImport, Verbose, "\tGeometry variant '%ls' has state %ls", *TargetNodeName, *Command);
 					FVREDCppVariantGeometryOption* MeshVariant = new(VariantSwitch->Geometry.Options) FVREDCppVariantGeometryOption;
 					MeshVariant->Name = Command;
 					MeshVariant->VisibleMeshes.Emplace(TargetNodeName);
@@ -641,7 +641,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 				{
 					VariantSwitch->Geometry.TargetNodes.AddUnique(TargetNodeName);
 
-					UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tGeometry variant '%s' has state %s"), *TargetNodeName, *Command);
+					UE_LOGF(LogDatasmithVREDImport, Verbose, "\tGeometry variant '%ls' has state %ls", *TargetNodeName, *Command);
 					FVREDCppVariantGeometryOption* MeshVariant = new(VariantSwitch->Geometry.Options) FVREDCppVariantGeometryOption;
 					MeshVariant->Name = Command;
 					MeshVariant->VisibleMeshes.Empty();
@@ -650,7 +650,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 
 				else if (Command.Equals("!All"))
 				{
-					UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tGeometry variant '%s' has state %s"), *TargetNodeName, *Command);
+					UE_LOGF(LogDatasmithVREDImport, Verbose, "\tGeometry variant '%ls' has state %ls", *TargetNodeName, *Command);
 					FVREDCppVariantGeometryOption* MeshVariant = new(VariantSwitch->Geometry.Options) FVREDCppVariantGeometryOption;
 					MeshVariant->Name = Command;
 					MeshVariant->VisibleMeshes.Append(VariantSwitch->Geometry.TargetNodes);
@@ -659,7 +659,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 
 				else if (Command.Equals("!None"))
 				{
-					UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tGeometry variant '%s' has state %s"), *TargetNodeName, *Command);
+					UE_LOGF(LogDatasmithVREDImport, Verbose, "\tGeometry variant '%ls' has state %ls", *TargetNodeName, *Command);
 					FVREDCppVariantGeometryOption* MeshVariant = new(VariantSwitch->Geometry.Options) FVREDCppVariantGeometryOption;
 					MeshVariant->Name = Command;
 					MeshVariant->VisibleMeshes.Empty();
@@ -670,7 +670,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 		//Light variants (behave almost exactly like geometry nodes, but switching them on/off shouldn't switch their entire tree)
 		else if (VariantTypeNode->GetTag() == "LightVariant")
 		{
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Light variant '%s' imported"), *TargetNodeName);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "Light variant '%ls' imported", *TargetNodeName);
 			VariantSwitch->Type = EVREDCppVariantType::Light;
 
 			VariantSwitch->Light.TargetNodes.Emplace(TargetNodeName);
@@ -687,7 +687,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 		//Material variants
 		else if (VariantTypeNode->GetTag() == "MaterialVariant")
 		{
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Material variant '%s' imported"), *TargetNodeName);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "Material variant '%ls' imported", *TargetNodeName);
 			VariantSwitch->Type = EVREDCppVariantType::Material;
 
 			for (const FXmlNode* Node : FXmlNodeChildren(VariantTypeNode))
@@ -697,7 +697,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 				{
 					const FString& StateName = Node->GetAttribute("name");
 
-					UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tMaterial variant '%s' is used by node %s"), *TargetNodeName, *StateName);
+					UE_LOGF(LogDatasmithVREDImport, Verbose, "\tMaterial variant '%ls' is used by node %ls", *TargetNodeName, *StateName);
 					VariantSwitch->Material.TargetNodes.Emplace(Node->GetAttribute("name"));
 				}
 				// State of the material switch, either a ! command or a submaterial
@@ -712,7 +712,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 					}
 
 					// Found one of the submaterials. Just keep track of it by name
-					UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tMaterial variant '%s' has submaterial %s"), *TargetNodeName, *StateName);
+					UE_LOGF(LogDatasmithVREDImport, Verbose, "\tMaterial variant '%ls' has submaterial %ls", *TargetNodeName, *StateName);
 					FVREDCppVariantMaterialOption* MatVariant = new(VariantSwitch->Material.Options) FVREDCppVariantMaterialOption;
 					MatVariant->Name = StateName;
 				}
@@ -720,11 +720,11 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 		}
 		else if (VariantTypeNode->GetTag() == "OverlayVariant")
 		{
-			UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Overlay variant '%s' unsupported"), *TargetNodeName);
+			UE_LOGF(LogDatasmithVREDImport, Warning, "Overlay variant '%ls' unsupported", *TargetNodeName);
 		}
 		else if (VariantTypeNode->GetTag() == "TransformVariant")
 		{
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Transform variant '%s' imported"), *TargetNodeName);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "Transform variant '%ls' imported", *TargetNodeName);
 			VariantSwitch->Type = EVREDCppVariantType::Transform;
 			VariantSwitch->Transform.TargetNodes.Emplace(TargetNodeName);
 
@@ -741,7 +741,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 					}
 
 					// Found a transform variant
-					UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("\tTransform variant '%s' state %s"), *TargetNodeName, *StateName);
+					UE_LOGF(LogDatasmithVREDImport, Verbose, "\tTransform variant '%ls' state %ls", *TargetNodeName, *StateName);
 					FVREDCppVariantTransformOption* TransVariant = new(VariantSwitch->Transform.Options) FVREDCppVariantTransformOption;
 					TransVariant->Name = StateName;
 
@@ -752,7 +752,7 @@ bool LoadVarFile(const TCHAR* InFilePath, FDatasmithVREDImportVariantsResult& Ou
 					bool bSuccess = FloatArrayToTransform(TransformFloats, TransVariant->Transform);
 					if ( !bSuccess )
 					{
-						UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Transform variant '%s' state '%s' has invalid transform value '%s'. Transform will be set to identity."), *TargetNodeName, *StateName, *TransformData);
+						UE_LOGF(LogDatasmithVREDImport, Warning, "Transform variant '%ls' state '%ls' has invalid transform value '%ls'. Transform will be set to identity.", *TargetNodeName, *StateName, *TransformData);
 					}
 				}
 			}
@@ -769,14 +769,14 @@ bool LoadLightsFile(const TCHAR* InFilePath, FDatasmithVREDImportLightsResult& O
 	TArray<FString> FileContentLines;
 	if (!FFileHelper::LoadFileToStringArray(FileContentLines, InFilePath))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't read lights file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't read lights file: %ls", InFilePath);
 	}
 
 	FString FileContent = FString::Join(FileContentLines, TEXT("\n"));
 
 	if (!VarFile.LoadFile(FileContent, EConstructMethod::ConstructFromBuffer))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't open lights file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't open lights file: %ls", InFilePath);
 		return false;
 	}
 
@@ -908,7 +908,7 @@ bool LoadClipsFileForAnimNodes(const TCHAR* InFilePath, FDatasmithVREDImportClip
 	TArray<FString> FileContentLines;
 	if (!FFileHelper::LoadFileToStringArray(FileContentLines, InFilePath))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't read .clips file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't read .clips file: %ls", InFilePath);
 	}
 
 	FString FileContent = FString::Join(FileContentLines, TEXT("\n"));
@@ -916,14 +916,14 @@ bool LoadClipsFileForAnimNodes(const TCHAR* InFilePath, FDatasmithVREDImportClip
 	FXmlFile ClipsFile;
 	if (!ClipsFile.LoadFile(FileContent, EConstructMethod::ConstructFromBuffer))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't open .clips file: %s"), *ClipsFile.GetLastError());
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't open .clips file: %ls", *ClipsFile.GetLastError());
 		return false;
 	}
 
 	const FXmlNode* RootNode = ClipsFile.GetRootNode();
 	if (!RootNode)
 	{
-		UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Couldn't find a root node in .clips file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Warning, "Couldn't find a root node in .clips file: %ls", InFilePath);
 		return false;
 	}
 
@@ -932,23 +932,23 @@ bool LoadClipsFileForAnimNodes(const TCHAR* InFilePath, FDatasmithVREDImportClip
 		if (RootNodeChild->GetTag() == TEXT("KeyTime"))
 		{
 			OutResult.KeyTime = FCString::Atof(*RootNodeChild->GetAttribute(TEXT("value")));
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("KeyTime = %f"), OutResult.KeyTime);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "KeyTime = %f", OutResult.KeyTime);
 		}
 		else if (RootNodeChild->GetTag() == TEXT("BaseTime"))
 		{
 			OutResult.BaseTime = FCString::Atof(*RootNodeChild->GetAttribute(TEXT("value")));
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("BaseTime = %f"), OutResult.BaseTime);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "BaseTime = %f", OutResult.BaseTime);
 		}
 		else if (RootNodeChild->GetTag() == TEXT("PlaybackSpeed"))
 		{
 			OutResult.PlaybackSpeed = FCString::Atof(*RootNodeChild->GetAttribute(TEXT("value")));
-			UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("PlaybackSpeed = %f"), OutResult.PlaybackSpeed);
+			UE_LOGF(LogDatasmithVREDImport, Verbose, "PlaybackSpeed = %f", OutResult.PlaybackSpeed);
 		}
 		else if (RootNodeChild->GetTag() == TEXT("Blocks"))
 		{
 			if (RootNodeChild->GetChildrenNodes().Num() == 0)
 			{
-				UE_LOG(LogDatasmithVREDImport, Verbose, TEXT(".clips file %s describes no animations"), InFilePath);
+				UE_LOGF(LogDatasmithVREDImport, Verbose, ".clips file %ls describes no animations", InFilePath);
 				return false;
 			}
 
@@ -1003,7 +1003,7 @@ bool LoadClipsFileForAnimNodes(const TCHAR* InFilePath, FDatasmithVREDImportClip
 							AnimCurve->Component = EDatasmithFBXSceneAnimationCurveComponent::Z;
 						}
 
-						UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Parsed AnimNode %s, AnimBlock %s, AnimCurve with DSID %d and StartTimeSeconds %f"), *AnimNode->Name, *AnimBlock->Name, AnimCurve->DSID, AnimCurve->StartTimeSeconds);
+						UE_LOGF(LogDatasmithVREDImport, Verbose, "Parsed AnimNode %ls, AnimBlock %ls, AnimCurve with DSID %d and StartTimeSeconds %f", *AnimNode->Name, *AnimBlock->Name, AnimCurve->DSID, AnimCurve->StartTimeSeconds);
 					}
 				}
 			}
@@ -1018,7 +1018,7 @@ bool LoadClipsFileForClips(const TCHAR* InFilePath, FDatasmithVREDImportClipsRes
 	TArray<FString> FileContentLines;
 	if (!FFileHelper::LoadFileToStringArray(FileContentLines, InFilePath))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't read .clips file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't read .clips file: %ls", InFilePath);
 	}
 
 	FString FileContent = FString::Join(FileContentLines, TEXT("\n"));
@@ -1026,14 +1026,14 @@ bool LoadClipsFileForClips(const TCHAR* InFilePath, FDatasmithVREDImportClipsRes
 	FXmlFile ClipsFile;
 	if (!ClipsFile.LoadFile(FileContent, EConstructMethod::ConstructFromBuffer))
 	{
-		UE_LOG(LogDatasmithVREDImport, Error, TEXT("Couldn't open .clips file: %s"), *ClipsFile.GetLastError());
+		UE_LOGF(LogDatasmithVREDImport, Error, "Couldn't open .clips file: %ls", *ClipsFile.GetLastError());
 		return false;
 	}
 
 	const FXmlNode* RootNode = ClipsFile.GetRootNode();
 	if (!RootNode)
 	{
-		UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Couldn't find a root node in .clips file: %s"), InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Warning, "Couldn't find a root node in .clips file: %ls", InFilePath);
 		return false;
 	}
 
@@ -1043,7 +1043,7 @@ bool LoadClipsFileForClips(const TCHAR* InFilePath, FDatasmithVREDImportClipsRes
 		{
 			if (RootNodeChild->GetChildrenNodes().Num() == 0)
 			{
-				UE_LOG(LogDatasmithVREDImport, Verbose, TEXT(".clips file %s describes no clips"), InFilePath);
+				UE_LOGF(LogDatasmithVREDImport, Verbose, ".clips file %ls describes no clips", InFilePath);
 				return false;
 			}
 
@@ -1066,10 +1066,10 @@ bool LoadClipsFileForClips(const TCHAR* InFilePath, FDatasmithVREDImportClipsRes
 					BlockUsage->IsActive = BlockXMLNode->GetAttribute(TEXT("isActive")).Equals(TEXT("True"));
 					BlockUsage->bIsFlipped = BlockXMLNode->GetAttribute(TEXT("isFlipped")).Equals(TEXT("True"));
 
-					UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("Parsed block usage %s, StartTime: %f, EndTime: %f, IsActive: %s"), *BlockUsage->AnimName, BlockUsage->StartTime, BlockUsage->EndTime, BlockUsage->IsActive ? TEXT("true") : TEXT("false"));
+					UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "Parsed block usage %ls, StartTime: %f, EndTime: %f, IsActive: %ls", *BlockUsage->AnimName, BlockUsage->StartTime, BlockUsage->EndTime, BlockUsage->IsActive ? TEXT("true") : TEXT("false"));
 				}
 
-				UE_LOG(LogDatasmithVREDImport, VeryVerbose, TEXT("Parsed clip %s, BlockUsage count: %d"), *ClipNode->Name, ClipNode->AnimUsages.Num());
+				UE_LOGF(LogDatasmithVREDImport, VeryVerbose, "Parsed clip %ls, BlockUsage count: %d", *ClipNode->Name, ClipNode->AnimUsages.Num());
 			}
 		}
 	}
@@ -1087,11 +1087,11 @@ FDatasmithVREDImportMatsResult FDatasmithVREDAuxFiles::ParseMatsFile(const FStri
 	if (FPaths::FileExists(InFilePath) && FPaths::GetExtension(InFilePath, false) == TEXT("mats"))
 	{
 		LoadMatsFile(*InFilePath, Result);
-		UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Imported %d materials from '%s'"), Result.Mats.Num(), *InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Verbose, "Imported %d materials from '%ls'", Result.Mats.Num(), *InFilePath);
 	}
 	else
 	{
-		UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Mats file '%s' doesn't exist or is not a .mats file!"), *InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Warning, "Mats file '%ls' doesn't exist or is not a .mats file!", *InFilePath);
 	}
 
 	return Result;
@@ -1125,11 +1125,11 @@ FDatasmithVREDImportVariantsResult FDatasmithVREDAuxFiles::ParseVarFile(const FS
 			}
 		}
 
-		UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Imported %d variants/variant sets"), Result.VariantSwitches.Num());
+		UE_LOGF(LogDatasmithVREDImport, Verbose, "Imported %d variants/variant sets", Result.VariantSwitches.Num());
 	}
 	else
 	{
-		UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Variants file '%s' doesn't exist or is not a .var file!"), *InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Warning, "Variants file '%ls' doesn't exist or is not a .var file!", *InFilePath);
 	}
 
 	return Result;
@@ -1146,11 +1146,11 @@ FDatasmithVREDImportLightsResult FDatasmithVREDAuxFiles::ParseLightsFile(const F
 	if (FPaths::FileExists(InFilePath) && FPaths::GetExtension(InFilePath, false) == TEXT("lights"))
 	{
 		LoadLightsFile(*InFilePath, Result);
-		UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Imported extra information about %d lights"), Result.Lights.Num());
+		UE_LOGF(LogDatasmithVREDImport, Verbose, "Imported extra information about %d lights", Result.Lights.Num());
 	}
 	else
 	{
-		UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Lights file '%s' doesn't exist or is not a .lights file!"), *InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Warning, "Lights file '%ls' doesn't exist or is not a .lights file!", *InFilePath);
 	}
 
 	return Result;
@@ -1170,11 +1170,11 @@ FDatasmithVREDImportClipsResult FDatasmithVREDAuxFiles::ParseClipsFile(const FSt
 		{
 			LoadClipsFileForClips(*InFilePath, Result);
 		}
-		UE_LOG(LogDatasmithVREDImport, Verbose, TEXT("Imported %d AnimNodes and %d AnimClips"), Result.AnimNodes.Num(), Result.AnimClips.Num());
+		UE_LOGF(LogDatasmithVREDImport, Verbose, "Imported %d AnimNodes and %d AnimClips", Result.AnimNodes.Num(), Result.AnimClips.Num());
 	}
 	else
 	{
-		UE_LOG(LogDatasmithVREDImport, Warning, TEXT("Clips file '%s' doesn't exist or is not a .clips file!"), *InFilePath);
+		UE_LOGF(LogDatasmithVREDImport, Warning, "Clips file '%ls' doesn't exist or is not a .clips file!", *InFilePath);
 	}
 
 	return Result;

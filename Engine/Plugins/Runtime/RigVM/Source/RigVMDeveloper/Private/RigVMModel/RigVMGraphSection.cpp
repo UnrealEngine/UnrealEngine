@@ -206,7 +206,7 @@ FRigVMGraphSection::FRigVMGraphSection(const TArray<URigVMNode*>& InNodes)
 	{
 		if(Node->GetGraph() != Graph)
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Provided nodes are not on the same graph."));
+			UE_LOGF(LogRigVM, Error, "Provided nodes are not on the same graph.");
 			Reset();
 			return;
 		}

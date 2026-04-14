@@ -32,7 +32,7 @@ TValueOrError<TObjectPtr<UAIAssistantSubsystem>, FString> UAIAssistantSubsystem:
 	{
 		if (!WarningMessage.IsEmpty())
 		{
-			UE_LOG(LogAIAssistant, Warning, TEXT("%s: %s"), *WarningMessage, *ErrorMessage);
+			UE_LOGF(LogAIAssistant, Warning, "%ls: %ls", *WarningMessage, *ErrorMessage);
 		}
 		return MakeError(ErrorMessage);
 	};

@@ -93,20 +93,20 @@ void ApplyGridCellToSection(ACompiledSection*					InCompiledSection,
 
 	if (!CellMeshPtr || !*CellMeshPtr)
 	{
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("No geometry for grid cell (%d,%d,%d) — leaving as placeholder."), GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z);
+		UE_LOGF(LogMegaMeshEditor, Verbose, "No geometry for grid cell (%d,%d,%d) — leaving as placeholder.", GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z);
 		return;
 	}
 
 	if (!ensure(InCachedBuild.Channels.IsValid()))
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("No section channels for grid cell (%d,%d,%d) — leaving as placeholder."), GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z);
+		UE_LOGF(LogMegaMeshEditor, Warning, "No section channels for grid cell (%d,%d,%d) — leaving as placeholder.", GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z);
 		return;
 	}
 
 	InEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, *CellMeshPtr, *InCachedBuild.Channels, InCachedBuild.ModifierGroup);
 	InCompiledSection->SetIsPlaceholder(false);
 
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Built grid cell (%d,%d,%d): %p %s (%d vertices, %d tris)"),
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Built grid cell (%d,%d,%d): %p %ls (%d vertices, %d tris)",
 		   GridCellCoord.X, GridCellCoord.Y, GridCellCoord.Z, InCompiledSection, *InCompiledSection->GetActorNameOrLabel(),
 		   (*CellMeshPtr)->VertexCount(), (*CellMeshPtr)->TriangleCount());
 }
@@ -128,14 +128,14 @@ FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInf
 	const uint32 ResolvedGridCellSize = InBuildInfo.ResolvedGridCellSize;
 	TSharedPtr<const FMeshData> ProcessedMesh = InTaskHandle.GetTask()->GetMesh();
 
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Grid-split build: GridCellCoord=(%d,%d,%d) ResolvedGridCellSize=%u MeshBounds=[%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f]"),
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split build: GridCellCoord=(%d,%d,%d) ResolvedGridCellSize=%u MeshBounds=[%.1f,%.1f,%.1f]-[%.1f,%.1f,%.1f]",
 		   InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z, ResolvedGridCellSize,
 		   ProcessedMesh ? ProcessedMesh->GetBounds().Min.X : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Min.Y : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Min.Z : 0.0,
 		   ProcessedMesh ? ProcessedMesh->GetBounds().Max.X : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Max.Y : 0.0, ProcessedMesh ? ProcessedMesh->GetBounds().Max.Z : 0.0);
 
 	if ((ResolvedGridCellSize == 0) || !ProcessedMesh)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Grid cell size could not be resolved for grid-split build — falling back to single-section."));
+		UE_LOGF(LogMegaMeshEditor, Warning, "Grid cell size could not be resolved for grid-split build — falling back to single-section.");
 		return nullptr;
 	}
 
@@ -146,7 +146,7 @@ FCachedModifierGroupBuild* SplitAndCacheGridBuild(const FCompiledSectionBuildInf
 	// beyond ComputeBaseBounds) simply won't match any placeholder and are harmlessly skipped.
 	TMap<FIntVector, FMeshData> RawCellMeshes = GridHelpers::BuildGridCellMeshes(*ProcessedMesh, static_cast<double>(ResolvedGridCellSize));
 
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Grid-split produced %d non-empty cells (GridCellCoord=(%d,%d,%d))."),
+	UE_LOGF(LogMegaMeshEditor, Verbose, "Grid-split produced %d non-empty cells (GridCellCoord=(%d,%d,%d)).",
 		   RawCellMeshes.Num(), InBuildInfo.GridCellCoord.X, InBuildInfo.GridCellCoord.Y, InBuildInfo.GridCellCoord.Z);
 
 	FCachedModifierGroupBuild NewCache;
@@ -183,7 +183,7 @@ void FSeparateWorldBuilder::InitializeToBuildOutOfWorldPackage(const FString& In
 
 		if (ExistingWorldPackageName != InWorldPackageName)
 		{
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("InitializeToBuildOutOfWorldPackage: Changing Worlds '%s' ==> '%s'"), *ExistingWorldPackageName, *InWorldPackageName);
+			UE_LOGF(LogMegaMeshEditor, Verbose, "InitializeToBuildOutOfWorldPackage: Changing Worlds '%ls' ==> '%ls'", *ExistingWorldPackageName, *InWorldPackageName);
 
 			// delete existing world
 			World->MarkObjectsPendingKill();
@@ -197,12 +197,12 @@ void FSeparateWorldBuilder::InitializeToBuildOutOfWorldPackage(const FString& In
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("InitializeToBuildOutOfWorldPackage: Using Existing World '%s' == '%s'"), *ExistingWorldPackageName, *InWorldPackageName);
+			UE_LOGF(LogMegaMeshEditor, Verbose, "InitializeToBuildOutOfWorldPackage: Using Existing World '%ls' == '%ls'", *ExistingWorldPackageName, *InWorldPackageName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("InitializeToBuildOutOfWorldPackage: Loading New World '%s'"), *InWorldPackageName);
+		UE_LOGF(LogMegaMeshEditor, Verbose, "InitializeToBuildOutOfWorldPackage: Loading New World '%ls'", *InWorldPackageName);
 	}
 
 	if (BuilderPackage == nullptr)
@@ -247,7 +247,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 	{
 		// The compiled section's level may have been streamed out. The actor is still
 		// reachable via weak pointer but its world is gone — skip it.
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("BuildCompiledSectionMesh: compiled section %s has no world — skipping (likely streamed out)."), *InCompiledSection->GetActorNameOrLabel());
+		UE_LOGF(LogMegaMeshEditor, Warning, "BuildCompiledSectionMesh: compiled section %ls has no world — skipping (likely streamed out).", *InCompiledSection->GetActorNameOrLabel());
 		return;
 	}
 
@@ -296,7 +296,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	if (!Descriptors.IsValid())
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Failed to build compiled section: no cached descriptors for MeshPartition GUID %s"), *BuildInfo.MegaMeshGUID.ToString());
+		UE_LOGF(LogMegaMeshEditor, Warning, "Failed to build compiled section: no cached descriptors for MeshPartition GUID %ls", *BuildInfo.MegaMeshGUID.ToString());
 		return;
 	}
 
@@ -315,7 +315,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 	if (MeshPartitionActor == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("Failed to build compiled section: could not find parent MeshPartition actor %s in World %s"), *MeshPartitionActorGUID.ToString(), *CompiledSectionWorld->GetName());
+		UE_LOGF(LogMegaMeshEditor, Warning, "Failed to build compiled section: could not find parent MeshPartition actor %ls in World %ls", *MeshPartitionActorGUID.ToString(), *CompiledSectionWorld->GetName());
 		return;
 	}
 
@@ -336,7 +336,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 
 		if (FCachedModifierGroupBuild* CachedBuild = GroupBuildCache->Entries.Find(CacheKey))
 		{
-			UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Grid build cache hit for group %s — skipping mesh rebuild."), *BuildInfo.ModifierSetHash.ToString());
+			UE_LOGF(LogMegaMeshEditor, Verbose, "Grid build cache hit for group %ls — skipping mesh rebuild.", *BuildInfo.ModifierSetHash.ToString());
 
 			// Stamp the PIE-fixed BuildInfo with the cached ModifiersHash so the section
 			// carries correct metadata (matching what the first sibling received on cache miss).
@@ -440,7 +440,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("Grid-split build failed for compiled section %s — section left as placeholder."),
+			UE_LOGF(LogMegaMeshEditor, Warning, "Grid-split build failed for compiled section %ls — section left as placeholder.",
 				   *InCompiledSection->GetActorNameOrLabel());
 		}
 
@@ -456,7 +456,7 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		MeshPartitionEditorComponent->ApplyBuiltMeshToSection(InCompiledSection, ProcessedMesh, *SectionChannel, ModifierGroup);
 		InCompiledSection->SetIsPlaceholder(false);
 
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Built Compiled Section: %p %s (%d bases, %d vertices, %d tris)"),
+		UE_LOGF(LogMegaMeshEditor, Verbose, "Built Compiled Section: %p %ls (%d bases, %d vertices, %d tris)",
 			   InCompiledSection, *InCompiledSection->GetActorNameOrLabel(), BuildInfo.BaseModifierPaths.Num(),
 			   ProcessedMesh->VertexCount(), ProcessedMesh->TriangleCount());
 	}
@@ -486,7 +486,7 @@ void FSeparateWorldBuilder::Tick()
 	int32 SectionIndex = 0;
 	for (TWeakObjectPtr<MeshPartition::ACompiledSection> CompiledSectionPtr : SectionsToBuild)
 	{
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("Building Placeholder Compiled Section (%d/%d) ..."), SectionIndex, SectionsToBuild.Num());
+		UE_LOGF(LogMegaMeshEditor, Verbose, "Building Placeholder Compiled Section (%d/%d) ...", SectionIndex, SectionsToBuild.Num());
 
 		if (MeshPartition::ACompiledSection* CompiledSection = CompiledSectionPtr.Get())
 		{
@@ -509,7 +509,7 @@ void FSeparateWorldBuilder::Tick()
 			}
 		}
 
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("BUILT Placeholder Compiled Section (%d/%d)"), SectionIndex, SectionsToBuild.Num());
+		UE_LOGF(LogMegaMeshEditor, Verbose, "BUILT Placeholder Compiled Section (%d/%d)", SectionIndex, SectionsToBuild.Num());
 		SectionIndex++;
 	}
 

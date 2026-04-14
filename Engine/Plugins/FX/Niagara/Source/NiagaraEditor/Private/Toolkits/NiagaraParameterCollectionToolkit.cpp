@@ -133,10 +133,10 @@ namespace NiagaraParameterCollectionToolkitPrivate
 												LOCTEXT("CommitNamespaceChangeTitle", "Commit namespace change?")
 											);
 
-										UE_LOG(LogNiagaraEditor, Log, TEXT("Known NPC referencers..."));
+										UE_LOGF(LogNiagaraEditor, Log, "Known NPC referencers...");
 										for (const FAssetData& FoundReferencer : FoundReferencers)
 										{
-											UE_LOG(LogNiagaraEditor, Log, TEXT("\t%s"), *FoundReferencer.GetFullName());
+											UE_LOGF(LogNiagaraEditor, Log, "\t%ls", *FoundReferencer.GetFullName());
 										}
 
 										if (DialogReturnValue == EAppReturnType::Cancel)

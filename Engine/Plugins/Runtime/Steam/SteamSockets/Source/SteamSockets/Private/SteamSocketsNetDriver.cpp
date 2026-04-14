@@ -20,7 +20,7 @@ void USteamSocketsNetDriver::PostInitProperties()
 
 void USteamSocketsNetDriver::Shutdown()
 {
-	UE_LOG(LogSockets, Verbose, TEXT("SteamSockets: Shutdown called on netdriver"));
+	UE_LOGF(LogSockets, Verbose, "SteamSockets: Shutdown called on netdriver");
 	FSteamSocketsSubsystem* SocketSub = static_cast<FSteamSocketsSubsystem*>(GetSocketSubsystem());
 	if (SocketSub && Socket)
 	{
@@ -54,13 +54,13 @@ bool USteamSocketsNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 	// Initialize base class
 	if (!UNetDriver::InitBase(bInitAsClient, InNotify, URL, bReuseAddressAndPort, Error))
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: Failed to initialize the base UNetDriver"));
+		UE_LOGF(LogNet, Warning, "SteamSockets: Failed to initialize the base UNetDriver");
 		return false;
 	}
 
 	if (!IsAvailable())
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: SteamSockets are not enabled, cannot use netdriver!"));
+		UE_LOGF(LogNet, Warning, "SteamSockets: SteamSockets are not enabled, cannot use netdriver!");
 		return false;
 	}
 
@@ -70,7 +70,7 @@ bool USteamSocketsNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 	FSteamSocketsSubsystem* SocketSub = static_cast<FSteamSocketsSubsystem*>(GetSocketSubsystem());
 	if (!SocketSub)
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: Unable to get SocketSubsystem"));
+		UE_LOGF(LogNet, Warning, "SteamSockets: Unable to get SocketSubsystem");
 		return false;
 	}
 
@@ -128,7 +128,7 @@ bool USteamSocketsNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 	// Because of this, a normal flow should be skipped over and use a forced P2P address.
 	if (!bIsDelayedNetworkAccess)
 	{
-		UE_LOG(LogNet, Verbose, TEXT("SteamSockets: Looking for a binding address that matches protocol %s"), *SocketAddressType.ToString());
+		UE_LOGF(LogNet, Verbose, "SteamSockets: Looking for a binding address that matches protocol %ls", *SocketAddressType.ToString());
 
 		// Set the binding address.
 		TArray<TSharedRef<FInternetAddr>> BindAddresses = SocketSub->GetLocalBindAddresses();
@@ -137,10 +137,10 @@ bool USteamSocketsNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 			// Attempt to find a binding address that matches protocol of the connection destination
 			for (int32 i = 0; i < BindAddresses.Num(); ++i)
 			{
-				UE_LOG(LogNet, Verbose, TEXT("SteamSockets: Looking at binding address %s"), *BindAddresses[i]->ToString(true));
+				UE_LOGF(LogNet, Verbose, "SteamSockets: Looking at binding address %ls", *BindAddresses[i]->ToString(true));
 				if (BindAddresses[i]->GetProtocolType() == SocketAddressType)
 				{
-					UE_LOG(LogNet, Verbose, TEXT("SteamSockets: Picked this binding address."));
+					UE_LOGF(LogNet, Verbose, "SteamSockets: Picked this binding address.");
 					LocalAddr = BindAddresses[i]->Clone();
 					break;
 				}
@@ -150,7 +150,7 @@ bool USteamSocketsNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 		// Check for binding address issues.
 		if (!LocalAddr.IsValid())
 		{
-			UE_LOG(LogNet, Error, TEXT("SteamSockets: Could not determine the binding address!"));
+			UE_LOGF(LogNet, Error, "SteamSockets: Could not determine the binding address!");
 			return false;
 		}
 	}
@@ -167,7 +167,7 @@ bool USteamSocketsNetDriver::InitBase(bool bInitAsClient, FNetworkNotify* InNoti
 	if (Socket->Bind(*LocalAddr) == false)
 	{
 		// If this fails, we somehow created a binding address that we cannot use.
-		UE_LOG(LogNet, Error, TEXT("SteamSockets: Invalid binding address used to create socket"));
+		UE_LOGF(LogNet, Error, "SteamSockets: Invalid binding address used to create socket");
 		return false;
 	}
 
@@ -178,7 +178,7 @@ bool USteamSocketsNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& C
 {
 	if (!InitBase(true, InNotify, ConnectURL, false, Error))
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: InitConnect failed while setting up base information"));
+		UE_LOGF(LogNet, Warning, "SteamSockets: InitConnect failed while setting up base information");
 		return false;
 	}
 
@@ -201,7 +201,7 @@ bool USteamSocketsNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& C
 	TSharedPtr<FInternetAddr> SocketAddressHost = SteamSubsystem->GetAddressFromString(ConnectURL.Host);
 	if (!SocketAddressHost.IsValid() || !SocketAddressHost->IsValid())
 	{
-		UE_LOG(LogNet, Error, TEXT("SteamSockets: Could not obtain the address to connect to, had input %s"), *ConnectURL.Host);
+		UE_LOGF(LogNet, Error, "SteamSockets: Could not obtain the address to connect to, had input %ls", *ConnectURL.Host);
 		return false;
 	}
 
@@ -210,7 +210,7 @@ bool USteamSocketsNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& C
 	// Attempt to connect to the server
 	if (!Socket->Connect(*SocketAddressHost))
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: Could not connect to address %s, got error code %d"), *SocketAddressHost->ToString(true), 
+		UE_LOGF(LogNet, Warning, "SteamSockets: Could not connect to address %ls, got error code %d", *SocketAddressHost->ToString(true), 
 			(int32)SteamSubsystem->GetLastErrorCode());
 		return false;
 	}
@@ -218,7 +218,7 @@ bool USteamSocketsNetDriver::InitConnect(FNetworkNotify* InNotify, const FURL& C
 	// Link connection information for later
 	SteamSubsystem->LinkNetDriver(Socket, this);
 
-	UE_LOG(LogNet, Log, TEXT("Game client on port %i, rate %i"), ConnectURL.Port, ServerConnection->CurrentNetSpeed);
+	UE_LOGF(LogNet, Log, "Game client on port %i, rate %i", ConnectURL.Port, ServerConnection->CurrentNetSpeed);
 
 	return true;
 }
@@ -227,7 +227,7 @@ bool USteamSocketsNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 {
 	if (!InitBase(false, InNotify, LocalURL, bReuseAddressAndPort, Error))
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: InitListen failed while setting up base information"));
+		UE_LOGF(LogNet, Warning, "SteamSockets: InitListen failed while setting up base information");
 		return false;
 	}
 
@@ -237,7 +237,7 @@ bool USteamSocketsNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 	// This will actually create the socket with the SDK
 	if (!bIsDelayedNetworkAccess && Socket->Listen(0) == false)
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: InitListen failed to start listening on the Steam Network."));
+		UE_LOGF(LogNet, Warning, "SteamSockets: InitListen failed to start listening on the Steam Network.");
 		Socket->SetClosureReason(k_ESteamNetConnectionEnd_Misc_SteamConnectivity);  // k_ESteamNetConnectionEnd_Misc_RelayConnectivity has been deprecated
 
 		return false;
@@ -256,8 +256,8 @@ bool USteamSocketsNetDriver::InitListen(FNetworkNotify* InNotify, FURL& LocalURL
 		SteamSubsystem->AddDelayedListener(Socket, this);
 	}
 
-	UE_LOG(LogNet, Log, TEXT("%s started listening on %d"), *GetDescription(), LocalURL.Port);
-	UE_CLOG((!bIsDelayedNetworkAccess && !UE_BUILD_SHIPPING), LogNet, Log, TEXT("SteamSockets: Listening with handle %u"), Socket->InternalHandle);
+	UE_LOGF(LogNet, Log, "%ls started listening on %d", *GetDescription(), LocalURL.Port);
+	UE_CLOGF((!bIsDelayedNetworkAccess && !UE_BUILD_SHIPPING), LogNet, Log, "SteamSockets: Listening with handle %u", Socket->InternalHandle);
 	return true;
 }
 
@@ -283,7 +283,7 @@ void USteamSocketsNetDriver::TickDispatch(float DeltaTime)
 				uint32 PendingDataSize;
 				if (Socket->HasPendingData(PendingDataSize))
 				{
-					UE_LOG(LogNet, Verbose, TEXT("SteamSockets: handle %u has %u data pending on the socket"), Socket->InternalHandle, PendingDataSize);
+					UE_LOGF(LogNet, Verbose, "SteamSockets: handle %u has %u data pending on the socket", Socket->InternalHandle, PendingDataSize);
 				}
 			}
 #endif
@@ -307,14 +307,14 @@ void USteamSocketsNetDriver::TickDispatch(float DeltaTime)
 				// Process the message for this connection.
 				if (ConnectionToHandleMessage != nullptr)
 				{
-					UE_LOG(LogNet, VeryVerbose, TEXT("SteamSockets: Received packet from %s with size %d"), *MessageSender.ToString(true), Message->GetSize());
+					UE_LOGF(LogNet, VeryVerbose, "SteamSockets: Received packet from %ls with size %d", *MessageSender.ToString(true), Message->GetSize());
 					ConnectionToHandleMessage->HandleRecvMessage(Message->m_pData, Message->GetSize(), &MessageSender);
 					Message->Release();
 					continue;
 				}
 				else
 				{
-					UE_LOG(LogNet, Warning, TEXT("SteamSockets: Could not find connection information for sender %s (handle: %u)"), *MessageSender.ToString(true), Message->m_conn);
+					UE_LOGF(LogNet, Warning, "SteamSockets: Could not find connection information for sender %ls (handle: %u)", *MessageSender.ToString(true), Message->m_conn);
 					Message->Release();
 					continue;
 				}
@@ -322,7 +322,7 @@ void USteamSocketsNetDriver::TickDispatch(float DeltaTime)
 			else if (BytesRead == 0)
 			{
 				// We have no more messages, leave.
-				UE_LOG(LogNet, VeryVerbose, TEXT("SteamSockets: Exhausted message, exiting loop."));
+				UE_LOGF(LogNet, VeryVerbose, "SteamSockets: Exhausted message, exiting loop.");
 				break;
 			}
 			else
@@ -331,7 +331,7 @@ void USteamSocketsNetDriver::TickDispatch(float DeltaTime)
 				// The sender should have no information in here and this should only happen if our handle is null.
 
 				// A later disconnection event message from the API should handle cleanup of this object.
-				UE_CLOG(SteamSubsystem, LogNet, Warning, TEXT("SteamSockets: Could not recv message, got error code %d"), SteamSubsystem->GetLastErrorCode());
+				UE_CLOGF(SteamSubsystem, LogNet, Warning, "SteamSockets: Could not recv message, got error code %d", SteamSubsystem->GetLastErrorCode());
 				break;
 			}
 		}
@@ -372,13 +372,13 @@ void USteamSocketsNetDriver::LowLevelSend(TSharedPtr<const FInternetAddr> Addres
 			// Our sendto will find the correct socket to send over.
 			if (!Socket->SendTo(SendData, BytesToSend, SentBytes, *Address))
 			{
-				UE_LOG(LogNet, Warning, TEXT("SteamSockets: LowLevelSend: Could not send %d data over socket to %s!"), BytesToSend, *Address->ToString(true));
+				UE_LOGF(LogNet, Warning, "SteamSockets: LowLevelSend: Could not send %d data over socket to %ls!", BytesToSend, *Address->ToString(true));
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogNet, Warning, TEXT("SteamSockets: LowLevelSend: Address or Socket was invalid, could not send data."));
+		UE_LOGF(LogNet, Warning, "SteamSockets: LowLevelSend: Address or Socket was invalid, could not send data.");
 	}
 }
 
@@ -392,7 +392,7 @@ void USteamSocketsNetDriver::LowLevelDestroy()
 		SteamSubsystem->QueueRemoval(Socket->InternalHandle);
 		Socket = nullptr;
 
-		UE_LOG(LogNet, Log, TEXT("%s shut down"), *GetDescription());
+		UE_LOGF(LogNet, Log, "%ls shut down", *GetDescription());
 	}
 }
 
@@ -474,7 +474,7 @@ void USteamSocketsNetDriver::OnConnectionCreated(SteamSocketHandles ListenParent
 		if (AcceptedResult != k_EResultOK)
 		{
 			// We can fail here because the client aborted or something happened to our connection to the network
-			UE_LOG(LogNet, Error, TEXT("SteamSockets: Cannot accept connection due to error %d"), (int32)AcceptedResult);
+			UE_LOGF(LogNet, Error, "SteamSockets: Cannot accept connection due to error %d", (int32)AcceptedResult);
 			SocketSubsystem->LastSocketError = SE_ECONNRESET;
 			return;
 		}
@@ -533,12 +533,12 @@ void USteamSocketsNetDriver::OnConnectionCreated(SteamSocketHandles ListenParent
 		Notify->NotifyAcceptedConnection(NewConnection);
 		AddClientConnection(NewConnection);
 
-		UE_LOG(LogNet, Log, TEXT("SteamSockets: New connection (%u) over listening socket accepted %s"), SocketHandle, *ConnectedAddr.ToString(true));
+		UE_LOGF(LogNet, Log, "SteamSockets: New connection (%u) over listening socket accepted %ls", SocketHandle, *ConnectedAddr.ToString(true));
 	}
 	else
 	{
 		FSteamSocketsSubsystem::GetSteamSocketsInterface()->CloseConnection(SocketHandle, k_ESteamNetConnectionEnd_App_Generic, "Connection rejected", false);
-		UE_LOG(LogNet, Log, TEXT("SteamSockets: New connection over listening socket rejected."));
+		UE_LOGF(LogNet, Log, "SteamSockets: New connection over listening socket rejected.");
 	}
 }
 
@@ -554,7 +554,7 @@ void USteamSocketsNetDriver::OnConnectionUpdated(SteamSocketHandles SocketHandle
 			SocketConnection->SetConnectionState(USOCK_Open);
 		}
 
-		UE_LOG(LogNet, Verbose, TEXT("SteamSockets: Connection established with user with socket id: %u"), SocketHandle);
+		UE_LOGF(LogNet, Verbose, "SteamSockets: Connection established with user with socket id: %u", SocketHandle);
 
 		// For clients, we need to match the settings of the server
 		if (ServerConnection && ArePacketHandlersDisabled())
@@ -577,5 +577,5 @@ void USteamSocketsNetDriver::OnConnectionDisconnected(SteamSocketHandles SocketH
 		SocketConnection->SetConnectionState(USOCK_Closed);
 	}
 
-	UE_LOG(LogNet, Verbose, TEXT("SteamSockets: Connection dropped with user with socket id: %u"), SocketHandle);
+	UE_LOGF(LogNet, Verbose, "SteamSockets: Connection dropped with user with socket id: %u", SocketHandle);
 }

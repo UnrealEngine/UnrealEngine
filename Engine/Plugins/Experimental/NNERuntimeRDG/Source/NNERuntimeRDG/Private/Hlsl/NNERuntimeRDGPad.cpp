@@ -45,7 +45,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				const FTensorRef PadsTensor = InputTensors[1];
 				if(!PadsTensor->IsConstant())
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: Input 'pads' (name: %s) should be constant."), *PadsTensor->GetName());
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: Input 'pads' (name: %ls) should be constant.", *PadsTensor->GetName());
 					return -1;
 				}
 
@@ -55,13 +55,13 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 					if(!ValueTensor.HasPreparedData())
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: Input 'constant_value' (name: %s) should be constant."), *ValueTensor.GetName());
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: Input 'constant_value' (name: %ls) should be constant.", *ValueTensor.GetName());
 						return -1;
 					}
 
 					if(ValueTensor.GetPreparedData<float>().Num() != 1)
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: Input 'constant_value' (name: %s) should be scalar, however it is not."), *ValueTensor.GetName());
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: Input 'constant_value' (name: %ls) should be scalar, however it is not.", *ValueTensor.GetName());
 						return -1;
 					}
 
@@ -74,7 +74,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 					if(!AxesTensor->IsConstant())
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: Input 'axes' (name: %s) should be constant."), *AxesTensor->GetName());
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: Input 'axes' (name: %ls) should be constant.", *AxesTensor->GetName());
 						return -1;
 					}
 
@@ -121,7 +121,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				{
 					if (!PadsTensor->HasPreparedData())
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: 'pads' attribute length (%d) should be twice the rank of input X (%d)."), 0, X.GetShape().Rank());
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: 'pads' attribute length (%d) should be twice the rank of input X (%d).", 0, X.GetShape().Rank());
 						return -1;
 					}
 					OperatorHelper::GetInt32ArrayFromConstTensor(Pads, PadsTensor);
@@ -130,7 +130,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if ((2*X.GetShape().Rank()) != Pads.Num())
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: 'pads' attribute length (%d) should be twice the rank of input X (%d)."), Pads.Num(), X.GetShape().Rank());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: 'pads' attribute length (%d) should be twice the rank of input X (%d).", Pads.Num(), X.GetShape().Rank());
 				return false;
 			}
 
@@ -142,7 +142,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 				int32 OutputDim = PrePad + X.GetShape().GetData()[i] + PostPad;
 				if (OutputDim < 1)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Pad: Cannot reduce dimension below 1, but would for tensor (name:%s) at rank %d of size %d with prepad %d and postpad %d."), *X.GetName(), i, X.GetShape().GetData()[i], PrePad, PostPad);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Pad: Cannot reduce dimension below 1, but would for tensor (name:%ls) at rank %d of size %d with prepad %d and postpad %d.", *X.GetName(), i, X.GetShape().GetData()[i], PrePad, PostPad);
 					return -1;
 				}
 				OutputShapeData.Emplace(OutputDim);

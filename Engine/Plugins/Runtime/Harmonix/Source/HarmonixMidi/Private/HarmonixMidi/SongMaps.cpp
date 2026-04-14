@@ -212,7 +212,7 @@ void FSongMaps::SetSongLengthTicks(int32 NewLengthTicks)
 {
 	if (NewLengthTicks < 1)
 	{
-		UE_LOG(LogMIDI, Warning, TEXT("SetSongLengthTicks: Asked to set length less than 1. That is not possible. Setting to length 1!"));
+		UE_LOGF(LogMIDI, Warning, "SetSongLengthTicks: Asked to set length less than 1. That is not possible. Setting to length 1!");
 		NewLengthTicks = 1;
 	}
 	LengthData.LengthTicks = NewLengthTicks;
@@ -248,7 +248,7 @@ void FSongMaps::StringLengthToMT(const FString& LengthString, int32& OutBars, in
 {
 	if (BarMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Bar Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
 		return;
 	}
 
@@ -298,7 +298,7 @@ void FSongMaps::StringLengthToMT(const FString& LengthString, int32& OutBars, in
 	const FTimeSignaturePoint* TimeSignaturePoint = &BarMap.GetTimeSignaturePoint(0);
 	if (!TimeSignaturePoint)
 	{
-		UE_LOG(LogMIDI, Log, TEXT("No Time Signature found in SongMaps."));
+		UE_LOGF(LogMIDI, Log, "No Time Signature found in SongMaps.");
 		return;
 	}
 	OutBars += (Beats == 0 && OutTicks == 0) ? 0 : 1;
@@ -327,7 +327,7 @@ float ISongMapEvaluator::TickToMs(float Tick) const
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return 0.0f;
 	}
 	return TempoMap.TickToMs(Tick);
@@ -338,7 +338,7 @@ float ISongMapEvaluator::MsToTick(float Ms) const
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return 0;
 	}
 	return TempoMap.MsToTick(Ms);
@@ -616,7 +616,7 @@ const FTempoInfoPoint* ISongMapEvaluator::GetTempoInfoForMs(float Ms) const
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return nullptr;
 	}
 	int32 Tick = int32(MsToTick(Ms));
@@ -628,7 +628,7 @@ const FTempoInfoPoint* ISongMapEvaluator::GetTempoInfoForTick(int32 Tick) const
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return nullptr;
 	}
 	return TempoMap.GetTempoPointAtTick(Tick);
@@ -639,7 +639,7 @@ int32 ISongMapEvaluator::GetTempoPointIndexForTick(int32 Tick) const
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return -1;
 	}
 	return TempoMap.GetTempoPointIndexAtTick(Tick);
@@ -675,7 +675,7 @@ float ISongMapEvaluator::GetTempoAtMs(float Ms) const
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return 0.0f;
 	}
 	int32 Tick = int32(MsToTick(Ms));
@@ -687,7 +687,7 @@ float ISongMapEvaluator::GetTempoAtTick(int32 Tick) const
 	const FTempoMap& TempoMap = GetTempoMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return 0.0f;
 	}
 	return TempoMap.GetTempoAtTick(Tick);
@@ -705,7 +705,7 @@ const FBeatMapPoint* ISongMapEvaluator::GetBeatAtMs(float Ms) const
 	const FBeatMap& BeatMap = GetBeatMap();
 	if (BeatMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Beat Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Beat Map.");
 		return nullptr;
 	}
 	int32 Tick = int32(MsToTick(Ms));
@@ -757,7 +757,7 @@ const FBeatMapPoint* ISongMapEvaluator::GetBeatAtTick(int32 Tick) const
 	const FBeatMap& BeatMap = GetBeatMap();
 	if (BeatMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Beat Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Beat Map.");
 		return nullptr;
 	}
 	return BeatMap.GetPointInfoForTick(Tick);
@@ -857,7 +857,7 @@ EMusicalBeatType ISongMapEvaluator::GetBeatTypeAtTick(int32 Tick) const
 	const FBeatMap& BeatMap = GetBeatMap();
 	if (BeatMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Beat Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Beat Map.");
 		return EMusicalBeatType::Normal;
 	}
 	return BeatMap.GetBeatTypeAtTick(Tick);
@@ -885,7 +885,7 @@ float ISongMapEvaluator::GetBeatInPulseBarAtTick(float Tick) const
 	const FBeatMap& BeatMap = GetBeatMap();
 	if (BeatMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Beat Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Beat Map.");
 		return 0.0f;
 	}
 	return BeatMap.GetBeatInPulseBarAtTick(Tick);
@@ -902,7 +902,7 @@ int32 ISongMapEvaluator::GetNumBeatsInPulseBarAtTick(int32 Tick) const
 	const FBeatMap& BeatMap = GetBeatMap();
 	if (BeatMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Beat Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Beat Map.");
 		return 0;
 	}
 	return BeatMap.GetNumBeatsInPulseBarAt(Tick);
@@ -938,7 +938,7 @@ const FTimeSignature* ISongMapEvaluator::GetTimeSignatureAtTick(int32 Tick) cons
 	const FBarMap& BarMap = GetBarMap();
 	if (BarMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Bar Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
 		return nullptr;
 	}
 	return &BarMap.GetTimeSignatureAtTick(Tick);
@@ -949,7 +949,7 @@ int32 ISongMapEvaluator::GetTimeSignaturePointIndexForTick(int32 Tick) const
 	const FBarMap& BarMap = GetBarMap();
 	if (BarMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Bar Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
 		return -1;
 	}
 	return BarMap.GetPointIndexForTick(Tick);
@@ -960,12 +960,12 @@ const FTimeSignature* ISongMapEvaluator::GetTimeSignatureAtBar(int32 Bar) const
 	const FBarMap& BarMap = GetBarMap();
 	if (Bar < 1)
 	{
-		UE_LOG(LogMIDI, Warning, TEXT("Bar < 1 (%d) specified as a musical position! Bars are '1' based in musical positions. Using bar 1!"), Bar);
+		UE_LOGF(LogMIDI, Warning, "Bar < 1 (%d) specified as a musical position! Bars are '1' based in musical positions. Using bar 1!", Bar);
 	}
 
 	if (BarMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Bar Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
 		return nullptr;
 	}
 	return &BarMap.GetTimeSignatureAtBar(Bar);
@@ -1020,12 +1020,12 @@ float ISongMapEvaluator::GetMsPerBarAtTick(float Tick) const
 	const FBarMap& BarMap = GetBarMap();
 	if (TempoMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Tempo Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Tempo Map.");
 		return 0.0f;
 	}
 	if (BarMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Bar Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Bar Map.");
 		return 0.0f;
 	}
 	float Bpm = TempoMap.GetTempoAtTick(int32(Tick)); // quarter notes per minute
@@ -1185,7 +1185,7 @@ const FSongSection* ISongMapEvaluator::GetSectionWithName(const FString& Name) c
 	const FSectionMap& SectionMap = GetSectionMap();
 	if (SectionMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Section Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Section Map.");
 		return nullptr;
 	}
 	return SectionMap.FindSectionInfo(Name);
@@ -1202,7 +1202,7 @@ FString ISongMapEvaluator::GetSectionNameAtTick(int32 Tick) const
 	const FSectionMap& SectionMap = GetSectionMap();
 	if (SectionMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Section Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Section Map.");
 		return FString();
 	}
 	return SectionMap.GetSectionNameAtTick(Tick);
@@ -1271,7 +1271,7 @@ const FChordMapPoint* ISongMapEvaluator::GetChordAtTick(int32 Tick) const
 	const FChordProgressionMap& ChordMap = GetChordMap();
 	if (ChordMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Chord Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Chord Map.");
 		return nullptr;
 	}
 	return ChordMap.GetPointInfoForTick(Tick);
@@ -1288,7 +1288,7 @@ FName ISongMapEvaluator::GetChordNameAtTick(int32 Tick) const
 	const FChordProgressionMap& ChordMap = GetChordMap();
 	if (ChordMap.IsEmpty())
 	{
-		UE_LOG(LogMIDI, Log, TEXT("SongMaps does not contain a Chord Map."));
+		UE_LOGF(LogMIDI, Log, "SongMaps does not contain a Chord Map.");
 		return FName();
 	}
 	return ChordMap.GetChordNameAtTick(Tick);

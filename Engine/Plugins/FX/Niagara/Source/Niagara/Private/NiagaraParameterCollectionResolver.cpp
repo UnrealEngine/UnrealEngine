@@ -35,12 +35,12 @@ void FNiagaraParameterCollectionResolver::BindCollections(TConstArrayView<TObjec
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Error, TEXT("Attempting to bind system simulation to a null parameter collection instance | Collection: %s | System: %s |"), *GetPathNameSafe(Collection), *GetPathNameSafe(NiagaraSystem));
+				UE_LOGF(LogNiagara, Error, "Attempting to bind system simulation to a null parameter collection instance | Collection: %ls | System: %ls |", *GetPathNameSafe(Collection), *GetPathNameSafe(NiagaraSystem));
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Attempting to bind system simulation to a null parameter collection | System: %s |"), *GetPathNameSafe(NiagaraSystem));
+			UE_LOGF(LogNiagara, Error, "Attempting to bind system simulation to a null parameter collection | System: %ls |", *GetPathNameSafe(NiagaraSystem));
 		}
 	}
 }

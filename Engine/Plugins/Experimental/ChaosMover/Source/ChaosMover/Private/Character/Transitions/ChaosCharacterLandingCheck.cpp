@@ -27,7 +27,7 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend");
 		return EvalResult;
 	}
 
@@ -78,7 +78,7 @@ FTransitionEvalResult UChaosCharacterLandingCheck::Evaluate_Implementation(const
 							}
 							else
 							{
-								UE_LOG(LogChaosMover, Warning, TEXT("Invalid ground mode name %s in ChaosCharacterLandingCheck. Cannot make transition"), *TransitionToGroundMode.ToString());
+								UE_LOGF(LogChaosMover, Warning, "Invalid ground mode name %ls in ChaosCharacterLandingCheck. Cannot make transition", *TransitionToGroundMode.ToString());
 							}
 						
 							return EvalResult;
@@ -96,7 +96,7 @@ void UChaosCharacterLandingCheck::Trigger_Implementation(const FSimulationTickPa
 {
 	if (!Simulation)
 	{
-		UE_LOG(LogChaosMover, Warning, TEXT("No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend"));
+		UE_LOGF(LogChaosMover, Warning, "No Simulation set on UChaosCharacterLandingCheck. Check you have a Chaos Backend");
 		return;
 	}
 

@@ -98,7 +98,7 @@ FGeometryScriptScalarList UGeometryScriptLibrary_VectorMathFunctions::VectorLeng
 		[&](const FVector& Vector) { return Vector.Length(); } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorLength: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "VectorLength: VectorList is empty");
 	}
 	return ResultList;
 }
@@ -112,7 +112,7 @@ FGeometryScriptScalarList UGeometryScriptLibrary_VectorMathFunctions::VectorDot(
 		[&](const FVector& VectorA, const FVector& VectorB) { return FVector::DotProduct(VectorA, VectorB); } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorDot: Vector lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "VectorDot: Vector lists have different sizes");
 	}
 	return ResultList;
 }
@@ -126,7 +126,7 @@ FGeometryScriptVectorList UGeometryScriptLibrary_VectorMathFunctions::VectorCros
 		[&](const FVector& VectorA, const FVector& VectorB) { return FVector::CrossProduct(VectorA, VectorB); } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorCross: Vector lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "VectorCross: Vector lists have different sizes");
 	}
 	return ResultList;
 }
@@ -141,7 +141,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::VectorNormalizeInPlace(FGeometr
 	} );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorNormalizeInPlace: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "VectorNormalizeInPlace: VectorList is empty");
 	}
 }
 
@@ -149,7 +149,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::VectorTransformInPlace(UPARAM(r
 {
 	if (!VectorList.List.IsValid())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorTransformInPlace: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "VectorTransformInPlace: VectorList is empty");
 		return;
 	}
 	if (bAsPosition)
@@ -173,7 +173,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::VectorInverseTransformInPlace(U
 {
 	if (!VectorList.List.IsValid())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorInverseTransformInPlace: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "VectorInverseTransformInPlace: VectorList is empty");
 		return;
 	}
 	if (bAsPosition)
@@ -196,7 +196,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::VectorPlaneProjectInPlace(UPARA
 {
 	if (!VectorList.List.IsValid())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorPlaneProjectInPlace: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "VectorPlaneProjectInPlace: VectorList is empty");
 		return;
 	}
 	for (FVector& V : *VectorList.List)
@@ -215,7 +215,7 @@ FGeometryScriptVectorList UGeometryScriptLibrary_VectorMathFunctions::VectorBlen
 		[&](const FVector& VectorA, const FVector& VectorB) { return ConstantA*VectorA + ConstantB*VectorB; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorBlend: Vector lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "VectorBlend: Vector lists have different sizes");
 	}
 	return ResultList;
 }
@@ -227,7 +227,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::VectorBlendInPlace(FGeometryScr
 		[&](const FVector& VectorA, const FVector& VectorB) { return ConstantA*VectorA + ConstantB*VectorB; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorBlendInPlace: Vector lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "VectorBlendInPlace: Vector lists have different sizes");
 	}
 }
 
@@ -241,7 +241,7 @@ FGeometryScriptVectorList UGeometryScriptLibrary_VectorMathFunctions::ScalarVect
 		[&](double Scalar, const FVector& Vector) { return (FVector::FReal)(Scalar * ScalarMultiplier) * Vector; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarVectorMultiply: Scalar and Vector lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ScalarVectorMultiply: Scalar and Vector lists have different sizes");
 	}
 	return ResultList;
 }
@@ -253,7 +253,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::ScalarVectorMultiplyInPlace(FGe
 		[&](double Scalar, const FVector& Vector) { return (FVector::FReal)(Scalar * ScalarMultiplier) * Vector; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarVectorMultiplyInPlace: Scalar and Vector lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ScalarVectorMultiplyInPlace: Scalar and Vector lists have different sizes");
 	}
 }
 
@@ -266,7 +266,7 @@ FGeometryScriptVectorList UGeometryScriptLibrary_VectorMathFunctions::ConstantVe
 		[&](const FVector& Vector) { return (FVector::FReal)(Constant) * Vector; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConstantVectorMultiply: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "ConstantVectorMultiply: VectorList is empty");
 	}
 	return ResultList;
 }
@@ -278,7 +278,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::ConstantVectorMultiplyInPlace(d
 		[&](const FVector& Vector) { return (FVector::FReal)(Constant) * Vector; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConstantVectorMultiplyInPlace: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "ConstantVectorMultiplyInPlace: VectorList is empty");
 	}
 }
 
@@ -291,7 +291,7 @@ FGeometryScriptScalarList UGeometryScriptLibrary_VectorMathFunctions::VectorToSc
 		[&](const FVector& Vector) { return ConstantX*Vector.X + ConstantY*Vector.Y + ConstantZ*Vector.Z; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("VectorToScalar: VectorList is empty"));
+		UE_LOGF(LogGeometry, Warning, "VectorToScalar: VectorList is empty");
 	}
 	return ResultList;
 }
@@ -307,7 +307,7 @@ FGeometryScriptScalarList UGeometryScriptLibrary_VectorMathFunctions::ScalarInve
 		[&](const double& Scalar) { return (FMathd::Abs(Scalar) > Epsilon) ? (Numerator / Scalar) : SetOnFailure; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarInvert: Scalar lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ScalarInvert: Scalar lists have different sizes");
 	}
 	return ResultList;
 }
@@ -319,7 +319,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::ScalarInvertInPlace(FGeometrySc
 		[&](const double& Scalar) { return (FMathd::Abs(Scalar) > Epsilon) ? (Numerator / Scalar) : SetOnFailure; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarInvertInPlace: ScalarList is empty"));
+		UE_LOGF(LogGeometry, Warning, "ScalarInvertInPlace: ScalarList is empty");
 	}
 }
 
@@ -332,7 +332,7 @@ FGeometryScriptScalarList UGeometryScriptLibrary_VectorMathFunctions::ScalarBlen
 		[&](const double& ScalarA, const double& ScalarB) { return ConstantA*ScalarA + ConstantB*ScalarB; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarBlend: Scalar lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ScalarBlend: Scalar lists have different sizes");
 	}
 	return ResultList;
 }
@@ -344,7 +344,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::ScalarBlendInPlace(FGeometryScr
 		[&](const double& ScalarA, const double& ScalarB) { return ConstantA*ScalarA + ConstantB*ScalarB; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarBlendInPlace: Scalar lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ScalarBlendInPlace: Scalar lists have different sizes");
 	}
 }
 
@@ -357,7 +357,7 @@ FGeometryScriptScalarList UGeometryScriptLibrary_VectorMathFunctions::ScalarMult
 		[&](const double& ScalarA, const double& ScalarB) { return ScalarMultiplier*ScalarA*ScalarB; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarMultiply: Scalar lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ScalarMultiply: Scalar lists have different sizes");
 	}
 	return ResultList;
 }
@@ -369,7 +369,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::ScalarMultiplyInPlace(FGeometry
 		[&](const double& ScalarA, const double& ScalarB) { return ScalarMultiplier*ScalarA*ScalarB; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ScalarMultiplyInPlace: Scalar lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ScalarMultiplyInPlace: Scalar lists have different sizes");
 	}
 }
 
@@ -382,7 +382,7 @@ FGeometryScriptScalarList UGeometryScriptLibrary_VectorMathFunctions::ConstantSc
 		[&](const double& Scalar) { return Constant*Scalar; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConstantScalarMultiply: Scalar lists have different sizes"));
+		UE_LOGF(LogGeometry, Warning, "ConstantScalarMultiply: Scalar lists have different sizes");
 	}
 	return ResultList;
 }
@@ -394,7 +394,7 @@ void UGeometryScriptLibrary_VectorMathFunctions::ConstantScalarMultiplyInPlace(d
 		[&](const double& Scalar) { return Constant*Scalar; } );
 	if ( Result == VectorMathFunctionsLocal::EListOpResultCode::DifferentSizes )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConstantScalarMultiplyInPlace: ScalarList is empty"));
+		UE_LOGF(LogGeometry, Warning, "ConstantScalarMultiplyInPlace: ScalarList is empty");
 	}
 }
 

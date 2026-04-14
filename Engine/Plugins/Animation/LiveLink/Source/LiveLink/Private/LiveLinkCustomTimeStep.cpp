@@ -234,7 +234,7 @@ void ULiveLinkCustomTimeStep::RegisterLiveLinkSubject()
 
 	if (bIsSequencer)
 	{
-		UE_LOG(LogLiveLink, Log, TEXT("Sequencer source registered for '%s', so genlock will be bypassed to avoid deadlocks"),
+		UE_LOGF(LogLiveLink, Log, "Sequencer source registered for '%ls', so genlock will be bypassed to avoid deadlocks",
 			*SubjectKey.SubjectName.ToString());
 	}
 
@@ -340,7 +340,7 @@ void ULiveLinkCustomTimeStep::OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey InSub
 			// Check if the original configured subject still exists
 			if (LiveLinkClient->GetSubjectSettings(SubjectKey))
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("OnLiveLinkSubjectRemoved: Original external subject '%s' found, re-registering"),
+				UE_LOGF(LogLiveLink, Warning, "OnLiveLinkSubjectRemoved: Original external subject '%ls' found, re-registering",
 					*SubjectKey.SubjectName.ToString());
 
 				// Re-register to the original external subject
@@ -354,14 +354,14 @@ void ULiveLinkCustomTimeStep::OnLiveLinkSubjectRemoved(FLiveLinkSubjectKey InSub
 			}
 			else
 			{
-				UE_LOG(LogLiveLink, Log, TEXT("OnLiveLinkSubjectRemoved: Original subject not found, entering Error state"));
+				UE_LOGF(LogLiveLink, Log, "OnLiveLinkSubjectRemoved: Original subject not found, entering Error state");
 				State = ECustomTimeStepSynchronizationState::Error;
 			}
 		}
 		else
 		{
 			// External subject was removed, enter error state
-			UE_LOG(LogLiveLink, Log, TEXT("OnLiveLinkSubjectRemoved: External subject removed, entering Error state"));
+			UE_LOGF(LogLiveLink, Log, "OnLiveLinkSubjectRemoved: External subject removed, entering Error state");
 			State = ECustomTimeStepSynchronizationState::Error;
 		}
 	}
@@ -403,7 +403,7 @@ void ULiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread(const FLiveL
 		}
 		else
 		{
-			UE_LOG(LogLiveLink, Error, TEXT("LiveLinkCustomTimeStep: Invalid frame rates - SourceFPS=%.2f, TimecodeFPS=%.2f"), SourceFPS, TimecodeFPS);
+			UE_LOGF(LogLiveLink, Error, "LiveLinkCustomTimeStep: Invalid frame rates - SourceFPS=%.2f, TimecodeFPS=%.2f", SourceFPS, TimecodeFPS);
 		}
 	}
 
@@ -456,7 +456,7 @@ void ULiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread(const FLiveL
 				GenlockTriggerSceneTime = CurrentSceneTime;
 			}
 
-			UE_LOG(LogLiveLink, Verbose, TEXT("LiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread FrameId=%d, TimecodeFrame=%d, SceneTimeFrame=%d"),
+			UE_LOGF(LogLiveLink, Verbose, "LiveLinkCustomTimeStep::OnLiveLinkFrameDataReceived_AnyThread FrameId=%d, TimecodeFrame=%d, SceneTimeFrame=%d",
 				FrameId, CurrentTimecodeFrame, CurrentSceneTime.Time.FloorToFrame().Value);
 		}
 	}

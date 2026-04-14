@@ -147,7 +147,7 @@ TComPtr<IMFTopology> FWmfMediaTracks::CreateTopology()
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to create playback topology: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to create playback topology: %ls", this, *WmfMedia::ResultToString(Result));
 			return NULL;
 		}
 	}
@@ -181,7 +181,7 @@ TComPtr<IMFTopology> FWmfMediaTracks::CreateTopology()
 		return NULL;
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Created playback topology %p (media source %p)"), this, Topology.Get(), MediaSource.Get());
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Created playback topology %p (media source %p)", this, Topology.Get(), MediaSource.Get());
 
 	const UWmfMediaSettings* WmfMediaSettings = GetDefault<UWmfMediaSettings>();
 	if (WmfMediaSettings->HardwareAcceleratedVideoDecoding ||
@@ -190,7 +190,7 @@ TComPtr<IMFTopology> FWmfMediaTracks::CreateTopology()
 		WmfMediaTopologyLoader MediaTopologyLoader;
 		bool bHardwareAccelerated = MediaTopologyLoader.EnableHardwareAcceleration(Topology) || bVideoTrackRequestedHardwareAcceleration;
 
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Video (media source %p) will be decoded on %s"), this, MediaSource.Get(), bHardwareAccelerated ? TEXT("GPU") : TEXT("CPU"));
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Video (media source %p) will be decoded on %ls", this, MediaSource.Get(), bHardwareAccelerated ? TEXT("GPU") : TEXT("CPU"));
 		Info += FString::Printf(TEXT("Video decoded on %s\n"), bHardwareAccelerated ? TEXT("GPU") : TEXT("CPU"));
 	}
 
@@ -236,7 +236,7 @@ void FWmfMediaTracks::Initialize(IMFMediaSource* InMediaSource, const FString& U
 {
 	Shutdown();
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks: %p: Initializing (media source %p)"), this, InMediaSource);
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks: %p: Initializing (media source %p)", this, InMediaSource);
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -255,7 +255,7 @@ void FWmfMediaTracks::Initialize(IMFMediaSource* InMediaSource, const FString& U
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to create presentation descriptor: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to create presentation descriptor: %ls", this, *WmfMedia::ResultToString(Result));
 			return;
 		}
 	}
@@ -267,11 +267,11 @@ void FWmfMediaTracks::Initialize(IMFMediaSource* InMediaSource, const FString& U
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to get stream count: %s"), this, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to get stream count: %ls", this, *WmfMedia::ResultToString(Result));
 			return;
 		}
 
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Found %i streams"), this, StreamCount);
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Found %i streams", this, StreamCount);
 	}
 
 	// initialization successful
@@ -293,7 +293,7 @@ void FWmfMediaTracks::Initialize(IMFMediaSource* InMediaSource, const FString& U
 
 	if (!AllStreamsAdded)
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Not all available streams were added to the track collection"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Not all available streams were added to the track collection", this);
 	}
 
 	// Tracks must be selected before Session->SetTopology() is called
@@ -334,7 +334,7 @@ void FWmfMediaTracks::ReInitialize()
 
 void FWmfMediaTracks::Shutdown()
 {
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks: %p: Shutting down (media source %p)"), this, MediaSource.Get());
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks: %p: Shutting down (media source %p)", this, MediaSource.Get());
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -378,14 +378,14 @@ void FWmfMediaTracks::Shutdown()
 
 void FWmfMediaTracks::SetSessionState(EMediaState InState)
 {
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("FWmfMediaTracks::SetSessionState %d"), int(InState));
+	UE_LOGF(LogWmfMedia, VeryVerbose, "FWmfMediaTracks::SetSessionState %d", int(InState));
 	SessionState = InState;
 }
 
 
 void FWmfMediaTracks::SeekStarted(const FTimespan& InTime, int32 InNewSequenceIndex)
 {
-	UE_LOG(LogWmfMedia, VeryVerbose, TEXT("FWmfMediaTracks::SeekStarted %f"), InTime.GetTotalSeconds());
+	UE_LOGF(LogWmfMedia, VeryVerbose, "FWmfMediaTracks::SeekStarted %f", InTime.GetTotalSeconds());
 
 	{
 	FScopeLock Lock(&CriticalSection);
@@ -568,7 +568,7 @@ void FWmfMediaTracks::FlushSamples()
 			{
 			FScopeLock Lock(&CriticalSection);
 
-			UE_LOG(LogWmfMedia, VeryVerbose, TEXT("FWmfMediaTracks::FlushSamples"));
+			UE_LOGF(LogWmfMedia, VeryVerbose, "FWmfMediaTracks::FlushSamples");
 
 			AudioSampleQueue.RequestFlush();
 			CaptionSampleQueue.RequestFlush();
@@ -932,7 +932,7 @@ bool FWmfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 		return false; // not initialized
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Selecting %s track %i"), this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex);
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Selecting %ls track %i", this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex);
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -986,11 +986,11 @@ bool FWmfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to deselect stream %i on presentation descriptor: %s"), this, StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to deselect stream %i on presentation descriptor: %ls", this, StreamIndex, *WmfMedia::ResultToString(Result));
 			return false;
 		}
 
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Disabled stream %i"), this, StreamIndex);
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Disabled stream %i", this, StreamIndex);
 			
 		*SelectedTrack = INDEX_NONE;
 		SelectionChanged = true;
@@ -1004,11 +1004,11 @@ bool FWmfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to enable %s track %i (stream %i): %s"), this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to enable %ls track %i (stream %i): %ls", this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, StreamIndex, *WmfMedia::ResultToString(Result));
 			return false;
 		}
 
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Enabled stream %i"), this, StreamIndex);
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Enabled stream %i", this, StreamIndex);
 
 		*SelectedTrack = TrackIndex;
 		SelectionChanged = true;
@@ -1020,7 +1020,7 @@ bool FWmfMediaTracks::SelectTrack(EMediaTrackType TrackType, int32 TrackIndex)
 
 bool FWmfMediaTracks::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex, int32 FormatIndex)
 {
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Setting format on %s track %i to %i"), this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, FormatIndex);
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Setting format on %ls track %i to %i", this, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, FormatIndex);
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -1068,7 +1068,7 @@ bool FWmfMediaTracks::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex
 	}
 
 	// set track format
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Set format %i instead of %i on %s track %i (%i formats)"), this, FormatIndex, Track.SelectedFormat, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, Track.Formats.Num());
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Set format %i instead of %i on %ls track %i (%i formats)", this, FormatIndex, Track.SelectedFormat, *MediaUtils::TrackTypeToString(TrackType), TrackIndex, Track.Formats.Num());
 
 	Track.SelectedFormat = FormatIndex;
 	SelectionChanged = true;
@@ -1079,7 +1079,7 @@ bool FWmfMediaTracks::SetTrackFormat(EMediaTrackType TrackType, int32 TrackIndex
 
 bool FWmfMediaTracks::SetVideoTrackFrameRate(int32 TrackIndex, int32 FormatIndex, float FrameRate)
 {
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Setting frame rate on format %i of video track %i to %f"), this, FormatIndex, TrackIndex, FrameRate);
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Setting frame rate on format %i of video track %i to %f", this, FormatIndex, TrackIndex, FrameRate);
 
 	FScopeLock Lock(&CriticalSection);
 
@@ -1130,9 +1130,9 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 	check(Format.OutputType.IsValid());
 
 #if WMFMEDIATRACKS_TRACE_FORMATS
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Adding stream %i to topology"), this, Track.StreamIndex);
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Input type:\n%s"), this, *WmfMedia::DumpAttributes(*Format.InputType.Get()));
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Output type:\n%s"), this, *WmfMedia::DumpAttributes(*Format.OutputType.Get()));
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Adding stream %i to topology", this, Track.StreamIndex);
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Input type:\n%ls", this, *WmfMedia::DumpAttributes(*Format.InputType.Get()));
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Output type:\n%ls", this, *WmfMedia::DumpAttributes(*Format.OutputType.Get()));
 #endif
 
 	GUID MajorType;
@@ -1174,7 +1174,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to set current media type for stream %i: %s"), this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to set current media type for stream %i: %ls", this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
 			return false;
 		}
 	}
@@ -1189,7 +1189,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to create audio renderer for stream %i: %s"), this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to create audio renderer for stream %i: %ls", this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
 			return false;
 		}
 
@@ -1205,7 +1205,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to override HMD audio output device for stream %i: %s"), this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
+					UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to override HMD audio output device for stream %i: %ls", this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
 					return false;
 				}
 			}
@@ -1239,7 +1239,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to create sampler grabber sink for stream %i: %s"), this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to create sampler grabber sink for stream %i: %ls", this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
 			return false;
 		}
 	}
@@ -1286,7 +1286,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 			FAILED(OutputNode->SetUINT32(MF_TOPONODE_NOSHUTDOWN_ON_REMOVE, FALSE)) ||
 			FAILED(Topology.AddNode(OutputNode)))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to configure output node for stream %i"), this, Track.StreamIndex);
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to configure output node for stream %i", this, Track.StreamIndex);
 			return false;
 		}
 		bVideoTrackRequestedHardwareAcceleration = true;
@@ -1298,7 +1298,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 		VideoSamplePool = new FWmfMediaTextureSamplePool();
 		if (!VideoSamplePool)
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to configure output node for stream (no memory) %i"), this, Track.StreamIndex);
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to configure output node for stream (no memory) %i", this, Track.StreamIndex);
 			return false;
 		}
 
@@ -1307,7 +1307,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 			FAILED(OutputNode->SetUINT32(MF_TOPONODE_STREAMID, 0)) ||
 			FAILED(Topology.AddNode(OutputNode)))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to configure output node for stream %i"), this, Track.StreamIndex);
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to configure output node for stream %i", this, Track.StreamIndex);
 			return false;
 		}
 	}
@@ -1321,7 +1321,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 		FAILED(SourceNode->SetUnknown(MF_TOPONODE_STREAM_DESCRIPTOR, Track.Descriptor)) ||
 		FAILED(Topology.AddNode(SourceNode)))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to configure source node for stream %i"), this, Track.StreamIndex);
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to configure source node for stream %i", this, Track.StreamIndex);
 		return false;
 	}
 
@@ -1330,7 +1330,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 
 	if (FAILED(Format.InputType->GetGUID(MF_MT_SUBTYPE, &SubType)))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Unable to query MF_MT_SUBTYPE"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Unable to query MF_MT_SUBTYPE", this);
 		return false;
 	}
 
@@ -1354,7 +1354,7 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 			FAILED(DecoderNode->SetUINT32(MF_TOPONODE_CONNECT_METHOD, MF_CONNECT_ALLOW_CONVERTER)) ||
 			FAILED(OutputNode->SetUINT32(MF_TOPONODE_CONNECT_METHOD, MF_CONNECT_ALLOW_CONVERTER)))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to configure decoder node for stream %i"), this, Track.StreamIndex);
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to configure decoder node for stream %i", this, Track.StreamIndex);
 			return false;
 		}
 
@@ -1382,11 +1382,11 @@ bool FWmfMediaTracks::AddTrackToTopology(const FTrack& Track, IMFTopology& Topol
 
 	if (FAILED(Result))
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to connect topology nodes for stream %i: %s"), this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to connect topology nodes for stream %i: %ls", this, Track.StreamIndex, *WmfMedia::ResultToString(Result));
 		return false;
 	}
 
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Added stream %i to topology"), this, Track.StreamIndex);
+	UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Added stream %i to topology", this, Track.StreamIndex);
 
 	return true;
 }
@@ -1404,7 +1404,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to get stream descriptor for stream %i: %s"), this, StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to get stream descriptor for stream %i: %ls", this, StreamIndex, *WmfMedia::ResultToString(Result));
 			OutInfo += TEXT("\tmissing stream descriptor\n");
 
 			return false;
@@ -1416,7 +1416,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to deselect stream %i: %s"), this, StreamIndex, *WmfMedia::ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to deselect stream %i: %ls", this, StreamIndex, *WmfMedia::ResultToString(Result));
 			}
 		}
 	}
@@ -1428,7 +1428,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to get media type handler for stream %i: %s"), this, StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to get media type handler for stream %i: %ls", this, StreamIndex, *WmfMedia::ResultToString(Result));
 			OutInfo += TEXT("\tno handler available\n");
 
 			return false;
@@ -1442,20 +1442,20 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to determine major type of stream %i: %s"), this, StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to determine major type of stream %i: %ls", this, StreamIndex, *WmfMedia::ResultToString(Result));
 			OutInfo += TEXT("\tfailed to determine MajorType\n");
 
 			return false;
 		}
 
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Major type of stream %i is %s"), this, StreamIndex, *WmfMedia::MajorTypeToString(MajorType));
+		UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Major type of stream %i is %ls", this, StreamIndex, *WmfMedia::MajorTypeToString(MajorType));
 		OutInfo += FString::Printf(TEXT("\tType: %s\n"), *WmfMedia::MajorTypeToString(MajorType));
 
 		if ((MajorType != MFMediaType_Audio) &&
 			(MajorType != MFMediaType_SAMI) &&
 			(MajorType != MFMediaType_Video))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Unsupported major type %s of stream %i"), this, *WmfMedia::MajorTypeToString(MajorType), StreamIndex);
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Unsupported major type %ls of stream %i", this, *WmfMedia::MajorTypeToString(MajorType), StreamIndex);
 			OutInfo += TEXT("\tUnsupported stream type\n");
 
 			return false;
@@ -1478,7 +1478,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to get number of track formats in stream %i"), this, StreamIndex);
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to get number of track formats in stream %i", this, StreamIndex);
 			OutInfo += TEXT("\tfailed to get track formats\n");
 
 			return false;
@@ -1526,7 +1526,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 		if (FAILED(Result))
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to get current media type in stream %i: %s"), this, StreamIndex, *WmfMedia::ResultToString(Result));
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to get current media type in stream %i: %ls", this, StreamIndex, *WmfMedia::ResultToString(Result));
 		}
 	}
 
@@ -1564,7 +1564,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 			if (FAILED(Result))
 			{
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to get sub-type of format %i in stream %i: %s"), this, TypeIndex, StreamIndex, *WmfMedia::ResultToString(Result));
+				UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to get sub-type of format %i in stream %i: %ls", this, TypeIndex, StreamIndex, *WmfMedia::ResultToString(Result));
 				OutInfo += TEXT("\t\tfailed to get sub-type\n");
 
 				continue;
@@ -1637,7 +1637,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Failed to get video output sub-type for stream %i: %s"), this, StreamIndex, *WmfMedia::ResultToString(Result));
+					UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Failed to get video output sub-type for stream %i: %ls", this, StreamIndex, *WmfMedia::ResultToString(Result));
 					OutInfo += FString::Printf(TEXT("\t\tfailed to get sub-type"));
 
 					continue;
@@ -1704,7 +1704,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 			if (IsVideoDevice && FrameRates.IsDegenerate() && (FrameRates.GetLowerBoundValue() == 1.0f))
 			{
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Skipping stream %i, because it is most likely a still image stream"), this, StreamIndex);
+				UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Skipping stream %i, because it is most likely a still image stream", this, StreamIndex);
 				OutInfo += FString::Printf(TEXT("\t\tlikely an unsupported still image stream\n"));
 
 				continue;
@@ -1864,7 +1864,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 			if (SUCCEEDED(Result))
 			{
-				UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: Picked default format %i for stream %i"), this, FormatIndex, StreamIndex);
+				UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: Picked default format %i for stream %i", this, FormatIndex, StreamIndex);
 				Track->SelectedFormat = FormatIndex;
 				break;
 			}
@@ -1872,7 +1872,7 @@ bool FWmfMediaTracks::AddStreamToTracks(uint32 StreamIndex, bool IsVideoDevice, 
 
 		if (Track->SelectedFormat == INDEX_NONE)
 		{
-			UE_LOG(LogWmfMedia, Verbose, TEXT("Tracks %p: No supported media types found in stream %i"), this, StreamIndex);
+			UE_LOGF(LogWmfMedia, Verbose, "Tracks %p: No supported media types found in stream %i", this, StreamIndex);
 			OutInfo += TEXT("\tunsupported media type\n");
 		}
 	}

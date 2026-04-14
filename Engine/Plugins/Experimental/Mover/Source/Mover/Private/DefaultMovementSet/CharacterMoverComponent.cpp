@@ -276,7 +276,7 @@ void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& Ti
 			if (bShouldStopSyncedMontage)
 			{
 				#if !UE_BUILD_SHIPPING
-				UE_CLOG(CVarLogSimProxyMontageReplication->GetBool(), LogMover, Log, TEXT("Mover SP montage repl (SimF %i SimT: %.3f): STOP %s"),
+				UE_CLOGF(CVarLogSimProxyMontageReplication->GetBool(), LogMover, Log, "Mover SP montage repl (SimF %i SimT: %.3f): STOP %ls",
 					TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, *SyncedMontageState.Montage->GetName());
 				#endif // !UE_BUILD_SHIPPING
 
@@ -294,7 +294,7 @@ void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& Ti
 				const float PlaySeconds = MeshAnimInstance->Montage_Play(NewMontageState.Montage, NewMontageState.PlayRate, EMontagePlayReturnType::MontageLength, StartPosition);
 
 				#if !UE_BUILD_SHIPPING
-				UE_CLOG(CVarLogSimProxyMontageReplication->GetBool(), LogMover, Log, TEXT("Mover SP montage repl (SimF %i SimT: %.3f): PLAY %s (StartPos: %.3f  Rate: %.3f  PlaySecs: %.3f)"),
+				UE_CLOGF(CVarLogSimProxyMontageReplication->GetBool(), LogMover, Log, "Mover SP montage repl (SimF %i SimT: %.3f): PLAY %ls (StartPos: %.3f  Rate: %.3f  PlaySecs: %.3f)",
 					TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, *NewMontageState.Montage->GetName(), StartPosition, NewMontageState.PlayRate, PlaySeconds);
 				#endif // !UE_BUILD_SHIPPING
 

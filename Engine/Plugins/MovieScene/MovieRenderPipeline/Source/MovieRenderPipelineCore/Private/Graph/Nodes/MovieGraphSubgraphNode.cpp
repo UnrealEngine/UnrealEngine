@@ -193,7 +193,7 @@ void UMovieGraphSubgraphNode::PostEditChangeProperty(FPropertyChangedEvent& Prop
 		}
 #endif
 
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found a circular reference when assigning the asset to the subgraph. Reverting."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Found a circular reference when assigning the asset to the subgraph. Reverting.");
 	}
 
 	// Update pins when the subgraph asset is changed

@@ -87,7 +87,7 @@ void RenderMesh_Procedural::GenerateProcedural(int tesselation, FVector2D dimens
 
 			uvs.Add(FVector2D(uvY,uvX));
 			//uvs.Add(FVector2D((float(x) - min) / rowSize,(float(y) + min) / -rowSize ));
-			//UE_LOG(LogTemp, Warning, TEXT("%d x, %d y has u.v %f u %f v"), x, y, (float(x) - min) / rowSize, (float(y) - min) / rowSize);
+			//UE_LOGF(LogTemp, Warning, "%d x, %d y has u.v %f u %f v", x, y, (float(x) - min) / rowSize, (float(y) - min) / rowSize);
 			tangents.Add(tangent);
 		}
 	}

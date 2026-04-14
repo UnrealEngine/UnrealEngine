@@ -91,7 +91,7 @@ bool UMediaPlayer::CanPlaySource(UMediaSource* MediaSource)
 		return false;
 	}
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.CanPlaySource %s"), *GetFName().ToString(), *MediaSource->GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.CanPlaySource %ls", *GetFName().ToString(), *MediaSource->GetFName().ToString());
 
 	return PlayerFacade->CanPlayUrl(MediaSource->GetUrl(), MediaSource);
 }
@@ -99,7 +99,7 @@ bool UMediaPlayer::CanPlaySource(UMediaSource* MediaSource)
 
 bool UMediaPlayer::CanPlayUrl(const FString& Url)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.CanPlayUrl %s"), *GetFName().ToString(), *Url);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.CanPlayUrl %ls", *GetFName().ToString(), *Url);
 
 	if (Url.IsEmpty())
 	{
@@ -139,7 +139,7 @@ void UMediaPlayer::SetPlaylistInternal(UMediaPlaylist* InPlaylist) const
 
 void UMediaPlayer::Close()
 {
-	UE_LOG(LogMediaAssets, VeryVerbose, TEXT("%s.Close"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, VeryVerbose, "%ls.Close", *GetFName().ToString());
 
 	PlayerFacade->Close();
 
@@ -326,7 +326,7 @@ TMap<FString, FMediaMetadataItemsBPT> UMediaPlayer::GetMediaMetadataItems() cons
 							break;
 						}
 					default:
-						UE_LOG(LogMediaAssets, Warning, TEXT("GetMediaMetadataItems() unhandled FVariant type!"));
+						UE_LOGF(LogMediaAssets, Warning, "GetMediaMetadataItems() unhandled FVariant type!");
 					}
 					OutItems.Items.Add(OutItem);
 				}
@@ -556,7 +556,7 @@ bool UMediaPlayer::IsReady() const
 
 bool UMediaPlayer::Next()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.Next"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.Next", *GetFName().ToString());
 
 	if (Playlist == nullptr)
 	{
@@ -593,7 +593,7 @@ bool UMediaPlayer::OpenFile(const FString& FilePath)
 {
 	Close();
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.OpenFile %s"), *GetFName().ToString(), *FilePath);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenFile %ls", *GetFName().ToString(), *FilePath);
 
 	EnsurePlaylist();
 
@@ -612,11 +612,11 @@ bool UMediaPlayer::OpenPlaylistIndex(UMediaPlaylist* InPlaylist, int32 Index)
 
 	if (InPlaylist == nullptr)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("%s.OpenPlaylistIndex called with null MediaPlaylist"), *GetFName().ToString());
+		UE_LOGF(LogMediaAssets, Warning, "%ls.OpenPlaylistIndex called with null MediaPlaylist", *GetFName().ToString());
 		return false;
 	}
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.OpenSource %s %i"), *GetFName().ToString(), *InPlaylist->GetFName().ToString(), Index);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenSource %ls %i", *GetFName().ToString(), *InPlaylist->GetFName().ToString(), Index);
 
 	SetPlaylistInternal(InPlaylist);
 
@@ -629,7 +629,7 @@ bool UMediaPlayer::OpenPlaylistIndex(UMediaPlaylist* InPlaylist, int32 Index)
 
 	if (MediaSource == nullptr)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("%s.OpenPlaylistIndex called with invalid PlaylistIndex %i"), *GetFName().ToString(), Index);
+		UE_LOGF(LogMediaAssets, Warning, "%ls.OpenPlaylistIndex called with invalid PlaylistIndex %i", *GetFName().ToString(), Index);
 		return false;
 	}
 
@@ -637,7 +637,7 @@ bool UMediaPlayer::OpenPlaylistIndex(UMediaPlaylist* InPlaylist, int32 Index)
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOG(LogMediaAssets, Error, TEXT("Failed to validate media source %s (%s)"), *MediaSource->GetName(), *MediaSource->GetUrl());
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaSource->GetUrl());
 		return false;
 	}
 
@@ -657,15 +657,15 @@ bool UMediaPlayer::OpenSourceInternal(UMediaSource* MediaSource, const FMediaPla
 
 	if (MediaSource == nullptr)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("%s.OpenSource called with null MediaSource"), *GetFName().ToString());
+		UE_LOGF(LogMediaAssets, Warning, "%ls.OpenSource called with null MediaSource", *GetFName().ToString());
 		return false;
 	}
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.OpenSource %s"), *GetFName().ToString(), *MediaSource->GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenSource %ls", *GetFName().ToString(), *MediaSource->GetFName().ToString());
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOG(LogMediaAssets, Error, TEXT("Failed to validate media source %s (%s)"), *MediaSource->GetName(), *MediaSource->GetUrl());
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate media source %ls (%ls)", *MediaSource->GetName(), *MediaSource->GetUrl());
 		return false;
 	}
 
@@ -673,7 +673,7 @@ bool UMediaPlayer::OpenSourceInternal(UMediaSource* MediaSource, const FMediaPla
 
 	if (Playlist == nullptr)
 	{
-		UE_LOG(LogMediaAssets, Error, TEXT("Failed to create playlist on opening media source %s (%s)"), *MediaSource->GetName(), *MediaSource->GetUrl());
+		UE_LOGF(LogMediaAssets, Error, "Failed to create playlist on opening media source %ls (%ls)", *MediaSource->GetName(), *MediaSource->GetUrl());
 		return false;
 	}
 
@@ -708,7 +708,7 @@ bool UMediaPlayer::OpenUrl(const FString& Url)
 {
 	Close();
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.OpenUrl %s"), *GetFName().ToString(), *Url);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.OpenUrl %ls", *GetFName().ToString(), *Url);
 
 	EnsurePlaylist();
 
@@ -723,14 +723,14 @@ bool UMediaPlayer::OpenUrl(const FString& Url)
 
 bool UMediaPlayer::Pause()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.Pause"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.Pause", *GetFName().ToString());
 	return PlayerFacade->SetRate(0.0f);
 }
 
 
 bool UMediaPlayer::Play()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.Play"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.Play", *GetFName().ToString());
 	return PlayerFacade->SetRate(1.0f);
 }
 
@@ -749,7 +749,7 @@ void UMediaPlayer::PlayAndSeek()
 
 bool UMediaPlayer::Previous()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.Previous"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.Previous", *GetFName().ToString());
 
 	if (Playlist == nullptr)
 	{
@@ -784,7 +784,7 @@ bool UMediaPlayer::Previous()
 
 bool UMediaPlayer::Reopen()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.Reopen"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.Reopen", *GetFName().ToString());
 	if (Playlist == nullptr)
 	{
 		return false;
@@ -795,14 +795,14 @@ bool UMediaPlayer::Reopen()
 
 bool UMediaPlayer::Rewind()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.Rewind"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.Rewind", *GetFName().ToString());
 	return Seek(FTimespan::Zero());
 }
 
 
 bool UMediaPlayer::Seek(const FTimespan& Time)
 {
-	UE_LOG(LogMediaAssets, VeryVerbose, TEXT("%s.Seek %s"), *GetFName().ToString(), *Time.ToString(TEXT("%h:%m:%s.%t")));
+	UE_LOGF(LogMediaAssets, VeryVerbose, "%ls.Seek %ls", *GetFName().ToString(), *Time.ToString(TEXT("%h:%m:%s.%t")));
 	return PlayerFacade->Seek(Time);
 }
 
@@ -810,7 +810,7 @@ bool UMediaPlayer::Scrub(const FTimespan& Time)
 {
 	if (PlayerFacade->IsSeeking())
 	{
-		UE_LOG(LogMediaAssets, VeryVerbose, TEXT("%s.Scrub %s"), *GetFName().ToString(), *Time.ToString(TEXT("%h:%m:%s.%t")));
+		UE_LOGF(LogMediaAssets, VeryVerbose, "%ls.Scrub %ls", *GetFName().ToString(), *Time.ToString(TEXT("%h:%m:%s.%t")));
 		PlayerFacade->SetNextSeek(Time);
 		return true;	// todo: add a failed seek event?
 	}
@@ -819,21 +819,21 @@ bool UMediaPlayer::Scrub(const FTimespan& Time)
 
 bool UMediaPlayer::SelectTrack(EMediaPlayerTrack TrackType, int32 TrackIndex)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SelectTrack %s %i"), *GetFName().ToString(), *UEnum::GetValueAsString(TEXT("MediaAssets.EMediaPlayerTrack"), TrackType), TrackIndex);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SelectTrack %ls %i", *GetFName().ToString(), *UEnum::GetValueAsString(TEXT("MediaAssets.EMediaPlayerTrack"), TrackType), TrackIndex);
 	return PlayerFacade->SelectTrack((EMediaTrackType)TrackType, TrackIndex);
 }
 
 
 void UMediaPlayer::SetBlockOnTime(const FTimespan& Time)
 {
-	UE_LOG(LogMediaAssets, VeryVerbose, TEXT("%s.SetBlockOnTime %s"), *GetFName().ToString(), *Time.ToString(TEXT("%h:%m:%s.%t")));
+	UE_LOGF(LogMediaAssets, VeryVerbose, "%ls.SetBlockOnTime %ls", *GetFName().ToString(), *Time.ToString(TEXT("%h:%m:%s.%t")));
 	return PlayerFacade->SetBlockOnTime(Time);
 }
 
 
 void UMediaPlayer::SetBlockOnTimeRange(const TRange<FTimespan>& TimeRange)
 {
-	UE_LOG(LogMediaAssets, VeryVerbose, TEXT("%s.SetBlockOnRange [%s, %s]"), *GetFName().ToString(),
+	UE_LOGF(LogMediaAssets, VeryVerbose, "%ls.SetBlockOnRange [%ls, %ls]", *GetFName().ToString(),
 		*TimeRange.GetLowerBoundValue().ToString(TEXT("%h:%m:%s.%t")), *TimeRange.GetUpperBoundValue().ToString(TEXT("%h:%m:%s.%t")));
 	return PlayerFacade->SetBlockOnTimeRange(TimeRange);
 }
@@ -841,7 +841,7 @@ void UMediaPlayer::SetBlockOnTimeRange(const TRange<FTimespan>& TimeRange)
 
 void UMediaPlayer::SetDesiredPlayerName(FName PlayerName)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetDesiredPlayerName %s"), *GetFName().ToString(), *PlayerName.ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetDesiredPlayerName %ls", *GetFName().ToString(), *PlayerName.ToString());
 	PlayerFacade->DesiredPlayerName = PlayerName;
 }
 
@@ -850,7 +850,7 @@ bool UMediaPlayer::SetLooping(bool Looping)
 {
 	const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetLooping %s"), *GetFName().ToString(), *(Looping ? CoreTexts.True : CoreTexts.False).ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetLooping %ls", *GetFName().ToString(), *(Looping ? CoreTexts.True : CoreTexts.False).ToString());
 
 	Loop = Looping;
 
@@ -860,14 +860,14 @@ bool UMediaPlayer::SetLooping(bool Looping)
 
 void UMediaPlayer::SetMediaOptions(const UMediaSource* Options)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetMediaOptions"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetMediaOptions", *GetFName().ToString());
 	PlayerFacade->SetMediaOptions(Options);
 }
 
 
 bool UMediaPlayer::SetRate(float Rate)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetRate %f"), *GetFName().ToString(), Rate);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetRate %f", *GetFName().ToString(), Rate);
 	return PlayerFacade->SetRate(Rate);
 }
 
@@ -880,14 +880,14 @@ bool UMediaPlayer::SetNativeVolume(float Volume)
 
 bool UMediaPlayer::SetTrackFormat(EMediaPlayerTrack TrackType, int32 TrackIndex, int32 FormatIndex)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetTrackFormat %s %i %i"), *GetFName().ToString(), *UEnum::GetValueAsString(TEXT("MediaAssets.EMediaPlayerTrack"), TrackType), TrackIndex, FormatIndex);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetTrackFormat %ls %i %i", *GetFName().ToString(), *UEnum::GetValueAsString(TEXT("MediaAssets.EMediaPlayerTrack"), TrackType), TrackIndex, FormatIndex);
 	return PlayerFacade->SetTrackFormat((EMediaTrackType)TrackType, TrackIndex, FormatIndex);
 }
 
 
 bool UMediaPlayer::SetVideoTrackFrameRate(int32 TrackIndex, int32 FormatIndex, float FrameRate)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetVideoTrackFrameRate %i %i %f"), *GetFName().ToString(), TrackIndex, FormatIndex, FrameRate);
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetVideoTrackFrameRate %i %i %f", *GetFName().ToString(), TrackIndex, FormatIndex, FrameRate);
 	return PlayerFacade->SetVideoTrackFrameRate(TrackIndex, FormatIndex, FrameRate);
 }
 
@@ -895,7 +895,7 @@ bool UMediaPlayer::SetViewField(float Horizontal, float Vertical, bool Absolute)
 {
 	const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetViewField %f %f %s"), *GetFName().ToString(), Horizontal, Vertical, *(Absolute ? CoreTexts.True : CoreTexts.False).ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetViewField %f %f %ls", *GetFName().ToString(), Horizontal, Vertical, *(Absolute ? CoreTexts.True : CoreTexts.False).ToString());
 	return PlayerFacade->SetViewField(Horizontal, Vertical, Absolute);
 }
 
@@ -904,14 +904,14 @@ bool UMediaPlayer::SetViewRotation(const FRotator& Rotation, bool Absolute)
 {
 	const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetViewRotation %s %s"), *GetFName().ToString(), *Rotation.ToString(), *(Absolute ? CoreTexts.True : CoreTexts.False).ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetViewRotation %ls %ls", *GetFName().ToString(), *Rotation.ToString(), *(Absolute ? CoreTexts.True : CoreTexts.False).ToString());
 	return PlayerFacade->SetViewOrientation(FQuat(Rotation), Absolute);
 }
 
 
 void UMediaPlayer::SetTimeDelay(FTimespan InTimeDelay)
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.SetTimeDelay %s"), *GetFName().ToString(), *InTimeDelay.ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.SetTimeDelay %ls", *GetFName().ToString(), *InTimeDelay.ToString());
 	PlayerFacade->TimeDelay = InTimeDelay;
 }
 
@@ -945,7 +945,7 @@ TRange<FTimespan> UMediaPlayer::GetPlaybackTimeRange(EMediaTimeRangeType InRange
 
 bool UMediaPlayer::SetPlaybackTimeRange(const TRange<FTimespan>& InTimeRange)
 {
-	UE_LOG(LogMediaAssets, VeryVerbose, TEXT("%s.SetPlaybackTimeRange [%s, %s]"), *GetFName().ToString(),
+	UE_LOGF(LogMediaAssets, VeryVerbose, "%ls.SetPlaybackTimeRange [%ls, %ls]", *GetFName().ToString(),
 		*InTimeRange.GetLowerBoundValue().ToString(TEXT("%h:%m:%s.%t")), *InTimeRange.GetUpperBoundValue().ToString(TEXT("%h:%m:%s.%t")));
 	return PlayerFacade->SetPlaybackTimeRange(InTimeRange);
 }
@@ -972,7 +972,7 @@ bool UMediaPlayer::SetPlaybackTimeRange(FFloatInterval InTimeRange)
 
 void UMediaPlayer::PausePIE()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.PausePIE"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.PausePIE", *GetFName().ToString());
 
 	WasPlayingInPIE = IsPlaying();
 
@@ -985,7 +985,7 @@ void UMediaPlayer::PausePIE()
 
 void UMediaPlayer::ResumePIE()
 {
-	UE_LOG(LogMediaAssets, Verbose, TEXT("%s.ResumePIE"), *GetFName().ToString());
+	UE_LOGF(LogMediaAssets, Verbose, "%ls.ResumePIE", *GetFName().ToString());
 
 	if (WasPlayingInPIE)
 	{
@@ -1070,7 +1070,7 @@ void UMediaPlayer::RegisterWithMediaModule()
 	}
 	else
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("Failed to register media player '%s' due to module 'Media' not being loaded yet."), *GetName());
+		UE_LOGF(LogMediaAssets, Warning, "Failed to register media player '%ls' due to module 'Media' not being loaded yet.", *GetName());
 	}
 }
 
@@ -1268,13 +1268,13 @@ public:
 			InMediaPlayer->OnMediaEvent().AddRaw(this, &FLatentOpenMediaSourceAction::HandleMediaPlayerEvent);
 			if (!InMediaPlayer->OpenSourceWithOptions(InMediaSource, InOptions))
 			{
-				UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Failed initial open: %s"), *URL);
+				UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Failed initial open: %ls", *URL);
 				bSawError = true;
 			}
 		}
 		else
 		{
-			UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Failed initial open because no media source given"));
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Failed initial open because no media source given");
 			bSawError = true;
 		}
 	}
@@ -1294,7 +1294,7 @@ public:
 
 	void HandleMediaPlayerEvent(EMediaEvent Event)
 	{
-		UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: Saw event: %s"), *MediaUtils::EventToString(Event));
+		UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Saw event: %ls", *MediaUtils::EventToString(Event));
 
 		switch (Event)
 		{
@@ -1320,39 +1320,39 @@ public:
 	{
 		if (bSawMediaOpenFailed)
 		{
-			UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Saw media open failed event. %s"), *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Saw media open failed event. %ls", *URL);
 			FailedOperation(Response);
 			return;
 		}
 
 		if (!MediaPlayer.IsValid() || MediaPlayer.IsStale())
 		{
-			UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Media player object was deleted. %s"), *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player object was deleted. %ls", *URL);
 			FailedOperation(Response);
 			return;
 		}
 
 		if (bSawError || MediaPlayer->HasError())
 		{
-			UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Media player is in Error state. %s"), *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player is in Error state. %ls", *URL);
 			FailedOperation(Response);
 			return;
 		}
 
 		if (MediaPlayer->IsClosed())
 		{
-			UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Media player is closed. %s"), *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player is closed. %ls", *URL);
 			FailedOperation(Response);
 			return;
 		}
 
 		if (MediaPlayer->IsPreparing())
 		{
-			UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: Is preparing ..."));
+			UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Is preparing ...");
 		}
 		else if (MediaPlayer->IsReady())
 		{
-			UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: IsReady() ... %s"), *URL);
+			UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: IsReady() ... %ls", *URL);
 
 			if (bSawMediaOpened)
 			{
@@ -1360,7 +1360,7 @@ public:
 				{
 					if (bSawSeekCompleted)
 					{
-						UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: Triggering output pin after seek completed. Success: %d, %s"), OutSuccess, *URL);
+						UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after seek completed. Success: %d, %ls", OutSuccess, *URL);
 						OutSuccess = true;
 						Response.FinishAndTriggerIf(true, ExecutionFunction, OutputLink, CallbackTarget);
 						return;
@@ -1369,17 +1369,17 @@ public:
 					{
 						if (Options.SeekTime < FTimespan::FromSeconds(0) || Options.SeekTime > MediaPlayer->GetDuration())
 						{
-							UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Media player seeking to time out of bounds. Seek: %s, Duration: %s, URL: %s"),
+							UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Media player seeking to time out of bounds. Seek: %ls, Duration: %ls, URL: %ls",
 								*Options.SeekTime.ToString(), *MediaPlayer->GetDuration().ToString(), *URL);
 							FailedOperation(Response);
 							return;
 						}
-						UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: Waiting for seek completed event ..."));
+						UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Waiting for seek completed event ...");
 					}
 				}
 				else
 				{
-					UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: Triggering output pin after opened event. Success: %d, %s"), OutSuccess, *URL);
+					UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Triggering output pin after opened event. Success: %d, %ls", OutSuccess, *URL);
 					OutSuccess = true;
 					Response.FinishAndTriggerIf(true, ExecutionFunction, OutputLink, CallbackTarget);
 					return;
@@ -1387,19 +1387,19 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: Waiting for opened event ..."));
+				UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Waiting for opened event ...");
 			}
 		}
 		else
 		{
-			UE_LOG(LogMediaAssets, Verbose, TEXT("Open Media Latent: Waiting for IsReady() ..."));
+			UE_LOGF(LogMediaAssets, Verbose, "Open Media Latent: Waiting for IsReady() ...");
 		}
 
 		// Timed out
 		TimeRemaining -= Response.ElapsedTime();
 		if (TimeRemaining <= 0.0f)
 		{
-			UE_LOG(LogMediaAssets, Warning, TEXT("Open Media Latent: Timed out. %s"), *URL);
+			UE_LOGF(LogMediaAssets, Warning, "Open Media Latent: Timed out. %ls", *URL);
 			FailedOperation(Response);
 			return;
 		}

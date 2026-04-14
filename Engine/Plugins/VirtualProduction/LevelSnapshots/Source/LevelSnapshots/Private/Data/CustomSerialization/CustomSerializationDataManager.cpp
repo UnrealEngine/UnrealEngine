@@ -236,7 +236,7 @@ int32 UE::LevelSnapshots::Private::FCustomSerializationDataWriter::AddSubobjectS
 	{
 		const FString SubobjectPath = Subobject ? Subobject->GetPathName() : FString("None");
 		const FString SerializedObjectPath = SerializedObject ? SerializedObject->GetPathName() : FString("None");
-		UE_LOG(LogLevelSnapshots, Error, TEXT("%s is not in %s!"), *SubobjectPath, *SerializedObjectPath);
+		UE_LOGF(LogLevelSnapshots, Error, "%ls is not in %ls!", *SubobjectPath, *SerializedObjectPath);
 		return INDEX_NONE;
 	}
 
@@ -250,12 +250,12 @@ int32 UE::LevelSnapshots::Private::FCustomSerializationDataWriter::AddSubobjectS
 
 	if (!ensure(ObjectIndex == INDEX_NONE))
 	{
-		UE_LOG(LogLevelSnapshots, Error, TEXT("You tried to register an object (%s) which was already found by standard Level Snapshot serialisation. Is your subobject referenced by an property with a CPF_Edit flag?"), *Subobject->GetPathName());
+		UE_LOGF(LogLevelSnapshots, Error, "You tried to register an object (%ls) which was already found by standard Level Snapshot serialisation. Is your subobject referenced by an property with a CPF_Edit flag?", *Subobject->GetPathName());
 		return ExistingSubobjectIndex;
 	}
 	if (!ensure(ExistingSubobjectIndex == INDEX_NONE))
 	{
-		UE_LOG(LogLevelSnapshots, Error, TEXT("You tried to register the same subobject (%s) twice."), *Subobject->GetPathName());
+		UE_LOGF(LogLevelSnapshots, Error, "You tried to register the same subobject (%ls) twice.", *Subobject->GetPathName());
 		return ExistingSubobjectIndex;
 	}
 

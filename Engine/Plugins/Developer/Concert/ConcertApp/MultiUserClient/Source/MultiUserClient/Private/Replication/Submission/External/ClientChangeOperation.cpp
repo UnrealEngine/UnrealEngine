@@ -86,7 +86,7 @@ namespace UE::MultiUserClient::Replication
 	{
 		if (!SubmissionOperation)
 		{
-			UE_LOG(LogConcert, Error, TEXT("Failed to submit request to server. Check log for additional errors."));
+			UE_LOGF(LogConcert, Error, "Failed to submit request to server. Check log for additional errors.");
 			EmplaceStreamResult(FChangeClientStreamResponse{ EChangeStreamOperationResult::FailedToSendRequest });
 			EmplaceAuthorityResult(FChangeClientAuthorityResponse{ EChangeAuthorityOperationResult::FailedToSendRequest });
 			CompleteOperation();

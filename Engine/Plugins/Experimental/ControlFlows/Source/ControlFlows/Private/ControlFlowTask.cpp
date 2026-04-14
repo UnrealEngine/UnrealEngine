@@ -156,7 +156,7 @@ void FControlFlowSimpleSubTask::Execute()
 	}
 	else
 	{
-		UE_LOG(LogControlFlows, Error, TEXT("ControlFlow - Executed Sub Task (%s) without proper set up"), *GetTaskName());
+		UE_LOGF(LogControlFlows, Error, "ControlFlow - Executed Sub Task (%ls) without proper set up", *GetTaskName());
 
 		CompletedSubTask();
 	}
@@ -216,7 +216,7 @@ void FControlFlowTask_LoopDeprecated::Execute()
 	}
 	else
 	{
-		UE_LOG(LogControlFlows, Error, TEXT("ControlFlow - Executed Loop (%s) without proper bound delegates"), *GetTaskName());
+		UE_LOGF(LogControlFlows, Error, "ControlFlow - Executed Loop (%ls) without proper bound delegates", *GetTaskName());
 
 		CompletedLoop();
 	}

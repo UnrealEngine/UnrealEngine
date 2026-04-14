@@ -152,7 +152,7 @@ namespace MegaMeshModifierComponentLocals
 			nullptr, Path);
 		if (!EditorSpriteTexture)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("Unable to load \"%s\"."), *Path);
+			UE_LOGF(LogMegaMeshEditor, Error, "Unable to load \"%ls\".", *Path);
 			return;
 		}
 
@@ -708,7 +708,7 @@ void UModifierComponent::OnChanged(TConstArrayView<FBox> InBoundingBoxes, EChang
 
 	if (MegaMeshEditorComponent == nullptr)
 	{
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("MeshPartition::UModifierComponent::OnChanged : Cannot get MegaMeshEditorComponent."));
+		UE_LOGF(LogMegaMeshEditor, Warning, "MeshPartition::UModifierComponent::OnChanged : Cannot get MegaMeshEditorComponent.");
 		return;
 	}
 

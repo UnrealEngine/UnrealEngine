@@ -1087,7 +1087,7 @@ bool UHLODRebuildPolicyImageData::DecompressData() const
 			// Validate header
 			if (Reader.TotalSize() < sizeof(HLOD_IMAGE_COMPARISON_MAGIC_MARKER) - 1)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("HLOD image buffer too small (angle %d, image %d)."), AngleIndex, ImageIndex);
+				UE_LOGF(LogTemp, Warning, "HLOD image buffer too small (angle %d, image %d).", AngleIndex, ImageIndex);
 				ErrorCount++;
 				continue;
 			}
@@ -1097,7 +1097,7 @@ bool UHLODRebuildPolicyImageData::DecompressData() const
 
 			if (FCStringAnsi::Strncmp(Header, HLOD_IMAGE_COMPARISON_MAGIC_MARKER, sizeof(HLOD_IMAGE_COMPARISON_MAGIC_MARKER) - 1) != 0)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("HLOD image header mismatch (angle %d, image %d)."), AngleIndex, ImageIndex);
+				UE_LOGF(LogTemp, Warning, "HLOD image header mismatch (angle %d, image %d).", AngleIndex, ImageIndex);
 				ErrorCount++;
 				continue;
 			}
@@ -1112,7 +1112,7 @@ bool UHLODRebuildPolicyImageData::DecompressData() const
 
 			if (ImageNameLen < 0 || (int64)Reader.Tell() + ImageNameLen >(int64)Reader.TotalSize())
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Invalid image name length (angle %d, image %d)."), AngleIndex, ImageIndex);
+				UE_LOGF(LogTemp, Warning, "Invalid image name length (angle %d, image %d).", AngleIndex, ImageIndex);
 				ErrorCount++;
 				continue;
 			}
@@ -1147,7 +1147,7 @@ bool UHLODRebuildPolicyImageData::DecompressData() const
 			// Inflate
 			if (UncompressedSize <= 0 || CompressedBuffer.Num() <= 0)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Invalid sizes while decompressing HLOD image (angle %d, image %d)."), AngleIndex, ImageIndex);
+				UE_LOGF(LogTemp, Warning, "Invalid sizes while decompressing HLOD image (angle %d, image %d).", AngleIndex, ImageIndex);
 				ErrorCount++;
 				continue;
 			}
@@ -1159,7 +1159,7 @@ bool UHLODRebuildPolicyImageData::DecompressData() const
 			const bool bOk = FCompression::UncompressMemory(NAME_Zlib, UncompressedBuffer.GetData(), OutSize, CompressedBuffer.GetData(),CompressedBuffer.Num());
 			if (!bOk || OutSize != UncompressedSize)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Failed to uncompress HLOD image (angle %d, image %d)."), AngleIndex, ImageIndex);
+				UE_LOGF(LogTemp, Warning, "Failed to uncompress HLOD image (angle %d, image %d).", AngleIndex, ImageIndex);
 				CaptureImage.Pixels.Empty();
 				ErrorCount++;
 				continue;

@@ -15,7 +15,7 @@ void FProductionExtensions::RegisterProductionExtension(const UScriptStruct& Dat
 	}
 	else
 	{
-		UE_LOG(LogProductionExtensions, Warning, TEXT("Blueprint structs are not supported as Production Extended Data types."))
+		UE_LOGF(LogProductionExtensions, Warning, "Blueprint structs are not supported as Production Extended Data types.")
 	}
 }
 

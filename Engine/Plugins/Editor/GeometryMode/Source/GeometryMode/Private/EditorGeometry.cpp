@@ -514,7 +514,7 @@ bool FGeomObject::FinalizeSourceData()
 
 	if (TimeLimit < FPlatformTime::Seconds() - StartTime)
 	{
-		UE_LOG(LogEditorGeometry, Error, TEXT("FGeomObject::FinalizeSourceData() failed because it took too long"));
+		UE_LOGF(LogEditorGeometry, Error, "FGeomObject::FinalizeSourceData() failed because it took too long");
 	}
 
 	brush->ReregisterAllComponents();

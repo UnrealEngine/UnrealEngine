@@ -425,7 +425,7 @@ void UK2Node_MakeRequestHeader::ConstructDefaultPinsForPreset()
 				UEdGraphPin* PinToRemove = Pins.IsValidIndex(Index) ? Pins[Index] : nullptr;
 				if (PinToRemove == nullptr)
 				{
-					UE_LOG(LogHttpBlueprintEditor, Warning, TEXT("Pin was invalid"));
+					UE_LOGF(LogHttpBlueprintEditor, Warning, "Pin was invalid");
 					break;
 				}
 				
@@ -548,7 +548,7 @@ void UK2Node_MakeRequestHeader::ForEachInputPin(
 
 		if (!Pins.Contains(Pin))
 		{
-			UE_LOG(LogHttpBlueprintEditor, Warning, TEXT("Pin %s wasn't valid."), *Pin->GetName());
+			UE_LOGF(LogHttpBlueprintEditor, Warning, "Pin %ls wasn't valid.", *Pin->GetName());
 			continue;
 		}
 
@@ -577,7 +577,7 @@ void UK2Node_MakeRequestHeader::ForEachInputPin(
 		}
 		else
 		{
-			UE_LOG(LogHttpBlueprintEditor, Warning, TEXT("Pin %s wasn't affected."), *Pin->GetName());
+			UE_LOGF(LogHttpBlueprintEditor, Warning, "Pin %ls wasn't affected.", *Pin->GetName());
 		}
 	}
 }

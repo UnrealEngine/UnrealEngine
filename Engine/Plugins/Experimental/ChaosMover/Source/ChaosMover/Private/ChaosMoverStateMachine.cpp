@@ -156,7 +156,7 @@ namespace UE::ChaosMover
 				if ((NextModeName != NAME_None) &&
 					(NextModeName != DesiredNextModeName || bShouldReenter != bShouldNextModeReenter))
 				{
-					UE_LOG(LogChaosMover, Log, TEXT("%s (%s) Overwriting of queued mode change (%s, reenter: %i) with (%s, reenter: %i)"), *OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
+					UE_LOGF(LogChaosMover, Log, "%ls (%ls) Overwriting of queued mode change (%ls, reenter: %i) with (%ls, reenter: %i)", *OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *NextModeName.ToString(), bShouldNextModeReenter, *DesiredNextModeName.ToString(), bShouldReenter);
 				}
 
 				if (Modes.Contains(DesiredNextModeName))
@@ -165,7 +165,7 @@ namespace UE::ChaosMover
 				}
 				else
 				{
-					UE_LOG(LogChaosMover, Warning, TEXT("Attempted to queue an unregistered movement mode: %s on owner %s"), *DesiredNextModeName.ToString(), *OwnerActorName);
+					UE_LOGF(LogChaosMover, Warning, "Attempted to queue an unregistered movement mode: %ls on owner %ls", *DesiredNextModeName.ToString(), *OwnerActorName);
 				}
 			}
 		}
@@ -309,7 +309,7 @@ namespace UE::ChaosMover
 #if !UE_BUILD_SHIPPING
 					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 					{
-						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Received Instant Effect (ID=%d), issued at frame %d scheduled for frame %d: %s"),
+						UE_LOGF(LogChaosMover, Verbose, "(%ls, %ls, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Received Instant Effect (ID=%d), issued at frame %d scheduled for frame %d: %ls",
 							NETMODE_TO_STR(SimInputs),
 							SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"),
 							TimeStep.ServerFrame,
@@ -325,7 +325,7 @@ namespace UE::ChaosMover
 #if !UE_BUILD_SHIPPING
 					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 					{
-						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Skipping Instant Effect (ID=%d), ID already seen!"),
+						UE_LOGF(LogChaosMover, Verbose, "(%ls, %ls, Current Frame = %d) FMoverStateMachine::ReceiveInstantMovementEffects: Skipping Instant Effect (ID=%d), ID already seen!",
 							NETMODE_TO_STR(SimInputs),
 							SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"),
 							TimeStep.ServerFrame,
@@ -360,7 +360,7 @@ namespace UE::ChaosMover
 #if !UE_BUILD_SHIPPING
 					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 					{
-						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveLayeredMoves: Received Layered Move (ID=%d), issued at frame %d scheduled for frame %d: %s"),
+						UE_LOGF(LogChaosMover, Verbose, "(%ls, %ls, Current Frame = %d) FMoverStateMachine::ReceiveLayeredMoves: Received Layered Move (ID=%d), issued at frame %d scheduled for frame %d: %ls",
 							NETMODE_TO_STR(SimInputs),
 							SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"),
 							TimeStep.ServerFrame,
@@ -376,7 +376,7 @@ namespace UE::ChaosMover
 #if !UE_BUILD_SHIPPING
 					if (const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>())
 					{
-						UE_LOG(LogChaosMover, Verbose, TEXT("(%s, %s, Current Frame = %d) FMoverStateMachine::ReceiveLayeredMoves: Skipping Layered Move (ID=%d), ID already seen!"),
+						UE_LOGF(LogChaosMover, Verbose, "(%ls, %ls, Current Frame = %d) FMoverStateMachine::ReceiveLayeredMoves: Skipping Layered Move (ID=%d), ID already seen!",
 							NETMODE_TO_STR(SimInputs),
 							SimInputs->bIsGeneratingInputsLocally ? TEXT("Input Source") : TEXT("Input Consumer"),
 							TimeStep.ServerFrame,
@@ -732,7 +732,7 @@ namespace UE::ChaosMover
 						// if we've done this sub step a lot before go ahead and just advance time to avoid freezing editor
 						if (NumConsecutiveFullRefundedSubsteps >= MaxConsecutiveFullRefundedSubsteps)
 						{
-							UE_LOG(LogChaosMover, Warning, TEXT("Movement mode %s and %s on %s are stuck giving time back to each other. Overriding to advance to next substep."),
+							UE_LOGF(LogChaosMover, Warning, "Movement mode %ls and %ls on %ls are stuck giving time back to each other. Overriding to advance to next substep.",
 								*CurrentModeName.ToString(),
 								*OutputState.MovementEndState.NextModeName.ToString(),
 								*OwnerActorName);
@@ -869,7 +869,7 @@ namespace UE::ChaosMover
 			// If modifier is not already present start the new one
 			if (!bContainsModifier)
 			{
-				UE_LOG(LogChaosMover, Verbose, TEXT("Modifier(%s) was started after a rollback."), *ModifierFromRollbackIt->Get()->ToSimpleString());
+				UE_LOGF(LogChaosMover, Verbose, "Modifier(%ls) was started after a rollback.", *ModifierFromRollbackIt->Get()->ToSimpleString());
 				ModifierFromRollbackIt->Get()->OnStart_Async(ModifierParams);
 			}
 		}
@@ -890,7 +890,7 @@ namespace UE::ChaosMover
 			// If the modifier is not in the rolled back state end it
 			if (!bContainsModifier)
 			{
-				UE_LOG(LogChaosMover, Log, TEXT("Modifier(%s) was ended after a rollback."), *ModifierFromCacheIt->Get()->ToSimpleString());
+				UE_LOGF(LogChaosMover, Log, "Modifier(%ls) was ended after a rollback.", *ModifierFromCacheIt->Get()->ToSimpleString());
 				ModifierFromCacheIt->Get()->OnEnd_Async(ModifierParams);
 			}
 		}
@@ -1067,7 +1067,7 @@ namespace UE::ChaosMover
 					const bool bShouldNextModeReenter = QueuedModeTransition->ShouldReenter();
 					if ((CurrentModeName != NextModeName) || bShouldNextModeReenter)
 					{
-						UE_LOG(LogChaosMover, Verbose, TEXT("AdvanceToNextMode: %s (%s) from %s to %s"),
+						UE_LOGF(LogChaosMover, Verbose, "AdvanceToNextMode: %ls (%ls) from %ls to %ls",
 							*OwnerActorName, *UEnum::GetValueAsString(OwnerActorLocalNetRole), *CurrentModeName.ToString(), *NextModeName.ToString());
 
 						const FName PreviousModeName = CurrentModeName;

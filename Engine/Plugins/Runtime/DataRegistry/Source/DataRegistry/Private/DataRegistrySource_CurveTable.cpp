@@ -37,13 +37,13 @@ void UDataRegistrySource_CurveTable::SetCachedTable(bool bForceLoad /*= false*/)
 		if (FUObjectThreadContext::Get().IsRoutingPostLoad)
 		{
 			// It is not safe to try and preload during a postload, this should only happen if PreloadTable is null
-			UE_LOG(LogDataRegistry, Log, TEXT("Failed to preload table %s for source %s, PreloadTable is %s"), *SourceTable.ToString(), *GetPathName(), *GetNameSafe(PreloadTable));
+			UE_LOGF(LogDataRegistry, Log, "Failed to preload table %ls for source %ls, PreloadTable is %ls", *SourceTable.ToString(), *GetPathName(), *GetNameSafe(PreloadTable));
 		}
 		else 
 		{
 			if (TableRules.bPrecacheTable && !bForceLoad)
 			{
-				UE_LOG(LogDataRegistry, Verbose, TEXT("Synchronously precaching table %s for source %s, PreloadTable is %s"), *SourceTable.ToString(), *GetPathName(), *GetNameSafe(PreloadTable));
+				UE_LOGF(LogDataRegistry, Verbose, "Synchronously precaching table %ls for source %ls, PreloadTable is %ls", *SourceTable.ToString(), *GetPathName(), *GetNameSafe(PreloadTable));
 			}
 
 			FoundTable = SourceTable.LoadSynchronous();
@@ -51,7 +51,7 @@ void UDataRegistrySource_CurveTable::SetCachedTable(bool bForceLoad /*= false*/)
 			{
 				if (!SourceTable.IsNull())
 				{
-					UE_LOG(LogDataRegistry, Warning, TEXT("Force loading table %s for source %s failed! Source data is invalid and will be ignored."), *SourceTable.ToString(), *GetPathName());
+					UE_LOGF(LogDataRegistry, Warning, "Force loading table %ls for source %ls failed! Source data is invalid and will be ignored.", *SourceTable.ToString(), *GetPathName());
 				}
 				bInvalidSourceTable = true;
 			}
@@ -64,22 +64,22 @@ void UDataRegistrySource_CurveTable::SetCachedTable(bool bForceLoad /*= false*/)
 
 		if (FoundTable->HasAnyFlags(RF_NeedLoad))
 		{
-			UE_LOG(LogDataRegistry, Error, TEXT("Cannot initialize DataRegistry source %s, Preload table was not set, resave in editor!"), *GetPathName());
+			UE_LOGF(LogDataRegistry, Error, "Cannot initialize DataRegistry source %ls, Preload table was not set, resave in editor!", *GetPathName());
 			bInvalidSourceTable = true;
 		}
 		else if (!ItemStruct || !ItemStruct->IsChildOf(FRealCurve::StaticStruct()))
 		{
-			UE_LOG(LogDataRegistry, Error, TEXT("Cannot initialize DataRegistry source %s, Curve tables only work with curve items!"), *GetPathName());
+			UE_LOGF(LogDataRegistry, Error, "Cannot initialize DataRegistry source %ls, Curve tables only work with curve items!", *GetPathName());
 			bInvalidSourceTable = true;
 		}
 		else if (ItemStruct->IsChildOf(FSimpleCurve::StaticStruct()) && FoundTable->GetCurveTableMode() != ECurveTableMode::SimpleCurves)
 		{
-			UE_LOG(LogDataRegistry, Error, TEXT("Cannot initialize DataRegistry source %s, only simple curve tables are supported for SimpleCurve items, reimport with linear interpolation type or select different table"), *GetPathName());
+			UE_LOGF(LogDataRegistry, Error, "Cannot initialize DataRegistry source %ls, only simple curve tables are supported for SimpleCurve items, reimport with linear interpolation type or select different table", *GetPathName());
 			bInvalidSourceTable = true;
 		}
 		else if (ItemStruct->IsChildOf(FRichCurve::StaticStruct()) && FoundTable->GetCurveTableMode() != ECurveTableMode::RichCurves)
 		{
-			UE_LOG(LogDataRegistry, Error, TEXT("Cannot initialize DataRegistry source %s, only rich curve tables are supported for RichCurve items, reimport with cubic interpolation type or select different table"), *GetPathName());
+			UE_LOGF(LogDataRegistry, Error, "Cannot initialize DataRegistry source %ls, only rich curve tables are supported for RichCurve items, reimport with cubic interpolation type or select different table", *GetPathName());
 			bInvalidSourceTable = true;
 		}
 		else
@@ -313,7 +313,7 @@ void UDataRegistrySource_CurveTable::OnTableLoaded()
 	// If we failed to set a cached table, the source data is invalid
 	if (CachedTable == nullptr)
 	{
-		UE_LOG(LogDataRegistry, Warning, TEXT("Loading table %s for source %s failed! Source data is invalid and will be ignored."), *SourceTable.ToString(), *GetPathName());
+		UE_LOGF(LogDataRegistry, Warning, "Loading table %ls for source %ls failed! Source data is invalid and will be ignored.", *SourceTable.ToString(), *GetPathName());
 		bInvalidSourceTable = true;
 	}
 

@@ -898,7 +898,7 @@ void FDisplayClusterLightCardEditorViewportClient::CreateDrawnLightCard(const TA
 
 		if (LightCardDirection == FVector::ZeroVector)
 		{
-			UE_LOG(DisplayClusterLightCardEditorLog, Warning, TEXT("Could not determine a LightCardDirection for the given polygon"));
+			UE_LOGF(DisplayClusterLightCardEditorLog, Warning, "Could not determine a LightCardDirection for the given polygon");
 			return;
 		}
 	}
@@ -1014,7 +1014,7 @@ void FDisplayClusterLightCardEditorViewportClient::CreateDrawnLightCard(const TA
 
 	if (FMath::IsNearlyZero(LightCardWidth) || FMath::IsNearlyZero(LightCardHeight))
 	{
-		UE_LOG(DisplayClusterLightCardEditorLog, Warning, TEXT("Could not create new light card because one or more of its dimensions was zero."));
+		UE_LOGF(DisplayClusterLightCardEditorLog, Warning, "Could not create new light card because one or more of its dimensions was zero.");
 		return;
 	}
 
@@ -1022,7 +1022,7 @@ void FDisplayClusterLightCardEditorViewportClient::CreateDrawnLightCard(const TA
 
 	if (!LightCardEditorPtr.IsValid())
 	{
-		UE_LOG(DisplayClusterLightCardEditorLog, Warning, TEXT("Could not create new light card because LightCardEditorPtr was not valid."));
+		UE_LOGF(DisplayClusterLightCardEditorLog, Warning, "Could not create new light card because LightCardEditorPtr was not valid.");
 		return;
 	}
 
@@ -1033,7 +1033,7 @@ void FDisplayClusterLightCardEditorViewportClient::CreateDrawnLightCard(const TA
 
 	if (!LightCard)
 	{
-		UE_LOG(DisplayClusterLightCardEditorLog, Warning, TEXT("Could not create new light card because AddNewLightCard failed."));
+		UE_LOGF(DisplayClusterLightCardEditorLog, Warning, "Could not create new light card because AddNewLightCard failed.");
 		return;
 	}
 

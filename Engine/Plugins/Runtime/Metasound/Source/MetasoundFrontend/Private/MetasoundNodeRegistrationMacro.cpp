@@ -91,7 +91,7 @@ namespace Metasound::Frontend
 			const FName ExpectedModule = Registry.GetOwningModuleName(InRegistryKey);
 			const bool bIsMatchingModuleInfo = (InModuleInfo.PluginName == ExpectedPlugin) && (InModuleInfo.ModuleName == ExpectedModule);
 
-			UE_CLOG(!bIsMatchingModuleInfo, LogMetaSound, Error, TEXT("Owning Module Info does not match between registration and unregistration of node %s. Expected unregistration to come from plugin %s and module %s, but encountered it from plugin %s and module %s"), *InRegistryKey.ToString(), *ExpectedPlugin.ToString(), *ExpectedModule.ToString(), *InModuleInfo.PluginName.ToString(), *InModuleInfo.ModuleName.ToString());
+			UE_CLOGF(!bIsMatchingModuleInfo, LogMetaSound, Error, "Owning Module Info does not match between registration and unregistration of node %ls. Expected unregistration to come from plugin %ls and module %ls, but encountered it from plugin %ls and module %ls", *InRegistryKey.ToString(), *ExpectedPlugin.ToString(), *ExpectedModule.ToString(), *InModuleInfo.PluginName.ToString(), *InModuleInfo.ModuleName.ToString());
 		}
 #endif
 

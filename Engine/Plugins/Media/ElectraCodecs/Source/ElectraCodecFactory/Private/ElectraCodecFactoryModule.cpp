@@ -60,7 +60,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogElectraCodecFactory, Warning, TEXT("The standard ElectraDecoders module was not loaded correctly. Decoders may not be available."));
+			UE_LOGF(LogElectraCodecFactory, Warning, "The standard ElectraDecoders module was not loaded correctly. Decoders may not be available.");
 		}
 	}
 
@@ -174,7 +174,7 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraCodecFactoryModule
 	}
 	else
 	{
-		UE_LOG(LogElectraCodecFactory, Warning, TEXT("GetBestDecoderFactoryForFormat() handles only video and audio at the moment."));
+		UE_LOGF(LogElectraCodecFactory, Warning, "GetBestDecoderFactoryForFormat() handles only video and audio at the moment.");
 		return nullptr;
 	}
 }

@@ -34,21 +34,21 @@ void UAvaRCSequenceBehaviorNode::OnPassed(URCBehaviour* InBehavior) const
 	ULevel* const Level = InBehavior ? InBehavior->GetTypedOuter<ULevel>() : nullptr;
 	if (!Level)
 	{
-		UE_LOG(LogAva, Error, TEXT("Sequence behavior failed. Behavior node %s could not find a valid outer level."), *GetFullName())
+		UE_LOGF(LogAva, Error, "Sequence behavior failed. Behavior node %ls could not find a valid outer level.", *GetFullName())
 		return;
 	}
 
 	const UAvaSequenceSubsystem* const SequenceSubsystem = UAvaSequenceSubsystem::Get(Level);
 	if (!SequenceSubsystem)
 	{
-		UE_LOG(LogAva, Error, TEXT("Sequence behavior failed. Behavior node %s could not find a valid sequence subsystem."), *GetFullName())
+		UE_LOGF(LogAva, Error, "Sequence behavior failed. Behavior node %ls could not find a valid sequence subsystem.", *GetFullName())
 		return;
 	}
 
 	IAvaSequencePlaybackObject* const PlaybackObject = SequenceSubsystem->FindPlaybackObject(Level);
 	if (!PlaybackObject)
 	{
-		UE_LOG(LogAva, Error, TEXT("Sequence behavior failed. Behavior node %s could not find a valid playback object."), *GetFullName());
+		UE_LOGF(LogAva, Error, "Sequence behavior failed. Behavior node %ls could not find a valid playback object.", *GetFullName());
 		return;
 	}
 
@@ -71,7 +71,7 @@ void UAvaRCSequenceBehaviorNode::OnPassed(URCBehaviour* InBehavior) const
 		break;
 
 	default:
-		UE_LOG(LogAva, Error, TEXT("Sequence behavior failed. Behavior node %s does not have a valid sequence action."), *GetFullName())
+		UE_LOGF(LogAva, Error, "Sequence behavior failed. Behavior node %ls does not have a valid sequence action.", *GetFullName())
 		break;
 	}
 }

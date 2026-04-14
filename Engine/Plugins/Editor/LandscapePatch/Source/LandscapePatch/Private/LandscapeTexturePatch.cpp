@@ -118,8 +118,8 @@ namespace LandscapeTexturePatchLocals
 			|| !IsInsideHeightmap(PatchTextureSizeX-1, 0)
 			|| !IsInsideHeightmap(PatchTextureSizeX-1, PatchTextureSizeY-1))
 		{
-			UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::Reinitialize: Part or all of the patch was outside "
-				"a region of landscape being rendered. Reinitialization might not work be fully supported here."));
+			UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::Reinitialize: Part or all of the patch was outside "
+				"a region of landscape being rendered. Reinitialization might not work be fully supported here.");
 		}
 	}
 
@@ -143,7 +143,7 @@ namespace LandscapeTexturePatchLocals
 			// The alpha texture can be invalid but cannot be a virtual texture
 			if (InAlphaSettings.AlphaTextureAsset && InAlphaSettings.AlphaTextureAsset->VirtualTextureStreaming != 0)
 			{
-				UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::GetTexturePatchAlphaResource: Virtual textures are not supported. "));
+				UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::GetTexturePatchAlphaResource: Virtual textures are not supported. ");
 				return;
 			}
 			PatchAlphaUObject = InAlphaSettings.AlphaTextureAsset;
@@ -521,7 +521,7 @@ UTextureRenderTarget2D* ULandscapeTexturePatch::ApplyToHeightmap(UE::Landscape::
 	case ELandscapeTexturePatchSourceMode::TextureAsset:
 		if (IsValid(HeightTextureAsset) && HeightTextureAsset->VirtualTextureStreaming != 0)
 		{
-			UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::ApplyToHeightmap: Invalid texture. Virtual textures are not supported. "));
+			UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::ApplyToHeightmap: Invalid texture. Virtual textures are not supported. ");
 			return InCombinedResult;
 		}
 		PatchUObject = HeightTextureAsset;
@@ -646,7 +646,7 @@ void ULandscapeTexturePatch::ApplyToWeightmap(UE::Landscape::EditLayers::FRender
 	case ELandscapeTexturePatchSourceMode::TextureAsset:
 		if (IsValid(PatchInfo->TextureAsset) && PatchInfo->TextureAsset->VirtualTextureStreaming != 0)
 		{
-			UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::ApplyToWeightmap: Invalid texture. Virtual textures are not supported. "));
+			UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::ApplyToWeightmap: Invalid texture. Virtual textures are not supported. ");
 			return;
 		}
 		PatchUObject = PatchInfo->TextureAsset;
@@ -987,19 +987,19 @@ void ULandscapeTexturePatch::RequestReinitializeHeight()
 #if WITH_EDITOR
 	if (!Super::IsEnabled())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::ReinitializeHeight: Cannot reinitialize while disabled."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeHeight: Cannot reinitialize while disabled.");
 		return;
 	}
 
 	if (!Landscape.IsValid())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::ReinitializeHeight: No associated landscape to initialize from."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeHeight: No associated landscape to initialize from.");
 		return;
 	}
 
 	if (!GetBoundEditLayer())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::ReinitializeHeight: Not bound to landscape (via edit layer)."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeHeight: Not bound to landscape (via edit layer).");
 		return;
 	}
 
@@ -1021,19 +1021,19 @@ void ULandscapeTexturePatch::RequestReinitializeWeights()
 #if WITH_EDITOR
 	if (!Super::IsEnabled())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::ReinitializeWeights: Cannot reinitialize while disabled."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeWeights: Cannot reinitialize while disabled.");
 		return;
 	}
 
 	if (!Landscape.IsValid())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::ReinitializeWeights: No associated landscape to initialize from."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeWeights: No associated landscape to initialize from.");
 		return;
 	}
 
 	if (!GetBoundEditLayer())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::ReinitializeWeights: Not bound to landscape (via edit layer)."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::ReinitializeWeights: Not bound to landscape (via edit layer).");
 		return;
 	}
 
@@ -1110,7 +1110,7 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 
 	if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureAsset)
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch: Cannot reinitialize height patch when source mode is an external texture."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch: Cannot reinitialize height patch when source mode is an external texture.");
 		return;
 	}
 
@@ -1230,7 +1230,7 @@ void ULandscapeTexturePatch::ReinitializeHeight(UTextureRenderTarget2D* InCombin
 	}
 	else
 	{
-		UE_LOG(LogLandscapePatch, Error, TEXT("Couldn't copy heightmap render target to internal texture: %s"), *ErrorMessage.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "Couldn't copy heightmap render target to internal texture: %ls", *ErrorMessage.ToString());
 	}
 	InternalTexture->UpdateResource();
 
@@ -1259,7 +1259,7 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 	if (PatchInfo->SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset)
 	{
 		const FString LayerNameString = PatchInfo->WeightmapLayerName.ToString();
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch: Cannot initialize weight layer %s because source mode is an external texture."), *LayerNameString);
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch: Cannot initialize weight layer %ls because source mode is an external texture.", *LayerNameString);
 		return;
 	}
 
@@ -1643,14 +1643,14 @@ void ULandscapeTexturePatch::SnapToLandscape()
 	FVector PatchScale = GetComponentTransform().GetScale3D();
 	if (LandscapeScale.X == 0 || LandscapeScale.Y == 0)
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::SnapToLandscape: Landscape target "
-			"for patch had a zero scale in one of the dimensions. Skipping aligning position."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::SnapToLandscape: Landscape target "
+			"for patch had a zero scale in one of the dimensions. Skipping aligning position.");
 		return;
 	}
 	if (PatchScale.X == 0 || PatchScale.Y == 0)
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::SnapToLandscape: Patch "
-			"had a zero scale in one of the dimensions. Skipping aligning position."));
+		UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::SnapToLandscape: Patch "
+			"had a zero scale in one of the dimensions. Skipping aligning position.");
 		return;
 	}
 
@@ -2256,7 +2256,7 @@ void ULandscapeTexturePatch::SetHeightTextureAsset(UTexture* TextureIn)
 {
 	if (TextureIn && TextureIn->VirtualTextureStreaming != 0)
 	{
-		UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::SetHeightTextureAsset: Invalid texture. Virtual textures are not supported."));
+		UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::SetHeightTextureAsset: Invalid texture. Virtual textures are not supported.");
 		return;
 	}
 	HeightTextureAsset = TextureIn;
@@ -2616,7 +2616,7 @@ void ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset(const FName& InWeig
 {
 	if (InTexture && InTexture->VirtualTextureStreaming != 0)
 	{
-		UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %s."), *InWeightmapLayerName.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::SetWeightPatchAlphaTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %ls.", *InWeightmapLayerName.ToString());
 		return;
 	}
 
@@ -2761,7 +2761,7 @@ const FLandscapeTexturePatchTextureTransform& ULandscapeTexturePatch::GetWeightP
 	}
 
 	// There is no default texture transform for all weight patches (Only the alpha texture is overridable). Log an explicit error here
-	UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::GetWeightPatchTextureTransform: Unable to get transform data for weight layer %s. The weight patch transform will fallback to the height texture patch transform."), *InWeightmapLayerName.ToString());
+	UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::GetWeightPatchTextureTransform: Unable to get transform data for weight layer %ls. The weight patch transform will fallback to the height texture patch transform.", *InWeightmapLayerName.ToString());
 	return HeightTextureUVTransform;
 }
 
@@ -2874,13 +2874,13 @@ TObjectPtr<ULandscapeWeightPatchTextureInfo> ULandscapeTexturePatch::GetWeightPa
 
 	if (FoundPatches.IsEmpty())
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("%s: Unable to find weightmap patch for weightmap layer name %s"), DebugLogName, *LayerNameString);
+		UE_LOGF(LogLandscapePatch, Warning, "%ls: Unable to find weightmap patch for weightmap layer name %ls", DebugLogName, *LayerNameString);
 		return nullptr;
 	}
 
 	if (FoundPatches.Num() > 1)
 	{
-		UE_LOG(LogLandscapePatch, Warning, TEXT("%s found more than one patch using the same weightmap layer name %s. BP functions will return the first matching weight patch only!"), DebugLogName, *LayerNameString);
+		UE_LOGF(LogLandscapePatch, Warning, "%ls found more than one patch using the same weightmap layer name %ls. BP functions will return the first matching weight patch only!", DebugLogName, *LayerNameString);
 	}
 
 	return FoundPatches[0];
@@ -2948,7 +2948,7 @@ void ULandscapeTexturePatch::SetWeightPatchTextureAsset(const FName& InWeightmap
 {
 	if (TextureIn && TextureIn->VirtualTextureStreaming != 0)
 	{
-		UE_LOG(LogLandscapePatch, Error, TEXT("ULandscapeTexturePatch::SetWeightPatchTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %s."), *InWeightmapLayerName.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "ULandscapeTexturePatch::SetWeightPatchTextureAsset: Invalid texture. Virtual textures are not supported. Weightmap Layer Name %ls.", *InWeightmapLayerName.ToString());
 		return;
 	}
 
@@ -2959,7 +2959,7 @@ void ULandscapeTexturePatch::SetWeightPatchTextureAsset(const FName& InWeightmap
 	}
 
 	const FString LayerNameString = InWeightmapLayerName.ToString();
-	UE_LOG(LogLandscapePatch, Warning, TEXT("ULandscapeTexturePatch::SetWeightPatchTextureAsset: Unable to find data for weight layer %s"), *LayerNameString);
+	UE_LOGF(LogLandscapePatch, Warning, "ULandscapeTexturePatch::SetWeightPatchTextureAsset: Unable to find data for weight layer %ls", *LayerNameString);
 }
 
 void ULandscapeTexturePatch::SetWeightPatchBlendModeOverride(const FName& InWeightmapLayerName, ELandscapeTexturePatchBlendMode BlendModeIn)

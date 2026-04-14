@@ -902,7 +902,7 @@ private:
 									PPF_None,
 									nullptr);
 
-								UE_LOG(LogRigVM, Display, TEXT("Adding slice %d for Property '%s', defaulting to '%s'."),
+								UE_LOGF(LogRigVM, Display, "Adding slice %d for Property '%ls', defaulting to '%ls'.",
 									InSliceIndex,
 									*ArrayProperty->GetName(),
 									*DefaultValue
@@ -928,7 +928,7 @@ private:
 			// 	PPF_None,
 			// 	nullptr);
 			//
-			// UE_LOG(LogRigVM, Display, TEXT("Getting slice %d for Property '%s', currently '%s'."),
+			// UE_LOGF(LogRigVM, Display, "Getting slice %d for Property '%ls', currently '%ls'.",
 			// 	InSliceIndex,
 			// 	*ArrayProperty->GetName(),
 			// 	*DefaultValue

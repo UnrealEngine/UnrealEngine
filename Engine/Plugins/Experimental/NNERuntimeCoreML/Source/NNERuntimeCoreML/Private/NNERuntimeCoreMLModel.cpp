@@ -158,7 +158,7 @@ namespace Detail
 		
 		if (FeatureDictionary == nullptr)
 		{
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Invalid feature dictionary for model %s. Was nullptr expecting a valid dictionary."), *Context);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Invalid feature dictionary for model %ls. Was nullptr expecting a valid dictionary.", *Context);
 			return false;
 		}
 
@@ -169,14 +169,14 @@ namespace Detail
 			
 			if (FeatureDescription.optional)
 			{
-				UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Optional feature are not supported but %s feature %s is optional."), *Context, *FeatureName);
+				UE_LOGF(LogNNERuntimeCoreML, Error, "Optional feature are not supported but %ls feature %ls is optional.", *Context, *FeatureName);
 				TensorDescs.Reset();
 				FeatureNames.Reset();
 				return false;
 			}
 			if (FeatureDescription.type != MLFeatureTypeMultiArray)
 			{
-				UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Plugin is experimental: Only MultiArray are supported at the moment but %s feature %s is not"), *Context, *FeatureName);
+				UE_LOGF(LogNNERuntimeCoreML, Error, "Plugin is experimental: Only MultiArray are supported at the moment but %ls feature %ls is not", *Context, *FeatureName);
 				TensorDescs.Reset();
 				FeatureNames.Reset();
 				return false;
@@ -195,7 +195,7 @@ namespace Detail
 			{
 				if (AreUndefinedShapesAnError)
 				{
-					UE_LOG(LogNNERuntimeCoreML, Error, TEXT("MultiArray features need to define a shape but %s feature %s does not"), *Context, *FeatureName);
+					UE_LOGF(LogNNERuntimeCoreML, Error, "MultiArray features need to define a shape but %ls feature %ls does not", *Context, *FeatureName);
 					TensorDescs.Reset();
 					FeatureNames.Reset();
 					return false;
@@ -261,7 +261,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 
 	if (InInputShapes.Num() != InputSymbolicTensors.Num())
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Number of input shapes does not match number of input tensors"));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Number of input shapes does not match number of input tensors");
 		return FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus::Fail;
 	}
 
@@ -270,7 +270,7 @@ FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus FModelInstanceCoreMLBase<In
 		const NNE::FTensorDesc SymbolicDesc = InputSymbolicTensors[i];
 		if (!InInputShapes[i].IsCompatibleWith(SymbolicDesc.GetShape()))
 		{
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Input shape does not match input tensor %s of index %d"), *SymbolicDesc.GetName(), i);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Input shape does not match input tensor %ls of index %d", *SymbolicDesc.GetName(), i);
 			return FModelInstanceCoreMLCpu::ESetInputTensorShapesStatus::Fail;
 		}
 	}
@@ -302,7 +302,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	
 	if (InputTensorShapes.IsEmpty())
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Input shapes are not set, please call SetInputTensorShapes."));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Input shapes are not set, please call SetInputTensorShapes.");
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 
@@ -310,13 +310,13 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 
 	if (InInputBindings.Num() != InputTensorShapes.Num())
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Input bindings need to match input tensor descriptor count (got %d, expected %d)."), InInputBindings.Num(), InputTensorShapes.Num());
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Input bindings need to match input tensor descriptor count (got %d, expected %d).", InInputBindings.Num(), InputTensorShapes.Num());
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 
 	if (!InOutputBindings.IsEmpty() && InOutputBindings.Num() != OutputFeatureNames.Num())
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Output binding can be empty or needs to match output feature count (got %d, expected %d)."), InOutputBindings.Num(), OutputFeatureNames.Num());
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Output binding can be empty or needs to match output feature count (got %d, expected %d).", InOutputBindings.Num(), OutputFeatureNames.Num());
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 	
@@ -343,7 +343,7 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 		if (ErrorCreatingInput != nullptr)
 		{
 			FString Error = [ErrorCreatingInput localizedDescription];
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to create the input (%s)"), *Error);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to create the input (%ls)", *Error);
 			return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 		}
 		
@@ -362,12 +362,12 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 	if (ErrorRunningInference != nullptr)
 	{
 		FString Error = [ErrorRunningInference localizedDescription];
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to run inference (%s)"), *Error);
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to run inference (%ls)", *Error);
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 	if (!OutFeatureProvider) 
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("No output feature provider was returned"));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "No output feature provider was returned");
 		return FModelInstanceCoreMLCpu::ERunSyncStatus::Fail;
 	}
 	
@@ -420,7 +420,7 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	FModelData CoreMLModelData;
 	if (!CoreMLModelData.Load(ModelData))
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to read model data."));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to read model data.");
 		return false;
 	}
 
@@ -434,7 +434,7 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 		if (!FFileHelper::SaveArrayToFile(CoreMLModelData.FileDataView, *Filepath))
 		{
 			IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not write model to disk at path %s."), *Filepath);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Could not write model to disk at path %ls.", *Filepath);
 			return false;
 		}
 	}
@@ -446,7 +446,7 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 			if (!PlatformFile.DeleteDirectoryRecursively(*Filepath))
 			{
-				UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to delete directory %s"), *Filepath);
+				UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to delete directory %ls", *Filepath);
 				return false;
 			}
 		}
@@ -454,7 +454,7 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 		if (!SaveArrayToDirectory(CoreMLModelData.FileDataView, *Filepath))
 		{
 			IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
-			UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not write model to disk at path %s."), *Filepath);
+			UE_LOGF(LogNNERuntimeCoreML, Error, "Could not write model to disk at path %ls.", *Filepath);
 			return false;
 		}
 	}
@@ -472,12 +472,12 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	{
 		IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true);
 		FString Error = [ErrorCompilationObj localizedDescription];
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to compile model (%s)"), *Error);
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to compile model (%ls)", *Error);
 		return false;
 	}
 	if (!IFileManager::Get().DeleteDirectory(*TempDirForModel, false, true))
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Could not cleanup model temp directory %s."), *TempDirForModel);
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Could not cleanup model temp directory %ls.", *TempDirForModel);
 	}
 
 	// Create the model instance from the compiled model.
@@ -491,7 +491,7 @@ bool FModelInstanceCoreMLBase<InstanceType>::Init(TConstArrayView64<uint8> Model
 	if (ErrorCreationObj != nullptr)
 	{
 		FString Error = [ErrorCreationObj localizedDescription];
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Failed to make an instance from compiled model (%s)"), *Error);
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Failed to make an instance from compiled model (%ls)", *Error);
 		return false;
 	}
 	
@@ -529,7 +529,7 @@ TSharedPtr<NNE::IModelInstanceCPU> FModelCoreMLCpu::CreateModelInstanceCPU()
 	
 	if (!IsModelInitialized)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot initialize model instance"));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot initialize model instance");
 		return TSharedPtr<NNE::IModelInstanceCPU>();
 	}
 
@@ -543,7 +543,7 @@ TSharedPtr<NNE::IModelInstanceGPU> FModelCoreMLGpu::CreateModelInstanceGPU()
 	
 	if (!IsModelInitialized)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot initialize model instance"));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot initialize model instance");
 		return TSharedPtr<NNE::IModelInstanceGPU>();
 	}
 
@@ -557,7 +557,7 @@ TSharedPtr<NNE::IModelInstanceNPU> FModelCoreMLNpu::CreateModelInstanceNPU()
 	
 	if (!IsModelInitialized)
 	{
-		UE_LOG(LogNNERuntimeCoreML, Error, TEXT("Cannot initialize model instance"));
+		UE_LOGF(LogNNERuntimeCoreML, Error, "Cannot initialize model instance");
 		return TSharedPtr<NNE::IModelInstanceNPU>();
 	}
 

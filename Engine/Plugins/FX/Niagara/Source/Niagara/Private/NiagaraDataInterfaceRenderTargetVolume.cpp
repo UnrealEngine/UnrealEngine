@@ -522,7 +522,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::InitPerInstanceData(void* PerInsta
 	{
 		if (bValidGpuDataInterface)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("NDIRTVolume failed to find a render target format that supports UAV store"));
+			UE_LOGF(LogNiagara, Warning, "NDIRTVolume failed to find a render target format that supports UAV store");
 			return false;
 		}
 		return true;
@@ -690,7 +690,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheWriteFrame(UObject* Storag
 				
 				if (!Success)
 				{
-					UE_LOG(LogNiagara, Error, TEXT("Cannot create SVT for volume render target"));
+					UE_LOGF(LogNiagara, Error, "Cannot create SVT for volume render target");
 
 					return false;
 				}
@@ -732,7 +732,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::SimCacheReadFrame(const FNiagaraSi
 
 	if (ReadContext.GetOptionalStorageObject<UVolumeCache>())
 	{
-		UE_LOG(LogNiagara, Error, TEXT("vdb caches are no longer supported.  Regenerate your Sim Cache, which will use SVT to store volume data."));
+		UE_LOGF(LogNiagara, Error, "vdb caches are no longer supported.  Regenerate your Sim Cache, which will use SVT to store volume data.");
 
 	}
 	else if (UAnimatedSparseVolumeTexture* SVT = ReadContext.GetOptionalStorageObject<UAnimatedSparseVolumeTexture>())
@@ -913,7 +913,7 @@ void UNiagaraDataInterfaceRenderTargetVolume::VMSetSize(FVectorVMExternalFunctio
 
 			if (bInheritUserParameterSettings && InstData->RTUserParamBinding.GetValue<UTextureRenderTargetVolume>())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Overriding inherited volume render target size"));
+				UE_LOGF(LogNiagara, Warning, "Overriding inherited volume render target size");
 			}
 		}		
 	}
@@ -974,7 +974,7 @@ void UNiagaraDataInterfaceRenderTargetVolume::VMSetFormat(FVectorVMExternalFunct
 
 			if (bInheritUserParameterSettings && InstData->RTUserParamBinding.GetValue<UTextureRenderTargetVolume>())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Overriding inherited volume render target format"));
+				UE_LOGF(LogNiagara, Warning, "Overriding inherited volume render target format");
 			}
 		}
 	}
@@ -1016,7 +1016,7 @@ bool UNiagaraDataInterfaceRenderTargetVolume::PerInstanceTick(void* PerInstanceD
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("RenderTarget UserParam is required but invalid."));
+			UE_LOGF(LogNiagara, Error, "RenderTarget UserParam is required but invalid.");
 		}
 	}
 		

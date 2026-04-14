@@ -186,7 +186,7 @@ void UMusicClockComponent::CreateClockDriver()
 
 	if (!ClockDriver)
 	{
-		UE_LOG(LogMusicClock, Error, TEXT("Failed to create clock driver as configured for component '%s', falling back to wall clock"), *GetNameSafe(this));
+		UE_LOGF(LogMusicClock, Error, "Failed to create clock driver as configured for component '%ls', falling back to wall clock", *GetNameSafe(this));
 		ConnectToWallClock();
 	}
 }
@@ -244,14 +244,14 @@ void UMusicClockComponent::ConnectToCustomClock()
 	const FMusicClockSettingsBase* Settings = MusicClockSettings.GetPtr<FMusicClockSettingsBase>();
 	if (!Settings)
 	{
-		UE_LOG(LogMusicClock, Error, TEXT("Invalid settings for custom clock driver on component '%s'"), *GetNameSafe(this));
+		UE_LOGF(LogMusicClock, Error, "Invalid settings for custom clock driver on component '%ls'", *GetNameSafe(this));
 		return;
 	}
 
 	ClockDriver = Settings->MakeInstance(this);
 	if (!ClockDriver)
 	{
-		UE_LOG(LogMusicClock, Error, TEXT("Failed to create custom clock driver on component '%s'"), *GetNameSafe(this));
+		UE_LOGF(LogMusicClock, Error, "Failed to create custom clock driver on component '%ls'", *GetNameSafe(this));
 		return;
 	}
 
@@ -391,7 +391,7 @@ void UMusicClockComponent::SetTempoMapForWallClock(UMidiFile* InTempoMap)
 	TempoMap = InTempoMap;
 	if (ClockDriver)
 	{
-		UE_LOG(LogMusicClock, Log, TEXT("Tempo Maps have changed! Clock requires restart"));
+		UE_LOGF(LogMusicClock, Log, "Tempo Maps have changed! Clock requires restart");
 	}
 }
 

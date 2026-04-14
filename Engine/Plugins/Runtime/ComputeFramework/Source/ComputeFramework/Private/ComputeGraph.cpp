@@ -1128,19 +1128,19 @@ void UComputeGraph::CacheShadersForResource(
 	{
 		if (bIsDefault)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogComputeFramework,
 				Fatal,
-				TEXT("Failed to compile default FComputeKernelResource [%s] for platform [%s]!"),
+				"Failed to compile default FComputeKernelResource [%ls] for platform [%ls]!",
 				*KernelResource->GetFriendlyName(),
 				*LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString()
 			);
 		}
 
-		UE_LOG(
+		UE_LOGF(
 			LogComputeFramework,
 			Warning,
-			TEXT("Failed to compile FComputeKernelResource [%s] for platform [%s]."),
+			"Failed to compile FComputeKernelResource [%ls] for platform [%ls].",
 			*KernelResource->GetFriendlyName(),
 			*LegacyShaderPlatformToShaderFormat(ShaderPlatform).ToString()
 		);

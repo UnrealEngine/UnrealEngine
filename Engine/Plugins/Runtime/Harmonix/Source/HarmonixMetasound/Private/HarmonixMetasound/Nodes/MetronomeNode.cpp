@@ -392,8 +392,8 @@ namespace HarmonixMetasound::Nodes::MetronomeNode
 			}
 			else
 			{
-				UE_LOG(LogMetronomeNode, Warning, TEXT("Changing Time Sig. on looping metronome not supported." 
-					"Changing time signature will require changing loop length which is currently not supported."))
+				UE_LOGF(LogMetronomeNode, Warning, "Changing Time Sig. on looping metronome not supported." 
+					"Changing time signature will require changing loop length which is currently not supported.")
 			}
 		}
 

@@ -789,7 +789,7 @@ void UGameEngine::OnGameWindowClosed(const TSharedRef<SWindow>& WindowBeingClose
 #endif
 	{
 		// TEMP: Try to figure out missing SceneViewport during UGameEngine::OnGameWindowClosed
-		UE_LOG(LogEngine, Log, TEXT("UGameEngine::OnGameWindowClosed call stack:"));
+		UE_LOGF(LogEngine, Log, "UGameEngine::OnGameWindowClosed call stack:");
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Log);
 	}
 #endif

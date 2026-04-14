@@ -9,7 +9,7 @@ FSoundWaveProxyDecodeCacheDecoder::FSoundWaveProxyDecodeCacheDecoder(const FSoun
 	CompressedAudioInfo = TUniquePtr<ICompressedAudioInfo>(IAudioInfoFactoryRegistry::Get().Create(Format, InWaveProxy->GetFName()));
 	if (!CompressedAudioInfo)
 	{
-		UE_LOG(LogAudio, Error, TEXT("FSoundWaveProxyDecodeCacheDecoder::FSoundWaveProxyDecodeCacheDecoder() Failed to create a compressed audio info struct for format %s"), *Format.ToString());
+		UE_LOGF(LogAudio, Error, "FSoundWaveProxyDecodeCacheDecoder::FSoundWaveProxyDecodeCacheDecoder() Failed to create a compressed audio info struct for format %ls", *Format.ToString());
 	}
 	// Need to do this to make sure the wrapper of concrete implementations functions correctly
 	NumChannels = InWaveProxy->GetNumChannels();

@@ -157,7 +157,7 @@ void FPartyPlatformSessionManager::CreateMonitor(USocialParty& Party)
 
 bool FPartyPlatformSessionManager::FindSession(const USocialUser& User, const FOnFindSessionAttemptComplete& OnAttemptComplete)
 {
-	UE_LOG(LogParty, Log, TEXT("FPartyPlatformSessionManager finding party platform session of user [%s]"), *User.GetDisplayName());
+	UE_LOGF(LogParty, Log, "FPartyPlatformSessionManager finding party platform session of user [%ls]", *User.GetDisplayName());
 
 	FSessionId SessionId;
 	FUniqueNetIdRepl UserPlatformId;
@@ -175,7 +175,7 @@ bool FPartyPlatformSessionManager::FindSession(const USocialUser& User, const FO
 
 bool FPartyPlatformSessionManager::FindSession(const FPartyPlatformSessionInfo& SessionInfo, const FOnFindSessionAttemptComplete& OnAttemptComplete)
 {
-	UE_LOG(LogParty, Log, TEXT("FPartyPlatformSessionManager finding party platform session [%s]"), *SessionInfo.ToDebugString());
+	UE_LOGF(LogParty, Log, "FPartyPlatformSessionManager finding party platform session [%ls]", *SessionInfo.ToDebugString());
 
 	const USocialToolkit* SocialToolkit = SocialManager.GetFirstLocalUserToolkit();
 	check(SocialToolkit);
@@ -219,7 +219,7 @@ bool FPartyPlatformSessionManager::FindSessionInternal(const FSessionId& Session
 				float DelaySeconds = FMath::Max(0.f, PlatformSessionFindDelay);
 				if (DelaySeconds > 0.f || ForcePlatformSessionFindFailure != 0)
 				{
-					UE_LOG(LogParty, Warning, TEXT("PartyPlatformSessionMonitor adding artificial delay of %0.2fs to session find attempt"), DelaySeconds);
+					UE_LOGF(LogParty, Warning, "PartyPlatformSessionMonitor adding artificial delay of %0.2fs to session find attempt", DelaySeconds);
 
 					TWeakPtr<FPartyPlatformSessionManager> AsWeakPtr = SharedThis(this);
 					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
@@ -230,7 +230,7 @@ bool FPartyPlatformSessionManager::FindSessionInternal(const FSessionId& Session
 							{
 								if (ForcePlatformSessionFindFailure != 0)
 								{
-									UE_LOG(LogParty, Warning, TEXT("Forcing session find failure"));
+									UE_LOGF(LogParty, Warning, "Forcing session find failure");
 									ProcessCompletedSessionSearch(SocialManager.GetFirstLocalUserNum(), false, FOnlineSessionSearchResult(), SessionIdString, SessionOwnerId, OnAttemptComplete);
 								}
 								else
@@ -248,7 +248,7 @@ bool FPartyPlatformSessionManager::FindSessionInternal(const FSessionId& Session
 			}
 			else
 			{
-				UE_LOG(LogParty, Warning, TEXT("PartyPlatformSessionMonitor could not create a session id from string [%s]"), *SessionIdString);
+				UE_LOGF(LogParty, Warning, "PartyPlatformSessionMonitor could not create a session id from string [%ls]", *SessionIdString);
 			}
 		}
 	}
@@ -257,7 +257,7 @@ bool FPartyPlatformSessionManager::FindSessionInternal(const FSessionId& Session
 
 void FPartyPlatformSessionManager::HandleFindSessionByIdComplete(int32 LocalUserNum, bool bWasSuccessful, const FOnlineSessionSearchResult& FoundSession, FSessionId SessionId, FUniqueNetIdRepl SessionOwnerId, FOnFindSessionAttemptComplete OnAttemptComplete)
 {
-	UE_LOG(LogParty, Log, TEXT("FPartyPlatformSessionManager completed attempt to find platform session [%s] of user [%s] by SessionId with result [%d]"), *SessionId, *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful);
+	UE_LOGF(LogParty, Log, "FPartyPlatformSessionManager completed attempt to find platform session [%ls] of user [%ls] by SessionId with result [%d]", *SessionId, *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful);
 
 	if (bWasSuccessful && FoundSession.IsSessionInfoValid())
 	{
@@ -272,7 +272,7 @@ void FPartyPlatformSessionManager::HandleFindSessionByIdComplete(int32 LocalUser
 		// Only attempt again if we haven't already tried getting an updated friends list (to prevent looping)
 		if (!bHasAlreadyRequeriedPSNFriends)
 		{
-			UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionManager failed to find PSN party session, requerying PSN friends list now."));
+			UE_LOGF(LogParty, Log, "PartyPlatformSessionManager failed to find PSN party session, requerying PSN friends list now.");
 
 			bHasAlreadyRequeriedPSNFriends = true;
 			Online::GetFriendsInterfaceChecked(SocialManager.GetWorld(), USocialManager::GetSocialOssName(ESocialSubsystem::Platform))->ReadFriendsList(LocalUserNum, EFriendsLists::ToString(EFriendsLists::Default), FOnReadFriendsListComplete::CreateSP(this, &FPartyPlatformSessionManager::HandleReadPSNFriendsListComplete, SessionId, SessionOwnerId, OnAttemptComplete));
@@ -299,14 +299,14 @@ void FPartyPlatformSessionManager::ProcessCompletedSessionSearch(int32 LocalUser
 	bHasAlreadyRequeriedPSNFriends = false;
 #endif
 
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionManager has fully completed its search for session [%s] associated with user [%s] with result [%d]"), *SessionId, *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful);
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionManager has fully completed its search for session [%ls] associated with user [%ls] with result [%d]", *SessionId, *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful);
 	OnAttemptComplete.ExecuteIfBound(bWasSuccessful, FoundSession);
 }
 
 #if PARTY_PLATFORM_SESSIONS_PSN
 void FPartyPlatformSessionManager::HandleReadPSNFriendsListComplete(int32 LocalUserNum, bool bWasSuccessful, const FString& ListName, const FString& ErrorStr, FSessionId OriginalSessionId, FUniqueNetIdRepl SessionOwnerId, FOnFindSessionAttemptComplete OnAttemptComplete)
 {
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionManager completed requery of the PSN friends list for user [%s] with result [%d] and Error [%s]"), *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful, *ErrorStr);
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionManager completed requery of the PSN friends list for user [%ls] with result [%d] and Error [%ls]", *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful, *ErrorStr);
 
 	if (bWasSuccessful)
 	{
@@ -332,7 +332,7 @@ void FPartyPlatformSessionManager::HandleReadPSNFriendsListComplete(int32 LocalU
 
 void FPartyPlatformSessionManager::HandleFindFriendSessionsComplete(int32 LocalUserNum, bool bWasSuccessful, const TArray<FOnlineSessionSearchResult>& FoundSessions, FSessionId SessionId, FUniqueNetIdRepl SessionOwnerId, FOnFindSessionAttemptComplete OnAttemptComplete)
 {
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionManager found [%d] sessions searching by friend ID [%s] (bWasSuccessful=%d)"), FoundSessions.Num(), *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful);
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionManager found [%d] sessions searching by friend ID [%ls] (bWasSuccessful=%d)", FoundSessions.Num(), *SessionOwnerId.ToDebugString(), (int32)bWasSuccessful);
 
 	GetSessionInterface()->ClearOnFindFriendSessionCompleteDelegates(LocalUserNum, this);
 
@@ -408,7 +408,7 @@ FPartyPlatformSessionMonitor::~FPartyPlatformSessionMonitor()
 {
 	if (ShutdownState != EMonitorShutdownState::Complete)
 	{
-		UE_LOG(LogParty, Error, TEXT("PartyPlatformSessionMonitor instance is being destructed without properly shutting down. Undesired and inaccurate session membership will result!"));
+		UE_LOGF(LogParty, Error, "PartyPlatformSessionMonitor instance is being destructed without properly shutting down. Undesired and inaccurate session membership will result!");
 
 		if (ShutdownState == EMonitorShutdownState::None)
 		{
@@ -447,7 +447,7 @@ void FPartyPlatformSessionMonitor::EvaluateCurrentSession()
 		const FSessionId TrueSessionId = Session->GetSessionIdStr();
 		if (ReplicatedSessionId != TrueSessionId && ensure(DoesLocalUserOwnPlatformSession()))
 		{
-			UE_CLOG(!ReplicatedSessionId.IsEmpty(), LogParty, Warning, TEXT("PartyPlatformSessionMonitor: Local player's session [%s] does not match replicated session [%s]"), *TrueSessionId, *ReplicatedSessionId);
+			UE_CLOGF(!ReplicatedSessionId.IsEmpty(), LogParty, Warning, "PartyPlatformSessionMonitor: Local player's session [%ls] does not match replicated session [%ls]", *TrueSessionId, *ReplicatedSessionId);
 			LocalUserMember.GetMutableRepData().SetPlatformDataSessionId(TrueSessionId);
 		}
 	}
@@ -511,7 +511,7 @@ void FPartyPlatformSessionMonitor::Initialize()
 	check(MonitoredParty.IsValid());
 
 	USocialParty& Party = *MonitoredParty;
-	UE_LOG(LogParty, Log, TEXT("Initializing PartyPlatformSessionMonitor for party [%s]"), *Party.GetPartyId().ToDebugString());
+	UE_LOGF(LogParty, Log, "Initializing PartyPlatformSessionMonitor for party [%ls]", *Party.GetPartyId().ToDebugString());
 
 	Party.OnPartyMemberCreated().AddSP(this, &FPartyPlatformSessionMonitor::HandlePartyMemberCreated);
 	Party.OnPartyConfigurationChanged().AddSP(this, &FPartyPlatformSessionMonitor::HandlePartyConfigurationChanged);
@@ -531,7 +531,7 @@ void FPartyPlatformSessionMonitor::Initialize()
 
 void FPartyPlatformSessionMonitor::ShutdownInternal()
 {
-	UE_LOG(LogParty, Log, TEXT("Finalizing shutdown of PartyPlatformSessionMonitor for party of type [%d]"), PartyTypeId.GetValue());
+	UE_LOGF(LogParty, Log, "Finalizing shutdown of PartyPlatformSessionMonitor for party of type [%d]", PartyTypeId.GetValue());
 
 	if (RetryTickerHandle.IsValid())
 	{
@@ -562,7 +562,7 @@ void FPartyPlatformSessionMonitor::CreateSession(const FUniqueNetIdRepl& LocalUs
 		float DelaySeconds = FMath::Max(0.f, PlatformSessionCreationDelay);
 		if (DelaySeconds > 0.f || ForcePlatformSessionCreationFailure != 0)
 		{
-			UE_LOG(LogParty, Warning, TEXT("PartyPlatformSessionMonitor adding artificial delay of %0.2fs to session creation attempt"), DelaySeconds);
+			UE_LOGF(LogParty, Warning, "PartyPlatformSessionMonitor adding artificial delay of %0.2fs to session creation attempt", DelaySeconds);
 
 			TWeakPtr<FPartyPlatformSessionMonitor> AsWeakPtr = SharedThis(this);
 			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
@@ -573,7 +573,7 @@ void FPartyPlatformSessionMonitor::CreateSession(const FUniqueNetIdRepl& LocalUs
 					{
 						if (ForcePlatformSessionCreationFailure != 0)
 						{
-							UE_LOG(LogParty, Warning, TEXT("Forcing session creation failure"));
+							UE_LOGF(LogParty, Warning, "Forcing session creation failure");
 							HandleCreateSessionComplete(NAME_PartySession, false);
 						}
 						else
@@ -587,7 +587,7 @@ void FPartyPlatformSessionMonitor::CreateSession(const FUniqueNetIdRepl& LocalUs
 		}
 #endif
 		SessionInterface->CreateSession(*LocalUserPlatformId, NAME_PartySession, SessionSettings);
-		UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor creating session with the following parameters: "));
+		UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor creating session with the following parameters: ");
 		DumpSessionSettings(&SessionSettings);
 	}
 }
@@ -609,13 +609,13 @@ void FPartyPlatformSessionMonitor::AddLocalPlayerToSession(UPartyMember* PartyMe
 			const FUniqueNetIdRepl PartyMemberPlatformUniqueId = PartyMember->GetRepData().GetPlatformDataUniqueId();
 			if (PartyMemberPlatformUniqueId.IsValid())
 			{
-				UE_LOG(LogParty, Verbose, TEXT("AddLocalPlayerToSession: Registering player, PartyMember=%s PPUID=%s"), *PartyMember->ToDebugString(true), *PartyMemberPlatformUniqueId->ToDebugString());
+				UE_LOGF(LogParty, Verbose, "AddLocalPlayerToSession: Registering player, PartyMember=%ls PPUID=%ls", *PartyMember->ToDebugString(true), *PartyMemberPlatformUniqueId->ToDebugString());
 				SessionInterface->RegisterPlayer(Session->SessionName, *PartyMemberPlatformUniqueId, false);
 
 				SessionInterface->RegisterLocalPlayer(*PartyMemberPlatformUniqueId, Session->SessionName,
 					FOnRegisterLocalPlayerCompleteDelegate::CreateLambda([](const FUniqueNetId& UserId, EOnJoinSessionCompleteResult::Type Result)
 				{
-					UE_LOG(LogParty, Log, TEXT("AddLocalPlayerToSession: Complete User=%s Result=%s"), *UserId.ToDebugString(), LexToString(Result));
+					UE_LOGF(LogParty, Log, "AddLocalPlayerToSession: Complete User=%ls Result=%ls", *UserId.ToDebugString(), LexToString(Result));
 				}));
 			}
 		}
@@ -635,13 +635,13 @@ void FPartyPlatformSessionMonitor::RemoveLocalPlayerFromSession(UPartyMember* Pa
 			const FUniqueNetIdRepl PartyMemberPlatformUniqueId = PartyMember->GetRepData().GetPlatformDataUniqueId();
 			if (PartyMemberPlatformUniqueId.IsValid())
 			{
-				UE_LOG(LogParty, Verbose, TEXT("RemoveLocalPlayerFromSession: Unregistering player, PartyMember=%s PPUID=%s"), *PartyMember->ToDebugString(true), *PartyMemberPlatformUniqueId->ToDebugString());
+				UE_LOGF(LogParty, Verbose, "RemoveLocalPlayerFromSession: Unregistering player, PartyMember=%ls PPUID=%ls", *PartyMember->ToDebugString(true), *PartyMemberPlatformUniqueId->ToDebugString());
 				SessionInterface->UnregisterPlayer(Session->SessionName, *PartyMemberPlatformUniqueId);
 
 				SessionInterface->UnregisterLocalPlayer(*PartyMemberPlatformUniqueId, Session->SessionName,
 					FOnUnregisterLocalPlayerCompleteDelegate::CreateLambda([](const FUniqueNetId& UserId, const bool bWasSuccessful)
 				{
-					UE_LOG(LogParty, Log, TEXT("RemoveLocalPlayerFromSession: Complete User=%s bWasSuccessful=%s"), *UserId.ToDebugString(), *LexToString(bWasSuccessful));
+					UE_LOGF(LogParty, Log, "RemoveLocalPlayerFromSession: Complete User=%ls bWasSuccessful=%ls", *UserId.ToDebugString(), *LexToString(bWasSuccessful));
 				}));
 			}
 		}
@@ -666,7 +666,7 @@ void FPartyPlatformSessionMonitor::FindSession(const FPartyPlatformSessionInfo& 
 
 void FPartyPlatformSessionMonitor::JoinSession(const FOnlineSessionSearchResult& SessionSearchResult)
 {
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor joining platform session [%s]"), *SessionSearchResult.GetSessionIdStr());
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor joining platform session [%ls]", *SessionSearchResult.GetSessionIdStr());
 
 	const IOnlineSessionPtr& SessionInterface = SessionManager->GetSessionInterface();
 	const FUniqueNetIdRepl LocalUserPlatformId = SessionManager->GetLocalUserPlatformId();
@@ -685,7 +685,7 @@ void FPartyPlatformSessionMonitor::JoinSession(const FOnlineSessionSearchResult&
 	float DelaySeconds = FMath::Max(0.f, PlatformSessionJoinDelay);
 	if (DelaySeconds > 0.f || ForcePlatformSessionJoinFailure != 0)
 	{
-		UE_LOG(LogParty, Warning, TEXT("Adding artificial delay of %0.2fs to session join attempt"), DelaySeconds);
+		UE_LOGF(LogParty, Warning, "Adding artificial delay of %0.2fs to session join attempt", DelaySeconds);
 
 		TWeakPtr<FPartyPlatformSessionMonitor> AsWeakPtr = SharedThis(this);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
@@ -696,7 +696,7 @@ void FPartyPlatformSessionMonitor::JoinSession(const FOnlineSessionSearchResult&
 				{
 					if (ForcePlatformSessionCreationFailure != 0)
 					{
-						UE_LOG(LogParty, Warning, TEXT("Forcing session join failure"));
+						UE_LOGF(LogParty, Warning, "Forcing session join failure");
 						HandleJoinSessionComplete(NAME_PartySession, EOnJoinSessionCompleteResult::UnknownError);
 					}
 					else
@@ -712,7 +712,7 @@ void FPartyPlatformSessionMonitor::JoinSession(const FOnlineSessionSearchResult&
 		
 	if (!SessionInterface->JoinSession(*LocalUserPlatformId, NAME_PartySession, SearchResultCopy))
 	{
-		UE_LOG(LogParty, Warning, TEXT("JoinSession call failed for session [%s]."), *SessionSearchResult.GetSessionIdStr());
+		UE_LOGF(LogParty, Warning, "JoinSession call failed for session [%ls].", *SessionSearchResult.GetSessionIdStr());
 		TargetSessionId = FSessionId();
 
 		if (ensure(MonitoredParty.IsValid()))
@@ -724,7 +724,7 @@ void FPartyPlatformSessionMonitor::JoinSession(const FOnlineSessionSearchResult&
 
 void FPartyPlatformSessionMonitor::LeaveSession()
 {
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor destroying platform party session now."));
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor destroying platform party session now.");
 	ShutdownState = EMonitorShutdownState::InProgress;
 
 	const IOnlineSessionPtr& SessionInterface = SessionManager->GetSessionInterface();
@@ -737,7 +737,7 @@ void FPartyPlatformSessionMonitor::QueuePlatformSessionUpdate()
 {
 	if (DoesLocalUserOwnPlatformSession() && !bHasQueuedSessionUpdate && ShutdownState == EMonitorShutdownState::None)
 	{
-		UE_LOG(LogParty, Verbose, TEXT("PartyPlatformSessionMonitor queuing session update for party [%s]"), *MonitoredParty->ToDebugString())
+		UE_LOGF(LogParty, Verbose, "PartyPlatformSessionMonitor queuing session update for party [%ls]", *MonitoredParty->ToDebugString())
 		bHasQueuedSessionUpdate = true;
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FPartyPlatformSessionMonitor::HandleQueuedSessionUpdate));
 	}
@@ -800,7 +800,7 @@ void FPartyPlatformSessionMonitor::HandlePlatformSessionsChanged()
 
 	if (!bWasSessionOwner && DoesLocalUserOwnPlatformSession())
 	{
-		UE_LOG(LogParty, Log, TEXT("Local user just became owner of their party platform session within party [%s]"), *MonitoredParty->ToDebugString());
+		UE_LOGF(LogParty, Log, "Local user just became owner of their party platform session within party [%ls]", *MonitoredParty->ToDebugString());
 
 		// We just took over ownership of the session on this platform
 		QueuePlatformSessionUpdate();
@@ -817,7 +817,7 @@ void FPartyPlatformSessionMonitor::HandlePartyLeft(EMemberExitedReason Reason)
 	// When the user leaves the monitored party, shut down and leave the session
 	if (ensure(MonitoredParty.IsValid()))
 	{
-		UE_LOG(LogParty, Log, TEXT("Party [%s] left - shutting down PartyPlatformSessionMonitor"), *MonitoredParty->GetPartyId().ToDebugString());
+		UE_LOGF(LogParty, Log, "Party [%ls] left - shutting down PartyPlatformSessionMonitor", *MonitoredParty->GetPartyId().ToDebugString());
 		MonitoredParty.Reset();
 	}
 
@@ -939,12 +939,12 @@ void FPartyPlatformSessionMonitor::HandlePartyMemberLeft(UPartyMember* OldMember
 
 	if (PartyMemberPlatformUniqueId.IsValid())
 	{
-		UE_LOG(LogParty, Verbose, TEXT("HandlePartyMemberLeft: PartyMember=%s User=%s ExitReason=%s"),
+		UE_LOGF(LogParty, Verbose, "HandlePartyMemberLeft: PartyMember=%ls User=%ls ExitReason=%ls",
 			*OldMember->ToDebugString(true), *PartyMemberPlatformUniqueId.ToDebugString(), ToString(ExitReason));
 	}
 	else
 	{
-		UE_LOG(LogParty, Warning, TEXT("HandlePartyMemberLeft: PartyMember=Unknown ExitReason=%s"), ToString(ExitReason));
+		UE_LOGF(LogParty, Warning, "HandlePartyMemberLeft: PartyMember=Unknown ExitReason=%ls", ToString(ExitReason));
 	}
 
 	if (IsTencentPlatform() && OldMember->GetPlatformOssName() == TENCENT_SUBSYSTEM)
@@ -961,7 +961,7 @@ void FPartyPlatformSessionMonitor::HandlePartyMemberLeft(UPartyMember* OldMember
 void FPartyPlatformSessionMonitor::HandleCreateSessionComplete(FName SessionName, bool bWasSuccessful)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FPartyPlatformSessionMonitor_HandleCreateSessionComplete);
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor created platform session SessionName=[%s], bWasSuccessful=[%d]"), *SessionName.ToString(), bWasSuccessful);
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor created platform session SessionName=[%ls], bWasSuccessful=[%d]", *SessionName.ToString(), bWasSuccessful);
 
 	const IOnlineSessionPtr& SessionInterface = SessionManager->GetSessionInterface();
 	SessionInterface->ClearOnCreateSessionCompleteDelegates(this);
@@ -1039,14 +1039,14 @@ void FPartyPlatformSessionMonitor::HandleFindSessionComplete(bool bWasSuccessful
 	}
 	else
 	{
-		UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor failed to find platform session [%s]"), *TargetSessionId);
+		UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor failed to find platform session [%ls]", *TargetSessionId);
 		ProcessJoinFailure();
 	}
 }
 
 void FPartyPlatformSessionMonitor::HandleJoinSessionComplete(FName SessionName, EOnJoinSessionCompleteResult::Type JoinSessionResult)
 {
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor attempt to join session [%s] completed with result [%s]"), *TargetSessionId, LexToString(JoinSessionResult));
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor attempt to join session [%ls] completed with result [%ls]", *TargetSessionId, LexToString(JoinSessionResult));
 
 	const IOnlineSessionPtr& SessionInterface = SessionManager->GetSessionInterface();
 
@@ -1112,7 +1112,7 @@ void FPartyPlatformSessionMonitor::HandleJoinSessionComplete(FName SessionName, 
 
 void FPartyPlatformSessionMonitor::HandleDestroySessionComplete(FName SessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor finished destroying party session with result [%d]."), (int32)bWasSuccessful);
+	UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor finished destroying party session with result [%d].", (int32)bWasSuccessful);
 
 	//@todo DanH Sessions: What does it mean to fail at leaving a session? Does that mean we need to try again? Or just that we weren't in one to begin with? #suggested
 	ShutdownInternal();
@@ -1253,7 +1253,7 @@ void FPartyPlatformSessionMonitor::ProcessJoinFailure()
 	const FPartyPlatformSessionInfo* ExistingSessionInfo = FindLocalPlatformSessionInfo();
 	if (ExistingSessionInfo && ExistingSessionInfo->SessionId != TargetSessionId)
 	{
-		UE_LOG(LogParty, Log, TEXT("PartyPlatformSessionMonitor targeted platform session [%s] out of date - retrying with updated id [%s]"), *TargetSessionId, *ExistingSessionInfo->SessionId);
+		UE_LOGF(LogParty, Log, "PartyPlatformSessionMonitor targeted platform session [%ls] out of date - retrying with updated id [%ls]", *TargetSessionId, *ExistingSessionInfo->SessionId);
 		TargetSessionId = FSessionId();
 
 		// The ID of our platform session changed during the find attempt, so try again right away
@@ -1285,7 +1285,7 @@ bool FPartyPlatformSessionMonitor::HandleQueuedSessionUpdate(float)
 				{
 					if (!SessionInterface->UpdateSession(NAME_PartySession, PlatformSession->SessionSettings, true))
 					{
-						UE_LOG(LogParty, Warning, TEXT("PartyPlatformSessionMonitor call to UpdateSession failed"));
+						UE_LOGF(LogParty, Warning, "PartyPlatformSessionMonitor call to UpdateSession failed");
 					}
 				}
 			}
@@ -1303,7 +1303,7 @@ bool FPartyPlatformSessionMonitor::HandleQueuedSessionUpdate(float)
 
 void FPartyPlatformSessionMonitor::HandleSessionFailure(const FUniqueNetId& LocalUserId, ESessionFailure::Type FailureType)
 {
-	UE_LOG(LogParty, Warning, TEXT("PartyPlatformSessionMonitor HandleSessionFailure LocalUserId=%s FailureType=%s"), *LocalUserId.ToDebugString(), LexToString(FailureType));
+	UE_LOGF(LogParty, Warning, "PartyPlatformSessionMonitor HandleSessionFailure LocalUserId=%ls FailureType=%ls", *LocalUserId.ToDebugString(), LexToString(FailureType));
 
 	if (ensure(MonitoredParty.IsValid()))
 	{

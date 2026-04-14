@@ -230,14 +230,14 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 #if !UE_BUILD_SHIPPING
 				if (CursorTarget != PinnedLastCursorTarget)
 				{
-					UE_LOG(LogCommonUI, Verbose, TEXT("User[%d] cursor target changed to [%s]"), GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()));
+					UE_LOGF(LogCommonUI, Verbose, "User[%d] cursor target changed to [%ls]", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()));
 				}
 #endif
 
 				// Release capture unless the focused widget is the captor
 				if (PinnedLastCursorTarget != CursorTarget && SlateUser->HasCursorCapture() && !SlateUser->DoesWidgetHaveAnyCapture(CursorTarget))
 				{
-					UE_LOG(LogCommonUI, Log, TEXT("User[%d] focus changed while the cursor is captured - releasing now before moving cursor to focused widget."), GetOwnerUserIndex());
+					UE_LOGF(LogCommonUI, Log, "User[%d] focus changed while the cursor is captured - releasing now before moving cursor to focused widget.", GetOwnerUserIndex());
 					SlateUser->ReleaseCursorCapture();
 				}
 
@@ -255,7 +255,7 @@ void FCommonAnalogCursor::Tick(const float DeltaTime, FSlateApplication& SlateAp
 						const FVector2D AbsoluteWidgetCenter = TargetGeometry.GetAbsolutePositionAtCoordinates(FVector2D(0.5f, 0.5f));
 						SlateUser->SetCursorPosition(AbsoluteWidgetCenter);
 
-						UE_LOG(LogCommonUI, Verbose, TEXT("User[%d] moving cursor to target [%s] @ (%d, %d)"), GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
+						UE_LOGF(LogCommonUI, Verbose, "User[%d] moving cursor to target [%ls] @ (%d, %d)", GetOwnerUserIndex(), *FReflectionMetaData::GetWidgetDebugInfo(CursorTarget.Get()), (int32)AbsoluteWidgetCenter.X, (int32)AbsoluteWidgetCenter.Y);
 					}
 				}
 

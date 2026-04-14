@@ -121,7 +121,7 @@ namespace UE::AvaMedia::RundownSerializationUtils::Private
 
 				if (InJsonValue->Type !=  EJson::Object)
 				{
-					UE_LOG(LogAvaRundown, Error, TEXT("Rundown Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %s"), GetJsonTypeName(InJsonValue->Type));
+					UE_LOGF(LogAvaRundown, Error, "Rundown Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %ls", GetJsonTypeName(InJsonValue->Type));
 					return bHandledButError;
 				}
 				
@@ -131,20 +131,20 @@ namespace UE::AvaMedia::RundownSerializationUtils::Private
 				{
 					if ((*InstancedStructObject)->Values.IsEmpty())
 					{
-						UE_LOG(LogAvaRundown, Error, TEXT("Rundown Json Parsing FInstancedStruct Property: Json Object should have at least 1 field (has %d)"), (*InstancedStructObject)->Values.Num());
+						UE_LOGF(LogAvaRundown, Error, "Rundown Json Parsing FInstancedStruct Property: Json Object should have at least 1 field (has %d)", (*InstancedStructObject)->Values.Num());
 						return bHandledButError;
 					}
 
 					if ((*InstancedStructObject)->Values.Num() > 1)
 					{
-						UE_LOG(LogAvaRundown, Warning, TEXT("Rundown Json Parsing FInstancedStruct Property: Json Object should have only 1 field (has %d)"), (*InstancedStructObject)->Values.Num());
+						UE_LOGF(LogAvaRundown, Warning, "Rundown Json Parsing FInstancedStruct Property: Json Object should have only 1 field (has %d)", (*InstancedStructObject)->Values.Num());
 					}
 						
 					for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Value : (*InstancedStructObject)->Values)
 					{
 						if (!Value.Value.IsValid())
 						{
-							UE_LOG(LogAvaRundown, Error, TEXT("Rundown Json Parsing FInstancedStruct Property: Json value is invalid"));
+							UE_LOGF(LogAvaRundown, Error, "Rundown Json Parsing FInstancedStruct Property: Json value is invalid");
 							continue;
 						}
 
@@ -153,7 +153,7 @@ namespace UE::AvaMedia::RundownSerializationUtils::Private
 						{
 							if (Value.Value->Type !=  EJson::Object)
 							{
-								UE_LOG(LogAvaRundown, Error, TEXT("Rundown Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %s"), GetJsonTypeName(Value.Value->Type));
+								UE_LOGF(LogAvaRundown, Error, "Rundown Json Parsing FInstancedStruct Property: Json value should be of type Object, is of type: %ls", GetJsonTypeName(Value.Value->Type));
 							}
 							
 							const TSharedPtr<FJsonObject>* StructObject;
@@ -167,12 +167,12 @@ namespace UE::AvaMedia::RundownSerializationUtils::Private
 									return bHandledSuccess;
 								}
 								
-								UE_LOG(LogAvaRundown, Error, TEXT("Rundown Json Parsing FInstancedStruct Property: Failed to deserialize: \"%s\""), *DeserializationError.ToString());
+								UE_LOGF(LogAvaRundown, Error, "Rundown Json Parsing FInstancedStruct Property: Failed to deserialize: \"%ls\"", *DeserializationError.ToString());
 							}
 						}
 						else
 						{
-							UE_LOG(LogAvaRundown, Error, TEXT("Rundown Json Parsing FInstancedStruct Property: Unknown Script Type: \"%s\""), *Value.Key);
+							UE_LOGF(LogAvaRundown, Error, "Rundown Json Parsing FInstancedStruct Property: Unknown Script Type: \"%ls\"", *Value.Key);
 						}
 					}
 

@@ -67,7 +67,7 @@ void FBoneHierarchyBuilder::ProcessBone(FName BoneName, int32 ExpectedParentInde
 		// Verify that the hierarchy hasn't changed
 		if (ParentIndices[BoneNameAlreadyInsertedIndex] != ExpectedParentIndex)
 		{
-			UE_LOG(LogInit, Warning, TEXT("Bone hierarchy (for bone '%s') in animation '%s' was changed at time %d ms.  This change will be ignored and the animation will not play properly."), *BoneName.ToString(), *AnimationNameForErrors, TimeForErrors);
+			UE_LOGF(LogInit, Warning, "Bone hierarchy (for bone '%ls') in animation '%ls' was changed at time %d ms.  This change will be ignored and the animation will not play properly.", *BoneName.ToString(), *AnimationNameForErrors, TimeForErrors);
 		}
 	}
 }
@@ -119,7 +119,7 @@ void FBoneHierarchyBuilder::ProcessHierarchy(const FSpriterEntity& Entity)
 	if (RootBones.Num() > 1)
 	{
 		//@TODO: Handle the case where there are multiple root bones
-		UE_LOG(LogSpriterImporter, Warning, TEXT("The spriter entity '%s' has more than one root bone, which isn't handled correctly yet"), *Entity.Name);
+		UE_LOGF(LogSpriterImporter, Warning, "The spriter entity '%ls' has more than one root bone, which isn't handled correctly yet", *Entity.Name);
 	}
 }
 
@@ -592,7 +592,7 @@ TSharedPtr<FJsonObject> USpriterImporterFactory::ParseJSON(const FString& FileCo
 			if (!bSilent)
 			{
 				//@TODO: PAPER2D: How to correctly surface import errors to the user?
-				UE_LOG(LogSpriterImporter, Warning, TEXT("Failed to parse Spriter SCON file '%s'.  Error: '%s'"), *NameForErrors, *Reader->GetErrorMessage());
+				UE_LOGF(LogSpriterImporter, Warning, "Failed to parse Spriter SCON file '%ls'.  Error: '%ls'", *NameForErrors, *Reader->GetErrorMessage());
 			}
 			return nullptr;
 		}
@@ -601,7 +601,7 @@ TSharedPtr<FJsonObject> USpriterImporterFactory::ParseJSON(const FString& FileCo
 	{
 		if (!bSilent)
 		{
-			UE_LOG(LogSpriterImporter, Warning, TEXT("Spriter SCON file '%s' was empty.  This Spriter character cannot be imported."), *NameForErrors);
+			UE_LOGF(LogSpriterImporter, Warning, "Spriter SCON file '%ls' was empty.  This Spriter character cannot be imported.", *NameForErrors);
 		}
 		return nullptr;
 	}

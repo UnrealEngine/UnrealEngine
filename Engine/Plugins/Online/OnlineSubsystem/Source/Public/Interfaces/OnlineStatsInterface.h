@@ -12,7 +12,7 @@ ONLINESUBSYSTEM_API DECLARE_LOG_CATEGORY_EXTERN(LogOnlineStats, Log, All);
 
 #define UE_LOG_ONLINE_STATS(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogOnlineStats, Verbosity, TEXT("%s%s"), ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogOnlineStats, Verbosity, "%ls%ls", ONLINE_LOG_PREFIX, *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 /** Object to represent a new stat value and how to use it in relation to previous values */

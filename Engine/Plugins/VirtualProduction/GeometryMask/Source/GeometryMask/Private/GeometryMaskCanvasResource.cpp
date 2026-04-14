@@ -183,7 +183,7 @@ void UGeometryMaskCanvasResource::UpdateRenderParameters(bool bInApplyBlur, doub
 {
 	if (RenderTargetSliceIndex < 0)
 	{
-		UE_LOG(LogGeometryMask, Error, TEXT("RenderTargetSliceIndex wasn't valid for setting shader parameters (was '%d', expected a valid index 0 or above"), RenderTargetSliceIndex);
+		UE_LOGF(LogGeometryMask, Error, "RenderTargetSliceIndex wasn't valid for setting shader parameters (was '%d', expected a valid index 0 or above", RenderTargetSliceIndex);
 		return;
 	}
 
@@ -321,7 +321,7 @@ void UGeometryMaskCanvasResource::Draw(const ULevel* InLevel, FSceneView& InView
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UGeometryMaskCanvasResource::Draw);
 
-	UE_LOG(LogGeometryMask, VeryVerbose, TEXT("UGeometryMaskCanvasResource::Update Level: %s"), *InLevel->GetName());
+	UE_LOGF(LogGeometryMask, VeryVerbose, "UGeometryMaskCanvasResource::Update Level: %ls", *InLevel->GetName());
 
 	// First time initialization
 	if (!Canvas.IsValid())

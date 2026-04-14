@@ -264,32 +264,32 @@ FUIActionBindingHandle FUIActionBinding::TryCreate(const UWidget& InBoundWidget,
 	const FName BindActionName = BindArgs.GetActionName();
 	if (BindActionName.IsNone() && (!bIsEnhancedInputSupportEnabled || !BindArgs.InputAction.IsValid()))
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot create action binding for widget [%s] - no action provided."), *InBoundWidget.GetName());
+		UE_LOGF(LogUIActionRouter, Error, "Cannot create action binding for widget [%ls] - no action provided.", *InBoundWidget.GetName());
 		return FUIActionBindingHandle();
 	}
 	else if (!BindArgs.OnExecuteAction.IsBound())
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot bind widget [%s] to action [%s] - empty handler delegate."), *InBoundWidget.GetName(), *BindActionName.ToString());
+		UE_LOGF(LogUIActionRouter, Error, "Cannot bind widget [%ls] to action [%ls] - empty handler delegate.", *InBoundWidget.GetName(), *BindActionName.ToString());
 		return FUIActionBindingHandle();
 	}
 	else if (BindArgs.ActionTag.IsValid() && !UCommonUIInputSettings::Get().FindAction(BindArgs.ActionTag))
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot bind widget [%s] to action [%s] - provided tag does not map to an existing UI input action. It can be added under Project Settings->UI Input."), *InBoundWidget.GetName(), *BindArgs.GetActionName().ToString());
+		UE_LOGF(LogUIActionRouter, Error, "Cannot bind widget [%ls] to action [%ls] - provided tag does not map to an existing UI input action. It can be added under Project Settings->UI Input.", *InBoundWidget.GetName(), *BindArgs.GetActionName().ToString());
 		return FUIActionBindingHandle();
 	}
 	else if (!BindArgs.LegacyActionTableRow.IsNull() && !BindArgs.LegacyActionTableRow.GetRow<FCommonInputActionDataBase>(TEXT("")))
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot bind widget [%s] to action [%s] - provided legacy data table row does not resolve to valid data."), *InBoundWidget.GetName(), *BindActionName.ToString());
+		UE_LOGF(LogUIActionRouter, Error, "Cannot bind widget [%ls] to action [%ls] - provided legacy data table row does not resolve to valid data.", *InBoundWidget.GetName(), *BindActionName.ToString());
 		return FUIActionBindingHandle();
 	}
 	else if (!BindArgs.ActionTag.IsValid() && BindArgs.LegacyActionTableRow.IsNull() && bIsEnhancedInputSupportEnabled && !BindArgs.InputAction.IsValid())
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot bind widget [%s] to action [%s] - provided input action is invalid."), *InBoundWidget.GetName(), *BindActionName.ToString());
+		UE_LOGF(LogUIActionRouter, Error, "Cannot bind widget [%ls] to action [%ls] - provided input action is invalid.", *InBoundWidget.GetName(), *BindActionName.ToString());
 		return FUIActionBindingHandle();
 	}
 	else if (UserIndex == INDEX_NONE)
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot bind widget [%s] to action [%s] [%s] - invalid UserIndex."), *BindActionName.ToString(), InputEventToString(BindArgs.KeyEvent), *InBoundWidget.GetName());
+		UE_LOGF(LogUIActionRouter, Error, "Cannot bind widget [%ls] to action [%ls] [%ls] - invalid UserIndex.", *BindActionName.ToString(), InputEventToString(BindArgs.KeyEvent), *InBoundWidget.GetName());
 		return FUIActionBindingHandle();
 	}
 	
@@ -301,7 +301,7 @@ FUIActionBindingHandle FUIActionBinding::TryCreate(const UWidget& InBoundWidget,
 			HandleBindingPair.Value->BoundWidget.Get() == &InBoundWidget &&
 			HandleBindingPair.Value->UserIndex == UserIndex)
 		{
-			UE_LOG(LogUIActionRouter, Error, TEXT("Widget [%s] is already bound to action [%s] [%s] for user [%d]! A given widget can only bind the same action once per user. Unregister existing binding first if you wish to change any aspect of the binding"), 
+			UE_LOGF(LogUIActionRouter, Error, "Widget [%ls] is already bound to action [%ls] [%ls] for user [%d]! A given widget can only bind the same action once per user. Unregister existing binding first if you wish to change any aspect of the binding", 
 				*InBoundWidget.GetName(), *HandleBindingPair.Value->ActionName.ToString(), InputEventToString(BindArgs.KeyEvent), UserIndex);
 			return FUIActionBindingHandle();
 		}
@@ -344,7 +344,7 @@ void FUIActionBinding::CleanRegistrations()
 
 	if (NumRemoved > 0)
 	{
-		UE_LOG(LogUIActionRouter, Log, TEXT("Cleaned out [%d] inactive UI action bindings"), NumRemoved);
+		UE_LOGF(LogUIActionRouter, Log, "Cleaned out [%d] inactive UI action bindings", NumRemoved);
 	}
 }
 
@@ -371,7 +371,7 @@ void FUIActionBinding::BeginHold()
 		HoldProgressRollbackTickerHandle = nullptr;
 	}
 	
-	UE_LOG(LogUIActionRouter, VeryVerbose, TEXT("Hold pressed: %s"), *ActionName.ToString());
+	UE_LOGF(LogUIActionRouter, VeryVerbose, "Hold pressed: %ls", *ActionName.ToString());
 
 	HoldStartTime = FPlatformTime::Seconds();
 	
@@ -382,7 +382,7 @@ void FUIActionBinding::BeginHold()
 bool FUIActionBinding::UpdateHold(float TargetHoldTime)
 {
 	CurrentHoldSecond = FMath::Clamp(GetSecondsHeld() + HoldStartSecond, 0.f, TargetHoldTime);
-	UE_LOG(LogUIActionRouter, VeryVerbose, TEXT("Hold repeating: %s for %f"), *ActionName.ToString(), CurrentHoldSecond);
+	UE_LOGF(LogUIActionRouter, VeryVerbose, "Hold repeating: %ls for %f", *ActionName.ToString(), CurrentHoldSecond);
 	
 	const float HeldPercent = FMath::Clamp(CurrentHoldSecond / TargetHoldTime, 0.f, 1.f);
 	
@@ -396,7 +396,7 @@ bool FUIActionBinding::UpdateHold(float TargetHoldTime)
 		HoldStartSecond = 0.0f;
 		CurrentHoldSecond = 0.0f;
 
-		UE_LOG(LogUIActionRouter, VeryVerbose, TEXT("Hold repeating: Fired completed action! %s after %f"), *ActionName.ToString(), CurrentHoldSecond);
+		UE_LOGF(LogUIActionRouter, VeryVerbose, "Hold repeating: Fired completed action! %ls after %f", *ActionName.ToString(), CurrentHoldSecond);
 		return true;
 	}
 	return false;
@@ -777,7 +777,7 @@ EProcessHoldActionResult FActionRouterBindingCollection::ProcessHoldInput(ECommo
 
 								Binding->OnHoldActionReleased.Broadcast();
 
-								UE_LOG(LogUIActionRouter, VeryVerbose, TEXT("Hold released: %s after %f"), *Binding->ActionName.ToString(), SecondsHeld);
+								UE_LOGF(LogUIActionRouter, VeryVerbose, "Hold released: %ls after %f", *Binding->ActionName.ToString(), SecondsHeld);
 
 								if (HoldMapping.HoldRollbackTime <= UE_SMALL_NUMBER)
 								{
@@ -1099,8 +1099,8 @@ bool FActivatableTreeNode::IsWidgetValid() const
 bool FActivatableTreeNode::IsWidgetActivated() const
 {
 #if !UE_BUILD_SHIPPING
-	UE_CLOG(!RepresentedWidget.IsValid(), LogUIActionRouter, Warning, 
-		TEXT("Represented Widget not Valid: %s - %s"), 
+	UE_CLOGF(!RepresentedWidget.IsValid(), LogUIActionRouter, Warning, 
+		"Represented Widget not Valid: %ls - %ls", 
 		*DebugWidgetName, 
 		Parent.IsValid() ? *Parent.Pin()->DebugWidgetName : TEXT("No Parent"));
 #endif
@@ -1130,7 +1130,7 @@ void FActivatableTreeNode::CacheFocusRestorationTarget()
 
 	if (FocusedWidget != FocusRestorationTarget.Pin() && (!FocusedWidget || (FocusedActivatableWidget && IsWidgetInNodeHierarchy(FocusedActivatableWidget, *this))))
 	{
-		UE_LOG(LogUIActionRouter, VeryVerbose, TEXT("FocusRestorationTarget for [%s] changed from [%s] to [%s]"), *GetNameSafe(GetWidget()), *FReflectionMetaData::GetWidgetDebugInfo(FocusRestorationTarget.Pin().Get()), *FReflectionMetaData::GetWidgetDebugInfo(FocusedWidget.Get()));
+		UE_LOGF(LogUIActionRouter, VeryVerbose, "FocusRestorationTarget for [%ls] changed from [%ls] to [%ls]", *GetNameSafe(GetWidget()), *FReflectionMetaData::GetWidgetDebugInfo(FocusRestorationTarget.Pin().Get()), *FReflectionMetaData::GetWidgetDebugInfo(FocusedWidget.Get()));
 		FocusRestorationTarget = FocusedWidget;
 	}
 }
@@ -1531,8 +1531,8 @@ bool FActivatableTreeRoot::UpdateLeafmostActiveNode(FActivatableTreeNodePtr Base
 #if !UE_BUILD_SHIPPING
 		UWidget* CandidateWidget = BaseCandidateNode->GetWidget();
 
-		UE_LOG(LogUIActionRouter, Log,
-			TEXT("[FActivatableTreeRoot::UpdateLeafmostActiveNode] Node for %s is our base candidate, but isn't receiving input. This probably means its widget was Deactivated in response to the events in its NativeOnActivated: harmless if intentional."),
+		UE_LOGF(LogUIActionRouter, Log,
+			"[FActivatableTreeRoot::UpdateLeafmostActiveNode] Node for %ls is our base candidate, but isn't receiving input. This probably means its widget was Deactivated in response to the events in its NativeOnActivated: harmless if intentional.",
 			CandidateWidget ? *CandidateWidget->GetName() : TEXT(""));
 #endif
 		return false;
@@ -1574,10 +1574,10 @@ bool FActivatableTreeRoot::UpdateLeafmostActiveNode(FActivatableTreeNodePtr Base
 
 				NewLeafmostWidget->OnRequestRefreshFocus().AddSP(this, &FActivatableTreeRoot::HandleRequestRefreshLeafmostFocus);
 				
-				UE_LOG(
+				UE_LOGF(
 					LogUIActionRouter,
 					VeryVerbose,
-					TEXT("Leafmost activatable widget has changed from [%s] to [%s]"),
+					"Leafmost activatable widget has changed from [%ls] to [%ls]",
 					OldLeafmostSlateWidget.IsValid()
 					? *FReflectionMetaData::GetWidgetDebugInfo(OldLeafmostSlateWidget.Get())
 					: TEXT("None"),
@@ -1659,7 +1659,7 @@ void FActivatableTreeRoot::ApplyLeafmostNodeConfig(bool bAttemptRetainFocus)
 #endif
 	if (!CanSetInputConfigAndFocus())
 	{
-		UE_LOG(LogUIActionRouter, Log, TEXT("Didn't apply input config for leaf-most node of root node [%s] because it's not the active action domain node"), *GetNameSafe(GetWidget()));
+		UE_LOGF(LogUIActionRouter, Log, "Didn't apply input config for leaf-most node of root node [%ls] because it's not the active action domain node", *GetNameSafe(GetWidget()));
 		return;
 	}
 
@@ -1670,7 +1670,7 @@ void FActivatableTreeRoot::ApplyLeafmostNodeConfig(bool bAttemptRetainFocus)
 
 		if (ensure(PinnedLeafmostNode->IsReceivingInput()))
 		{
-			UE_LOG(LogUIActionRouter, Display, TEXT("Applying input config for leaf-most node [%s]"), *PinnedLeafmostNode->GetWidget()->GetName());
+			UE_LOGF(LogUIActionRouter, Display, "Applying input config for leaf-most node [%ls]", *PinnedLeafmostNode->GetWidget()->GetName());
 
 			TOptional<FUIInputConfig> DesiredConfig = PinnedLeafmostNode->FindDesiredInputConfig();
 			if(DesiredConfig.IsSet())
@@ -1697,7 +1697,7 @@ void FActivatableTreeRoot::ApplyLeafmostNodeConfig(bool bAttemptRetainFocus)
 		}
 		else
 		{
-			UE_LOG(LogUIActionRouter, Log, TEXT("Didn't apply input config for leaf-most node [%s] because it's not receiving input right now"), *PinnedLeafmostNode->GetWidget()->GetName());
+			UE_LOGF(LogUIActionRouter, Log, "Didn't apply input config for leaf-most node [%ls] because it's not receiving input right now", *PinnedLeafmostNode->GetWidget()->GetName());
 		}
 	}
 }
@@ -1753,27 +1753,27 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 {
 	if (!CanSetInputConfigAndFocus())
 	{
-		UE_LOG(LogUIActionRouter, Log, TEXT("%s cannot focus its leaf most node because another node has priority"), *GetNameSafe(GetWidget()));
+		UE_LOGF(LogUIActionRouter, Log, "%ls cannot focus its leaf most node because another node has priority", *GetNameSafe(GetWidget()));
 		return;
 	}
 
 	if (!ensure(LeafmostActiveNode.IsValid()))
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot focus leaf most node - invalid LeafmostActiveNode"));
+		UE_LOGF(LogUIActionRouter, Error, "Cannot focus leaf most node - invalid LeafmostActiveNode");
 		return;
 	}
 	FActivatableTreeNodePtr PinnedLeafmostNode = LeafmostActiveNode.Pin();
 
 	if (!ensure(PinnedLeafmostNode))
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot focus leaf most node - invalid PinnedLeafmostNode"));
+		UE_LOGF(LogUIActionRouter, Error, "Cannot focus leaf most node - invalid PinnedLeafmostNode");
 		return;
 	}
 
 	UCommonActivatableWidget* LeafWidget = PinnedLeafmostNode->GetWidget();
 	if (!ensure(LeafWidget))
 	{
-		UE_LOG(LogUIActionRouter, Error, TEXT("Cannot focus leaf most node - invalid LeafWidget"));
+		UE_LOGF(LogUIActionRouter, Error, "Cannot focus leaf most node - invalid LeafWidget");
 		return;
 	}
 
@@ -1824,7 +1824,7 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 	bool bShouldCancelDelayedFocusOperation = bSuccessfullyAutoRestoreTarget;
 	if (bSuccessfullyAutoRestoreTarget)
 	{
-		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Focused AutoRestoreTarget %s"), OwnerSlateId, *FReflectionMetaData::GetWidgetDebugInfo(AutoRestoreTarget.Get()));	
+		UE_LOGF(LogUIActionRouter, Display, "[User %d] Focused AutoRestoreTarget %ls", OwnerSlateId, *FReflectionMetaData::GetWidgetDebugInfo(AutoRestoreTarget.Get()));	
 	}
 		
 	const bool bFallbackToDesiredOnAutoRestoreFailure = CVarFallbackToDesiredOnAutoRestoreFailure.GetValueOnAnyThread();
@@ -1835,13 +1835,13 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 
 	if (bAttemptToFocusDesiredTarget)
 	{
-		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Focused desired target %s"), OwnerSlateId, *DesiredTarget->GetName());
+		UE_LOGF(LogUIActionRouter, Display, "[User %d] Focused desired target %ls", OwnerSlateId, *DesiredTarget->GetName());
 		DesiredTarget->SetFocus();
 	}
 	
 	if (!bSuccessfullyAutoRestoreTarget && !bAttemptToFocusDesiredTarget)
 	{
-		UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Failed to Auto Restore or Focus Desired Target for %s"), GetActionRouter().GetLocalPlayerIndex(), *LeafWidget->GetName());
+		UE_LOGF(LogUIActionRouter, Display, "[User %d] Failed to Auto Restore or Focus Desired Target for %ls", GetActionRouter().GetLocalPlayerIndex(), *LeafWidget->GetName());
 
 		// Temporary support for existing stuff that manually sets focus in Activate. If they just requested it this frame, 
 		// we won't actually be updating the focus until the LocalPlayer's FReply is processed. So if we've got a new focus target already set,
@@ -1859,23 +1859,23 @@ void FActivatableTreeRoot::FocusLeafmostNode()
 		{
 			if (bIgnoreFocusedWidget)
 			{
-				UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Leaf-most node [%s] did not set focus through `GetDesiredFocusTarget`. Doing nothing. this widget should be updated."), GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
+				UE_LOGF(LogUIActionRouter, Display, "[User %d] Leaf-most node [%ls] did not set focus through `GetDesiredFocusTarget`. Doing nothing. this widget should be updated.", GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
 			}
 			else
 		{
-			UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] Leaf-most node [%s] did not set focus through desired methods, but the currently focused widget is acceptable. Doing nothing, but this widget should be updated."), GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
+			UE_LOGF(LogUIActionRouter, Display, "[User %d] Leaf-most node [%ls] did not set focus through desired methods, but the currently focused widget is acceptable. Doing nothing, but this widget should be updated.", GetActionRouter().GetLocalPlayerIndex(),  *LeafWidget->GetName());
 		}
 		}
 		else
 		{
 			if (LeafWidget->IsFocusable())
 			{
-				UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] No focus target for leaf-most node [%s] - setting focus directly to the widget as a last resort."), OwnerSlateId, *LeafWidget->GetName());
+				UE_LOGF(LogUIActionRouter, Display, "[User %d] No focus target for leaf-most node [%ls] - setting focus directly to the widget as a last resort.", OwnerSlateId, *LeafWidget->GetName());
 				LeafWidget->SetFocus();
 			}
 			else if (UGameViewportClient* ViewportClient = GetActionRouter().GetLocalPlayerChecked()->ViewportClient)
 			{
-				UE_LOG(LogUIActionRouter, Display, TEXT("[User %d] No focus target for leaf-most node [%s], and the widget isn't focusable - focusing the game viewport."), OwnerSlateId, *LeafWidget->GetName());
+				UE_LOGF(LogUIActionRouter, Display, "[User %d] No focus target for leaf-most node [%ls], and the widget isn't focusable - focusing the game viewport.", OwnerSlateId, *LeafWidget->GetName());
 				
 				bShouldCancelDelayedFocusOperation = FSlateApplication::Get().SetUserFocus(OwnerSlateId, ViewportClient->GetGameViewportWidget());
 			}

@@ -57,7 +57,7 @@ void FChaosVDPlaybackController::Initialize()
 {
 	if (bInitialized)
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Playback controller already initialized"), __func__);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Playback controller already initialized", __func__);
 		return;
 	}
 
@@ -74,7 +74,7 @@ void FChaosVDPlaybackController::DeInitialize()
 {
 	if (!bInitialized)
 	{
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Playback controller not initialized"), __func__);
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Playback controller not initialized", __func__);
 		return;
 	}
 
@@ -185,7 +185,7 @@ void FChaosVDPlaybackController::PlayFromClosestKeyFrame_AssumesLocked(const int
 	{
 		// This can happen during live debugging as we miss some of the events at the beginning.
 		// Loading a trace file that was recorded as part of a live session, will have the same issue.
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to find a keyframe close to frame [%d] of track [%d]"), ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to find a keyframe close to frame [%d] of track [%d]", ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
 		return;
 	}
 
@@ -202,7 +202,7 @@ void FChaosVDPlaybackController::PlayFromClosestKeyFrame_AssumesLocked(const int
 		}
 		else
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to find a keyframe data for frame [%d] of track [%d]. The visualization might be out of sync until a new keyframe is played."), ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to find a keyframe data for frame [%d] of track [%d]. The visualization might be out of sync until a new keyframe is played.", ANSI_TO_TCHAR(__FUNCTION__), FrameNumber, InTrackID);
 		}
 
 		return;
@@ -235,7 +235,7 @@ void FChaosVDPlaybackController::PlaySolverStageData(int32 TrackID, const TShare
 	else
 	{
 		// This is common if we stop PIE, change worlds, and PIE again without stopping the recording
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Tried to scrub to an invalid step | Step Number [%d] ..."), ANSI_TO_TCHAR(__FUNCTION__), StageIndex);
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Tried to scrub to an invalid step | Step Number [%d] ...", ANSI_TO_TCHAR(__FUNCTION__), StageIndex);
 	}
 }
 
@@ -266,7 +266,7 @@ void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int
 
 			if (!ensure(CurrentTrackInfo.IsValid()))
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Track info for track ID [%d]. We can't continue..."), ANSI_TO_TCHAR(__FUNCTION__), InTrackID);
+				UE_LOGF(LogChaosVDEditor, Error, "[%ls] Track info for track ID [%d]. We can't continue...", ANSI_TO_TCHAR(__FUNCTION__), InTrackID);
 				return;
 			}
 
@@ -278,7 +278,7 @@ void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int
 				{
 					if (SolverFrameData->SolverSteps.IsEmpty() || TargetStageIndex != INDEX_NONE)
 					{
-						UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Invalid solver stage index [%d] at frame [%d] for Solver ID [%d]. We can't continue..."), ANSI_TO_TCHAR(__FUNCTION__), TargetStageIndex, FrameNumber, InTrackID);
+						UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Invalid solver stage index [%d] at frame [%d] for Solver ID [%d]. We can't continue...", ANSI_TO_TCHAR(__FUNCTION__), TargetStageIndex, FrameNumber, InTrackID);
 						return;
 					}
 
@@ -625,7 +625,7 @@ int32 FChaosVDPlaybackController::ConvertCurrentFrameToOtherTrackFrame_AssumesLo
 								// The UI shows a warning on all the conditions this can happen, which is when any of the tracks does not have net tick offset data
 								if (FromSolverFrameData)
 								{
-									UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Failed to map frame number from recorded network tick offsets. Falling back to timestamp mode | From Track [%s] To Track [%s]"), __func__, *InFromTrack->TrackName.ToString(), *InToTrack->TrackName.ToString());
+									UE_LOGF(LogChaosVDEditor, Verbose, "[%s] Failed to map frame number from recorded network tick offsets. Falling back to timestamp mode | From Track [%ls] To Track [%ls]", __func__, *InFromTrack->TrackName.ToString(), *InToTrack->TrackName.ToString());
 									return LoadedRecording->GetLowestSolverFrameNumberAtCycle_AssumesLocked(InToTrack->TrackID, FromSolverFrameData->FrameCycle);
 								}
 							}
@@ -1107,7 +1107,7 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 
 	if (InTrackInfoRef->TrackID != GameTrackID && !IsCompatibleWithSyncMode(InTrackInfoRef, CurrentSyncMode))
 	{
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to perform a playback action with an incompatible sync mode | Ignoring... "), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to perform a playback action with an incompatible sync mode | Ignoring... ", ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
 
@@ -1115,7 +1115,7 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 	{
 		if (ButtonID == EChaosVDPlaybackButtonsID::Play && ActiveTrack->bIsPlaying)
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to play when there was another track playing. This should not happen, this is probably a widget with controls not properly disabled."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to play when there was another track playing. This should not happen, this is probably a widget with controls not properly disabled.", ANSI_TO_TCHAR(__FUNCTION__));
 			ActiveTrack->bIsPlaying = false;
 		}
 	}
@@ -1140,7 +1140,7 @@ void FChaosVDPlaybackController::HandleFramePlaybackControlInput(EChaosVDPlaybac
 			}
 			else
 			{
-				UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Attempted to pause but there was not a track currently playing. This should not happen."), ANSI_TO_TCHAR(__FUNCTION__));
+				UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Attempted to pause but there was not a track currently playing. This should not happen.", ANSI_TO_TCHAR(__FUNCTION__));
 			}
 
 			bPauseRequested = true;
@@ -1206,7 +1206,7 @@ void FChaosVDPlaybackController::HandleFrameStagePlaybackControlInput(EChaosVDPl
 	default:
 		{
 			ensure(false);
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Unsupported Input type | [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *(UEnum::GetDisplayValueAsText(ButtonID).ToString()));
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Unsupported Input type | [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *(UEnum::GetDisplayValueAsText(ButtonID).ToString()));
 			break;
 		}
 	}
@@ -1462,7 +1462,7 @@ void FChaosVDPlaybackController::SetTimelineSyncMode(EChaosVDSyncTimelinesMode S
 		}
 		else
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] Failed to re-sync tracks after sync mode was changed."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] Failed to re-sync tracks after sync mode was changed.", ANSI_TO_TCHAR(__FUNCTION__));
 		}
 	}
 }

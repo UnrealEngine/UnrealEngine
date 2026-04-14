@@ -62,14 +62,14 @@ TResult<void, FMetaHumanCaptureError> FHMCArchiveIngest::IngestFiles(const FStop
 		if (ImageRes > MaxStandardHMCImageSize)
 		{
 			DepthGenerateNodeCount = 1; // large images; perform stereo reconstruction one frame at a time otherwise can cause crash if run out of graphics memory
-			UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Image resolution of %i is larger than the expected maximum size for the MetaHuman plugin (1536 x 2048). Image sequence ingest will be slow and may run out of graphics memory."),
+			UE_LOGF(LogMetaHumanCaptureSource, Warning, "Image resolution of %i is larger than the expected maximum size for the MetaHuman plugin (1536 x 2048). Image sequence ingest will be slow and may run out of graphics memory.",
 				ImageRes);
 			break;
 		}
 		if (CVarForceSingleThreadedStereoReconstruction.GetValueOnAnyThread())
 		{
 			DepthGenerateNodeCount = 1; // force single threaded stereo reconstruction
-			UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("CVar mh.CaptureSource.ForceSingleThreadedStereoReconstruction is set; stereo HMC reconstruction will be run in a single thread of execution."));
+			UE_LOGF(LogMetaHumanCaptureSource, Warning, "CVar mh.CaptureSource.ForceSingleThreadedStereoReconstruction is set; stereo HMC reconstruction will be run in a single thread of execution.");
 			break;
 		}
 	}
@@ -194,7 +194,7 @@ TResult<void, FMetaHumanCaptureError> FHMCArchiveIngest::IngestFiles(const FStop
 	const bool bShouldRunMultiThreaded = FTaskGraphInterface::Get().GetNumBackgroundThreads() >= TheadsRequiredForParallelProcessing;
 	if (!bShouldRunMultiThreaded)
 	{
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Not enough background threads available: required %i, available %i. The HMC ingest pipeline is going to run on a single thread"),
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "Not enough background threads available: required %i, available %i. The HMC ingest pipeline is going to run on a single thread",
 			TheadsRequiredForParallelProcessing, FTaskGraphInterface::Get().GetNumBackgroundThreads());
 	}
 	TResult<void, FMetaHumanCaptureError> PipelineResult = RunPipeline(InStopToken, InTakeInfo.Id, bShouldRunMultiThreaded);
@@ -233,7 +233,7 @@ TResult<void, FMetaHumanCaptureError> FHMCArchiveIngest::IngestFiles(const FStop
 		{
 			FText Warning = 
 				FText::Format(LOCTEXT("LowDepthResWarning", "Resized depth image has low resolution {0}x{1}"), OutDepthCameraCalibration.ImageSize.X, OutDepthCameraCalibration.ImageSize.Y);
-			UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("%s"), *Warning.ToString());
+			UE_LOGF(LogMetaHumanCaptureSource, Warning, "%ls", *Warning.ToString());
 			Warnings.Add(MoveTemp(Warning));
 		}
 	}

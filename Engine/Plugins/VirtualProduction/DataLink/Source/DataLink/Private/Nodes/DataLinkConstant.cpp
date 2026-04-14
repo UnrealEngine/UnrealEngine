@@ -95,7 +95,7 @@ EDataLinkExecutionReply UDataLinkConstant::OnExecute(FDataLinkExecutor& InExecut
 {
 	if (!Instance.IsValid())
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%.*s] DataLinkConstant failed. Instance is not valid")
+		UE_LOGF(LogDataLink, Error, "[%.*ls] DataLinkConstant failed. Instance is not valid"
 			, InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData());
 		return EDataLinkExecutionReply::Unhandled;
 	}
@@ -107,7 +107,7 @@ EDataLinkExecutionReply UDataLinkConstant::OnExecute(FDataLinkExecutor& InExecut
 	const FStructView OutputDataView = OutputDataViewer.Find(UE::DataLink::OutputDefault, Instance.GetScriptStruct());
 	if (!UE::DataLink::CopyDataView(OutputDataView, Instance))
 	{
-		UE_LOG(LogDataLink, Error, TEXT("[%.*s] DataLinkConstant failed. %s does not match output struct %s")
+		UE_LOGF(LogDataLink, Error, "[%.*ls] DataLinkConstant failed. %ls does not match output struct %ls"
 			, InExecutor.GetContextName().Len(), InExecutor.GetContextName().GetData()
 			, *GetNameSafe(Instance.GetScriptStruct())
 			, *GetNameSafe(OutputDataView.GetScriptStruct()));

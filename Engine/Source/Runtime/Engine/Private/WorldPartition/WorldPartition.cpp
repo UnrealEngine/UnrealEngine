@@ -233,7 +233,7 @@ static FAutoConsoleCommand DumpActorDesc(
 						{
 							if (const FWorldPartitionActorDescInstance* ActorDescInstance = WorldPartition->GetActorDescInstanceByPath(ActorPath))
 							{
-								UE_LOG(LogWorldPartition, Log, TEXT("%s"), *GetActorDescDumpString(ActorDescInstance, DataLayersDumpString));
+								UE_LOGF(LogWorldPartition, Log, "%ls", *GetActorDescDumpString(ActorDescInstance, DataLayersDumpString));
 							}
 						}
 					}
@@ -610,7 +610,7 @@ void UWorldPartition::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 						if (Actor->IsEditorOnly() && !Actor->IsEditorOnlyLoadedInPIE())
 						{
 							InObj = nullptr;
-							UE_LOG(LogWorldPartition, Log, TEXT("Cleared actor editor-only reference '%s' -> '%s'."), *Root->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel());							
+							UE_LOGF(LogWorldPartition, Log, "Cleared actor editor-only reference '%ls' -> '%ls'.", *Root->GetActorNameOrLabel(), *Actor->GetActorNameOrLabel());							
 						}
 					}
 					else if (InObj->IsInOuter(Root) && !InObj->IsA<UWorldPartition>())
@@ -744,7 +744,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 	const bool bIsDedicatedServer = IsRunningDedicatedServer();
 
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
-	UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartition::Initialize : World = %s, World Type = %s, IsMainWorldPartition = %d, Location = %s, Rotation = %s, IsEditor = %d, IsGame = %d, IsPIEWorldTravel = %d, IsCooking = %d"),
+	UE_LOGF(LogWorldPartition, Log, "UWorldPartition::Initialize : World = %ls, World Type = %ls, IsMainWorldPartition = %d, Location = %ls, Rotation = %ls, IsEditor = %d, IsGame = %d, IsPIEWorldTravel = %d, IsCooking = %d",
 		*OuterWorld->GetPathName(),
 		LexToString(World->WorldType),
 		IsMainWorldPartition() ? 1 : 0,
@@ -757,7 +757,7 @@ void UWorldPartition::Initialize(UWorld* InWorld, const FTransform& InTransform)
 
 	if (World->IsGameWorld())
 	{
-		UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartition::Initialize Context : World NetMode = %s, IsServer = %d, IsDedicatedServer = %d, IsServerStreamingEnabled = %d, IsServerStreamingOutEnabled = %d, IsUsingMakingVisibleTransaction = %d, IsUsingMakingInvisibleTransaction = %d"),
+		UE_LOGF(LogWorldPartition, Log, "UWorldPartition::Initialize Context : World NetMode = %ls, IsServer = %d, IsDedicatedServer = %d, IsServerStreamingEnabled = %d, IsServerStreamingOutEnabled = %d, IsUsingMakingVisibleTransaction = %d, IsUsingMakingInvisibleTransaction = %d",
 			*ToString(World->GetNetMode()),
 			IsServer() ? 1 : 0, 
 			bIsDedicatedServer ? 1 : 0, 
@@ -923,7 +923,7 @@ void UWorldPartition::Uninitialize()
 	{
 		check(World);
 
-		UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartition::Uninitialize : World = %s"), *GetTypedOuter<UWorld>()->GetPathName());
+		UE_LOGF(LogWorldPartition, Log, "UWorldPartition::Uninitialize : World = %ls", *GetTypedOuter<UWorld>()->GetPathName());
 
 		InitState = EWorldPartitionInitState::Uninitializing;
 
@@ -1924,10 +1924,10 @@ void UWorldPartition::Tick(float DeltaSeconds)
 		{
 			RuntimeCellsTransformerStackTimes.ValueSort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return B.Key < A.Key; } );
 
-			UE_LOG(LogWorldPartition, Log, TEXT("Runtime cells transformer stack per-cell stats:"));
+			UE_LOGF(LogWorldPartition, Log, "Runtime cells transformer stack per-cell stats:");
 			for (TPair<UClass*, TPair<double, int32>>& StatsPair : RuntimeCellsTransformerStackTimes)
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("\t%s: %s"), *StatsPair.Key->GetName(), *FPlatformTime::PrettyTime(StatsPair.Value.Key / (double)StatsPair.Value.Value));
+				UE_LOGF(LogWorldPartition, Log, "\t%ls: %ls", *StatsPair.Key->GetName(), *FPlatformTime::PrettyTime(StatsPair.Value.Key / (double)StatsPair.Value.Value));
 			}
 
 			RuntimeCellsTransformerStackTimes.Empty();
@@ -2088,13 +2088,13 @@ bool UWorldPartition::IsStreamingInEnabled() const
 
 void UWorldPartition::DisableStreamingIn()
 {
-	UE_CLOG(!bStreamingInEnabled, LogWorldPartition, Warning, TEXT("UWorldPartition::DisableStreamingIn called while streaming was already disabled."));
+	UE_CLOGF(!bStreamingInEnabled, LogWorldPartition, Warning, "UWorldPartition::DisableStreamingIn called while streaming was already disabled.");
 	bStreamingInEnabled = false;
 }
 
 void UWorldPartition::EnableStreamingIn()
 {
-	UE_CLOG(bStreamingInEnabled, LogWorldPartition, Warning, TEXT("UWorldPartition::EnableStreamingIn called while streaming was already enabled."));
+	UE_CLOGF(bStreamingInEnabled, LogWorldPartition, Warning, "UWorldPartition::EnableStreamingIn called while streaming was already enabled.");
 	bStreamingInEnabled = true;
 }
 
@@ -2181,7 +2181,7 @@ void UWorldPartition::DumpActorDescs(const FString& Path)
 					FWorldPartitionActorDesc::FContainerInstance ContainerInstanceDesc;
 					if (ActorDescInstance->GetChildContainerInstance(ContainerInstanceDesc))
 					{
-						UE_LOG(LogWorldPartition, Log, TEXT("%s%s=%d"), FCString::Tab(Depth), *ContainerInstanceDesc.ContainerInstance->GetContainerPackage().ToString(), ContainerInstanceDesc.ContainerInstance->GetActorsByGuid().Num());
+						UE_LOGF(LogWorldPartition, Log, "%ls%ls=%d", FCString::Tab(Depth), *ContainerInstanceDesc.ContainerInstance->GetContainerPackage().ToString(), ContainerInstanceDesc.ContainerInstance->GetActorsByGuid().Num());
 						DumpContainerInstanceActors(ContainerInstanceDesc.ContainerInstance, Depth + 1);
 					}
 				}
@@ -2279,7 +2279,7 @@ UActorDescContainerInstance* UWorldPartition::RegisterActorDescContainerInstance
 				const FWorldDataLayersActorDesc* FoundWorldDataLayerActorsDesc = StaticCast<const FWorldDataLayersActorDesc*>(ActorDesc);
 				if (FoundWorldDataLayerActorsDesc != nullptr && WorldDataLayerActorsDesc != nullptr)
 				{
-					UE_LOG(LogWorldPartition, Warning, TEXT("Found WorldDataLayers actor '%s' (%s), but another WorldDataLayers actor '%s' (%s) already exists. Actor will be ignored, clean up the invalid actor to remove the warning."),
+					UE_LOGF(LogWorldPartition, Warning, "Found WorldDataLayers actor '%ls' (%ls), but another WorldDataLayers actor '%ls' (%ls) already exists. Actor will be ignored, clean up the invalid actor to remove the warning.",
 						*ActorDesc->GetActorLabelOrName().ToString(),
 						*ActorDesc->GetActorPackage().ToString(),
 						*WorldDataLayerActorsDesc->GetActorLabelOrName().ToString(),
@@ -2295,7 +2295,7 @@ UActorDescContainerInstance* UWorldPartition::RegisterActorDescContainerInstance
 			// which wouldn't be validated by the container itself.
 			if (GetActorDescInstance(ActorDesc->GetGuid()))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Found existing actor descriptor guid `%s`: Actor: '%s' from package '%s'"),
+				UE_LOGF(LogWorldPartition, Warning, "Found existing actor descriptor guid `%ls`: Actor: '%ls' from package '%ls'",
 					*ActorDesc->GetGuid().ToString(),
 					*ActorDesc->GetActorNameString(),
 					*ActorDesc->GetActorPackage().ToString());
@@ -2615,7 +2615,7 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 				// Cycle detection
 				if (bIsAlreadyInSet)
 				{
-					UE_LOG(LogWorldPartition, Log, TEXT("Detected cycle in object remapping during ApplyRuntimeCellsTransformerStack at %s, ignoring"), *GetNameSafe(Object));
+					UE_LOGF(LogWorldPartition, Log, "Detected cycle in object remapping during ApplyRuntimeCellsTransformerStack at %ls, ignoring", *GetNameSafe(Object));
 					return nullptr;
 				}
 			

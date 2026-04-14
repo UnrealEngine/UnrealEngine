@@ -61,7 +61,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 		TSharedPtr<const FPCGProxyForGPUDataCollection> InputDataCollection = DataGPU->GetInputDataCollectionInfo();
 		if (!InputDataCollection)
 		{
-			UE_LOG(LogPCG, Error, TEXT("No reuse: Missing data collection buffer!"));
+			UE_LOGF(LogPCG, Error, "No reuse: Missing data collection buffer!");
 
 			UniqueDataCollection.Reset();
 			break;

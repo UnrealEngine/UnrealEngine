@@ -1767,7 +1767,7 @@ bool LogPythonError(FString* OutError, const bool bInteractive)
 
 			for (const FString& ErrorLine : ErrorLines)
 			{
-				UE_LOG(LogPython, Error, TEXT("%s"), *ErrorLine);
+				UE_LOGF(LogPython, Error, "%ls", *ErrorLine);
 			}
 		}
 

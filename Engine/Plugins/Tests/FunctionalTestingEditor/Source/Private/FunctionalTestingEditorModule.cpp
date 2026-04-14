@@ -22,7 +22,7 @@ void OpenMapAndFocusActor(const TArray<FString>& Args)
 {
 	if ( Args.Num() != 2 )
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Automate.OpenMapAndFocusActor failed, the number of arguments is wrong.  Automate.OpenMapAndFocusActor MapObjectPath ActorName\n"));
+		UE_LOGF(LogConsoleResponse, Display, "Automate.OpenMapAndFocusActor failed, the number of arguments is wrong.  Automate.OpenMapAndFocusActor MapObjectPath ActorName\n");
 		return;
 	}
 

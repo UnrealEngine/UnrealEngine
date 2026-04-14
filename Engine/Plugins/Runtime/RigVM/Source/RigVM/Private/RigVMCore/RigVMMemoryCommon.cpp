@@ -42,9 +42,9 @@ void FRigVMMemoryStorageImportErrorContext::Serialize(const TCHAR* V, ELogVerbos
 	if (bLogErrors)
 	{
 #if WITH_EDITOR
-		UE_LOG(LogRigVM, Display, TEXT("Skipping Importing To MemoryStorage: %s"), V);
+		UE_LOGF(LogRigVM, Display, "Skipping Importing To MemoryStorage: %ls", V);
 #else
-		UE_LOG(LogRigVM, Error, TEXT("Error Importing To MemoryStorage: %s"), V);
+		UE_LOGF(LogRigVM, Error, "Error Importing To MemoryStorage: %ls", V);
 #endif
 	}
 	NumErrors++;

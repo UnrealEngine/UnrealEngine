@@ -282,7 +282,7 @@ bool UDNAAsset::Init(const FString& DNAFilename)
 
 	if (!rl4::Status::isOk())
 	{
-		UE_LOG(LogDNAAsset, Warning, TEXT("%s"), ANSI_TO_TCHAR(rl4::Status::get().message));
+		UE_LOGF(LogDNAAsset, Warning, "%ls", ANSI_TO_TCHAR(rl4::Status::get().message));
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -293,7 +293,7 @@ bool UDNAAsset::Init(const FString& DNAFilename)
 	
 	if (!FPaths::FileExists(DNAFilename))
 	{
-		UE_LOG(LogDNAAsset, Error, TEXT("DNA file %s doesn't exist!"), *DNAFilename);
+		UE_LOGF(LogDNAAsset, Error, "DNA file %ls doesn't exist!", *DNAFilename);
 		return false;
 	}
 	
@@ -302,7 +302,7 @@ bool UDNAAsset::Init(const FString& DNAFilename)
 	
 	if (!FFileHelper::LoadFileToArray(TempFileBuffer, *DNAFilename)) //load entire DNA file into the array
 	{
-		UE_LOG(LogDNAAsset, Error, TEXT("Couldn't read DNA file %s!"), *DNAFilename);
+		UE_LOGF(LogDNAAsset, Error, "Couldn't read DNA file %ls!", *DNAFilename);
 		return false;
 	}
 	

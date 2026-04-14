@@ -367,7 +367,7 @@ namespace UE::RivermaxCore::Private
 		StreamDescription.Appendf(TEXT("Alignment = %s, "), LexToString(Options.AlignmentMode));
 		StreamDescription.Appendf(TEXT("Framelocking = %s."), LexToString(Options.FrameLockingMode));
 
-		UE_LOG(LogRivermax, Display, TEXT("%s"), *FString(StreamDescription));
+		UE_LOGF(LogRivermax, Display, "%ls", *FString(StreamDescription));
 	}
 
 	void FRivermaxOutputStreamAnc::SetupRTPHeadersForChunk()

@@ -417,7 +417,7 @@ protected:
 		// save this DLC if we found loose files
 		if (!DLCFiles->Files.IsEmpty())
 		{
-			UE_LOG(LogPlatformDLC, Log, TEXT("DLC %s loose file tree is %llu bytes for %d files"), *DLCName.ToString(), DLCFiles->Files.GetAllocatedSize(), DLCFiles->Files.Num());
+			UE_LOGF(LogPlatformDLC, Log, "DLC %ls loose file tree is %llu bytes for %d files", *DLCName.ToString(), DLCFiles->Files.GetAllocatedSize(), DLCFiles->Files.Num());
 
 			FWriteScopeLock Lock(MountPointsLock);
 			MountPoints.Add(DLCName, MoveTemp(DLCFiles));
@@ -426,7 +426,7 @@ protected:
 #if PLATFORMDLC_DUMP_LOOSE_FILES_ON_MOUNT
 		{
 			FReadScopeLock Lock(MountPointsLock);
-			UE_LOG(LogPlatformDLC, Log, TEXT("%d mounted DLCs. Unified loose files are:"), MountPoints.Num() );
+			UE_LOGF(LogPlatformDLC, Log, "%d mounted DLCs. Unified loose files are:", MountPoints.Num() );
 		}
 		DumpLooseFiles();
 #endif
@@ -582,7 +582,7 @@ private:
 				}
 				else
 				{
-					UE_LOG(LogPlatformDLC, Log, TEXT("  %s"), FilenameOrDirectory);
+					UE_LOGF(LogPlatformDLC, Log, "  %ls", FilenameOrDirectory);
 				}
 				return true;
 			}

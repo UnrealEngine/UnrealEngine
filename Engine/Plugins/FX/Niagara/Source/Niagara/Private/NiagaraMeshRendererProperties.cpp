@@ -75,7 +75,7 @@ namespace NiagaraMeshRendererPropertiesInternal
 
 					if (FNiagaraUtilities::LogVerboseWarnings())
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("NiagaraRenderableMesh does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance ? SystemInstance->GetSystem() : nullptr), *GetFullNameSafe(StaticMesh));
+						UE_LOGF(LogNiagara, Warning, "NiagaraRenderableMesh does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %ls, Mesh: %ls", *GetFullNameSafe(SystemInstance ? SystemInstance->GetSystem() : nullptr), *GetFullNameSafe(StaticMesh));
 					}
 
 					return false;
@@ -312,7 +312,7 @@ public:
 		const UStaticMesh* StaticMesh = WeakStaticMesh.Get();
 		if (StaticMesh == nullptr)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("FNiagaraRenderableStaticMesh - StaticMesh is no longer valid"));
+			UE_LOGF(LogNiagara, Log, "FNiagaraRenderableStaticMesh - StaticMesh is no longer valid");
 			return;
 		}
 
@@ -1578,7 +1578,7 @@ void UNiagaraMeshRendererProperties::RebuildMeshList()
 		WarningNotification.bUseLargeFont = false;
 		WarningNotification.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
 		FSlateNotificationManager::Get().AddNotification(WarningNotification);
-		UE_LOG(LogNiagara, Warning, TEXT("%s"), *Text.ToString());
+		UE_LOGF(LogNiagara, Warning, "%ls", *Text.ToString());
 	};
 
 	static const FString FrameNumReplace = TEXT("{frame_number}");
@@ -1655,7 +1655,7 @@ void UNiagaraMeshRendererProperties::RebuildMeshList()
 		UStaticMesh* FrameMesh = Cast<UStaticMesh>(ObjPath.TryLoad());
 		if (!FrameMesh)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Failed to load Static Mesh '%s' while attempting to create mesh flipbook. This frame will be missing from the flipbook."),
+			UE_LOGF(LogNiagara, Warning, "Failed to load Static Mesh '%ls' while attempting to create mesh flipbook. This frame will be missing from the flipbook.",
 				*ObjPath.GetAssetPathString());
 			bAnyError = true;
 		}

@@ -29,7 +29,7 @@ void FDatasmithPlmXmlTranslator::Initialize(FDatasmithTranslatorCapabilities& Ou
 		{
 			if (ICADInterfacesModule::GetAvailability() == ECADInterfaceAvailability::Unavailable)
 			{
-				UE_LOG(LogDatasmithXMLPLMTranslator, Warning, TEXT("CAD Interface module is unavailable. Most of CAD formats (except to Rhino and Alias formats) cannot be imported."));
+				UE_LOGF(LogDatasmithXMLPLMTranslator, Warning, "CAD Interface module is unavailable. Most of CAD formats (except to Rhino and Alias formats) cannot be imported.");
 				return false;
 			}
 			return true;
@@ -68,17 +68,17 @@ bool FDatasmithPlmXmlTranslator::LoadScene(TSharedRef<IDatasmithScene> OutScene)
 
 	FFileDescriptor FileDescriptor(*FPaths::ConvertRelativePathToFull(FilePath));
 
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("PlmXml translation [%s]."), *FileDescriptor.GetSourcePath());
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT(" - Parsing Library:      %s"), TEXT("TechSoft"));
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT(" - Tessellation Library: %s") , FImportParameters::bGDisableCADKernelTessellation ? TEXT("TechSoft") : TEXT("CADKernel"));
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT(" - Cache mode:           %s") , FImportParameters::bGEnableCADCache ? (FImportParameters::bGOverwriteCache ? TEXT("Override") : TEXT("Enabled")) : TEXT("Disabled"));
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT(" - Processing:           %s") , FImportParameters::bGEnableCADCache ? (GMaxImportThreads == 1 ? TEXT("Sequencial") : TEXT("Parallel")) : TEXT("Sequencial"));
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "PlmXml translation [%ls].", *FileDescriptor.GetSourcePath());
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, " - Parsing Library:      %ls", TEXT("TechSoft"));
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, " - Tessellation Library: %ls" , FImportParameters::bGDisableCADKernelTessellation ? TEXT("TechSoft") : TEXT("CADKernel"));
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, " - Cache mode:           %ls" , FImportParameters::bGEnableCADCache ? (FImportParameters::bGOverwriteCache ? TEXT("Override") : TEXT("Enabled")) : TEXT("Disabled"));
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, " - Processing:           %ls" , FImportParameters::bGEnableCADCache ? (GMaxImportThreads == 1 ? TEXT("Sequencial") : TEXT("Parallel")) : TEXT("Sequencial"));
 
 	TFunction<double(double, double, const TCHAR*)> CheckParameterValue = [](double Value, double MinValue, const TCHAR* ParameterName) -> double
 	{
 		if (Value < MinValue)
 		{
-			UE_LOG(LogDatasmithXMLPLMTranslator, Warning, TEXT("%s value (%f) of tessellation parameters is smaller than the minimal value %f. It's value is modified to respect the limit"), ParameterName, Value, MinValue);
+			UE_LOGF(LogDatasmithXMLPLMTranslator, Warning, "%ls value (%f) of tessellation parameters is smaller than the minimal value %f. It's value is modified to respect the limit", ParameterName, Value, MinValue);
 			return MinValue;
 		}
 		return Value;
@@ -88,10 +88,10 @@ bool FDatasmithPlmXmlTranslator::LoadScene(TSharedRef<IDatasmithScene> OutScene)
 	CommonTessellationOptions.MaxEdgeLength = FMath::IsNearlyZero(CommonTessellationOptions.MaxEdgeLength) ? 0. : CheckParameterValue(CommonTessellationOptions.MaxEdgeLength, UE::DatasmithTessellation::MinTessellationEdgeLength, TEXT("Max Edge Length"));
 	CommonTessellationOptions.NormalTolerance = CheckParameterValue(CommonTessellationOptions.NormalTolerance, UE::DatasmithTessellation::MinTessellationAngle, TEXT("Max Angle"));
 
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT(" - Import parameters:"));
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("     - ChordTolerance:     %f"), CommonTessellationOptions.ChordTolerance);
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("     - MaxEdgeLength:      %f"), CommonTessellationOptions.MaxEdgeLength);
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("     - MaxNormalAngle:     %f"), CommonTessellationOptions.NormalTolerance);
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, " - Import parameters:");
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "     - ChordTolerance:     %f", CommonTessellationOptions.ChordTolerance);
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "     - MaxEdgeLength:      %f", CommonTessellationOptions.MaxEdgeLength);
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "     - MaxNormalAngle:     %f", CommonTessellationOptions.NormalTolerance);
 
 	FString StitchingTechnique;
 	switch ((EStitchingTechnique)CommonTessellationOptions.StitchingTechnique)
@@ -106,15 +106,15 @@ bool FDatasmithPlmXmlTranslator::LoadScene(TSharedRef<IDatasmithScene> OutScene)
 		StitchingTechnique = TEXT("None");
 		break;
 	}
-	UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("     - StitchingTechnique: %s"), *StitchingTechnique);
+	UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "     - StitchingTechnique: %ls", *StitchingTechnique);
 
 	if (!FImportParameters::bGDisableCADKernelTessellation)
 	{
-		UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("     - Stitching Options:"));
-		UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("         - ForceSew:              %s"), FImportParameters::bGStitchingForceSew ? TEXT("True") : TEXT("False"));
-		UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("         - RemoveThinFaces:       %s"), FImportParameters::bGStitchingRemoveThinFaces ? TEXT("True") : TEXT("False"));
-		UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("         - RemoveDuplicatedFaces: %s"), FImportParameters::bGStitchingRemoveDuplicatedFaces ? TEXT("True") : TEXT("False"));
-		UE_LOG(LogDatasmithXMLPLMTranslator, Display, TEXT("         - ForceFactor:           %f"), FImportParameters::GStitchingForceFactor);
+		UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "     - Stitching Options:");
+		UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "         - ForceSew:              %ls", FImportParameters::bGStitchingForceSew ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "         - RemoveThinFaces:       %ls", FImportParameters::bGStitchingRemoveThinFaces ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "         - RemoveDuplicatedFaces: %ls", FImportParameters::bGStitchingRemoveDuplicatedFaces ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogDatasmithXMLPLMTranslator, Display, "         - ForceFactor:           %f", FImportParameters::GStitchingForceFactor);
 	}
 
 	OutScene->SetHost(TEXT("PlmXmlTranslator"));

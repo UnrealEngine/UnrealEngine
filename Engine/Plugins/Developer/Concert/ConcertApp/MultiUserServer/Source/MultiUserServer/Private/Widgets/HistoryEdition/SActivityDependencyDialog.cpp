@@ -75,7 +75,7 @@ namespace UE::MultiUserServer
 		ConcertSyncCore::FActivityDependencyGraph DependencyGraph = ConcertSyncCore::BuildDependencyGraphFrom(**SessionDatabase);
 		if (ConsoleVariables::CVarLogActivityDependencyGraphOnDelete.GetValueOnGameThread())
 		{
-			UE_LOG(LogConcert, Log, TEXT("Analysed graph: %s"), *UE::ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, **SessionDatabase));
+			UE_LOGF(LogConcert, Log, "Analysed graph: %ls", *UE::ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, **SessionDatabase));
 		}
 		
 		return SAssignNew(DependencyView, SActivityDependencyView, MoveTemp(DependencyGraph))

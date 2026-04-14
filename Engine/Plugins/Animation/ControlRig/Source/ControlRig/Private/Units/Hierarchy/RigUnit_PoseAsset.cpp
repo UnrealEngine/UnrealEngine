@@ -1031,7 +1031,7 @@ FRigUnit_PoseAssetApplyMultiplePoses_Execute()
 		PoseCurve.PoseIndex = PoseIndex;
 		PoseCurve.Value = Weight;
 		
-		UE_LOG(LogControlRig, Warning, TEXT("Curve '%s' at %.02f"), *PoseCurve.Name.ToString(), Weight);
+		UE_LOGF(LogControlRig, Warning, "Curve '%ls' at %.02f", *PoseCurve.Name.ToString(), Weight);
 	}
 
 	if (WorkData.GetAnimationPose(ExecuteContext, PoseAsset, Hierarchy, PoseCurves, Items, BoneKeys, BoneTransforms, CurveKeys, CurveValues))

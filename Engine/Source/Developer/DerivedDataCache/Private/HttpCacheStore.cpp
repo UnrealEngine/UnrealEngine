@@ -575,12 +575,12 @@ private:
 				FString Body = Operation->GetBodyAsString();
 				Body.ReplaceCharInline(TEXT('\r'), TEXT(' '));
 				Body.ReplaceCharInline(TEXT('\n'), TEXT(' '));
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("HTTP: %s (%s) %s"), *WriteToString<256>(LocalResponse), *StatsText, *Body);
+				UE_LOGF(LogDerivedDataCache, Display,
+					"HTTP: %ls (%ls) %ls", *WriteToString<256>(LocalResponse), *StatsText, *Body);
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("HTTP: %s (%s)"), *WriteToString<256>(LocalResponse), *StatsText);
+				UE_LOGF(LogDerivedDataCache, Verbose, "HTTP: %ls (%ls)", *WriteToString<256>(LocalResponse), *StatsText);
 			}
 		}
 	}
@@ -752,12 +752,12 @@ public:
 		const FString Body = Operation.GetBodyAsString();
 		if (Operation.GetStatusCode() == 200)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: HTTP DDC: %s"), NodeName, *Body);
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: HTTP DDC: %ls", NodeName, *Body);
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Unable to reach HTTP DDC at %s. %s"),
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Unable to reach HTTP DDC at %ls. %ls",
 				NodeName, *WriteToString<256>(Operation), *Body);
 			return false;
 		}
@@ -937,7 +937,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutRef(
 	{
 		if (ErrorCode != EHttpErrorCode::Canceled)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put failed due to error or retry exhaustion on record for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache put failed due to error or retry exhaustion on record for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		}
 		OnComplete({{}, ErrorCode == EHttpErrorCode::Canceled ? EStatus::Canceled : EStatus::Error});
@@ -1000,7 +1000,7 @@ void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCacheP
 	{
 		if (Response.Status == EStatus::Error)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Failed to put reference object for put of %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Failed to put reference object for put of %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		}
 		EndPut(Response.Status);
@@ -1048,7 +1048,7 @@ void FHttpCacheStore::FPutPackageOp::BeginPutBlobs(FCbPackage&& Package, FCacheP
 				}
 				bExpectedHashesSerialized = true;
 			}
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Server reported needed hash '%s' that is outside the set of expected hashes (%s) for put of %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Server reported needed hash '%ls' that is outside the set of expected hashes (%ls) for put of %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(NeededBlobHash), *ExpectedHashes, *WriteToString<96>(Key), *Name);
 		}
 	}
@@ -1126,7 +1126,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint6
 		else
 		{
 			const uint32 FailedBlobUploads = TotalBlobUploads - LocalSuccessfulBlobUploads;
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Failed to put %d/%d blobs for put of %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Failed to put %d/%d blobs for put of %ls from '%ls'",
 				*CacheStore.NodeName, FailedBlobUploads, TotalBlobUploads, *WriteToString<96>(Key), *Name);
 			EndPut(EStatus::Error);
 		}
@@ -1137,7 +1137,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutRefFinalize(FCachePutRefResponse&& Re
 {
 	if (Response.Status == EStatus::Error)
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Failed to finalize reference object for put of %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Failed to finalize reference object for put of %ls from '%ls'",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 	}
 
@@ -1237,8 +1237,8 @@ void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const 
 
 	if (!CacheStore.IsUsable())
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped get of %s from '%s' because this cache store is not available"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped get of %ls from '%ls' because this cache store is not available",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		return InOnComplete({FCacheRecord(Key), EStatus::Error});
 	}
@@ -1246,7 +1246,7 @@ void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const 
 	// Skip the request if querying the cache is disabled.
 	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::QueryRemote))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%ls' due to cache policy",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		return InOnComplete({FCacheRecord(Key), EStatus::Error});
 	}
@@ -1315,7 +1315,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operati
 	{
 		if (ErrorCode != EHttpErrorCode::Canceled)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss due to error or retry exhaustion on record for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss due to error or retry exhaustion on record for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		}
 		Status = ErrorCode == EHttpErrorCode::Canceled ? EStatus::Canceled : EStatus::Error;
@@ -1325,7 +1325,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operati
 	const int32 StatusCode = Operation->GetStatusCode();
 	if (StatusCode < 200 || StatusCode > 204)
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing package for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing package for %ls from '%ls'",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		return;
 	}
@@ -1338,8 +1338,8 @@ void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operati
 		FIoHash ComputedHash = FIoHash::HashBuffer(Body.GetView());
 		if (ReceivedHash != ComputedHash)
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted record received hash %s when expected hash %s for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted record received hash %ls when expected hash %ls for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<48>(ComputedHash),
 				*WriteToString<48>(ReceivedHash), *WriteToString<96>(Key), *Name);
 			return;
@@ -1348,7 +1348,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operati
 
 	if (ValidateCompactBinary(Body, ECbValidateMode::Default) != ECbValidateError::None)
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Cache miss with invalid package for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Cache miss with invalid package for %ls from '%ls'",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		return;
 	}
@@ -1358,7 +1358,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetRef(TUniquePtr<FHttpOperation> Operati
 
 	if (Record.IsNull())
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Cache miss with record load failure for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Cache miss with record load failure for %ls from '%ls'",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		return;
 	}
@@ -1593,8 +1593,8 @@ void FHttpCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, const
 			FIoHash ComputedHash = FIoHash::HashBuffer(Operation.GetBody().GetView());
 			if (ReceivedHash != ComputedHash)
 			{
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: Cache miss with corrupted value %s received hash %s when expected hash %s for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: Cache miss with corrupted value %ls received hash %ls when expected hash %ls for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<32>(Value.GetId()), *WriteToString<48>(ComputedHash),
 					*WriteToString<48>(ReceivedHash), *WriteToString<96>(Key), *Name);
 				OnComplete({ Value, EStatus::Error });
@@ -1608,8 +1608,8 @@ void FHttpCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, const
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()),
 				*WriteToString<96>(Key), *Name);
 			OnComplete({Value, EStatus::Error});
@@ -1623,13 +1623,13 @@ void FHttpCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, const
 	{
 		if (Operation.GetErrorCode() != EHttpErrorCode::None)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss due to error or retry exhaustion on value %s for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss due to error or retry exhaustion on value %ls for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<32>(Value.GetId()), *WriteToString<96>(Key), *Name);
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Verbose,
-				TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()),
 				*WriteToString<96>(Key), *Name);
 		}
@@ -1715,7 +1715,7 @@ void FHttpCacheStore::FGetValueOp::BeginGetRef(TUniquePtr<FHttpOperation>&& Oper
 {
 	if (UNLIKELY(!Operation))
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with failed with canceled request for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with failed with canceled request for %ls from '%ls'",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		EndGet({Name, Key, {}, EStatus::Canceled});
 		return;
@@ -1763,7 +1763,7 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 	{
 		if (ErrorCode != EHttpErrorCode::Canceled)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss due to error or retry exhaustion for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss due to error or retry exhaustion for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		}
 		return EndGet({Name, Key, {}, ErrorCode == EHttpErrorCode::Canceled ? EStatus::Canceled : EStatus::Error});
@@ -1772,7 +1772,7 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 	const int32 StatusCode = Operation.GetStatusCode();
 	if (StatusCode < 200 || StatusCode > 204)
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with failed HTTP request for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with failed HTTP request for %ls from '%ls'",
 			*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 		return EndGet({Name, Key, {}, EStatus::Error});
 	}
@@ -1789,8 +1789,8 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 			if (ReceivedHash != ComputedHash)
 			{
 				RequestTimer.Stop();
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: Cache miss with corrupted value reference received hash %s when expected hash %s for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: Cache miss with corrupted value reference received hash %ls when expected hash %ls for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<48>(ComputedHash),
 					*WriteToString<48>(ReceivedHash), *WriteToString<96>(Key), *Name);
 				return EndGet({ Name, Key, {}, EStatus::Error });
@@ -1799,7 +1799,7 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 
 		if (ValidateCompactBinary(Body, ECbValidateMode::Default) != ECbValidateError::None)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 			return EndGet({Name, Key, {}, EStatus::Error});
 		}
@@ -1809,7 +1809,7 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 		const uint64 RawSize = Object["RawSize"].AsUInt64(MAX_uint64);
 		if (RawHash.IsZero() || RawSize == MAX_uint64)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid value for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 			return EndGet({Name, Key, {}, EStatus::Error});
 		}
@@ -1828,8 +1828,8 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 			if (ReceivedHash != ComputedHash)
 			{
 				RequestTimer.Stop();
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: Cache miss with corrupted value received hash %s when expected hash %s for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: Cache miss with corrupted value received hash %ls when expected hash %ls for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<48>(ComputedHash),
 					*WriteToString<48>(ReceivedHash), *WriteToString<96>(Key), *Name);
 				return EndGet({Name, Key, {}, EStatus::Error});
@@ -1843,7 +1843,7 @@ void FHttpCacheStore::FGetValueOp::EndGetRef(FHttpOperation& Operation)
 
 		if (!CompressedBuffer)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid package for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid package for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Key), *Name);
 			return EndGet({Name, Key, {}, EStatus::Error});
 		}
@@ -1926,8 +1926,8 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reques
 	{
 		if (!CacheStore.IsUsable())
 		{
-			UE_LOG(LogDerivedDataCache, VeryVerbose,
-				TEXT("%s: Skipped exists check of %s from '%s' because this cache store is not available"),
+			UE_LOGF(LogDerivedDataCache, VeryVerbose,
+				"%ls: Skipped exists check of %ls from '%ls' because this cache store is not available",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			OnComplete(Request.MakeResponse(EStatus::Error));
 			continue;
@@ -1935,7 +1935,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::Exists(TConstArrayView<Reques
 
 		if (!PolicyHasAnyFlags(Request.Policy, ECachePolicy::QueryRemote))
 		{
-			UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped exists check of %s from '%s' due to cache policy"),
+			UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped exists check of %ls from '%ls' due to cache policy",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			OnComplete(Request.MakeResponse(EStatus::Error));
 			continue;
@@ -1985,7 +1985,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::BeginExists(TUniquePtr<FHttpO
 	{
 		for (const RequestType& Request : Requests)
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with canceled request for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with canceled request for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Canceled);
@@ -2048,7 +2048,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Ope
 		{
 			if (ErrorCode != EHttpErrorCode::Canceled)
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with failed HTTP request due to error or retry exhaustion on record for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with failed HTTP request due to error or retry exhaustion on record for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			}
 			RequestStats.Bucket = Request.Key.Bucket;
@@ -2063,7 +2063,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Ope
 		RequestTimer.Stop();
 		for (const RequestType& Request : Requests)
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with failed non-success status code for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with failed non-success status code for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Error);
@@ -2077,7 +2077,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Ope
 		RequestTimer.Stop();
 		for (const RequestType& Request : Requests)
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Cache miss with corrupt response for %s from '%s'."),
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Cache miss with corrupt response for %ls from '%ls'.",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Error);
@@ -2097,7 +2097,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Ope
 			*CacheStore.NodeName, Requests.Num(), Results.Num());
 		for (const RequestType& Request : Requests)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid response for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid response for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			RequestStats.Bucket = Request.Key.Bucket;
 			EndRequest(Request, {}, EStatus::Error);
@@ -2114,7 +2114,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Ope
 
 		if (OpId >= (uint32)Requests.Num())
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Encountered invalid opId %d while querying %d values"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Encountered invalid opId %d while querying %d values",
 				*CacheStore.NodeName, OpId, Requests.Num());
 			continue;
 		}
@@ -2124,7 +2124,7 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::EndExists(FHttpOperation& Ope
 
 		if (StatusCode < 200 || StatusCode > 204)
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with unsuccessful response code %d for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with unsuccessful response code %d for %ls from '%ls'",
 				*CacheStore.NodeName, StatusCode, *WriteToString<96>(Request.Key), *Request.Name);
 			EndRequest(Request, {}, EStatus::Error);
 			continue;
@@ -2140,7 +2140,7 @@ void FHttpCacheStore::FExistsRecordBatchOp::EndRequest(const FCacheGetRequest& R
 	FOptionalCacheRecord Record;
 	if (Status == EStatus::Ok && ResponseView && !LoadFromCompactBinary(ResponseView.AsFieldView(), Record))
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Cache miss with record load failure for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Cache miss with record load failure for %ls from '%ls'",
 			*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 		Status = EStatus::Error;
 	}
@@ -2169,7 +2169,7 @@ void FHttpCacheStore::FExistsValueBatchOp::EndRequest(const FCacheGetValueReques
 		const uint64 RawSize = ResponseView[ANSITEXTVIEW("RawSize")].AsUInt64(MAX_uint64);
 		if (RawHash.IsZero() || RawSize == MAX_uint64)
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid value for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			Status = EStatus::Error;
 		}
@@ -2198,7 +2198,7 @@ void FHttpCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkReques
 		FOptionalCacheRecord Record;
 		if (Status == EStatus::Ok && ResponseView && !LoadFromCompactBinary(ResponseView.AsFieldView(), Record))
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Cache miss with record load failure for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Cache miss with record load failure for %ls from '%ls'",
 				*CacheStore.NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			Status = EStatus::Error;
 		}
@@ -2207,13 +2207,13 @@ void FHttpCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkReques
 			Value = Record.Get().GetValue(Request.Id);
 			if (!Value || Value.GetRawHash().IsZero())
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with missing/invalid value %s for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with missing/invalid value %ls for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<24>(Request.Id), *WriteToString<96>(Request.Key), *Request.Name);
 				Status = EStatus::Error;
 			}
 			else if (!Request.RawHash.IsZero() && Request.RawHash != Value.GetRawHash())
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with mismatched value %s received hash %s when expected hash %s for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with mismatched value %ls received hash %ls when expected hash %ls for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<24>(Request.Id), *WriteToString<40>(Value.GetRawHash()), *WriteToString<40>(Request.RawHash), *WriteToString<96>(Request.Key), *Request.Name);
 				Value.Reset();
 				Status = EStatus::Error;
@@ -2241,13 +2241,13 @@ void FHttpCacheStore::FExistsChunkBatchOp::EndRequest(const FCacheGetChunkReques
 			const uint64 RawSize = ResponseView[ANSITEXTVIEW("RawSize")].AsUInt64(MAX_uint64);
 			if (RawHash.IsZero() || RawSize == MAX_uint64)
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid value %s for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value %ls for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<24>(Request.Id), *WriteToString<96>(Request.Key), *Request.Name);
 				Status = EStatus::Error;
 			}
 			else if (!Request.RawHash.IsZero() && Request.RawHash != RawHash)
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with mismatched value received hash %s when expected hash %s for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with mismatched value received hash %ls when expected hash %ls for %ls from '%ls'",
 					*CacheStore.NodeName, *WriteToString<40>(RawHash), *WriteToString<40>(Request.RawHash), *WriteToString<96>(Request.Key), *Request.Name);
 				Status = EStatus::Error;
 			}
@@ -2319,19 +2319,19 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 		EffectiveDomain = ResolvedHost;
 
 		FString HostCandidates = HostBuilder.GetHostCandidatesString();
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *NodeName, *HostCandidates);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%ls' .", *NodeName, *HostCandidates);
 	}
 
 	TAnsiStringBuilder<256> ResolvedDomain;
 	if (Params.bResolveHostCanonicalName && TryResolveCanonicalHost(EffectiveDomain, ResolvedDomain))
 	{
 		// Store the URI with the canonical name to pin to one region when using DNS-based region selection.
-		UE_LOG(LogDerivedDataCache, Display,
-			TEXT("%s: Pinned to %hs based on DNS canonical name."), *NodeName, *ResolvedDomain);
+		UE_LOGF(LogDerivedDataCache, Display,
+			"%ls: Pinned to %s based on DNS canonical name.", *NodeName, *ResolvedDomain);
 		EffectiveDomain = ResolvedDomain;
 	}
 
-	UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Using session id %s."), *NodeName, *WriteToString<64>(FApp::GetSessionObjectId()));
+	UE_LOGF(LogDerivedDataCache, Display, "%ls: Using session id %ls.", *NodeName, *WriteToString<64>(FApp::GetSessionObjectId()));
 
 #if WITH_SSL
 	if (!Params.HostPinnedPublicKeys.IsEmpty() && EffectiveDomain.StartsWith(ANSITEXTVIEW("https://")))
@@ -2482,7 +2482,7 @@ bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
 {
 	if (Domain.StartsWith(TEXT("http://localhost")))
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Skipping authorization for connection to localhost."), *NodeName);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Skipping authorization for connection to localhost.", *NodeName);
 		return true;
 	}
 
@@ -2567,15 +2567,15 @@ bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
 				if (ResponseObject->TryGetStringField(TEXT("access_token"), AccessTokenString) &&
 					ResponseObject->TryGetNumberField(TEXT("expires_in"), ExpiryTimeSeconds))
 				{
-					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Logged in to HTTP DDC services. Expires in %.0f seconds."), *NodeName, ExpiryTimeSeconds);
+					UE_LOGF(LogDerivedDataCache, Display,
+						"%ls: Logged in to HTTP DDC services. Expires in %.0f seconds.", *NodeName, ExpiryTimeSeconds);
 					SetAccessTokenAndUnlock(Lock, AccessTokenString, ExpiryTimeSeconds);
 					return true;
 				}
 			}
 		}
 
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Failed to log in to HTTP services with request %s."), *NodeName, *WriteToString<256>(Operation));
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to log in to HTTP services with request %ls.", *NodeName, *WriteToString<256>(Operation));
 		FailedLoginAttempts++;
 		return false;
 	}
@@ -2596,27 +2596,27 @@ bool FHttpCacheStore::AcquireAccessToken(IHttpClient* Client)
 			}
 
 			const double ExpiryTimeSeconds = (TokenExpiresAt - FDateTime::UtcNow()).GetTotalSeconds();
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: OidcToken: Logged in to HTTP DDC services. Expires at %s which is in %.0f seconds."),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: OidcToken: Logged in to HTTP DDC services. Expires at %ls which is in %.0f seconds.",
 				*NodeName, *TokenExpiresAt.ToString(), ExpiryTimeSeconds);
 			SetAccessTokenAndUnlock(Lock, AccessTokenString, ExpiryTimeSeconds);
 			return true;
 		}
 		else if (DesktopPlatform)
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: OidcToken: Failed to log in to HTTP services."), *NodeName);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: OidcToken: Failed to log in to HTTP services.", *NodeName);
 			FailedLoginAttempts++;
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform."), *NodeName);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform.", *NodeName);
 			FailedLoginAttempts++;
 			return false;
 		}
 	}
 
-	UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: No available configuration to acquire an access token."), *NodeName);
+	UE_LOGF(LogDerivedDataCache, Warning, "%ls: No available configuration to acquire an access token.", *NodeName);
 	FailedLoginAttempts++;
 	return false;
 }
@@ -2728,8 +2728,8 @@ void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutR
 
 	if (bReadOnly)
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped put of %s from '%s' because this cache store is read-only"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped put of %ls from '%ls' because this cache store is read-only",
 			*NodeName, *WriteToString<96>(Key), *Request.Name);
 		return OnComplete(Request.MakeResponse(EStatus::Error));
 	}
@@ -2738,7 +2738,7 @@ void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutR
 	const ECachePolicy RecordPolicy = Request.Policy.GetRecordPolicy();
 	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::StoreRemote))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%ls' due to cache policy",
 			*NodeName, *WriteToString<96>(Key), *Request.Name);
 		return OnComplete(Request.MakeResponse(EStatus::Error));
 	}
@@ -2789,7 +2789,7 @@ void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutR
 			};
 			if (!Algo::CompareBy(ExistingRecord.Get().GetValues(), Request.Record.GetValues(), MakeValueTuple))
 			{
-				UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic record for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache put found non-deterministic record for %ls from '%ls'",
 					*NodeName, *WriteToString<96>(Request.Record.GetKey()), *Request.Name);
 			}
 
@@ -2833,8 +2833,8 @@ void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutVa
 {
 	if (bReadOnly)
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped put of %s from '%s' because this cache store is read-only"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped put of %ls from '%ls' because this cache store is read-only",
 			*NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 		return OnComplete(Request.MakeResponse(EStatus::Error));
 	}
@@ -2842,7 +2842,7 @@ void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutVa
 	// Skip the request if storing to the cache is disabled.
 	if (!EnumHasAnyFlags(Request.Policy, ECachePolicy::StoreRemote))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped put of %s from '%s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped put of %ls from '%ls' due to cache policy",
 			*NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 		return OnComplete(Request.MakeResponse(EStatus::Error));
 	}
@@ -2879,8 +2879,8 @@ void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutVa
 
 		if (FValue ExistingValue; OpResponse.ExistingObject && LoadFromCompactBinary(OpResponse.ExistingObject.AsFieldView(), ExistingValue))
 		{
-			UE_CLOG(!EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic),
-				LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic value for %s from '%s'"),
+			UE_CLOGF(!EnumHasAnyFlags(Request.Policy, ECachePolicy::NonDeterministic),
+				LogDerivedDataCache, Display, "%ls: Cache put found non-deterministic value for %ls from '%ls'",
 				*NodeName, *WriteToString<96>(Request.Key), *Request.Name);
 			Response.Value = ExistingValue;
 		}
@@ -2911,8 +2911,8 @@ void FHttpCacheStore::GetCacheValueAsync(
 {
 	if (!IsUsable())
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose,
-			TEXT("%s: Skipped get of %s from '%s' because this cache store is not available"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose,
+			"%ls: Skipped get of %ls from '%ls' because this cache store is not available",
 			*NodeName, *WriteToString<96>(Key), *Name);
 		OnComplete({Name, Key, {}, UserData, EStatus::Error});
 		return;
@@ -2921,7 +2921,7 @@ void FHttpCacheStore::GetCacheValueAsync(
 	// Skip the request if querying the cache is disabled.
 	if (!EnumHasAnyFlags(Policy, ECachePolicy::QueryRemote))
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Skipped get of %s from '%s' due to cache policy"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Skipped get of %ls from '%ls' due to cache policy",
 			*NodeName, *WriteToString<96>(Key), *Name);
 		OnComplete({Name, Key, {}, UserData, EStatus::Error});
 		return;
@@ -2986,7 +2986,7 @@ void FHttpCacheStore::FinishChunkRequest(
 		{
 			const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
 			const uint64 RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 				*NodeName, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 			FSharedBuffer Buffer;
 			const bool bExistsOnly = EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData);
@@ -3012,7 +3012,7 @@ void FHttpCacheStore::FinishChunkRequest(
 	}
 	else
 	{
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss for %ls from '%ls'",
 			*NodeName, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 		SharedOnComplete.Get()(Request.MakeResponse(Status));
 	}
@@ -3204,7 +3204,7 @@ void FHttpCacheStore::Get(
 			if (Response.Status == EStatus::Ok)
 			{
 				TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*NodeName, *WriteToString<96>(Response.Record.GetKey()), *Response.Name);
 			}
 			SharedOnComplete.Get()(MoveTemp(Response));
@@ -3221,7 +3221,7 @@ void FHttpCacheStore::Get(
 				if (Response.Status == EStatus::Ok)
 				{
 					TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
-					UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+					UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 						*NodeName, *WriteToString<96>(Response.Record.GetKey()), *Response.Name);
 				}
 				SharedOnComplete.Get()(MoveTemp(Response));
@@ -3282,7 +3282,7 @@ void FHttpCacheStore::GetValue(
 			if (Response.Status == EStatus::Ok)
 			{
 				TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*NodeName, *WriteToString<96>(Response.Key), *Response.Name);
 			}
 			SharedOnComplete.Get()(MoveTemp(Response));
@@ -3304,14 +3304,14 @@ void FHttpCacheStore::GetValue(
 					Response.Status = EStatus::Error;
 					// With inline fetching, expect we will always have a value we can use.
 					// Even SkipData/Exists can rely on the blob existing if the ref is reported to exist.
-					UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Cache miss due to inlining failure for %s from '%s'"),
+					UE_LOGF(LogDerivedDataCache, Log, "%ls: Cache miss due to inlining failure for %ls from '%ls'",
 						*NodeName, *WriteToString<96>(Response.Key), *Response.Name);
 				}
 
 				if (Response.Status == EStatus::Ok)
 				{
 					TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
-					UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+					UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 						*NodeName, *WriteToString<96>(Response.Key), *Response.Name);
 				}
 
@@ -3355,7 +3355,7 @@ void FHttpCacheStore::GetChunks(
 			if (Response.Status == EStatus::Ok)
 			{
 				TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
-				UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for %ls from '%ls'",
 					*NodeName, *WriteToString<96>(Response.Key), *Response.Name);
 			}
 			SharedOnComplete.Get()(MoveTemp(Response));
@@ -3414,7 +3414,7 @@ FString ParseConfigParamWithOverrides(const TCHAR* NodeName, const TCHAR* Config
 		if (!ParamEnv.IsEmpty())
 		{
 			OutValue = ParamEnv;
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found environment override for %s %s=%s"), NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *ParamEnv);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment override for %ls %ls=%ls", NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *ParamEnv);
 		}
 	}
 	if (FParse::Value(Config, *WriteToString<32>(TEXT("CommandLine"), ParamName, TEXT("Override=")), OverrideName))
@@ -3422,7 +3422,7 @@ FString ParseConfigParamWithOverrides(const TCHAR* NodeName, const TCHAR* Config
 		if (FParse::Value(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OutValue))
 		{
 			RegisterInheritedCommandLineArg(OverrideName);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override for %s %s=%s"), NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *OutValue);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override for %ls %ls=%ls", NodeName, ParamName, *OverrideName, bIsSecret ? TEXT("{SECRET}") : *OutValue);
 		}
 	}
 	return OutValue;
@@ -3448,7 +3448,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Using ServerID=%s which was not found in [%s]"), NodeName, *ServerId, ServerSection);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Using ServerID=%ls which was not found in [%ls]", NodeName, *ServerId, ServerSection);
 		}
 	}
 
@@ -3492,7 +3492,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		if (!FFileHelper::LoadFileToString(OAuthSecret, *FilePath))
 		{
 			OAuthSecret.Empty();
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Failed to read OAuth secret file: %s"), NodeName, *FilePath);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to read OAuth secret file: %ls", NodeName, *FilePath);
 		}
 	}
 
@@ -3508,7 +3508,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 	{
 		if (FParse::Value(Config, TEXT("OAuthAccess="), OAuthAccessToken))
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Deprecated parameter 'OAuthAccess' found.  Please use 'OAuthAccessToken' instead."), NodeName);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Deprecated parameter 'OAuthAccess' found.  Please use 'OAuthAccessToken' instead.", NodeName);
 		}
 	}
 	if (FParse::Value(Config, TEXT("EnvOAuthAccessTokenOverride="), OverrideName))
@@ -3518,18 +3518,18 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		{
 			OAuthAccessToken = AccessToken;
 			// We do not log the access token as it is sensitive information.
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found environment override for OAuthAccess %s={SECRET}"), NodeName, *OverrideName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found environment override for OAuthAccess %ls={SECRET}", NodeName, *OverrideName);
 		}
 	}
 	else if (FParse::Value(Config, TEXT("OAuthAccessTokenEnvOverride="), OverrideName))
 	{
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Deprecated parameter 'OAuthAccessTokenEnvOverride' found.  Please use 'EnvOAuthAccessTokenOverride' instead."), NodeName);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Deprecated parameter 'OAuthAccessTokenEnvOverride' found.  Please use 'EnvOAuthAccessTokenOverride' instead.", NodeName);
 		FString AccessToken = FPlatformMisc::GetEnvironmentVariable(*OverrideName);
 		if (!AccessToken.IsEmpty())
 		{
 			OAuthAccessToken = AccessToken;
 			// We do not log the access token as it is sensitive information.
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found OAuth access token in %s."), NodeName, *OverrideName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found OAuth access token in %ls.", NodeName, *OverrideName);
 		}
 	}
 	if (FParse::Value(Config, TEXT("CommandLineOAuthAccessTokenOverride="), OverrideName))
@@ -3537,7 +3537,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		if (FParse::Value(FCommandLine::Get(), *WriteToString<32>(OverrideName, TEXT("=")), OAuthAccessToken))
 		{
 			RegisterInheritedCommandLineArg(OverrideName);
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Found command line override for OAuthAccess %s={SECRET}"), NodeName, *OverrideName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Found command line override for OAuthAccess %ls={SECRET}", NodeName, *OverrideName);
 		}
 	}
 	// TODO-END
@@ -3556,7 +3556,7 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 
 	if (bReadOnly && bWriteOnly)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Both ReadOnly and WriteOnly specified.  This cache store will be inactive."), NodeName);
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Both ReadOnly and WriteOnly specified.  This cache store will be inactive.", NodeName);
 	}
 
 	FParse::Bool(Config, TEXT("BypassProxy="), bBypassProxy);
@@ -3572,7 +3572,7 @@ namespace UE::DerivedData
 ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner)
 {
 #if !WITH_HTTP_DDC_BACKEND
-	UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: HTTP cache is not yet supported in the current build configuration."), NodeName);
+	UE_LOGF(LogDerivedDataCache, Warning, "%ls: HTTP cache is not yet supported in the current build configuration.", NodeName);
 #else
 	FHttpCacheStoreParams Params;
 	Params.Parse(NodeName, Config);
@@ -3581,19 +3581,19 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 
 	if (Params.Host.IsEmpty())
 	{
-		UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Missing required parameter 'Host'"), NodeName);
+		UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'Host'", NodeName);
 		bValidParams = false;
 	}
 	else if (Params.Host == TEXTVIEW("None"))
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Disabled because Host is set to 'None'"), NodeName);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", NodeName);
 		bValidParams = false;
 	}
 
 	if (Params.Namespace.IsEmpty())
 	{
 		Params.Namespace = FApp::GetProjectName();
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Missing required parameter 'StructuredNamespace', falling back to '%s'"), NodeName, *Params.Namespace);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Missing required parameter 'StructuredNamespace', falling back to '%ls'", NodeName, *Params.Namespace);
 	}
 
 	if (bValidParams && (!Params.Host.StartsWith(TEXT("http://localhost")) || !Params.Host.StartsWith(TEXT("https://localhost"))))
@@ -3608,7 +3608,7 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 			if (!Params.OAuthProvider.StartsWith(TEXT("http://")) &&
 				!Params.OAuthProvider.StartsWith(TEXT("https://")))
 			{
-				UE_LOG(LogDerivedDataCache, Error, TEXT("%s: OAuth provider '%s' must be a complete URI including the scheme."), NodeName, *Params.OAuthProvider);
+				UE_LOGF(LogDerivedDataCache, Error, "%ls: OAuth provider '%ls' must be a complete URI including the scheme.", NodeName, *Params.OAuthProvider);
 				bValidParams = false;
 			}
 
@@ -3617,15 +3617,15 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 			{
 				if (Params.OAuthClientId.IsEmpty())
 				{
-					UE_LOG(LogDerivedDataCache, Error, TEXT("%s: Missing required parameter 'OAuthClientId'"), NodeName);
+					UE_LOGF(LogDerivedDataCache, Error, "%ls: Missing required parameter 'OAuthClientId'", NodeName);
 					bValidOAuthProvider = false;
 					bValidParams = false;
 				}
 
 				if (Params.OAuthSecret.IsEmpty())
 				{
-					UE_CLOG(!bValidOAuthAccessToken && !bValidOAuthProviderIdentifier,
-						LogDerivedDataCache, Error, TEXT("%s: Missing required parameter 'OAuthSecret'"), NodeName);
+					UE_CLOGF(!bValidOAuthAccessToken && !bValidOAuthProviderIdentifier,
+						LogDerivedDataCache, Error, "%ls: Missing required parameter 'OAuthSecret'", NodeName);
 					bValidOAuthProvider = false;
 				}
 			}
@@ -3633,8 +3633,8 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 
 		if (!bValidOAuthAccessToken && !bValidOAuthProviderIdentifier && !bValidOAuthProvider)
 		{
-			UE_LOG(LogDerivedDataCache, Error, TEXT("%s: At least one OAuth configuration must be provided and valid. "
-				"Options are 'OAuthProvider', 'OAuthProviderIdentifier', and 'OAuthAccessTokenEnvOverride'"), NodeName);
+			UE_LOGF(LogDerivedDataCache, Error, "%ls: At least one OAuth configuration must be provided and valid. "
+				"Options are 'OAuthProvider', 'OAuthProviderIdentifier', and 'OAuthAccessTokenEnvOverride'", NodeName);
 			bValidParams = false;
 		}
 	}
@@ -3650,7 +3650,7 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 		{
 			return Store.Release();
 		}
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Failed to contact the service (%s), will not use it."), NodeName, *Params.Host);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Params.Host);
 	}
 #endif
 

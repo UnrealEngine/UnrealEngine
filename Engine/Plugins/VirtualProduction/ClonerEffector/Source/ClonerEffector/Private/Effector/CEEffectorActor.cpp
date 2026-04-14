@@ -101,7 +101,7 @@ void ACEEffectorActor::MigrateDeprecatedProperties()
 		return;
 	}
 
-	UE_LOG(LogCEEffector, Warning, TEXT("%s : Effector migrating from version %i to latest %i, please re-save this asset"), *GetActorNameOrLabel(), MigrateToVersion, FCEEffectorActorVersion::LatestVersion);
+	UE_LOGF(LogCEEffector, Warning, "%ls : Effector migrating from version %i to latest %i, please re-save this asset", *GetActorNameOrLabel(), MigrateToVersion, FCEEffectorActorVersion::LatestVersion);
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 

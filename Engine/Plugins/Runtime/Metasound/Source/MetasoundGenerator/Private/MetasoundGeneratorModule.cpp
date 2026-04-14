@@ -48,7 +48,7 @@ static FAutoConsoleCommand CommandMetaSoundExperimentalOperatorPoolSetMaxNumOper
 		if (OperatorPool.IsValid())
 		{
 			OperatorPool->SetMaxNumOperators(static_cast<uint32>(MaxNumOperators));
-			UE_LOG(LogMetasoundGenerator, Display, TEXT("Operator cache size set to %d operators."), MaxNumOperators);
+			UE_LOGF(LogMetasoundGenerator, Display, "Operator cache size set to %d operators.", MaxNumOperators);
 		}
 	})
 );

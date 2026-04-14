@@ -65,7 +65,7 @@ void FLiveLinkTransformControllerData::CheckForError(FName OwnerName, USceneComp
 {
 	if (SceneComponent == nullptr)
 	{
-		UE_LOG(LogLiveLinkComponents, Warning, TEXT("The component to control is invalid for '%s'."), *OwnerName.ToString());
+		UE_LOGF(LogLiveLinkComponents, Warning, "The component to control is invalid for '%ls'.", *OwnerName.ToString());
 #if WITH_EDITOR
 		FNotificationInfo NotificationInfo(LOCTEXT("InvalidComponent", "The component to control is invalid."));
 		NotificationInfo.ExpireDuration = 2.0f;
@@ -74,7 +74,7 @@ void FLiveLinkTransformControllerData::CheckForError(FName OwnerName, USceneComp
 	}
 	else if (SceneComponent->Mobility != EComponentMobility::Movable)
 	{
-		UE_LOG(LogLiveLinkComponents, Warning, TEXT("The component '%s' has an invalid mobility."), *OwnerName.ToString());
+		UE_LOGF(LogLiveLinkComponents, Warning, "The component '%ls' has an invalid mobility.", *OwnerName.ToString());
 #if WITH_EDITOR
 		FNotificationInfo NotificationInfo(FText::Format(LOCTEXT("InvalidMobility", "'{0}' has an invalid mobility"), FText::FromName(OwnerName)));
 		NotificationInfo.ExpireDuration = 2.0f;

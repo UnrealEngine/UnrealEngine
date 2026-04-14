@@ -47,7 +47,7 @@ bool AOnlineBeacon::HasNetOwner() const
 
 void AOnlineBeacon::DestroyBeacon()
 {
-	UE_LOG(LogBeacon, Verbose, TEXT("Destroying beacon %s, netdriver %s"), *GetName(), NetDriver ? *NetDriver->GetDescription() : TEXT("NULL"));
+	UE_LOGF(LogBeacon, Verbose, "Destroying beacon %ls, netdriver %ls", *GetName(), NetDriver ? *NetDriver->GetDescription() : TEXT("NULL"));
 	GEngine->OnNetworkFailure().Remove(HandleNetworkFailureDelegateHandle);
 
 	CleanupNetDriver();
@@ -60,12 +60,12 @@ void AOnlineBeacon::CleanupNetDriver()
 	{
 		if (NetDriver->GetWorld())
 		{
-			UE_LOG(LogBeacon, Log, TEXT("OnlineBeacon %s requesting net driver destruction: %s"), *GetName(), *NetDriver->GetDescription());
+			UE_LOGF(LogBeacon, Log, "OnlineBeacon %ls requesting net driver destruction: %ls", *GetName(), *NetDriver->GetDescription());
 			NetDriver->RequestNetDriverDestruction();
 		}
 		else
 		{
-			UE_LOG(LogBeacon, Log, TEXT("OnlineBeacon %s immediately destroying netdriver: %s"),*GetName(), *NetDriver->GetDescription());
+			UE_LOGF(LogBeacon, Log, "OnlineBeacon %ls immediately destroying netdriver: %ls",*GetName(), *NetDriver->GetDescription());
 			GEngine->DestroyNamedNetDriver(GetWorld(), NetDriverName);
 		}
 
@@ -80,7 +80,7 @@ void AOnlineBeacon::HandleNetworkFailure(UWorld *World, UNetDriver *InNetDriver,
 {
 	if (InNetDriver && InNetDriver->NetDriverName == NetDriverName)
 	{
-		UE_LOG(LogBeacon, Verbose, TEXT("NetworkFailure %s: %s"), *GetName(), ENetworkFailure::ToString(FailureType));
+		UE_LOGF(LogBeacon, Verbose, "NetworkFailure %ls: %ls", *GetName(), ENetworkFailure::ToString(FailureType));
 		OnFailure(EBeaconFailureReason::TransportError, TEXTVIEW("beacon_network_failure"));
 	}
 }
@@ -93,7 +93,7 @@ void AOnlineBeacon::OnFailure()
 
 void AOnlineBeacon::OnFailure(EBeaconFailureReason Reason, FStringView ErrorMessage)
 {
-	UE_LOG(LogBeacon, Verbose, TEXT("Online Beacon Failure: %s. %s"), LexToString(Reason), ErrorMessage.IsEmpty() ? TEXT("") : ErrorMessage.GetData());
+	UE_LOGF(LogBeacon, Verbose, "Online Beacon Failure: %ls. %ls", LexToString(Reason), ErrorMessage.IsEmpty() ? TEXT("") : ErrorMessage.GetData());
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	OnFailure();
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -133,19 +133,19 @@ EAcceptConnection::Type AOnlineBeacon::NotifyAcceptingConnection()
 	if(NetDriver->ServerConnection)
 	{
 		// We are a client and we don't welcome incoming connections.
-		UE_LOG(LogNet, Log, TEXT("NotifyAcceptingConnection: Client refused"));
+		UE_LOGF(LogNet, Log, "NotifyAcceptingConnection: Client refused");
 		return EAcceptConnection::Reject;
 	}
 	else if(BeaconState == EBeaconState::DenyRequests)
 	{
 		// Server is down
-		UE_LOG(LogNet, Log, TEXT("NotifyAcceptingConnection: Server %s refused"), *GetName());
+		UE_LOGF(LogNet, Log, "NotifyAcceptingConnection: Server %ls refused", *GetName());
 		return EAcceptConnection::Reject;
 	}
 	else //if(BeaconState == EBeaconState::AllowRequests)
 	{
 		// Server is up and running.
-		UE_CLOG(!NetDriver->DDoS.CheckLogRestrictions(), LogNet, Log, TEXT("NotifyAcceptingConnection: Server %s accept"), *GetName());
+		UE_CLOGF(!NetDriver->DDoS.CheckLogRestrictions(), LogNet, Log, "NotifyAcceptingConnection: Server %ls accept", *GetName());
 		return EAcceptConnection::Accept;
 	}
 }
@@ -154,7 +154,7 @@ void AOnlineBeacon::NotifyAcceptedConnection(UNetConnection* Connection)
 {
 	check(NetDriver != nullptr);
 	check(NetDriver->ServerConnection == nullptr);
-	UE_LOG(LogNet, Log, TEXT("NotifyAcceptedConnection: Name: %s, TimeStamp: %s, %s"), *GetName(), FPlatformTime::StrTimestamp(), *Connection->Describe());
+	UE_LOGF(LogNet, Log, "NotifyAcceptedConnection: Name: %ls, TimeStamp: %ls, %ls", *GetName(), FPlatformTime::StrTimestamp(), *Connection->Describe());
 }
 
 bool AOnlineBeacon::NotifyAcceptingChannel(UChannel* Channel)
@@ -168,16 +168,16 @@ bool AOnlineBeacon::NotifyAcceptingChannel(UChannel* Channel)
 	if (Driver->ServerConnection)
 	{
 		// We are a client and the server has just opened up a new channel.
-		UE_LOG(LogNet, Log, TEXT("NotifyAcceptingChannel %i/%s client %s"), Channel->ChIndex, *Channel->ChName.ToString(), *GetName());
+		UE_LOGF(LogNet, Log, "NotifyAcceptingChannel %i/%ls client %ls", Channel->ChIndex, *Channel->ChName.ToString(), *GetName());
 		if (Driver->ChannelDefinitionMap[Channel->ChName].bServerOpen)
 		{
-			UE_LOG(LogNet, Log, TEXT("Client accepting %s channel"), *Channel->ChName.ToString());
+			UE_LOGF(LogNet, Log, "Client accepting %ls channel", *Channel->ChName.ToString());
 			return true;
 		}
 		else
 		{
 			// Unwanted channel type.
-			UE_LOG(LogNet, Log, TEXT("Client refusing unwanted channel of type %s"), *Channel->ChName.ToString());
+			UE_LOGF(LogNet, Log, "Client refusing unwanted channel of type %ls", *Channel->ChName.ToString());
 			return false;
 		}
 	}
@@ -187,13 +187,13 @@ bool AOnlineBeacon::NotifyAcceptingChannel(UChannel* Channel)
 		if (Driver->ChannelDefinitionMap[Channel->ChName].bClientOpen)
 		{
 			// The client has opened initial channel.
-			UE_LOG(LogNet, Log, TEXT("NotifyAcceptingChannel Control %i server %s: Accepted"), Channel->ChIndex, *GetFullName());
+			UE_LOGF(LogNet, Log, "NotifyAcceptingChannel Control %i server %ls: Accepted", Channel->ChIndex, *GetFullName());
 			return true;
 		}
 		else
 		{
 			// Client can't open any other kinds of channels.
-			UE_LOG(LogNet, Log, TEXT("NotifyAcceptingChannel %s %i server %s: Refused"), *Channel->ChName.ToString(), Channel->ChIndex, *GetFullName());
+			UE_LOGF(LogNet, Log, "NotifyAcceptingChannel %ls %i server %ls: Refused", *Channel->ChName.ToString(), Channel->ChIndex, *GetFullName());
 			return false;
 		}
 	}

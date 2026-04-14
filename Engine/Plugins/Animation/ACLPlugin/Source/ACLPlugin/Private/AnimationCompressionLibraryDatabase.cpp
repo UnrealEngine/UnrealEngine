@@ -211,14 +211,14 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 		UAnimBoneCompressionCodec_ACLDatabase* DatabaseCodec = Cast<UAnimBoneCompressionCodec_ACLDatabase>(CompressedAnimSequence.Get().BoneCompressionCodec);
 		if (DatabaseCodec == nullptr || DatabaseCodec->DatabaseAsset != this)
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("ACL Database mapping is stale. '%s' no longer references it. [%s]"), *AnimSeq->GetPathName(), *GetPathName());
+			UE_LOGF(LogAnimationCompression, Warning, "ACL Database mapping is stale. '%ls' no longer references it. [%ls]", *AnimSeq->GetPathName(), *GetPathName());
 			continue;
 		}
 
 		const FACLDatabaseCompressedAnimData& AnimData = static_cast<const FACLDatabaseCompressedAnimData&>(*CompressedAnimSequence.Get().CompressedDataStructure);
 		if (!AnimData.IsValid())
 		{
-			UE_LOG(LogAnimationCompression, Warning, TEXT("Cannot include a invalid sequence '%s' in the ACL database. [%s]"), *AnimSeq->GetPathName(), *GetPathName());
+			UE_LOGF(LogAnimationCompression, Warning, "Cannot include a invalid sequence '%ls' in the ACL database. [%ls]", *AnimSeq->GetPathName(), *GetPathName());
 			continue;
 		}
 
@@ -263,7 +263,7 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 	if (MergeResult.any())
 	{
 		// Free our duplicate compressed clips
-		UE_LOG(LogAnimationCompression, Error, TEXT("ACL failed to merge databases: %s [%s]"), ANSI_TO_TCHAR(MergeResult.c_str()), *GetPathName());
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to merge databases: %ls [%ls]", ANSI_TO_TCHAR(MergeResult.c_str()), *GetPathName());
 		return;
 	}
 
@@ -303,7 +303,7 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 			ACLAllocatorImpl.deallocate(CompressedTracks, CompressedTracks->get_size());
 		}
 
-		UE_LOG(LogAnimationCompression, Error, TEXT("ACL failed to split database: %s [%s]"), ANSI_TO_TCHAR(SplitResult.c_str()), *GetPathName());
+		UE_LOGF(LogAnimationCompression, Error, "ACL failed to split database: %ls [%ls]", ANSI_TO_TCHAR(SplitResult.c_str()), *GetPathName());
 
 		ReleaseResidency();
 		return;
@@ -324,7 +324,7 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 		if (StripResult.any())
 		{
 			// We failed to strip our tier but the split database is still usable, don't fail anything
-			UE_LOG(LogAnimationCompression, Warning, TEXT("ACL failed to strip lowest database tier: %s [%s]"), ANSI_TO_TCHAR(StripResult.c_str()), *GetPathName());
+			UE_LOGF(LogAnimationCompression, Warning, "ACL failed to strip lowest database tier: %ls [%ls]", ANSI_TO_TCHAR(StripResult.c_str()), *GetPathName());
 		}
 		else
 		{
@@ -380,11 +380,11 @@ void UAnimationCompressionLibraryDatabase::BuildDatabase(TArray<uint8>& OutCompr
 
 	auto BytesToMB = [](SIZE_T NumBytes) { return (double)NumBytes / (1024.0 * 1024.0); };
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("ACL DB [%s] Sequences (%u) went from %.2f MB -> %.2f MB. DB is %.2f MB"),
+	UE_LOGF(LogAnimationCompression, Log, "ACL DB [%ls] Sequences (%u) went from %.2f MB -> %.2f MB. DB is %.2f MB",
 		*GetPathName(), NumSequences, BytesToMB(TotalSizeSeqOld), BytesToMB(TotalSizeSeqNew), BytesToMB(SplitDB->get_total_size()));
-	UE_LOG(LogAnimationCompression, Log, TEXT("    DB metadata is %.2f MB"), BytesToMB(SplitDB->get_size()));
-	UE_LOG(LogAnimationCompression, Log, TEXT("    DB medium tier is %.2f MB"), BytesToMB(BulkDataSizeMedium));
-	UE_LOG(LogAnimationCompression, Log, TEXT("    DB lowest tier is %.2f MB%s"), BytesToMB(BulkDataSizeLow), bStripLowestTier ? TEXT(" (stripped)") : TEXT(""));
+	UE_LOGF(LogAnimationCompression, Log, "    DB metadata is %.2f MB", BytesToMB(SplitDB->get_size()));
+	UE_LOGF(LogAnimationCompression, Log, "    DB medium tier is %.2f MB", BytesToMB(BulkDataSizeMedium));
+	UE_LOGF(LogAnimationCompression, Log, "    DB lowest tier is %.2f MB%ls", BytesToMB(BulkDataSizeLow), bStripLowestTier ? TEXT(" (stripped)") : TEXT(""));
 
 	auto BytesToCeilKB = [](SIZE_T NumBytes) { return int32((NumBytes + 1023) / 1024); };
 
@@ -719,7 +719,7 @@ uint32 UAnimationCompressionLibraryDatabase::SetVisualFidelityImpl(ACLVisualFide
 		return ~0U;
 	}
 
-	UE_LOG(LogAnimationCompression, Log, TEXT("ACL database is requesting visual fidelity %s [%s]"), VisualFidelityToString(VisualFidelity), *GetPathName());
+	UE_LOGF(LogAnimationCompression, Log, "ACL database is requesting visual fidelity %ls [%ls]", VisualFidelityToString(VisualFidelity), *GetPathName());
 
 	const uint32 RequestID = NextFidelityChangeRequestID++;
 
@@ -833,24 +833,24 @@ static void LogRequestResult(const UAnimationCompressionLibraryDatabase& Databas
 	switch (Result)
 	{
 	default:
-		UE_LOG(LogAnimationCompression, Log, TEXT("Unknown ACL database stream request result: %u [%s]"), uint32(Result), *Database.GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "Unknown ACL database stream request result: %u [%ls]", uint32(Result), *Database.GetPathName());
 		break;
 	case acl::database_stream_request_result::done:
-		UE_LOG(LogAnimationCompression, Log, TEXT("ACL database streaming is done [%s]"), *Database.GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "ACL database streaming is done [%ls]", *Database.GetPathName());
 		break;
 	case acl::database_stream_request_result::dispatched:
 		break;
 	case acl::database_stream_request_result::streaming_in_progress:
-		UE_LOG(LogAnimationCompression, Log, TEXT("ACL database streaming is already in progress [%s]"), *Database.GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "ACL database streaming is already in progress [%ls]", *Database.GetPathName());
 		break;
 	case acl::database_stream_request_result::context_not_initialized:
-		UE_LOG(LogAnimationCompression, Log, TEXT("ACL database context not initialized [%s]"), *Database.GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "ACL database context not initialized [%ls]", *Database.GetPathName());
 		break;
 	case acl::database_stream_request_result::invalid_database_tier:
-		UE_LOG(LogAnimationCompression, Log, TEXT("Specified ACL database tier is invalid [%s]"), *Database.GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "Specified ACL database tier is invalid [%ls]", *Database.GetPathName());
 		break;
 	case acl::database_stream_request_result::no_free_streaming_requests:
-		UE_LOG(LogAnimationCompression, Log, TEXT("Failed to find a free ACL database streaming request [%s]"), *Database.GetPathName());
+		UE_LOGF(LogAnimationCompression, Log, "Failed to find a free ACL database streaming request [%ls]", *Database.GetPathName());
 		break;
 	}
 }
@@ -1030,7 +1030,7 @@ bool UAnimationCompressionLibraryDatabase::UpdateVisualFidelityTicker(float Delt
 		// If we completed this request, consume it and loop again otherwise stop
 		if (bIsRequestCompleted)
 		{
-			UE_LOG(LogAnimationCompression, Log, TEXT("ACL database is changing visual fidelity from %s to %s [%s]"), VisualFidelityToString(CurrentVisualFidelity), VisualFidelityToString(Request.Fidelity), *GetPathName());
+			UE_LOGF(LogAnimationCompression, Log, "ACL database is changing visual fidelity from %ls to %ls [%ls]", VisualFidelityToString(CurrentVisualFidelity), VisualFidelityToString(Request.Fidelity), *GetPathName());
 
 #if WITH_EDITORONLY_DATA
 			// Make sure our preview fidelity matches what just changed

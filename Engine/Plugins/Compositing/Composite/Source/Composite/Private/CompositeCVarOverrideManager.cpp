@@ -34,7 +34,7 @@ void FCompositeCVarOverrideManager::Override(const TCHAR* CVarName, T NewValue)
 
 	if (!CVar)
 	{
-		UE_LOG(LogComposite, Warning, TEXT("Could not find CVar '%s'"), CVarName);
+		UE_LOGF(LogComposite, Warning, "Could not find CVar '%ls'", CVarName);
 		return;
 	}
 
@@ -49,7 +49,7 @@ void FCompositeCVarOverrideManager::Override(const TCHAR* CVarName, T NewValue)
 
 	CVar->Set(NewValue, ECVF_SetByCode);
 
-	UE_LOG(LogComposite, Display, TEXT("Applying '%s=%s' override."), CVarName, *CVar->GetString());
+	UE_LOGF(LogComposite, Display, "Applying '%ls=%ls' override.", CVarName, *CVar->GetString());
 }
 
 template void FCompositeCVarOverrideManager::Override<float>(const TCHAR* CVarName, float NewValue);
@@ -65,7 +65,7 @@ void FCompositeCVarOverrideManager::Restore(const TCHAR* CVarName)
 		{
 			Data.CVarPtr->Set(*Data.OriginalValue, ECVF_SetByCode);
 
-			UE_LOG(LogComposite, Display, TEXT("Restored '%s=%s'"), CVarName, *Data.CVarPtr->GetString());
+			UE_LOGF(LogComposite, Display, "Restored '%ls=%ls'", CVarName, *Data.CVarPtr->GetString());
 		}
 	}
 }
@@ -88,11 +88,11 @@ void FCompositeCVarOverrideManager::PrintActiveOverrides()
 {
 	if (OverrideCache.IsEmpty())
 	{
-		UE_LOG(LogComposite, Display, TEXT("No active overrides."));
+		UE_LOGF(LogComposite, Display, "No active overrides.");
 		return;
 	}
 
-	UE_LOG(LogComposite, Display, TEXT("=== Active Overrides (%d) ==="), OverrideCache.Num());
+	UE_LOGF(LogComposite, Display, "=== Active Overrides (%d) ===", OverrideCache.Num());
 
 	for (auto It = OverrideCache.CreateConstIterator(); It; ++It)
 	{
@@ -106,11 +106,11 @@ void FCompositeCVarOverrideManager::PrintActiveOverrides()
 			CurrentValue = Data.CVarPtr->GetString();
 		}
 
-		UE_LOG(LogComposite, Log, TEXT("  %s : Original[%s] -> Current[%s]"),
+		UE_LOGF(LogComposite, Log, "  %ls : Original[%ls] -> Current[%ls]",
 			*CVarName,
 			*Data.OriginalValue,
 			*CurrentValue);
 	}
 
-	UE_LOG(LogComposite, Display, TEXT("=================================================="));
+	UE_LOGF(LogComposite, Display, "==================================================");
 }

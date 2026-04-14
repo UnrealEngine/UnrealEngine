@@ -14,7 +14,7 @@ bool FMetaHumanPhysicalDeviceProvider::GetLUIDs(FString& OutUEPhysicalDeviceLUID
 	IVulkanDynamicRHI* RHI = ((GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::Vulkan) ? GetIVulkanDynamicRHI() : nullptr);
 	if (!RHI)
 	{
-		UE_LOG(LogMetaHumanPlatform, Warning, TEXT("Unable to enumerate GPUs - unsupported RHI"));
+		UE_LOGF(LogMetaHumanPlatform, Warning, "Unable to enumerate GPUs - unsupported RHI");
 		return false;
 	}
 

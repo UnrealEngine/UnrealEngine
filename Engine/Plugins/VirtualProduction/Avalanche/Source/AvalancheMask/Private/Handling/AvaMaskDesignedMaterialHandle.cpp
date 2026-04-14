@@ -295,7 +295,7 @@ UMaterialFunctionInterface* FAvaMaskDesignedMaterialHandle::GetOutputProcessor(E
 				return GetOutputProcessorForPropertyType(Model, EDMMaterialPropertyType::Opacity);
 
 			default:
-				UE_LOG(LogAvaMask, Error, TEXT("BlendMode not supported: %s"), *UE::AvaMask::Internal::GetBlendModeString(InBlendMode));
+				UE_LOGF(LogAvaMask, Error, "BlendMode not supported: %ls", *UE::AvaMask::Internal::GetBlendModeString(InBlendMode));
 				return nullptr;
 			}
 		}
@@ -344,7 +344,7 @@ void FAvaMaskDesignedMaterialHandle::SetOutputProcessor(EBlendMode InBlendMode, 
 				break;
 
 			default:
-				UE_LOG(LogAvaMask, Error, TEXT("BlendMode not supported: %s"), *UE::AvaMask::Internal::GetBlendModeString(InBlendMode));
+				UE_LOGF(LogAvaMask, Error, "BlendMode not supported: %ls", *UE::AvaMask::Internal::GetBlendModeString(InBlendMode));
 				break;
 			}
 		}

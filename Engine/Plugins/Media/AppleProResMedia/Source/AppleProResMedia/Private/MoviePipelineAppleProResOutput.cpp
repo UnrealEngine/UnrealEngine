@@ -49,7 +49,7 @@ bool UMoviePipelineAppleProResOutput::Initialize_EncodeThread(MovieRenderPipelin
 	FProResWriter* CodecWriter = static_cast<FProResWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Apple Pro Res Writer."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Apple Pro Res Writer.");
 		return false;
 	}
 
@@ -130,7 +130,7 @@ void UMoviePipelineAppleProResOutput::BeginFinalize_EncodeThread(MovieRenderPipe
 	{
 		if (!AudioData.FinishedSegments.IsValidIndex(SourceData.Key))
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid shot index was requested for audio data, skipping audio writes."));
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid shot index was requested for audio data, skipping audio writes.");
 			continue;
 		}
 

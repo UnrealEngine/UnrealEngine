@@ -13,12 +13,12 @@
 #define DATASMITHSCENE_TESTARGUMENT(ItemName, NewVariableElementName, IElementType, InElement, GetFunctionName) \
 	if (!InElement) \
 	{ \
-		UE_LOG(LogDatasmithImport, Error, TEXT("%s is invalid"), ItemName); \
+		UE_LOGF(LogDatasmithImport, Error, "%ls is invalid", ItemName); \
 		return; \
 	} \
 	if (!InElement->IsElementValid()) \
 	{ \
-		UE_LOG(LogDatasmithImport, Error, TEXT("The %s is not from this Scene"), ItemName); \
+		UE_LOGF(LogDatasmithImport, Error, "The %ls is not from this Scene", ItemName); \
 		return; \
 	} \
 	TSharedPtr<IElementType> NewVariableElementName = InElement->GetFunctionName().Pin(); \
@@ -262,13 +262,13 @@ UDatasmithMeshElement* UDatasmithSceneElementBase::GetMeshByPathName(const FStri
 
 	if (MeshPathName.IsEmpty())
 	{
-		UE_LOG(LogDatasmithImport, Warning, TEXT("The MeshPathName is empty."));
+		UE_LOGF(LogDatasmithImport, Warning, "The MeshPathName is empty.");
 		return nullptr;
 	}
 
 	if (!FPaths::IsRelative(MeshPathName))
 	{
-		UE_LOG(LogDatasmithImport, Log, TEXT("The MeshPathName '%s' refer an Unreal path."), *MeshPathName);
+		UE_LOGF(LogDatasmithImport, Log, "The MeshPathName '%ls' refer an Unreal path.", *MeshPathName);
 		return nullptr;
 	}
 
@@ -282,7 +282,7 @@ UDatasmithMeshElement* UDatasmithSceneElementBase::GetMeshByPathName(const FStri
 		}
 	}
 
-	UE_LOG(LogDatasmithImport, Log, TEXT("The MeshPathName '%s' couldn't be found."), *MeshPathName);
+	UE_LOGF(LogDatasmithImport, Log, "The MeshPathName '%ls' couldn't be found.", *MeshPathName);
 	return nullptr;
 }
 

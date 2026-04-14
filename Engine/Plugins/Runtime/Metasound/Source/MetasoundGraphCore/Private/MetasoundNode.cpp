@@ -46,7 +46,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Cannot set default input. Vertex %s does not exist on node %s"), *InVertexName.ToString(), *InstanceName.ToString());
+			UE_LOGF(LogMetaSound, Error, "Cannot set default input. Vertex %ls does not exist on node %ls", *InVertexName.ToString(), *InstanceName.ToString());
 		}
 	}
 

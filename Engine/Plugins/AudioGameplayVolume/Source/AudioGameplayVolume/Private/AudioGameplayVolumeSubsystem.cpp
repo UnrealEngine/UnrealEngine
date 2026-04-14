@@ -418,7 +418,7 @@ void UAudioGameplayVolumeSubsystem::AddVolumeComponent(const UAudioGameplayVolum
 {
 	if (!VolumeComponent)
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeSubsystem - Attempting to add invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeSubsystem - Attempting to add invalid volume component!");
 		return;
 	}
 	
@@ -438,7 +438,7 @@ void UAudioGameplayVolumeSubsystem::AddVolumeComponent(const UAudioGameplayVolum
 		}
 		const uint32 WorldID = VolumeProxy->GetWorldID();
 
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("AudioGameplayVolumeComponent %s [%08x] added"), *VolumeComponent->GetFName().ToString(), ComponentID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "AudioGameplayVolumeComponent %ls [%08x] added", *VolumeComponent->GetFName().ToString(), ComponentID);
 
 		// Copy representation of volume to audio thread
 		Audio::FDeviceId CurrentDeviceId = GetAudioDeviceId();
@@ -463,7 +463,7 @@ void UAudioGameplayVolumeSubsystem::UpdateVolumeComponent(const UAudioGameplayVo
 {
 	if (!VolumeComponent || !VolumeComponent->GetWorld())
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeSubsystem - Attempting to update invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeSubsystem - Attempting to update invalid volume component!");
 		return;
 	}
 
@@ -473,7 +473,7 @@ void UAudioGameplayVolumeSubsystem::UpdateVolumeComponent(const UAudioGameplayVo
 	{
 		VolumeProxy->InitFromComponent(VolumeComponent);
 
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("AudioGameplayVolumeComponent %s [%08x] updated"), *VolumeComponent->GetFName().ToString(), ComponentID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "AudioGameplayVolumeComponent %ls [%08x] updated", *VolumeComponent->GetFName().ToString(), ComponentID);
 
 		// Update representation of volume on audio thread
 		Audio::FDeviceId CurrentDeviceId = GetAudioDeviceId();
@@ -498,7 +498,7 @@ void UAudioGameplayVolumeSubsystem::RemoveVolumeComponent(const UAudioGameplayVo
 {
 	if (!VolumeComponent || !VolumeComponent->GetWorld())
 	{
-		UE_LOG(AudioGameplayVolumeLog, Verbose, TEXT("AudioGameplayVolumeSubsystem - Attempting to remove invalid volume component!"));
+		UE_LOGF(AudioGameplayVolumeLog, Verbose, "AudioGameplayVolumeSubsystem - Attempting to remove invalid volume component!");
 		return;
 	}
 
@@ -507,7 +507,7 @@ void UAudioGameplayVolumeSubsystem::RemoveVolumeComponent(const UAudioGameplayVo
 	{
 		FScopeLock Lock(&AGVComponentsCriticalSection);
 		AGVComponents.Remove(ComponentID);
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("AudioGameplayVolumeComponent %s [%08x] removed"), *VolumeComponent->GetFName().ToString(), ComponentID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "AudioGameplayVolumeComponent %ls [%08x] removed", *VolumeComponent->GetFName().ToString(), ComponentID);
 	}
 
 	// Remove representation of volume from audio thread
@@ -575,7 +575,7 @@ bool UAudioGameplayVolumeSubsystem::AddProxy(uint32 AudioGameplayVolumeID, uint3
 
 	if (KnownProxyIDs.Contains(AudioGameplayVolumeID))
 	{
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("Attempting to add Proxy [%08x] multiple times"), AudioGameplayVolumeID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "Attempting to add Proxy [%08x] multiple times", AudioGameplayVolumeID);
 		return false;
 	}
 
@@ -583,7 +583,7 @@ bool UAudioGameplayVolumeSubsystem::AddProxy(uint32 AudioGameplayVolumeID, uint3
 	WorldProxyLists.FindOrAdd(WorldID);
 	bHasStaleProxy = true;
 
-	UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("Proxy [%08x] added"), AudioGameplayVolumeID);
+	UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "Proxy [%08x] added", AudioGameplayVolumeID);
 	return true;
 }
 
@@ -608,7 +608,7 @@ bool UAudioGameplayVolumeSubsystem::RemoveProxy(uint32 AudioGameplayVolumeID)
 	if (NumRemoved > 0)
 	{
 		bHasStaleProxy = true;
-		UE_LOG(AudioGameplayVolumeLog, VeryVerbose, TEXT("Removed %d Proxies with Id [%08x]"), NumRemoved, AudioGameplayVolumeID);
+		UE_LOGF(AudioGameplayVolumeLog, VeryVerbose, "Removed %d Proxies with Id [%08x]", NumRemoved, AudioGameplayVolumeID);
 		return true;
 	}
 

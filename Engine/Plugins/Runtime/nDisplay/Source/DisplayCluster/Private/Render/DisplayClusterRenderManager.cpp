@@ -138,7 +138,7 @@ bool FDisplayClusterRenderManager::StartSession(UDisplayClusterConfigurationData
 {
 	if (CurrentOperationMode == EDisplayClusterOperationMode::Disabled)
 	{
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("Operation mode is 'Disabled' so no initialization will be performed"));
+		UE_LOGF(LogDisplayClusterRender, Log, "Operation mode is 'Disabled' so no initialization will be performed");
 		return true;
 	}
 
@@ -146,7 +146,7 @@ bool FDisplayClusterRenderManager::StartSession(UDisplayClusterConfigurationData
 	UGameViewportClient::OnViewportCreated().AddRaw(this, &FDisplayClusterRenderManager::OnViewportCreatedHandler_CheckViewportClass);
 
 	// Create synchronization object
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating synchronization policy object..."));
+	UE_LOGF(LogDisplayClusterRender, Log, "Instantiating synchronization policy object...");
 	SyncPolicy = CreateRenderSyncPolicy();
 	if (SyncPolicy)
 	{
@@ -155,7 +155,7 @@ bool FDisplayClusterRenderManager::StartSession(UDisplayClusterConfigurationData
 
 	// Instantiate render device
 	TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> NewRenderDevice;
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating stereo device..."));
+	UE_LOGF(LogDisplayClusterRender, Log, "Instantiating stereo device...");
 	NewRenderDevice = CreateRenderDevice();
 
 	// Set new device as the engine's stereoscopic device
@@ -299,11 +299,11 @@ IDisplayClusterRenderDevice* FDisplayClusterRenderManager::GetRenderDevice() con
 
 bool FDisplayClusterRenderManager::RegisterRenderDeviceFactory(const FString& InDeviceType, TSharedPtr<IDisplayClusterRenderDeviceFactory>& InFactory)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registering factory for rendering device type: %s"), *InDeviceType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registering factory for rendering device type: %ls", *InDeviceType);
 
 	if (!InFactory.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Invalid factory object"));
+		UE_LOGF(LogDisplayClusterRender, Warning, "Invalid factory object");
 		return false;
 	}
 
@@ -312,45 +312,45 @@ bool FDisplayClusterRenderManager::RegisterRenderDeviceFactory(const FString& In
 
 		if (RenderDeviceFactories.Contains(InDeviceType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("Setting a new factory for '%s' rendering device type"), *InDeviceType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "Setting a new factory for '%ls' rendering device type", *InDeviceType);
 		}
 
 		RenderDeviceFactories.Emplace(InDeviceType, InFactory);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registered factory for rendering device type: %s"), *InDeviceType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registered factory for rendering device type: %ls", *InDeviceType);
 
 	return true;
 }
 
 bool FDisplayClusterRenderManager::UnregisterRenderDeviceFactory(const FString& InDeviceType)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistering factory for rendering device type: %s"), *InDeviceType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistering factory for rendering device type: %ls", *InDeviceType);
 
 	{
 		FScopeLock Lock(&CritSecInternals);
 
 		if (!RenderDeviceFactories.Contains(InDeviceType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A factory for '%s' rendering device type not found"), *InDeviceType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A factory for '%ls' rendering device type not found", *InDeviceType);
 			return false;
 		}
 
 		RenderDeviceFactories.Remove(InDeviceType);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistered factory for rendering device type: %s"), *InDeviceType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistered factory for rendering device type: %ls", *InDeviceType);
 
 	return true;
 }
 
 bool FDisplayClusterRenderManager::RegisterSynchronizationPolicyFactory(const FString& InSyncPolicyType, TSharedPtr<IDisplayClusterRenderSyncPolicyFactory>& InFactory)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registering factory for synchronization policy: %s"), *InSyncPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registering factory for synchronization policy: %ls", *InSyncPolicyType);
 
 	if (!InFactory.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Invalid factory object"));
+		UE_LOGF(LogDisplayClusterRender, Warning, "Invalid factory object");
 		return false;
 	}
 
@@ -359,34 +359,34 @@ bool FDisplayClusterRenderManager::RegisterSynchronizationPolicyFactory(const FS
 
 		if (SyncPolicyFactories.Contains(InSyncPolicyType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A new factory for '%s' synchronization policy was set"), *InSyncPolicyType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A new factory for '%ls' synchronization policy was set", *InSyncPolicyType);
 		}
 
 		SyncPolicyFactories.Emplace(InSyncPolicyType, InFactory);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registered factory for synchronization policy: %s"), *InSyncPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registered factory for synchronization policy: %ls", *InSyncPolicyType);
 
 	return true;
 }
 
 bool FDisplayClusterRenderManager::UnregisterSynchronizationPolicyFactory(const FString& InSyncPolicyType)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistering factory for synchronization policy: %s"), *InSyncPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistering factory for synchronization policy: %ls", *InSyncPolicyType);
 
 	{
 		FScopeLock Lock(&CritSecInternals);
 
 		if (!SyncPolicyFactories.Contains(InSyncPolicyType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A factory for '%s' synchronization policy not found"), *InSyncPolicyType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A factory for '%ls' synchronization policy not found", *InSyncPolicyType);
 			return false;
 		}
 
 		SyncPolicyFactories.Remove(InSyncPolicyType);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistered factory for synchronization policy: %s"), *InSyncPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistered factory for synchronization policy: %ls", *InSyncPolicyType);
 
 	return true;
 }
@@ -402,11 +402,11 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderManager::GetCur
 //------------------------------------------------------------------------------------------------------------------------------
 bool FDisplayClusterRenderManager::RegisterProjectionPolicyFactory(const FString& InProjectionType, TSharedPtr<IDisplayClusterProjectionPolicyFactory>& InFactory)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registering factory for projection type: %s"), *InProjectionType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registering factory for projection type: %ls", *InProjectionType);
 
 	if (!InFactory.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Invalid factory object"));
+		UE_LOGF(LogDisplayClusterRender, Warning, "Invalid factory object");
 		return false;
 	}
 
@@ -415,34 +415,34 @@ bool FDisplayClusterRenderManager::RegisterProjectionPolicyFactory(const FString
 
 		if (ProjectionPolicyFactories.Contains(InProjectionType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A new factory for '%s' projection policy was set"), *InProjectionType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A new factory for '%ls' projection policy was set", *InProjectionType);
 		}
 
 		ProjectionPolicyFactories.Emplace(InProjectionType, InFactory);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registered factory for projection type: %s"), *InProjectionType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registered factory for projection type: %ls", *InProjectionType);
 
 	return true;
 }
 
 bool FDisplayClusterRenderManager::UnregisterProjectionPolicyFactory(const FString& InProjectionType)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistering factory for projection policy: %s"), *InProjectionType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistering factory for projection policy: %ls", *InProjectionType);
 
 	{
 		FScopeLock Lock(&CritSecInternals);
 
 		if (!ProjectionPolicyFactories.Contains(InProjectionType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A handler for '%s' projection type not found"), *InProjectionType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A handler for '%ls' projection type not found", *InProjectionType);
 			return false;
 		}
 
 		ProjectionPolicyFactories.Remove(InProjectionType);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistered factory for projection policy: %s"), *InProjectionType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistered factory for projection policy: %ls", *InProjectionType);
 
 	return true;
 }
@@ -454,7 +454,7 @@ TSharedPtr<IDisplayClusterProjectionPolicyFactory> FDisplayClusterRenderManager:
 	TSharedPtr<IDisplayClusterProjectionPolicyFactory> Factory;
 	if (!DisplayClusterHelpers::map::template ExtractValue(ProjectionPolicyFactories, InProjectionType, Factory))
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("No factory found for projection policy: %s"), *InProjectionType);
+		UE_LOGF(LogDisplayClusterRender, Warning, "No factory found for projection policy: %ls", *InProjectionType);
 	}
 
 	return Factory;
@@ -471,11 +471,11 @@ void FDisplayClusterRenderManager::GetRegisteredProjectionPolicies(TArray<FStrin
 //------------------------------------------------------------------------------------------------------------------------------
 bool FDisplayClusterRenderManager::RegisterPostProcessFactory(const FString& InPostProcessType, TSharedPtr<IDisplayClusterPostProcessFactory>& InFactory)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registering factory for postprocess type: %s"), *InPostProcessType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registering factory for postprocess type: %ls", *InPostProcessType);
 
 	if (!InFactory.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Invalid factory object"));
+		UE_LOGF(LogDisplayClusterRender, Warning, "Invalid factory object");
 		return false;
 	}
 
@@ -484,34 +484,34 @@ bool FDisplayClusterRenderManager::RegisterPostProcessFactory(const FString& InP
 
 		if (PostProcessFactories.Contains(InPostProcessType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A new factory for '%s' postprocess was set"), *InPostProcessType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A new factory for '%ls' postprocess was set", *InPostProcessType);
 		}
 
 		PostProcessFactories.Emplace(InPostProcessType, InFactory);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registered factory for postprocess type: %s"), *InPostProcessType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registered factory for postprocess type: %ls", *InPostProcessType);
 
 	return true;
 }
 
 bool FDisplayClusterRenderManager::UnregisterPostProcessFactory(const FString& InPostProcessType)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistering factory for postprocess: %s"), *InPostProcessType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistering factory for postprocess: %ls", *InPostProcessType);
 
 	{
 		FScopeLock Lock(&CritSecInternals);
 
 		if (!PostProcessFactories.Contains(InPostProcessType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A handler for '%s' postprocess type not found"), *InPostProcessType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A handler for '%ls' postprocess type not found", *InPostProcessType);
 			return false;
 		}
 
 		PostProcessFactories.Remove(InPostProcessType);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistered factory for postprocess: %s"), *InPostProcessType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistered factory for postprocess: %ls", *InPostProcessType);
 
 	return true;
 }
@@ -523,7 +523,7 @@ TSharedPtr<IDisplayClusterPostProcessFactory> FDisplayClusterRenderManager::GetP
 	TSharedPtr<IDisplayClusterPostProcessFactory> Factory;
 	if (!DisplayClusterHelpers::map::template ExtractValue(PostProcessFactories, InPostProcessType, Factory))
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("No factory found for postprocess: %s"), *InPostProcessType);
+		UE_LOGF(LogDisplayClusterRender, Warning, "No factory found for postprocess: %ls", *InPostProcessType);
 	}
 
 	return Factory;
@@ -540,11 +540,11 @@ void FDisplayClusterRenderManager::GetRegisteredPostProcess(TArray<FString>& Out
 //------------------------------------------------------------------------------------------------------------------------------
 bool FDisplayClusterRenderManager::RegisterWarpPolicyFactory(const FString& InWarpPolicyType, TSharedPtr<IDisplayClusterWarpPolicyFactory>& InFactory)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registering factory for warp policy type: %s"), *InWarpPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registering factory for warp policy type: %ls", *InWarpPolicyType);
 
 	if (!InFactory.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Invalid factory object"));
+		UE_LOGF(LogDisplayClusterRender, Warning, "Invalid factory object");
 		return false;
 	}
 
@@ -553,34 +553,34 @@ bool FDisplayClusterRenderManager::RegisterWarpPolicyFactory(const FString& InWa
 
 		if (WarpPolicyFactories.Contains(InWarpPolicyType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A new factory for '%s' warp policy was set"), *InWarpPolicyType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A new factory for '%ls' warp policy was set", *InWarpPolicyType);
 		}
 
 		WarpPolicyFactories.Emplace(InWarpPolicyType, InFactory);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Registered factory for warp policy type: %s"), *InWarpPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Registered factory for warp policy type: %ls", *InWarpPolicyType);
 
 	return true;
 }
 
 bool FDisplayClusterRenderManager::UnregisterWarpPolicyFactory(const FString& InWarpPolicyType)
 {
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistering factory for warp policy: %s"), *InWarpPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistering factory for warp policy: %ls", *InWarpPolicyType);
 
 	{
 		FScopeLock Lock(&CritSecInternals);
 
 		if (!WarpPolicyFactories.Contains(InWarpPolicyType))
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("A handler for '%s' warp policy type not found"), *InWarpPolicyType);
+			UE_LOGF(LogDisplayClusterRender, Warning, "A handler for '%ls' warp policy type not found", *InWarpPolicyType);
 			return false;
 		}
 
 		WarpPolicyFactories.Remove(InWarpPolicyType);
 	}
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Unregistered factory for warp policy: %s"), *InWarpPolicyType);
+	UE_LOGF(LogDisplayClusterRender, Log, "Unregistered factory for warp policy: %ls", *InWarpPolicyType);
 
 	return true;
 }
@@ -592,7 +592,7 @@ TSharedPtr<IDisplayClusterWarpPolicyFactory> FDisplayClusterRenderManager::GetWa
 	TSharedPtr<IDisplayClusterWarpPolicyFactory> Factory;
 	if (!DisplayClusterHelpers::map::template ExtractValue(WarpPolicyFactories, InWarpPolicyType, Factory))
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("No factory found for warp policy: %s"), *InWarpPolicyType);
+		UE_LOGF(LogDisplayClusterRender, Warning, "No factory found for warp policy: %ls", *InWarpPolicyType);
 	}
 
 	return Factory;
@@ -639,7 +639,7 @@ TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> FDisplayClusterRend
 	{
 		if (GDynamicRHI == nullptr)
 		{
-			UE_LOG(LogDisplayClusterRender, Error, TEXT("GDynamicRHI is null. Cannot detect RHI name."));
+			UE_LOGF(LogDisplayClusterRender, Error, "GDynamicRHI is null. Cannot detect RHI name.");
 			return nullptr;
 		}
 
@@ -666,30 +666,30 @@ TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> FDisplayClusterRend
 		// Leave native render but inject custom present for cluster synchronization
 		else
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("No rendering device specified! A native present handler will be instantiated when viewport is presented"));
+			UE_LOGF(LogDisplayClusterRender, Warning, "No rendering device specified! A native present handler will be instantiated when viewport is presented");
 			FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FDisplayClusterRenderManager::OnBackBufferReadyToPresent_SetCustomPresent);
 		}
 	}
 	else if (CurrentOperationMode == EDisplayClusterOperationMode::Editor)
 	{
 #if 0
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating DX11 mono device for PIE"));
+		UE_LOGF(LogDisplayClusterRender, Log, "Instantiating DX11 mono device for PIE");
 		NewRenderDevice = MakeShared<FDisplayClusterDeviceMonoscopicDX11>();
 #endif
 	}
 	else if (CurrentOperationMode == EDisplayClusterOperationMode::Disabled)
 	{
 		// Stereo device is not needed
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("No need to instantiate stereo device"));
+		UE_LOGF(LogDisplayClusterRender, Log, "No need to instantiate stereo device");
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRender, Warning, TEXT("Unknown operation mode"));
+		UE_LOGF(LogDisplayClusterRender, Warning, "Unknown operation mode");
 	}
 
 	if (!NewRenderDevice.IsValid())
 	{
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("No stereo device created"));
+		UE_LOGF(LogDisplayClusterRender, Log, "No stereo device created");
 	}
 
 	return NewRenderDevice;
@@ -699,20 +699,20 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderManager::Create
 {
 	if (CurrentOperationMode != EDisplayClusterOperationMode::Cluster)
 	{
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("Synchronization policy is not available for current operation mode"));
+		UE_LOGF(LogDisplayClusterRender, Log, "Synchronization policy is not available for current operation mode");
 		return nullptr;
 	}
 
 	if (GDynamicRHI == nullptr)
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("GDynamicRHI is null. Cannot detect RHI name."));
+		UE_LOGF(LogDisplayClusterRender, Error, "GDynamicRHI is null. Cannot detect RHI name.");
 		return nullptr;
 	}
 
 	const UDisplayClusterConfigurationData* ConfigData = GDisplayCluster->GetPrivateConfigMgr()->GetConfig();
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterRender, Error, TEXT("Couldn't get configuration data"));
+		UE_LOGF(LogDisplayClusterRender, Error, "Couldn't get configuration data");
 		return nullptr;
 	}
 
@@ -724,28 +724,28 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderManager::Create
 	{
 		SyncPolicyType   = DisplayClusterConfigurationStrings::config::cluster::render_sync::HeadlessRenderingSyncPolicy;
 		SyncPolicyParams = nullptr;
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("Headless rendering requested. Using '%s' sync policy."), *SyncPolicyType);
+		UE_LOGF(LogDisplayClusterRender, Log, "Headless rendering requested. Using '%ls' sync policy.", *SyncPolicyType);
 	}
 	// Otherwise use sync policy from config
 	else
 	{
 		SyncPolicyType   = ConfigData->Cluster->Sync.RenderSyncPolicy.Type;
 		SyncPolicyParams = &ConfigData->Cluster->Sync.RenderSyncPolicy.Parameters;
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("Requested sync policy is '%s'"), *SyncPolicyType);
+		UE_LOGF(LogDisplayClusterRender, Log, "Requested sync policy is '%ls'", *SyncPolicyType);
 	}
 
 	// Instantiate policy instance
 	TSharedPtr<IDisplayClusterRenderSyncPolicy> NewSyncPolicy;
 	if (SyncPolicyFactories.Contains(SyncPolicyType))
 	{
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("A factory for the requested synchronization policy <%s> was found"), *SyncPolicyType);
+		UE_LOGF(LogDisplayClusterRender, Log, "A factory for the requested synchronization policy <%ls> was found", *SyncPolicyType);
 		NewSyncPolicy = SyncPolicyFactories[SyncPolicyType]->Create(SyncPolicyType, SyncPolicyParams ? *SyncPolicyParams : TMap<FString, FString>());
 	}
 	// Fallback if requested policy is not available
 	else
 	{
 		const FString DefaultPolicy = DisplayClusterConfigurationStrings::config::cluster::render_sync::EthernetBarrier;
-		UE_LOG(LogDisplayClusterRender, Log, TEXT("No factory found for the requested synchronization policy <%s>. Default '%s' policy will be used."), *SyncPolicyType, *DefaultPolicy);
+		UE_LOGF(LogDisplayClusterRender, Log, "No factory found for the requested synchronization policy <%ls>. Default '%ls' policy will be used.", *SyncPolicyType, *DefaultPolicy);
 		NewSyncPolicy = SyncPolicyFactories[DefaultPolicy]->Create(DefaultPolicy, TMap<FString, FString>());
 	}
 
@@ -758,7 +758,7 @@ void FDisplayClusterRenderManager::ResizeWindow(int32 WinX, int32 WinY, int32 Re
 	TSharedPtr<SWindow> Window = Engine->GameViewportWindow.Pin();
 	check(Window.IsValid());
 
-	UE_LOG(LogDisplayClusterRender, Log, TEXT("Adjusting game window: pos [%d, %d],  size [%d x %d]"), WinX, WinY, ResX, ResY);
+	UE_LOGF(LogDisplayClusterRender, Log, "Adjusting game window: pos [%d, %d],  size [%d x %d]", WinX, WinY, ResX, ResY);
 
 	// Adjust window position/size
 	Window->ReshapeWindow(FVector2D(WinX, WinY), FVector2D(ResX, ResY));
@@ -771,7 +771,7 @@ void FDisplayClusterRenderManager::OnViewportCreatedHandler_CheckViewportClass()
 		UDisplayClusterViewportClient* const GameViewport = Cast<UDisplayClusterViewportClient>(GEngine->GameViewport);
 		if (!GameViewport)
 		{
-			UE_LOG(LogDisplayClusterRender, Warning, TEXT("DisplayClusterViewportClient is not set as a default GameViewport class"));
+			UE_LOGF(LogDisplayClusterRender, Warning, "DisplayClusterViewportClient is not set as a default GameViewport class");
 		}
 	}
 }

@@ -849,7 +849,7 @@ void GetMesPhysicalData(FSolverData SolverData,
 							if (PhysicalMaterial)
 
 							{
-								//UE_LOG(LogScript, Warning, TEXT("GetMesPhysicalData: Name = %s"), *PhysicalMaterial->GetName());
+								//UE_LOGF(LogScript, Warning, "GetMesPhysicalData: Name = %ls", *PhysicalMaterial->GetName());
 								Friction = PhysicalMaterial->Friction;
 								Restitution = PhysicalMaterial->Restitution;
 								Density = PhysicalMaterial->Density;
@@ -2473,7 +2473,7 @@ bool UNiagaraDataInterfaceChaosDestruction::PerInstanceTick(void* PerInstanceDat
 		// so these assignment do not change anything.
 		LastSpawnTime = SolverTime;
 		LastSpawnedPointID += InstData->PositionArray.Num();
-		//UE_LOG(LogScript, Warning, TEXT("Tick, PrevLastSpawnedPointID = %d, LastSpawnedPointID = %d"), PrevLastSpawnedPointID, LastSpawnedPointID);
+		//UE_LOGF(LogScript, Warning, "Tick, PrevLastSpawnedPointID = %d, LastSpawnedPointID = %d", PrevLastSpawnedPointID, LastSpawnedPointID);
 		ShouldSpawn = true;
 	} 
 
@@ -2935,8 +2935,8 @@ void UNiagaraDataInterfaceChaosDestruction::GetVMExternalFunction(const FVMExter
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error,
-			TEXT("Could not find data interface function:\n\tName: %s\n\tInputs: %i\n\tOutputs: %i"),
+		UE_LOGF(LogTemp, Error,
+			"Could not find data interface function:\n\tName: %ls\n\tInputs: %i\n\tOutputs: %i",
 			*BindingInfo.Name.ToString(), BindingInfo.GetNumInputs(), BindingInfo.GetNumOutputs());
 		OutFunc = FVMExternalFunction();
 	}
@@ -3064,7 +3064,7 @@ void UNiagaraDataInterfaceChaosDestruction::GetParticleIdsToSpawnAtTime(FVectorV
 			OutMinValue.SetAndAdvance(LastSpawnedPointID + 1);
 			OutMaxValue.SetAndAdvance(LastSpawnedPointID + InstData->PositionArray.Num());
 			OutCountValue.SetAndAdvance(InstData->PositionArray.Num());
-			//UE_LOG(LogScript, Warning, TEXT("Min = %d, Max = %d, Count = %d"), LastSpawnedPointID + 1, LastSpawnedPointID + InstData->PositionArray.Num(), InstData->PositionArray.Num());
+			//UE_LOGF(LogScript, Warning, "Min = %d, Max = %d, Count = %d", LastSpawnedPointID + 1, LastSpawnedPointID + InstData->PositionArray.Num(), InstData->PositionArray.Num());
 		}
 		else
 		{

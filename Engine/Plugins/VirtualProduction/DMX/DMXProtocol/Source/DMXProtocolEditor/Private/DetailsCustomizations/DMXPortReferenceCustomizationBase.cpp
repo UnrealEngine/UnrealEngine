@@ -89,7 +89,7 @@ void FDMXPortReferenceCustomizationBase::CustomizeChildren(TSharedRef<IPropertyH
 			// b) This is an existing port reference, but the corresponding port config got deleted in settings
 
 			// Let the port remain invalid, but let users know
-			UE_LOG(LogDMXProtocol, Error, TEXT("The referenced Port was deleted from project settings."));
+			UE_LOGF(LogDMXProtocol, Error, "The referenced Port was deleted from project settings.");
 		}
 		else if(PortGuids.Num() == 0 && PortSelector->HasSelection())
 		{

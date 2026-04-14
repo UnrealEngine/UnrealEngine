@@ -34,39 +34,39 @@ FLayeredBoneBlendReference ULayeredBoneBlendLibrary::SetBlendMask(const FAnimUpd
 			const FAnimationUpdateContext* AnimationUpdateContext = UpdateContext.GetContext();
 			if(AnimationUpdateContext == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Invalid update context provided."));
+				UE_LOGF(LogAnimation, Warning, "SetBlendMask: Invalid update context provided.");
 				return;
 			}
 
 			USkeleton* Skeleton = AnimationUpdateContext->AnimInstanceProxy->GetSkeleton();
 			if(Skeleton == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Invalid skeleton."));
+				UE_LOGF(LogAnimation, Warning, "SetBlendMask: Invalid skeleton.");
 				return;
 			}
 
 			if(InLayeredBoneBlend.BlendMode != ELayeredBoneBlendMode::BlendMask)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Node is not set to use blend masks."));
+				UE_LOGF(LogAnimation, Warning, "SetBlendMask: Node is not set to use blend masks.");
 				return;
 			}
 
 			if(!InLayeredBoneBlend.BlendPoses.IsValidIndex(PoseIndex))
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Invalid pose index %d provided (%d present)."), PoseIndex, InLayeredBoneBlend.BlendPoses.Num());
+				UE_LOGF(LogAnimation, Warning, "SetBlendMask: Invalid pose index %d provided (%d present).", PoseIndex, InLayeredBoneBlend.BlendPoses.Num());
 				return;
 			}
 			
 			UBlendProfile* BlendMask = Skeleton->GetBlendProfile(BlendMaskName);
 			if(BlendMask == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Blend mask '%s' not found."), *BlendMaskName.ToString());
+				UE_LOGF(LogAnimation, Warning, "SetBlendMask: Blend mask '%ls' not found.", *BlendMaskName.ToString());
 				return;
 			}
 
 			if(BlendMask->Mode != EBlendProfileMode::BlendMask)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("SetBlendMask: Blend mask '%s' does not use BlendMask mode."), *BlendMaskName.ToString());
+				UE_LOGF(LogAnimation, Warning, "SetBlendMask: Blend mask '%ls' does not use BlendMask mode.", *BlendMaskName.ToString());
 				return;
 			}
 

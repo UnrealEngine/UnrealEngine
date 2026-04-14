@@ -43,7 +43,7 @@ bool FPCGPrintGrammarElement::ExecuteInternal(FPCGContext* Context) const
 		switch (Log.Verbosity)
 		{
 			case FPCGGrammarResult::ELogType::Log:
-				UE_LOG(LogPCG, Log, TEXT("%s"), *Log.Message.ToString());
+				UE_LOGF(LogPCG, Log, "%ls", *Log.Message.ToString());
 				break;
 			case FPCGGrammarResult::ELogType::Warning:
 				PCGLog::LogWarningOnGraph(Log.Message, Context);

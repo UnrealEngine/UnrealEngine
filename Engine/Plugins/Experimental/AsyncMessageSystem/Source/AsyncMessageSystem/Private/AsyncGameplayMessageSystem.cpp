@@ -271,7 +271,7 @@ void FAsyncGameplayMessageSystem::EnableExecutionForTickGroupBinding(const FAsyn
 	UE::Tick::FActiveSyncWorkHandle* WorkHandle = GetOrCreateWorkHandleForTickGroup(Group);
 	if (!WorkHandle)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to get a work handle for group '%s'. Messages will not be processed."),
+		UE_LOGF(LogAsyncMessageSystem, Error, "Failed to get a work handle for group '%ls'. Messages will not be processed.",
 			*UE::Private::LexToString(Options.GetTickGroup()));
 		return;
 	}
@@ -279,14 +279,14 @@ void FAsyncGameplayMessageSystem::EnableExecutionForTickGroupBinding(const FAsyn
 	TSharedPtr<FTickFunction>* TickFunc = TickFunctions.Find(Group);
 	if (!ensure(TickFunc))
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to get a tick function '%s'. Messages will not be processed."),
+		UE_LOGF(LogAsyncMessageSystem, Error, "Failed to get a tick function '%ls'. Messages will not be processed.",
 			*UE::Private::LexToString(Options.GetTickGroup()));
 		return;
 	}
 	
 	const bool bSuccess = WorkHandle->RequestWork(TickFunc->Get(), UE::Tick::ESyncWorkRepetition::Once);
 
-	UE_CLOG(!bSuccess, LogAsyncMessageSystem, Error, TEXT("Failed to request work for group '%s'. Messages will not be processed."),
+	UE_CLOGF(!bSuccess, LogAsyncMessageSystem, Error, "Failed to request work for group '%ls'. Messages will not be processed.",
 		*UE::Private::LexToString(Options.GetTickGroup()));
 }
 
@@ -308,7 +308,7 @@ UE::Tick::FActiveSyncWorkHandle* FAsyncGameplayMessageSystem::GetOrCreateWorkHan
 	UWorld* World = OuterWorld.Get();
 	if (!World)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Invalid world, cannot create work handles."));
+		UE_LOGF(LogAsyncMessageSystem, Error, "Invalid world, cannot create work handles.");
 		return nullptr;
 	}
 	
@@ -316,7 +316,7 @@ UE::Tick::FActiveSyncWorkHandle* FAsyncGameplayMessageSystem::GetOrCreateWorkHan
 	FTaskSyncManager* SyncMan = FTaskSyncManager::Get();
 	if (!SyncMan)
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Unable to get a valid FTaskSyncManager. Messages may not be processed."));
+		UE_LOGF(LogAsyncMessageSystem, Error, "Unable to get a valid FTaskSyncManager. Messages may not be processed.");
 		return nullptr;
 	}
 	const FName* GroupSyncPointName = UE::Private::SyncPointTickGroupNames.Find(Group);
@@ -325,7 +325,7 @@ UE::Tick::FActiveSyncWorkHandle* FAsyncGameplayMessageSystem::GetOrCreateWorkHan
 	FSyncPointId SyncPoint = SyncMan->FindSyncPoint(World, *GroupSyncPointName);
 	if (!SyncPoint.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to get a sync point for group '%s'. Messages will not be processed."),
+		UE_LOGF(LogAsyncMessageSystem, Error, "Failed to get a sync point for group '%ls'. Messages will not be processed.",
 			*UE::Private::LexToString(Group));
 		return nullptr;
 	}
@@ -334,7 +334,7 @@ UE::Tick::FActiveSyncWorkHandle* FAsyncGameplayMessageSystem::GetOrCreateWorkHan
 	FTaskSyncResult Res = SyncMan->RegisterWorkHandle(SyncPoint, WorkHandle);
 	if (!ensure(Res.WasSuccessful()))
 	{
-		UE_LOG(LogAsyncMessageSystem, Error, TEXT("Failed to register work handle for group '%s'. Messages will not be processed."),
+		UE_LOGF(LogAsyncMessageSystem, Error, "Failed to register work handle for group '%ls'. Messages will not be processed.",
 			*UE::Private::LexToString(Group));
 	}
 
@@ -347,7 +347,7 @@ void FAsyncGameplayMessageSystem::ProcessMessagesForTickGroup(const ETickingGrou
 
 	if (!OuterWorld.IsValid())
 	{
-		UE_LOG(LogAsyncMessageSystem, Warning, TEXT("[%hs] OuterWorld weak pointer is no longer valid for message system. Messages will not be processed, and this system will be shut down."), __func__);
+		UE_LOGF(LogAsyncMessageSystem, Warning, "[%s] OuterWorld weak pointer is no longer valid for message system. Messages will not be processed, and this system will be shut down.", __func__);
 		Shutdown();
 		return;
 	}

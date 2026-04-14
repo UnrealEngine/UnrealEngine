@@ -143,7 +143,7 @@ AActor* UMassRepresentationSubsystem::GetOrRequestSpawnActorFromTemplate(const F
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring to a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring to a valid type", TemplateActorIndex);
 		return nullptr;
 	}
 
@@ -226,7 +226,7 @@ TSubclassOf<AActor> UMassRepresentationSubsystem::GetTemplateActorClass(const in
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring to a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring to a valid type", TemplateActorIndex);
 		return nullptr;
 	}
 
@@ -352,7 +352,7 @@ bool UMassRepresentationSubsystem::ReleaseTemplateActorInternal(const int16 Temp
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring a valid type", TemplateActorIndex);
 		return false;
 	}
 	const TSubclassOf<AActor> TemplateToRelease = TemplateActors[TemplateActorIndex].Actor;
@@ -371,7 +371,7 @@ bool UMassRepresentationSubsystem::CancelSpawningInternal(const int16 TemplateAc
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring a valid type", TemplateActorIndex);
 		return false;
 	}
 	const TSubclassOf<AActor> TemplateToRelease = TemplateActors[TemplateActorIndex].Actor;
@@ -415,7 +415,7 @@ bool UMassRepresentationSubsystem::DoesActorMatchTemplate(const AActor& Actor, c
 	UE_MT_SCOPED_READ_ACCESS(TemplateActorsMTAccessDetector);
 	if (!TemplateActors.IsValidIndex(TemplateActorIndex))
 	{
-		UE_LOG(LogMassRepresentation, Error, TEXT("Template actor type %i is not referring to a valid type"), TemplateActorIndex);
+		UE_LOGF(LogMassRepresentation, Error, "Template actor type %i is not referring to a valid type", TemplateActorIndex);
 		return false;
 	}
 

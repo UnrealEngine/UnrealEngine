@@ -214,7 +214,7 @@ UDynamicMaterialModel* UDMMaterialModelFunctionLibrary::ExportToTemplateMaterial
 
 	if (!ParentModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to find parent model."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to find parent model.");
 		return nullptr;
 	}
 
@@ -239,7 +239,7 @@ UDynamicMaterialModel* UDMMaterialModelFunctionLibrary::ExportToTemplateMaterial
 
 	if (SaveObjectPath.IsEmpty())
 	{
-		UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("No path was chosen for saving the new editable asset, cancelling."));
+		UE_LOGF(LogDynamicMaterialEditor, Warning, "No path was chosen for saving the new editable asset, cancelling.");
 		return nullptr;
 	}
 
@@ -252,7 +252,7 @@ UDynamicMaterialModel* UDMMaterialModelFunctionLibrary::ExportToTemplateMaterial
 
 	if (!ParentModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to find parent model."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to find parent model.");
 		return nullptr;
 	}
 
@@ -261,7 +261,7 @@ UDynamicMaterialModel* UDMMaterialModelFunctionLibrary::ExportToTemplateMaterial
 
 	if (!NewModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to convert dynamic asset to editable."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to convert dynamic asset to editable.");
 		return nullptr;
 	}
 
@@ -271,7 +271,7 @@ UDynamicMaterialModel* UDMMaterialModelFunctionLibrary::ExportToTemplateMaterial
 
 	if (!Package)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to create new package for editable asset."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to create new package for editable asset.");
 		return nullptr;
 	}
 
@@ -296,7 +296,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportToTemplateMater
 
 	if (!ParentModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to find parent model."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to find parent model.");
 		return nullptr;
 	}
 
@@ -304,7 +304,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportToTemplateMater
 
 	if (!OldInstance)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to find material instance."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to find material instance.");
 		return nullptr;
 	}
 
@@ -329,7 +329,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportToTemplateMater
 
 	if (SaveObjectPath.IsEmpty())
 	{
-		UE_LOG(LogDynamicMaterialEditor, Warning, TEXT("No path was chosen for saving the new editable asset, cancelling."));
+		UE_LOGF(LogDynamicMaterialEditor, Warning, "No path was chosen for saving the new editable asset, cancelling.");
 		return nullptr;
 	}
 
@@ -342,7 +342,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportToTemplateMater
 
 	if (!ParentModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to find parent model."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to find parent model.");
 		return nullptr;
 	}
 
@@ -350,7 +350,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportToTemplateMater
 
 	if (!OldInstance)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to find material instance."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to find material instance.");
 		return nullptr;
 	}
 
@@ -359,7 +359,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportToTemplateMater
 
 	if (!NewModel)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to convert dynamic asset to editable."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to convert dynamic asset to editable.");
 		return nullptr;
 	}
 
@@ -369,7 +369,7 @@ UDynamicMaterialInstance* UDMMaterialModelFunctionLibrary::ExportToTemplateMater
 
 	if (!Package)
 	{
-		UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Failed to create new package for editable asset."));
+		UE_LOGF(LogDynamicMaterialEditor, Error, "Failed to create new package for editable asset.");
 		return nullptr;
 	}
 

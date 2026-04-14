@@ -91,7 +91,7 @@ UObject* UScriptFactory::FactoryCreateText(UClass* InClass, UObject* InParent, F
 	}
 	else
 	{
-		UE_LOG(LogScriptEditorPlugin, Warning, TEXT("Failed to import %s: could not compile script."), *CurrentFilename);
+		UE_LOGF(LogScriptEditorPlugin, Warning, "Failed to import %ls: could not compile script.", *CurrentFilename);
 	}
 
 	return NewBlueprint;
@@ -149,12 +149,12 @@ EReimportResult::Type UReimportScriptFactory::Reimport(UObject* Obj)
 		return EReimportResult::Failed;
 	}
 
-	UE_LOG(LogScriptEditorPlugin, Log, TEXT("Performing atomic reimport of [%s]"), *ResolvedSourceFilePath);
+	UE_LOGF(LogScriptEditorPlugin, Log, "Performing atomic reimport of [%ls]", *ResolvedSourceFilePath);
 
 	// Ensure that the file provided by the path exists
 	if (IFileManager::Get().FileSize(*ResolvedSourceFilePath) == INDEX_NONE)
 	{
-		UE_LOG(LogScriptEditorPlugin, Warning, TEXT("Cannot reimport: source file cannot be found."));
+		UE_LOGF(LogScriptEditorPlugin, Warning, "Cannot reimport: source file cannot be found.");
 		return EReimportResult::Failed;
 	}
 
@@ -162,7 +162,7 @@ EReimportResult::Type UReimportScriptFactory::Reimport(UObject* Obj)
 
 	if (ImportObject(ScriptClass->GetClass(), ScriptClass->GetOuter(), *ScriptClass->GetName(), RF_Public | RF_Standalone, ResolvedSourceFilePath, nullptr, OutCanceled) != nullptr)
 	{
-		UE_LOG(LogScriptEditorPlugin, Log, TEXT("Imported successfully"));
+		UE_LOGF(LogScriptEditorPlugin, Log, "Imported successfully");
 		// Try to find the outer package so we can dirty it up
 		if (ScriptClass->GetOuter())
 		{
@@ -175,11 +175,11 @@ EReimportResult::Type UReimportScriptFactory::Reimport(UObject* Obj)
 	}
 	else if(OutCanceled)
 	{
-		UE_LOG(LogScriptEditorPlugin, Warning, TEXT("-- import canceled"));
+		UE_LOGF(LogScriptEditorPlugin, Warning, "-- import canceled");
 	}
 	else
 	{
-		UE_LOG(LogScriptEditorPlugin, Warning, TEXT("-- import failed"));
+		UE_LOGF(LogScriptEditorPlugin, Warning, "-- import failed");
 	}
 
 	return EReimportResult::Succeeded;

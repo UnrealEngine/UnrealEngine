@@ -164,7 +164,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 			}
 			else
 			{
-				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Did not spawn a camera actor, so camera variants were discarded!"));
+				UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Did not spawn a camera actor, so camera variants were discarded!");
 			}
 			break;
 		}
@@ -184,7 +184,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 				}
 				else
 				{
-					UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Did not find actor '%s' used by variant '%s'"), *NodeName.ToString(), *VarName);
+					UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Did not find actor '%ls' used by variant '%ls'", *NodeName.ToString(), *VarName);
 				}
 			}
 			TArray<TSharedPtr<IDatasmithActorElement>> NodeActorsArray = NodeActors.Array();
@@ -294,7 +294,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 						case EObjectSetDataType::Center:
 							break;
 						default:
-							UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Unsupported object set data type captured for actor '%s' used by variant '%s'"), *TargetActor.ToString(), *VarName);
+							UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Unsupported object set data type captured for actor '%ls' used by variant '%ls'", *TargetActor.ToString(), *VarName);
 							continue;
 						}
 
@@ -313,7 +313,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 			TArray<TSharedPtr<IDatasmithActorElement>>* FoundActors = ActorsByOriginalName.Find(SwitchObjectName);
 			if (!FoundActors || FoundActors->Num() < 1)
 			{
-				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Did not find actor '%s' used by switch object variant '%s'"), *SwitchObjectName.ToString(), *VarName);
+				UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Did not find actor '%ls' used by switch object variant '%ls'", *SwitchObjectName.ToString(), *VarName);
 				break;
 			}
 			TSharedPtr<IDatasmithActorElement> SwitchObjectElement = (*FoundActors)[0];
@@ -378,7 +378,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 			break;
 		}
 		default:
-			UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Unsupported variant type for variant '%s'"), *VarName);
+			UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Unsupported variant type for variant '%ls'", *VarName);
 			continue;
 		}
 	}
@@ -435,13 +435,13 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 
 			if (!TargetVarPtr)
 			{
-				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Did not find the target DeltaGen variant '%s' for parsed package variant '%s'"), *TargetVarSetName, *PackageVarSwitch->Name);
+				UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Did not find the target DeltaGen variant '%ls' for parsed package variant '%ls'", *TargetVarSetName, *PackageVarSwitch->Name);
 				// Can't step out/return as we need to keep the same number of targets as selected options
 			}
 
 			if (!TargetVarSet)
 			{
-				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Did not find the target variant set '%s' for parsed package variant '%s'"), *TargetVarSetName, *PackageVarSwitch->Name);
+				UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Did not find the target variant set '%ls' for parsed package variant '%ls'", *TargetVarSetName, *PackageVarSwitch->Name);
 			}
 
 			// Can't step out/return as we need to keep the same number of targets as selected options
@@ -478,7 +478,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 						TSharedPtr<IDatasmithVariantElement> VMVariant = TargetVarSet->GetVariant(*TargetDGVarIndex);
 						if (!VMVariant.IsValid())
 						{
-							UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("When parsing package variant '%s', did not find variant with index %d for variant set '%s'"), *PackageVarSwitch->Name, Option.SelectedVariants[TargetIndex], TargetVarSet->GetName());
+							UE_LOGF(LogDatasmithDeltaGenImport, Warning, "When parsing package variant '%ls', did not find variant with index %d for variant set '%ls'", *PackageVarSwitch->Name, Option.SelectedVariants[TargetIndex], TargetVarSet->GetName());
 							continue;
 						}
 
@@ -500,10 +500,10 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 
 			if (RemainingPackageVariants == NumAtLastReset)
 			{
-				UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Failed to parse %d package variants due to too complex nested structure:"), PackageVariantsCopy.Num());
+				UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Failed to parse %d package variants due to too complex nested structure:", PackageVariantsCopy.Num());
 				for (int32 Ind = 0; Ind < PackageVariantsCopy.Num(); Ind++)
 				{
-					UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("\t%s"), *PackageVariantsCopy[Ind]->Name);
+					UE_LOGF(LogDatasmithDeltaGenImport, Warning, "\t%ls", *PackageVariantsCopy[Ind]->Name);
 				}
 				break;
 			}
@@ -528,7 +528,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 				TArray<TSharedPtr<IDatasmithActorElement>>* FoundActors = ActorsByOriginalName.Find(*ActorName);
 				if (!FoundActors)
 				{
-					UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Did not find actor '%s' for POS state '%s'"), *ActorName, *State.Name);
+					UE_LOGF(LogDatasmithDeltaGenImport, Error, "Did not find actor '%ls' for POS state '%ls'", *ActorName, *State.Name);
 					continue;
 				}
 
@@ -558,7 +558,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 				TArray<TSharedPtr<IDatasmithActorElement>>* FoundActors = ActorsByOriginalName.Find(FName(*ActorName));
 				if (!FoundActors || FoundActors->Num() < 1)
 				{
-					UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Did not find actor '%s' for POS state '%s'"), *ActorName, *State.Name);
+					UE_LOGF(LogDatasmithDeltaGenImport, Error, "Did not find actor '%ls' for POS state '%ls'", *ActorName, *State.Name);
 					continue;
 				}
 				TSharedPtr<IDatasmithActorElement> ActorElement = (*FoundActors)[0];
@@ -591,7 +591,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 				TArray<TSharedPtr<IDatasmithActorElement>>* FoundActors = ActorsByOriginalName.Find(FName(*ActorName));
 				if (!FoundActors || FoundActors->Num() < 1)
 				{
-					UE_LOG(LogDatasmithDeltaGenImport, Error, TEXT("Did not find actor '%s' for POS state '%s'"), *ActorName, *State.Name);
+					UE_LOGF(LogDatasmithDeltaGenImport, Error, "Did not find actor '%ls' for POS state '%ls'", *ActorName, *State.Name);
 					continue;
 				}
 				TSharedPtr<IDatasmithActorElement> ActorElement = (*FoundActors)[0];
@@ -602,7 +602,7 @@ TSharedPtr<IDatasmithLevelVariantSetsElement> FDeltaGenVariantConverter::Convert
 				TSharedPtr<IDatasmithBaseMaterialElement>* DatasmithMaterial = MaterialsByName.Find(FName(*MaterialName));
 				if (!DatasmithMaterial || !DatasmithMaterial->IsValid())
 				{
-					UE_LOG(LogDatasmithDeltaGenImport, Warning, TEXT("Failed to find material '%s' for variant set '%s'"), *MaterialName, NewVarSet->GetName());
+					UE_LOGF(LogDatasmithDeltaGenImport, Warning, "Failed to find material '%ls' for variant set '%ls'", *MaterialName, NewVarSet->GetName());
 					continue;
 				}
 

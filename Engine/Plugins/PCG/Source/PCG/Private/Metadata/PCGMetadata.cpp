@@ -89,7 +89,7 @@ decltype(auto) UPCGMetadata::WithMetadataDomain(const FPCGMetadataDomainID& InMe
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find MetadataDomain with id %s"), *InMetadataDomainID.DebugName.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to find MetadataDomain with id %ls", *InMetadataDomainID.DebugName.ToString());
 		
 		using ReturnType = std::invoke_result_t<Func, FPCGMetadataDomain&, Args...>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
@@ -108,7 +108,7 @@ decltype(auto) UPCGMetadata::WithMetadataDomain_Lambda(const FPCGMetadataDomainI
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find domain with id %s"), *InMetadataDomainID.DebugName.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to find domain with id %ls", *InMetadataDomainID.DebugName.ToString());
 		
 		using ReturnType = std::invoke_result_t<Func, FPCGMetadataDomain*>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
@@ -127,7 +127,7 @@ decltype(auto) UPCGMetadata::WithConstMetadataDomain(const FPCGMetadataDomainID&
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Failed to find domain with id %s"), *InMetadataDomainID.DebugName.ToString());
+		UE_LOGF(LogPCG, Error, "Failed to find domain with id %ls", *InMetadataDomainID.DebugName.ToString());
 		
 		using ReturnType = typename std::invoke_result_t<Func, FPCGMetadataDomain&, Args...>;
 		if constexpr (!std::is_same_v<ReturnType, void>)
@@ -358,9 +358,9 @@ void UPCGMetadata::Serialize(FArchive& InArchive)
 
 			if (ArchiveDefaultDomain != DefaultDomain)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Mismatch between default metadata domains while loading. "
+				UE_LOGF(LogPCG, Warning, "Mismatch between default metadata domains while loading. "
 								 "You should make sure to update the serialized metadata with the new default. "
-								 "Serialized domain: %s ; Current domain: %s"),
+								 "Serialized domain: %ls ; Current domain: %ls",
 								 *ArchiveDefaultDomain.DebugName.ToString(), *DefaultDomain.DebugName.ToString());
 			}
 			
@@ -568,7 +568,7 @@ void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams
 	
 	if (Parent)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Metadata has already been initialized."));
+		UE_LOGF(LogPCG, Error, "Metadata has already been initialized.");
 		return;
 	}
 
@@ -668,7 +668,7 @@ void UPCGMetadata::CopyAttributes(const UPCGMetadata* InOther)
 
 	if (GetItemCountForChild() != InOther->GetItemCountForChild())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Mismatch in copy attributes since the entries do not match"));
+		UE_LOGF(LogPCG, Error, "Mismatch in copy attributes since the entries do not match");
 		return;
 	}
 
@@ -704,7 +704,7 @@ void UPCGMetadata::CopyAttribute(const UPCGMetadata* InOther, FPCGAttributeIdent
 
 	if (GetItemCountForChild() != InOther->GetItemCountForChild())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Mismatch in copy attributes since the entries do not match"));
+		UE_LOGF(LogPCG, Error, "Mismatch in copy attributes since the entries do not match");
 		return;
 	}
 	
@@ -966,7 +966,7 @@ FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(const FPCGMetadataAttribu
 		// TODO: Maybe the operation needs to be handled differently? 
 		if (OriginalMetadataDomain->DomainID != MetadataDomain->DomainID)
 		{
-			// UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Can't copy across domains."));
+			// UE_LOGF(LogPCG, Error, "[Metadata - CopyAttribute] Can't copy across domains.");
 			// return nullptr;
 		}
 
@@ -975,7 +975,7 @@ FPCGMetadataAttributeBase* UPCGMetadata::CopyAttribute(const FPCGMetadataAttribu
 	
 	if (!Attribute)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[Metadata - CopyAttribute] Metadata domain does not exist in current metadata or copy failed."));
+		UE_LOGF(LogPCG, Error, "[Metadata - CopyAttribute] Metadata domain does not exist in current metadata or copy failed.");
 	}
 
 	return Attribute;

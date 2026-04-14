@@ -357,7 +357,7 @@ UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObj
 
 		if (!SubAssembly)
 		{
-			UE_LOG(LogCineAssembly, Error, TEXT("Failed to duplicate the UCineAssembly template '%s'"), *AssemblyTemplate->GetPathName());
+			UE_LOGF(LogCineAssembly, Error, "Failed to duplicate the UCineAssembly template '%ls'", *AssemblyTemplate->GetPathName());
 			return nullptr;
 		}
 

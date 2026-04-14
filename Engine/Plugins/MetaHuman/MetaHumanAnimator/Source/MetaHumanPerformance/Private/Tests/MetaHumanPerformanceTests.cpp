@@ -28,13 +28,13 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 
 	if (!InOriginal || !InNew)
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Invalid performance asset was specified for contour data comparison"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Invalid performance asset was specified for contour data comparison");
 		return false;
 	}
 
 	if (InOriginal->ContourTrackingResults.Num() != InNew->ContourTrackingResults.Num())
 	{
-		UE_LOG(LogMetaHumanPerformance, Error, TEXT("Mismatch in number of frames for contour data"));
+		UE_LOGF(LogMetaHumanPerformance, Error, "Mismatch in number of frames for contour data");
 		return false;
 	}
 
@@ -63,7 +63,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 
 			if (!bSchemesMatch)
 			{
-				UE_LOG(LogTemp, Error, TEXT("A mismatch for following contour names:%s"), *MismatchedCurves);
+				UE_LOGF(LogTemp, Error, "A mismatch for following contour names:%ls", *MismatchedCurves);
 				return false;
 			}
 
@@ -72,7 +72,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 		}
 		else if (bGoldDataFrameProcessed != bGeneratedDataFrameProcessed)
 		{
-			UE_LOG(LogTemp, Error, TEXT("A mismatch in contour data presence between gold and test data for frame %d"), FirstValidFrame);
+			UE_LOGF(LogTemp, Error, "A mismatch in contour data presence between gold and test data for frame %d", FirstValidFrame);
 			return false;
 		}
 
@@ -86,7 +86,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 	{
 		if (OriginalFrameContourData.ContainsData() != NewContours[FrameNum].ContainsData())
 		{
-			UE_LOG(LogTemp, Error, TEXT("Contour data presence mismatch for frame %i"), FrameNum);
+			UE_LOGF(LogTemp, Error, "Contour data presence mismatch for frame %i", FrameNum);
 			bMatch = false;
 		}
 
@@ -111,7 +111,7 @@ bool UContourDataComparisonHelper::ComparePerformanceContourData(const UMetaHuma
 
 			if (!bDensePointsMatch)
 			{
-				UE_LOG(LogTemp, Error, TEXT("Contour data mismatch for frame %i curve %s. Maximum point delta for this curve was %f"), FrameNum, *PerCurveData.Key, MaximumCurveDelta);
+				UE_LOGF(LogTemp, Error, "Contour data mismatch for frame %i curve %ls. Maximum point delta for this curve was %f", FrameNum, *PerCurveData.Key, MaximumCurveDelta);
 				bMatch = false;
 			}
 		}

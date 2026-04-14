@@ -864,7 +864,7 @@ void FVulkanAndroidPlatform::OverridePlatformHandlers(bool bInit)
 						RHICmdList.EnqueueLambda([](FRHICommandListImmediate&)
 						{
 							AndroidVulkan::bWaitingForWindowCreated.store(false);
-							UE_LOG(LogVulkanRHI, Display, TEXT("OnWindowCreatedProcessed: rendering unblocked"));
+							UE_LOGF(LogVulkanRHI, Display, "OnWindowCreatedProcessed: rendering unblocked");
 						});
 					});
 				});

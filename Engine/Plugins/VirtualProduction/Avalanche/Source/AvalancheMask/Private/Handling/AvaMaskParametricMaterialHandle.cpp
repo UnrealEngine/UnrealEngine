@@ -56,7 +56,7 @@ bool FAvaMaskParametricMaterialHandle::SetMaskParameters(
 		FLinearColor PaddingValueV = FLinearColor(FMath::Max(0, InPadding.X), FMath::Max(0, InPadding.Y), 0, 0);
 		FLinearColor FeatherValueV = FLinearColor(bInApplyFeathering ? 1.0f : 0.0f, FMath::Max(0, InOuterFeathering), FMath::Max(0, InInnerFeathering), FMath::Max(0, FMath::Max(InOuterFeathering, InInnerFeathering)));
 		
-		UE_LOG(LogAvaMask, VeryVerbose, TEXT("SetParameters:\nFeather:%s\n"), *FeatherValueV.ToString());
+		UE_LOGF(LogAvaMask, VeryVerbose, "SetParameters:\nFeather:%ls\n", *FeatherValueV.ToString());
 
 		// note this does no longer deal with textures as the mask texture parameter is deprecated.
 		// and this will not deal with texture parameter collections as this mask handle system is deprecated too.

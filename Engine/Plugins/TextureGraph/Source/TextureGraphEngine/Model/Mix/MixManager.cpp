@@ -110,7 +110,7 @@ void MixManager::Update(float Delta)
 	// Second, execute the bucketedMixInfos commands
 	for (auto& MixInfo : BucketedMixInfos)
 	{
-		UE_LOG(LogMixManager, Log, TEXT("Rendering mix: %s [Invalidation FrameId: %llu, Update FrameId: %llu, Discard: %s"), 
+		UE_LOGF(LogMixManager, Log, "Rendering mix: %ls [Invalidation FrameId: %llu, Update FrameId: %llu, Discard: %ls", 
 			*MixInfo.MixObj->GetName(), MixInfo.MixObj->GetInvalidationFrameId(), MixInfo.MixObj->GetUpdateFrameId(),
 			(MixInfo.InvalidationDetails.IsDiscard() ? TEXT("Yes") : TEXT("No")));
 
@@ -145,7 +145,7 @@ void MixManager::Resume()
 
 void MixManager::Exit()
 {
-	UE_LOG(LogMixManager, Log, TEXT("Begin MixManager::Suspend"));
+	UE_LOGF(LogMixManager, Log, "Begin MixManager::Suspend");
 	
 	FRenderCommandFence SuspendFence;
 	
@@ -154,7 +154,7 @@ void MixManager::Exit()
 	
 	Suspend();
 	
-	UE_LOG(LogMixManager, Log, TEXT("End MixManager::Suspend"));
+	UE_LOGF(LogMixManager, Log, "End MixManager::Suspend");
 }
 
 void MixManager::InvalidateMix(UMixInterface* MixObj, const FInvalidationDetails &Details, int32 Priority /* = (int32)E_Priority::kNormal */)

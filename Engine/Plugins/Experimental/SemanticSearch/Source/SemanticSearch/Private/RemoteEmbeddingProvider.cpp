@@ -146,7 +146,7 @@ static FServiceURLs ReadURLsFromConfig()
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *ConfigPath))
 	{
-		UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to load config: %s"), *ConfigPath);
+		UE_LOGF(LogSemanticSearch, Warning, "Failed to load config: %ls", *ConfigPath);
 		return {};
 	}
 
@@ -154,18 +154,18 @@ static FServiceURLs ReadURLsFromConfig()
 	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(FileContents);
 	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
 	{
-		UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to parse config JSON: %s"), *ConfigPath);
+		UE_LOGF(LogSemanticSearch, Warning, "Failed to parse config JSON: %ls", *ConfigPath);
 		return {};
 	}
 
 	FServiceURLs URLs;
 	if (!Json->TryGetStringField(TEXT("embed_url"), URLs.EmbedURL))
 	{
-		UE_LOG(LogSemanticSearch, Warning, TEXT("Missing 'embed_url' in config: %s"), *ConfigPath);
+		UE_LOGF(LogSemanticSearch, Warning, "Missing 'embed_url' in config: %ls", *ConfigPath);
 	}
 	if (!Json->TryGetStringField(TEXT("caption_url"), URLs.CaptionURL))
 	{
-		UE_LOG(LogSemanticSearch, Warning, TEXT("Missing 'caption_url' in config: %s"), *ConfigPath);
+		UE_LOGF(LogSemanticSearch, Warning, "Missing 'caption_url' in config: %ls", *ConfigPath);
 	}
 	return URLs;
 }
@@ -182,7 +182,7 @@ FRemoteEmbeddingProvider::FRemoteEmbeddingProvider()
 	FServiceURLs URLs = ReadURLsFromConfig();
 	EmbedURL = MoveTemp(URLs.EmbedURL);
 	CaptionURL = MoveTemp(URLs.CaptionURL);
-	UE_LOG(LogSemanticSearch, Log, TEXT("RemoteEmbeddingProvider created (Embed: %s, Caption: %s)"), *EmbedURL, *CaptionURL);
+	UE_LOGF(LogSemanticSearch, Log, "RemoteEmbeddingProvider created (Embed: %ls, Caption: %ls)", *EmbedURL, *CaptionURL);
 }
 
 TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FRemoteEmbeddingProvider::CreateRetryRequest() const
@@ -381,7 +381,7 @@ void FRemoteEmbeddingProvider::GenerateEmbeddingAsync(
 			if (EmbeddingDimension.Load() == 0 && Response.Embedding.Num() > 0)
 			{
 				EmbeddingDimension.Store(Response.Embedding.Num());
-				UE_LOG(LogSemanticSearch, Log, TEXT("RemoteProvider: Embedding dimension: %d"),
+				UE_LOGF(LogSemanticSearch, Log, "RemoteProvider: Embedding dimension: %d",
 					Response.Embedding.Num());
 			}
 

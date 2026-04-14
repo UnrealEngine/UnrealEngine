@@ -273,7 +273,7 @@ void STmvMediaTranscoderJobDetails::RefreshJobSettingsDetailsView()
 
 		if (!JobDetailsView)
 		{
-			UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to create job options detail view."));
+			UE_LOGF(LogTmvMediaEditor, Error, "Failed to create job options detail view.");
 		}
 	}
 	else
@@ -297,7 +297,7 @@ void STmvMediaTranscoderJobDetails::RefreshEncoderOptionsDetailsView()
 		EncoderDetailsView = UE::TmvMediaEditor::Transcode::CreateStructureDetailView(StructProvider, this);
 		if (!EncoderDetailsView)
 		{
-			UE_LOG(LogTmvMediaEditor, Error, TEXT("Failed to create encoder options detail view."));
+			UE_LOGF(LogTmvMediaEditor, Error, "Failed to create encoder options detail view.");
 		}
 	}
 	else
@@ -374,7 +374,7 @@ void STmvMediaTranscoderJobDetails::OnEncoderOptionsSelectionChanged(const UScri
 	UTmvMediaTranscodeList* List = ListHandle ? ListHandle->Get() : nullptr;
 	if (!List)
 	{
-		UE_LOG(LogTmvMediaEditor, Error, TEXT("Invalid Transcode Job List."));
+		UE_LOGF(LogTmvMediaEditor, Error, "Invalid Transcode Job List.");
 		return;
 	}
 

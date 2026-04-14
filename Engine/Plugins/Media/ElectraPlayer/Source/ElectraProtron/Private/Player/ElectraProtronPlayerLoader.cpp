@@ -270,7 +270,7 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::RequestLoad(FMP4TrackSampleBuf
 		if (!RangeIt.IsValid())
 		{
 			LastErrorMessage = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+			UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 			return;
 		}
 		InTrackSampleBuffer->FirstRangeSampleIt = RangeIt->Clone();
@@ -295,7 +295,7 @@ void FElectraProtronPlayer::FImpl::FLoaderThread::RequestLoad(FMP4TrackSampleBuf
 	if (!TkIt.IsValid())
 	{
 		LastErrorMessage = InTrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-		UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+		UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 		return;
 	}
 
@@ -387,7 +387,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			// Abort loading immediately or when we have loaded at least the minimum number of required frames?
 			if (LoadRequestDirty < -1 || (LoadRequestDirty >= 0 && (-RangeToLoad.NumRemainingToLoadAfter + RangeToLoad.NumSamplesAfter > kMinFramesToLoad)))
 			{
-				//UE_LOG(LogTemp, Log, TEXT("Load canceled with %d/%d fwd and %d/%d rev remaining"), RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
+				//UE_LOGF(LogTemp, Log, "Load canceled with %d/%d fwd and %d/%d rev remaining", RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
 				return ELoadResult::Canceled;
 			}
 			if (!Sample.IsValid())
@@ -431,7 +431,7 @@ FElectraProtronPlayer::FImpl::FLoaderThread::ELoadResult FElectraProtronPlayer::
 			// Abort loading immediately or when we have loaded at least the minimum number of required frames?
 			if (LoadRequestDirty < -1 || (LoadRequestDirty >= 0 && (-RangeToLoad.NumRemainingToLoadBefore + RangeToLoad.NumSamplesBefore > kMinFramesToLoad)))
 			{
-				//UE_LOG(LogTemp, Log, TEXT("Load canceled with %d/%d fwd and %d/%d rev remaining"), RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
+				//UE_LOGF(LogTemp, Log, "Load canceled with %d/%d fwd and %d/%d rev remaining", RangeToLoad.NumRemainingToLoadAfter, RangeToLoad.NumSamplesAfter, RangeToLoad.NumRemainingToLoadBefore, RangeToLoad.NumSamplesBefore);
 				return ELoadResult::Canceled;
 			}
 			if (!Sample.IsValid())

@@ -70,7 +70,7 @@ static_assert(UE_ORT_INTERNAL_INLINE_NAMESPACE_STR[0] != '\0',
 // We register our own error handler for the case when exceptions are diabled
 #ifdef ORT_NO_EXCEPTIONS
 #define ORT_CXX_API_THROW(string, code) \
-	UE_LOG(LogNNEOnnxruntime, Fatal, TEXT("%hs"), Ort::Exception(string, code).what());
+	UE_LOGF(LogNNEOnnxruntime, Fatal, "%s", Ort::Exception(string, code).what());
 #endif
 
 #if PLATFORM_WINDOWS

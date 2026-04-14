@@ -24,7 +24,7 @@ namespace DatasmithRuntime
 		// Something is wrong. Do not go any further
 		if (MaterialData.HasState(EAssetState::PendingDelete))
 		{
-			UE_LOG(LogDatasmithRuntime, Error, TEXT("A material marked for deletion is actually used by the scene"));
+			UE_LOGF(LogDatasmithRuntime, Error, "A material marked for deletion is actually used by the scene");
 			return;
 		}
 
@@ -181,7 +181,7 @@ namespace DatasmithRuntime
 					AssetData.Object.Reset();
 				});
 
-			UE_LOG(LogDatasmithRuntime, Warning, TEXT("Failed to create material %s"), Element->GetName());
+			UE_LOGF(LogDatasmithRuntime, Warning, "Failed to create material %ls", Element->GetName());
 
 			return EActionResult::Failed;
 		}

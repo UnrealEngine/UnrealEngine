@@ -69,7 +69,7 @@ public:
 
 		if (SafePackagePath.IsEmpty() || SafeAssetName.IsEmpty())
 		{
-			UE_LOG(LogVariantManagerContentEditor, Error, TEXT("Invalid ULevelVariantSets asset name or package path!"));
+			UE_LOGF(LogVariantManagerContentEditor, Error, "Invalid ULevelVariantSets asset name or package path!");
 			return nullptr;
 		}
 
@@ -116,7 +116,7 @@ public:
 
 							if (!bDeleteSucceeded || !IsUniqueObjectName(*AssetName, Pkg))
 							{
-								UE_LOG(LogVariantManagerContentEditor, Error, TEXT("Failed to delete old ULevelVariantSets asset at '%s'. New asset can't be created."), *PackageName);
+								UE_LOGF(LogVariantManagerContentEditor, Error, "Failed to delete old ULevelVariantSets asset at '%ls'. New asset can't be created.", *PackageName);
 								return nullptr;
 							}
 						}
@@ -177,7 +177,7 @@ public:
 		UActorFactory* ActorFactory = GEditor->FindActorFactoryForActorClass(ALevelVariantSetsActor::StaticClass());
 		if (ActorFactory == nullptr)
 		{
-			UE_LOG(LogVariantManagerContentEditor, Error, TEXT("Failed to create LevelVariantSetsActor!"));
+			UE_LOGF(LogVariantManagerContentEditor, Error, "Failed to create LevelVariantSetsActor!");
 			return nullptr;
 		}
 

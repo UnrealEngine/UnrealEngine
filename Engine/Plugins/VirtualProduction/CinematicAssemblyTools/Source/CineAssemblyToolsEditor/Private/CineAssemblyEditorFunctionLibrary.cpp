@@ -22,14 +22,14 @@ namespace UE::CineAssemblyTools::Private
 	{
 		if (!Schema)
 		{
-			UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not add SubAssembly because the Schema is null"));
+			UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add SubAssembly because the Schema is null");
 			return nullptr;
 		}
 
 		UMovieScene* MovieScene = Schema->TemplateSequence ? Schema->TemplateSequence->GetMovieScene() : nullptr;
 		if (!MovieScene)
 		{
-			UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not add SubAssembly because the Schema's TemplateSequence is invalid"));
+			UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not add SubAssembly because the Schema's TemplateSequence is invalid");
 			return nullptr;
 		}
 
@@ -127,7 +127,7 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssemb
 	// Now, make sure that the supplied path is actually valid.
 	if (!FPackageName::IsValidPath(CreatePath))
 	{
-		UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not duplicate Cine Assembly asset because the path '%s' is not valid"), *DuplicatePath);
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not duplicate Cine Assembly asset because the path '%ls' is not valid", *DuplicatePath);
 		return nullptr;
 	}
 
@@ -248,7 +248,7 @@ UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FStr
 {
 	if (SchemaName.IsEmpty())
 	{
-		UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not create Schema because the SchemaName is empty"));
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not create Schema because the SchemaName is empty");
 		return nullptr;
 	}
 
@@ -261,7 +261,7 @@ UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FStr
 
 	if (!FPackageName::IsValidPath(CreatePath))
 	{
-		UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Could not create Schema because the path '%s' is not valid"), *AssetPath);
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Could not create Schema because the path '%ls' is not valid", *AssetPath);
 		return nullptr;
 	}
 
@@ -282,7 +282,7 @@ UCineAssemblySchema* UCineAssemblyEditorFunctionLibrary::CreateSchema(const FStr
 	// Verify the schema was successfully created (i.e. it is no longer in the transient package)
 	if (NewSchema->GetPackage() == GetTransientPackage())
 	{
-		UE_LOG(LogCineAssemblyEditorFunctionLibrary, Error, TEXT("Failed to create Schema '%s' at path '%s'"), *SchemaName, *AssetPath);
+		UE_LOGF(LogCineAssemblyEditorFunctionLibrary, Error, "Failed to create Schema '%ls' at path '%ls'", *SchemaName, *AssetPath);
 		return nullptr;
 	}
 

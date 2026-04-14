@@ -1150,21 +1150,21 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 	const IInterchangeAnimationPayloadInterface* AnimSequenceTranslatorPayloadInterface = Cast<IInterchangeAnimationPayloadInterface>(Arguments.Translator);
 	if (!AnimSequenceTranslatorPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface.");
 		return ImportAssetResult;
 	}
 
 	FString SkeletonUid;
 	if (!AnimSequenceFactoryNode->GetCustomSkeletonFactoryNodeUid(SkeletonUid))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not create AnimSequence asset %s, because there is no skeleton."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not create AnimSequence asset %ls, because there is no skeleton.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(Arguments.NodeContainer->GetNode(SkeletonUid));
 	if (!SkeletonFactoryNode)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Invalid skeleton factory node, the skeleton factory node is obligatory to import this animsequence [%s]!"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Invalid skeleton factory node, the skeleton factory node is obligatory to import this animsequence [%ls]!", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1200,14 +1200,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 
 		if (!ensure(Skeleton))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("Invalid skeleton when importing animation sequence asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Error, "Invalid skeleton when importing animation sequence asset %ls.", *Arguments.AssetName);
 			return ImportAssetResult;
 		}
 	}
 
 	if (Skeleton->GetReferenceSkeleton().GetRawBoneNum() == 0)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Invalid empty skeleton when importing animation sequence asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Invalid empty skeleton when importing animation sequence asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1225,7 +1225,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 
 	if (!NewAnimSequence)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create AnimSequence asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create AnimSequence asset %ls", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1393,7 +1393,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Imp
 			TOptional<UE::Interchange::FAnimationPayloadData> AnimationCurvePayload = CurveNameAndPayload.Value;
 			if (!AnimationCurvePayload.IsSet())
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid animation morph target curve payload key [%s] in AnimSequence asset %s."), *CurveNameAndPayload.Key, *Arguments.AssetName);
+				UE_LOGF(LogInterchangeImport, Warning, "Invalid animation morph target curve payload key [%ls] in AnimSequence asset %ls.", *CurveNameAndPayload.Key, *Arguments.AssetName);
 				continue;
 			}
 			UE::Interchange::FAnimationPayloadData& CurvePayload = AnimationCurvePayload.GetValue();
@@ -1441,7 +1441,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 	const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(Arguments.NodeContainer->GetNode(SkeletonUid));
 	if (!SkeletonFactoryNode)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid skeleton factory node. The skeleton factory node is obligatory to import AnimSequence [%s]."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Invalid skeleton factory node. The skeleton factory node is obligatory to import AnimSequence [%ls].", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -1477,7 +1477,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 
 		if (!ensure(Skeleton))
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid Skeleton when importing animation sequence asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Invalid Skeleton when importing animation sequence asset %ls.", *Arguments.AssetName);
 			return ImportAssetResult;
 		}
 	}
@@ -1485,7 +1485,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 	const IInterchangeAnimationPayloadInterface* AnimSequenceTranslatorPayloadInterface = Cast<IInterchangeAnimationPayloadInterface>(Arguments.Translator);
 	if (!AnimSequenceTranslatorPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import AnimSequence. The translator does not implement IInterchangeAnimationPayloadInterface.");
 		return ImportAssetResult;
 	}
 
@@ -1532,7 +1532,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 			for (const FString& CurveName : CurvesNotFound)
 			{
 				//This is only a verbose log
-				UE_LOG(LogInterchangeImport, Verbose, TEXT("Curve (%s) was not found in the new Animation"), *CurveName);
+				UE_LOGF(LogInterchangeImport, Verbose, "Curve (%ls) was not found in the new Animation", *CurveName);
 			}
 		}
 		Controller.NotifyPopulated();

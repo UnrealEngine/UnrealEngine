@@ -175,7 +175,7 @@ void FSetVertexTrianglePositionTargetBindingDataflowNode::Evaluate(UE::Dataflow:
 					MassRatioArray.Sort();
 					if (MassRatioArray.Num())
 					{
-						UE_LOG(LogChaosFlesh, Display, TEXT("SetVertexTrianglePositionTargetBinding: Max mass ratio = %f, median mass ratio = %f")
+						UE_LOGF(LogChaosFlesh, Display, "SetVertexTrianglePositionTargetBinding: Max mass ratio = %f, median mass ratio = %f"
 							, MassRatioArray[MassRatioArray.Num()-1], MassRatioArray[MassRatioArray.Num()/2]);
 					}
 #endif
@@ -338,9 +338,9 @@ void FCreateAirTetrahedralConstraintDataflowNode::Evaluate(UE::Dataflow::FContex
 					Tetrahedron[StartSize + Idx] = NewTetrahedra[Idx];
 				}
 				InFleshCollection->InitIncidentElements(); //recompute incident elements after appending new tet constraints
-				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirTetrahedralConstraint: Added %d volumetric constraints.")
+				UE_LOGF(LogChaosFlesh, Display, "CreateAirTetrahedralConstraint: Added %d volumetric constraints."
 					, NewTetrahedra.Num());
-				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirTetrahedralConstraint: Skipped %d volumetric constraints due to extreme dihedral angles.")
+				UE_LOGF(LogChaosFlesh, Display, "CreateAirTetrahedralConstraint: Skipped %d volumetric constraints due to extreme dihedral angles."
 					, NumSkippedDihedral);
 				//Draw dynamic mesh of new tet boundary
 				auto FloatVert = [](FVector3d V) { return FVector3f(V.X, V.Y, V.Z); };
@@ -473,9 +473,9 @@ void FCreateAirVolumeConstraintDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 					VolumeConstraint.AddVolumeConstraint(NewTetrahedron, Stiffness);
 				}
 
-				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirVolumeConstraint: Added %d volumetric constraints.")
+				UE_LOGF(LogChaosFlesh, Display, "CreateAirVolumeConstraint: Added %d volumetric constraints."
 					, NewTetrahedra.Num());
-				UE_LOG(LogChaosFlesh, Display, TEXT("CreateAirVolumeConstraint: Skipped %d volumetric constraints due to extreme dihedral angles.")
+				UE_LOGF(LogChaosFlesh, Display, "CreateAirVolumeConstraint: Skipped %d volumetric constraints due to extreme dihedral angles."
 					, NumSkippedDihedral);
 				//Draw dynamic mesh of new tet boundary
 				auto FloatVert = [](FVector3d V) { return FVector3f(V.X, V.Y, V.Z); };

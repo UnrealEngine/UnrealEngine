@@ -252,7 +252,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Kernel pin not registered in compute graph. May be due to unsupported pin type. KernelIndex=%d, PinLabel='%s', Input=%d"),
+				UE_LOGF(LogPCG, Warning, "Kernel pin not registered in compute graph. May be due to unsupported pin type. KernelIndex=%d, PinLabel='%ls', Input=%d",
 					FirstKernelPin.KernelIndex,
 					*FirstKernelPin.PinLabel.ToString(),
 					FirstKernelPin.bIsInput);
@@ -439,7 +439,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 		{
 			// If there were no string keys found on any input pin then we are in a bad place. String values cannot be built on the GPU, they must
 			// come in through an input.
-			UE_LOG(LogPCG, Warning, TEXT("No incoming attributes to obtain string keys from."));
+			UE_LOGF(LogPCG, Warning, "No incoming attributes to obtain string keys from.");
 		}
 	}
 
@@ -1013,7 +1013,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 
 			if (PinStr.IsEmpty() || FuncStr.IsEmpty() || TypeStr.IsEmpty() || NameStr.IsEmpty())
 			{
-				UE_LOG(LogPCG, Error, TEXT("Invalid attribute usage in shader source: '%s' on attribute name '%s'."), *UsageString, *NameStr);
+				UE_LOGF(LogPCG, Error, "Invalid attribute usage in shader source: '%ls' on attribute name '%ls'.", *UsageString, *NameStr);
 				return;
 			}
 
@@ -1024,7 +1024,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 
 			if (AttributeType == INDEX_NONE)
 			{
-				UE_LOG(LogPCG, Error, TEXT("Invalid attribute type in shader source: '%s' on attribute name '%s'."), *UsageString, *NameStr);
+				UE_LOGF(LogPCG, Error, "Invalid attribute type in shader source: '%ls' on attribute name '%ls'.", *UsageString, *NameStr);
 				return;
 			}
 
@@ -1068,7 +1068,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 
 					if (TypeIndex == AttributeTypeStrings.Num())
 					{
-						UE_LOG(LogPCG, Error, TEXT("Invalid attribute type in shader source: '%s'."), *TokenString);
+						UE_LOGF(LogPCG, Error, "Invalid attribute type in shader source: '%ls'.", *TokenString);
 						continue;
 					}
 

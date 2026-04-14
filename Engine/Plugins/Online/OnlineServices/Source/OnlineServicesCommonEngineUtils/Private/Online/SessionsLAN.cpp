@@ -102,7 +102,7 @@ const FSessionLAN& FSessionLAN::Cast(const ISession& InSession)
 void FSessionLAN::DumpState() const
 {
 	FSessionCommon::DumpState();
-	UE_LOG(LogOnlineServices, Log, TEXT("OwnerInternetAddr [%s]"), *OwnerInternetAddr->ToString(true));
+	UE_LOGF(LogOnlineServices, Log, "OwnerInternetAddr [%ls]", *OwnerInternetAddr->ToString(true));
 }
 
 /** FSessionsLAN */
@@ -148,7 +148,7 @@ TFuture<TOnlineResult<FCreateSession>> FSessionsLAN::CreateSessionImpl(const FCr
 			return Future;
 		}
 
-		UE_LOG(LogOnlineServices, Verbose, TEXT("Hosting LAN session named '%s'"), *(Params.SessionName.ToString()));
+		UE_LOGF(LogOnlineServices, Verbose, "Hosting LAN session named '%ls'", *(Params.SessionName.ToString()));
 		HostedLANSession = AddLANSession(Params);
 	}
 	else
@@ -189,7 +189,7 @@ TFuture<TOnlineResult<FUpdateSessionSettings>> FSessionsLAN::UpdateSessionSettin
 
 			// This session already exists, we are moving it to be a hosted session
 			// So we only need to update our hosting session information
-			UE_LOG(LogOnlineServices, Verbose, TEXT("Transitioning session %s to a hosted LAN session."), *Params.SessionName.ToString());
+			UE_LOGF(LogOnlineServices, Verbose, "Transitioning session %ls to a hosted LAN session.", *Params.SessionName.ToString());
 			HostedLANSession = StaticCastSharedRef<FSessionLAN>(FoundSession).ToSharedPtr();
 		}
 		else if (SessionSettings.JoinPolicy == ESessionJoinPolicy::Public && Params.Mutations.JoinPolicy.GetValue() != ESessionJoinPolicy::Public)
@@ -197,7 +197,7 @@ TFuture<TOnlineResult<FUpdateSessionSettings>> FSessionsLAN::UpdateSessionSettin
 			// Stop hosting the LAN session, since it's no longer public
 			LANSessionManager->StopLANSession();
 			HostedLANSession.Reset();
-			UE_LOG(LogOnlineServices, Verbose, TEXT("No longer hosting LAN session %s as it's no longer publicly accessible."), *Params.SessionName.ToString());
+			UE_LOGF(LogOnlineServices, Verbose, "No longer hosting LAN session %ls as it's no longer publicly accessible.", *Params.SessionName.ToString());
 		}
 	}
 
@@ -227,7 +227,7 @@ TFuture<TOnlineResult<FFindSessions>> FSessionsLAN::FindSessionsImpl(const FFind
 	// If we were hosting public sessions before the search, add it to the search results
 	if (HostedLANSession)
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[FSessionsLAN::FindSessionsImpl] Adding local hosted LAN session with ID %s to search results."), *ToString(HostedLANSession->GetSessionId()));
+		UE_LOGF(LogOnlineServices, Verbose, "[FSessionsLAN::FindSessionsImpl] Adding local hosted LAN session with ID %ls to search results.", *ToString(HostedLANSession->GetSessionId()));
 		SearchResultsUserMap.FindOrAdd(Params.LocalAccountId).Add(HostedLANSession->GetSessionId());
 	}
 
@@ -247,7 +247,7 @@ TFuture<TOnlineResult<FJoinSession>> FSessionsLAN::JoinSessionImpl(const FJoinSe
 		// If no result is found, the id might be expired, which we should notify
 		if (FOnlineSessionIdRegistryLAN::GetChecked(Services.GetServicesProvider()).IsSessionIdExpired(Params.SessionId))
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[%s] SessionId parameter [%s] is expired. Please call FindSessions to get an updated list of available sessions "), UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
+			UE_LOGF(LogOnlineServices, Warning, "[%ls] SessionId parameter [%ls] is expired. Please call FindSessions to get an updated list of available sessions ", UTF8_TO_TCHAR(__FUNCTION__), *ToLogString(Params.SessionId));
 		}
 
 		Promise.EmplaceValue(GetSessionByIdResult.GetErrorValue());
@@ -310,13 +310,13 @@ FSessionsLAN::FHostSessionResult FSessionsLAN::TryHostLANSession()
 
 		if (LANSessionManager->Host(QueryPacketDelegate))
 		{
-			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[FSessionsLAN::TryHostLANSession] LAN Beacon hosting..."));
+			UE_LOGF(LogOnlineServices, VeryVerbose, "[FSessionsLAN::TryHostLANSession] LAN Beacon hosting...");
 
 			return MakeValue();
 		}
 		else
 		{
-			UE_LOG(LogOnlineServices, VeryVerbose, TEXT("[FSessionsLAN::TryHostLANSession] LAN Beacon failed to host!"));
+			UE_LOGF(LogOnlineServices, VeryVerbose, "[FSessionsLAN::TryHostLANSession] LAN Beacon failed to host!");
 
 			LANSessionManager->StopLANSession();
 
@@ -325,7 +325,7 @@ FSessionsLAN::FHostSessionResult FSessionsLAN::TryHostLANSession()
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FSessionsLAN::TryHostLANSession] LAN Beacon already in use!"));
+		UE_LOGF(LogOnlineServices, Warning, "[FSessionsLAN::TryHostLANSession] LAN Beacon already in use!");
 		return MakeError(Errors::AlreadyPending());
 	}
 }
@@ -361,7 +361,7 @@ void FSessionsLAN::FindLANSessions(const FAccountId& LocalAccountId)
 	LANSessionManager->CreateClientQueryPacket(Packet, LANSessionManager->LanNonce);
 	if (LANSessionManager->Search(Packet, ResponseDelegate, TimeoutDelegate) == false)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FSessionsLAN::FindLANSessions] Search failed!"));
+		UE_LOGF(LogOnlineServices, Warning, "[FSessionsLAN::FindLANSessions] Search failed!");
 
 		if (LANSessionManager->GetBeaconState() == ELanBeaconState::Searching)
 		{
@@ -379,7 +379,7 @@ void FSessionsLAN::FindLANSessions(const FAccountId& LocalAccountId)
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[]FSessionsLAN::FindLANSessions] Searching...."));
+		UE_LOGF(LogOnlineServices, Verbose, "[]FSessionsLAN::FindLANSessions] Searching....");
 	}
 }
 
@@ -413,7 +413,7 @@ void FSessionsLAN::OnValidQueryPacketReceived(uint8* PacketData, int32 PacketLen
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FSessionsLAN::OnValidQueryPacketReceived] LAN broadcast packet overflow, cannot broadcast on LAN"));
+				UE_LOGF(LogOnlineServices, Warning, "[FSessionsLAN::OnValidQueryPacketReceived] LAN broadcast packet overflow, cannot broadcast on LAN");
 			}
 		}
 	}
@@ -437,7 +437,7 @@ void FSessionsLAN::OnLANSearchTimeout(const FAccountId LocalAccountId)
 	}
 
 	const TArray<FOnlineSessionId>& FoundSessionIds = SearchResultsUserMap.FindChecked(LocalAccountId);
-	UE_LOG(LogOnlineServices, Verbose, TEXT("[FSessionsLAN::OnLANSearchTimeout] %d sessions found!"), FoundSessionIds.Num());
+	UE_LOGF(LogOnlineServices, Verbose, "[FSessionsLAN::OnLANSearchTimeout] %d sessions found!", FoundSessionIds.Num());
 
 	CurrentSessionSearchPromisesUserMap.FindAndRemoveChecked(LocalAccountId).EmplaceValue(FFindSessions::Result{ FoundSessionIds });
 

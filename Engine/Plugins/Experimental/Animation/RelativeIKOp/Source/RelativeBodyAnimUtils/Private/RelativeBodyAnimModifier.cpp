@@ -24,31 +24,31 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 	// TODO: Make log category for relative body utils?
 	if (InAnimation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation");
 		return;
 	}
 
 	if (!SkeletalMeshAsset)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent");
 		return;
 	}
 
 	if (!SkeletalMeshAsset->CloneMeshDescription(LODIndex, MeshDescription))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Could not clone mesh description"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Could not clone mesh description");
 		return;
 	}
 
 	if (!NotifyClass || NotifyClass == URelativeBodyAnimNotifyBase::StaticClass())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Must specify valid relative body notify subclass to create"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid relative body notify subclass to create");
 		return;
 	}
 
 	if (!PhysicsAssetOverride)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!"))
+		UE_LOGF(LogAnimation, Warning, "RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!")
 	}
 
 	//Cache
@@ -57,7 +57,7 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Must specify valid physics asset"));
+		UE_LOGF(LogAnimation, Error, "Cannot create RelativeBodyAnimNotify. Reason: Must specify valid physics asset");
 		return;
 	}
 
@@ -96,7 +96,7 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 		if (bUseDenseNotifyInfo)
 		{
 			FName TrackName("RelBody-<" + SkeletalMeshAsset->GetName() + ">");
-			UE_LOG(LogAnimation, Verbose, TEXT("TrackName %d: '%s'."), GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
+			UE_LOGF(LogAnimation, Verbose, "TrackName %d: '%ls'.", GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
 			const bool bDoesTrackNameAlreadyExist = UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName);
 			if (!bDoesTrackNameAlreadyExist)
 			{
@@ -289,7 +289,7 @@ void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimatio
 						{
 							FName TrackName("<" + SkeletalMeshAsset->GetName() + ">" + BoneName1.ToString() + "-" + BoneName2.ToString());
 						
-							UE_LOG(LogAnimation, Verbose, TEXT("TrackName %d: '%s'."), GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
+							UE_LOGF(LogAnimation, Verbose, "TrackName %d: '%ls'.", GeneratedNotifyTracks.Num()-1, *TrackName.ToString());
 							const bool bDoesTrackNameAlreadyExist = UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName);
 							if (!bDoesTrackNameAlreadyExist)
 							{
@@ -385,7 +385,7 @@ void URelativeBodyAnimModifier::CacheBodyDataForSourceMesh(FRelativeBodySourceDa
 			int32 InfluenceBoneIndex = BoneWeights[InfluenceIndex].GetBoneIndex();
 			float InfluenceBoneWeight = BoneWeights[InfluenceIndex].GetWeight();
 			FName InfluenceBoneName = RefSkeleton.GetBoneName(InfluenceBoneIndex);
-			UE_LOG(LogAnimation, Log, TEXT("Source %d: Bone '%s'[%f]."), VertexIndex, *InfluenceBoneName.ToString(), InfluenceBoneWeight);
+			UE_LOGF(LogAnimation, Log, "Source %d: Bone '%ls'[%f].", VertexIndex, *InfluenceBoneName.ToString(), InfluenceBoneWeight);
 			if (InfluenceBoneWeight > VertexMajorBoneWeight)
 			{
 				VertexMajorBoneIndex = InfluenceBoneIndex;
@@ -441,7 +441,7 @@ void URelativeBodyAnimModifier::CacheBodyDataForSourceMesh(FRelativeBodySourceDa
 
 		OutSourceData.BodyIndicesToIgnore[idx] = true;
 		OutSourceData.IsDomainBody[idx] = false;
-		UE_LOG(LogAnimation, Log, TEXT("%d: Bone '%s' [%d verts]."), idx, *BoneName.ToString(), OutSourceData.SourceVertexIndicesInfluencedByBodyIndices[idx].Num());
+		UE_LOGF(LogAnimation, Log, "%d: Bone '%ls' [%d verts].", idx, *BoneName.ToString(), OutSourceData.SourceVertexIndicesInfluencedByBodyIndices[idx].Num());
 	}
 	for (FName BodyName : DomainBodyNames)
 	{

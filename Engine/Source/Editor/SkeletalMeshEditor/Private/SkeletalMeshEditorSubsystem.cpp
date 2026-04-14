@@ -697,26 +697,26 @@ bool USkeletalMeshEditorSubsystem::RemoveSocket(USkeletalMesh* SkeletalMesh, FNa
 {
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RemoveSocket: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RemoveSocket: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (SkeletalMesh->GetSkeleton() == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RemoveSocket: The SkeletalMesh's Skeleton is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RemoveSocket: The SkeletalMesh's Skeleton is null.");
 		return false;
 	}
 
 	if (SocketName == NAME_None)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RemoveSocket: The SocketName is None."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RemoveSocket: The SocketName is None.");
 		return false;
 	}
 
 	USkeletalMeshSocket* FoundSocket = SkeletalMesh->FindSocket(SocketName);
 	if (FoundSocket == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RemoveSocket: The socket named '%s' does not exist on the SkeletalMesh."), *SocketName.ToString());
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RemoveSocket: The socket named '%ls' does not exist on the SkeletalMesh.", *SocketName.ToString());
 		return false;
 	}
 
@@ -793,7 +793,7 @@ FName USkeletalMeshEditorSubsystem::GetBoneParent(const USkeletalMesh* SkeletalM
 {
 	if (!SkeletalMesh)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetBoneParent: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetBoneParent: The SkeletalMesh is null.");
 		return NAME_None;
 	}
 
@@ -801,7 +801,7 @@ FName USkeletalMeshEditorSubsystem::GetBoneParent(const USkeletalMesh* SkeletalM
 	const int32 BoneIndex = RefSkel.FindBoneIndex(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetBoneParent: Bone '%s' not found."), *BoneName.ToString());
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetBoneParent: Bone '%ls' not found.", *BoneName.ToString());
 		return NAME_None;
 	}
 
@@ -820,7 +820,7 @@ TArray<FName> USkeletalMeshEditorSubsystem::GetBoneChildren(const USkeletalMesh*
 
 	if (!SkeletalMesh)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetBoneChildren: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetBoneChildren: The SkeletalMesh is null.");
 		return Children;
 	}
 
@@ -828,7 +828,7 @@ TArray<FName> USkeletalMeshEditorSubsystem::GetBoneChildren(const USkeletalMesh*
 	const int32 BoneIndex = RefSkel.FindBoneIndex(BoneName);
 	if (BoneIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetBoneChildren: Bone '%s' not found."), *BoneName.ToString());
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetBoneChildren: Bone '%ls' not found.", *BoneName.ToString());
 		return Children;
 	}
 

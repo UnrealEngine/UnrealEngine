@@ -137,7 +137,7 @@ namespace UE::Interchange::Private
 			//Downgrade warning message to display log when we are in automation
 			if (GIsAutomationTesting && InterchangeResult->IsA(UInterchangeResultWarning::StaticClass()))
 			{
-				UE_LOG(LogInterchangeImport, Display, TEXT("%s"), *InterchangeResult->GetText().ToString());
+				UE_LOGF(LogInterchangeImport, Display, "%ls", *InterchangeResult->GetText().ToString());
 			}
 			else
 			{
@@ -355,7 +355,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 				
 				if (GIsAutomationTesting && InterchangeResult->GetResultType() == EInterchangeResultType::Warning)
 				{
-					UE_LOG(LogInterchangeImport, Display, TEXT("%s"), *InterchangeResult->GetText().ToString());
+					UE_LOGF(LogInterchangeImport, Display, "%ls", *InterchangeResult->GetText().ToString());
 				}
 				else
 				{
@@ -419,7 +419,7 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 	FileName = FPaths::GetCleanFilename(FilePath);
 #if WITH_EDITOR
-	UE_LOG(LogInterchangeImport, Log, TEXT("Translation (%s) of %s in [%d min %.3f s]"), FbxParser.GetName(), *FileName, ElapsedMin, ElapsedSeconds);
+	UE_LOGF(LogInterchangeImport, Log, "Translation (%ls) of %ls in [%d min %.3f s]", FbxParser.GetName(), *FileName, ElapsedMin, ElapsedSeconds);
 #endif
 	
 	if (!bEncounteredParserErrors)
@@ -452,12 +452,12 @@ void UInterchangeFbxTranslator::ReleaseSource()
 		int ElapsedMin = int(ElapsedSeconds / 60.0);
 		ElapsedSeconds -= 60.0 * (double)ElapsedMin;
 
-		UE_LOG(LogInterchangeImport, Log, TEXT("Imported (%s) of %s in [%d min %.3f s]"), FbxParser.GetName(), *FileName, ElapsedMin, ElapsedSeconds);
+		UE_LOGF(LogInterchangeImport, Log, "Imported (%ls) of %ls in [%d min %.3f s]", FbxParser.GetName(), *FileName, ElapsedMin, ElapsedSeconds);
 
 		ElapsedSeconds = FPlatformTime::ToSeconds64(MeshPayloadTime);
 		ElapsedMin = int(ElapsedSeconds / 60.0);
 		ElapsedSeconds -= 60.0 * (double)ElapsedMin;
-		UE_LOG(LogInterchangeImport, Log, TEXT("MeshPayload (%s) of %s, [%d %d %d], in [%d min %.3f s]"), FbxParser.GetName(), *FileName, MeshMeshCount, MeshTriangleCount, MeshVertexCount, ElapsedMin, ElapsedSeconds);
+		UE_LOGF(LogInterchangeImport, Log, "MeshPayload (%ls) of %ls, [%d %d %d], in [%d min %.3f s]", FbxParser.GetName(), *FileName, MeshMeshCount, MeshTriangleCount, MeshVertexCount, ElapsedMin, ElapsedSeconds);
 	}
 
 	FbxParser.ReleaseResources();
@@ -565,7 +565,7 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeFbxTranslator::GetMeshP
 			//Mesh payload file generation can fail due to invalid Mesh (for ep No Polygons/Only Degenerate Polygons)
 			if (!FPaths::FileExists(MeshPayloadFilename))
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Expected mesh payload file does not exist for PayloadKey: %s"), *PayLoadKey.UniqueId);
+				UE_LOGF(LogInterchangeImport, Warning, "Expected mesh payload file does not exist for PayloadKey: %ls", *PayLoadKey.UniqueId);
 
 				Promise->SetValue(TOptional<UE::Interchange::FMeshPayloadData>());
 				return;

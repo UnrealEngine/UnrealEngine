@@ -132,7 +132,7 @@ FGameplayTagContainer UCommonUIVisibilitySubsystem::ComputeVisibilityTags() cons
 
 	// Debug printing
 #if 0
-	UE_LOG(LogInit, Log, TEXT("UCommonUIVisibilitySubsystem::ComputeVisibilityTags() -> %s"), *ComputedTags.ToString());
+	UE_LOGF(LogInit, Log, "UCommonUIVisibilitySubsystem::ComputeVisibilityTags() -> %ls", *ComputedTags.ToString());
 #endif
 
 	return ComputedTags;

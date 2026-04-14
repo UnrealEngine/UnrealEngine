@@ -915,8 +915,8 @@ void FSandboxPlatformFile::RegisterContentMountPath(const FString& InAssetPath, 
 		GetSandboxRootPath(), InAssetPath, InFilesystemPath
 		);
 	const bool bCreatedDirectory = LowerLevel->CreateDirectory(*MountPointPath.GetSandboxPath());
-	UE_CLOG(!bCreatedDirectory, LogFileSandbox, Error,
-		TEXT("Failed to create sandboxed mount directory %s for mount point %s"),
+	UE_CLOGF(!bCreatedDirectory, LogFileSandbox, Error,
+		"Failed to create sandboxed mount directory %ls for mount point %ls",
 		*MountPointPath.GetSandboxPath(), *MountPointPath.GetNonSandboxPath()
 		);
 	
@@ -1121,19 +1121,19 @@ void FSandboxPlatformFile::MigrateFileToSandbox(const FSandboxedPlatformFilePath
 
 	if (LowerLevel->FileExists(*InPath.GetSandboxPath()))
 	{
-		UE_LOG(LogFileSandbox, Verbose, TEXT("MigrateFileToSandbox: Sandbox has the file %s already at this location. Nothing to do."), *InPath.GetSandboxPath() );
+		UE_LOGF(LogFileSandbox, Verbose, "MigrateFileToSandbox: Sandbox has the file %ls already at this location. Nothing to do.", *InPath.GetSandboxPath() );
 		// Sandbox already has a file at this location - nothing to do
 		return;
 	}
 
 	if (!LowerLevel->FileExists(*InPath.GetNonSandboxPath()))
 	{
-		UE_LOG(LogFileSandbox, Verbose, TEXT("MigrateFileToSandbox: There is no file %s at this location. Nothing to do."), *InPath.GetNonSandboxPath() );
+		UE_LOGF(LogFileSandbox, Verbose, "MigrateFileToSandbox: There is no file %ls at this location. Nothing to do.", *InPath.GetNonSandboxPath() );
 		// Non-sandbox has no file at this location - nothing to do
 		return;
 	}
 
-	UE_LOG(LogFileSandbox, Verbose, TEXT("MigrateFileToSandbox: Copying file %s into the sandbox."), *InPath.GetNonSandboxPath() );
+	UE_LOGF(LogFileSandbox, Verbose, "MigrateFileToSandbox: Copying file %ls into the sandbox.", *InPath.GetNonSandboxPath() );
 	// Copy the file into the sandbox
 	LowerLevel->CopyFile(*InPath.GetSandboxPath(), *InPath.GetNonSandboxPath());
 

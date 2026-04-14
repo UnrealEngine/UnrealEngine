@@ -80,9 +80,9 @@ void AvalancheModifiersLookAt::Define()
 			if (!TestNearlyEqual("Modified actor Rotator value is valid",
 			                     ModifiedActor->GetActorRotation(), ExpectedRotator))
 			{
-				UE_LOG(LogAvaModifiersTest, Display, TEXT("Current modified location: %s"),
+				UE_LOGF(LogAvaModifiersTest, Display, "Current modified location: %ls",
 				       *CurrentModifiedLocation.ToString());
-				UE_LOG(LogAvaModifiersTest, Display, TEXT("Current reference  location: %s"),
+				UE_LOGF(LogAvaModifiersTest, Display, "Current reference  location: %ls",
 				       *CurrentReferenceLocation.ToString());
 			}
 		});

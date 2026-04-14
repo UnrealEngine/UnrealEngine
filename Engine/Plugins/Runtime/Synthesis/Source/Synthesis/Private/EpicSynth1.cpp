@@ -848,7 +848,7 @@ namespace Audio
 			const int32 VoicesLeft = MaxNumVoices - NumActiveVoices;
 			if (VoicesLeft >= FreeVoices.Num())
 			{
-				UE_LOG(LogSynthesis, Warning, TEXT("Not enough voices left."));
+				UE_LOGF(LogSynthesis, Warning, "Not enough voices left.");
 				return;
 			}
 

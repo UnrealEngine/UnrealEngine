@@ -72,7 +72,7 @@ void UAvaGlobalOpacityModifier::OnGlobalOpacityChanged()
 	}
 	else
 	{
-		UE_LOG(LogAvaModifier, Warning, TEXT("[%s][%s][%s] Unable to find or add the global opacity material parameter")
+		UE_LOGF(LogAvaModifier, Warning, "[%ls][%ls][%ls] Unable to find or add the global opacity material parameter"
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString());

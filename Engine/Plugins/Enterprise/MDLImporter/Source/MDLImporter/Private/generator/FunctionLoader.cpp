@@ -292,7 +292,7 @@ namespace Generator
 
 			if (!GenerationData)
 			{
-				UE_LOG(LogMDLImporter, Warning, TEXT("Unknown function: %s"), *AssetName);
+				UE_LOGF(LogMDLImporter, Warning, "Unknown function: %ls", *AssetName);
 				return nullptr;
 			}
 		}

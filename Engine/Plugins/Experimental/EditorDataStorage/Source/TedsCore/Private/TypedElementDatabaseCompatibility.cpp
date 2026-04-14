@@ -1113,7 +1113,7 @@ void UEditorDataStorageCompatibility::TickPendingCommands()
 		{
 			TEDS_EVENT_SCOPE(TEXT("Compatibility Tick - Logging"))
 			FString CommandsAsString = FRecordCommands::PrintToString(PendingCommands, Private::PrintCompatCommandBuffer == 2);
-			UE_LOG(LogEditorDataStorage, Log, TEXT("Pending Commands:\n%s%u Nops"),
+			UE_LOGF(LogEditorDataStorage, Log, "Pending Commands:\n%ls%u Nops",
 				*CommandsAsString, PendingCommands.GetCommandCount<FNopCommand>());
 		}
 

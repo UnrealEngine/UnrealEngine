@@ -172,7 +172,7 @@ TMap<FName, FPhysicsControlLimbBones> UPhysicsControlComponent::GetLimbBonesFrom
 	UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("No physics asset in skeletal mesh in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning, "No physics asset in skeletal mesh in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return Result;
 	}
@@ -223,16 +223,16 @@ bool UPhysicsControlComponent::CreateNamedControl(
 {
 	if (FindControlRecord(Name))
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("Unable to make a Control as one with the desired name %s already exists in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"Unable to make a Control as one with the desired name %ls already exists in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
 
 	if (!ChildComponent)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("Unable to make a Control as the child mesh component has not been set in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning,
+			"Unable to make a Control as the child mesh component has not been set in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -271,7 +271,7 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshBelow(
 	UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("No physics asset in skeletal mesh in %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "No physics asset in skeletal mesh in %ls",
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return Result;
 	}
@@ -311,8 +311,8 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshBelow(
 				}
 				else
 				{
-					UE_LOG(LogPhysicsControl, Warning, 
-						TEXT("Failed to make control for %s in %s"),
+					UE_LOGF(LogPhysicsControl, Warning, 
+						"Failed to make control for %ls in %ls",
 						*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 				}
 			}
@@ -335,7 +335,7 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 	UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("No physics asset in skeletal mesh in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning, "No physics asset in skeletal mesh in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return Result;
 	}
@@ -368,8 +368,8 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 				if (!SkeletalMeshComponent->GetConstraintProfilePropertiesOrDefault(
 					ProfileProperties, ChildBoneName, ConstraintProfile))
 				{
-					UE_LOG(LogPhysicsControl, Warning, 
-						TEXT("Failed get constraint profile for %s in %s"),
+					UE_LOGF(LogPhysicsControl, Warning, 
+						"Failed get constraint profile for %ls in %ls",
 						*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 					return;
 				}
@@ -389,8 +389,8 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 				}
 				else
 				{
-					UE_LOG(LogPhysicsControl, Warning,
-						TEXT("Failed to make control for %s in %s"), 
+					UE_LOGF(LogPhysicsControl, Warning,
+						"Failed to make control for %ls in %ls", 
 						*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 				}
 			}
@@ -412,7 +412,7 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMesh(
 	UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("No physics asset in skeletal mesh in %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "No physics asset in skeletal mesh in %ls",
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return Result;
 	}
@@ -443,7 +443,7 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMesh(
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to make control for %s in %s"),
+			UE_LOGF(LogPhysicsControl, Warning, "Failed to make control for %ls in %ls",
 				*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		}
 	}
@@ -464,7 +464,7 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 	UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("No physics asset in skeletal mesh in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning, "No physics asset in skeletal mesh in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return Result;
 	}
@@ -487,8 +487,8 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 		if (!SkeletalMeshComponent->GetConstraintProfilePropertiesOrDefault(
 			ProfileProperties, ChildBoneName, ConstraintProfile))
 		{
-			UE_LOG(LogPhysicsControl, Warning, 
-				TEXT("Failed get constraint profile for %s in %s"), 
+			UE_LOGF(LogPhysicsControl, Warning, 
+				"Failed get constraint profile for %ls in %ls", 
 				*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			continue;
 		}
@@ -507,7 +507,7 @@ TArray<FName> UPhysicsControlComponent::CreateControlsFromSkeletalMeshAndConstra
 		}
 		else
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("Failed to make control for %s in %s"),
+			UE_LOGF(LogPhysicsControl, Warning, "Failed to make control for %ls in %ls",
 				*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		}
 	}
@@ -536,7 +536,7 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 
 		if (!BonesInLimb.SkeletalMeshComponent.IsValid())
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("No Skeletal mesh in limb %s"), *LimbName.ToString());
+			UE_LOGF(LogPhysicsControl, Warning, "No Skeletal mesh in limb %ls", *LimbName.ToString());
 			continue;
 		}
 
@@ -600,8 +600,8 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning, 
-					TEXT("Failed to make control for %s in %s"), 
+				UE_LOGF(LogPhysicsControl, Warning, 
+					"Failed to make control for %ls in %ls", 
 					*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			}
 		}
@@ -626,14 +626,14 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 		USkeletalMeshComponent* SkeletalMeshComponent = BonesInLimb.SkeletalMeshComponent.Get();
 		if (!SkeletalMeshComponent)
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("No Skeletal mesh in limb %s in %s"), 
+			UE_LOGF(LogPhysicsControl, Warning, "No Skeletal mesh in limb %ls in %ls", 
 				*LimbName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			continue;
 		}
 		UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 		if (!PhysicsAsset)
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("No physics asset in skeletal mesh in %s"), 
+			UE_LOGF(LogPhysicsControl, Warning, "No physics asset in skeletal mesh in %ls", 
 				GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			return Result;
 		}
@@ -671,8 +671,8 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 				ProfileProperties, ChildBoneName, ConstraintProfile))
 			
 			{
-				UE_LOG(LogPhysicsControl, Warning, 
-					TEXT("Failed get constraint profile for %s in %s"),
+				UE_LOGF(LogPhysicsControl, Warning, 
+					"Failed get constraint profile for %ls in %ls",
 					*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 				continue;
 			}
@@ -693,8 +693,8 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateControlsFromLi
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning, 
-					TEXT("Failed to make control for %s in %s"),
+				UE_LOGF(LogPhysicsControl, Warning, 
+					"Failed to make control for %ls in %ls",
 					*ChildBoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			}
 		}
@@ -732,8 +732,8 @@ bool UPhysicsControlComponent::DestroyControl(const FName Name, const bool bAppl
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("DestroyControl - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"DestroyControl - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -758,8 +758,8 @@ bool UPhysicsControlComponent::DestroyControlsInSet(const FName SetName)
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("DestroyControlsInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"DestroyControlsInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -804,8 +804,8 @@ bool UPhysicsControlComponent::SetControlEnabled(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlEnabled - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlEnabled - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 
@@ -832,8 +832,8 @@ bool UPhysicsControlComponent::SetControlsInSetEnabled(FName SetName, bool bEnab
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlsInSetEnabled - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlsInSetEnabled - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -895,8 +895,8 @@ bool UPhysicsControlComponent::SetControlParent(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlParent - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlParent - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 
@@ -930,8 +930,8 @@ bool UPhysicsControlComponent::SetControlParentsInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlParentsInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlParentsInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -981,8 +981,8 @@ bool UPhysicsControlComponent::SetControlData(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlData - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlData - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 
@@ -1014,8 +1014,8 @@ bool UPhysicsControlComponent::SetControlDatasInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlDatasInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlDatasInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1065,8 +1065,8 @@ bool UPhysicsControlComponent::SetControlSparseData(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlSparseData - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlSparseData - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -1097,8 +1097,8 @@ bool UPhysicsControlComponent::SetControlSparseDatasInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlSparseDatasInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlSparseDatasInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1151,8 +1151,8 @@ bool UPhysicsControlComponent::SetControlMultiplier(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlMultiplier - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlMultiplier - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -1185,8 +1185,8 @@ bool UPhysicsControlComponent::SetControlMultipliersInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlMultipliersInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlMultipliersInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1239,8 +1239,8 @@ bool UPhysicsControlComponent::SetControlSparseMultiplier(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlSparseMultiplier - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlSparseMultiplier - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -1273,8 +1273,8 @@ bool UPhysicsControlComponent::SetControlSparseMultipliersInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlSparseMultipliersInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlSparseMultipliersInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1336,8 +1336,8 @@ bool UPhysicsControlComponent::SetControlLinearData(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlLinearData - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlLinearData - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -1394,8 +1394,8 @@ bool UPhysicsControlComponent::SetControlAngularData(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlAngularData - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlAngularData - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -1414,7 +1414,7 @@ bool UPhysicsControlComponent::SetControlPoint(const FName Name, const FVector P
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("SetControlPoint - invalid control name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "SetControlPoint - invalid control name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -1431,7 +1431,7 @@ bool UPhysicsControlComponent::ResetControlPoint(const FName Name)
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("ResetControlPoint - invalid control name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "ResetControlPoint - invalid control name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -1477,8 +1477,8 @@ bool UPhysicsControlComponent::SetControlTarget(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlTarget - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlTarget - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -1511,8 +1511,8 @@ bool UPhysicsControlComponent::SetControlTargetsInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlTargetsInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlTargetsInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1561,8 +1561,8 @@ bool UPhysicsControlComponent::SetControlTargetPositionAndOrientation(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlTargetPositionAndOrientation - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlTargetPositionAndOrientation - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -1603,8 +1603,8 @@ bool UPhysicsControlComponent::SetControlTargetPositionsAndOrientationsInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlTargetPositionsAndOrientationsInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlTargetPositionsAndOrientationsInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1672,8 +1672,8 @@ bool UPhysicsControlComponent::SetControlTargetPosition(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlTargetPosition - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlTargetPosition - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 
@@ -1713,8 +1713,8 @@ bool UPhysicsControlComponent::SetControlTargetPositionsInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlTargetPositionsInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlTargetPositionsInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1786,8 +1786,8 @@ bool UPhysicsControlComponent::SetControlTargetOrientation(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlTargetOrientation - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlTargetOrientation - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 
@@ -1827,8 +1827,8 @@ bool UPhysicsControlComponent::SetControlTargetOrientationsInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlTargetOrientationsInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlTargetOrientationsInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -1853,8 +1853,8 @@ bool UPhysicsControlComponent::SetControlTargetPositionsFromArray(
 	int32 NumPositions = Positions.Num();
 	if (NumControlNames != NumPositions)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlTargetPositionsFromArray - names and positions arrays sizes do not match in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlTargetPositionsFromArray - names and positions arrays sizes do not match in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -1878,8 +1878,8 @@ bool UPhysicsControlComponent::SetControlTargetOrientationsFromArray(
 	int32 NumOrientations = Orientations.Num();
 	if (NumControlNames != NumOrientations)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlTargetOrientationsFromArray - names and orientations arrays sizes do not match in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlTargetOrientationsFromArray - names and orientations arrays sizes do not match in %ls",
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -1905,8 +1905,8 @@ bool UPhysicsControlComponent::SetControlTargetPositionsAndOrientationsFromArray
 	int32 NumOrientations = Orientations.Num();
 	if (NumControlNames != NumPositions || NumControlNames != NumOrientations)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlTargetPositionsAndOrientationsFromArray - names and positions/orientation arrays sizes do not match in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlTargetPositionsAndOrientationsFromArray - names and positions/orientation arrays sizes do not match in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -1964,7 +1964,7 @@ bool UPhysicsControlComponent::SetControlTargetPoses(
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("SetControlTargetPoses - invalid control name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "SetControlTargetPoses - invalid control name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -2012,8 +2012,8 @@ bool UPhysicsControlComponent::SetControlUseSkeletalAnimation(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlUseSkeletalAnimation - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlUseSkeletalAnimation - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2050,8 +2050,8 @@ bool UPhysicsControlComponent::SetControlsInSetUseSkeletalAnimation(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlsInSetUseSkeletalAnimation - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlsInSetUseSkeletalAnimation - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2101,8 +2101,8 @@ bool UPhysicsControlComponent::SetControlDisableCollision(
 		(!bApplyToControlsWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetControlDisableCollision - failed to find controls/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetControlDisableCollision - failed to find controls/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2131,8 +2131,8 @@ bool UPhysicsControlComponent::SetControlsInSetDisableCollision(const FName SetN
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetControlsInSetDisableCollision - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetControlsInSetDisableCollision - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2155,7 +2155,7 @@ bool UPhysicsControlComponent::GetControlData(const FName Name, FPhysicsControlD
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("GetControlData - invalid control name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "GetControlData - invalid control name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -2172,7 +2172,7 @@ bool UPhysicsControlComponent::GetControlMultiplier(const FName Name, FPhysicsCo
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("GetControlMultiplier - invalid control name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "GetControlMultiplier - invalid control name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -2189,7 +2189,7 @@ bool UPhysicsControlComponent::GetControlTarget(const FName Name, FPhysicsContro
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("GetControlTarget - invalid control name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "GetControlTarget - invalid control name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -2205,7 +2205,7 @@ bool UPhysicsControlComponent::GetControlEnabled(const FName Name) const
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("GetControlEnabled - invalid control name %s for %s"), 
+		UE_LOGF(LogPhysicsControl, Warning, "GetControlEnabled - invalid control name %ls for %ls", 
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -2237,16 +2237,16 @@ bool UPhysicsControlComponent::CreateNamedBodyModifier(
 {
 	if (FindBodyModifierRecord(Name))
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("CreateNamedBodyModifier - modifier with name %s already exists in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"CreateNamedBodyModifier - modifier with name %ls already exists in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
 
 	if (!Component)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("Unable to make a PhysicsBodyModifier as the mesh component has not been set in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning,
+			"Unable to make a PhysicsBodyModifier as the mesh component has not been set in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -2278,8 +2278,8 @@ TArray<FName> UPhysicsControlComponent::CreateBodyModifiersFromSkeletalMeshBelow
 	UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("CreateBodyModifiersFromSkeletalMeshBelow - No physics asset available in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning,
+			"CreateBodyModifiersFromSkeletalMeshBelow - No physics asset available in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return Result;
 	}
@@ -2316,7 +2316,7 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateBodyModifiersF
 
 		if (!BonesInLimb.SkeletalMeshComponent.Get())
 		{
-			UE_LOG(LogPhysicsControl, Warning, TEXT("No Skeletal mesh in limb %s"), *LimbName.ToString());
+			UE_LOGF(LogPhysicsControl, Warning, "No Skeletal mesh in limb %ls", *LimbName.ToString());
 			continue;
 		}
 
@@ -2337,8 +2337,8 @@ TMap<FName, FPhysicsControlNames> UPhysicsControlComponent::CreateBodyModifiersF
 			}
 			else
 			{
-				UE_LOG(LogPhysicsControl, Warning, 
-					TEXT("Failed to make body modifier for %s in %s"),
+				UE_LOGF(LogPhysicsControl, Warning, 
+					"Failed to make body modifier for %ls in %ls",
 					*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			}
 		}
@@ -2370,8 +2370,8 @@ bool UPhysicsControlComponent::DestroyBodyModifier(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("DestroyBodyModifier - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"DestroyBodyModifier - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2397,8 +2397,8 @@ bool UPhysicsControlComponent::DestroyBodyModifiersInSet(const FName SetName)
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("DestroyBodyModifiersInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"DestroyBodyModifiersInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2446,8 +2446,8 @@ bool UPhysicsControlComponent::SetBodyModifierData(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierData - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierData - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2478,8 +2478,8 @@ bool UPhysicsControlComponent::SetBodyModifierDatasInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifierDatasInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifierDatasInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2527,8 +2527,8 @@ bool UPhysicsControlComponent::SetBodyModifierSparseData(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierSparseData - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierSparseData - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2560,8 +2560,8 @@ bool UPhysicsControlComponent::SetBodyModifierSparseDatasInSet(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifierSparseDatasInSet - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifierSparseDatasInSet - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2593,7 +2593,7 @@ bool UPhysicsControlComponent::SetBodyModifierKinematicTarget(
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("SetBodyModifierKinematicTarget - invalid modifier name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning, "SetBodyModifierKinematicTarget - invalid modifier name %ls for %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -2636,8 +2636,8 @@ bool UPhysicsControlComponent::SetBodyModifierMovementType(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierMovementType - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierMovementType - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2668,8 +2668,8 @@ bool UPhysicsControlComponent::SetBodyModifiersInSetMovementType(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifiersInSetMovementType - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifiersInSetMovementType - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2716,8 +2716,8 @@ bool UPhysicsControlComponent::SetBodyModifierCollisionType(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierCollisionType - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierCollisionType - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2748,8 +2748,8 @@ bool UPhysicsControlComponent::SetBodyModifiersInSetCollisionType(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifiersInSetCollisionType - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifiersInSetCollisionType - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2796,8 +2796,8 @@ bool UPhysicsControlComponent::SetBodyModifierGravityMultiplier(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierGravityMultiplier - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierGravityMultiplier - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2829,8 +2829,8 @@ bool UPhysicsControlComponent::SetBodyModifiersInSetGravityMultiplier(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifiersInSetGravityMultiplier - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifiersInSetGravityMultiplier - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2877,8 +2877,8 @@ bool UPhysicsControlComponent::SetBodyModifierPhysicsBlendWeight(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierPhysicsBlendWeight - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierPhysicsBlendWeight - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2909,8 +2909,8 @@ bool UPhysicsControlComponent::SetBodyModifiersInSetPhysicsBlendWeight(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifiersInSetPhysicsBlendWeight - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifiersInSetPhysicsBlendWeight - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -2957,8 +2957,8 @@ bool UPhysicsControlComponent::SetBodyModifierKinematicTargetSpace(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierKinematicTargetSpace - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierKinematicTargetSpace - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -2989,8 +2989,8 @@ bool UPhysicsControlComponent::SetBodyModifiersInSetKinematicTargetSpace(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifiersInSetKinematicTargetSpace - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifiersInSetKinematicTargetSpace - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -3037,8 +3037,8 @@ bool UPhysicsControlComponent::SetBodyModifierUpdateKinematicFromSimulation(
 		(!bApplyToModifiersWithName && !bApplyToSetsWithName);
 	if (!bSuccess && bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierUpdateKinematicFromSimulation - failed to find modifier/set %s in %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetBodyModifierUpdateKinematicFromSimulation - failed to find modifier/set %ls in %ls",
 			*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return bSuccess;
@@ -3071,8 +3071,8 @@ bool UPhysicsControlComponent::SetBodyModifiersInSetUpdateKinematicFromSimulatio
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("SetBodyModifiersInSetUpdateKinematicFromSimulation - Set %s not found in %s"),
+			UE_LOGF(LogPhysicsControl, Warning,
+				"SetBodyModifiersInSetUpdateKinematicFromSimulation - Set %ls not found in %ls",
 				*SetName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 
 		}
@@ -3109,7 +3109,7 @@ bool UPhysicsControlComponent::CreateControlsAndBodyModifiersFromLimbBones(
 	UPhysicsAsset* PhysicsAsset = SkeletalMeshComponent ? SkeletalMeshComponent->GetPhysicsAsset() : nullptr;
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogPhysicsControl, Warning, TEXT("No physics asset in skeletal mesh"));
+		UE_LOGF(LogPhysicsControl, Warning, "No physics asset in skeletal mesh");
 		return false;
 	}
 
@@ -3137,8 +3137,8 @@ bool UPhysicsControlComponent::CreateControlsAndBodyModifiersFromPhysicsControlA
 {
 	if (!PhysicsControlAsset.LoadSynchronous())
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("CreateControlsAndBodyModifiersFromPhysicsControlAsset - unable to get/load the control profile asset in %s"), 
+		UE_LOGF(LogPhysicsControl, Warning,
+			"CreateControlsAndBodyModifiersFromPhysicsControlAsset - unable to get/load the control profile asset in %ls", 
 			GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		return false;
 	}
@@ -3221,8 +3221,8 @@ bool UPhysicsControlComponent::InvokeControlProfile(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning, 
-				TEXT("InvokeControlProfile - control profile asset is invalid or missing for %s"),
+			UE_LOGF(LogPhysicsControl, Warning, 
+				"InvokeControlProfile - control profile asset is invalid or missing for %ls",
 				GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		}
 		return false;
@@ -3235,8 +3235,8 @@ bool UPhysicsControlComponent::InvokeControlProfile(
 	{
 		if (bWarnAboutInvalidNames)
 		{
-			UE_LOG(LogPhysicsControl, Warning,
-				TEXT("InvokeControlProfile - control profile %s not found for %s"), 
+			UE_LOGF(LogPhysicsControl, Warning,
+				"InvokeControlProfile - control profile %ls not found for %ls", 
 				*ProfileName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 		}
 		return false;
@@ -3276,8 +3276,8 @@ void UPhysicsControlComponent::ApplyControlAndModifierUpdates(
 				{
 					if (bWarnAboutInvalidNames)
 					{
-						UE_LOG(LogPhysicsControl, Warning,
-							TEXT("ApplyControlAndModifierUpdates: Failed to find control with name %s for %s"),
+						UE_LOGF(LogPhysicsControl, Warning,
+							"ApplyControlAndModifierUpdates: Failed to find control with name %ls for %ls",
 							*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 					}
 				}
@@ -3302,8 +3302,8 @@ void UPhysicsControlComponent::ApplyControlAndModifierUpdates(
 				{
 					if (bWarnAboutInvalidNames)
 					{
-						UE_LOG(LogPhysicsControl, Warning,
-							TEXT("ApplyControlAndModifierUpdates: Failed to find control with name %s for %s"),
+						UE_LOGF(LogPhysicsControl, Warning,
+							"ApplyControlAndModifierUpdates: Failed to find control with name %ls for %ls",
 							*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 					}
 				}
@@ -3325,8 +3325,8 @@ void UPhysicsControlComponent::ApplyControlAndModifierUpdates(
 				}
 				else
 				{
-					UE_LOG(LogPhysicsControl, Warning,
-						TEXT("ApplyControlAndModifierUpdates: Failed to find modifier with name %s in %s"),
+					UE_LOGF(LogPhysicsControl, Warning,
+						"ApplyControlAndModifierUpdates: Failed to find modifier with name %ls in %ls",
 						*Name.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 				}
 			}
@@ -3454,8 +3454,8 @@ TArray<FTransform> UPhysicsControlComponent::GetCachedBoneTransforms(
 		{
 			if (bWarnAboutInvalidNames)
 			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("GetCachedBoneTransforms - unable to get bone %s data for %s"),
+				UE_LOGF(LogPhysicsControl, Warning,
+					"GetCachedBoneTransforms - unable to get bone %ls data for %ls",
 					*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			}
 			Result.Add(FTransform::Identity);
@@ -3484,8 +3484,8 @@ TArray<FVector> UPhysicsControlComponent::GetCachedBonePositions(
 		{
 			if (bWarnAboutInvalidNames)
 			{
-				UE_LOG(LogPhysicsControl, Warning,
-					TEXT("GetCachedBonePositions - unable to get bone %s data for %s"),
+				UE_LOGF(LogPhysicsControl, Warning,
+					"GetCachedBonePositions - unable to get bone %ls data for %ls",
 					*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			}
 			Result.Add(FVector::ZeroVector);
@@ -3514,8 +3514,8 @@ TArray<FRotator> UPhysicsControlComponent::GetCachedBoneOrientations(
 		{
 			if (bWarnAboutInvalidNames)
 			{
-				UE_LOG(LogPhysicsControl, Warning, 
-					TEXT("GetCachedBoneOrientations - unable to get bone %s data for %s"), 
+				UE_LOGF(LogPhysicsControl, Warning, 
+					"GetCachedBoneOrientations - unable to get bone %ls data for %ls", 
 					*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 			}
 			Result.Add(FRotator::ZeroRotator);
@@ -3537,8 +3537,8 @@ FTransform UPhysicsControlComponent::GetCachedBoneTransform(
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("GetCachedBoneTransform - invalid bone name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"GetCachedBoneTransform - invalid bone name %ls for %ls",
 			*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return FTransform();
@@ -3557,8 +3557,8 @@ FVector UPhysicsControlComponent::GetCachedBonePosition(
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("GetCachedBonePosition - invalid bone name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"GetCachedBonePosition - invalid bone name %ls for %ls",
 			*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return FVector::ZeroVector;
@@ -3577,8 +3577,8 @@ FRotator UPhysicsControlComponent::GetCachedBoneOrientation(
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("GetCachedBoneOrientation - invalid bone name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"GetCachedBoneOrientation - invalid bone name %ls for %ls",
 			*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return FRotator::ZeroRotator;
@@ -3598,8 +3598,8 @@ bool UPhysicsControlComponent::SetCachedBoneData(
 	}
 	if (bWarnAboutInvalidNames)
 	{
-		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetCachedBoneData - invalid bone name %s for %s"),
+		UE_LOGF(LogPhysicsControl, Warning,
+			"SetCachedBoneData - invalid bone name %ls for %ls",
 			*BoneName.ToString(), GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	}
 	return false;
@@ -3693,37 +3693,37 @@ void UPhysicsControlComponent::LogControls() const
 {
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 
-	UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("Controls for %s:"),
+	UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "Controls for %ls:",
 		GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	for (const TPair<FName, FPhysicsControlRecord>& RecordPair : ControlRecords)
 	{
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("  %s:"), *RecordPair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "  %ls:", *RecordPair.Key.ToString());
 		const FPhysicsControlRecord& Record = RecordPair.Value;
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    Parent: %s (%s) -> Child: %s (%s)"),
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    Parent: %ls (%ls) -> Child: %ls (%ls)",
 			*GetComponentName(Record.ParentComponent),
 			*Record.PhysicsControl.ParentBoneName.ToString(), 
 			*GetComponentName(Record.ChildComponent),
 			*Record.PhysicsControl.ChildBoneName.ToString());
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    Enabled %d"),
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    Enabled %d",
 			Record.PhysicsControl.IsEnabled());
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    Linear: Strength %f DampingRatio %f ExtraDamping %f"),
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    Linear: Strength %f DampingRatio %f ExtraDamping %f",
 			Record.PhysicsControl.ControlData.LinearStrength,
 			Record.PhysicsControl.ControlData.LinearDampingRatio,
 			Record.PhysicsControl.ControlData.LinearExtraDamping);
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    Angular: Strength %f DampingRatio %f ExtraDamping %f"),
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    Angular: Strength %f DampingRatio %f ExtraDamping %f",
 			Record.PhysicsControl.ControlData.AngularStrength,
 			Record.PhysicsControl.ControlData.AngularDampingRatio,
 			Record.PhysicsControl.ControlData.AngularExtraDamping);
 	}
 
-	UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("Control sets:"));
+	UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "Control sets:");
 	for (const TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.ControlSets)
 	{
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("  %s:"), *Pair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "  %ls:", *Pair.Key.ToString());
 		const TArray<FName>& Names = Pair.Value;
 		for (FName Name : Names)
 		{
-			UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    %s"), *Name.ToString());
+			UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    %ls", *Name.ToString());
 		}
 	}
 #endif
@@ -3734,28 +3734,28 @@ void UPhysicsControlComponent::LogBodyModifiers() const
 {
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 
-	UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("Body Modifiers for %s:"),
+	UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "Body Modifiers for %ls:",
 		GetOwner() ? *GetOwner()->GetName() : TEXT("Unknown"));
 	for (const TPair<FName, FPhysicsBodyModifierRecord>& RecordPair : BodyModifierRecords)
 	{
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("  %s:"), *RecordPair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "  %ls:", *RecordPair.Key.ToString());
 		const FPhysicsBodyModifierRecord& Record = RecordPair.Value;
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    Body: %s (%s)"),
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    Body: %ls (%ls)",
 			*GetComponentName(Record.Component),
 			*Record.BodyModifier.BoneName.ToString());
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    Movement: %s GravityMultiplier %f"),
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    Movement: %ls GravityMultiplier %f",
 			*GetPhysicsMovementTypeName(Record.BodyModifier.ModifierData.MovementType).ToString(),
 			Record.BodyModifier.ModifierData.GravityMultiplier);
 	}
 
-	UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("Body Modifier sets:"));
+	UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "Body Modifier sets:");
 	for (const TMap<FName, TArray<FName>>::ElementType& Pair : NameRecords.BodyModifierSets)
 	{
-		UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("  %s:"), *Pair.Key.ToString());
+		UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "  %ls:", *Pair.Key.ToString());
 		const TArray<FName>& Names = Pair.Value;
 		for (FName Name : Names)
 		{
-			UE_LOG(LogPhysicsControl, PCC_LOG_LEVEL, TEXT("    %s"), *Name.ToString());
+			UE_LOGF(LogPhysicsControl, PCC_LOG_LEVEL, "    %ls", *Name.ToString());
 		}
 	}
 #endif

@@ -9,8 +9,8 @@
  *****************************************************************************/
 bool FHairStrandAttribsRefProxy::IsValid() const
 {
-    UE_CLOG(!StrandVertCounts.IsValid() || !VertexPositions.IsValid(), LogHairCardGenerator, Error, TEXT("Hair description has no vertex information!"));
-    UE_CLOG(VertexPositions.GetNumElements() == 0, LogHairCardGenerator, Error, TEXT("Hair description has no vertices!"))
+    UE_CLOGF(!StrandVertCounts.IsValid() || !VertexPositions.IsValid(), LogHairCardGenerator, Error, "Hair description has no vertex information!");
+    UE_CLOGF(VertexPositions.GetNumElements() == 0, LogHairCardGenerator, Error, "Hair description has no vertices!")
 
     return StrandVertCounts.IsValid() && VertexPositions.IsValid() && (VertexPositions.GetNumElements() != 0);
 }
@@ -215,7 +215,7 @@ FHairStrandAttribsConstIterator& FHairStrandAttribsConstIterator::operator++()
 
 bool FHairStrandAttribsConstIterator::operator!=(const FHairStrandAttribsConstIterator& Iter) const
 {
-    UE_CLOG((&Iter.HairDescription != &HairDescription), LogHairCardGenerator, Error, TEXT("Invalid strand iterator comparison (different hair descriptions)!"));
+    UE_CLOGF((&Iter.HairDescription != &HairDescription), LogHairCardGenerator, Error, "Invalid strand iterator comparison (different hair descriptions)!");
     return (StrandIndex != Iter.StrandIndex);
 }
 

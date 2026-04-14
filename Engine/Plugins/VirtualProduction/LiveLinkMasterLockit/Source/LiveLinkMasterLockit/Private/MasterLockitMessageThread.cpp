@@ -528,7 +528,7 @@ void FMasterLockitMessageThread::SendMessageToServer(const FArrayWriter InMessag
 
 	if (Sent != InMessageToSend.Num())
 	{
-		UE_LOG(LogMasterLockitMessageThread, Warning, TEXT("Full message was not sent to the MasterLockit server"));
+		UE_LOGF(LogMasterLockitMessageThread, Warning, "Full message was not sent to the MasterLockit server");
 	}
 }
 

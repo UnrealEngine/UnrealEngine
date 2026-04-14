@@ -464,7 +464,7 @@ namespace NDIStaticMeshLocal
 				else
 				{
 #if DO_CHECK
-					UE_LOG(LogNiagara, Log, TEXT("NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %s, Mesh: %s"), *GpuInitializeData.SystemFName.ToString(), *GpuInitializeData.StaticMeshFName.ToString());
+					UE_LOGF(LogNiagara, Log, "NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %ls, Mesh: %ls", *GpuInitializeData.SystemFName.ToString(), *GpuInitializeData.StaticMeshFName.ToString());
 #endif
 					MeshIndexBufferSRV = nullptr;
 				}
@@ -876,7 +876,7 @@ namespace NDIStaticMeshLocal
 
 			if (GNiagaraFailStaticMeshDataInterface != 0)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("StaticMesh data interface aborting because \"fx.Niagara.FailStaticMeshDataInterface 1\". Failed InitPerInstanceData - %s"), *Interface->GetFullName());
+				UE_LOGF(LogNiagara, Log, "StaticMesh data interface aborting because \"fx.Niagara.FailStaticMeshDataInterface 1\". Failed InitPerInstanceData - %ls", *Interface->GetFullName());
 				return false;
 			}
 
@@ -885,11 +885,11 @@ namespace NDIStaticMeshLocal
 			// Report missing or inaccessible meshes to the log
 			if (StaticMesh == nullptr)
 			{
-				UE_LOG(LogNiagara, Log, TEXT("StaticMesh data interface has no valid mesh - %s"), *Interface->GetFullName());
+				UE_LOGF(LogNiagara, Log, "StaticMesh data interface has no valid mesh - %ls", *Interface->GetFullName());
 			}
 			else if (StaticMesh->HasValidNaniteData() && !StaticMesh->HasNaniteFallbackMesh(ShaderPlatform))
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("NiagaraStaticMeshDataInterface does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
+				UE_LOGF(LogNiagara, Warning, "NiagaraStaticMeshDataInterface does not have a fallback mesh. Enable Nanite fallback mesh to fix this issue. System: %ls, Mesh: %ls", *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
 				StaticMesh = nullptr;
 			}
 			else if (!StaticMesh->bAllowCPUAccess)
@@ -899,7 +899,7 @@ namespace NDIStaticMeshLocal
 				{
 					if (!FNiagaraUtilities::AreBufferSRVsAlwaysCreated(GMaxRHIShaderPlatform))
 					{
-						UE_LOG(LogNiagara, Log, TEXT("NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
+						UE_LOGF(LogNiagara, Log, "NiagaraStaticMeshDataInterface used by GPU emitter but does not have SRV access on this platform.  Enable CPU access to fix this issue. System: %ls, Mesh: %ls", *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
 						StaticMesh = nullptr;
 					}
 				}
@@ -920,7 +920,7 @@ namespace NDIStaticMeshLocal
 					{
 						if (Interface->IsUsedWithCPUScript())
 						{
-							UE_LOG(LogNiagara, Log, TEXT("NiagaraStaticMeshDataInterface used by CPU emitter and does not allow CPU access. System: %s, Mesh: %s"), *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
+							UE_LOGF(LogNiagara, Log, "NiagaraStaticMeshDataInterface used by CPU emitter and does not allow CPU access. System: %ls, Mesh: %ls", *GetFullNameSafe(SystemInstance->GetSystem()), *GetFullNameSafe(StaticMesh));
 						}
 						StaticMesh = nullptr;
 					}
@@ -1010,7 +1010,7 @@ namespace NDIStaticMeshLocal
 				{
 					if (NumMeshSockets > TNumericLimits<uint16>::Max())
 					{
-						UE_LOG(LogNiagara, Warning, TEXT("Static Mesh Data Interface '%s' requires more sockets '%d' than we currently support '%d' Mesh '%s' Component '%s'"), *GetFullNameSafe(Interface), NumMeshSockets, TNumericLimits<uint16>::Max(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
+						UE_LOGF(LogNiagara, Warning, "Static Mesh Data Interface '%ls' requires more sockets '%d' than we currently support '%d' Mesh '%ls' Component '%ls'", *GetFullNameSafe(Interface), NumMeshSockets, TNumericLimits<uint16>::Max(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
 						return false;
 					}
 
@@ -1032,7 +1032,7 @@ namespace NDIStaticMeshLocal
 							const int32 SocketIndex = StaticMesh->Sockets.IndexOfByPredicate([&](const UStaticMeshSocket* Socket) { return Socket->SocketName == FilteredSocketName; });
 							if (SocketIndex == INDEX_NONE)
 							{
-								UE_LOG(LogNiagara, Warning, TEXT("Static Mesh Data Interface '%s' could not find socket '%s' Mesh '%s' Component '%s'"), *GetFullNameSafe(Interface), *FilteredSocketName.ToString(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
+								UE_LOGF(LogNiagara, Warning, "Static Mesh Data Interface '%ls' could not find socket '%ls' Mesh '%ls' Component '%ls'", *GetFullNameSafe(Interface), *FilteredSocketName.ToString(), *GetFullNameSafe(StaticMesh), *GetFullNameSafe(Component));
 								continue;
 							}
 							++NumFilteredSockets;
@@ -3548,8 +3548,8 @@ void UNiagaraDataInterfaceStaticMesh::BindSourceDelegates()
 	}
 	else if (SourceComponent.IsValid())
 	{
-		UE_CLOG(!UObjectBaseUtility::IsGarbageEliminationEnabled(),
-			LogNiagara, Warning, TEXT("%s: Unable to bind OnEndPlay for actor-less source component %s, this may extend the lifetime of the component"),
+		UE_CLOGF(!UObjectBaseUtility::IsGarbageEliminationEnabled(),
+			LogNiagara, Warning, "%ls: Unable to bind OnEndPlay for actor-less source component %ls, this may extend the lifetime of the component",
 			*GetFullName(), *SourceComponent->GetPathName());
 	}
 }

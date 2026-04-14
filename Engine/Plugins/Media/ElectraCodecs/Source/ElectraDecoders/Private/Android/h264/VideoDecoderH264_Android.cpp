@@ -367,7 +367,7 @@ IElectraDecoder::ECSDCompatibility FElectraVideoDecoderH264_Android::IsCompatibl
 	TSharedPtr<ElectraDecodersUtil::MPEG::H264::FSequenceParameterSet, ESPMode::ThreadSafe> NewSPS = GetSPSFromOptions(CSDAndAdditionalOptions);
 	if (!NewSPS.IsValid())
 	{
-		UE_LOG(LogElectraDecoders, Warning, TEXT("No CSD provided to IsCompatibleWith(), returning to drain and reset."));
+		UE_LOGF(LogElectraDecoders, Warning, "No CSD provided to IsCompatibleWith(), returning to drain and reset.");
 		return IElectraDecoder::ECSDCompatibility::DrainAndReset;
 	}
 

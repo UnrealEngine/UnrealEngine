@@ -30,7 +30,7 @@ void FMovieRenderPipelineCoreModule::InitializeCommandLineMovieRender()
 	//const bool bIsGameMode = !GEditor;
 	//if (!bIsGameMode)
 	//{
-	//	UE_LOG(LogMovieRenderPipeline, Fatal, TEXT("Command Line Renders must be performed in -game mode, otherwise use the editor ui/python and PIE. Add -game to your command line arguments."));
+	//	UE_LOGF(LogMovieRenderPipeline, Fatal, "Command Line Renders must be performed in -game mode, otherwise use the editor ui/python and PIE. Add -game to your command line arguments.");
 	//	FPlatformMisc::RequestExitWithStatus(false, MoviePipelineErrorCodes::Critical);
 	//	return;
 	//}
@@ -50,14 +50,14 @@ void FMovieRenderPipelineCoreModule::InitializeCommandLineMovieRender()
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Successfully detected and loaded required movie arguments. Rendering will begin once the map is loaded."));
+		UE_LOGF(LogMovieRenderPipeline, Log, "Successfully detected and loaded required movie arguments. Rendering will begin once the map is loaded.");
 		if (Queue)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("NumJobs: %d ExecutorClass: %s"), Queue->GetJobs().Num(), *ExecutorBase->GetClass()->GetName());
+			UE_LOGF(LogMovieRenderPipeline, Log, "NumJobs: %d ExecutorClass: %ls", Queue->GetJobs().Num(), *ExecutorBase->GetClass()->GetName());
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("ExecutorClass: %s"), *ExecutorBase->GetClass()->GetName());
+			UE_LOGF(LogMovieRenderPipeline, Log, "ExecutorClass: %ls", *ExecutorBase->GetClass()->GetName());
 		}
 
 	}
@@ -84,7 +84,7 @@ void FMovieRenderPipelineCoreModule::OnCommandLineMovieRenderCompleted(UMoviePip
 
 void FMovieRenderPipelineCoreModule::OnCommandLineMovieRenderErrored(UMoviePipelineExecutorBase* InExecutor, UMoviePipeline* InPipelineWithError, bool bIsFatal, FText ErrorText)
 {
-	UE_LOG(LogMovieRenderPipeline, Error, TEXT("Error caught in Executor. Error: %s"), *ErrorText.ToString());
+	UE_LOGF(LogMovieRenderPipeline, Error, "Error caught in Executor. Error: %ls", *ErrorText.ToString());
 }
 
 
@@ -95,14 +95,14 @@ UClass* GetLocalExecutorClass(const FString& MoviePipelineLocalExecutorClassType
 		UClass* LoadedExecutorClass = LoadClass<UMoviePipelineExecutorBase>(GetTransientPackage(), *MoviePipelineLocalExecutorClassType);
 		if (LoadedExecutorClass)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Loaded explicitly specified Movie Pipeline Executor %s."), *MoviePipelineLocalExecutorClassType);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Loaded explicitly specified Movie Pipeline Executor %ls.", *MoviePipelineLocalExecutorClassType);
 			return LoadedExecutorClass;
 		}
 		else
 		{
 			// They explicitly specified an object, but that couldn't be loaded so it's an error.
-			UE_LOG(LogMovieRenderPipeline, Fatal, TEXT("Failed to load specified Local Executor class. Executor Class: %s"), *MoviePipelineLocalExecutorClassType);
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("%s"), *ExecutorClassFormatString);
+			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to load specified Local Executor class. Executor Class: %ls", *MoviePipelineLocalExecutorClassType);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *ExecutorClassFormatString);
 			return nullptr;
 		}
 	}
@@ -110,7 +110,7 @@ UClass* GetLocalExecutorClass(const FString& MoviePipelineLocalExecutorClassType
 	{
 		// Fall back to our provided one. This is okay because it doesn't come from a user preference,
 		// since it needs an different executor than the editor provided New Process
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Using default Movie Pipeline Executor %s. See '-MoviePipelineLocalExecutorClass' if you need to override this."), *MoviePipelineLocalExecutorClassType);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Using default Movie Pipeline Executor %ls. See '-MoviePipelineLocalExecutorClass' if you need to override this.", *MoviePipelineLocalExecutorClassType);
 		return UMoviePipelineInProcessExecutor::StaticClass();
 	}
 }
@@ -122,20 +122,20 @@ UClass* GetMoviePipelineClass(const FString& MoviePipelineClassType, const FStri
 		UClass* LoadedMoviePipelineClass = LoadClass<UMoviePipeline>(GetTransientPackage(), *MoviePipelineClassType);
 		if (LoadedMoviePipelineClass)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("Loaded explicitly specified Movie Pipeline %s."), *MoviePipelineClassType);
+			UE_LOGF(LogMovieRenderPipeline, Log, "Loaded explicitly specified Movie Pipeline %ls.", *MoviePipelineClassType);
 			return LoadedMoviePipelineClass;
 		}
 		else
 		{
 			// They explicitly specified an object, but that couldn't be loaded so it's an error.
-			UE_LOG(LogMovieRenderPipeline, Fatal, TEXT("Failed to load specified Movie Pipeline class. Pipeline Class: %s"), *MoviePipelineClassType);
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("%s"), *ExecutorClassFormatString);
+			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to load specified Movie Pipeline class. Pipeline Class: %ls", *MoviePipelineClassType);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *ExecutorClassFormatString);
 			return nullptr;
 		}
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Log, TEXT("Using default Movie Pipeline %s. See '-MoviePipelineClass' if you need to override this."), *MoviePipelineClassType);
+		UE_LOGF(LogMovieRenderPipeline, Log, "Using default Movie Pipeline %ls. See '-MoviePipelineClass' if you need to override this.", *MoviePipelineClassType);
 		return UMoviePipeline::StaticClass();
 	}
 }
@@ -175,7 +175,7 @@ bool FMovieRenderPipelineCoreModule::IsTryingToRenderMovieFromCommandLine(FStrin
 
 		if (!MovieSceneCaptureType.IsEmpty())
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Detected a legacy MovieSceneCaptureType %s along with valid render commands for Movie Render Queue. Skipping Movie Render Queue"), *MovieSceneCaptureType);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Detected a legacy MovieSceneCaptureType %ls along with valid render commands for Movie Render Queue. Skipping Movie Render Queue", *MovieSceneCaptureType);
 			return false;
 		}
 
@@ -184,7 +184,7 @@ bool FMovieRenderPipelineCoreModule::IsTryingToRenderMovieFromCommandLine(FStrin
 
 		if (!MovieSceneCaptureManifest.IsEmpty())
 		{
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Detected a legacy MovieSceneCaptureManifest %s along with valid render commands for Movie Render Queue. Skipping Movie Render Queue"), *MovieSceneCaptureManifest);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Detected a legacy MovieSceneCaptureManifest %ls along with valid render commands for Movie Render Queue. Skipping Movie Render Queue", *MovieSceneCaptureManifest);
 			return false;
 		}
 	}
@@ -246,8 +246,8 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 
 		if (!TargetSequence)
 		{
-			UE_LOG(LogMovieRenderPipeline, Fatal, TEXT("Failed to find Movie Pipeline sequence asset to render. Please note that the /Content/ part of the on-disk structure is omitted. Looked for: %s"), *InSequenceAssetPath);
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("%s"), *SequenceAssetFormatString);
+			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to find Movie Pipeline sequence asset to render. Please note that the /Content/ part of the on-disk structure is omitted. Looked for: %ls", *InSequenceAssetPath);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *SequenceAssetFormatString);
 			return MoviePipelineErrorCodes::NoAsset;
 		}
 	}
@@ -261,7 +261,7 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 
 			if (!OutQueue)
 			{
-				UE_LOG(LogMovieRenderPipeline, Fatal, TEXT("Could not parse text asset package."));
+				UE_LOGF(LogMovieRenderPipeline, Fatal, "Could not parse text asset package.");
 				return MoviePipelineErrorCodes::NoConfig;
 			}
 		}
@@ -289,8 +289,8 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 
 		if (!OutQueue)
 		{
-			UE_LOG(LogMovieRenderPipeline, Fatal, TEXT("Failed to find Pipeline Configuration asset to render. Please note that the /Content/ part of the on-disk structure should be omitted. Looked for: %s"), *InConfigAssetPath);
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("%s"), *ConfigAssetFormatString);
+			UE_LOGF(LogMovieRenderPipeline, Fatal, "Failed to find Pipeline Configuration asset to render. Please note that the /Content/ part of the on-disk structure should be omitted. Looked for: %ls", *InConfigAssetPath);
+			UE_LOGF(LogMovieRenderPipeline, Warning, "%ls", *ConfigAssetFormatString);
 			return MoviePipelineErrorCodes::NoConfig;
 		}
 	}
@@ -312,13 +312,13 @@ uint8 FMovieRenderPipelineCoreModule::ParseMovieRenderData(const FString& InSequ
 			if (PythonClassName.Len() > 0)
 			{
 				ExecutorClass = LoadClass<UMoviePipelineExecutorBase>(GetTransientPackage(), *PythonClassName);
-				UE_LOG(LogMovieRenderPipeline, Log, TEXT("Loaded executor from Python class: %s"), *PythonClassName);
+				UE_LOGF(LogMovieRenderPipeline, Log, "Loaded executor from Python class: %ls", *PythonClassName);
 			}
 		}
 
 		if (!ExecutorClass)
 		{
-			UE_LOG(LogMovieRenderPipeline, Fatal, TEXT("No class set in Python Host Executor. This does nothing without setting a class via \"unreal.get_default_object(unreal.MoviePipelinePythonHostExecutor).executor_class = self.get_class()\", or passing \"-ExecutorPythonClass=/Engine/PythonTypes.MoviePipelineExampleRuntimeExecutor\" on the command line!"));
+			UE_LOGF(LogMovieRenderPipeline, Fatal, "No class set in Python Host Executor. This does nothing without setting a class via \"unreal.get_default_object(unreal.MoviePipelinePythonHostExecutor).executor_class = self.get_class()\", or passing \"-ExecutorPythonClass=/Engine/PythonTypes.MoviePipelineExampleRuntimeExecutor\" on the command line!");
 			return MoviePipelineErrorCodes::Critical;
 		}
 	}

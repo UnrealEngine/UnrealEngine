@@ -27,16 +27,16 @@ int32 ASDMain()
 
 	if (Tokens.Num() < 1)
 	{
-		UE_LOG(LogASDTool, Display, TEXT("ASDTool - Advanced Shader Delivery Tool"));
-		UE_LOG(LogASDTool, Display, TEXT(""));
-		UE_LOG(LogASDTool, Display, TEXT("Usage: ASDTool <command> [options]"));
-		UE_LOG(LogASDTool, Display, TEXT(""));
-		UE_LOG(LogASDTool, Display, TEXT("Commands:"));
-		UE_LOG(LogASDTool, Display, TEXT("  generatesodb    Generate State Object Database (.sodb) for compute and graphics shaders"));
-		UE_LOG(LogASDTool, Display, TEXT("  compilepsdbs    Compile SODBs into Precompiled Shader Databases (.psdb)"));
-		UE_LOG(LogASDTool, Display, TEXT("  registerpsdbs   Register PSDBs with the D3D12 shader cache runtime"));
-		UE_LOG(LogASDTool, Display, TEXT(""));
-		UE_LOG(LogASDTool, Display, TEXT("Use 'ASDTool <command> -help' for more information on a specific command."));
+		UE_LOGF(LogASDTool, Display, "ASDTool - Advanced Shader Delivery Tool");
+		UE_LOGF(LogASDTool, Display, "");
+		UE_LOGF(LogASDTool, Display, "Usage: ASDTool <command> [options]");
+		UE_LOGF(LogASDTool, Display, "");
+		UE_LOGF(LogASDTool, Display, "Commands:");
+		UE_LOGF(LogASDTool, Display, "  generatesodb    Generate State Object Database (.sodb) for compute and graphics shaders");
+		UE_LOGF(LogASDTool, Display, "  compilepsdbs    Compile SODBs into Precompiled Shader Databases (.psdb)");
+		UE_LOGF(LogASDTool, Display, "  registerpsdbs   Register PSDBs with the D3D12 shader cache runtime");
+		UE_LOGF(LogASDTool, Display, "");
+		UE_LOGF(LogASDTool, Display, "Use 'ASDTool <command> -help' for more information on a specific command.");
 		return 1;
 	}
 
@@ -57,7 +57,7 @@ int32 ASDMain()
 	}
 	else
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Unknown command: %s"), Command);
+		UE_LOGF(LogASDTool, Error, "Unknown command: %ls", Command);
 		RetCode = 1;
 	}
 
@@ -81,7 +81,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	int32 RetCode = ASDMain();
 
-	UE_LOG(LogASDTool, Display, TEXT("Total time: %.1f seconds"), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogASDTool, Display, "Total time: %.1f seconds", FPlatformTime::Seconds() - StartTime);
 
 	return RetCode;
 }

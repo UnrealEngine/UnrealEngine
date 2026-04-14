@@ -253,7 +253,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 			SourceFileSearchFiltersString += FString(SourceFileSearchFiltersString.IsEmpty() ? TEXT("") : TEXT(", ")) + Filter;
 		}
 
-		UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("The GatherTextFromSource commandlet couldn't find any source files matching (%s) in the specified directories:\n%s"), *SourceFileSearchFiltersString, *SpecifiedDirectoriesString);
+		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "The GatherTextFromSource commandlet couldn't find any source files matching (%ls) in the specified directories:\n%ls", *SourceFileSearchFiltersString, *SpecifiedDirectoriesString);
 		
 		return 0;
 	}
@@ -321,7 +321,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 
 		double Duration = FPlatformTime::Seconds() - StartTime;
 		FileTypeStats[EGatherSourcePasses::Prepass].Duration_sec = Duration;
-		UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Ran source prepass for nested macros in %.2f seconds"), Duration);
+		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Ran source prepass for nested macros in %.2f seconds", Duration);
 
 		RanPrepassOnce = true;
 	}
@@ -334,7 +334,7 @@ int32 UGatherTextFromSourceCommandlet::Main( const FString& Params )
 
 		double Duration = FPlatformTime::Seconds() - StartTime;
 		FileTypeStats[EGatherSourcePasses::Mainpass].Duration_sec = Duration;
-		UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Ran source mainpass in %.2f seconds"), Duration);
+		UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Ran source mainpass in %.2f seconds", Duration);
 	}
 
 	return 0;
@@ -1571,53 +1571,53 @@ bool UGatherTextFromSourceCommandlet::HandledInPrepass(const TArray<FParsedNeste
 
 void UGatherTextFromSourceCommandlet::LogStats()
 {
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Gather Source Stats------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Prepass------------------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.h =                   %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_h.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.inl =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_inl.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.c =                   %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_c.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.cpp =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_cpp.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.ini =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_ini.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Other =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_other.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Total =                 %14d files"), FileTypeStats[EGatherSourcePasses::Prepass].FileType_total.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Duration =              %14.2f seconds"), FileTypeStats[EGatherSourcePasses::Prepass].Duration_sec.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Gather Source Stats------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Prepass------------------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.h =                   %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_h.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.inl =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_inl.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.c =                   %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_c.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.cpp =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_cpp.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.ini =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_ini.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Other =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_other.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Total =                 %14d files", FileTypeStats[EGatherSourcePasses::Prepass].FileType_total.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Duration =              %14.2f seconds", FileTypeStats[EGatherSourcePasses::Prepass].Duration_sec.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Mainpass-----------------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.h =                   %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_h.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.inl =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_inl.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.c =                   %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_c.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.cpp =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_cpp.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("*.ini =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_ini.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Other =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_other.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Total =                 %14d files"), FileTypeStats[EGatherSourcePasses::Mainpass].FileType_total.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Duration =              %14.2f seconds"), FileTypeStats[EGatherSourcePasses::Mainpass].Duration_sec.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Mainpass-----------------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.h =                   %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_h.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.inl =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_inl.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.c =                   %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_c.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.cpp =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_cpp.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "*.ini =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_ini.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Other =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_other.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Total =                 %14d files", FileTypeStats[EGatherSourcePasses::Mainpass].FileType_total.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Duration =              %14.2f seconds", FileTypeStats[EGatherSourcePasses::Mainpass].Duration_sec.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("---Nested Macro-------------------------------"));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("DuplicateExact =        %14d"), NestedMacroStats.DuplicateExact.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("DuplicateMacroName =    %14d"), NestedMacroStats.DuplicateMacroName.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("DuplicateExcluded =     %14d"), NestedMacroStats.DuplicateExcluded.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Concatenation =         %14d"), NestedMacroStats.Concatenation.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Variadic =              %14d"), NestedMacroStats.Variadic.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("SizeInBytes =           %14d bytes"), NestedMacroStats.SizeInBytes.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "---Nested Macro-------------------------------");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "DuplicateExact =        %14d", NestedMacroStats.DuplicateExact.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "DuplicateMacroName =    %14d", NestedMacroStats.DuplicateMacroName.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "DuplicateExcluded =     %14d", NestedMacroStats.DuplicateExcluded.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Concatenation =         %14d", NestedMacroStats.Concatenation.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Variadic =              %14d", NestedMacroStats.Variadic.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "SizeInBytes =           %14d bytes", NestedMacroStats.SizeInBytes.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT(""));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_LOCTEXT =        %14d"), NestedMacroStats.Nested_LOCTEXT.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_NSLOCTEXT =      %14d"), NestedMacroStats.Nested_NSLOCTEXT.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_NOTELOCTEXT =    %14d"), NestedMacroStats.Nested_NOTELOCTEXT.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_NSNOTELOCTEXT =  %14d"), NestedMacroStats.Nested_NSNOTELOCTEXT.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_UI_COMMAND =     %14d"), NestedMacroStats.Nested_UI_COMMAND.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Nested_UI_COMMAND_EXT = %14d"), NestedMacroStats.Nested_UI_COMMAND_EXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_LOCTEXT =        %14d", NestedMacroStats.Nested_LOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_NSLOCTEXT =      %14d", NestedMacroStats.Nested_NSLOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_NOTELOCTEXT =    %14d", NestedMacroStats.Nested_NOTELOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_NSNOTELOCTEXT =  %14d", NestedMacroStats.Nested_NSNOTELOCTEXT.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_UI_COMMAND =     %14d", NestedMacroStats.Nested_UI_COMMAND.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Nested_UI_COMMAND_EXT = %14d", NestedMacroStats.Nested_UI_COMMAND_EXT.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT(""));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("PrepassBegin =          %14d"), NestedMacroStats.PrepassBegin.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("PrepassEnd =            %14d"), NestedMacroStats.PrepassEnd.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("MainpassBegin =         %14d"), NestedMacroStats.MainpassBegin.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("MainpassMid =           %14d"), NestedMacroStats.MainpassMid.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("MainpassEnd =           %14d"), NestedMacroStats.MainpassEnd.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "PrepassBegin =          %14d", NestedMacroStats.PrepassBegin.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "PrepassEnd =            %14d", NestedMacroStats.PrepassEnd.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "MainpassBegin =         %14d", NestedMacroStats.MainpassBegin.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "MainpassMid =           %14d", NestedMacroStats.MainpassMid.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "MainpassEnd =           %14d", NestedMacroStats.MainpassEnd.load());
 
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT(""));
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("Submit =                %14d"), NestedMacroStats.Submit.load());
-	UE_LOG(LogGatherTextFromSourceCommandlet, Display, TEXT("SubmitNested =          %14d"), NestedMacroStats.SubmitNested.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "");
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "Submit =                %14d", NestedMacroStats.Submit.load());
+	UE_LOGF(LogGatherTextFromSourceCommandlet, Display, "SubmitNested =          %14d", NestedMacroStats.SubmitNested.load());
 }
 
 int32 UGatherTextFromSourceCommandlet::FMacroArgumentGatherer::GetNumberOfArguments() const 
@@ -3348,7 +3348,7 @@ void UGatherTextFromSourceCommandlet::FStringTableNotedEntryMacroDescriptor::Try
 		{
 			if (Arguments.Num() != GetMinNumberOfArgument())
 			{
-				UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): Expected %d arguments for %s macro, but got %d. %s"), *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
+				UE_LOGF(LogGatherTextFromSourceCommandlet, Warning, "%ls(%d): Expected %d arguments for %ls macro, but got %d. %ls", *Context.Filename, Context.LineNumber, GetMinNumberOfArgument(), *GetToken(), Arguments.Num(), *FLocTextHelper::SanitizeLogOutput(Context.LineText.TrimStartAndEnd()));
 			}
 			else
 			{
@@ -3373,7 +3373,7 @@ void UGatherTextFromSourceCommandlet::FStringTableNotedEntryMacroDescriptor::Try
 
 					if (TableIdName.IsNone() || Key.IsEmpty())
 					{
-						UE_LOG(LogGatherTextFromSourceCommandlet, Warning, TEXT("%s(%d): %s macro has an empty identifier and cannot be gathered."), *Context.Filename, Context.LineNumber, *GetToken());
+						UE_LOGF(LogGatherTextFromSourceCommandlet, Warning, "%ls(%d): %ls macro has an empty identifier and cannot be gathered.", *Context.Filename, Context.LineNumber, *GetToken());
 					}
 					else if (!SourceString.IsEmpty())
 					{

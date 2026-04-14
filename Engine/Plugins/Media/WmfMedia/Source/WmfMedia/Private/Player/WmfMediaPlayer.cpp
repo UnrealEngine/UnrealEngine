@@ -148,13 +148,13 @@ bool FWmfMediaPlayer::Open(const TSharedRef<FArchive, ESPMode::ThreadSafe>& Arch
 
 	if (Archive->TotalSize() == 0)
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Player %p: Cannot open media from archive (archive is empty)"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Player %p: Cannot open media from archive (archive is empty)", this);
 		return false;
 	}
 
 	if (OriginalUrl.IsEmpty())
 	{
-		UE_LOG(LogWmfMedia, Verbose, TEXT("Player %p: Cannot open media from archive (no original URL provided)"), this);
+		UE_LOGF(LogWmfMedia, Verbose, "Player %p: Cannot open media from archive (no original URL provided)", this);
 		return false;
 	}
 
@@ -258,7 +258,7 @@ bool FWmfMediaPlayer::GetPlayerFeatureFlag(EFeatureFlag Flag) const
 
 bool FWmfMediaPlayer::InitializePlayer(const TSharedPtr<FArchive, ESPMode::ThreadSafe>& Archive, const FString& Url, bool Precache, const FMediaPlayerOptions* PlayerOptions)
 {
-	UE_LOG(LogWmfMedia, Verbose, TEXT("Player %llx: Initializing %s (archive = %s, precache = %s)"), this, *Url, Archive.IsValid() ? TEXT("yes") : TEXT("no"), Precache ? TEXT("yes") : TEXT("no"));
+	UE_LOGF(LogWmfMedia, Verbose, "Player %llx: Initializing %ls (archive = %ls, precache = %ls)", this, *Url, Archive.IsValid() ? TEXT("yes") : TEXT("no"), Precache ? TEXT("yes") : TEXT("no"));
 
 	const auto Settings = GetDefault<UWmfMediaSettings>();
 	check(Settings != nullptr);

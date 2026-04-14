@@ -221,7 +221,7 @@ bool FXGEControllerModule::IsSupported()
 
 		if (!bFound)
 		{
-			UE_LOG(LogXGEController, Log, TEXT("Cannot use XGE Controller as Incredibuild is not installed on this machine."));
+			UE_LOGF(LogXGEController, Log, "Cannot use XGE Controller as Incredibuild is not installed on this machine.");
 			XGEControllerVariables::Enabled = 0;
 		}
 		else
@@ -250,11 +250,11 @@ bool FXGEControllerModule::IsSupported()
 
 			if (Version == 0)
 			{
-				UE_LOG(LogXGEController, Display, TEXT("Cannot determine XGE version. XGE Shader compilation with the interception interface may fail [%s]."), *XGConsolePath);
+				UE_LOGF(LogXGEController, Display, "Cannot determine XGE version. XGE Shader compilation with the interception interface may fail [%ls].", *XGConsolePath);
 			}
 			else if (Version < 1002867)
 			{
-				UE_LOG(LogXGEController, Display, TEXT("XGE version 8.01 (build 1867) or higher is required for XGE shader compilation with the interception interface [%s]."), *XGConsolePath);
+				UE_LOGF(LogXGEController, Display, "XGE version 8.01 (build 1867) or higher is required for XGE shader compilation with the interception interface [%ls].", *XGConsolePath);
 				XGEControllerVariables::Enabled = 0;
 			}
 
@@ -262,13 +262,13 @@ bool FXGEControllerModule::IsSupported()
 			const TCHAR* XGEBuildServiceExecutableName = TEXT("BuildService.exe");
 			if (!FPlatformProcess::IsApplicationRunning(XGEBuildServiceExecutableName))
 			{
-				UE_LOG(LogXGEController, Display, TEXT("XGE's background service (%s) is not running - service is likely disabled on this machine [%s]."), XGEBuildServiceExecutableName, *XGConsolePath);
+				UE_LOGF(LogXGEController, Display, "XGE's background service (%ls) is not running - service is likely disabled on this machine [%ls].", XGEBuildServiceExecutableName, *XGConsolePath);
 				XGEControllerVariables::Enabled = 0;
 			}
 
 			if (!PlatformFile.FileExists(*GetControlWorkerExePath()))
 			{
-				UE_LOG(LogXGEController, Display, TEXT("XGEControlWorker.exe does not exist, XGE may be disabled in your Build Configuration, cannot use XGE [%s]."), *XGConsolePath);
+				UE_LOGF(LogXGEController, Display, "XGEControlWorker.exe does not exist, XGE may be disabled in your Build Configuration, cannot use XGE [%ls].", *XGConsolePath);
 				XGEControllerVariables::Enabled = 0;
 			}
 		}
@@ -290,7 +290,7 @@ void FXGEControllerModule::CleanWorkingDirectory()
 	// and we're not running in multi-process mode.
 	if (FPlatformProcess::IsFirstInstance() && !FParse::Param(FCommandLine::Get(), TEXT("Multiprocess")))
 	{
-		UE_LOG(LogXGEController, Log, TEXT("Cleaning working directory: %s"), *RootWorkingDirectory);
+		UE_LOGF(LogXGEController, Log, "Cleaning working directory: %ls", *RootWorkingDirectory);
 		IFileManager::Get().DeleteDirectory(*RootWorkingDirectory, false, true);
 	}
 }
@@ -362,7 +362,7 @@ void FXGEControllerModule::InitializeController()
 			WriteOutThreadFuture = Async(EAsyncExecution::Thread, [this]() { WriteOutThreadProc(); });
 			bControllerInitialized = true;
 
-			UE_LOG(LogXGEController, Display, TEXT("Initialized XGE controller. XGE tasks will %sbe spawned on this machine."),
+			UE_LOGF(LogXGEController, Display, "Initialized XGE controller. XGE tasks will %lsbe spawned on this machine.",
 				XGEController::AvoidUsingLocalMachine() ? TEXT("not ") : TEXT("")
 				);
 
@@ -385,13 +385,13 @@ void FXGEControllerModule::WriteOutThreadProc()
 
 		while (!AreTasksPending() && !bShutdown)
 		{
-			UE_LOG(LogXGEController, Verbose, TEXT("Waiting for new tasks."));
+			UE_LOGF(LogXGEController, Verbose, "Waiting for new tasks.");
 			WriteOutThreadEvent->Wait();
 		}
 
 		if (bShutdown)
 		{
-			UE_LOG(LogXGEController, Verbose, TEXT("Shutting down communication with the XGE controller."));
+			UE_LOGF(LogXGEController, Verbose, "Shutting down communication with the XGE controller.");
 			return;
 		}
 
@@ -408,23 +408,23 @@ void FXGEControllerModule::WriteOutThreadProc()
 		// Create the output pipe as a server...
 		if (!OutputNamedPipe.Create(FString::Printf(TEXT("\\\\.\\pipe\\%s-A"), *PipeName), true, false))
 		{
-			UE_LOG(LogXGEController, Fatal, TEXT("Failed to create the output XGE named pipe."));
+			UE_LOGF(LogXGEController, Fatal, "Failed to create the output XGE named pipe.");
 		}
 
 		const int32 PriorityModifier = 0;	// normal by default. Interactive use case shouldn't be affected as the jobs will avoid local machine
 		// Start the controller process
 		uint32 XGConsoleProcID = 0;
-		UE_LOG(LogXGEController, Verbose, TEXT("Launching xgConsole"));
+		UE_LOGF(LogXGEController, Verbose, "Launching xgConsole");
 		BuildProcessHandle = FPlatformProcess::CreateProc(*XGConsolePath, *XGConsoleArgs, false, false, true, &XGConsoleProcID, PriorityModifier, *ControlWorkerDirectory, nullptr);
 		if (!BuildProcessHandle.IsValid())
 		{
-			UE_LOG(LogXGEController, Fatal, TEXT("Failed to launch the XGE control worker process."));
+			UE_LOGF(LogXGEController, Fatal, "Failed to launch the XGE control worker process.");
 		}
 
 		// If the engine crashes, we don't get a chance to kill the build process.
 		// Start up the build monitor process to monitor for engine crashes.
 		uint32 BuildMonitorProcessID;
-		UE_LOG(LogXGEController, Verbose, TEXT("Launching XGEController to fan out tasks"));
+		UE_LOGF(LogXGEController, Verbose, "Launching XGEController to fan out tasks");
 		FString XGMonitorArgs = FString::Printf(TEXT("-xgemonitor %d %d"), FPlatformProcess::GetCurrentProcessId(), XGConsoleProcID);
 		FProcHandle BuildMonitorHandle = FPlatformProcess::CreateProc(*GetControlWorkerExePath(), *XGMonitorArgs, true, false, false, &BuildMonitorProcessID, PriorityModifier, nullptr, nullptr);
 		FPlatformProcess::CloseProc(BuildMonitorHandle);
@@ -432,19 +432,19 @@ void FXGEControllerModule::WriteOutThreadProc()
 		// Wait for the controller to connect to the output pipe
 		if (!OutputNamedPipe.OpenConnection())
 		{
-			UE_LOG(LogXGEController, Fatal, TEXT("Failed to open a connection on the output XGE named pipe."));
+			UE_LOGF(LogXGEController, Fatal, "Failed to open a connection on the output XGE named pipe.");
 		}
 
 		// Connect the input pipe (controller is the server)...
 		if (!InputNamedPipe.Create(FString::Printf(TEXT("\\\\.\\pipe\\%s-B"), *PipeName), false, false))
 		{
-			UE_LOG(LogXGEController, Fatal, TEXT("Failed to connect the input XGE named pipe."));
+			UE_LOGF(LogXGEController, Fatal, "Failed to connect the input XGE named pipe.");
 		}
 
 		// Pass the xgConsole process ID to the XGE control worker, so it can terminate the build on exit
 		if (!OutputNamedPipe.WriteBytes(sizeof(XGConsoleProcID), &XGConsoleProcID))
 		{
-			UE_LOG(LogXGEController, Fatal, TEXT("Failed to pass xgConsole process ID to XGE control worker."));
+			UE_LOGF(LogXGEController, Fatal, "Failed to pass xgConsole process ID to XGE control worker.");
 		}
 
 		LastEventTime = FPlatformTime::Cycles();

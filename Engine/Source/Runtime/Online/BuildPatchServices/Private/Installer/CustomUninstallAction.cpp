@@ -91,11 +91,11 @@ namespace BuildPatchServices
 			// This was likely an incompleted installation or an error in the shipped build.
 			if (!bUsingInstallRoot && !bUsingStageRoot)
 			{
-				UE_LOG(LogCustomUninstallAction, Error, TEXT("Could not find the custom action executable file %s on disk."), *FullActionPath);
+				UE_LOGF(LogCustomUninstallAction, Error, "Could not find the custom action executable file %ls on disk.", *FullActionPath);
 			}
 			else
 			{
-				UE_LOG(LogCustomUninstallAction, Log, TEXT("Running the custom uninstall action executable %s %s"), *FullActionPath, *UninstallActionInfo.Args);
+				UE_LOGF(LogCustomUninstallAction, Log, "Running the custom uninstall action executable %ls %ls", *FullActionPath, *UninstallActionInfo.Args);
 
 				// Custom uninstall action executable have to be ran elevated to be able to access restricted resources
 				// on some OSs will result in a minimised or un-focused request.
@@ -104,19 +104,19 @@ namespace BuildPatchServices
 				{
 					if (ReturnCode != 0)
 					{
-						UE_LOG(LogCustomUninstallAction, Error, TEXT("Custom uninstall action executable failed with code %u"), ReturnCode);
+						UE_LOGF(LogCustomUninstallAction, Error, "Custom uninstall action executable failed with code %u", ReturnCode);
 						InstallerError->SetError(EBuildPatchInstallError::CustomUninstallActionError, *FString::Printf(TEXT("%s%u"), UninstallCustomActionErrorPrefixes::ReturnCode, ReturnCode));
 						bRunSuccessfull = false;
 					}
 					else
 					{
-						UE_LOG(LogCustomUninstallAction, Log, TEXT("Custom uninstall action complete"));
+						UE_LOGF(LogCustomUninstallAction, Log, "Custom uninstall action complete");
 					}
 				}
 				else
 				{
 					ReturnCode = Platform->GetLastError();
-					UE_LOG(LogCustomUninstallAction, Error, TEXT("Failed to start the custom uninstall action process %u"), ReturnCode);
+					UE_LOGF(LogCustomUninstallAction, Error, "Failed to start the custom uninstall action process %u", ReturnCode);
 					InstallerError->SetError(EBuildPatchInstallError::CustomUninstallActionError, *FString::Printf(TEXT("%s%u"), UninstallCustomActionErrorPrefixes::ExecuteCode, ReturnCode));
 					bRunSuccessfull = false;
 				}

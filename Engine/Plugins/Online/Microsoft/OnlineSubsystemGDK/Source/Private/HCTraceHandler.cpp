@@ -47,14 +47,14 @@ void FHCTraceHandler::OnLogVerbosityChanged(const FLogCategoryName& CategoryName
 		const HRESULT Result = HCSettingsSetTraceLevel(GetTraceLevel(NewVerbosity));
 		if (Result != S_OK)
 		{
-			UE_LOG(LogOnlineHCTrace, Error, TEXT("Failed to set trace level, error: (0x%0.8X)."), Result);
+			UE_LOGF(LogOnlineHCTrace, Error, "Failed to set trace level, error: (0x%0.8X).", Result);
 		}
 	}
 }
 
 void FHCTraceHandler::TraceCallback(const char* AreaName, HCTraceLevel TraceLevel, uint64_t ThreadId, uint64_t Timestamp, const char* Message)
 {
-#define HCTraceLOG(Level) UE_LOG(LogOnlineHCTrace, Level, TEXT("ThreadId=[%llu] Area=[%s] Message=[%s]"), ThreadId, UTF8_TO_TCHAR(AreaName), UTF8_TO_TCHAR(Message))
+#define HCTraceLOG(Level) UE_LOGF(LogOnlineHCTrace, Level, "ThreadId=[%llu] Area=[%ls] Message=[%ls]", ThreadId, UTF8_TO_TCHAR(AreaName), UTF8_TO_TCHAR(Message))
 
 	switch (TraceLevel)
 	{

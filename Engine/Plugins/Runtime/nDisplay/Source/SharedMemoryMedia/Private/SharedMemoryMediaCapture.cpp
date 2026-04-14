@@ -50,7 +50,7 @@ bool USharedMemoryMediaCapture::InitializeCapture()
 
 	if (!SharedMemoryMediaOutput)
 	{
-		UE_LOG(LogSharedMemoryMedia, Error, TEXT("Invalid MediaOutput for '%s', cannot InitializeCapture"), *GetName());
+		UE_LOGF(LogSharedMemoryMedia, Error, "Invalid MediaOutput for '%ls', cannot InitializeCapture", *GetName());
 		return false;
 	}
 
@@ -63,7 +63,7 @@ bool USharedMemoryMediaCapture::InitializeCapture()
 
 		if (!PlatformData.IsValid())
 		{
-			UE_LOG(LogSharedMemoryMedia, Error, TEXT("Unfortunately, SharedMemoryMedia doesn't support the current RHI type '%s'"),
+			UE_LOGF(LogSharedMemoryMedia, Error, "Unfortunately, SharedMemoryMedia doesn't support the current RHI type '%ls'",
 				*FSharedMemoryMediaPlatformFactory::GetRhiTypeString(RhiInterfaceType));
 
 			return false;
@@ -119,7 +119,7 @@ bool USharedMemoryMediaCapture::InitializeCapture()
 				FSharedMemoryMediaFrameMetadata* Data = static_cast<FSharedMemoryMediaFrameMetadata*>(SharedMemoryRegion->GetAddress());
 				Data->Initialize();
 
-				UE_LOG(LogSharedMemoryMedia, Verbose, TEXT("Created SharedMemoryRegion[%d] = %s for UniqueName '%s'"), 
+				UE_LOGF(LogSharedMemoryMedia, Verbose, "Created SharedMemoryRegion[%d] = %ls for UniqueName '%ls'", 
 					BufferIdx, *SharedMemoryRegionName, *SharedMemoryMediaOutput->UniqueName
 				);
 			}
@@ -260,7 +260,7 @@ void USharedMemoryMediaCapture::OnCustomCapture_RenderingThread(
 
 			if (!SharedCrossGpuTextures[Idx].IsValid())
 			{
-				UE_LOG(LogSharedMemoryMedia, Error, TEXT("Unable to create cross GPU texture of the requested type for Unique Name '%s'"), 
+				UE_LOGF(LogSharedMemoryMedia, Error, "Unable to create cross GPU texture of the requested type for Unique Name '%ls'", 
 					*SharedMemoryMediaOutput->UniqueName
 				);
 
@@ -270,7 +270,7 @@ void USharedMemoryMediaCapture::OnCustomCapture_RenderingThread(
 
 			SharedCrossGpuTextureGuids[Idx] = Guid;
 
-			UE_LOG(LogSharedMemoryMedia, Verbose, TEXT("Created SharedGpuTextureGuid[%d] = %s for UniqueName '%s'"), 
+			UE_LOGF(LogSharedMemoryMedia, Verbose, "Created SharedGpuTextureGuid[%d] = %ls for UniqueName '%ls'", 
 				Idx, *SharedCrossGpuTextureGuids[Idx].ToString(), *SharedMemoryMediaOutput->UniqueName
 			);
 		}
@@ -282,8 +282,8 @@ void USharedMemoryMediaCapture::OnCustomCapture_RenderingThread(
 
 		if (SharedSize != OutputSize)
 		{
-			UE_LOG(LogSharedMemoryMedia, Warning,
-				TEXT("Cross GPU texture is out of date for Unique Name '%s'. It's size was (%d,%d) but OutputTexture was (%d,%d)"),
+			UE_LOGF(LogSharedMemoryMedia, Warning,
+				"Cross GPU texture is out of date for Unique Name '%ls'. It's size was (%d,%d) but OutputTexture was (%d,%d)",
 				*SharedMemoryMediaOutput->UniqueName, SharedSize.X, SharedSize.Y, OutputSize.X, OutputSize.Y
 			);
 
@@ -299,8 +299,8 @@ void USharedMemoryMediaCapture::OnCustomCapture_RenderingThread(
 
 		if (!UE::SMMCapture::IsRectContainedInTextureSize(Rect, Size))
 		{
-			UE_LOG(LogSharedMemoryMedia, Error, 
-				TEXT("Invalid source CopyInfo passed SharedMemoryMedia with Unique Name '%s'. (%d,%d,%d,%d) not contained in (%d,%d)"),
+			UE_LOGF(LogSharedMemoryMedia, Error, 
+				"Invalid source CopyInfo passed SharedMemoryMedia with Unique Name '%ls'. (%d,%d,%d,%d) not contained in (%d,%d)",
 				*SharedMemoryMediaOutput->UniqueName, Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y, Size.X, Size.Y
 			);
 
@@ -314,8 +314,8 @@ void USharedMemoryMediaCapture::OnCustomCapture_RenderingThread(
 
 		if (!UE::SMMCapture::IsRectContainedInTextureSize(Rect, Size))
 		{
-			UE_LOG(LogSharedMemoryMedia, Error, 
-				TEXT("Invalid destination CopyInfo passed SharedMemoryMedia with Unique Name '%s'. [(%d,%d),(%d,%d)] not contained in (%d,%d)"),
+			UE_LOGF(LogSharedMemoryMedia, Error, 
+				"Invalid destination CopyInfo passed SharedMemoryMedia with Unique Name '%ls'. [(%d,%d),(%d,%d)] not contained in (%d,%d)",
 				*SharedMemoryMediaOutput->UniqueName, Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y, Size.X, Size.Y
 			);
 
@@ -436,7 +436,7 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(SharedMemMediaOutputFenceBusy);
 
-				UE_LOG(LogSharedMemoryMedia, Verbose, TEXT("bTextureReadyFenceBusy[%d] for frame %d was busy, so we wait"),
+				UE_LOGF(LogSharedMemoryMedia, Verbose, "bTextureReadyFenceBusy[%d] for frame %d was busy, so we wait",
 					SharedTextureIdx, GFrameCounterRenderThread
 				);
 
@@ -504,8 +504,8 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 
 						if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 						{
-							UE_LOG(LogSharedMemoryMedia, Warning, 
-								TEXT("FSharedMemoryMediaCapture timed out waiting for its receiver to ack frame %d"), FrameNumber
+							UE_LOGF(LogSharedMemoryMedia, Warning, 
+								"FSharedMemoryMediaCapture timed out waiting for its receiver to ack frame %d", FrameNumber
 							);
 
 							// We break this while loop because we will not be waiting any longer, 

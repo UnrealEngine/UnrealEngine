@@ -62,37 +62,37 @@ void UGameFrameworkComponentManager::AddReferencedObjects(UObject* InThis, FRefe
 #if !UE_BUILD_SHIPPING
 void UGameFrameworkComponentManager::DumpGameFrameworkComponentManagers()
 {
-	UE_LOG(LogModularGameplay, Display, TEXT("Dumping GameFrameworkComponentManagers..."));
+	UE_LOGF(LogModularGameplay, Display, "Dumping GameFrameworkComponentManagers...");
 	for (TObjectIterator<UGameFrameworkComponentManager> ManagerIt; ManagerIt; ++ManagerIt)
 	{
 		if (UGameFrameworkComponentManager* Manager = *ManagerIt)
 		{
-			UE_LOG(LogModularGameplay, Display, TEXT("  Manager: %s"), *GetPathNameSafe(Manager));
+			UE_LOGF(LogModularGameplay, Display, "  Manager: %ls", *GetPathNameSafe(Manager));
 
 #if WITH_EDITOR
-			UE_LOG(LogModularGameplay, Display, TEXT("    Receivers... (Num:%d)"), Manager->AllReceivers.Num());
+			UE_LOGF(LogModularGameplay, Display, "    Receivers... (Num:%d)", Manager->AllReceivers.Num());
 			for (auto SetIt = Manager->AllReceivers.CreateConstIterator(); SetIt; ++SetIt)
 			{
-				UE_LOG(LogModularGameplay, Display, TEXT("      ReceiverInstance: %s"), *GetPathNameSafe(SetIt->ResolveObjectPtr()));
+				UE_LOGF(LogModularGameplay, Display, "      ReceiverInstance: %ls", *GetPathNameSafe(SetIt->ResolveObjectPtr()));
 			}
 #endif // WITH_EDITOR
 
-			UE_LOG(LogModularGameplay, Display, TEXT("    Components... (Num:%d)"), Manager->ComponentClassToComponentInstanceMap.Num());
+			UE_LOGF(LogModularGameplay, Display, "    Components... (Num:%d)", Manager->ComponentClassToComponentInstanceMap.Num());
 			for (auto MapIt = Manager->ComponentClassToComponentInstanceMap.CreateConstIterator(); MapIt; ++MapIt)
 			{
-				UE_LOG(LogModularGameplay, Display, TEXT("      ComponentClass: %s (Num:%d)"), *GetPathNameSafe(MapIt.Key()), MapIt.Value().Num());
+				UE_LOGF(LogModularGameplay, Display, "      ComponentClass: %ls (Num:%d)", *GetPathNameSafe(MapIt.Key()), MapIt.Value().Num());
 				for (const FObjectKey& ComponentInstance : MapIt.Value())
 				{
-					UE_LOG(LogModularGameplay, Display, TEXT("        ComponentInstance: %s"), *GetPathNameSafe(ComponentInstance.ResolveObjectPtr()));
+					UE_LOGF(LogModularGameplay, Display, "        ComponentInstance: %ls", *GetPathNameSafe(ComponentInstance.ResolveObjectPtr()));
 				}
 			}
-			UE_LOG(LogModularGameplay, Display, TEXT("    Requests... (Num:%d)"), Manager->ReceiverClassToComponentClassMap.Num());
+			UE_LOGF(LogModularGameplay, Display, "    Requests... (Num:%d)", Manager->ReceiverClassToComponentClassMap.Num());
 			for (auto MapIt = Manager->ReceiverClassToComponentClassMap.CreateConstIterator(); MapIt; ++MapIt)
 			{
-				UE_LOG(LogModularGameplay, Display, TEXT("      RequestReceiverClass: %s (Num:%d)"), *MapIt.Key().ToDebugString(), MapIt.Value().Num());
+				UE_LOGF(LogModularGameplay, Display, "      RequestReceiverClass: %ls (Num:%d)", *MapIt.Key().ToDebugString(), MapIt.Value().Num());
 				for (const FComponentRequestInfo& ReceiverInfo : MapIt.Value())
 				{
-					UE_LOG(LogModularGameplay, Display, TEXT("        RequestComponentClass: %s	AdditionFlags: %u"), *GetPathNameSafe(ReceiverInfo.Class), ReceiverInfo.AdditionFlags);
+					UE_LOGF(LogModularGameplay, Display, "        RequestComponentClass: %ls	AdditionFlags: %u", *GetPathNameSafe(ReceiverInfo.Class), ReceiverInfo.AdditionFlags);
 				}
 			}
 		}
@@ -518,14 +518,14 @@ EGameFrameworkAddComponentResult UGameFrameworkComponentManager::CreateComponent
 				{
 					// If they are related classes this will work but probably indicates an improper game feature action setup
 					// If it is intended to add a component from two different places, the creation flags like AddUnique can be used to only add if it does not yet exist
-					UE_LOG(LogModularGameplay, Warning, TEXT("CreateComponentOnInstance is replacing existing object %s with class %s using flags 0x%08x, check for duplicate game feature actions."),
+					UE_LOGF(LogModularGameplay, Warning, "CreateComponentOnInstance is replacing existing object %ls with class %ls using flags 0x%08x, check for duplicate game feature actions.",
 						*ExistingObject->GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage),
 						*ComponentClass->GetPathName(), (int32)AdditionFlags);
 				}
 				else
 				{
 					// This will fatally crash inside AllocateObject, so error and cancel instead. Log and ensure so each case will write to the log
-					UE_LOG(LogModularGameplay, Error, TEXT("CreateComponentOnInstance cannot replace object %s with incompatible class %s using flags 0x%08x!"),
+					UE_LOGF(LogModularGameplay, Error, "CreateComponentOnInstance cannot replace object %ls with incompatible class %ls using flags 0x%08x!",
 						*ExistingObject->GetFullName(nullptr, EObjectFullNameFlags::IncludeClassPackage),
 						*ComponentClass->GetPathName(), (int32)AdditionFlags);
 

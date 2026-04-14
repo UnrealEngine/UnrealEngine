@@ -96,13 +96,13 @@ namespace UE::Learning::Agents::Action::Private
 
 		if (!Schema.IsValid(SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Invalid Action Schema Element."));
+			UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Invalid Action Schema Element.");
 			return false;
 		}
 
 		if (!Object.IsValid(ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Invalid Action Object Element."));
+			UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Invalid Action Object Element.");
 			return false;
 		}
 
@@ -113,7 +113,7 @@ namespace UE::Learning::Agents::Action::Private
 
 		if (ActionSchemaElementTag != ActionObjectElementTag)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("ValidateActionObjectMatchesSchema: Action tag does not match Schema. Expected '%s', got '%s'."),
+			UE_LOGF(LogLearning, Warning, "ValidateActionObjectMatchesSchema: Action tag does not match Schema. Expected '%ls', got '%ls'.",
 				*ActionSchemaElementTag.ToString(), *ActionObjectElementTag.ToString());
 		}
 
@@ -124,7 +124,7 @@ namespace UE::Learning::Agents::Action::Private
 
 		if (ActionSchemaElementType != ActionObjectElementType)
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' type does not match Schema. Expected type '%s', got type '%s'."),
+			UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' type does not match Schema. Expected type '%ls', got type '%ls'.",
 				*ActionSchemaElementTag.ToString(),
 				GetActionTypeString(ActionSchemaElementType),
 				GetActionTypeString(ActionObjectElementType));
@@ -144,7 +144,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaElementSize != ObjectElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' size does not match Schema. Expected '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' size does not match Schema. Expected '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ObjectElementSize);
@@ -161,7 +161,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (ObjectElementIndex < 0 || ObjectElementIndex >= SchemaElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' index out of range for Schema. Expected '<%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' index out of range for Schema. Expected '<%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ObjectElementIndex);
@@ -178,7 +178,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (ObjectElementIndices.Num() > SchemaElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' too many indices provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' too many indices provided. Expected at most '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ObjectElementIndices.Num());
@@ -189,7 +189,7 @@ namespace UE::Learning::Agents::Action::Private
 			{
 				if (ObjectElementIndices[SubElementIdx] < 0 || ObjectElementIndices[SubElementIdx] >= SchemaElementSize)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' index out of range for Schema. Expected '<%i', got '%i'."),
+					UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' index out of range for Schema. Expected '<%i', got '%i'.",
 						*ActionSchemaElementTag.ToString(),
 						SchemaElementSize,
 						ObjectElementIndices[SubElementIdx]);
@@ -210,7 +210,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaSubElementIdx == INDEX_NONE)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' Schema does not include '%s' action."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' Schema does not include '%ls' action.",
 					*ActionSchemaElementTag.ToString(),
 					*ObjectParameters.ElementName.ToString());
 				return false;
@@ -226,7 +226,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (ObjectParameters.ElementNames.Num() > SchemaParameters.ElementNames.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' too many sub-actions provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' too many sub-actions provided. Expected at most '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.ElementNames.Num(),
 					ObjectParameters.ElementNames.Num());
@@ -239,7 +239,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (SchemaSubElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' Schema does not include '%s' Action."),
+					UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' Schema does not include '%ls' Action.",
 						*ActionSchemaElementTag.ToString(),
 						*ObjectParameters.ElementNames[ObjectSubElementIdx].ToString());
 					return false;
@@ -258,7 +258,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaParameters.Elements.Num() != ObjectParameters.Elements.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' number of sub-elements does not match Schema. Expected '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' number of sub-elements does not match Schema. Expected '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num(),
 					ObjectParameters.Elements.Num());
@@ -271,7 +271,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (ObjectElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' does not include '%s' action required by Schema."),
+					UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' does not include '%ls' action required by Schema.",
 						*ActionSchemaElementTag.ToString(),
 						*SchemaParameters.ElementNames[SchemaElementIdx].ToString());
 					return false;
@@ -300,7 +300,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaSubElementIdx == INDEX_NONE)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' Schema does not include '%s' action."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' Schema does not include '%ls' action.",
 					*ActionSchemaElementTag.ToString(),
 					*ObjectParameters.ElementName.ToString());
 				return false;
@@ -320,7 +320,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (ObjectParameters.Elements.Num() > SchemaParameters.Elements.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' too many sub-actions provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' too many sub-actions provided. Expected at most '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num(),
 					ObjectParameters.Elements.Num());
@@ -333,7 +333,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (SchemaSubElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' Schema does not include '%s' action."),
+					UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' Schema does not include '%ls' action.",
 						*ActionSchemaElementTag.ToString(),
 						*ObjectParameters.ElementNames[ObjectSubElementIdx].ToString());
 					return false;
@@ -359,7 +359,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (ObjectParameters.Elements.Num() != SchemaParameters.Num)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Action '%s' array incorrect size. Expected '%i' elements, got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Action '%ls' array incorrect size. Expected '%i' elements, got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Num,
 					ObjectParameters.Elements.Num());
@@ -412,13 +412,13 @@ namespace UE::Learning::Agents::Action::Private
 
 		if (!Schema.IsValid(SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Invalid Action Schema Element."));
+			UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Invalid Action Schema Element.");
 			return false;
 		}
 
 		if (!Modifier.IsValid(ModifierElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Invalid Action Modifier Element."));
+			UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Invalid Action Modifier Element.");
 			return false;
 		}
 
@@ -439,7 +439,7 @@ namespace UE::Learning::Agents::Action::Private
 
 		if (ActionSchemaElementTag != ActionModifierElementTag)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("ValidateActionModifierMatchesSchema: Action Modifier tag does not match Schema. Expected '%s', got '%s'."),
+			UE_LOGF(LogLearning, Warning, "ValidateActionModifierMatchesSchema: Action Modifier tag does not match Schema. Expected '%ls', got '%ls'.",
 				*ActionSchemaElementTag.ToString(), *ActionModifierElementTag.ToString());
 		}
 
@@ -447,7 +447,7 @@ namespace UE::Learning::Agents::Action::Private
 
 		if (ActionSchemaElementType != ActionModifierElementType)
 		{
-			UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' type does not match Schema. Expected type '%s', got type '%s'."),
+			UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' type does not match Schema. Expected type '%ls', got type '%ls'.",
 				*ActionSchemaElementTag.ToString(),
 				GetActionTypeString(ActionSchemaElementType),
 				GetActionTypeString(ActionModifierElementType));
@@ -468,7 +468,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaElementSize != ModifierMaskedElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' size does not match Schema. Expected '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' size does not match Schema. Expected '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ModifierMaskedElementSize);
@@ -477,7 +477,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaElementSize != ModifierValueElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' size does not match Schema. Expected '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' size does not match Schema. Expected '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ModifierValueElementSize);
@@ -495,7 +495,7 @@ namespace UE::Learning::Agents::Action::Private
 			// For exclusive action we must have one less than the schema size or it means all are masked.
 			if (ModifierMaskedIndices.Num() > SchemaElementSize - 1)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many indices provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' too many indices provided. Expected at most '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaElementSize - 1,
 					ModifierMaskedIndices.Num());
@@ -506,7 +506,7 @@ namespace UE::Learning::Agents::Action::Private
 			{
 				if (ModifierMaskedIndices[MaskIdx] < 0 || ModifierMaskedIndices[MaskIdx] >= SchemaElementSize)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' masked index out of range for Schema. Expected '<%i', got '%i'."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' masked index out of range for Schema. Expected '<%i', got '%i'.",
 						*ActionSchemaElementTag.ToString(),
 						SchemaElementSize,
 						ModifierMaskedIndices[MaskIdx]);
@@ -524,7 +524,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (ModifierMaskedIndices.Num() > SchemaElementSize)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many indices provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' too many indices provided. Expected at most '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaElementSize,
 					ModifierMaskedIndices.Num());
@@ -535,7 +535,7 @@ namespace UE::Learning::Agents::Action::Private
 			{
 				if (ModifierMaskedIndices[MaskIdx] < 0 || ModifierMaskedIndices[MaskIdx] >= SchemaElementSize)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' masked index out of range for Schema. Expected '<%i', got '%i'."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' masked index out of range for Schema. Expected '<%i', got '%i'.",
 						*ActionSchemaElementTag.ToString(),
 						SchemaElementSize,
 						ModifierMaskedIndices[MaskIdx]);
@@ -554,7 +554,7 @@ namespace UE::Learning::Agents::Action::Private
 			// For exclusive action we must have one less than the schema size or it means all are masked.
 			if (ModifierMaskedNames.Num() > SchemaNames.Num() - 1)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many indices provided. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' too many indices provided. Expected at most '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaNames.Num() - 1,
 					ModifierMaskedNames.Num());
@@ -565,7 +565,7 @@ namespace UE::Learning::Agents::Action::Private
 			{
 				if (!SchemaNames.Contains(ModifierMaskedNames[MaskIdx]))
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' name '%s' not found in Schema."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' name '%ls' not found in Schema.",
 						*ActionSchemaElementTag.ToString(),
 						*ModifierMaskedNames[MaskIdx].ToString());
 					return false;
@@ -584,7 +584,7 @@ namespace UE::Learning::Agents::Action::Private
 			{
 				if (!SchemaNames.Contains(ModifierMaskedNames[MaskIdx]))
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' name '%s' not found in Schema."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' name '%ls' not found in Schema.",
 						*ActionSchemaElementTag.ToString(),
 						*ModifierMaskedNames[MaskIdx].ToString());
 					return false;
@@ -603,7 +603,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaParameters.Elements.Num() < ModifierParameters.Elements.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many sub-elements. Expected '<=%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' too many sub-elements. Expected '<=%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num(),
 					ModifierParameters.Elements.Num());
@@ -616,7 +616,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (SchemaElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action '%s' does not include '%s' action given by Modifier."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action '%ls' does not include '%ls' action given by Modifier.",
 						*ActionSchemaElementTag.ToString(),
 						*ModifierParameters.ElementNames[ModifierElementIdx].ToString());
 					return false;
@@ -644,7 +644,7 @@ namespace UE::Learning::Agents::Action::Private
 			// For exclusive action we must have one less than the schema size or it means all are masked.
 			if (ModifierParameters.MaskedElements.Num() > SchemaParameters.Elements.Num() - 1)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many masked elements. Expected at most '%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' too many masked elements. Expected at most '%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num() - 1,
 					ModifierParameters.MaskedElements.Num());
@@ -657,7 +657,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (SchemaParameters.ElementNames.Find(MaskedElement) == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action '%s' does not include '%s' action given by Modifier."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action '%ls' does not include '%ls' action given by Modifier.",
 						*ActionSchemaElementTag.ToString(),
 						*MaskedElement.ToString());
 					return false;
@@ -668,7 +668,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaParameters.Elements.Num() < ModifierParameters.Elements.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many sub-elements. Expected '<=%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' too many sub-elements. Expected '<=%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num(),
 					ModifierParameters.Elements.Num());
@@ -681,7 +681,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (SchemaElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action '%s' does not include '%s' action given by Modifier."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action '%ls' does not include '%ls' action given by Modifier.",
 						*ActionSchemaElementTag.ToString(),
 						*ModifierParameters.ElementNames[ModifierElementIdx].ToString());
 					return false;
@@ -711,7 +711,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (SchemaParameters.ElementNames.Find(MaskedElement) == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action '%s' does not include '%s' action given by Modifier."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action '%ls' does not include '%ls' action given by Modifier.",
 						*ActionSchemaElementTag.ToString(),
 						*MaskedElement.ToString());
 					return false;
@@ -720,7 +720,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (SchemaParameters.Elements.Num() < ModifierParameters.Elements.Num())
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action Modifier '%s' too many sub-elements. Expected '<=%i', got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action Modifier '%ls' too many sub-elements. Expected '<=%i', got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Elements.Num(),
 					ModifierParameters.Elements.Num());
@@ -733,7 +733,7 @@ namespace UE::Learning::Agents::Action::Private
 
 				if (SchemaElementIdx == INDEX_NONE)
 				{
-					UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action '%s' does not include '%s' action given by Modifier."),
+					UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action '%ls' does not include '%ls' action given by Modifier.",
 						*ActionSchemaElementTag.ToString(),
 						*ModifierParameters.ElementNames[ModifierElementIdx].ToString());
 					return false;
@@ -759,7 +759,7 @@ namespace UE::Learning::Agents::Action::Private
 
 			if (ModifierParameters.Elements.Num() != SchemaParameters.Num)
 			{
-				UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Action '%s' array incorrect size. Expected '%i' elements, got '%i'."),
+				UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Action '%ls' array incorrect size. Expected '%i' elements, got '%i'.",
 					*ActionSchemaElementTag.ToString(),
 					SchemaParameters.Num,
 					ModifierParameters.Elements.Num());
@@ -809,7 +809,7 @@ namespace UE::Learning::Agents::Action::Private
 	{
 		if (!Object.IsValid(ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("LogAction: Invalid Action Object Element."));
+			UE_LOGF(LogLearning, Error, "LogAction: Invalid Action Object Element.");
 			return;
 		}
 
@@ -820,7 +820,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 		case UE::Learning::Action::EType::Null:
 		{
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
 			return;
 		}
 
@@ -828,7 +828,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectContinuousParameters Parameters = Object.GetContinuous(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Array::FormatFloat(Parameters.Values));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Array::FormatFloat(Parameters.Values));
 			return;
 		}
 
@@ -836,7 +836,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectDiscreteExclusiveParameters Parameters = Object.GetDiscreteExclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %i"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), Parameters.DiscreteIndex);
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %i", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), Parameters.DiscreteIndex);
 			return;
 		}
 
@@ -844,7 +844,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectDiscreteInclusiveParameters Parameters = Object.GetDiscreteInclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Array::FormatInt32(Parameters.DiscreteIndices));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Array::FormatInt32(Parameters.DiscreteIndices));
 			return;
 		}
 
@@ -852,7 +852,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectNamedDiscreteExclusiveParameters Parameters = Object.GetNamedDiscreteExclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *Parameters.ElementName.ToString());
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *Parameters.ElementName.ToString());
 			return;
 		}
 
@@ -860,7 +860,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectNamedDiscreteInclusiveParameters Parameters = Object.GetNamedDiscreteInclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s) %s"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Agents::Action::Private::FormatNames(Parameters.ElementNames));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls) %ls", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type), *UE::Learning::Agents::Action::Private::FormatNames(Parameters.ElementNames));
 			return;
 		}
 
@@ -868,7 +868,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectAndParameters Parameters = Object.GetAnd(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				LogAction(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| \"%s\": "), *Parameters.ElementNames[SubElementIdx].ToString()));
@@ -881,7 +881,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectOrExclusiveParameters Parameters = Object.GetOrExclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
 			LogAction(Object, Parameters.Element, *(Indentation + TEXT("    ")), FString::Printf(TEXT("| \"%s\": "), *Parameters.ElementName.ToString()));
 
 			return;
@@ -891,7 +891,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectOrInclusiveParameters Parameters = Object.GetOrInclusive(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				LogAction(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| \"%s\": "), *Parameters.ElementNames[SubElementIdx].ToString()));
@@ -904,7 +904,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectArrayParameters Parameters = Object.GetArray(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
 			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
 			{
 				LogAction(Object, Parameters.Elements[SubElementIdx], *(Indentation + TEXT("    ")), FString::Printf(TEXT("| %3i:"), SubElementIdx));
@@ -917,7 +917,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			const UE::Learning::Action::FObjectEncodingParameters Parameters = Object.GetEncoding(ObjectElement);
 
-			UE_LOG(LogLearning, Display, TEXT("%s%s \"%s\" (%s)"), *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
+			UE_LOGF(LogLearning, Display, "%ls%ls \"%ls\" (%ls)", *Indentation, *Prefix, *Tag.ToString(), GetActionTypeString(Type));
 			LogAction(Object, Parameters.Element, *(Indentation + TEXT("    ")), TEXT("|"));
 
 			return;
@@ -949,7 +949,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			if (PriorProbabilities[Idx] < 0.0f || PriorProbabilities[Idx] > 1.0f)
 			{
-				UE_LOG(LogLearning, Warning, TEXT("NormalizeProbabilitiesExclusive: Invalid Prior Probability Given (%f), must be in range 0 to 1."), PriorProbabilities[Idx]);
+				UE_LOGF(LogLearning, Warning, "NormalizeProbabilitiesExclusive: Invalid Prior Probability Given (%f), must be in range 0 to 1.", PriorProbabilities[Idx]);
 			}
 
 			PriorProbabilities[Idx] = FMath::Clamp(PriorProbabilities[Idx], 0.0f, 1.0f);
@@ -958,7 +958,7 @@ namespace UE::Learning::Agents::Action::Private
 
 		if (PriorProbabilities.Num() > 0 && FMath::Abs(Total) < UE_SMALL_NUMBER)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("NormalizeProbabilitiesExclusive: Prior Probabilities are too small. Should sum to 1."));
+			UE_LOGF(LogLearning, Warning, "NormalizeProbabilitiesExclusive: Prior Probabilities are too small. Should sum to 1.");
 
 			for (int32 Idx = 0; Idx < PriorProbabilities.Num(); Idx++)
 			{
@@ -980,7 +980,7 @@ namespace UE::Learning::Agents::Action::Private
 		{
 			if (PriorProbabilities[Idx] < 0.0f || PriorProbabilities[Idx] > 1.0f)
 			{
-				UE_LOG(LogLearning, Warning, TEXT("NormalizeProbabilitiesInclusive: Invalid Prior Probability Given (%f), must be in range 0 to 1."), PriorProbabilities[Idx]);
+				UE_LOGF(LogLearning, Warning, "NormalizeProbabilitiesInclusive: Invalid Prior Probability Given (%f), must be in range 0 to 1.", PriorProbabilities[Idx]);
 			}
 
 			PriorProbabilities[Idx] = FMath::Clamp(PriorProbabilities[Idx], 0.0f, 1.0f);
@@ -1019,13 +1019,13 @@ bool ULearningAgentsActions::ValidateActionObjectMatchesSchema(
 {
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Schema is nullptr.");
 		return false;
 	}
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("ValidateActionObjectMatchesSchema: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "ValidateActionObjectMatchesSchema: Object is nullptr.");
 		return false;
 	}
 
@@ -1044,13 +1044,13 @@ bool ULearningAgentsActions::ValidateActionModifierMatchesSchema(
 {
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Schema is nullptr.");
 		return false;
 	}
 
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("ValidateActionModifierMatchesSchema: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "ValidateActionModifierMatchesSchema: Modifier is nullptr.");
 		return false;
 	}
 
@@ -1065,7 +1065,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNullAction(ULe
 {
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNullAction: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyNullAction: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1081,19 +1081,19 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyContinuousActi
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyContinuousAction: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyContinuousAction: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Size < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyContinuousAction: Invalid Continuous Action Size '%i'."), Size);
+		UE_LOGF(LogLearning, Error, "SpecifyContinuousAction: Invalid Continuous Action Size '%i'.", Size);
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Size == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyContinuousAction: Specifying zero-sized Continuous Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyContinuousAction: Specifying zero-sized Continuous Action.");
 	}
 
 	return { Schema->ActionSchema.CreateContinuous({ Size, NormalizationSettings.Scales, NormalizationSettings.Offsets, UE::Learning::Agents::Action::Private::GetNormalizationOption(NormalizationSettings.NormalizationOption)}, Tag) };
@@ -1118,24 +1118,24 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyExclusiveDiscr
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveDiscreteActionFromArrayView: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveDiscreteActionFromArrayView: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Size < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveDiscreteActionFromArrayView: Invalid DiscreteExclusive Action Size '%i'."), Size);
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveDiscreteActionFromArrayView: Invalid DiscreteExclusive Action Size '%i'.", Size);
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Size == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyExclusiveDiscreteActionFromArrayView: Specifying zero-sized Exclusive Discrete Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyExclusiveDiscreteActionFromArrayView: Specifying zero-sized Exclusive Discrete Action.");
 	}
 
 	if (PriorProbabilities.Num() > Size)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveDiscreteActionFromArrayView: Action Size is '%i' but got '%i' PriorProbabilities."), Size, PriorProbabilities.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveDiscreteActionFromArrayView: Action Size is '%i' but got '%i' PriorProbabilities.", Size, PriorProbabilities.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1161,7 +1161,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusive
 
 	if (NameNum == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedExclusiveDiscreteAction: Specifying zero-sized Named Exclusive Discrete Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyNamedExclusiveDiscreteAction: Specifying zero-sized Named Exclusive Discrete Action.");
 	}
 
 	TArray<int32, TInlineAllocator<16>> NameIndices;
@@ -1207,7 +1207,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusive
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteActionFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedExclusiveDiscreteActionFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1215,19 +1215,19 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusive
 
 	if (NameNum == 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteActionFromArrayViews: Specifying zero-sized Named Exclusive Discrete Action."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedExclusiveDiscreteActionFromArrayViews: Specifying zero-sized Named Exclusive Discrete Action.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (PriorProbabilities.Num() > NameNum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities."), NameNum, PriorProbabilities.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyNamedExclusiveDiscreteActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities.", NameNum, PriorProbabilities.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(Names))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedExclusiveDiscreteActionFromArrayViews: Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedExclusiveDiscreteActionFromArrayViews: Names contain duplicates.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1261,25 +1261,25 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyInclusiveDiscr
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveDiscreteActionFromArrayView: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveDiscreteActionFromArrayView: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Size < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveDiscreteActionFromArrayView: Invalid DiscreteInclusive Action Size '%i'."), Size);
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveDiscreteActionFromArrayView: Invalid DiscreteInclusive Action Size '%i'.", Size);
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (PriorProbabilities.Num() > Size)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveDiscreteActionFromArrayView: Action Size is '%i' but got '%i' PriorProbabilities."), Size, PriorProbabilities.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveDiscreteActionFromArrayView: Action Size is '%i' but got '%i' PriorProbabilities.", Size, PriorProbabilities.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Size == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyInclusiveDiscreteActionFromArrayView: Specifying zero-sized Inclusive Discrete Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyInclusiveDiscreteActionFromArrayView: Specifying zero-sized Inclusive Discrete Action.");
 	}
 
 	TArray<float, TInlineAllocator<16>> NormalizedPriorProbabilities;
@@ -1304,7 +1304,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusive
 
 	if (NameNum == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteAction: Specifying zero-sized Named Inclusive Discrete Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyNamedInclusiveDiscreteAction: Specifying zero-sized Named Inclusive Discrete Action.");
 	}
 
 	TArray<int32, TInlineAllocator<16>> NameIndices;
@@ -1350,7 +1350,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusive
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedInclusiveDiscreteActionFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1358,18 +1358,18 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusive
 
 	if (PriorProbabilities.Num() > NameNum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities."), NameNum, PriorProbabilities.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyNamedInclusiveDiscreteActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities.", NameNum, PriorProbabilities.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (NameNum == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Specifying zero-sized Named Inclusive Discrete Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyNamedInclusiveDiscreteActionFromArrayViews: Specifying zero-sized Named Inclusive Discrete Action.");
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(Names))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyNamedInclusiveDiscreteActionFromArrayViews: Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyNamedInclusiveDiscreteActionFromArrayViews: Names contain duplicates.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1393,7 +1393,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyStructAction(U
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyStructAction: Specifying zero-sized Struct Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyStructAction: Specifying zero-sized Struct Action.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -1453,24 +1453,24 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyStructActionFr
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStructActionFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyStructActionFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyStructActionFromArrayViews: Specifying zero-sized Struct Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyStructActionFromArrayViews: Specifying zero-sized Struct Action.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStructActionFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyStructActionFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStructActionFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyStructActionFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1481,7 +1481,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyStructActionFr
 	{
 		if (!Schema->ActionSchema.IsValid(Element.SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("SpecifyStructActionFromArrayViews: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "SpecifyStructActionFromArrayViews: Invalid Action Object.");
 			return FLearningAgentsActionSchemaElement();
 		}
 
@@ -1500,7 +1500,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyExclusiveUnion
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyExclusiveUnionAction: Specifying zero-sized Exclusive Union Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyExclusiveUnionAction: Specifying zero-sized Exclusive Union Action.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -1567,30 +1567,30 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyExclusiveUnion
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionActionFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionActionFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyExclusiveUnionActionFromArrayViews: Specifying zero-sized Exclusive Union Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyExclusiveUnionActionFromArrayViews: Specifying zero-sized Exclusive Union Action.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionActionFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionActionFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (PriorProbabilities.Num() > Elements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities."), Elements.Num(), PriorProbabilities.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities.", Elements.Num(), PriorProbabilities.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionActionFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionActionFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1601,7 +1601,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyExclusiveUnion
 	{
 		if (!Schema->ActionSchema.IsValid(Element.SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("SpecifyExclusiveUnionActionFromArrayViews: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "SpecifyExclusiveUnionActionFromArrayViews: Invalid Action Object.");
 			return FLearningAgentsActionSchemaElement();
 		}
 
@@ -1628,7 +1628,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyInclusiveUnion
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyInclusiveUnionAction: Specifying zero-sized Inclusive Union Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyInclusiveUnionAction: Specifying zero-sized Inclusive Union Action.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -1695,30 +1695,30 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyInclusiveUnion
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionActionFromArrayViews: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionActionFromArrayViews: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyInclusiveUnionActionFromArrayViews: Specifying zero-sized Inclusive Union Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyInclusiveUnionActionFromArrayViews: Specifying zero-sized Inclusive Union Action.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionActionFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionActionFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (PriorProbabilities.Num() > Elements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities."), Elements.Num(), PriorProbabilities.Num());
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionActionFromArrayViews: Action Size is '%i' but got '%i' PriorProbabilities.", Elements.Num(), PriorProbabilities.Num());
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionActionFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionActionFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1729,7 +1729,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyInclusiveUnion
 	{
 		if (!Schema->ActionSchema.IsValid(Element.SchemaElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("SpecifyInclusiveUnionActionFromArrayViews: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "SpecifyInclusiveUnionActionFromArrayViews: Invalid Action Object.");
 			return FLearningAgentsActionSchemaElement();
 		}
 
@@ -1756,24 +1756,24 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyStaticArrayAct
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStaticArrayAction: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyStaticArrayAction: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Num < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStaticArrayAction: Invalid Action Static Array Num %i."), Num);
+		UE_LOGF(LogLearning, Error, "SpecifyStaticArrayAction: Invalid Action Static Array Num %i.", Num);
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Num == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("SpecifyStaticArrayAction: Specifying zero-sized Static Array Action."));
+		UE_LOGF(LogLearning, Warning, "SpecifyStaticArrayAction: Specifying zero-sized Static Array Action.");
 	}
 
 	if (!Schema->ActionSchema.IsValid(Element.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyStaticArrayAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "SpecifyStaticArrayAction: Invalid Action Object.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1799,13 +1799,13 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyEnumAction(ULe
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEnumAction: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyEnumAction: Enum is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Enum->NumEnums() <= 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEnumAction: Invalid Enum."));
+		UE_LOGF(LogLearning, Error, "SpecifyEnumAction: Invalid Enum.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1842,7 +1842,7 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyEnumActionFrom
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEnumActionFromArrayView: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyEnumActionFromArrayView: Enum is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1858,19 +1858,19 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyBitmaskAction(
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyBitmaskAction: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyBitmaskAction: Enum is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Enum->NumEnums() <= 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyBitmaskAction: Invalid Bitmask."));
+		UE_LOGF(LogLearning, Error, "SpecifyBitmaskAction: Invalid Bitmask.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyBitmaskAction: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "SpecifyBitmaskAction: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1907,13 +1907,13 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyBitmaskActionF
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyBitmaskActionFromArrayView: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyBitmaskActionFromArrayView: Enum is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyBitmaskActionFromArrayView: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "SpecifyBitmaskActionFromArrayView: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -1949,25 +1949,25 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyEncodingAction
 
 	if (!Schema)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingAction: Schema is nullptr."));
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingAction: Schema is nullptr.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (EncodingSize < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingAction: Invalid Action EncodingSize '%i' - must be greater than zero."), EncodingSize);
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingAction: Invalid Action EncodingSize '%i' - must be greater than zero.", EncodingSize);
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (HiddenLayerNum < 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingAction: Invalid Action HiddenLayerNum '%i' - must be greater than zero."), HiddenLayerNum);
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingAction: Invalid Action HiddenLayerNum '%i' - must be greater than zero.", HiddenLayerNum);
 		return FLearningAgentsActionSchemaElement();
 	}
 
 	if (!Schema->ActionSchema.IsValid(Element.SchemaElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("SpecifyEncodingAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "SpecifyEncodingAction: Invalid Action Object.");
 		return FLearningAgentsActionSchemaElement();
 	}
 
@@ -2115,7 +2115,7 @@ void ULearningAgentsActions::LogAction(const ULearningAgentsActionObject* Object
 {
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("LogAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "LogAction: Object is nullptr.");
 		return;
 	}
 
@@ -2126,7 +2126,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNullAction(ULearn
 {
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNullAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNullAction: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2162,13 +2162,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeContinuousActionF
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeContinuousActionFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeContinuousActionFromArrayView: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (Values.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeContinuousActionFromArrayView: Creating zero-sized Continuous Action."));
+		UE_LOGF(LogLearning, Warning, "MakeContinuousActionFromArrayView: Creating zero-sized Continuous Action.");
 	}
 
 #if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
@@ -2204,13 +2204,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeExclusiveDiscrete
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveDiscreteAction: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (Index < 0)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteAction: Invalid Action Index %i."), Index);
+		UE_LOGF(LogLearning, Error, "MakeExclusiveDiscreteAction: Invalid Action Index %i.", Index);
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2246,7 +2246,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedExclusiveDis
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNamedExclusiveDiscreteAction: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2297,13 +2297,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeInclusiveDiscrete
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveDiscreteActionFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveDiscreteActionFromArrayView: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(Indices))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveDiscreteActionFromArrayView: Indices contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveDiscreteActionFromArrayView: Indices contain duplicates.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2313,7 +2313,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeInclusiveDiscrete
 	{
 		if (Indices[IndexIdx] < 0)
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeInclusiveDiscreteActionFromArrayView: Invalid Action Index %i."), Indices[IndexIdx]);
+			UE_LOGF(LogLearning, Error, "MakeInclusiveDiscreteActionFromArrayView: Invalid Action Index %i.", Indices[IndexIdx]);
 			return FLearningAgentsActionObjectElement();
 		}
 	}
@@ -2365,13 +2365,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedInclusiveDis
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteActionFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNamedInclusiveDiscreteActionFromArrayView: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(Names))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteActionFromArrayView: Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeNamedInclusiveDiscreteActionFromArrayView: Names contain duplicates.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2402,7 +2402,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeStructAction(ULea
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStructAction: Creating zero-sized Struct Action."));
+		UE_LOGF(LogLearning, Warning, "MakeStructAction: Creating zero-sized Struct Action.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -2440,24 +2440,24 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeStructActionFromA
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructActionFromArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeStructActionFromArrayViews: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStructActionFromArrayViews: Creating zero-sized Struct Action."));
+		UE_LOGF(LogLearning, Warning, "MakeStructActionFromArrayViews: Creating zero-sized Struct Action.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructActionFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "MakeStructActionFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructActionFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeStructActionFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2468,7 +2468,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeStructActionFromA
 	{
 		if (!Object->ActionObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeStructActionFromArrayViews: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "MakeStructActionFromArrayViews: Invalid Action Object.");
 			return FLearningAgentsActionObjectElement();
 		}
 
@@ -2487,13 +2487,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeExclusiveUnionAct
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveUnionAction: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveUnionAction: Invalid Action Object.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2542,19 +2542,19 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeInclusiveUnionAct
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionFromArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionFromArrayViews: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2565,7 +2565,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeInclusiveUnionAct
 	{
 		if (!Object->ActionObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionFromArrayViews: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionFromArrayViews: Invalid Action Object.");
 			return FLearningAgentsActionObjectElement();
 		}
 
@@ -2594,13 +2594,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeStaticArrayAction
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStaticArrayActionFromArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeStaticArrayActionFromArrayView: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStaticArrayActionFromArrayView: Creating zero-sized Static Array Action."));
+		UE_LOGF(LogLearning, Warning, "MakeStaticArrayActionFromArrayView: Creating zero-sized Static Array Action.");
 	}
 
 	TArray<UE::Learning::Action::FObjectElement, TInlineAllocator<16>> SubElements;
@@ -2610,7 +2610,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeStaticArrayAction
 	{
 		if (!Object->ActionObject.IsValid(Element.ObjectElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeStaticArrayActionFromArrayView: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "MakeStaticArrayActionFromArrayView: Invalid Action Object.");
 			return FLearningAgentsActionObjectElement();
 		}
 
@@ -2645,7 +2645,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeEnumAction(
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEnumAction: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeEnumAction: Enum is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2653,7 +2653,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeEnumAction(
 
 	if (EnumValueIndex == INDEX_NONE || EnumValueIndex < 0 || EnumValueIndex >= Enum->NumEnums() - 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEnumAction: EnumValue %i not valid for Enum '%s'."), EnumValue, *Enum->GetName());
+		UE_LOGF(LogLearning, Error, "MakeEnumAction: EnumValue %i not valid for Enum '%ls'.", EnumValue, *Enum->GetName());
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2693,13 +2693,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeBitmaskAction(
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeBitmaskAction: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeBitmaskAction: Enum is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeBitmaskAction: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "MakeBitmaskAction: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -2822,13 +2822,13 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeEncodingAction(UL
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEncodingAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeEncodingAction: Object is nullptr.");
 		return FLearningAgentsActionObjectElement();
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEncodingAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "MakeEncodingAction: Invalid Action Object.");
 		return FLearningAgentsActionObjectElement();
 	}
 
@@ -3270,7 +3270,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNullActionModif
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNullActionModifier: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNullActionModifier: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3286,13 +3286,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeContinuousActio
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeContinuousActionModifierFromArrayView: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeContinuousActionModifierFromArrayView: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (MaskedValues.Num() != Masked.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeContinuousActionModifierFromArrayView: Masked and MaskedValues sizes don't match. Got %i and %i."), Masked.Num(), MaskedValues.Num());
+		UE_LOGF(LogLearning, Error, "MakeContinuousActionModifierFromArrayView: Masked and MaskedValues sizes don't match. Got %i and %i.", Masked.Num(), MaskedValues.Num());
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3308,13 +3308,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeExclusiveDiscre
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedIndices))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveDiscreteActionModifierFromArrayView: MaskedIndices contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveDiscreteActionModifierFromArrayView: MaskedIndices contain duplicates.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3330,13 +3330,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedExclusiveD
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNamedExclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedNames contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedNames contain duplicates.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3352,13 +3352,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeInclusiveDiscre
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedIndices))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedIndices contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedIndices contain duplicates.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3374,13 +3374,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedInclusiveD
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedInclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeNamedInclusiveDiscreteActionModifierFromArrayView: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(MaskedNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedNames contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeNamedExclusiveDiscreteActionModifierFromArrayView: MaskedNames contain duplicates.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3391,7 +3391,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeStructActionMod
 {
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStructActionModifier: Creating zero-sized Struct Action Modifier."));
+		UE_LOGF(LogLearning, Warning, "MakeStructActionModifier: Creating zero-sized Struct Action Modifier.");
 	}
 
 	const int32 SubElementNum = Elements.Num();
@@ -3419,24 +3419,24 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeStructActionMod
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructActionModifierFromArrayViews: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeStructActionModifierFromArrayViews: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStructActionModifierFromArrayViews: Creating zero-sized Struct Action Modifier."));
+		UE_LOGF(LogLearning, Warning, "MakeStructActionModifierFromArrayViews: Creating zero-sized Struct Action Modifier.");
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructActionModifierFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "MakeStructActionModifierFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStructActionModifierFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeStructActionModifierFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3447,7 +3447,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeStructActionMod
 	{
 		if (!Modifier->ActionModifier.IsValid(Element.ModifierElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeStructActionModifierFromArrayViews: Invalid Action Modifier."));
+			UE_LOGF(LogLearning, Error, "MakeStructActionModifierFromArrayViews: Invalid Action Modifier.");
 			return FLearningAgentsActionModifierElement();
 		}
 
@@ -3484,19 +3484,19 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeExclusiveUnionA
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionActionModifierFromArrayViews: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveUnionActionModifierFromArrayViews: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionActionModifierFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "MakeExclusiveUnionActionModifierFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionActionModifierFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeExclusiveUnionActionModifierFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3507,7 +3507,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeExclusiveUnionA
 	{
 		if (!Modifier->ActionModifier.IsValid(Element.ModifierElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeExclusiveUnionActionModifierFromArrayViews: Invalid Action Modifier."));
+			UE_LOGF(LogLearning, Error, "MakeExclusiveUnionActionModifierFromArrayViews: Invalid Action Modifier.");
 			return FLearningAgentsActionModifierElement();
 		}
 
@@ -3544,19 +3544,19 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeInclusiveUnionA
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionModifierFromArrayViews: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionModifierFromArrayViews: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (Elements.Num() != ElementNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionModifierFromArrayViews: Number of elements (%i) must match number of names (%i)."), Elements.Num(), ElementNames.Num());
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionModifierFromArrayViews: Number of elements (%i) must match number of names (%i).", Elements.Num(), ElementNames.Num());
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (UE::Learning::Agents::Action::Private::ContainsDuplicates(ElementNames))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionModifierFromArrayViews: Element Names contain duplicates."));
+		UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionModifierFromArrayViews: Element Names contain duplicates.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3567,7 +3567,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeInclusiveUnionA
 	{
 		if (!Modifier->ActionModifier.IsValid(Element.ModifierElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeInclusiveUnionActionModifierFromArrayViews: Invalid Action Modifier."));
+			UE_LOGF(LogLearning, Error, "MakeInclusiveUnionActionModifierFromArrayViews: Invalid Action Modifier.");
 			return FLearningAgentsActionModifierElement();
 		}
 
@@ -3586,13 +3586,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeStaticArrayActi
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeStaticArrayActionModifierFromArrayView: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeStaticArrayActionModifierFromArrayView: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeStaticArrayActionModifierFromArrayView: Creating zero-sized Static Array Action."));
+		UE_LOGF(LogLearning, Warning, "MakeStaticArrayActionModifierFromArrayView: Creating zero-sized Static Array Action.");
 	}
 
 	TArray<UE::Learning::Action::FModifierElement, TInlineAllocator<16>> SubElements;
@@ -3602,7 +3602,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeStaticArrayActi
 	{
 		if (!Modifier->ActionModifier.IsValid(Element.ModifierElement))
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeStaticArrayActionModifierFromArrayView: Invalid Action Modifier."));
+			UE_LOGF(LogLearning, Error, "MakeStaticArrayActionModifierFromArrayView: Invalid Action Modifier.");
 			return FLearningAgentsActionModifierElement();
 		}
 
@@ -3626,7 +3626,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeEnumActionModif
 {
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEnumActionModifierFromArrayView: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeEnumActionModifierFromArrayView: Enum is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3638,7 +3638,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeEnumActionModif
 
 		if (EnumValueIndex == INDEX_NONE || EnumValueIndex < 0 || EnumValueIndex >= Enum->NumEnums() - 1)
 		{
-			UE_LOG(LogLearning, Error, TEXT("MakeEnumActionModifierFromArrayView: EnumValue %i not valid for Enum '%s'."), EnumValue, *Enum->GetName());
+			UE_LOGF(LogLearning, Error, "MakeEnumActionModifierFromArrayView: EnumValue %i not valid for Enum '%ls'.", EnumValue, *Enum->GetName());
 			return FLearningAgentsActionModifierElement();
 		}
 	}
@@ -3650,13 +3650,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeBitmaskActionMo
 {
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeBitmaskActionModifier: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeBitmaskActionModifier: Enum is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeBitmaskActionModifier: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "MakeBitmaskActionModifier: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3678,7 +3678,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeOptionalActionM
 {
 	if (bAllowOnlyValid && bAllowOnlyNull)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeOptionalActionModifier: Must either set bAllowOnlyValid or bAllowOnlyNull."));
+		UE_LOGF(LogLearning, Warning, "MakeOptionalActionModifier: Must either set bAllowOnlyValid or bAllowOnlyNull.");
 	}
 
 	if (bAllowOnlyValid)
@@ -3698,7 +3698,7 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeEitherActionMod
 {
 	if (bAllowOnlyA && bAllowOnlyB)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeEitherActionModifier: Must either set bAllowOnlyA or bAllowOnlyB."));
+		UE_LOGF(LogLearning, Warning, "MakeEitherActionModifier: Must either set bAllowOnlyA or bAllowOnlyB.");
 	}
 
 	if (bAllowOnlyA)
@@ -3718,13 +3718,13 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeEncodingActionM
 {
 	if (!Modifier)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEncodingActionModifier: Modifier is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeEncodingActionModifier: Modifier is nullptr.");
 		return FLearningAgentsActionModifierElement();
 	}
 
 	if (!Modifier->ActionModifier.IsValid(Element.ModifierElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeEncodingActionModifier: Invalid Action Modifier."));
+		UE_LOGF(LogLearning, Error, "MakeEncodingActionModifier: Invalid Action Modifier.");
 		return FLearningAgentsActionModifierElement();
 	}
 
@@ -3813,24 +3813,24 @@ bool ULearningAgentsActions::GetNullAction(const ULearningAgentsActionObject* Ob
 {
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNullAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNullAction: Object is nullptr.");
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNullAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetNullAction: Invalid Action Object.");
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNullAction: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNullAction: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::Null)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNullAction: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNullAction: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::Null));
@@ -3849,26 +3849,26 @@ bool ULearningAgentsActions::GetContinuousActionNum(int32& OutNum, const ULearni
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousActionNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetContinuousActionNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousActionNum: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetContinuousActionNum: Invalid Action Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetContinuousActionNum: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetContinuousActionNum: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::Continuous)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousActionNum: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetContinuousActionNum: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::Continuous));
@@ -3926,26 +3926,26 @@ bool ULearningAgentsActions::GetContinuousActionToArrayView(
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousActionToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetContinuousActionToArrayView: Object is nullptr.");
 		UE::Learning::Array::Zero<1, float>(OutValues);
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousActionToArrayView: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetContinuousActionToArrayView: Invalid Action Object.");
 		UE::Learning::Array::Zero<1, float>(OutValues);
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetContinuousActionToArrayView: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetContinuousActionToArrayView: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::Continuous)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousActionToArrayView: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetContinuousActionToArrayView: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::Continuous));
@@ -3957,7 +3957,7 @@ bool ULearningAgentsActions::GetContinuousActionToArrayView(
 
 	if (Values.Num() != OutValues.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetContinuousActionToArrayView: Action '%s' size does not match. Action is '%i' values but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetContinuousActionToArrayView: Action '%ls' size does not match. Action is '%i' values but asked for '%i'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			Values.Num(), OutValues.Num());
 		UE::Learning::Array::Zero<1, float>(OutValues);
@@ -4000,26 +4000,26 @@ bool ULearningAgentsActions::GetExclusiveDiscreteAction(
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetExclusiveDiscreteAction: Object is nullptr.");
 		OutIndex = 0;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetExclusiveDiscreteAction: Invalid Action Object.");
 		OutIndex = 0;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetExclusiveDiscreteAction: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetExclusiveDiscreteAction: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::DiscreteExclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveDiscreteAction: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetExclusiveDiscreteAction: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::DiscreteExclusive));
@@ -4062,26 +4062,26 @@ bool ULearningAgentsActions::GetNamedExclusiveDiscreteAction(
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNamedExclusiveDiscreteAction: Object is nullptr.");
 		OutName = NAME_None;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetNamedExclusiveDiscreteAction: Invalid Action Object.");
 		OutName = NAME_None;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNamedExclusiveDiscreteAction: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNamedExclusiveDiscreteAction: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::NamedDiscreteExclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedExclusiveDiscreteAction: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNamedExclusiveDiscreteAction: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::NamedDiscreteExclusive));
@@ -4118,26 +4118,26 @@ bool ULearningAgentsActions::GetInclusiveDiscreteActionNum(int32& OutNum, const 
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteActionNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteActionNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteActionNum: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteActionNum: Invalid Action Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveDiscreteActionNum: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveDiscreteActionNum: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::DiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteActionNum: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteActionNum: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::DiscreteInclusive));
@@ -4195,26 +4195,26 @@ bool ULearningAgentsActions::GetInclusiveDiscreteActionToArrayView(
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteActionToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteActionToArrayView: Object is nullptr.");
 		UE::Learning::Array::Zero<1, int32>(OutIndices);
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteActionToArrayView: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteActionToArrayView: Invalid Action Object.");
 		UE::Learning::Array::Zero<1, int32>(OutIndices);
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveDiscreteActionToArrayView: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveDiscreteActionToArrayView: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::DiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteActionToArrayView: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteActionToArrayView: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::DiscreteInclusive));
@@ -4226,7 +4226,7 @@ bool ULearningAgentsActions::GetInclusiveDiscreteActionToArrayView(
 
 	if (Indices.Num() != OutIndices.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveDiscreteActionToArrayView: Action '%s' size does not match. Action is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveDiscreteActionToArrayView: Action '%ls' size does not match. Action is '%i' elements but asked for '%i'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			Indices.Num(), OutIndices.Num());
 		UE::Learning::Array::Zero<1, int32>(OutIndices);
@@ -4262,26 +4262,26 @@ bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionNum(int32& OutNum, c
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteActionNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionNum: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteActionNum: Invalid Action Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteActionNum: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNamedInclusiveDiscreteActionNum: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::NamedDiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionNum: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteActionNum: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::NamedDiscreteInclusive));
@@ -4339,26 +4339,26 @@ bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionToArrayView(
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteActionToArrayView: Object is nullptr.");
 		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteActionToArrayView: Invalid Action Object.");
 		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetNamedInclusiveDiscreteActionToArrayView: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::NamedDiscreteInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteActionToArrayView: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::NamedDiscreteInclusive));
@@ -4370,7 +4370,7 @@ bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionToArrayView(
 
 	if (Names.Num() != OutNames.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetNamedInclusiveDiscreteActionToArrayView: Action '%s' size does not match. Action is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetNamedInclusiveDiscreteActionToArrayView: Action '%ls' size does not match. Action is '%i' elements but asked for '%i'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			Names.Num(), OutNames.Num());
 		UE::Learning::Array::Set<1, FName>(OutNames, NAME_None);
@@ -4407,26 +4407,26 @@ bool ULearningAgentsActions::GetStructActionNum(int32& OutNum, const ULearningAg
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStructActionNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionNum: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetStructActionNum: Invalid Action Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructActionNum: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStructActionNum: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::And)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionNum: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStructActionNum: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::And));
@@ -4483,26 +4483,26 @@ bool ULearningAgentsActions::GetStructActionElement(FLearningAgentsActionObjectE
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionElement: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStructActionElement: Object is nullptr.");
 		OutElement = FLearningAgentsActionObjectElement();
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionElement: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetStructActionElement: Invalid Action Object.");
 		OutElement = FLearningAgentsActionObjectElement();
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructActionElement: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStructActionElement: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::And)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionElement: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStructActionElement: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::And));
@@ -4516,7 +4516,7 @@ bool ULearningAgentsActions::GetStructActionElement(FLearningAgentsActionObjectE
 
 	if (ElementIdx == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionElement: Element '%s' not found."), *ElementName.ToString());
+		UE_LOGF(LogLearning, Error, "GetStructActionElement: Element '%ls' not found.", *ElementName.ToString());
 		OutElement = FLearningAgentsActionObjectElement();
 		return false;
 	}
@@ -4562,7 +4562,7 @@ bool ULearningAgentsActions::GetStructActionToArrayViews(TArrayView<FName> OutEl
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionToArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStructActionToArrayViews: Object is nullptr.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 		return false;
@@ -4570,7 +4570,7 @@ bool ULearningAgentsActions::GetStructActionToArrayViews(TArrayView<FName> OutEl
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionToArrayViews: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetStructActionToArrayViews: Invalid Action Object.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 		return false;
@@ -4578,12 +4578,12 @@ bool ULearningAgentsActions::GetStructActionToArrayViews(TArrayView<FName> OutEl
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructActionToArrayViews: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStructActionToArrayViews: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::And)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionToArrayViews: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStructActionToArrayViews: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::And));
@@ -4596,12 +4596,12 @@ bool ULearningAgentsActions::GetStructActionToArrayViews(TArrayView<FName> OutEl
 
 	if (Parameters.Elements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStructActionToArrayViews: Getting zero-sized And Action."));
+		UE_LOGF(LogLearning, Warning, "GetStructActionToArrayViews: Getting zero-sized And Action.");
 	}
 
 	if (Parameters.Elements.Num() != OutElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStructActionToArrayViews: Action '%s' size does not match. Action is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetStructActionToArrayViews: Action '%ls' size does not match. Action is '%i' elements but asked for '%i'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			Parameters.Elements.Num(), OutElements.Num());
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
@@ -4613,7 +4613,7 @@ bool ULearningAgentsActions::GetStructActionToArrayViews(TArrayView<FName> OutEl
 	{
 		if (!Object->ActionObject.IsValid(Parameters.Elements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetStructActionToArrayViews: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "GetStructActionToArrayViews: Invalid Action Object.");
 			UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 			UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 			return false;
@@ -4635,7 +4635,7 @@ bool ULearningAgentsActions::GetExclusiveUnionAction(FName& OutElementName, FLea
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveUnionAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetExclusiveUnionAction: Object is nullptr.");
 		OutElementName = NAME_None;
 		OutElement = FLearningAgentsActionObjectElement();
 		return false;
@@ -4643,7 +4643,7 @@ bool ULearningAgentsActions::GetExclusiveUnionAction(FName& OutElementName, FLea
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveUnionAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetExclusiveUnionAction: Invalid Action Object.");
 		OutElementName = NAME_None;
 		OutElement = FLearningAgentsActionObjectElement();
 		return false;
@@ -4651,12 +4651,12 @@ bool ULearningAgentsActions::GetExclusiveUnionAction(FName& OutElementName, FLea
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetExclusiveUnionAction: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetExclusiveUnionAction: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::OrExclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetExclusiveUnionAction: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetExclusiveUnionAction: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::OrExclusive));
@@ -4681,26 +4681,26 @@ bool ULearningAgentsActions::GetInclusiveUnionActionNum(int32& OutNum, const ULe
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionNum: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionNum: Invalid Action Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveUnionActionNum: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveUnionActionNum: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::OrInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionNum: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionNum: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::OrInclusive));
@@ -4785,7 +4785,7 @@ bool ULearningAgentsActions::GetInclusiveUnionActionToArrayViews(TArrayView<FNam
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionToArrayViews: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionToArrayViews: Object is nullptr.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 		return false;
@@ -4793,7 +4793,7 @@ bool ULearningAgentsActions::GetInclusiveUnionActionToArrayViews(TArrayView<FNam
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionToArrayViews: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionToArrayViews: Invalid Action Object.");
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 		UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 		return false;
@@ -4801,12 +4801,12 @@ bool ULearningAgentsActions::GetInclusiveUnionActionToArrayViews(TArrayView<FNam
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetInclusiveUnionActionToArrayViews: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetInclusiveUnionActionToArrayViews: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::OrInclusive)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionToArrayViews: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionToArrayViews: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::OrInclusive));
@@ -4819,7 +4819,7 @@ bool ULearningAgentsActions::GetInclusiveUnionActionToArrayViews(TArrayView<FNam
 
 	if (Parameters.Elements.Num() != OutElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionToArrayViews: Action '%s' size does not match. Action is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionToArrayViews: Action '%ls' size does not match. Action is '%i' elements but asked for '%i'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			Parameters.Elements.Num(), OutElements.Num());
 		UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
@@ -4831,7 +4831,7 @@ bool ULearningAgentsActions::GetInclusiveUnionActionToArrayViews(TArrayView<FNam
 	{
 		if (!Object->ActionObject.IsValid(Parameters.Elements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetInclusiveUnionActionToArrayViews: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "GetInclusiveUnionActionToArrayViews: Invalid Action Object.");
 			UE::Learning::Array::Set<1, FName>(OutElementNames, NAME_None);
 			UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 			return false;
@@ -4853,26 +4853,26 @@ bool ULearningAgentsActions::GetStaticArrayActionNum(int32& OutNum, const ULearn
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionNum: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayActionNum: Object is nullptr.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionNum: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayActionNum: Invalid Action Object.");
 		OutNum = 0;
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStaticArrayActionNum: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStaticArrayActionNum: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::Array)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionNum: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStaticArrayActionNum: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::Array));
@@ -4918,26 +4918,26 @@ bool ULearningAgentsActions::GetStaticArrayActionToArrayView(TArrayView<FLearnin
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionToArrayView: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayActionToArrayView: Object is nullptr.");
 		UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionToArrayView: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetStaticArrayActionToArrayView: Invalid Action Object.");
 		UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStaticArrayActionToArrayView: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetStaticArrayActionToArrayView: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::Array)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionToArrayView: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetStaticArrayActionToArrayView: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::Array));
@@ -4949,12 +4949,12 @@ bool ULearningAgentsActions::GetStaticArrayActionToArrayView(TArrayView<FLearnin
 
 	if (SubElements.Num() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetStaticArrayActionToArrayView: Getting zero-sized Array Action."));
+		UE_LOGF(LogLearning, Warning, "GetStaticArrayActionToArrayView: Getting zero-sized Array Action.");
 	}
 
 	if (SubElements.Num() != OutElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionToArrayView: Action '%s' size does not match. Action is '%i' elements but asked for '%i'."),
+		UE_LOGF(LogLearning, Error, "GetStaticArrayActionToArrayView: Action '%ls' size does not match. Action is '%i' elements but asked for '%i'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			SubElements.Num(), OutElements.Num());
 		UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
@@ -4965,7 +4965,7 @@ bool ULearningAgentsActions::GetStaticArrayActionToArrayView(TArrayView<FLearnin
 	{
 		if (!Object->ActionObject.IsValid(SubElements[ElementIdx]))
 		{
-			UE_LOG(LogLearning, Error, TEXT("GetStaticArrayActionToArrayView: Invalid Action Object."));
+			UE_LOGF(LogLearning, Error, "GetStaticArrayActionToArrayView: Invalid Action Object.");
 			UE::Learning::Array::Set<1, FLearningAgentsActionObjectElement>(OutElements, FLearningAgentsActionObjectElement());
 			return false;
 		}
@@ -5013,7 +5013,7 @@ bool ULearningAgentsActions::GetEnumAction(
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEnumAction: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetEnumAction: Enum is nullptr.");
 		OutEnumValue = 0;
 		return false;
 	}
@@ -5027,7 +5027,7 @@ bool ULearningAgentsActions::GetEnumAction(
 
 	if (OutIndex >= Enum->NumEnums() - 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEnumAction: EnumValue out of range for Enum '%s'. Expected %i or less, got %i."), *Enum->GetName(), Enum->NumEnums() - 1, OutIndex);
+		UE_LOGF(LogLearning, Error, "GetEnumAction: EnumValue out of range for Enum '%ls'. Expected %i or less, got %i.", *Enum->GetName(), Enum->NumEnums() - 1, OutIndex);
 		OutEnumValue = 0;
 		return false;
 	}
@@ -5036,7 +5036,7 @@ bool ULearningAgentsActions::GetEnumAction(
 
 	if (EnumValue == INDEX_NONE)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEnumAction: Enum Value not found for index %i."), OutIndex);
+		UE_LOGF(LogLearning, Error, "GetEnumAction: Enum Value not found for index %i.", OutIndex);
 		OutEnumValue = 0;
 		return false;
 	}
@@ -5080,14 +5080,14 @@ bool ULearningAgentsActions::GetBitmaskAction(
 
 	if (!Enum)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetBitmaskAction: Enum is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetBitmaskAction: Enum is nullptr.");
 		OutBitmaskValue = 0;
 		return false;
 	}
 
 	if (Enum->NumEnums() - 1 > 32)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetBitmaskAction: Too many values in Enum to use as Bitmask (%i)."), Enum->NumEnums() - 1);
+		UE_LOGF(LogLearning, Error, "GetBitmaskAction: Too many values in Enum to use as Bitmask (%i).", Enum->NumEnums() - 1);
 		OutBitmaskValue = 0;
 		return false;
 	}
@@ -5101,7 +5101,7 @@ bool ULearningAgentsActions::GetBitmaskAction(
 
 	if (EnumValueNum > Enum->NumEnums() - 1)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetBitmaskAction: Too many values for Enum '%s'. Expected %i or less, got %i."), *Enum->GetName(), Enum->NumEnums() - 1, EnumValueNum);
+		UE_LOGF(LogLearning, Error, "GetBitmaskAction: Too many values for Enum '%ls'. Expected %i or less, got %i.", *Enum->GetName(), Enum->NumEnums() - 1, EnumValueNum);
 		OutBitmaskValue = 0;
 		return false;
 	}
@@ -5201,26 +5201,26 @@ bool ULearningAgentsActions::GetEncodingAction(FLearningAgentsActionObjectElemen
 
 	if (!Object)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEncodingAction: Object is nullptr."));
+		UE_LOGF(LogLearning, Error, "GetEncodingAction: Object is nullptr.");
 		OutElement = FLearningAgentsActionObjectElement();
 		return false;
 	}
 
 	if (!Object->ActionObject.IsValid(Element.ObjectElement))
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEncodingAction: Invalid Action Object."));
+		UE_LOGF(LogLearning, Error, "GetEncodingAction: Invalid Action Object.");
 		OutElement = FLearningAgentsActionObjectElement();
 		return false;
 	}
 
 	if (Object->ActionObject.GetTag(Element.ObjectElement) != Tag)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetEncodingAction: Action tag does not match. Action is '%s' but asked for '%s'."), *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
+		UE_LOGF(LogLearning, Warning, "GetEncodingAction: Action tag does not match. Action is '%ls' but asked for '%ls'.", *Object->ActionObject.GetTag(Element.ObjectElement).ToString(), *Tag.ToString());
 	}
 
 	if (Object->ActionObject.GetType(Element.ObjectElement) != UE::Learning::Action::EType::Encoding)
 	{
-		UE_LOG(LogLearning, Error, TEXT("GetEncodingAction: Action '%s' type does not match. Action is '%s' but asked for '%s'."),
+		UE_LOGF(LogLearning, Error, "GetEncodingAction: Action '%ls' type does not match. Action is '%ls' but asked for '%ls'.",
 			*Object->ActionObject.GetTag(Element.ObjectElement).ToString(),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(Object->ActionObject.GetType(Element.ObjectElement)),
 			UE::Learning::Agents::Action::Private::GetActionTypeString(UE::Learning::Action::EType::Encoding));

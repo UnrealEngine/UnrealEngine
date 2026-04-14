@@ -48,7 +48,7 @@ void UMassEnvQueryTestProcessor_MassEntityTags::Execute(FMassEntityManager& Enti
 	}
 	if (TestDataUniquePtr->EntityHandles.IsEmpty())
 	{
-		UE_LOG(LogMassEQS, Error, TEXT("Request: [%s] Acquired by UMassEnvQueryTestProcessor_MassEntityTags, but had no Entities to query."), *TestDataUniquePtr->RequestHandle.ToString());
+		UE_LOGF(LogMassEQS, Error, "Request: [%ls] Acquired by UMassEnvQueryTestProcessor_MassEntityTags, but had no Entities to query.", *TestDataUniquePtr->RequestHandle.ToString());
 		return;
 	}
 

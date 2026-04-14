@@ -128,7 +128,7 @@ FMountPointStatistics ProcessMountPoint(FStringView RootPath, const TArray<FStri
 			int64 FileSize = IFileManager::Get().FileSize(*FilePath);
 			if (FileSize == INDEX_NONE)
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("Unable to find file '%s'"), *FilePath);
+				UE_LOGF(LogVirtualization, Error, "Unable to find file '%ls'", *FilePath);
 				return;
 			}
 
@@ -329,22 +329,22 @@ int32 UGenerateMountPointPayloadManifestCommandlet::Main(const FString& Params)
 
 	if (!TryParseCmdline(Params))
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to parse the command line correctly"));
+		UE_LOGF(LogVirtualization, Error, "Failed to parse the command line correctly");
 		return -1;
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Generating mount point summary for all files..."));
+	UE_LOGF(LogVirtualization, Display, "Generating mount point summary for all files...");
 
 	TArray<FString> PackageNames = UE::Virtualization::DiscoverPackages(Params, UE::Virtualization::EFindPackageFlags::ExcludeEngineContent);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d files to look in"), PackageNames.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d files to look in", PackageNames.Num());
 
 	// RootPath of the mount point, array of file paths under that mount point
 	TMap<FString, TArray<FString>> MountPointMap;
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SortingMountPoints);
-		UE_LOG(LogVirtualization, Display, TEXT("Sorting by mount point..."));
+		UE_LOGF(LogVirtualization, Display, "Sorting by mount point...");
 
 		for (FString& Path : PackageNames)
 		{
@@ -373,24 +373,24 @@ int32 UGenerateMountPointPayloadManifestCommandlet::Main(const FString& Params)
 			}
 			else
 			{
-				UE_LOG(LogVirtualization, Warning, TEXT("Package '%s' not under a valid content directory, skipping!"), *Path);
+				UE_LOGF(LogVirtualization, Warning, "Package '%ls' not under a valid content directory, skipping!", *Path);
 			}
 		}
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d mountpoints"), MountPointMap.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d mountpoints", MountPointMap.Num());
 
 	TArray<FMountPointStatistics> Stats;
 	Stats.Reserve(MountPointMap.Num());
 
-	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints..."));
+	UE_LOGF(LogVirtualization, Display, "Processing mountpoints...");
 	for (const TPair<FString, TArray<FString>>& It : MountPointMap)
 	{
 		FMountPointStatistics MountPointStats = ProcessMountPoint(It.Key, It.Value);
 		Stats.Add(MountPointStats);
 	}
 
-	UE_LOG(LogVirtualization, Display, TEXT("Processing mountpoints completed"));
+	UE_LOGF(LogVirtualization, Display, "Processing mountpoints completed");
 
 	EOutputFlags Flags = EOutputFlags::None;
 	if (bDetailedFilterReasons)

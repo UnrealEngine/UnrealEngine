@@ -588,7 +588,7 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 							IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
 							if (RewindDebugger == nullptr)
 							{
-								UE_LOG(LogStateTree, Error, TEXT("Unable to access or create instance of RewindDebugger"));
+								UE_LOGF(LogStateTree, Error, "Unable to access or create instance of RewindDebugger");
 								return;
 							}
 

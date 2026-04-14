@@ -195,7 +195,7 @@ void FPipeline::Run(const FPipelineRunParameters &InPipelineRunParameters)
 		{
 			if (Params.GetCheckThreadLimit())
 			{
-				UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Not enough background threads available: required %i, available %i. The MetaHuman pipeline is going to run on a single thread."), NumOfRequiredThreads, FTaskGraphInterface::Get().GetNumBackgroundThreads());
+				UE_LOGF(LogMetaHumanPipeline, Warning, "Not enough background threads available: required %i, available %i. The MetaHuman pipeline is going to run on a single thread.", NumOfRequiredThreads, FTaskGraphInterface::Get().GetNumBackgroundThreads());
 
 				if (Mode == EPipelineMode::PushSyncNodes)
 				{

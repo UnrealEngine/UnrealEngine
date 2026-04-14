@@ -32,7 +32,7 @@ TArray<UObject*> UDataprepFloatFilter::FilterObjects(const TArrayView<UObject* c
 		return DataprepSelectionSystemUtils::FilterObjects< UDataprepFloatFilter, UDataprepFloatFetcher, float >( *this, *FloatFetcher, Objects );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepFloatFilter::FilterObjects: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepFloatFilter::FilterObjects: There was no Fetcher" );
 	return {};
 }
 
@@ -43,7 +43,7 @@ void UDataprepFloatFilter::FilterAndGatherInfo(const TArrayView<UObject*>& InObj
 		return DataprepSelectionSystemUtils::FilterAndGatherInfo< UDataprepFloatFilter, UDataprepFloatFetcher, float >( *this, *FloatFetcher, InObjects, OutFilterResults );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepFloatFilter::FilterAndGatherInfo: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepFloatFilter::FilterAndGatherInfo: There was no Fetcher" );
 }
 
 void UDataprepFloatFilter::FilterAndStoreInArrayView(const TArrayView<UObject*>& InObjects, const TArrayView<bool>& OutFilterResults) const
@@ -53,7 +53,7 @@ void UDataprepFloatFilter::FilterAndStoreInArrayView(const TArrayView<UObject*>&
 		return DataprepSelectionSystemUtils::FilterAndStoreInArrayView< UDataprepFloatFilter, UDataprepFloatFetcher, float >( *this, *FloatFetcher, InObjects, OutFilterResults );
 	}
 
-	UE_LOG( LogDataprepCore, Error, TEXT("UDataprepFloatFilter::FilterAndStoreInArrayView: There was no Fetcher") );
+	UE_LOGF( LogDataprepCore, Error, "UDataprepFloatFilter::FilterAndStoreInArrayView: There was no Fetcher" );
 }
 
 FText UDataprepFloatFilter::GetFilterCategoryText() const
@@ -81,7 +81,7 @@ void UDataprepFloatFilter::SetFetcher(const TSubclassOf<UDataprepFetcher>& Fetch
 	else
 	{
 		ensure( false );
-		UE_LOG( LogDataprepCore, Error, TEXT("UDataprepFloatFilter::SetFetcher: The Fetcher Class is not compatible") );
+		UE_LOGF( LogDataprepCore, Error, "UDataprepFloatFilter::SetFetcher: The Fetcher Class is not compatible" );
 	}
 }
 

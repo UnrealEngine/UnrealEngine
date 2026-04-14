@@ -157,20 +157,20 @@ bool FDatasmithCADTranslator::LoadScene(TSharedRef<IDatasmithScene> DatasmithSce
 	const FDatasmithTessellationOptions& TesselationOptions = GetCommonTessellationOptions();
 	CADLibrary::FFileDescriptor FileDescriptor(*FPaths::ConvertRelativePathToFull(GetSource().GetSourceFile()));
 
-	UE_LOG(LogCADTranslator, Display, TEXT("CAD translation [%s]."), *FileDescriptor.GetSourcePath());
-	UE_LOG(LogCADTranslator, Display, TEXT(" - Parsing Library:      %s"), ICADInterfacesModule::GetLibraryVersion());
-	UE_LOG(LogCADTranslator, Display, TEXT(" - Tessellation Library: %s")
+	UE_LOGF(LogCADTranslator, Display, "CAD translation [%ls].", *FileDescriptor.GetSourcePath());
+	UE_LOGF(LogCADTranslator, Display, " - Parsing Library:      %ls", ICADInterfacesModule::GetLibraryVersion());
+	UE_LOGF(LogCADTranslator, Display, " - Tessellation Library: %ls"
 		, FImportParameters::bGDisableCADKernelTessellation ? TEXT("TechSoft") : TEXT("CADKernel"));
-	UE_LOG(LogCADTranslator, Display, TEXT(" - Cache mode:           %s")
+	UE_LOGF(LogCADTranslator, Display, " - Cache mode:           %ls"
 		, FImportParameters::bGEnableCADCache ? (FImportParameters::bGOverwriteCache ? TEXT("Override") : TEXT("Enabled")) : TEXT("Disabled"));
-	UE_LOG(LogCADTranslator, Display, TEXT(" - Processing:           %s")
+	UE_LOGF(LogCADTranslator, Display, " - Processing:           %ls"
 		, FImportParameters::bGEnableCADCache ? (GMaxImportThreads == 1 ? TEXT("Sequencial") : TEXT("Parallel")) : TEXT("Sequencial"));
 
 	TFunction<double(double, double, const TCHAR*)> CheckParameterValue = [](double Value, double MinValue, const TCHAR* ParameterName) -> double
 	{
 		if (Value < MinValue)
 		{
-			UE_LOG(LogCADTranslator, Warning, TEXT("%s value (%lf) of tessellation parameters is smaller than the minimal value %lf. It's value is modified to respect the limit"), ParameterName, Value, MinValue);
+			UE_LOGF(LogCADTranslator, Warning, "%ls value (%lf) of tessellation parameters is smaller than the minimal value %lf. It's value is modified to respect the limit", ParameterName, Value, MinValue);
 			return MinValue;
 		}
 		return Value;
@@ -182,10 +182,10 @@ bool FDatasmithCADTranslator::LoadScene(TSharedRef<IDatasmithScene> DatasmithSce
 		(EStitchingTechnique)TesselationOptions.StitchingTechnique);
 	ImportParameters.SetModelCoordinateSystem(FDatasmithUtils::EModelCoordSystem::ZUp_RightHanded);
 
-	UE_LOG(LogCADTranslator, Display, TEXT(" - Import parameters:"));
-	UE_LOG(LogCADTranslator, Display, TEXT("     - ChordTolerance:     %lf"), ImportParameters.GetChordTolerance());
-	UE_LOG(LogCADTranslator, Display, TEXT("     - MaxEdgeLength:      %lf"), ImportParameters.GetMaxEdgeLength());
-	UE_LOG(LogCADTranslator, Display, TEXT("     - MaxNormalAngle:     %lf"), ImportParameters.GetMaxNormalAngle());
+	UE_LOGF(LogCADTranslator, Display, " - Import parameters:");
+	UE_LOGF(LogCADTranslator, Display, "     - ChordTolerance:     %lf", ImportParameters.GetChordTolerance());
+	UE_LOGF(LogCADTranslator, Display, "     - MaxEdgeLength:      %lf", ImportParameters.GetMaxEdgeLength());
+	UE_LOGF(LogCADTranslator, Display, "     - MaxNormalAngle:     %lf", ImportParameters.GetMaxNormalAngle());
 	FString StitchingTechnique;
 	switch(ImportParameters.GetStitchingTechnique())
 	{
@@ -199,14 +199,14 @@ bool FDatasmithCADTranslator::LoadScene(TSharedRef<IDatasmithScene> DatasmithSce
 			StitchingTechnique = TEXT("None");
 			break;
 	}
-	UE_LOG(LogCADTranslator, Display, TEXT("     - StitchingTechnique: %s"), *StitchingTechnique);
+	UE_LOGF(LogCADTranslator, Display, "     - StitchingTechnique: %ls", *StitchingTechnique);
 	if (!FImportParameters::bGDisableCADKernelTessellation)
 	{
-		UE_LOG(LogCADTranslator, Display, TEXT("     - Stitching Options:"));
-		UE_LOG(LogCADTranslator, Display, TEXT("         - ForceSew:              %s"), ImportParameters.bGStitchingForceSew ? TEXT("True") : TEXT("False"));
-		UE_LOG(LogCADTranslator, Display, TEXT("         - RemoveThinFaces:       %s"), ImportParameters.bGStitchingRemoveThinFaces ? TEXT("True") : TEXT("False"));
-		UE_LOG(LogCADTranslator, Display, TEXT("         - RemoveDuplicatedFaces: %s"), ImportParameters.bGStitchingRemoveDuplicatedFaces ? TEXT("True") : TEXT("False"));
-		UE_LOG(LogCADTranslator, Display, TEXT("         - ForceFactor:           %f"), ImportParameters.GStitchingForceFactor);
+		UE_LOGF(LogCADTranslator, Display, "     - Stitching Options:");
+		UE_LOGF(LogCADTranslator, Display, "         - ForceSew:              %ls", ImportParameters.bGStitchingForceSew ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogCADTranslator, Display, "         - RemoveThinFaces:       %ls", ImportParameters.bGStitchingRemoveThinFaces ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogCADTranslator, Display, "         - RemoveDuplicatedFaces: %ls", ImportParameters.bGStitchingRemoveDuplicatedFaces ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogCADTranslator, Display, "         - ForceFactor:           %f", ImportParameters.GStitchingForceFactor);
 	}
 
 	switch (FileDescriptor.GetFileFormat())
@@ -279,26 +279,26 @@ bool FDatasmithCADTranslator::LoadScene(TSharedRef<IDatasmithScene> DatasmithSce
 			switch (Message.Key)
 			{
 			case ELogVerbosity::Fatal:
-				UE_LOG(LogCADTranslator, Fatal, TEXT("%s"), *Message.Value);
+				UE_LOGF(LogCADTranslator, Fatal, "%ls", *Message.Value);
 				break;
 			case ELogVerbosity::Error:
-				UE_LOG(LogCADTranslator, Error, TEXT("%s"), *Message.Value);
+				UE_LOGF(LogCADTranslator, Error, "%ls", *Message.Value);
 				break;
 			case ELogVerbosity::Warning:
-				UE_LOG(LogCADTranslator, Warning, TEXT("%s"), *Message.Value);
+				UE_LOGF(LogCADTranslator, Warning, "%ls", *Message.Value);
 				break;
 			case ELogVerbosity::Display:
-				UE_LOG(LogCADTranslator, Display, TEXT("%s"), *Message.Value);
+				UE_LOGF(LogCADTranslator, Display, "%ls", *Message.Value);
 				break;
 			case ELogVerbosity::Log:
-				UE_LOG(LogCADTranslator, Log, TEXT("%s"), *Message.Value);
+				UE_LOGF(LogCADTranslator, Log, "%ls", *Message.Value);
 				break;
 			case ELogVerbosity::Verbose:
-				UE_LOG(LogCADTranslator, Verbose, TEXT("%s"), *Message.Value);
+				UE_LOGF(LogCADTranslator, Verbose, "%ls", *Message.Value);
 				break;
 			case ELogVerbosity::VeryVerbose:
 			default:
-				UE_LOG(LogCADTranslator, VeryVerbose, TEXT("%s"), *Message.Value);
+				UE_LOGF(LogCADTranslator, VeryVerbose, "%ls", *Message.Value);
 				break;
 			}
 		}

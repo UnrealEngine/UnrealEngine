@@ -139,7 +139,7 @@ void ACompositingCaptureBase::PostEditChangeProperty(struct FPropertyChangedEven
 			ULensComponent* LensComponent = Cast<ULensComponent>(LensComponentPicker.GetComponent(TargetCamera));
 			if (LensComponent && LensComponent->GetOwner() != TargetCamera)
 			{
-				UE_LOG(LogCompositingCaptureBase, Warning, TEXT("Lens Component '%s' is not attached to the target Camera Actor '%s' for the CG layer '%s'.")
+				UE_LOGF(LogCompositingCaptureBase, Warning, "Lens Component '%ls' is not attached to the target Camera Actor '%ls' for the CG layer '%ls'."
 					, *LensComponent->GetReadableName()
 					, *TargetCamera->GetActorLabel(false)
 					, *this->GetActorLabel(false));

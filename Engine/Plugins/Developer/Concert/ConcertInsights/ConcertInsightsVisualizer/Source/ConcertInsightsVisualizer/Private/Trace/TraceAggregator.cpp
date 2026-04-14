@@ -51,7 +51,7 @@ namespace UE::ConcertInsightsVisualizer
 
 	void FTraceAggregator::AnalyzeCompletedTraces(const FTraceCachedInfo& MainTraceInfo)
 	{
-		UE_LOG(LogConcertInsights, Log, TEXT("Analyzing aggregated traces"));
+		UE_LOGF(LogConcertInsights, Log, "Analyzing aggregated traces");
 			
 		for (uint32 TraceIndex = 0; TraceIndex < StoreClient.GetTraceCount(); ++TraceIndex)
 		{
@@ -85,7 +85,7 @@ namespace UE::ConcertInsightsVisualizer
 		{
 			return;
 		}
-		UE_LOG(LogConcertInsights, Log, TEXT("Starting analysis of aggregated trace %llu"), TraceId);
+		UE_LOGF(LogConcertInsights, Log, "Starting analysis of aggregated trace %llu", TraceId);
 		
 		Trace::IInDataStream* StreamNakedPointer = TraceStream.Get();
 		const TSharedPtr<TraceServices::IAnalysisSession> Session = TraceServices::CreateAnalysisSession(TraceId, TEXT("FTraceAggregator"), MoveTemp(TraceStream));

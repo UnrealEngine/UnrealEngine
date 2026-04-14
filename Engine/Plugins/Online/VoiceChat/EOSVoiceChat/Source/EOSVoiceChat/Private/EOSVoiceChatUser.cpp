@@ -1675,12 +1675,12 @@ void EOS_CALL FEOSVoiceChatUser::OnJoinRoomStatic(const EOS_RTC_JoinRoomCallback
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnJoinRoomStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnJoinRoomStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnJoinRoomStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnJoinRoomStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -1755,12 +1755,12 @@ void EOS_CALL FEOSVoiceChatUser::OnLeaveRoomStatic(const EOS_RTC_LeaveRoomCallba
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLeaveRoomStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnLeaveRoomStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLeaveRoomStatic Error CallbackInfo=nullptr"))
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnLeaveRoomStatic Error CallbackInfo=nullptr")
 	}
 }
 
@@ -1827,12 +1827,12 @@ void EOS_CALL FEOSVoiceChatUser::OnBlockParticipantStatic(const EOS_RTC_BlockPar
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnBlockUserStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnBlockUserStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnBlockUserStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnBlockUserStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -1866,12 +1866,12 @@ void EOS_CALL FEOSVoiceChatUser::OnUpdateParticipantVolumeStatic(const EOS_RTCAu
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateParticipantVolumeStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateParticipantVolumeStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateParticipantVolumeStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateParticipantVolumeStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -1913,12 +1913,12 @@ void EOS_CALL FEOSVoiceChatUser::OnUpdateReceivingAudioStatic(const EOS_RTCAudio
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateReceivingStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateReceivingStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnUpdateReceivingStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnUpdateReceivingStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2011,12 +2011,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelDisconnectedStatic(const EOS_RTC_Disco
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelDisconnectedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelDisconnectedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelDisconnectedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelDisconnectedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2058,12 +2058,12 @@ void EOS_CALL FEOSVoiceChatUser::OnLobbyChannelConnectionChangedStatic(const EOS
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLobbyChannelConnectionChangedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnLobbyChannelConnectionChangedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnLobbyChannelConnectionChangedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnLobbyChannelConnectionChangedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2108,12 +2108,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelParticipantStatusChangedStatic(const E
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantStatusChangedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantStatusChangedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantStatusChangedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantStatusChangedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2182,12 +2182,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelParticipantAudioUpdatedStatic(const EO
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantAudioUpdatedStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantAudioUpdatedStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelParticipantAudioUpdatedStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelParticipantAudioUpdatedStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2296,12 +2296,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelMixedAudioBeforeRenderStatic(const EOS
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelMixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelMixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelMixedAudioBeforeRenderStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelMixedAudioBeforeRenderStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2315,12 +2315,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelUnmixedAudioBeforeRenderStatic(const E
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelUnmixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelUnmixedAudioBeforeRenderStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelUnmixedAudioBeforeRenderStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelUnmixedAudioBeforeRenderStatic Error CallbackInfo=nullptr");
 	}
 }
 
@@ -2388,12 +2388,12 @@ void EOS_CALL FEOSVoiceChatUser::OnChannelAudioInputStateStatic(const EOS_RTCAud
 		}
 		else
 		{
-			UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelAudioInputStateStatic Error EosVoiceChatPtr=nullptr"));
+			UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelAudioInputStateStatic Error EosVoiceChatPtr=nullptr");
 		}
 	}
 	else
 	{
-		UE_LOG(LogEOSVoiceChat, Warning, TEXT("OnChannelAudioInputStateStatic Error CallbackInfo=nullptr"));
+		UE_LOGF(LogEOSVoiceChat, Warning, "OnChannelAudioInputStateStatic Error CallbackInfo=nullptr");
 	}
 }
 

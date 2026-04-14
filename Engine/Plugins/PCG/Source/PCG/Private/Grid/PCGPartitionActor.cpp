@@ -224,7 +224,7 @@ void APCGPartitionActor::BeginPlay()
 				if (OriginalComponent->GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnDemand && OriginalComponent->IsGeneratedOffline())
 				{
 					LocalComponent->GenerationTrigger = OriginalComponent->GenerationTrigger;
-					UE_CLOG(!LocalComponent->bGenerated, LogPCG, Warning, TEXT("PartitionActor '%s' has a Local component '%s' which should have been generated offline"), *GetName(), *LocalComponent->GetName());
+					UE_CLOGF(!LocalComponent->bGenerated, LogPCG, Warning, "PartitionActor '%ls' has a Local component '%ls' which should have been generated offline", *GetName(), *LocalComponent->GetName());
 				}
 				// If we have an original component that is generated (or generating), this one is automatically generated => GenerateOnLoad.
 				// But if its runtime generated then it's handled by the runtime generation scheduler.
@@ -269,7 +269,7 @@ uint32 APCGPartitionActor::GetDefaultGridSize(UWorld* InWorld) const
 		return PCGActor->PartitionGridSize;
 	}
 
-	UE_LOG(LogPCG, Error, TEXT("[APCGPartitionActor::InternalGetDefaultGridSize] PCG World Actor was null. Returning default value"));
+	UE_LOGF(LogPCG, Error, "[APCGPartitionActor::InternalGetDefaultGridSize] PCG World Actor was null. Returning default value");
 	return APCGWorldActor::DefaultPartitionGridSize;
 }
 

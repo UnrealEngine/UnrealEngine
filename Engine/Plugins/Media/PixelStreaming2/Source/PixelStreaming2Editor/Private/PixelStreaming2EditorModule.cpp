@@ -288,7 +288,7 @@ namespace UE::EditorPixelStreaming2
 			break;
 			default:
 			{
-				UE_LOG(LogPixelStreaming2Editor, Warning, TEXT("Specified Stream Type doesn't have an associated FPixelStreaming2VideoProducer"));
+				UE_LOGF(LogPixelStreaming2Editor, Warning, "Specified Stream Type doesn't have an associated FPixelStreaming2VideoProducer");
 			}
 				// Return here as we don't want to start streaming if we didn't set a viewport
 				return;

@@ -116,7 +116,7 @@ TextureGraphEngine::TextureGraphEngine(bool bInIsTestMode) :
 	RenderDocMgrObj(nullptr),
 	bIsTestMode(bInIsTestMode)
 {
-	UE_LOG(LogTextureGraphEngine, Log, TEXT("Initialising the TextureGraphEngine!"));
+	UE_LOGF(LogTextureGraphEngine, Log, "Initialising the TextureGraphEngine!");
 
 	if (bIsTestMode)
 	{
@@ -206,7 +206,7 @@ TextureGraphEngine::~TextureGraphEngine()
 
 	DeviceManagerObj = nullptr;
 
-	UE_LOG(LogTextureGraphEngine, Log, TEXT("Destroying the TextureGraphEngine!"));
+	UE_LOGF(LogTextureGraphEngine, Log, "Destroying the TextureGraphEngine!");
 	
 	/// Notify the world engine is destroyed
 	if (GObserverSource)
@@ -304,7 +304,7 @@ bool TextureGraphEngine::BlockCommandlets()
 void TextureGraphEngine::FirstRunInit()
 {
 	check(IsInGameThread());
-	UE_LOG(LogTextureGraphEngine, Log, TEXT("Setting TextureGraphEngine to run mode = true!"));
+	UE_LOGF(LogTextureGraphEngine, Log, "Setting TextureGraphEngine to run mode = true!");
 	
 	bRunEngine = true;
 	

@@ -682,7 +682,7 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 		FMaterialCacheAllocationSceneData* AllocationSceneData = SceneExtension.GetAllocationSceneData(Entry.Setup.Allocation);
 		if (!AllocationSceneData)
 		{
-			UE_LOG(LogRenderer, Error, TEXT("Failed to get allocation scene data"));
+			UE_LOGF(LogRenderer, Error, "Failed to get allocation scene data");
 			continue;
 		}
 		
@@ -714,7 +714,7 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 				FMaterialCachePrimitiveData* PrimitiveData = SceneExtension.GetPrimitiveData(PrimitiveId);
 				if (!PrimitiveData)
 				{
-					UE_LOG(LogRenderer, Error, TEXT("Failed to get primitive data"));
+					UE_LOGF(LogRenderer, Error, "Failed to get primitive data");
 					continue;
 				}
 
@@ -722,7 +722,7 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 				const FPrimitiveSceneInfo* PrimitiveSceneInfo = PrimitiveData->Proxy->GetPrimitiveSceneInfo();
 				if (!PrimitiveSceneInfo)
 				{
-					UE_LOG(LogRenderer, Error, TEXT("Failed to get primitive scene info"));
+					UE_LOGF(LogRenderer, Error, "Failed to get primitive scene info");
 					continue;
 				}
 
@@ -768,7 +768,7 @@ static uint32 MaterialCacheAllocateAndBatchPages(FSceneRendererBase* Renderer, F
 
 					if (!StackEntry.SectionMaterials.Num())
 					{
-						UE_LOG(LogRenderer, Error, TEXT("Invalid stack entry"));
+						UE_LOGF(LogRenderer, Error, "Invalid stack entry");
 						continue;
 					}
 
@@ -1283,7 +1283,7 @@ static void MaterialCacheRenderNanitePages(FSceneRendererBase* Renderer, FRDGBui
 
 					if (!Shader.IsValid())
 					{
-						UE_LOG(LogRenderer, Error, TEXT("Invalid shading command"));
+						UE_LOGF(LogRenderer, Error, "Invalid shading command");
 						continue;
 					}
 
@@ -1384,7 +1384,7 @@ static void MaterialCacheRenderVertexInvariantPages(FSceneRendererBase* Renderer
 					TShaderRefBase<FMaterialCacheShadeCS, FShaderMapPointerTable> Shader = TShaderRef<FMaterialCacheShadeCS>::Cast(PrimitiveBatch.ShadingCommand->ComputeShader);
 					if (!Shader.IsValid())
 					{
-						UE_LOG(LogRenderer, Error, TEXT("Invalid shading command"));
+						UE_LOGF(LogRenderer, Error, "Invalid shading command");
 						continue;
 					}
 

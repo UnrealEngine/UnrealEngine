@@ -63,7 +63,7 @@ void FSoundBaseDetails::InjectPropertySheetView(IDetailLayoutBuilder& DetailBuil
 
 	if (!PropertySheetHandle->IsValidHandle())
 	{
-		UE_LOG(LogInit, Log, TEXT("Invalid Property Sheet Handle found when customizing SoundBase details, property sheet view will not be injected"))
+		UE_LOGF(LogInit, Log, "Invalid Property Sheet Handle found when customizing SoundBase details, property sheet view will not be injected")
 		return;
 	}
 

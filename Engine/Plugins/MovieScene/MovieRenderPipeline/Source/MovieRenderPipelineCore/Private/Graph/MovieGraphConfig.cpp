@@ -544,7 +544,7 @@ void UMovieGraphConfig::PostLoad()
 			{
 				if (!Node)
 				{
-					UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Encountered invalid source node (nullptr) when building Movie Pipeline Editor graph, skipping creating an editor graph node for the invalid source node."))
+					UE_LOGF(LogMovieRenderPipeline, Warning, "Encountered invalid source node (nullptr) when building Movie Pipeline Editor graph, skipping creating an editor graph node for the invalid source node.")
 					return true;
 				}
 				return false;
@@ -819,19 +819,19 @@ UMovieGraphNode* UMovieGraphConfig::InsertBefore(UMovieGraphNode* InTargetNode, 
 {
 	if (!IsValid(InTargetNode))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InTargetNode is not valid."), __FUNCTION__);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InTargetNode is not valid.", __FUNCTION__);
 		return nullptr;
 	}
 
 	if (!InNodeClass)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InNodeClass is null."), __FUNCTION__);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InNodeClass is null.", __FUNCTION__);
 		return nullptr;
 	}
 
 	if (!InTargetNode->GetInputPin(InTargetPinLabel))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: Target node '%s' (%s) has no input pin '%s'."),
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: Target node '%ls' (%ls) has no input pin '%ls'.",
 			__FUNCTION__, *InTargetNode->GetName(), *InTargetNode->GetClass()->GetName(), *InTargetPinLabel.ToString());
 		return nullptr;
 	}
@@ -870,19 +870,19 @@ UMovieGraphNode* UMovieGraphConfig::InsertAfter(UMovieGraphNode* InTargetNode, c
 {
 	if (!IsValid(InTargetNode))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InTargetNode is not valid."), __FUNCTION__);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InTargetNode is not valid.", __FUNCTION__);
 		return nullptr;
 	}
 
 	if (!InNodeClass)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: InNodeClass is null."), __FUNCTION__);
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: InNodeClass is null.", __FUNCTION__);
 		return nullptr;
 	}
 
 	if (!InTargetNode->GetOutputPin(InTargetPinLabel))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("[%hs]: Target node '%s' (%s) has no output pin '%s'."),
+		UE_LOGF(LogMovieRenderPipeline, Warning, "[%s]: Target node '%ls' (%ls) has no output pin '%ls'.",
 			__FUNCTION__, *InTargetNode->GetName(), *InTargetNode->GetClass()->GetName(), *InTargetPinLabel.ToString());
 		return nullptr;
 	}
@@ -2289,7 +2289,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 				if (!IsValid(Edge))
 				{
 					const FText InvalidNodeError = FText::Format(LOCTEXT("TraversalError_InvalidNodeInBranch", "Found an invalid node in branch [{0}]. Aborting graph evaluation."), { FText::FromName(BranchName) });
-					UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *InvalidNodeError.ToString());
+					UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *InvalidNodeError.ToString());
 					OutError = InvalidNodeError.ToString();
 					return nullptr;
 				}
@@ -2300,7 +2300,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 					const bool bTraversalSuccessful = CreateFlattenedGraph_Recursive(NewContext, /*InOut*/ BranchConfig, StackContext, OtherPin);
 					if (!bTraversalSuccessful)
 					{
-						UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *StackContext.TraversalError.ToString());
+						UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *StackContext.TraversalError.ToString());
 						OutError = StackContext.TraversalError.ToString();
 						return nullptr;
 					}
@@ -2329,7 +2329,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 						const bool bTraversalSuccessful = CreateFlattenedGraph_Recursive(NewContext, /*InOut*/ BranchConfig, GlobalStackContext, OtherPin);
 						if (!bTraversalSuccessful)
 						{
-							UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *StackContext.TraversalError.ToString());
+							UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *StackContext.TraversalError.ToString());
 							OutError = StackContext.TraversalError.ToString();
                             return nullptr;
 						}
@@ -2366,7 +2366,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 				{
 					const FText InvalidNodeTypesError = FText::Format(LOCTEXT("TraversalError_SameTypeSameBranchConflict", "Found multiple nodes with type [{0}] and the same instance name [{1}] on the same branch [{2}]. Some may have been injected by other nodes. Aborting graph evaluation."),
 						{ FText::FromString(InjectedNode->GetClass()->GetName()), FText::FromString(InjectedNode->GetNodeInstanceName()), FText::FromName(BranchName) });
-					UE_LOG(LogMovieRenderPipeline, Error, TEXT("%s"), *InvalidNodeTypesError.ToString());
+					UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *InvalidNodeTypesError.ToString());
 					OutError = InvalidNodeTypesError.ToString();
 					return nullptr;
 				}
@@ -2504,7 +2504,7 @@ UMovieGraphEvaluatedConfig* UMovieGraphConfig::CreateFlattenedGraph(const FMovie
 	if (!bHasRenderLayerNode)
 	{
 		// NOTE: While this doesn't cover all cases, we ensure the presence of at least one render layer node.
-		UE_CALL_ONCE([] { UE_LOG(LogMovieRenderPipeline, Error, TEXT("For render jobs to succeed, one or more render layer node(s) must be present.")); });
+		UE_CALL_ONCE([] { UE_LOGF(LogMovieRenderPipeline, Error, "For render jobs to succeed, one or more render layer node(s) must be present."); });
 	}
 
 	return NewContext;

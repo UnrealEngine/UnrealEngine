@@ -55,13 +55,13 @@ void UTakeRecorderMicrophoneAudioManager::StartRecording(int32 InChannelCount)
 {
 	if (InChannelCount <= 0)
 	{
-		UE_LOG(LogTakesCore, Error, TEXT("Microphone Audio Source will not start. No active Mic Sources have been assigned audio device channels."));
+		UE_LOGF(LogTakesCore, Error, "Microphone Audio Source will not start. No active Mic Sources have been assigned audio device channels.");
 		return;
 	}
 
 	if (!GIsEditor && !IsInAudioThread())
 	{
-		UE_LOG(LogTakesCore, Error, TEXT("Microphone Audio Source will not start. Running in game with audio thread. Audio thread is not supported with take recording set UseAudioThread=false in DefaultEngine.ini to record audio in -game."));
+		UE_LOGF(LogTakesCore, Error, "Microphone Audio Source will not start. Running in game with audio thread. Audio thread is not supported with take recording set UseAudioThread=false in DefaultEngine.ini to record audio in -game.");
 		return;
 	}
 	
@@ -69,7 +69,7 @@ void UTakeRecorderMicrophoneAudioManager::StartRecording(int32 InChannelCount)
 	{
 		if (AudioRecorder->IsReadyToRecord())
 		{
-			UE_LOG(LogTakesCore, Verbose, TEXT("Microphone Audio Source AudioRecorder Device: %s"), *(AudioInputDevice.DeviceId));
+			UE_LOGF(LogTakesCore, Verbose, "Microphone Audio Source AudioRecorder Device: %ls", *(AudioInputDevice.DeviceId));
 
 			FTakeRecorderAudioSettings RecorderSettings;
 			RecorderSettings.AudioCaptureDeviceId = AudioInputDevice.DeviceId;
@@ -81,7 +81,7 @@ void UTakeRecorderMicrophoneAudioManager::StartRecording(int32 InChannelCount)
 	}
 	else
 	{
-		UE_LOG(LogTakesCore, Error, TEXT("Microphone Audio Source could not start. Please check that the AudioCapture plugin is enabled"));
+		UE_LOGF(LogTakesCore, Error, "Microphone Audio Source could not start. Please check that the AudioCapture plugin is enabled");
 	}
 }
 
@@ -226,7 +226,7 @@ void UTakeRecorderMicrophoneAudioManager::BuildDeviceInfoArray()
 		{
 			// Revert to using the default input device if previously saved device is not available
 			AudioInputDevice.DeviceId = DefaultDeviceInfo.DeviceId;
-			UE_LOG(LogTakesCore, Error, TEXT("Previously saved audio input device unavailable. Falling back to default device \"%s\""), *DefaultDeviceInfo.DeviceName);
+			UE_LOGF(LogTakesCore, Error, "Previously saved audio input device unavailable. Falling back to default device \"%ls\"", *DefaultDeviceInfo.DeviceName);
 		}
 	}
 }

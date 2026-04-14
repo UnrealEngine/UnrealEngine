@@ -324,7 +324,7 @@ static EPixelFormat GetQualityFormat(const FTextureBuildSettings& BuildSettings)
 			case 2:	Format = PF_ASTC_8x8_HDR; break;
 			case 3:	Format = PF_ASTC_6x6_HDR; break;
 			case 4:	Format = PF_ASTC_4x4_HDR; break;
-			default: UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Max quality higher than expected"));
+			default: UE_LOGF(LogTextureFormatASTC, Fatal, "Max quality higher than expected");
 		}
 	}
 	else
@@ -336,7 +336,7 @@ static EPixelFormat GetQualityFormat(const FTextureBuildSettings& BuildSettings)
 			case 2:	Format = PF_ASTC_8x8; break;
 			case 3:	Format = PF_ASTC_6x6; break;
 			case 4:	Format = PF_ASTC_4x4; break;
-			default: UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Max quality higher than expected"));
+			default: UE_LOGF(LogTextureFormatASTC, Fatal, "Max quality higher than expected");
 		}
 	}
 	return Format;
@@ -426,7 +426,7 @@ static bool ASTCEnc_Compress(
 		case 1:	CreateParams.Quality = EAstcEncThunk_Quality::FAST; break;
 		case 2:	CreateParams.Quality = EAstcEncThunk_Quality::MEDIUM; break;
 		case 3:	CreateParams.Quality = EAstcEncThunk_Quality::THOROUGH; break;
-		default: UE_LOG(LogTextureFormatASTC, Fatal, TEXT("ASTC speed quality higher than expected"));
+		default: UE_LOGF(LogTextureFormatASTC, Fatal, "ASTC speed quality higher than expected");
 	}
 
 	CreateParams.BlockSize = GPixelFormats[CompressedPixelFormat].BlockSizeX;
@@ -574,7 +574,7 @@ static bool ASTCEnc_Compress(
 	char const* ThunkError = Thunk->Create(CreateParams, &Context);
 	if (ThunkError)
 	{
-		UE_LOG(LogTextureFormatASTC, Error, TEXT("Failed to create astcenc thunk: %s"), ANSI_TO_TCHAR(ThunkError));
+		UE_LOGF(LogTextureFormatASTC, Error, "Failed to create astcenc thunk: %ls", ANSI_TO_TCHAR(ThunkError));
 		Thunk->Destroy(Context);
 		return false;
 	}
@@ -612,7 +612,7 @@ static bool ASTCEnc_Compress(
 	{
 		if (Results[TaskIndex])
 		{
-			UE_LOG(LogTextureFormatASTC, Error, TEXT("Astcenc Thunk DoWork has failed: %s"), ANSI_TO_TCHAR(Results[TaskIndex]));
+			UE_LOGF(LogTextureFormatASTC, Error, "Astcenc Thunk DoWork has failed: %ls", ANSI_TO_TCHAR(Results[TaskIndex]));
 			bSucceeded = false;
 			break;
 		}
@@ -648,7 +648,7 @@ public:
 		const FAstcEncThunk* DecodeThunk = LoadAstcVersion(SupportedAstcEncVersions[SupportedAstcEncVersionCount-1]);
 		if (!DecodeThunk)
 		{
-			UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Couldn't find latest ASTC enc version lib: %s"), AstcEncVersionStrings[SupportedAstcEncVersionCount-1]);
+			UE_LOGF(LogTextureFormatASTC, Fatal, "Couldn't find latest ASTC enc version lib: %ls", AstcEncVersionStrings[SupportedAstcEncVersionCount-1]);
 		}
 	}
 
@@ -701,7 +701,7 @@ public:
 
 					if (bRDOEnabled)
 					{
-						UE_LOG(LogTextureFormatASTC, Display, TEXT("ArmASTC RDO: %s from section %s on platform %s"), 
+						UE_LOGF(LogTextureFormatASTC, Display, "ArmASTC RDO: %ls from section %ls on platform %ls", 
 							bRDOEnabled ? TEXT("enabled") : TEXT("disabled"), 
 							*SectionName, *WriteToString<40>(TargetPlatform->IniPlatformName()));
 					}
@@ -907,7 +907,7 @@ public:
 
 		if (Error)
 		{
-			UE_LOG(LogTextureFormatASTC, Error, TEXT("Failed to decode astc image: %s - texture %.*s"), ANSI_TO_TCHAR(Error), InTextureName.Len(), InTextureName.GetData());
+			UE_LOGF(LogTextureFormatASTC, Error, "Failed to decode astc image: %ls - texture %.*ls", ANSI_TO_TCHAR(Error), InTextureName.Len(), InTextureName.GetData());
 			return false;
 		}
 
@@ -930,7 +930,7 @@ public:
 		TRACE_CPUPROFILER_EVENT_SCOPE(ASTC.CompressImage);
 
 		UE_CALL_ONCE( [&](){
-			UE_LOG(LogTextureFormatASTC, Display, TEXT("TextureFormatASTC using astcenc"))
+			UE_LOGF(LogTextureFormatASTC, Display, "TextureFormatASTC using astcenc")
 		} );
 
 		const FAstcEncThunk* Thunk = LoadAstcVersion(BuildSettings.AstcEncVersion);
@@ -976,11 +976,11 @@ private:
 				{
 					if (i != SupportedAstcEncVersionCount-1)
 					{
-						UE_LOG(LogTextureFormatASTC, Warning, TEXT("ASTCEnc version %s requested but not found."), AstcEncVersionStrings[i]);
+						UE_LOGF(LogTextureFormatASTC, Warning, "ASTCEnc version %ls requested but not found.", AstcEncVersionStrings[i]);
 					}
 					else
 					{
-						UE_LOG(LogTextureFormatASTC, Fatal, TEXT("Latest ASTCEnc version %s required but not found."), AstcEncVersionStrings[i]);
+						UE_LOGF(LogTextureFormatASTC, Fatal, "Latest ASTCEnc version %ls required but not found.", AstcEncVersionStrings[i]);
 					}
 					return nullptr;
 				}
@@ -998,11 +998,11 @@ private:
 					!ThunkVersion->DoWork ||
 					!SetAllocators)
 				{
-					UE_LOG(LogTextureFormatASTC, Fatal, TEXT("ASTCEnc version %s library loaded but has missing exports"), AstcEncVersionStrings[i]);
+					UE_LOGF(LogTextureFormatASTC, Fatal, "ASTCEnc version %ls library loaded but has missing exports", AstcEncVersionStrings[i]);
 					return nullptr;
 				}
 
-				UE_LOG(LogTextureFormatASTC, Display, TEXT("ASTCEnc version %s library loaded"), AstcEncVersionStrings[i]);
+				UE_LOGF(LogTextureFormatASTC, Display, "ASTCEnc version %ls library loaded", AstcEncVersionStrings[i]);
 
 				SetAllocators(FMemory_AstcThunk_Malloc, FMemory_AstcThunk_Free);
 				return ThunkVersion;

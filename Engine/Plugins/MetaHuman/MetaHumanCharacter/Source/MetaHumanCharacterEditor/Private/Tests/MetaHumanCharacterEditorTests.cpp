@@ -1329,7 +1329,7 @@ bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 			NumSame++;
 		}
 	}
-	UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("Number of vertices which are the same = %d; number which are different = %d"), NumSame, NumDifferent);
+	UE_LOGF(LogMetaHumanCharacterEditorTests, Display, "Number of vertices which are the same = %d; number which are different = %d", NumSame, NumDifferent);
 
 	NumSame = 0;
 	NumDifferent = 0;
@@ -1346,7 +1346,7 @@ bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 			NumSame++;
 		}
 	}
-	UE_LOG(LogMetaHumanCharacterEditorTests, Display, TEXT("Number of vertex normals which are the same = %d; number which are different = %d"), NumSame, NumDifferent);
+	UE_LOGF(LogMetaHumanCharacterEditorTests, Display, "Number of vertex normals which are the same = %d; number which are different = %d", NumSame, NumDifferent);
 
 	return bSuccess;
 }

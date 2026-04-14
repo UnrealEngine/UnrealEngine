@@ -60,11 +60,11 @@ bool FDisplayClusterPacketInternal::SendPacket(FDisplayClusterSocketOperations& 
 
 	if (!SocketOps.IsOpen())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s not connected"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls not connected", *SocketOps.GetConnectionName());
 		return false;
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - sending internal packet..."), *SocketOps.GetConnectionName());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - sending internal packet...", *SocketOps.GetConnectionName());
 
 	TArray<uint8> DataBuffer;
 	FMemoryWriter MemoryWriter(DataBuffer);
@@ -78,7 +78,7 @@ bool FDisplayClusterPacketInternal::SendPacket(FDisplayClusterSocketOperations& 
 	// Initialize the packet header
 	FPacketHeader PacketHeader;
 	PacketHeader.PacketBodyLength = static_cast<uint32>(DataBuffer.Num() - sizeof(FPacketHeader));
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - Outgoing packet header: %s"), *SocketOps.GetConnectionName(), *PacketHeader.ToString());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - Outgoing packet header: %ls", *SocketOps.GetConnectionName(), *PacketHeader.ToString());
 
 	// Fill packet header with packet data length
 	FMemory::Memcpy(DataBuffer.GetData(), &PacketHeader, sizeof(FPacketHeader));
@@ -87,11 +87,11 @@ bool FDisplayClusterPacketInternal::SendPacket(FDisplayClusterSocketOperations& 
 	static const FString SendMsgLogStr(TEXT("send-internal-msg"));
 	if (!SocketOps.SendChunk(DataBuffer, DataBuffer.Num(), SendMsgLogStr))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s - Couldn't send a packet"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls - Couldn't send a packet", *SocketOps.GetConnectionName());
 		return false;
 	}
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - Packet sent"), *SocketOps.GetConnectionName());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - Packet sent", *SocketOps.GetConnectionName());
 
 	return true;
 }
@@ -102,7 +102,7 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 
 	if (!SocketOps.IsOpen())
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("%s - not connected"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Error, "%ls - not connected", *SocketOps.GetConnectionName());
 		return false;
 	}
 
@@ -114,7 +114,7 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 	static const FString RecvChunkHeaderLogStr(TEXT("recv-internal-chunk-header"));
 	if (!SocketOps.RecvChunk(DataBuffer, sizeof(FPacketHeader), RecvChunkHeaderLogStr))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s couldn't receive packet header"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls couldn't receive packet header", *SocketOps.GetConnectionName());
 		return false;
 	}
 
@@ -123,21 +123,21 @@ bool FDisplayClusterPacketInternal::RecvPacket(FDisplayClusterSocketOperations& 
 	FMemory::Memcpy(&PacketHeader, DataBuffer.GetData(), sizeof(FPacketHeader));
 	DataBuffer.Reset();
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - packet header received: %s"), *SocketOps.GetConnectionName(), *PacketHeader.ToString());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - packet header received: %ls", *SocketOps.GetConnectionName(), *PacketHeader.ToString());
 	check(PacketHeader.PacketBodyLength > 0);
 
 	// Read packet body
 	static const FString RecvChunkBodyLogStr(TEXT("recv-internal-chunk-body"));
 	if (!SocketOps.RecvChunk(DataBuffer, PacketHeader.PacketBodyLength, RecvChunkBodyLogStr))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Warning, TEXT("%s couldn't receive packet body"), *SocketOps.GetConnectionName());
+		UE_LOGF(LogDisplayClusterNetwork, Warning, "%ls couldn't receive packet body", *SocketOps.GetConnectionName());
 		return false;
 	}
 
 	// We need to set a correct value for array size before deserialization
 	DataBuffer.SetNumUninitialized(PacketHeader.PacketBodyLength, EAllowShrinking::No);
 
-	UE_LOG(LogDisplayClusterNetwork, VeryVerbose, TEXT("%s - packet body received"), *SocketOps.GetConnectionName());
+	UE_LOGF(LogDisplayClusterNetwork, VeryVerbose, "%ls - packet body received", *SocketOps.GetConnectionName());
 
 	// Deserialize packet from buffer
 	FMemoryReader MemoryReader(DataBuffer);

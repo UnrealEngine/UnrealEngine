@@ -1302,13 +1302,13 @@ bool UChaosWheeledVehicleMovementComponent::CanCreateVehicle() const
 
 		if (WheelSetup.WheelClass == NULL)
 		{
-			UE_LOG(LogVehicle, Warning, TEXT("Can't create vehicle %s (%s). Wheel %d is not set."), *ActorName, *GetPathName(), WheelIdx);
+			UE_LOGF(LogVehicle, Warning, "Can't create vehicle %ls (%ls). Wheel %d is not set.", *ActorName, *GetPathName(), WheelIdx);
 			return false;
 		}
 
 		if (WheelSetup.BoneName == NAME_None)
 		{
-			UE_LOG(LogVehicle, Warning, TEXT("Can't create vehicle %s (%s). Bone name for wheel %d is not set."), *ActorName, *GetPathName(), WheelIdx);
+			UE_LOGF(LogVehicle, Warning, "Can't create vehicle %ls (%ls). Bone name for wheel %d is not set.", *ActorName, *GetPathName(), WheelIdx);
 			return false;
 		}
 
@@ -1543,7 +1543,7 @@ void UChaosWheeledVehicleMovementComponent::SetupVehicle(TUniquePtr<Chaos::FSimp
 		{
 			ActorName = GetOwner()->GetName();
 		}
-		UE_LOG(LogVehicle, Log, TEXT("Vehicle %s has no torque curve defined, disabling mechanical simulation."), *ActorName);
+		UE_LOGF(LogVehicle, Log, "Vehicle %ls has no torque curve defined, disabling mechanical simulation.", *ActorName);
 
 		bMechanicalSimEnabled = false;
 	}
@@ -1660,7 +1660,7 @@ void UChaosWheeledVehicleMovementComponent::SetupSuspension(TUniquePtr<Chaos::FS
 		auto& Susp = PVehicle->Suspension[SpringIdx];
 		float NaturalFrequency = FSuspensionUtility::ComputeNaturalFrequency(Susp.Setup().SpringRate, OutSprungMasses[SpringIdx]);
 		float Damping = FSuspensionUtility::ComputeDamping(Susp.Setup().SpringRate, OutSprungMasses[SpringIdx], Susp.Setup().DampingRatio);
-		UE_LOG(LogChaos, Verbose, TEXT("Spring %d: OutNaturalFrequency %.1f Hz  (@1.0) DampingRate %.1f"), SpringIdx, NaturalFrequency / (2.0f * PI), Damping);
+		UE_LOGF(LogChaos, Verbose, "Spring %d: OutNaturalFrequency %.1f Hz  (@1.0) DampingRate %.1f", SpringIdx, NaturalFrequency / (2.0f * PI), Damping);
 
 		PVehicle->Suspension[SpringIdx].AccessSetup().ReboundDamping = Damping;
 		PVehicle->Suspension[SpringIdx].AccessSetup().CompressionDamping = Damping;

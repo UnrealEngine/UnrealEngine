@@ -79,7 +79,7 @@ bool FNDIStreamReceiver::Initialize(const FNDISourceSettings& InSourceSettings, 
 		
 		if (!ReceiveInstance)
 		{
-			UE_LOG(LogNDIMedia, Error, TEXT("Failed to create NDI receiver."));
+			UE_LOGF(LogNDIMedia, Error, "Failed to create NDI receiver.");
 			return false;
 		}
 	}

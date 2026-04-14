@@ -247,7 +247,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_None);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s)."));
+						UE_LOGF(LogMetasoundEditor, Display, "No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s).");
 					}
 					else if (Results.PackagesToReserialize.IsEmpty())
 					{
@@ -255,7 +255,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_None);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s) requiring versioning."));
+						UE_LOGF(LogMetasoundEditor, Display, "No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s) requiring versioning.");
 					}
 					else if (!Results.FailedPackages.IsEmpty())
 					{
@@ -263,7 +263,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_Fail);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("%i MetaSound(s) Reserialized but '%i' failed: See output log for details."), Results.PackagesToReserialize.Num(), Results.FailedPackages.Num());
+						UE_LOGF(LogMetasoundEditor, Display, "%i MetaSound(s) Reserialized but '%i' failed: See output log for details.", Results.PackagesToReserialize.Num(), Results.FailedPackages.Num());
 						FEditorFileUtils::PromptToCheckoutPackages(false, Results.PackagesToReserialize);
 					}
 					else
@@ -272,7 +272,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_Success);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("%i MetaSound(s) Successfully Reserialized."), Results.PackagesToReserialize.Num());
+						UE_LOGF(LogMetasoundEditor, Display, "%i MetaSound(s) Successfully Reserialized.", Results.PackagesToReserialize.Num());
 						FEditorFileUtils::PromptToCheckoutPackages(false, Results.PackagesToReserialize);
 					}
 					
@@ -333,7 +333,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_None);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s)."));
+						UE_LOGF(LogMetasoundEditor, Display, "No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s).");
 					}
 					else if (Results.PackagesToReserialize.IsEmpty())
 					{
@@ -341,7 +341,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_None);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s) requiring versioning."));
+						UE_LOGF(LogMetasoundEditor, Display, "No MetaSound(s) Versioned: Folder/child folder(s) contain(s) no MetaSound asset(s) requiring versioning.");
 					}
 					else if (!Results.FailedPackages.IsEmpty())
 					{
@@ -349,7 +349,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_Fail);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("%i MetaSound(s) Reserialized but '%i' failed: See output log for details."), Results.PackagesToReserialize.Num(), Results.FailedPackages.Num());
+						UE_LOGF(LogMetasoundEditor, Display, "%i MetaSound(s) Reserialized but '%i' failed: See output log for details.", Results.PackagesToReserialize.Num(), Results.FailedPackages.Num());
 						FEditorFileUtils::PromptToCheckoutPackages(false, Results.PackagesToReserialize);
 					}
 					else
@@ -358,7 +358,7 @@ namespace Metasound::Editor
 						{
 							Notify->SetCompletionState(SNotificationItem::CS_Success);
 						}
-						UE_LOG(LogMetasoundEditor, Display, TEXT("%i MetaSound(s) Successfully Reserialized."), Results.PackagesToReserialize.Num());
+						UE_LOGF(LogMetasoundEditor, Display, "%i MetaSound(s) Successfully Reserialized.", Results.PackagesToReserialize.Num());
 						FEditorFileUtils::PromptToCheckoutPackages(false, Results.PackagesToReserialize);
 					}
 
@@ -849,7 +849,7 @@ namespace Metasound::Editor
 				
 			if (FGraphBuilder::IsPinCategoryMetaSoundCustomDataType(InDataTypeName))
 			{
-				UE_LOG(LogMetasoundEditor, Warning, TEXT("Attempted to register a \"Custom Pin Type\": \"%s\", but this is already a Metasound Custom Data Type"), *InDataTypeName.ToString());
+				UE_LOGF(LogMetasoundEditor, Warning, "Attempted to register a \"Custom Pin Type\": \"%ls\", but this is already a Metasound Custom Data Type", *InDataTypeName.ToString());
 				return;
 			}
 				

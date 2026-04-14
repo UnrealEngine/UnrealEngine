@@ -131,7 +131,7 @@ float FGoogleARCoreDevice::GetWorldToMetersScale()
 // This function will be called by public function to start AR core session request.
 void FGoogleARCoreDevice::StartARCoreSessionRequest(UARSessionConfig* SessionConfig)
 {
-	UE_LOG(LogGoogleARCore, Log, TEXT("Start ARCore session requested."));
+	UE_LOGF(LogGoogleARCore, Log, "Start ARCore session requested.");
 	
 	if (!GCObject)
 	{
@@ -139,12 +139,12 @@ void FGoogleARCoreDevice::StartARCoreSessionRequest(UARSessionConfig* SessionCon
 	}
 	
 #if PLATFORM_ANDROID
-	UE_LOG(LogGoogleARCore, Display, TEXT("ARCore session using %s."), ShouldUseVulkan() ? TEXT("Vulkan") : TEXT("OpenGL ES"));
+	UE_LOGF(LogGoogleARCore, Display, "ARCore session using %ls.", ShouldUseVulkan() ? TEXT("Vulkan") : TEXT("OpenGL ES"));
 #endif
 
 	if (bIsARCoreSessionRunning)
 	{
-		UE_LOG(LogGoogleARCore, Log, TEXT("ARCore session is already running, set it to use the new session config."));
+		UE_LOGF(LogGoogleARCore, Log, "ARCore session is already running, set it to use the new session config.");
 		EGoogleARCoreAPIStatus Status = ARCoreSession->ConfigSession(*SessionConfig);
 		ensureMsgf(Status == EGoogleARCoreAPIStatus::AR_SUCCESS, TEXT("Failed to set ARCore session to new configuration while it is running."));
 
@@ -153,7 +153,7 @@ void FGoogleARCoreDevice::StartARCoreSessionRequest(UARSessionConfig* SessionCon
 
 	if (bStartSessionRequested)
 	{
-		UE_LOG(LogGoogleARCore, Warning, TEXT("ARCore session is already starting. This will overriding the previous session config with the new one."))
+		UE_LOGF(LogGoogleARCore, Warning, "ARCore session is already starting. This will overriding the previous session config with the new one.")
 	}
 	else 
 	{
@@ -166,7 +166,7 @@ void FGoogleARCoreDevice::StartARCoreSessionRequest(UARSessionConfig* SessionCon
 	// Try recreating the ARCoreSession to fix the fatal error.
 	if (CurrentSessionStatus.Status == EARSessionStatus::FatalError)
 	{
-		UE_LOG(LogGoogleARCore, Warning, TEXT("Reset ARCore session due to fatal error detected."));
+		UE_LOGF(LogGoogleARCore, Warning, "Reset ARCore session due to fatal error detected.");
 		ResetARCoreSession();
 	}
 }
@@ -180,14 +180,14 @@ bool FGoogleARCoreDevice::SetARCameraConfig(FGoogleARCoreCameraConfig CameraConf
 	}
 	else if (APIStatus == EGoogleARCoreAPIStatus::AR_ERROR_SESSION_NOT_PAUSED)
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("Failed to set ARCamera configuration due to the arcore session isn't paused."));
+		UE_LOGF(LogGoogleARCore, Error, "Failed to set ARCamera configuration due to the arcore session isn't paused.");
 	}
 	else
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("Failed to set ARCamera configuration with provided CameraConfig."));
+		UE_LOGF(LogGoogleARCore, Error, "Failed to set ARCamera configuration with provided CameraConfig.");
 	}
 
-	UE_LOG(LogGoogleARCore, Error, TEXT("You should only call the ConfigARCoreCamera function when the OnConfigCamera delegate get called, and the provided CameraConfig must be from the array that is passed by the delegate."));
+	UE_LOGF(LogGoogleARCore, Error, "You should only call the ConfigARCoreCamera function when the OnConfigCamera delegate get called, and the provided CameraConfig must be from the array that is passed by the delegate.");
 	return false;
 }
 
@@ -250,7 +250,7 @@ int FGoogleARCoreDevice::AddRuntimeAugmentedImage(UGoogleARCoreAugmentedImageDat
 {
 	if (!ARCoreSession.IsValid())
 	{
-		UE_LOG(LogGoogleARCore, Warning, TEXT("Failed to add runtime augmented image: No valid session!"));
+		UE_LOGF(LogGoogleARCore, Warning, "Failed to add runtime augmented image: No valid session!");
 		return -1;
 	}
 
@@ -262,7 +262,7 @@ bool FGoogleARCoreDevice::AddRuntimeCandidateImage(UARSessionConfig* SessionConf
 {
 	if (!ARCoreSession.IsValid())
 	{
-		UE_LOG(LogGoogleARCore, Warning, TEXT("Failed to add runtime candidate image: No valid session!"));
+		UE_LOGF(LogGoogleARCore, Warning, "Failed to add runtime candidate image: No valid session!");
 		return false;
 	}
 
@@ -417,11 +417,11 @@ void FGoogleARCoreDevice::HandleRuntimePermissionsGranted(const TArray<FString>&
 		if (!Granted[i])
 		{
 			bGranted = false;
-			UE_LOG(LogGoogleARCore, Warning, TEXT("Android runtime permission denied: %s"), *RuntimePermissions[i]);
+			UE_LOGF(LogGoogleARCore, Warning, "Android runtime permission denied: %ls", *RuntimePermissions[i]);
 		}
 		else
 		{
-			UE_LOG(LogGoogleARCore, Log, TEXT("Android runtime permission granted: %s"), *RuntimePermissions[i]);
+			UE_LOGF(LogGoogleARCore, Log, "Android runtime permission granted: %ls", *RuntimePermissions[i]);
 		}
 	}
 	
@@ -478,14 +478,14 @@ void FGoogleARCoreDevice::StartSession()
 
 	if (!GetIsTrackingTypeSupported(RequestedConfig->GetSessionType()))
 	{
-		UE_LOG(LogGoogleARCore, Warning, TEXT("Start AR failed: Unsupported AR tracking type %d for GoogleARCore"), static_cast<int>(RequestedConfig->GetSessionType()));
+		UE_LOGF(LogGoogleARCore, Warning, "Start AR failed: Unsupported AR tracking type %d for GoogleARCore", static_cast<int>(RequestedConfig->GetSessionType()));
 		CurrentSessionStatus.AdditionalInfo = TEXT("Unsupported AR tracking type. Only EARSessionType::World is supported by ARCore.");
 		CurrentSessionStatus.Status = EARSessionStatus::UnsupportedConfiguration;
 		return;
 	}
 
 	// Configure the camera.  This must happen before we configure the session.  AugmentedFaces, for example, require that the front facing camera be selected before it is configured.
-	UE_LOG(LogGoogleARCore, Log, TEXT("FGoogleARCoreDevice::StartSession() Configuring camera..."));
+	UE_LOGF(LogGoogleARCore, Log, "FGoogleARCoreDevice::StartSession() Configuring camera...");
 	{
 		EGoogleARCoreCameraFacing CameraFacing = EGoogleARCoreCameraFacing::Back;
 		const UGoogleARCoreSessionConfig *GoogleConfig = Cast<UGoogleARCoreSessionConfig>(RequestedConfig);
@@ -495,7 +495,7 @@ void FGoogleARCoreDevice::StartSession()
 
 			if (RequestedConfig->GetSessionType() == EARSessionType::Face && CameraFacing != EGoogleARCoreCameraFacing::Front)
 			{
-				UE_LOG(LogGoogleARCore, Error, TEXT("EARSessionType::Face requested, but the rear camera has been explicitly specified in the session config.  This is not supported and the session create will fail."));
+				UE_LOGF(LogGoogleARCore, Error, "EARSessionType::Face requested, but the rear camera has been explicitly specified in the session config.  This is not supported and the session create will fail.");
 			}
 		}
 		else
@@ -510,10 +510,10 @@ void FGoogleARCoreDevice::StartSession()
 		TArray<FGoogleARCoreCameraConfig> SupportedCameraConfigs = ARCoreSession->GetSupportedCameraConfig(CameraFacing);
 		FGoogleARCoreDelegates::OnCameraConfig.Broadcast(SupportedCameraConfigs);
 	
-		UE_LOG(LogGoogleARCore, Log, TEXT("Got %d supported camera config from ARCore:"), SupportedCameraConfigs.Num());
+		UE_LOGF(LogGoogleARCore, Log, "Got %d supported camera config from ARCore:", SupportedCameraConfigs.Num());
 		for (int Index = 0; Index < SupportedCameraConfigs.Num(); ++Index)
 		{
-			UE_LOG(LogGoogleARCore, Log, TEXT("%d: %s"), Index + 1, *SupportedCameraConfigs[Index].ToLogString());
+			UE_LOGF(LogGoogleARCore, Log, "%d: %ls", Index + 1, *SupportedCameraConfigs[Index].ToLogString());
 		}
 
 		// If the session config specifies a meaningful video format, we'll try to match it here
@@ -539,23 +539,23 @@ void FGoogleARCoreDevice::StartSession()
 				if (MatchCameraConfig)
 				{
 					SetARCameraConfig(*MatchCameraConfig);
-					UE_LOG(LogGoogleARCore, Log, TEXT("Found and applied camera config matching video format (%d x %d, %d FPS): %s"),
+					UE_LOGF(LogGoogleARCore, Log, "Found and applied camera config matching video format (%d x %d, %d FPS): %ls",
 						DesiredVideoFormat.Width, DesiredVideoFormat.Height, DesiredVideoFormat.FPS, *MatchCameraConfig->ToLogString());
 				}
 				else
 				{
-					UE_LOG(LogGoogleARCore, Warning, TEXT("Couldn't find any camera config matching desired video format (%d x %d, %d FPS)"),
+					UE_LOGF(LogGoogleARCore, Warning, "Couldn't find any camera config matching desired video format (%d x %d, %d FPS)",
 						DesiredVideoFormat.Width, DesiredVideoFormat.Height, DesiredVideoFormat.FPS);
 				}
 			}
 			else
 			{
-				UE_LOG(LogGoogleARCore, Warning, TEXT("ARCore camera only supports 30/60 FPS.  Default format will be used.  Check your ARSessionConfig."));
+				UE_LOGF(LogGoogleARCore, Warning, "ARCore camera only supports 30/60 FPS.  Default format will be used.  Check your ARSessionConfig.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogGoogleARCore, Log, TEXT("DesiredVideoFormat width,height = %i,%i default format will be used."), DesiredVideoFormat.Width > 0, DesiredVideoFormat.Height);
+			UE_LOGF(LogGoogleARCore, Log, "DesiredVideoFormat width,height = %i,%i default format will be used.", DesiredVideoFormat.Width > 0, DesiredVideoFormat.Height);
 		}
 		
 		// If we are using the front camera we must choose a config beacause the default will be a back camera config.
@@ -565,25 +565,25 @@ void FGoogleARCoreDevice::StartSession()
 		{
 			if (SupportedCameraConfigs.Num() == 0)
 			{
-				UE_LOG(LogGoogleARCore, Error, TEXT("We want to use a front camera but did not find any front camera configs.  This device may not have a front camera.  The session may use the back camera or session create may fail."));
+				UE_LOGF(LogGoogleARCore, Error, "We want to use a front camera but did not find any front camera configs.  This device may not have a front camera.  The session may use the back camera or session create may fail.");
 			}
 			else
 			{
 				MatchCameraConfig = &(SupportedCameraConfigs[0]);
 				SetARCameraConfig(*MatchCameraConfig);
-				UE_LOG(LogGoogleARCore, Log, TEXT("Found and applied a front camera config (%d x %d, %d FPS): %s"),
+				UE_LOGF(LogGoogleARCore, Log, "Found and applied a front camera config (%d x %d, %d FPS): %ls",
 					DesiredVideoFormat.Width, DesiredVideoFormat.Height, DesiredVideoFormat.FPS, *MatchCameraConfig->ToLogString());
 			}
 		}
 	}
 
 
-	UE_LOG(LogGoogleARCore, Log, TEXT("FGoogleARCoreDevice::StartSession() Configuring session..."));
+	UE_LOGF(LogGoogleARCore, Log, "FGoogleARCoreDevice::StartSession() Configuring session...");
 	EGoogleARCoreAPIStatus Status = ARCoreSession->ConfigSession(*RequestedConfig);
 
 	if (Status != EGoogleARCoreAPIStatus::AR_SUCCESS)
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("ARCore Session start failed ConfigSession with error status %d"), static_cast<int>(Status));
+		UE_LOGF(LogGoogleARCore, Error, "ARCore Session start failed ConfigSession with error status %d", static_cast<int>(Status));
 		CurrentSessionStatus.AdditionalInfo = TEXT("ARCore Session start failed due to unsupported ARSessionConfig.");
 		CurrentSessionStatus.Status = EARSessionStatus::UnsupportedConfiguration;
 		return;
@@ -601,13 +601,13 @@ void FGoogleARCoreDevice::StartSession()
 	check(PassthroughCameraTextures.Num());
 	TArray<uint32> TextureIds;
 	PassthroughCameraTextures.GetKeys(TextureIds);
-	UE_LOG(LogGoogleARCore, Display, TEXT("SetCameraTextureIds %i textures"), TextureIds.Num());
+	UE_LOGF(LogGoogleARCore, Display, "SetCameraTextureIds %i textures", TextureIds.Num());
 	ARCoreSession->SetCameraTextureIds(TextureIds);
 
 
 	if (Status != EGoogleARCoreAPIStatus::AR_SUCCESS)
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("ARCore Session start failed Resume with error status %d"), static_cast<int>(Status));
+		UE_LOGF(LogGoogleARCore, Error, "ARCore Session start failed Resume with error status %d", static_cast<int>(Status));
 
 		if (Status == EGoogleARCoreAPIStatus::AR_ERROR_ILLEGAL_STATE)
 		{
@@ -631,7 +631,7 @@ void FGoogleARCoreDevice::StartSession()
 	}
 	else
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("ERROR: GoogleARCoreXRTrackingSystem is not available."));
+		UE_LOGF(LogGoogleARCore, Error, "ERROR: GoogleARCoreXRTrackingSystem is not available.");
 	}
 	
 	ARCoreSession->GetARCameraConfig(SessionCameraConfig);
@@ -639,7 +639,7 @@ void FGoogleARCoreDevice::StartSession()
 	bIsARCoreSessionRunning = true;
 	CurrentSessionStatus.Status = EARSessionStatus::Running;
 	CurrentSessionStatus.AdditionalInfo = TEXT("ARCore Session is running.");
-	UE_LOG(LogGoogleARCore, Log, TEXT("ARCore session started successfully."));
+	UE_LOGF(LogGoogleARCore, Log, "ARCore session started successfully.");
 
 	ARSystem->OnARSessionStarted.Broadcast();
 }
@@ -675,7 +675,7 @@ TSharedPtr<FARSupportInterface , ESPMode::ThreadSafe> FGoogleARCoreDevice::GetAR
 
 void FGoogleARCoreDevice::PauseARCoreSession()
 {
-	UE_LOG(LogGoogleARCore, Log, TEXT("Pausing ARCore session."));
+	UE_LOGF(LogGoogleARCore, Log, "Pausing ARCore session.");
 	if (!bIsARCoreSessionRunning)
 	{
 		if(bStartSessionRequested)
@@ -684,7 +684,7 @@ void FGoogleARCoreDevice::PauseARCoreSession()
 		}
 		else
 		{
-			UE_LOG(LogGoogleARCore, Log, TEXT("Could not stop ARCore tracking session because there is no running tracking session!"));
+			UE_LOGF(LogGoogleARCore, Log, "Could not stop ARCore tracking session because there is no running tracking session!");
 		}
 		return;
 	}
@@ -702,7 +702,7 @@ void FGoogleARCoreDevice::PauseARCoreSession()
 		CurrentSessionStatus.AdditionalInfo = TEXT("ARCore Session is paused.");
 	}
 	bIsARCoreSessionRunning = false;
-	UE_LOG(LogGoogleARCore, Log, TEXT("ARCore session paused"));
+	UE_LOGF(LogGoogleARCore, Log, "ARCore session paused");
 }
 
 void FGoogleARCoreDevice::ResetARCoreSession()
@@ -714,7 +714,7 @@ void FGoogleARCoreDevice::ResetARCoreSession()
 	PassthroughCameraTextures = {};
 	PassthroughCameraTextureKeys = {};
 	LastCameraTextureId = 0;
-	UE_LOG(LogGoogleARCore, Log, TEXT("ARCore session reset"));
+	UE_LOGF(LogGoogleARCore, Log, "ARCore session reset");
 }
 
 void FGoogleARCoreDevice::AllocatePassthroughCameraTextures()
@@ -740,7 +740,7 @@ void FGoogleARCoreDevice::AllocatePassthroughCameraTextures()
 		auto TextureId = Texture->GetTextureId();
 		check(TextureId);
 		PassthroughCameraTextures.Add(TextureId, Texture);
-		UE_LOG(LogGoogleARCore, Log, TEXT("Created external camera texture of size (%.0f x %.0f) with texture Id (%d) and external texture Guid (%s)"),
+		UE_LOGF(LogGoogleARCore, Log, "Created external camera texture of size (%.0f x %.0f) with texture Id (%d) and external texture Guid (%ls)",
 			   Texture->Size.X, Texture->Size.Y, TextureId, *Texture->ExternalTextureGuid.ToString());
 	}
 
@@ -842,7 +842,7 @@ void FGoogleARCoreDevice::TransformARCoordinates2D(EGoogleARCoreCoordinates2DTyp
 {
 	if (!ARCoreSession.IsValid() || ARCoreSession->GetLatestFrame() == nullptr)
 	{
-		UE_LOG(LogGoogleARCore, Log, TEXT("Failed to transform ARCoordinate2D due to thers is no valid ARCore session."));
+		UE_LOGF(LogGoogleARCore, Log, "Failed to transform ARCoordinate2D due to thers is no valid ARCore session.");
 		return;
 	}
 
@@ -944,7 +944,7 @@ void FGoogleARCoreDevice::OnApplicationDestroyed()
 
 void FGoogleARCoreDevice::OnApplicationPause()
 {
-	UE_LOG(LogGoogleARCore, Log, TEXT("OnPause Called: %d"), bIsARCoreSessionRunning);
+	UE_LOGF(LogGoogleARCore, Log, "OnPause Called: %d", bIsARCoreSessionRunning);
 	bShouldSessionRestart = bIsARCoreSessionRunning;
 	if (bIsARCoreSessionRunning)
 	{
@@ -954,7 +954,7 @@ void FGoogleARCoreDevice::OnApplicationPause()
 
 void FGoogleARCoreDevice::OnApplicationResume()
 {
-	UE_LOG(LogGoogleARCore, Log, TEXT("OnResume Called: %d"), bShouldSessionRestart);
+	UE_LOGF(LogGoogleARCore, Log, "OnResume Called: %d", bShouldSessionRestart);
 	// Try to ask for permission if it is denied by user.
 	if (bShouldSessionRestart)
 	{

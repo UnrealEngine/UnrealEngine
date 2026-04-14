@@ -116,7 +116,7 @@ UTextureRenderTarget2D* UCompositingElementPass::RequestRenderTarget(FIntPoint D
 	}
 	else
 	{
-		UE_LOG(Composure, Warning, TEXT("Unable to allocate render target without a target pool. Are you calling this outside of Begin/EndFrame?"));
+		UE_LOGF(Composure, Warning, "Unable to allocate render target without a target pool. Are you calling this outside of Begin/EndFrame?");
 	}
 	return nullptr;
 }
@@ -129,7 +129,7 @@ UTextureRenderTarget2D* UCompositingElementPass::RequestNativelyFormattedTarget(
 	}
 	else
 	{
-		UE_LOG(Composure, Warning, TEXT("Unable to allocate render target without a target pool. Are you calling this outside of Begin/EndFrame?"));
+		UE_LOGF(Composure, Warning, "Unable to allocate render target without a target pool. Are you calling this outside of Begin/EndFrame?");
 	}
 	return nullptr;
 }
@@ -143,7 +143,7 @@ UTextureRenderTarget2D* UCompositingElementPass::RequestRenderTarget(FIntPoint D
 	}
 	else
 	{
-		UE_LOG(Composure, Warning, TEXT("Unable to allocate render target - unsupported pixl format: %d"), (uint32)Format);
+		UE_LOGF(Composure, Warning, "Unable to allocate render target - unsupported pixl format: %d", (uint32)Format);
 	}
 	return nullptr;
 }
@@ -171,7 +171,7 @@ UTexture* UCompositingElementInput::GenerateInput_Implementation()
 {
 	// @TODO - Add implementations for all the compositingElementInput types. Currently only the editor default type has the implementation.
 	ensureMsgf(false, TEXT("PURE VIRTUAL - Did you forget to override GenerateInput() for this CompositingElementInput?"));
-	UE_LOG(Composure, Error, TEXT("GenerateInput() not overriden for %s."), *GetClass()->GetName());
+	UE_LOGF(Composure, Error, "GenerateInput() not overriden for %ls.", *GetClass()->GetName());
 	return nullptr;
 }
 
@@ -196,7 +196,7 @@ UTexture* UCompositingElementTransform::ApplyTransform(UTexture* Input, IComposi
 UTexture* UCompositingElementTransform::ApplyTransform_Implementation(UTexture* /*Input*/, UComposurePostProcessingPassProxy* /*PostProcessProxy*/, ACameraActor* /*TargetCamera*/)
 {
 	ensureMsgf(false, TEXT("PURE VIRTUAL - Did you forget to override TransformTarget() for this CompositingElementTransform?"));
-	UE_LOG(Composure, Error, TEXT("TransformTarget() not overriden for %s."), *GetClass()->GetName());
+	UE_LOGF(Composure, Error, "TransformTarget() not overriden for %ls.", *GetClass()->GetName());
 	return nullptr;
 }
 
@@ -211,7 +211,7 @@ UTexture* UCompositingElementTransform::FindNamedPrePassResult(FName LookupName)
 	}
 	else
 	{
-		UE_LOG(Composure, Warning, TEXT("Calling FindNamePrePassResult() outside the scope of UCompositingElementTransform::ApplyTransform() - this will always fail."));
+		UE_LOGF(Composure, Warning, "Calling FindNamePrePassResult() outside the scope of UCompositingElementTransform::ApplyTransform() - this will always fail.");
 	}
 	return nullptr;
 }
@@ -231,5 +231,5 @@ void UCompositingElementOutput::RelayOutput(UTexture* FinalResult, UComposurePos
 void UCompositingElementOutput::RelayOutput_Implementation(UTexture* /*FinalResult*/, UComposurePostProcessingPassProxy* /*PostProcessProxy*/)
 {
 	ensureMsgf(false, TEXT("PURE VIRTUAL - Did you forget to override RelayOutput() for this CompositingElementOutput?"));
-	UE_LOG(Composure, Error, TEXT("RelayOutput() not overriden for %s."), *GetClass()->GetName());
+	UE_LOGF(Composure, Error, "RelayOutput() not overriden for %ls.", *GetClass()->GetName());
 }

@@ -39,13 +39,13 @@ void FShutdownCleanupHandler::OnEnginePreExit()
 		return;
 	}
 
-	UE_LOG(LogSandboxCleanup, Log, TEXT("Starting empty sandbox cleanup on shutdown"));
+	UE_LOGF(LogSandboxCleanup, Log, "Starting empty sandbox cleanup on shutdown");
 
 	// Leave active sandbox first so we can check/delete it
 	if (SandboxModel->HasActiveSandbox())
 	{
 		FString ActiveSandboxPath = SandboxModel->GetActiveSandboxPath();
-		UE_LOG(LogSandboxCleanup, Verbose, TEXT("Leaving active sandbox to check for cleanup: %s"), *ActiveSandboxPath);
+		UE_LOGF(LogSandboxCleanup, Verbose, "Leaving active sandbox to check for cleanup: %ls", *ActiveSandboxPath);
 		SandboxModel->LeaveSandbox();
 	}
 
@@ -58,7 +58,7 @@ void FShutdownCleanupHandler::OnEnginePreExit()
 		// Check if sandbox is empty
 		if (!HasFileChanges(Info.SandboxRoot))
 		{
-			UE_LOG(LogSandboxCleanup, Log, TEXT("Deleting empty sandbox: %s (Path: %s)"), *Info.Name, *Info.SandboxRoot);
+			UE_LOGF(LogSandboxCleanup, Log, "Deleting empty sandbox: %ls (Path: %ls)", *Info.Name, *Info.SandboxRoot);
 
 			// Delete sandbox
 			SandboxModel->DeleteSandbox(Info.SandboxRoot);
@@ -68,11 +68,11 @@ void FShutdownCleanupHandler::OnEnginePreExit()
 
 	if (DeletedCount > 0)
 	{
-		UE_LOG(LogSandboxCleanup, Log, TEXT("Cleanup complete: Deleted %d empty sandbox(es)"), DeletedCount);
+		UE_LOGF(LogSandboxCleanup, Log, "Cleanup complete: Deleted %d empty sandbox(es)", DeletedCount);
 	}
 	else
 	{
-		UE_LOG(LogSandboxCleanup, Log, TEXT("Cleanup complete: No empty sandboxes found"));
+		UE_LOGF(LogSandboxCleanup, Log, "Cleanup complete: No empty sandboxes found");
 	}
 }
 

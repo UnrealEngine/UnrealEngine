@@ -264,7 +264,7 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateNewControlRigAsset(UCont
 	FString DesiredAssetPath = FString::Printf(TEXT("%s/%s_Asset"), *AssetPath, *BlueprintName);
 
 	UControlRigRuntimeAsset* NewAsset =  CreateNewControlRigAsset(DesiredAssetPath, InBlueprint->IsModularRig());
-	UE_LOG(LogRigVM, Display, TEXT("Created asset %s"), *NewAsset->GetPackage()->GetPathName());
+	UE_LOGF(LogRigVM, Display, "Created asset %ls", *NewAsset->GetPackage()->GetPathName());
 
 	UControlRigBlueprint::CopyBlueprintToAsset(InBlueprint, NewAsset);
 	
@@ -289,7 +289,7 @@ UControlRigRuntimeAsset* FControlRigAssetActions::CreateControlRigFromSkeletalMe
 	}
 	else
 	{
-		UE_LOG(LogControlRigEditor, Error, TEXT("CreateControlRigFromSkeletalMeshOrSkeleton: Provided object has to be a SkeletalMesh or Skeleton."));
+		UE_LOGF(LogControlRigEditor, Error, "CreateControlRigFromSkeletalMeshOrSkeleton: Provided object has to be a SkeletalMesh or Skeleton.");
 		return nullptr;
 	}
 

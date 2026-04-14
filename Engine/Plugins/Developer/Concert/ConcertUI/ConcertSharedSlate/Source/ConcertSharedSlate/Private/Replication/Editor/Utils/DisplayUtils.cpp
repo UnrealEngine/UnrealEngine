@@ -84,7 +84,7 @@ namespace UE::ConcertSharedSlate::DisplayUtils
 
 			// TODO: Check redirectors
 			// It was not a Blueprint - the class was most likely removed
-			UE_LOG(LogConcert, Error, TEXT("Failed to get display name for unknown class \"%s\""), *ClassPath.ToString());
+			UE_LOGF(LogConcert, Error, "Failed to get display name for unknown class \"%ls\"", *ClassPath.ToString());
 		}
 		
 		return FText::FromName(NAME_None);

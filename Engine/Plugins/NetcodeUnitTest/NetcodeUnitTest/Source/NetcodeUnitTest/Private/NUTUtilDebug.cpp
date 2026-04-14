@@ -203,7 +203,7 @@ bool FProcessEventHookBase::InternalProcessEventHook(AActor* Actor, UFunction* F
 #if 0
 void FScopedProcessEventLog::ProcessEventHook(AActor* Actor, UFunction* Function, void* Parameters)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("FScopedProcessEventLog: Actor: %s, Function: %s"),
+	UE_LOGF(LogUnitTest, Log, "FScopedProcessEventLog: Actor: %ls, Function: %ls",
 			(Actor != nullptr ? *Actor->GetName() : TEXT("nullptr")),
 			*Function->GetName());
 }
@@ -247,7 +247,7 @@ void FNUTStackTrace::AddTrace(bool bLogAdd/*=false*/)
 	{
 		if (bLogAdd)
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Adding stack trace for TraceName '%s'."), *TraceName);
+			UE_LOGF(LogUnitTest, Log, "Adding stack trace for TraceName '%ls'.", *TraceName);
 		}
 
 		Tracker.CaptureStackTrace(TRACE_IGNORE_DEPTH + IgnoreDepthOffset);
@@ -256,7 +256,7 @@ void FNUTStackTrace::AddTrace(bool bLogAdd/*=false*/)
 
 void FNUTStackTrace::Dump(bool bKeepTraceHistory/*=false*/)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("Dumping tracked stack traces for TraceName '%s':"), *TraceName);
+	UE_LOGF(LogUnitTest, Log, "Dumping tracked stack traces for TraceName '%ls':", *TraceName);
 
 	Tracker.DumpStackTraces(0, *GLog);
 
@@ -308,7 +308,7 @@ void FStackTraceManager::Disable(FString TraceName)
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Trace disable: No trace tracking found for TraceName '%s'."), *TraceName);
+		UE_LOGF(LogUnitTest, Log, "Trace disable: No trace tracking found for TraceName '%ls'.", *TraceName);
 	}
 }
 
@@ -356,7 +356,7 @@ void FStackTraceManager::Dump(FString TraceName, bool bKeepTraceHistory/*=false*
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("No trace tracking found for TraceName '%s'."), *TraceName);
+		UE_LOGF(LogUnitTest, Log, "No trace tracking found for TraceName '%ls'.", *TraceName);
 	}
 }
 
@@ -371,13 +371,13 @@ void FStackTraceManager::Clear(FString TraceName)
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("No trace tracking found for TraceName '%s'."), *TraceName);
+		UE_LOGF(LogUnitTest, Log, "No trace tracking found for TraceName '%ls'.", *TraceName);
 	}
 }
 
 void FStackTraceManager::DumpAll(bool bKeepTraceHistory/*=false*/, bool bKeepTracking/*=true*/)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("Dumping all tracked stack traces:"));
+	UE_LOGF(LogUnitTest, Log, "Dumping all tracked stack traces:");
 
 	for (TMap<FString, FNUTStackTrace*>::TIterator It=Traces.CreateIterator(); It; ++It)
 	{
@@ -402,7 +402,7 @@ void FStackTraceManager::TraceAndDump(FString TraceName)
 
 	if (Trace == nullptr || Trace->IsTrackingEnabled())
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Dumping once-off stack trace for TraceName '%s':"), *TraceName);
+		UE_LOGF(LogUnitTest, Log, "Dumping once-off stack trace for TraceName '%ls':", *TraceName);
 
 		FStackTracker TempTracker(nullptr, nullptr, nullptr, true);
 
@@ -548,13 +548,13 @@ void FLogTraceManager::AddLogTrace(FString LogLine, ELogTraceFlags TraceFlags)
 
 	if (!bPartial && !EnumHasAnyFlags(TraceFlags, ELogTraceFlags::Full))
 	{
-		UE_LOG(LogUnitTest, Warning, TEXT("AddLogTrace: Should specify either ELogTraceFlags::Full or ELogTraceFlags::Partial. Enabling 'Full'."));
+		UE_LOGF(LogUnitTest, Warning, "AddLogTrace: Should specify either ELogTraceFlags::Full or ELogTraceFlags::Partial. Enabling 'Full'.");
 
 		TraceFlags |= ELogTraceFlags::Full;
 	}
 	else if (bPartial && EnumHasAnyFlags(TraceFlags, ELogTraceFlags::Full))
 	{
-		UE_LOG(LogUnitTest, Warning, TEXT("AddLogTrace: Specified both ELogTraceFlags::Full and ELogTraceFlags::Partial. Defaulting to 'Partial'."));
+		UE_LOGF(LogUnitTest, Warning, "AddLogTrace: Specified both ELogTraceFlags::Full and ELogTraceFlags::Partial. Defaulting to 'Partial'.");
 
 		TraceFlags &= ~ELogTraceFlags::Full;
 	}
@@ -562,7 +562,7 @@ void FLogTraceManager::AddLogTrace(FString LogLine, ELogTraceFlags TraceFlags)
 	const bool bDumpTrace = EnumHasAnyFlags(TraceFlags, ELogTraceFlags::DumpTrace);
 	const bool bDebugTrace = EnumHasAnyFlags(TraceFlags, ELogTraceFlags::Debug);
 
-	UE_LOG(LogUnitTest, Log, TEXT("Adding %slog trace for line: %s (DumpTrace: %i, Debug: %i)"),
+	UE_LOGF(LogUnitTest, Log, "Adding %lslog trace for line: %ls (DumpTrace: %i, Debug: %i)",
 			(bPartial ? TEXT("partial ") : TEXT("")), ToCStr(LogLine), (int32)bDumpTrace, (int32)bDebugTrace);
 
 
@@ -599,13 +599,13 @@ void FLogTraceManager::AddLogTrace(FString LogLine, ELogTraceFlags TraceFlags)
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Warning, TEXT("Error adding log trace, GLogHookManager is not set."));
+		UE_LOGF(LogUnitTest, Warning, "Error adding log trace, GLogHookManager is not set.");
 	}
 }
 
 void FLogTraceManager::ClearLogTrace(FString LogLine, bool bDump/*=true*/)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("Clearing log trace for line: %s"), ToCStr(LogLine));
+	UE_LOGF(LogUnitTest, Log, "Clearing log trace for line: %ls", ToCStr(LogLine));
 
 	FLogHookID HookID = INDEX_NONE;
 
@@ -627,7 +627,7 @@ void FLogTraceManager::ClearLogTrace(FString LogLine, bool bDump/*=true*/)
 
 void FLogTraceManager::ClearAll(bool bDump/*=false*/)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("Clearing all log traces."));
+	UE_LOGF(LogUnitTest, Log, "Clearing all log traces.");
 
 	if (bDump)
 	{
@@ -641,7 +641,7 @@ void FLogTraceManager::ClearAll(bool bDump/*=false*/)
 			}
 			else
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("No stack traces for log trace: %s"), ToCStr(CurLogLine));
+				UE_LOGF(LogUnitTest, Log, "No stack traces for log trace: %ls", ToCStr(CurLogLine));
 			}
 		}
 	}
@@ -677,7 +677,7 @@ void FLogCommandManager::AddLogCommand(FString LogLine, FString Command)
 {
 	if (GLogHookManager != nullptr)
 	{
-		UE_LOG(LogUnitTest, Log, TEXT("Adding log command '%s' for line: %s"), ToCStr(Command), ToCStr(LogLine));
+		UE_LOGF(LogUnitTest, Log, "Adding log command '%ls' for line: %ls", ToCStr(Command), ToCStr(LogLine));
 
 		FLogHook HookFunc = [Command](const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category)
 			{
@@ -694,7 +694,7 @@ void FLogCommandManager::AddLogCommand(FString LogLine, FString Command)
 	}
 	else
 	{
-		UE_LOG(LogUnitTest, Warning, TEXT("Error adding log command, GLogHookManager is not set."));
+		UE_LOGF(LogUnitTest, Warning, "Error adding log command, GLogHookManager is not set.");
 	}
 }
 
@@ -773,13 +773,13 @@ void FLogStackTraceManager::AddLogTrace(FString LogLine, ELogTraceFlags TraceFla
 
 	if (!bPartial && !EnumHasAnyFlags(TraceFlags, ELogTraceFlags::Full))
 	{
-		UE_LOG(LogUnitTest, Warning, TEXT("AddLogTrace: Should specify either ELogTraceFlags::Full or ELogTraceFlags::Partial. Enabling 'Full'."));
+		UE_LOGF(LogUnitTest, Warning, "AddLogTrace: Should specify either ELogTraceFlags::Full or ELogTraceFlags::Partial. Enabling 'Full'.");
 
 		TraceFlags |= ELogTraceFlags::Full;
 	}
 	else if (bPartial && EnumHasAnyFlags(TraceFlags, ELogTraceFlags::Full))
 	{
-		UE_LOG(LogUnitTest, Warning, TEXT("AddLogTrace: Specified both ELogTraceFlags::Full and ELogTraceFlags::Partial. Defaulting to 'Partial'."));
+		UE_LOGF(LogUnitTest, Warning, "AddLogTrace: Specified both ELogTraceFlags::Full and ELogTraceFlags::Partial. Defaulting to 'Partial'.");
 
 		TraceFlags &= ~ELogTraceFlags::Full;
 	}
@@ -787,7 +787,7 @@ void FLogStackTraceManager::AddLogTrace(FString LogLine, ELogTraceFlags TraceFla
 	const bool bDumpTrace = EnumHasAnyFlags(TraceFlags, ELogTraceFlags::DumpTrace);
 	const bool bDebugTrace = EnumHasAnyFlags(TraceFlags, ELogTraceFlags::Debug);
 
-	UE_LOG(LogUnitTest, Log, TEXT("Adding %slog trace for line: %s (DumpTrace: %i, Debug: %i)"),
+	UE_LOGF(LogUnitTest, Log, "Adding %lslog trace for line: %ls (DumpTrace: %i, Debug: %i)",
 			(bPartial ? TEXT("partial ") : TEXT("")), *LogLine, (int32)bDumpTrace, (int32)bDebugTrace);
 
 	// Add the log hook, if not active already
@@ -826,7 +826,7 @@ void FLogStackTraceManager::AddLogTrace(FString LogLine, ELogTraceFlags TraceFla
 
 void FLogStackTraceManager::ClearLogTrace(FString LogLine, bool bDump/*=true*/)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("Clearing log trace for line: %s"), *LogLine);
+	UE_LOGF(LogUnitTest, Log, "Clearing log trace for line: %ls", *LogLine);
 
 	auto MatchLogLine =
 		[&](const FLogTraceEntry& CurEntry)
@@ -868,7 +868,7 @@ void FLogStackTraceManager::ClearLogTrace(FString LogLine, bool bDump/*=true*/)
 
 void FLogStackTraceManager::ClearAll(bool bDump/*=false*/)
 {
-	UE_LOG(LogUnitTest, Log, TEXT("Clearing all log traces."));
+	UE_LOGF(LogUnitTest, Log, "Clearing all log traces.");
 
 	if (bDump)
 	{
@@ -880,7 +880,7 @@ void FLogStackTraceManager::ClearAll(bool bDump/*=false*/)
 			}
 			else
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("No stack traces for log trace: %s"), *CurEntry.LogLine);
+				UE_LOGF(LogUnitTest, Log, "No stack traces for log trace: %ls", *CurEntry.LogLine);
 			}
 		}
 
@@ -892,7 +892,7 @@ void FLogStackTraceManager::ClearAll(bool bDump/*=false*/)
 			}
 			else
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("No stack traces for (partial) log trace: %s"), *CurEntry.LogLine);
+				UE_LOGF(LogUnitTest, Log, "No stack traces for (partial) log trace: %ls", *CurEntry.LogLine);
 			}
 		}
 	}

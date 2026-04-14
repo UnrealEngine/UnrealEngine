@@ -109,9 +109,9 @@ void FMemoryExporter::MakeColumnList(const FString& InColumnsString, TArray<FNam
 	// Provide some hints of malformed list of columns (the white space case)
 	if (InColumnsString.StartsWith(TEXT(",")) || InColumnsString.EndsWith(TEXT(",")))
 	{
-		UE_LOG(LogMemoryExporter, Warning, TEXT("Column list has leading/trailing comma: '%s'"), *InColumnsString);
-		UE_LOG(LogMemoryExporter, Warning,
-			TEXT("Check you didn't separate the list of columns with white spaces or remove extra commas."));
+		UE_LOGF(LogMemoryExporter, Warning, "Column list has leading/trailing comma: '%ls'", *InColumnsString);
+		UE_LOGF(LogMemoryExporter, Warning,
+			"Check you didn't separate the list of columns with white spaces or remove extra commas.");
 	}
 
 	for (const FString& ColumnWildcard : Columns)
@@ -138,20 +138,20 @@ void FMemoryExporter::MakeColumnList(const FString& InColumnsString, TArray<FNam
 
 int32 FMemoryExporter::ExportMemoryAllocsAsText(FExportMemoryAllocsParams& Params)
 {
-	UE_LOG(LogMemoryExporter, Log, TEXT("Memory Exporter Started"));
-	UE_LOG(LogMemoryExporter, Log, TEXT("Rule: %s"), LexToString(Params.Rule));
-	UE_LOG(LogMemoryExporter, Log, TEXT("Output CSV file will be saved at: %s"), *Params.OutputPathName);
-	UE_LOG(LogMemoryExporter, Log, TEXT("Time Markers: A=%.2f, B=%.2f, C=%.2f, D=%.2f"),
+	UE_LOGF(LogMemoryExporter, Log, "Memory Exporter Started");
+	UE_LOGF(LogMemoryExporter, Log, "Rule: %ls", LexToString(Params.Rule));
+	UE_LOGF(LogMemoryExporter, Log, "Output CSV file will be saved at: %ls", *Params.OutputPathName);
+	UE_LOGF(LogMemoryExporter, Log, "Time Markers: A=%.2f, B=%.2f, C=%.2f, D=%.2f",
 		Params.TimeA, Params.TimeB, Params.TimeC, Params.TimeD);
 
-	UE_LOG(LogMemoryExporter, Log, TEXT("Querying allocations..."));
+	UE_LOGF(LogMemoryExporter, Log, "Querying allocations...");
 	TArray<const TraceServices::IAllocationsProvider::FAllocation*> Allocations;
 	if (!QueryAllocations(Params, Allocations))
 	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Failed to query allocations"));
+		UE_LOGF(LogMemoryExporter, Error, "Failed to query allocations");
 		return -1;
 	}
-	UE_LOG(LogMemoryExporter, Log, TEXT("Found %d allocations"), Allocations.Num());
+	UE_LOGF(LogMemoryExporter, Log, "Found %d allocations", Allocations.Num());
 
 	// Determine what columns to export
 	TArray<FName> ExportColumns;
@@ -159,12 +159,12 @@ int32 FMemoryExporter::ExportMemoryAllocsAsText(FExportMemoryAllocsParams& Param
 	{
 		InitDefaultColumns();
 		ExportColumns = DefaultColumns;
-		UE_LOG(LogMemoryExporter, Log, TEXT("Using all %d columns available by default"), ExportColumns.Num());
+		UE_LOGF(LogMemoryExporter, Log, "Using all %d columns available by default", ExportColumns.Num());
 	}
 	else
 	{
 		MakeColumnList(Params.Columns, ExportColumns);
-		UE_LOG(LogMemoryExporter, Log, TEXT("Using the %d columns passed in -Columns: %s"),
+		UE_LOGF(LogMemoryExporter, Log, "Using the %d columns passed in -Columns: %ls",
 			ExportColumns.Num(), *Params.Columns);
 	}
 
@@ -172,13 +172,13 @@ int32 FMemoryExporter::ExportMemoryAllocsAsText(FExportMemoryAllocsParams& Param
 	if (Params.MaxResults > 0 && Allocations.Num() > Params.MaxResults)
 	{
 		Allocations.SetNum(Params.MaxResults);
-		UE_LOG(LogMemoryExporter, Log, TEXT("Export limited by the user to %d allocations"), Params.MaxResults);
+		UE_LOGF(LogMemoryExporter, Log, "Export limited by the user to %d allocations", Params.MaxResults);
 	}
 
 	// Write the CSV/TSV file
 	if (!ExportAllocations(Params.OutputPathName, Allocations, ExportColumns))
 	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Failed to write CSV"));
+		UE_LOGF(LogMemoryExporter, Error, "Failed to write CSV");
 		return -1;
 	}
 
@@ -195,13 +195,13 @@ bool FMemoryExporter::QueryAllocations(const FExportMemoryAllocsParams& Params, 
 	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(Session);
 	if (!AllocationsProvider)
 	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Nullptr: AllocationsProvider not available"));
+		UE_LOGF(LogMemoryExporter, Error, "Nullptr: AllocationsProvider not available");
 		return false;
 	}
 	TraceServices::FProviderReadScopeLock ProviderReadLock(*AllocationsProvider);
 	if (!AllocationsProvider->IsInitialized())
 	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("AllocationsProvider exists but not initialized"));
+		UE_LOGF(LogMemoryExporter, Error, "AllocationsProvider exists but not initialized");
 		return false;
 	}
 
@@ -227,7 +227,7 @@ bool FMemoryExporter::QueryAllocations(const FExportMemoryAllocsParams& Params, 
 			if (Result)
 			{
 				const int NumAllocations = Result->Num();
-				UE_LOG(LogMemoryExporter, Log, TEXT("Batch %d: %d allocations"), BatchCount, NumAllocations);
+				UE_LOGF(LogMemoryExporter, Log, "Batch %d: %d allocations", BatchCount, NumAllocations);
 				for (int i = 0; i < NumAllocations; ++i)
 				{
 					OutAllocations.Add(Result->Get(i));
@@ -240,7 +240,7 @@ bool FMemoryExporter::QueryAllocations(const FExportMemoryAllocsParams& Params, 
 		// Handle time out with an arbitrarily big number for BatchCount
 		if (BatchCount > 10000)
 		{
-			UE_LOG(LogMemoryExporter, Error, TEXT("Query timeout after %d batches iterated"), BatchCount);
+			UE_LOGF(LogMemoryExporter, Error, "Query timeout after %d batches iterated", BatchCount);
 			AllocationsProvider->CancelQuery(QueryHandle);
 			return false;
 		}
@@ -478,7 +478,7 @@ bool FMemoryExporter::ExportAllocations(
 	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(Session);
 	if (!AllocationsProvider)
 	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("AllocationsProvider not available"));
+		UE_LOGF(LogMemoryExporter, Error, "AllocationsProvider not available");
 		return false;
 	}
 
@@ -514,7 +514,7 @@ bool FMemoryExporter::ExportAllocations(
 	TUniquePtr<IFileHandle> ExportFileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FilePath));
 	if (!ExportFileHandle)
 	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Failed to open file for writing: %s"), *FilePath);
+		UE_LOGF(LogMemoryExporter, Error, "Failed to open file for writing: %ls", *FilePath);
 		return false;
 	}
 	bool bIsCSV = FilePath.EndsWith(TEXT(".csv"));
@@ -584,7 +584,7 @@ bool FMemoryExporter::ExportAllocations(
 			StepProgressStopwatch.Stop();
 			const double Duration = StepProgressStopwatch.GetAccumulatedTime();
 			const double AllocsPerSecond = (double)(NumWrittenAllocations - StepNumWrittenAllocations) / Duration;
-			UE_LOG(LogMemoryExporter, Log, TEXT("Export progress: %i%% (%u / %u) -> %.0f allocs/s"), RoundedProgress, NumWrittenAllocations, NumAllocations, AllocsPerSecond);
+			UE_LOGF(LogMemoryExporter, Log, "Export progress: %i%% (%u / %u) -> %.0f allocs/s", RoundedProgress, NumWrittenAllocations, NumAllocations, AllocsPerSecond);
 			StepNumWrittenAllocations = NumWrittenAllocations;
 			StepProgress = RoundedProgress;
 			StepProgressStopwatch.Restart();
@@ -599,7 +599,7 @@ bool FMemoryExporter::ExportAllocations(
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	const double TotalAllocsPerSecond = (double)NumWrittenAllocations / TotalTime;
-	UE_LOG(LogMemoryExporter, Log, TEXT("Exported %d allocations to file in %.3fs (\"%s\") -> %.0f allocs/s"), NumWrittenAllocations, TotalTime, *FilePath, TotalAllocsPerSecond);
+	UE_LOGF(LogMemoryExporter, Log, "Exported %d allocations to file in %.3fs (\"%ls\") -> %.0f allocs/s", NumWrittenAllocations, TotalTime, *FilePath, TotalAllocsPerSecond);
 
 	return true;
 }
@@ -773,7 +773,7 @@ bool FMemoryExporter::FindBookmarkByName(const FString& BookmarkName, double& Ou
 	const uint64 TotalBookmarks = BookmarkProvider.GetBookmarkCount();
 	if (TotalBookmarks == 0)
 	{
-		UE_LOG(LogMemoryExporter, Warning, TEXT("No bookmarks found in trace"));
+		UE_LOGF(LogMemoryExporter, Warning, "No bookmarks found in trace");
 		return false;
 	}
 
@@ -793,11 +793,11 @@ bool FMemoryExporter::FindBookmarkByName(const FString& BookmarkName, double& Ou
 
 	if (BookmarkExists)
 	{
-		UE_LOG(LogMemoryExporter, Log, TEXT("Found bookmark '%s' at time %.3f"), *BookmarkName, OutTime);
+		UE_LOGF(LogMemoryExporter, Log, "Found bookmark '%ls' at time %.3f", *BookmarkName, OutTime);
 	}
 	else
 	{
-		UE_LOG(LogMemoryExporter, Warning, TEXT("Bookmark '%s' not found"), *BookmarkName);
+		UE_LOGF(LogMemoryExporter, Warning, "Bookmark '%ls' not found", *BookmarkName);
 	}
 
 	return BookmarkExists;

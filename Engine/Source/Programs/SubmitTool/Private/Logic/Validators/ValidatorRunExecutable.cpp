@@ -48,7 +48,7 @@ void FValidatorRunExecutable::ParseDefinition(const FString& InDefinition)
 
 	if(!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
 		FModelInterface::SetErrorState();
 	}
 }
@@ -277,8 +277,8 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, FStr
 		ProcessesData[ProcessId].WarningList.Add(FormattedMessage);
 		WarningListCache.Add(FormattedMessage);
 
-		UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMessage);
-		UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMessage);
+		UE_LOGF(LogValidatorsResult, Warning, "%ls", *FormattedMessage);
+		UE_LOGF(LogValidators, Warning, "%ls", *FormattedMessage);
 
 		// Handle telemetry message in the game thread for this warning
 		UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FormattedMessage]() mutable
@@ -291,7 +291,7 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, FStr
 	}
 	else
 	{
-		UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMessage);
+		UE_LOGF(LogValidators, Log, "%ls", *FormattedMessage);
 	}
 }
 
@@ -387,7 +387,7 @@ void FValidatorRunExecutable::OnProcessComplete(const FString& ProcessId, int32 
 
 	if(Success)
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s] [%s] Task process succeded (Exit code %d)"), *GetValidatorName(), *ProcessId, ReturnCode);
+		UE_LOGF(LogValidators, Log, "[%ls] [%ls] Task process succeded (Exit code %d)", *GetValidatorName(), *ProcessId, ReturnCode);
 	}
 	else
 	{
@@ -451,7 +451,7 @@ void FValidatorRunExecutable::Tick(float DeltaTime)
 						if (ProcessStarted)
 						{
 							TRACE_BEGIN_REGION(*Process.GetProcessName(), TEXT("Processes"));
-							UE_LOG(LogValidators, Log, TEXT("[%s] [%s] %s"), *GetValidatorName(), *Process.GetProcessName(), TEXT("Task process started."));
+							UE_LOGF(LogValidators, Log, "[%ls] [%ls] %ls", *GetValidatorName(), *Process.GetProcessName(), TEXT("Task process started."));
 						}
 						else
 						{
@@ -523,24 +523,24 @@ bool FValidatorRunExecutable::DoesExecutableNeedBuilding() const
 		{
 			if (!VersionInfo.BuildUrl.IsEmpty())
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] BuildVersion info for '%s' indicates that it is a precompiled binary"), *ValidatorName, *ExeDefinition->ExecutablePath);
+				UE_LOGF(LogValidators, Log, "[%ls] BuildVersion info for '%ls' indicates that it is a precompiled binary", *ValidatorName, *ExeDefinition->ExecutablePath);
 				return false;
 			}
 			else
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] BuildVersion info for '%s' indicates that it was built locally"), *ValidatorName, *ExeDefinition->ExecutablePath);
+				UE_LOGF(LogValidators, Log, "[%ls] BuildVersion info for '%ls' indicates that it was built locally", *ValidatorName, *ExeDefinition->ExecutablePath);
 				return true;
 			}
 		}
 		else
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] Failed to retrieve BuildVersion info for '%s', assuming that it was locally built"), *ValidatorName, *ExeDefinition->ExecutablePath);
+			UE_LOGF(LogValidators, Warning, "[%ls] Failed to retrieve BuildVersion info for '%ls', assuming that it was locally built", *ValidatorName, *ExeDefinition->ExecutablePath);
 			return true;
 		}
 	}
 	else
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s] Failed to find '%s', so it will need to be built locally"), *ValidatorName, *ExeDefinition->ExecutablePath);
+		UE_LOGF(LogValidators, Log, "[%ls] Failed to find '%ls', so it will need to be built locally", *ValidatorName, *ExeDefinition->ExecutablePath);
 		return true;
 	}
 }

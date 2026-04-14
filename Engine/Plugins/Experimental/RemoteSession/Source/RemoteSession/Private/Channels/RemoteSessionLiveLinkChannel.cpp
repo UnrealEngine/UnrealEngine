@@ -65,7 +65,7 @@ void FRemoteSessionLiveLinkChannel::SendLiveLinkHello(const FStringView InSubjec
 		Msg->Write(TEXT("SubjectName"), *FString(InSubjectName));
 		Connection->SendPacket(Msg);
 
-		UE_LOG(LogRemoteSession, Log, TEXT("Sent LiveLinkHello for %s"), *FString(InSubjectName));
+		UE_LOGF(LogRemoteSession, Log, "Sent LiveLinkHello for %ls", *FString(InSubjectName));
     }
 }
 
@@ -76,7 +76,7 @@ void FRemoteSessionLiveLinkChannel::ReceiveLiveLinkHello(IBackChannelPacket& Mes
 
     AsyncTask(ENamedThreads::GameThread, [SubjectName]
 	{
-		UE_LOG(LogRemoteSession, Log, TEXT("Received LiveLinkHello for %s"), *FString(SubjectName));
+		UE_LOGF(LogRemoteSession, Log, "Received LiveLinkHello for %ls", *FString(SubjectName));
 
 		#if 0
 		IModularFeatures& ModularFeatures = IModularFeatures::Get();

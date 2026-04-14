@@ -192,7 +192,7 @@ namespace GenerateStaticMeshLODAssetLocals
 		Info.ExpireDuration = 5.0f;
 		FSlateNotificationManager::Get().AddNotification(Info);
 
-		UE_LOG(LogTemp, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogTemp, Warning, "%ls", *Message);
 	}
 }
 

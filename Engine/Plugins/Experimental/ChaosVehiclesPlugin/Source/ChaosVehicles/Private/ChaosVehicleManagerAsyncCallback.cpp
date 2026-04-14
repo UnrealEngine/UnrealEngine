@@ -152,7 +152,7 @@ TUniquePtr<FChaosVehicleAsyncOutput> FChaosVehicleAsyncInput::Simulate(UWorld* W
 {
 	TUniquePtr<FChaosVehicleAsyncOutput> Output = MakeUnique<FChaosVehicleAsyncOutput>();
 
-	//UE_LOG(LogChaos, Warning, TEXT("Vehicle Physics Thread Tick %f"), DeltaSeconds);
+	//UE_LOGF(LogChaos, Warning, "Vehicle Physics Thread Tick %f", DeltaSeconds);
 
 	//support nullptr because it allows us to go wide on filling the async inputs
 	if (Proxy == nullptr)

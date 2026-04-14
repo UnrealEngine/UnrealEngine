@@ -82,21 +82,21 @@ void FSubmitToolEditorModule::RegisterSubmitOverrideDelegate(const USubmitToolEd
 	ISourceControlWindowsModule& SourceControlWindowsModule = ISourceControlWindowsModule::Get();
 	if (!SourceControlWindowsModule.SubmitOverrideDelegate.IsBound())
 	{
-		UE_LOG(LogSubmitToolEditor, Display, TEXT("Registering SubmitTool to handle submissions from the editor"));
+		UE_LOGF(LogSubmitToolEditor, Display, "Registering SubmitTool to handle submissions from the editor");
 
 		if (InSettings->SubmitToolPath.IsEmpty())
 		{
-			UE_LOG(LogSubmitToolEditor, Error, TEXT("Submit Tool path is empty: '%s'"), *InSettings->SubmitToolPath);
+			UE_LOGF(LogSubmitToolEditor, Error, "Submit Tool path is empty: '%ls'", *InSettings->SubmitToolPath);
 			return;
 		}
 
 		if (InSettings->SubmitToolArguments.IsEmpty())
 		{
-			UE_LOG(LogSubmitToolEditor, Error, TEXT("Submit Tool Args are empty: '%s'"), *InSettings->SubmitToolArguments);
+			UE_LOGF(LogSubmitToolEditor, Error, "Submit Tool Args are empty: '%ls'", *InSettings->SubmitToolArguments);
 			return;
 		}
 
-		UE_LOG(LogSubmitToolEditor, Display, TEXT("Registering Submit Tool with Path:'%s' and Args: '%s'"), *InSettings->SubmitToolPath, *InSettings->SubmitToolArguments);
+		UE_LOGF(LogSubmitToolEditor, Display, "Registering Submit Tool with Path:'%ls' and Args: '%ls'", *InSettings->SubmitToolPath, *InSettings->SubmitToolArguments);
 		ISourceControlWindowsModule::Get().CanSubmitOverrideDelegate.BindRaw(this, &FSubmitToolEditorModule::OnCanSubmitToolOverrideCallback);
 		ISourceControlWindowsModule::Get().SubmitOverrideDelegate.BindRaw(this, &FSubmitToolEditorModule::OnSubmitToolOverrideCallback);
 	}
@@ -108,7 +108,7 @@ void FSubmitToolEditorModule::UnregisterSubmitOverrideDelegate()
 
 	if (SourceControlModule != nullptr && SourceControlModule->SubmitOverrideDelegate.IsBound())
 	{
-		UE_LOG(LogSubmitToolEditor, Display, TEXT("Unregistering Submit Tool."));
+		UE_LOGF(LogSubmitToolEditor, Display, "Unregistering Submit Tool.");
 		SourceControlModule->SubmitOverrideDelegate.Unbind();
 	}
 }
@@ -163,13 +163,13 @@ FSubmitOverrideReply FSubmitToolEditorModule::OnSubmitToolOverrideCallback(const
 
 	if (!FPaths::FileExists(NormalizedPath) && !FPaths::DirectoryExists(NormalizedPath))
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("The path is invalid: file does not exist - '%s'"), *NormalizedPath);
+		UE_LOGF(LogSubmitToolEditor, Error, "The path is invalid: file does not exist - '%ls'", *NormalizedPath);
 		return Settings->bForceSubmitTool ? FSubmitOverrideReply::Error : FSubmitOverrideReply::ProviderNotSupported;
 	}
 
 	if (!FPaths::FileExists(NormalizedPath) && !FPaths::DirectoryExists(NormalizedPath))
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("The path is invalid: file does not exist - '%s'"), *NormalizedPath);		
+		UE_LOGF(LogSubmitToolEditor, Error, "The path is invalid: file does not exist - '%ls'", *NormalizedPath);		
 		return Settings->bForceSubmitTool ? FSubmitOverrideReply::Error : FSubmitOverrideReply::ProviderNotSupported;
 	}
 
@@ -185,7 +185,7 @@ FSubmitOverrideReply FSubmitToolEditorModule::OnSubmitToolOverrideCallback(const
 		return InvokeSubmitTool(SourceControlProvider, NormalizedPath, Settings->SubmitToolArguments, InParameters.Description, InParameters.ToSubmit.GetSubtype<TArray<FString>>());
 	}
 
-	UE_LOG(LogSubmitToolEditor, Error, TEXT("The parameter is invalid: it does not contains and identifier nor a list of files"));
+	UE_LOGF(LogSubmitToolEditor, Error, "The parameter is invalid: it does not contains and identifier nor a list of files");
 	return FSubmitOverrideReply::Error;
 }
 
@@ -193,7 +193,7 @@ FSubmitOverrideReply FSubmitToolEditorModule::InvokeSubmitTool(ISourceControlPro
 {
 	if (InIdentifier.IsEmpty())
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("Identifier was empty."));
+		UE_LOGF(LogSubmitToolEditor, Error, "Identifier was empty.");
 		return FSubmitOverrideReply::Error;
 	}
 
@@ -259,12 +259,12 @@ FSubmitOverrideReply FSubmitToolEditorModule::InvokeSubmitTool(ISourceControlPro
 		.Replace(TEXT("$(Changelist)"), *InIdentifier)
 		.Replace(TEXT("$(RootDir)"), *WorkspacePath);
 
-	UE_LOG(LogSubmitToolEditor, Display, TEXT("Invoking submit tool: '%s %s'"), *InPath, *SubstitutedArgs);
+	UE_LOGF(LogSubmitToolEditor, Display, "Invoking submit tool: '%ls %ls'", *InPath, *SubstitutedArgs);
 	SubmitToolProcHandle = FPlatformProcess::CreateProc(*InPath, *SubstitutedArgs, true, false, false, nullptr, 0, nullptr, nullptr, nullptr);
 
 	if (!SubmitToolProcHandle.IsValid())
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("Submit Tool could not be launched."));
+		UE_LOGF(LogSubmitToolEditor, Error, "Submit Tool could not be launched.");
 		return FSubmitOverrideReply::Error;
 	}
 
@@ -282,7 +282,7 @@ bool FSubmitToolEditorModule::IsPerforceProvider() const
 		return true;
 	}
 
-	UE_LOG(LogSubmitToolEditor, Warning, TEXT("Current Provider is not supported for Submit Tool: '%s', Using the regular editor source control flow"), *SourceControlProvider.GetName().ToString());
+	UE_LOGF(LogSubmitToolEditor, Warning, "Current Provider is not supported for Submit Tool: '%ls', Using the regular editor source control flow", *SourceControlProvider.GetName().ToString());
 	return false;
 }
 
@@ -293,28 +293,28 @@ bool FSubmitToolEditorModule::GetPerforceParameter(ISourceControlProvider& InPro
 	FString* Port = Status.Find(ISourceControlProvider::EStatus::Port);
 	if (Port == nullptr || Port->IsEmpty())
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("Could not get a Port from ISourceControlProvider's status"));
+		UE_LOGF(LogSubmitToolEditor, Error, "Could not get a Port from ISourceControlProvider's status");
 		return false;
 	}
 
 	FString* User = Status.Find(ISourceControlProvider::EStatus::User);
 	if (User == nullptr || User->IsEmpty())
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("Could not get a User from ISourceControlProvider's status"));
+		UE_LOGF(LogSubmitToolEditor, Error, "Could not get a User from ISourceControlProvider's status");
 		return false;
 	}
 
 	FString* Client = Status.Find(ISourceControlProvider::EStatus::Client);
 	if (Client == nullptr || Client->IsEmpty())
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("Could not get a Client from ISourceControlProvider's status"));
+		UE_LOGF(LogSubmitToolEditor, Error, "Could not get a Client from ISourceControlProvider's status");
 		return false;
 	}
 
 	FString* WorkspaceRoot = Status.Find(ISourceControlProvider::EStatus::WorkspacePath);
 	if (WorkspaceRoot == nullptr || WorkspaceRoot->IsEmpty())
 	{
-		UE_LOG(LogSubmitToolEditor, Error, TEXT("Could not get a the Workspace Path ISourceControlProvider's status"));
+		UE_LOGF(LogSubmitToolEditor, Error, "Could not get a the Workspace Path ISourceControlProvider's status");
 		return false;
 	}
 
@@ -344,7 +344,7 @@ bool FSubmitToolEditorModule::EditChangelistDescription(ISourceControlProvider& 
 
 	if (!ChangeListState.IsValid())
 	{
-		UE_LOG(LogSubmitToolEditor, Warning, TEXT("Could not find changelist '%s'."), *InIdentifier);
+		UE_LOGF(LogSubmitToolEditor, Warning, "Could not find changelist '%ls'.", *InIdentifier);
 		return false;
 	}
 
@@ -357,7 +357,7 @@ bool FSubmitToolEditorModule::EditChangelistDescription(ISourceControlProvider& 
 
 		if (EditCLResult != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogSubmitToolEditor, Warning, TEXT("Could not edit changelist '%s''s description, this is not critical and shall not prevent running the submit tool."), *InIdentifier);
+			UE_LOGF(LogSubmitToolEditor, Warning, "Could not edit changelist '%ls''s description, this is not critical and shall not prevent running the submit tool.", *InIdentifier);
 		}
 
 		return true;
@@ -375,7 +375,7 @@ bool FSubmitToolEditorModule::EditChangelistDescription(ISourceControlProvider& 
 
 		if (NewCLResult != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogSubmitToolEditor, Warning, TEXT("Could not edit changelist '%s''s description, this is not critical and shall not prevent running the submit tool."), *InIdentifier);
+			UE_LOGF(LogSubmitToolEditor, Warning, "Could not edit changelist '%ls''s description, this is not critical and shall not prevent running the submit tool.", *InIdentifier);
 		}
 
 		const FSourceControlChangelistPtr& NewChangeList = NewChangelistOperation->GetNewChangelist();
@@ -399,7 +399,7 @@ void FSubmitToolEditorModule::SaveChangelistDescription(ISourceControlProvider& 
 
 	if (!ChangeListState.IsValid())
 	{
-		UE_LOG(LogSubmitToolEditor, Warning, TEXT("Could not find changelist '%s'."), *InIdentifier);
+		UE_LOGF(LogSubmitToolEditor, Warning, "Could not find changelist '%ls'.", *InIdentifier);
 		return;
 	}
 
@@ -412,7 +412,7 @@ void FSubmitToolEditorModule::SaveChangelistDescription(ISourceControlProvider& 
 
 		if (EditCLResult != ECommandResult::Succeeded)
 		{
-			UE_LOG(LogSubmitToolEditor, Warning, TEXT("Could not edit changelist '%s''s description, this is not critical and shall not prevent running the submit tool."), *InIdentifier);
+			UE_LOGF(LogSubmitToolEditor, Warning, "Could not edit changelist '%ls''s description, this is not critical and shall not prevent running the submit tool.", *InIdentifier);
 		}
 	}
 	else
@@ -439,7 +439,7 @@ bool FSubmitToolEditorModule::CreateChangelist(ISourceControlProvider & InProvid
 		case ECommandResult::Type::Failed:
 		case ECommandResult::Type::Cancelled:
 		default:
-			UE_LOG(LogSubmitToolEditor, Error, TEXT("Could not create changelist."));
+			UE_LOGF(LogSubmitToolEditor, Error, "Could not create changelist.");
 			break;
 	}
 
@@ -476,7 +476,7 @@ bool FSubmitToolEditorModule::GetChangelistValidationResult(ISourceControlProvid
 	}
 	else
 	{
-		UE_LOG(LogSubmitToolEditor, Warning, TEXT("Could not find changelist '%s'."), *InIdentifier);
+		UE_LOGF(LogSubmitToolEditor, Warning, "Could not find changelist '%ls'.", *InIdentifier);
 	}
 
 	return false;

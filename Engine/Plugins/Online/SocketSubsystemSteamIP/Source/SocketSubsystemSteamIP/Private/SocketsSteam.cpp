@@ -124,7 +124,7 @@ bool FSocketSteam::SendTo(const uint8* Data, int32 Count, int32& BytesSent, cons
 		}		
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Blocked FSocketSteamworks::SendTo call, directed at localhost"));
+			UE_LOGF(LogSockets, Warning, "Blocked FSocketSteamworks::SendTo call, directed at localhost");
 		}
 	}
 
@@ -192,7 +192,7 @@ bool FSocketSteam::RecvFrom(uint8* Data, int32 BufferSize, int32& BytesRead, FIn
 
 	if (BytesRead > BufferSize)
 	{
-		UE_LOG(LogSockets, Error, TEXT("FSocketSteam::RecvFrom: Failed to deserialize a packet (length of %d exceeds buffer length of %d), discarding!"), BytesRead, BufferSize);
+		UE_LOGF(LogSockets, Error, "FSocketSteam::RecvFrom: Failed to deserialize a packet (length of %d exceeds buffer length of %d), discarding!", BytesRead, BufferSize);
 		SocketSubsystem->LastSocketError = SE_EMSGSIZE;
 		return false;
 	}

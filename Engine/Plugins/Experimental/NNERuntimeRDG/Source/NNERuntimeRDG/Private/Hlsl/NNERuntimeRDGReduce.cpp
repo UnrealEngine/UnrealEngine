@@ -53,7 +53,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 					const FTensorRef AxesTensor = InputTensors[1];
 					if(!AxesTensor->HasPreparedData())
 					{
-						UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Reduce: Tensor `axes` (name: %s) must be CPU constant."), *InputTensors[1]->GetName());
+						UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Reduce: Tensor `axes` (name: %ls) must be CPU constant.", *InputTensors[1]->GetName());
 						return false;
 					}
 					if(AxesTensor->GetVolume() != 0)
@@ -70,7 +70,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 			{
 				if (Axis > InputRank || Axis  < -InputRank)
 				{
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Reduce: 'Axes' attribute should contain value be in the range [-r,r] with r being the rank of the input (name: %s) however got %d while rank is %d."), *InputTensors[0]->GetName(), Axis, InputRank);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Reduce: 'Axes' attribute should contain value be in the range [-r,r] with r being the rank of the input (name: %ls) however got %d while rank is %d.", *InputTensors[0]->GetName(), Axis, InputRank);
 					return false;
 				}
 
@@ -131,7 +131,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (!bAxesAsInput && Axes.Num() == 0)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Reduce: Attribute `axes` cannot be empty."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Reduce: Attribute `axes` cannot be empty.");
 				return false;
 			}
 

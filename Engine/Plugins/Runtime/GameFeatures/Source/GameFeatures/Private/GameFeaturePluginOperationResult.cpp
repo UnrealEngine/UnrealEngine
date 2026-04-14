@@ -100,7 +100,7 @@ namespace UE::GameFeatures
 				//Show generic error for anything missing but log an error
 				default:
 				{
-					UE_LOG(LogGameFeatures, Error, TEXT("Missing error text for EInstallBundleResult %s"), LexToString(ErrorResult));
+					UE_LOGF(LogGameFeatures, Error, "Missing error text for EInstallBundleResult %ls", LexToString(ErrorResult));
 					return Generic_ConnectionError;
 				}
 			}
@@ -124,7 +124,7 @@ namespace UE::GameFeatures
 				default:
 				{
 					//Show generic error for anything missing but log an error
-					UE_LOG(LogGameFeatures, Error, TEXT("Missing error text for EInstallBundleReleaseResult %s"), LexToString(ErrorResult));
+					UE_LOGF(LogGameFeatures, Error, "Missing error text for EInstallBundleReleaseResult %ls", LexToString(ErrorResult));
 					return ReleaseResult_Generic;
 				}
 			}

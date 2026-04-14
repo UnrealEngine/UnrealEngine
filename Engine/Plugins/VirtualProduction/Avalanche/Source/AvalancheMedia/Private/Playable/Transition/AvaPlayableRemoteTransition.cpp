@@ -57,7 +57,7 @@ bool UAvaPlayableRemoteTransition::Start()
 	RegisterToPlaybackClientDelegates();	// to get the transition events from the server side.
 
 	using namespace UE::AvaPlayback::Utils;
-	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Remote Playable Transition \"%s\" starting."), *GetBriefFrameInfo(), *GetInstanceName());
+	UE_LOGF(LogAvaPlayable, Verbose, "%ls Remote Playable Transition \"%ls\" starting.", *GetBriefFrameInfo(), *GetInstanceName());
 	return true;
 }
 
@@ -95,7 +95,7 @@ void UAvaPlayableRemoteTransition::Stop()
 			if (bDesyncDetected)
 			{
 				using namespace UE::AvaPlayback::Utils;
-				UE_LOG(LogAvaPlayable, Warning, TEXT("%s Remote Playable Transition \"%s\" %s Desync Detected: Delta Frames: %d."),
+				UE_LOGF(LogAvaPlayable, Warning, "%ls Remote Playable Transition \"%ls\" %ls Desync Detected: Delta Frames: %d.",
 					*GetBriefFrameInfo(), *GetInstanceName(), *InValueName, DesyncDeltaFrame);
 			}
 		};
@@ -154,8 +154,8 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayable, Warning,
-				TEXT("%s Remote Playable Transition \"%s\" discarding \"Starting\" event from server \"%s\" because it is already finished."),
+			UE_LOGF(LogAvaPlayable, Warning,
+				"%ls Remote Playable Transition \"%ls\" discarding \"Starting\" event from server \"%ls\" because it is already finished.",
 				*GetBriefFrameInfo(), *GetInstanceName(), *InArgs.ServerName);
 		}
 
@@ -167,7 +167,7 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 		SetRemoteStatus(InArgs.ServerName, ERemoteStatus::Finished);
 		SetRemoteFinishFrame(InArgs.ServerName, InArgs.ServerFrameNumber);
 
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Remote Playable Transition \"%s\" ended on server \"%s\" at frame [%d]."),
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Remote Playable Transition \"%ls\" ended on server \"%ls\" at frame [%d].",
 			*GetBriefFrameInfo(), *GetInstanceName(), *InArgs.ServerName, InArgs.ServerFrameNumber);
 	}
 
@@ -181,8 +181,8 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 			// We only propagate the stop event if all forked channels have stopped.
 			if (bIsStopPlayableEvent)
 			{
-				UE_LOG(LogAvaPlayable, Verbose,
-					TEXT("%s Remote Playable Transition \"%s\": Marking playable instance Id \"%s\" for stop on server \"%s\"."),
+				UE_LOGF(LogAvaPlayable, Verbose,
+					"%ls Remote Playable Transition \"%ls\": Marking playable instance Id \"%ls\" for stop on server \"%ls\".",
 					*GetBriefFrameInfo(), *GetInstanceName(), *InArgs.InstanceId.ToString(), *InArgs.ServerName);
 
 				MarkPlayableForStop(InArgs.ServerName, InArgs.InstanceId);
@@ -194,8 +194,8 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 				// Prevent locally broadcasting the instance event more than once.
 				if (!HasEventBeenBroadcast(InArgs.InstanceId, InArgs.EventFlags))
 				{
-					UE_LOG(LogAvaPlayable, Verbose,
-						TEXT("%s Remote Playable Transition \"%s\": Playable instance Id \"%s\" was marked for stop on all servers. Broadcasting locally."),
+					UE_LOGF(LogAvaPlayable, Verbose,
+						"%ls Remote Playable Transition \"%ls\": Playable instance Id \"%ls\" was marked for stop on all servers. Broadcasting locally.",
 						*GetBriefFrameInfo(), *GetInstanceName(), *InArgs.InstanceId.ToString());
 
 					UAvaPlayable::OnTransitionEvent().Broadcast(Playable, this, InArgs.EventFlags);
@@ -205,8 +205,8 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayable, Error,
-				TEXT("%s Remote Playable Transition \"%s\" doesn't have playable instance Id \"%s\"."),
+			UE_LOGF(LogAvaPlayable, Error,
+				"%ls Remote Playable Transition \"%ls\" doesn't have playable instance Id \"%ls\".",
 				*GetBriefFrameInfo(), *GetInstanceName(), *InArgs.InstanceId.ToString());
 		}
 	}
@@ -216,8 +216,8 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 		// Only propagate "finish" event when all remote transitions are finished.
 		if ((bIsTransitionFinishedEvent && IsTransitionFinishedOnAllServers()) || bIsTransitionStartingEvent)
 		{
-			UE_LOG(LogAvaPlayable, Verbose,
-				TEXT("%s Remote Playable Transition \"%s\": Finish event received from on all servers. Broadcasting locally."),
+			UE_LOGF(LogAvaPlayable, Verbose,
+				"%ls Remote Playable Transition \"%ls\": Finish event received from on all servers. Broadcasting locally.",
 				*GetBriefFrameInfo(), *GetInstanceName());
 
 			UAvaPlayable::OnTransitionEvent().Broadcast(nullptr, this, InArgs.EventFlags);

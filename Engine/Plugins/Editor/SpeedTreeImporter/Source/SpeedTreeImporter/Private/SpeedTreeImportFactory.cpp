@@ -507,7 +507,7 @@ UTexture* CreateSpeedTreeMaterialTexture(UObject* Parent,const FString& Filename
 	TArray<uint8> TextureData;
 	if (!(FFileHelper::LoadFileToArray(TextureData, *FilenamePath) && TextureData.Num() > 0))
 	{
-		UE_LOG(LogSpeedTreeImport, Warning, TEXT("Unable to find Texture file %s"), *FilenamePath);
+		UE_LOGF(LogSpeedTreeImport, Warning, "Unable to find Texture file %ls", *FilenamePath);
 		return nullptr;
 	}
 
@@ -2004,7 +2004,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 		SpeedTree::CCore SpeedTree;
 		if (!SpeedTree.LoadTree(Buffer, BufferEnd - Buffer, false, false, SpeedTreeImportData->TreeScale))
 		{
-			UE_LOG(LogSpeedTreeImport, Error, TEXT("%s"), ANSI_TO_TCHAR(SpeedTree.GetError( )));
+			UE_LOGF(LogSpeedTreeImport, Error, "%ls", ANSI_TO_TCHAR(SpeedTree.GetError( )));
 		}
 		else
 		{
@@ -2014,7 +2014,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 			if ((SpeedTreeImportData->ImportGeometryType == EImportGeometryType::IGT_Billboards && SpeedTreeGeometry->m_sVertBBs.m_nNumBillboards == 0) ||
 				(SpeedTreeImportData->ImportGeometryType == EImportGeometryType::IGT_3D && SpeedTreeGeometry->m_nNumLods == 0))
 			{
-				UE_LOG(LogSpeedTreeImport, Error, TEXT("Tree contains no useable geometry"));
+				UE_LOGF(LogSpeedTreeImport, Error, "Tree contains no useable geometry");
 			}
 			else
 			{
@@ -2474,7 +2474,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary8(UClass* InClass, UObject*
 	GameEngine8::CTree SpeedTree;
 	if (!SpeedTree.LoadFromData(Buffer, BufferEnd - Buffer))
 	{
-		UE_LOG(LogSpeedTreeImport, Error, TEXT("Not a SpeedTree file"));
+		UE_LOGF(LogSpeedTreeImport, Error, "Not a SpeedTree file");
 	}
 	else
 	{
@@ -2873,7 +2873,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary9(UClass* InClass, UObject*
 	GameEngine9::CTree SpeedTree;
 	if (!SpeedTree.LoadFromData(Buffer, BufferEnd - Buffer))
 	{
-		UE_LOG(LogSpeedTreeImport, Error, TEXT("Not a SpeedTree file"));
+		UE_LOGF(LogSpeedTreeImport, Error, "Not a SpeedTree file");
 	}
 	else
 	{

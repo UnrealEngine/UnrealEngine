@@ -1250,7 +1250,7 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::ToggleShowXformGizmos()
 
 void FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction(const FText& Description)
 {
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() pre: %s %08x"), SessionName, *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() pre: %ls %08x", SessionName, *((uint32*)&ScopedTransaction));
 
 	if (!ScopedTransaction)
 	{
@@ -1296,12 +1296,12 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction(const 
 		}
 	}
 
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() post: %s %08x"), SessionName, *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FDisplayClusterConfiguratorSCSEditorViewportClient::BeginTransaction() post: %ls %08x", SessionName, *((uint32*)&ScopedTransaction));
 }
 
 void FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction()
 {
-	//UE_LOG(LogSCSEditorViewport, Log, TEXT("FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction(): %08x"), *((uint32*)&ScopedTransaction));
+	//UE_LOGF(LogSCSEditorViewport, Log, "FDisplayClusterConfiguratorSCSEditorViewportClient::EndTransaction(): %08x", *((uint32*)&ScopedTransaction));
 
 	if (ScopedTransaction)
 	{

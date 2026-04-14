@@ -30,19 +30,19 @@ namespace UE::NNERuntimeRDG::Private::Details
 #ifndef NNE_FORCE_HARDWARE_SUPPORTS_HLSL
 		if (GMaxRHIFeatureLevel < ERHIFeatureLevel::SM5)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Display, TEXT("Minimum feature level required is SM5 for current RHI platform."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Display, "Minimum feature level required is SM5 for current RHI platform.");
 			bResult = false;
 		}
 
 		if (!GRHISupportsWaveOperations)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Display, TEXT("Current RHI platform doesn't support wave operations."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Display, "Current RHI platform doesn't support wave operations.");
 			bResult = false;
 		}
 
 		if (!GRHIGlobals.SupportsNative16BitOps)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Display, TEXT("Current RHI platform doesn't support native 16-bit operations."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Display, "Current RHI platform doesn't support native 16-bit operations.");
 			bResult = false;
 		}
 #endif
@@ -75,12 +75,12 @@ void FNNERuntimeRDGModule::StartupModule()
 		}
 		else
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Display, TEXT("Not registering inference for runtime because current hardware is incompatible, consider bypassing by setting the define NNE_FORCE_HARDWARE_SUPPORTS_HLSL."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Display, "Not registering inference for runtime because current hardware is incompatible, consider bypassing by setting the define NNE_FORCE_HARDWARE_SUPPORTS_HLSL.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Display, TEXT("Not registering inference for runtime because current RHI shader platform is not enabled, consider setting the flag bSupportsNNEShaders in DataDrivenPlatformInfo."));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Display, "Not registering inference for runtime because current RHI shader platform is not enabled, consider setting the flag bSupportsNNEShaders in DataDrivenPlatformInfo.");
 	}
 
 	#if WITH_EDITOR

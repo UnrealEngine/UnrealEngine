@@ -172,7 +172,7 @@ bool FDataflowEditorCommands::IsRegistered()
 const FDataflowNode* FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContext& Context, UE::Dataflow::FTimestamp& InOutLastNodeTimestamp,
 	const UDataflow* Dataflow, const FDataflowNode* Node, const FDataflowOutput* Output, const FString& NodeName, UObject* Asset)
 {
-	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorCommands::EvaluateNode(): Node [%s], NodeName [%s] Output [%s]"), Node ? *Node->GetName().ToString() : TEXT("nullptr"), *NodeName, Output ? *Output->GetName().ToString() : TEXT("nullptr"));
+	UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorCommands::EvaluateNode(): Node [%ls], NodeName [%ls] Output [%ls]", Node ? *Node->GetName().ToString() : TEXT("nullptr"), *NodeName, Output ? *Output->GetName().ToString() : TEXT("nullptr"));
 
 	if (!Node && Dataflow)
 	{
@@ -200,7 +200,7 @@ const FDataflowNode* FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContex
 						{
 							if (TStrongObjectPtr<UObject> Asset = WeakAsset.Pin())
 							{
-								UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNode->GetName().ToString(), *Asset->GetName());
+								UE_LOGF(LogChaosDataflow, Verbose, "FDataflowTerminalNode::SetAssetValue(): TerminalNode [%ls], Asset [%ls]", *TerminalNode->GetName().ToString(), *Asset->GetName());
 								TerminalNode->SetAssetValue(Asset.Get(), Context);
 							}
 						}
@@ -217,7 +217,7 @@ const FDataflowNode* FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContex
 
 void FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContext& Context, const FDataflowNode& Node, const FDataflowOutput* Output, UObject* Asset, UE::Dataflow::FTimestamp& InOutLastNodeTimestamp, UE::Dataflow::FOnPostEvaluationFunction OnEvaluationCompleted)
 {
-	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowEditorCommands::EvaluateNode() : Node [%s], Output [%s]"), *Node.GetName().ToString(), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
+	UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowEditorCommands::EvaluateNode() : Node [%ls], Output [%ls]", *Node.GetName().ToString(), Output ? *Output->GetName().ToString() : TEXT("nullptr"));
 
 	if (InOutLastNodeTimestamp < Node.GetTimestamp())
 	{
@@ -238,7 +238,7 @@ void FDataflowEditorCommands::EvaluateNode(UE::Dataflow::FContext& Context, cons
 						{
 							if (TStrongObjectPtr<UObject> Asset = WeakAsset.Pin())
 							{
-								UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowTerminalNode::SetAssetValue(): TerminalNode [%s], Asset [%s]"), *TerminalNode->GetName().ToString(), *Asset->GetName());
+								UE_LOGF(LogChaosDataflow, Verbose, "FDataflowTerminalNode::SetAssetValue(): TerminalNode [%ls], Asset [%ls]", *TerminalNode->GetName().ToString(), *Asset->GetName());
 								TerminalNode->SetAssetValue(Asset.Get(), Context);
 							}
 						}

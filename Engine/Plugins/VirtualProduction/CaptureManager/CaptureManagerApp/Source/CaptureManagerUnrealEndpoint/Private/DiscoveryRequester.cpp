@@ -150,10 +150,10 @@ TUniquePtr<FDiscoveryRequester::FImpl> FDiscoveryRequester::FImpl::Create(FStrin
 
 	if (!MessageEndpoint)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogLiveLinkHubDiscovery,
 			Warning,
-			TEXT("Failed to create message endpoint, discovery will be disabled")
+			"Failed to create message endpoint, discovery will be disabled"
 		);
 
 		return nullptr;
@@ -251,7 +251,7 @@ void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
 {
 	check(!IsInGameThread());
 
-	UE_LOG(LogLiveLinkHubDiscovery, Verbose, TEXT("Getting discovery response from client: %s, (%s)"), *InContext->GetSender().ToString(), *InResponse.HostName);
+	UE_LOGF(LogLiveLinkHubDiscovery, Verbose, "Getting discovery response from client: %ls, (%ls)", *InContext->GetSender().ToString(), *InResponse.HostName);
 
 	FScopeLock Lock(&Mutex);
 
@@ -281,7 +281,7 @@ void FDiscoveryRequester::FImpl::HandleDiscoveryResponse(
 		KnownClients.Emplace(Client);
 		Lock.Unlock();
 
-		UE_LOG(LogLiveLinkHubDiscovery, Display, TEXT("New client discovered %s with IP address %s and endpoint ID: %s"), *Client.GetHostName(), *Client.GetIPAddress(), *Client.GetClientID().ToString());
+		UE_LOGF(LogLiveLinkHubDiscovery, Display, "New client discovered %ls with IP address %ls and endpoint ID: %ls", *Client.GetHostName(), *Client.GetIPAddress(), *Client.GetClientID().ToString());
 		ClientFoundDelegate.Broadcast(Client);
 	}
 }
@@ -297,20 +297,20 @@ TUniquePtr<FDiscoveryRequester> FDiscoveryRequester::Create()
 
 	if (!LocalHostName.IsSet())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogLiveLinkHubDiscovery,
 			Warning,
-			TEXT("Failed to determine local host name, discovery will be disabled")
+			"Failed to determine local host name, discovery will be disabled"
 		);
 		return nullptr;
 	}
 
 	if (LocalHostName.GetValue().IsEmpty())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogLiveLinkHubDiscovery,
 			Warning,
-			TEXT("The local host name was invalid (empty), discovery will be disabled")
+			"The local host name was invalid (empty), discovery will be disabled"
 		);
 		return nullptr;
 	}

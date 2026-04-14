@@ -223,7 +223,7 @@ UARPin* FOpenXRARSystem::OnPinComponent(USceneComponent* ComponentToPin, const F
 
 	if (UARPin* FindResult = FindARPinByComponent(ComponentToPin))
 	{
-		UE_LOG(LogOpenXRAR, Warning, TEXT("Component %s is already pinned. Unpinning it first."), *ComponentToPin->GetReadableName());
+		UE_LOGF(LogOpenXRAR, Warning, "Component %ls is already pinned. Unpinning it first.", *ComponentToPin->GetReadableName());
 		OnRemovePin(FindResult);
 	}
 	TSharedPtr<FARSupportInterface, ESPMode::ThreadSafe> ARSupportInterface = TrackingSystem->GetARCompositionComponent();
@@ -255,7 +255,7 @@ UARPin* FOpenXRARSystem::OnPinComponent(USceneComponent* ComponentToPin, const F
 			float WorldToMetersScale = TrackingSystem->GetWorldToMetersScale();
 			if (!CustomAnchorSupport->OnPinComponent(NewPin, Session, TrackingSpace, DisplayTime, WorldToMetersScale))
 			{
-				UE_LOG(LogOpenXRAR, Error, TEXT("Component %s failed to pin."), *ComponentToPin->GetReadableName());
+				UE_LOGF(LogOpenXRAR, Error, "Component %ls failed to pin.", *ComponentToPin->GetReadableName());
 			}
 		}
 	}
@@ -796,7 +796,7 @@ void FOpenXRARSystem::OnSpawnARActor(AARActor* NewARActor, UARComponent* NewARCo
 	}
 	else
 	{
-		UE_LOG(LogOpenXRAR, Warning, TEXT("AR NativeID not found.  Make sure to set this on the ARComponent!"));
+		UE_LOGF(LogOpenXRAR, Warning, "AR NativeID not found.  Make sure to set this on the ARComponent!");
 	}
 }
 

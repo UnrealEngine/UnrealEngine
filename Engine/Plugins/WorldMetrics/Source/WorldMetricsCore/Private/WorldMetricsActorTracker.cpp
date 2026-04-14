@@ -15,14 +15,14 @@
 
 void UWorldMetricsActorTracker::Initialize()
 {
-	UE_LOG(LogWorldMetrics, Log, TEXT("[%hs]"), __FUNCTION__);
+	UE_LOGF(LogWorldMetrics, Log, "[%s]", __FUNCTION__);
 
 	BindWorldCallbacks();
 }
 
 void UWorldMetricsActorTracker::Deinitialize()
 {
-	UE_LOG(LogWorldMetrics, Log, TEXT("[%hs]"), __FUNCTION__);
+	UE_LOGF(LogWorldMetrics, Log, "[%s]", __FUNCTION__);
 
 	UnbindWorldCallbacks();
 

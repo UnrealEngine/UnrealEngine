@@ -132,7 +132,7 @@ bool FTcpMessageTransportConnection::Send(FTcpSerializedMessagePtr Message)
 
 		if (!BlockingSend(MessagesizeData.GetData(), sizeof(uint32)))
 		{
-			UE_LOG(LogTcpMessaging, Verbose, TEXT("Payload size write failed with code %d"), (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
+			UE_LOGF(LogTcpMessaging, Verbose, "Payload size write failed with code %d", (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
 			return false;
 		}
 
@@ -141,7 +141,7 @@ bool FTcpMessageTransportConnection::Send(FTcpSerializedMessagePtr Message)
 		// send the payload
 		if (!ChunkedBlockingSend(Payload))
 		{
-			UE_LOG(LogTcpMessaging, Verbose, TEXT("Payload write failed with code %d"), (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
+			UE_LOGF(LogTcpMessaging, Verbose, "Payload write failed with code %d", (int32)ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode());
 			return false;
 		}
 
@@ -164,7 +164,7 @@ bool FTcpMessageTransportConnection::Init()
 
 uint32 FTcpMessageTransportConnection::Run()
 {
-	UE_LOG(LogTcpMessaging, Log, TEXT("Started Connection to '%s'"), *RemoteEndpoint.ToString());
+	UE_LOGF(LogTcpMessaging, Log, "Started Connection to '%ls'", *RemoteEndpoint.ToString());
 
 	while (bRun)
 	{
@@ -186,7 +186,7 @@ uint32 FTcpMessageTransportConnection::Run()
 
 					for (float TimeSpentRetrying = 0; bRun && Socket == nullptr && TimeSpentRetrying <= ConnectionRetryPeriod; TimeSpentRetrying += Delay)
 					{
-						UE_LOG(LogTcpMessaging, Verbose, TEXT("Connection to '%s' failed, retrying..."), *RemoteEndpoint.ToString());
+						UE_LOGF(LogTcpMessaging, Verbose, "Connection to '%ls' failed, retrying...", *RemoteEndpoint.ToString());
 						FPlatformProcess::Sleep(ConnectionRetryDelay);
 
 						Socket = FTcpSocketBuilder(TEXT("FTcpMessageTransport.RemoteConnection"))
@@ -219,7 +219,7 @@ uint32 FTcpMessageTransportConnection::Run()
 				}
 				else
 				{
-					UE_LOG(LogTcpMessaging, Error, TEXT("Reconnection to '%s' failed."), *RemoteEndpoint.ToString());
+					UE_LOGF(LogTcpMessaging, Error, "Reconnection to '%ls' failed.", *RemoteEndpoint.ToString());
 				}
 			}
 			else
@@ -332,7 +332,7 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 		uint8 Dummy;
 		if (!Socket->Recv(&Dummy, 1, BytesRead, ESocketReceiveFlags::Peek))
 		{
-			UE_LOG(LogTcpMessaging, Verbose, TEXT("Dummy read failed with code %s"), *GetReadableErrorCode());
+			UE_LOGF(LogTcpMessaging, Verbose, "Dummy read failed with code %ls", *GetReadableErrorCode());
 			return false;
 		}
 	}
@@ -352,7 +352,7 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 			int32 BytesRead = 0;
 			if (!Socket->Recv(HeaderData.GetData(), sizeof(FTcpMessageHeader), BytesRead))
 			{
-				UE_LOG(LogTcpMessaging, Verbose, TEXT("Header read failed with code %s"), *GetReadableErrorCode());
+				UE_LOGF(LogTcpMessaging, Verbose, "Header read failed with code %ls", *GetReadableErrorCode());
 				return false;
 			}
 
@@ -364,7 +364,7 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 
 			if (!MessageHeader.IsValid())
 			{
-				UE_LOG(LogTcpMessaging, Verbose, TEXT("Header read failed with invalid header"));
+				UE_LOGF(LogTcpMessaging, Verbose, "Header read failed with invalid header");
 				return false;
 			}
 			else
@@ -408,7 +408,7 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 			BytesRead = 0;
 			if (!Socket->Recv(MessagesizeData.GetData(), sizeof(uint32), BytesRead))
 			{
-				UE_LOG(LogTcpMessaging, Verbose, TEXT("In progress read failed with code %s"), *GetReadableErrorCode());
+				UE_LOGF(LogTcpMessaging, Verbose, "In progress read failed with code %ls", *GetReadableErrorCode());
 				return false;
 			}
 
@@ -420,7 +420,7 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 
 			if (RecvMessageDataRemaining <= 0)
 			{
-				UE_LOG(LogTcpMessaging, Error, TEXT("Read failed due to invalid Message Size: %d"), RecvMessageDataRemaining);
+				UE_LOGF(LogTcpMessaging, Error, "Read failed due to invalid Message Size: %d", RecvMessageDataRemaining);
 				return false;
 			}
 
@@ -431,7 +431,7 @@ bool FTcpMessageTransportConnection::ReceiveMessages()
 		BytesRead = 0;
 		if (!Socket->Recv(RecvMessageData->GetData() + RecvMessageData->Num() - RecvMessageDataRemaining, RecvMessageDataRemaining, BytesRead))
 		{
-			UE_LOG(LogTcpMessaging, Verbose, TEXT("Read failed with code %s"), *GetReadableErrorCode());
+			UE_LOGF(LogTcpMessaging, Verbose, "Read failed with code %ls", *GetReadableErrorCode());
 			return false;
 		}
 
@@ -464,11 +464,11 @@ bool FTcpMessageTransportConnection::ChunkedBlockingSend(const TArray<uint8>& Pa
 	if (!BlockingSend(Payload.GetData(), Payload.Num()))
 	{
 		ESocketErrors LastError = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLastErrorCode();
-		UE_LOG(LogTcpMessaging, Verbose, TEXT("Payload write failed with code %d"), (int32)LastError);
+		UE_LOGF(LogTcpMessaging, Verbose, "Payload write failed with code %d", (int32)LastError);
 
 		if (LastError == SE_ENOBUFS)
 		{
-			UE_LOG(LogTcpMessaging, Verbose, TEXT("Could not send %d bytes in one blocking send. Trying really small chunks."), Payload.Num());
+			UE_LOGF(LogTcpMessaging, Verbose, "Could not send %d bytes in one blocking send. Trying really small chunks.", Payload.Num());
 
 			const int32 Max64kb = 64*1024;
 			const uint32 MaxRetries = 16;
@@ -489,7 +489,7 @@ bool FTcpMessageTransportConnection::ChunkedBlockingSend(const TArray<uint8>& Pa
 				{
 					FPlatformProcess::Sleep(1);
 					NumRetries++;
-					UE_LOG(LogTcpMessaging, Verbose, TEXT("%d retries sending small chunks"), NumRetries);
+					UE_LOGF(LogTcpMessaging, Verbose, "%d retries sending small chunks", NumRetries);
 				}
 				else
 				{
@@ -554,7 +554,7 @@ bool FTcpMessageTransportConnection::SendHeader()
 
 	if (!BlockingSend(HeaderData.GetData(), sizeof(FTcpMessageHeader)))
 	{
-		UE_LOG(LogTcpMessaging, Verbose, TEXT("Header write failed with code %d"), (int32)SocketSubsystem->GetLastErrorCode());
+		UE_LOGF(LogTcpMessaging, Verbose, "Header write failed with code %d", (int32)SocketSubsystem->GetLastErrorCode());
 		return false;
 	}
 

@@ -336,7 +336,7 @@ void ULiveLinkAnimationVirtualSubject::SortSubjects()
 
 	if (!Algo::TopologicalSort(Subjects, FindDependencies))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Circular dependency present in attachments."));
+		UE_LOGF(LogTemp, Warning, "Circular dependency present in attachments.");
 	}
 
 	Algo::Reverse(Subjects);

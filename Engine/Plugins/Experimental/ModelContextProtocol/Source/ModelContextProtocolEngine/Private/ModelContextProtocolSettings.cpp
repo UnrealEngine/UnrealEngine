@@ -26,7 +26,7 @@ uint32 UE::ModelContextProtocol::GetServerPortNumber()
 		{
 			return Port;
 		}
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("Invalid command-line port %u. Must be 1-65535. Falling back to settings."), Port);
+		UE_LOGF(LogModelContextProtocol, Warning, "Invalid command-line port %u. Must be 1-65535. Falling back to settings.", Port);
 	}
 
 	return GetDefault<UModelContextProtocolSettings>()->ServerPortNumber;

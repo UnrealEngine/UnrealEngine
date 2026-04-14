@@ -60,7 +60,7 @@ public:
 #if UE_EDITOR && !UE_IS_COOKED_EDITOR
 		}
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FWorldContextScopedObjectCache::FindOrAdd] Trying to create object for context that does not exist: %s"), *ContextName.ToString());
+		UE_LOGF(LogOnlineServices, Log, "[FWorldContextScopedObjectCache::FindOrAdd] Trying to create object for context that does not exist: %ls", *ContextName.ToString());
 		return nullptr;
 #endif // UE_EDITOR && !UE_IS_COOKED_EDITOR
 	}

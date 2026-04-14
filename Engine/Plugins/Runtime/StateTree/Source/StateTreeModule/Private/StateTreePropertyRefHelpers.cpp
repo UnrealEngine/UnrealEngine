@@ -363,7 +363,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 			else
 			{
-				UE_LOG(LogStateTree, Warning, TEXT("The property ref of type enum has an invalid enum. %s"), *GetFullNameSafe(PinType.PinSubCategoryObject.Get()));
+				UE_LOGF(LogStateTree, Warning, "The property ref of type enum has an invalid enum. %ls", *GetFullNameSafe(PinType.PinSubCategoryObject.Get()));
 			}
 			break;
 

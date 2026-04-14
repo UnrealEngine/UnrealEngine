@@ -14,7 +14,7 @@ TSharedPtr<UE::NNE::IModelInstanceRDG> CreateNNEModelInstance(UNNEModelData* NNE
 	if (!Runtime.IsValid())
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("Can't get %s runtime."), *RuntimeName);
+		UE_LOGF(LogNeuralPostProcessing, Error, "Can't get %ls runtime.", *RuntimeName);
 #endif
 		return nullptr;
 	}
@@ -22,7 +22,7 @@ TSharedPtr<UE::NNE::IModelInstanceRDG> CreateNNEModelInstance(UNNEModelData* NNE
 	if (!RuntimeRDG.IsValid())
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Log, TEXT("No RDG runtime '%s' found"), *RuntimeName);
+		UE_LOGF(LogNeuralPostProcessing, Log, "No RDG runtime '%ls' found", *RuntimeName);
 #endif
 		return nullptr;
 	}
@@ -30,7 +30,7 @@ TSharedPtr<UE::NNE::IModelInstanceRDG> CreateNNEModelInstance(UNNEModelData* NNE
 	if (RuntimeRDG->CanCreateModelRDG(NNEModelData) != INNERuntimeRDG::ECanCreateModelRDGStatus::Ok)
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("Cannot create model RDG for Model = %s, Runtime = %s"), *NNEModelData->GetName(), *RuntimeName);
+		UE_LOGF(LogNeuralPostProcessing, Error, "Cannot create model RDG for Model = %ls, Runtime = %ls", *NNEModelData->GetName(), *RuntimeName);
 #endif
 		return nullptr;
 	}
@@ -39,7 +39,7 @@ TSharedPtr<UE::NNE::IModelInstanceRDG> CreateNNEModelInstance(UNNEModelData* NNE
 	if (!ModelRDG.IsValid())
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("CreateModelRDG failed for Model = %s, Runtime = %s"), *NNEModelData->GetName(), *RuntimeName);
+		UE_LOGF(LogNeuralPostProcessing, Error, "CreateModelRDG failed for Model = %ls, Runtime = %ls", *NNEModelData->GetName(), *RuntimeName);
 #endif
 		return nullptr;
 	}
@@ -166,7 +166,7 @@ bool UNeuralPostProcessModelInstance::ModifyInputShape(int Dim, int Size)
 	if (NewResolvedInputShape[Dim] != Size)
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("Cannot set dimension %d to %d. It is not dynamic. revert back to %d"),Dim, Size, NewResolvedInputShape[Dim]);
+		UE_LOGF(LogNeuralPostProcessing, Error, "Cannot set dimension %d to %d. It is not dynamic. revert back to %d",Dim, Size, NewResolvedInputShape[Dim]);
 #endif
 		return false;
 	}
@@ -181,7 +181,7 @@ bool UNeuralPostProcessModelInstance::ModifyInputShape(int Dim, int Size)
 	if (ResolvedOutputTensorShapes.Num() < 1)
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("Cannot set dimension %d to %d due to NNE error. Revert back to %d"), Dim, Size, CurrentResolvedInputTensorShape.GetData()[Dim]);
+		UE_LOGF(LogNeuralPostProcessing, Error, "Cannot set dimension %d to %d due to NNE error. Revert back to %d", Dim, Size, CurrentResolvedInputTensorShape.GetData()[Dim]);
 #endif
 		ModelInstanceRDG->SetInputTensorShapes({ CurrentResolvedInputTensorShape });
 		return false;
@@ -273,7 +273,7 @@ void UNeuralPostProcessModelInstance::CreateDefaultNNEModel(UNNEModelData* NNEMo
 		{
 			ModelInstanceRDG.Reset();
 #if WITH_EDITOR
-			UE_LOG(LogNeuralPostProcessing, Warning, TEXT("SetInputTensorShapes Failed for NNE RDG Model = %s, Runtime = %s"), *NNEModelData->GetName(), *RuntimeName);
+			UE_LOGF(LogNeuralPostProcessing, Warning, "SetInputTensorShapes Failed for NNE RDG Model = %ls, Runtime = %ls", *NNEModelData->GetName(), *RuntimeName);
 #endif
 		}
 		
@@ -281,7 +281,7 @@ void UNeuralPostProcessModelInstance::CreateDefaultNNEModel(UNNEModelData* NNEMo
 	else
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Log, TEXT("Failed to create NNE RDG Model."));
+		UE_LOGF(LogNeuralPostProcessing, Log, "Failed to create NNE RDG Model.");
 #endif
 	}
 }

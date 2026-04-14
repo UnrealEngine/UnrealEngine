@@ -54,7 +54,7 @@ namespace HarmonixMetasound
 		{
 			if (!Task.IsCompleted())
 			{
-				UE_LOG(LogFusionAsync, Warning, TEXT("Fusion Async Render: Task created, but was never checked for completion. This probably means you are missing a Fusion Synchronizer Node!"));
+				UE_LOGF(LogFusionAsync, Warning, "Fusion Async Render: Task created, but was never checked for completion. This probably means you are missing a Fusion Synchronizer Node!");
 				Task.Wait();
 			}
 			Task = {};

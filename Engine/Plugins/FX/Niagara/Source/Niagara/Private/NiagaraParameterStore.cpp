@@ -458,10 +458,10 @@ bool FNiagaraParameterStoreBinding::VerifyBinding(const FNiagaraParameterStore* 
 
 	if (MissingParameterNames.Num())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Invalid ParameterStore Binding: Parameters missing from binding between %s and %s. Stores should have been rebound when one changed!"), *SrcStore->DebugName, *DestStore->DebugName);
+		UE_LOGF(LogNiagara, Warning, "Invalid ParameterStore Binding: Parameters missing from binding between %ls and %ls. Stores should have been rebound when one changed!", *SrcStore->DebugName, *DestStore->DebugName);
 		for (FName MissingParam : MissingParameterNames)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("%s"), *MissingParam.ToString());
+			UE_LOGF(LogNiagara, Warning, "%ls", *MissingParam.ToString());
 		}
 	}
 #endif
@@ -471,7 +471,7 @@ bool FNiagaraParameterStoreBinding::VerifyBinding(const FNiagaraParameterStore* 
 void FNiagaraParameterStoreBinding::Dump(const FNiagaraParameterStore* DestStore, const FNiagaraParameterStore* SrcStore)const
 {
 #if WITH_EDITORONLY_DATA
-	UE_LOG(LogNiagara, Log, TEXT("\n\nDest Store: %s\n"), *DestStore->DebugName);
+	UE_LOGF(LogNiagara, Log, "\n\nDest Store: %ls\n", *DestStore->DebugName);
 	for (const FParameterBinding& Binding : ParameterBindings)
 	{
 		ensure(Binding.Size != 0);
@@ -489,19 +489,19 @@ void FNiagaraParameterStoreBinding::Dump(const FNiagaraParameterStore* DestStore
 		}
 		if (ensure(bFound))
 		{
-			UE_LOG(LogNiagara, Log, TEXT("| Param | %s %s: Src:%d - Dest:%d - Size:%d\n"), *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset, Binding.Size);
+			UE_LOGF(LogNiagara, Log, "| Param | %ls %ls: Src:%d - Dest:%d - Size:%d\n", *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset, Binding.Size);
 
 			//Also ensure the param has been pushed correctly.
 			const uint8* SrcData = SrcStore->GetParameterData(Binding.SrcOffset, Binding.Size);
 			const uint8* DestData = DestStore->GetParameterData(Binding.DestOffset, Binding.Size);
 			if (!ensure(FMemory::Memcmp(SrcData, DestData, Binding.Size) == 0))
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Parameter in dest store has incorrect data!\n"));
+				UE_LOGF(LogNiagara, Log, "Parameter in dest store has incorrect data!\n");
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Failed to find matching param in bound store!\n"));
+			UE_LOGF(LogNiagara, Log, "Failed to find matching param in bound store!\n");
 		}
 	}
 
@@ -521,19 +521,19 @@ void FNiagaraParameterStoreBinding::Dump(const FNiagaraParameterStore* DestStore
 		}
 		if (ensure(bFound))
 		{
-			UE_LOG(LogNiagara, Log, TEXT("| DI | %s %s: Src:%d - Dest:%d\n"), *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset);
+			UE_LOGF(LogNiagara, Log, "| DI | %ls %ls: Src:%d - Dest:%d\n", *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset);
 
 			//Also ensure the param has been pushed correctly.
 			const UNiagaraDataInterface* SrcData = SrcStore->GetDataInterfaces()[Binding.SrcOffset];
 			const UNiagaraDataInterface* DestData = DestStore->GetDataInterfaces()[Binding.DestOffset];
 			if (!ensure(SrcData == DestData))
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Data interface parameter in dest store is incorrect!\n"));
+				UE_LOGF(LogNiagara, Log, "Data interface parameter in dest store is incorrect!\n");
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Failed to find matching data interface param in bound store!\n"));
+			UE_LOGF(LogNiagara, Log, "Failed to find matching data interface param in bound store!\n");
 		}
 	}
 
@@ -553,19 +553,19 @@ void FNiagaraParameterStoreBinding::Dump(const FNiagaraParameterStore* DestStore
 		}
 		if (ensure(bFound))
 		{
-			UE_LOG(LogNiagara, Log, TEXT("| UObject | %s %s: Src:%d - Dest:%d\n"), *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset);
+			UE_LOGF(LogNiagara, Log, "| UObject | %ls %ls: Src:%d - Dest:%d\n", *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset);
 
 			//Also ensure the param has been pushed correctly.
 			TObjectPtr<const UObject> SrcData = SrcStore->GetUObjects()[Binding.SrcOffset];
 			TObjectPtr<const UObject> DestData = DestStore->GetUObjects()[Binding.DestOffset];
 			if (!ensure(SrcData == DestData))
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Data interface parameter in dest store is incorrect!\n"));
+				UE_LOGF(LogNiagara, Log, "Data interface parameter in dest store is incorrect!\n");
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Failed to find matching data interface param in bound store!\n"));
+			UE_LOGF(LogNiagara, Log, "Failed to find matching data interface param in bound store!\n");
 		}
 	}
 #endif
@@ -626,7 +626,7 @@ bool FNiagaraParameterStore::VerifyBinding(const FNiagaraParameterStore* DestSto
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Invalid ParameterStore Binding: %s was not bound to %s."), *DebugName, *DestStore->DebugName);
+		UE_LOGF(LogNiagara, Warning, "Invalid ParameterStore Binding: %ls was not bound to %ls.", *DebugName, *DestStore->DebugName);
 	}
 
 	return false;
@@ -760,7 +760,7 @@ void FNiagaraParameterStore::Tick()
 
 void FNiagaraParameterStore::UnbindFromSourceStores()
 {
-	//UE_LOG(LogNiagara, Log, TEXT("FNiagaraParameterStore::UnUnbindFromSourceStoresbind() - Src: 0x%p - SrcName: %s"), this, *DebugName);
+	//UE_LOGF(LogNiagara, Log, "FNiagaraParameterStore::UnUnbindFromSourceStoresbind() - Src: 0x%p - SrcName: %ls", this, *DebugName);
 	//Each source store will remove itself from this array as it is unbound so after N unbinds the array should be empty.
 	int32 NumSourceStores = SourceStores.Num();
 	while (NumSourceStores--)
@@ -777,7 +777,7 @@ void FNiagaraParameterStore::DumpParameters(bool bDumpBindings) const
 	{
 		FNiagaraVariable Var(VariableBase);
 		Var.SetData(GetParameterData_Internal(VariableBase.Offset));
-		UE_LOG(LogNiagara, Log, TEXT("Param: %s Offset: %d Type : %s"), *Var.ToString(), IndexOf(Var), *Var.GetType().GetName());
+		UE_LOGF(LogNiagara, Log, "Param: %ls Offset: %d Type : %ls", *Var.ToString(), IndexOf(Var), *Var.GetType().GetName());
 	}
 
 	if (bDumpBindings)
@@ -808,10 +808,10 @@ void FNiagaraParameterStore::Dump() const
 #if WITH_EDITORONLY_DATA
 	if (GbDumpParticleParameterStores && GetParametersDirty())
 	{
-		UE_LOG(LogNiagara, Log, TEXT("\nSource Store: %s\n========================\n"), *DebugName);
+		UE_LOGF(LogNiagara, Log, "\nSource Store: %ls\n========================\n", *DebugName);
 		DumpParameters(true);
 		
-		UE_LOG(LogNiagara, Log, TEXT("\n========================\n"));
+		UE_LOGF(LogNiagara, Log, "\n========================\n");
 	}
 #endif
 }
@@ -826,7 +826,7 @@ bool FNiagaraParameterStore::AddParameter(const FNiagaraVariable& Param, bool bI
 #if WITH_EDITORONLY_DATA
 	if (ParameterOffsets.Num())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("AddParameter: ParameterOffsets.Num() should be 0 is %d, please investigate for %s."), ParameterOffsets.Num() , *GetPathNameSafe(Owner.Get()));
+		UE_LOGF(LogNiagara, Warning, "AddParameter: ParameterOffsets.Num() should be 0 is %d, please investigate for %ls.", ParameterOffsets.Num() , *GetPathNameSafe(Owner.Get()));
 	}
 	//check(!ParameterOffsets.Num()); // Migration to SortedParameterOffsets
 #endif
@@ -931,7 +931,7 @@ bool FNiagaraParameterStore::RemoveParameter(const FNiagaraVariableBase& ToRemov
 #if WITH_EDITORONLY_DATA
 	if (ParameterOffsets.Num())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("RemoveParameter: ParameterOffsets.Num() should be 0 is %d, please investigate for %s"), ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
+		UE_LOGF(LogNiagara, Warning, "RemoveParameter: ParameterOffsets.Num() should be 0 is %d, please investigate for %ls", ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
 	}
 	//check(!ParameterOffsets.Num()); // Migration to SortedParameterOffsets
 #endif
@@ -978,7 +978,7 @@ bool FNiagaraParameterStore::RemoveParameter(const FNiagaraVariableBase& ToRemov
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("RemoveParameter: Encountered invalid variable in parameter store (%s) -> variable: %s"), *GetPathNameSafe(Owner.Get()), *ExistingVar.GetName().ToString());
+					UE_LOGF(LogNiagara, Warning, "RemoveParameter: Encountered invalid variable in parameter store (%ls) -> variable: %ls", *GetPathNameSafe(Owner.Get()), *ExistingVar.GetName().ToString());
 				}
 			}
 		}
@@ -1000,7 +1000,7 @@ void FNiagaraParameterStore::RenameParameter(const FNiagaraVariableBase& Param, 
 #if WITH_EDITORONLY_DATA
 	if (ParameterOffsets.Num())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("RenameParameter: ParameterOffsets.Num() should be 0 is %d, please investigate for %s"), ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
+		UE_LOGF(LogNiagara, Warning, "RenameParameter: ParameterOffsets.Num() should be 0 is %d, please investigate for %ls", ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
 	}
 	//check(!ParameterOffsets.Num()); // Migration to SortedParameterOffsets
 #endif
@@ -1052,7 +1052,7 @@ void FNiagaraParameterStore::RenameParameter(const FNiagaraVariableBase& Param, 
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Ignored attempt to rename a parameter overtop of an existing parameter!  Old name: %s, New name: %s"), *Param.GetName().ToString(), *NewName.ToString());
+			UE_LOGF(LogNiagara, Warning, "Ignored attempt to rename a parameter overtop of an existing parameter!  Old name: %ls, New name: %ls", *Param.GetName().ToString(), *NewName.ToString());
 		}
 	}
 }
@@ -1093,7 +1093,7 @@ void FNiagaraParameterStore::SanityCheckData(bool bInitInterfaces)
 				{
 					int32 NewNum = SrcIndex - DataInterfaces.Num() + 1;
 					DataInterfaces.AddZeroed(NewNum);
-					UE_LOG(LogNiagara, Verbose, TEXT("Missing data interfaces! Had to add %d data interface entries to ParameterStore on %s"), NewNum , Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
+					UE_LOGF(LogNiagara, Verbose, "Missing data interfaces! Had to add %d data interface entries to ParameterStore on %ls", NewNum , Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
 
 					OwnerDirtied = true;
 				}
@@ -1101,7 +1101,7 @@ void FNiagaraParameterStore::SanityCheckData(bool bInitInterfaces)
 				{
 					const EObjectFlags DataInterfaceObjectFlags = UNiagaraDataInterface::BuildObjectFlagsForOwner(Owner.Get(), RF_Transactional);
 					DataInterfaces[SrcIndex] = NewObject<UNiagaraDataInterface>(Owner.Get(), const_cast<UClass*>(Parameter.GetType().GetClass()), NAME_None, DataInterfaceObjectFlags);
-					UE_LOG(LogNiagara, Verbose, TEXT("Had to initialize data interface! %s on %s"), *Parameter.GetName().ToString(), Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
+					UE_LOGF(LogNiagara, Verbose, "Had to initialize data interface! %ls on %ls", *Parameter.GetName().ToString(), Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
 
 					OwnerDirtied = true;
 				}
@@ -1112,7 +1112,7 @@ void FNiagaraParameterStore::SanityCheckData(bool bInitInterfaces)
 				{
 					int32 NewNum = SrcIndex - UObjects.Num() + 1;
 					UObjects.AddZeroed(NewNum);
-					UE_LOG(LogNiagara, Verbose, TEXT("Missing UObject interfaces! Had to add %d UObject entries for %s on %s"), NewNum , *Parameter.GetName().ToString(), Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
+					UE_LOGF(LogNiagara, Verbose, "Missing UObject interfaces! Had to add %d UObject entries for %ls on %ls", NewNum , *Parameter.GetName().ToString(), Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
 
 					OwnerDirtied = true;
 				}
@@ -1122,7 +1122,7 @@ void FNiagaraParameterStore::SanityCheckData(bool bInitInterfaces)
 				int32 Size = Parameter.GetType().GetSize();
 				if (ParameterData.Num() < (SrcIndex + Size))
 				{
-					UE_LOG(LogNiagara, Verbose, TEXT("Missing parameter data! %s on %s"), *Parameter.GetName().ToString(), Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
+					UE_LOGF(LogNiagara, Verbose, "Missing parameter data! %ls on %ls", *Parameter.GetName().ToString(), Owner != nullptr ? *Owner->GetPathName() : TEXT("Unknown owner"));
 
 					OwnerDirtied = true;
 				}
@@ -1138,7 +1138,7 @@ void FNiagaraParameterStore::SanityCheckData(bool bInitInterfaces)
 
 	if (Owner.IsValid() && OwnerDirtied)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("%s needs to be resaved to prevent above warnings due to the parameter state being stale."), *Owner->GetFullName());
+		UE_LOGF(LogNiagara, Verbose, "%ls needs to be resaved to prevent above warnings due to the parameter state being stale.", *Owner->GetFullName());
 	}
 }
 
@@ -1166,7 +1166,7 @@ void FNiagaraParameterStore::CopyParametersTo(FNiagaraParameterStore& DestStore,
 				StoreName = StoreDebugName;
 			}
 
-			UE_LOG(LogNiagara, Error, TEXT("Invalid parameter found while attempting to copy parameters from one parameter store to another.  Parameter Store: %s Parameter Name: %s Parameter Type: %s"), 
+			UE_LOGF(LogNiagara, Error, "Invalid parameter found while attempting to copy parameters from one parameter store to another.  Parameter Store: %ls Parameter Name: %ls Parameter Type: %ls", 
 				*StoreName, *Parameter.GetName().ToString(), Parameter.GetType().IsValid() ? *Parameter.GetType().GetName() : TEXT("Unknown"));
 			continue;
 		}
@@ -1270,7 +1270,7 @@ void FNiagaraParameterStore::InitFromSource(const FNiagaraParameterStore* SrcSto
 	ParameterOffsets = SrcStore->ParameterOffsets;
 	if (ParameterOffsets.Num())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("InitFromSource: ParameterOffsets.Num() should be 0 is %d, please investigate for %s"), ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
+		UE_LOGF(LogNiagara, Warning, "InitFromSource: ParameterOffsets.Num() should be 0 is %d, please investigate for %ls", ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
 	}
 #endif // WITH_EDITORONLY_DATA
 	CopySortedParameterOffsets(SrcStore->ReadParameterVariables());
@@ -1458,7 +1458,7 @@ void FNiagaraParameterStore::SetParameter_InternalUseOnly(const FNiagaraVariable
 {	
 	if (Key.IsDataInterface())
 	{
-		UE_LOG(LogNiagara, Error, TEXT("We do not support setting data interfaces in SetParameter_InternalUseOnly() currently."));
+		UE_LOGF(LogNiagara, Error, "We do not support setting data interfaces in SetParameter_InternalUseOnly() currently.");
 		return;
 	}
 
@@ -1486,7 +1486,7 @@ void FNiagaraParameterStore::SetParameter_InternalUseOnly(const FNiagaraVariable
 		}
 		else
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Malformed Variant for setting position data. Parameter was set to default/origin."));
+			UE_LOGF(LogNiagara, Error, "Malformed Variant for setting position data. Parameter was set to default/origin.");
 		}
 
 		SetPositionParameterValue(WorldPos, Key.GetName(), bAdd);
@@ -1607,7 +1607,7 @@ void FNiagaraParameterStore::CopyParameterData(FNiagaraParameterStore& DestStore
 			{
 				if (ensureMsgf(DestStore.Owner != nullptr, TEXT("Destination data interface pointer was null and a new one couldn't be created because the destination store's owner pointer was also null.")))
 				{
-					UE_LOG(LogNiagara, Warning, TEXT("While trying to copy parameter data the destination data interface was null, creating a new one.  Parameter: %s Destination Store Owner: %s"), *SourceParameter.GetName().ToString(), *GetPathNameSafe(DestStore.Owner.Get()));
+					UE_LOGF(LogNiagara, Warning, "While trying to copy parameter data the destination data interface was null, creating a new one.  Parameter: %ls Destination Store Owner: %ls", *SourceParameter.GetName().ToString(), *GetPathNameSafe(DestStore.Owner.Get()));
 					DestDataInterface = NewObject<UNiagaraDataInterface>(DestStore.Owner.Get(), SourceParameter.GetType().GetClass(), NAME_None, RF_Transactional | RF_Public);
 					DestStore.DataInterfaces[DestIndex] = DestDataInterface;
 				}
@@ -1679,7 +1679,7 @@ const int32* FNiagaraParameterStore::FindParameterOffset(const FNiagaraVariableB
 #if WITH_EDITORONLY_DATA
 	if (ParameterOffsets.Num())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("FindParameterOffset: ParameterOffsets.Num() should be 0 is %d, please investigate for %s"), ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
+		UE_LOGF(LogNiagara, Warning, "FindParameterOffset: ParameterOffsets.Num() should be 0 is %d, please investigate for %ls", ParameterOffsets.Num(), *GetPathNameSafe(Owner.Get()));
 	}
 	//check(!ParameterOffsets.Num()); // Migration to SortedParameterOffsets
 #endif

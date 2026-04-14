@@ -669,8 +669,8 @@ void URigVMUnitNode::EnumeratePropertiesOnHostAndStructInstance(URigVMHost* InHo
 					FScriptArrayHelper ArrayHelper(HostArrayProperty, HostMemory);
 					if(ArrayHelper.Num() <= InSliceIndex)
 					{
-						UE_LOG(LogRigVMDeveloper, Warning,
-							TEXT("Provided slice index %d is invalid when enumerating properties on node '%s' (total number of slices is %d)."),
+						UE_LOGF(LogRigVMDeveloper, Warning,
+							"Provided slice index %d is invalid when enumerating properties on node '%ls' (total number of slices is %d).",
 							InSliceIndex, *GetPathName(), ArrayHelper.Num());
 						continue;
 					}

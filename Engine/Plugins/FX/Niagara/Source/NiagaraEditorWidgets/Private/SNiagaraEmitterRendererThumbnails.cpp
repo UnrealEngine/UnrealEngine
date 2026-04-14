@@ -147,7 +147,7 @@ void SNiagaraEmitterRendererThumbnails::RefreshThumbnails()
 
 		if (TooltipWidgets.Num() < Widgets.Num())
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("Renderer(%s) has a mismatch of widgets(%d) to tooltips(%d)"), *GetFullNameSafe(RendererProperties), Widgets.Num(), TooltipWidgets.Num());
+			UE_LOGF(LogNiagaraEditor, Warning, "Renderer(%ls) has a mismatch of widgets(%d) to tooltips(%d)", *GetFullNameSafe(RendererProperties), Widgets.Num(), TooltipWidgets.Num());
 		}
 
 		// Fallback widget & tooltip

@@ -96,7 +96,7 @@ namespace UE::Subsonic::Core
 					TEXT("");
 #endif // !WITH_EDITORONLY_DATA
 
-				UE_LOG(LogSubsonic, Warning, TEXT("Failed to execute event '%s'%s: Event not found or accessible (not public)."), *EventName.ToString(), *CollectionString);
+				UE_LOGF(LogSubsonic, Warning, "Failed to execute event '%ls'%ls: Event not found or accessible (not public).", *EventName.ToString(), *CollectionString);
 #endif // !NO_LOGGING
 			}
 		}

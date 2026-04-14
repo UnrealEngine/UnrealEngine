@@ -158,7 +158,7 @@ namespace AvaDXGIHelper
 					EnumDisplaySettings(OutputDesc.DeviceName, ENUM_CURRENT_SETTINGS, &DevMode);
 
 					FFrameRate ApproxFrameRate = GuessFrameRate(TempOutput.GetReference(), DevMode);
-					UE_LOG(LogAvaDisplayDeviceManager, Verbose, TEXT("Mode: %d x %d @ %f Hz"),
+					UE_LOGF(LogAvaDisplayDeviceManager, Verbose, "Mode: %d x %d @ %f Hz",
 						DevMode.dmPelsWidth, DevMode.dmPelsHeight, ApproxFrameRate.AsDecimal());
 					
 					// Get Display and Working rect.
@@ -167,7 +167,7 @@ namespace AvaDXGIHelper
 					MonitorInfo.cbSize = sizeof(MonitorInfo);
 					GetMonitorInfo(OutputDesc.Monitor, &MonitorInfo);
 				
-					// UE_LOG(LogAvaDisplayDeviceManager, Log, TEXT("Monitor: %s on %s (%d x %d @ %d Hz)"),
+					// UE_LOGF(LogAvaDisplayDeviceManager, Log, "Monitor: %ls on %ls (%d x %d @ %d Hz)",
 					// 	OutputDesc.DeviceName, AdapterDesc.Description,
 					// 	DevMode.dmPelsWidth, DevMode.dmPelsHeight, DevMode.dmDisplayFrequency);
 

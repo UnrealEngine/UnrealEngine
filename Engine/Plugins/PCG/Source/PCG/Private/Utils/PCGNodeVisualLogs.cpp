@@ -293,7 +293,7 @@ void FPCGNodeVisualLogs::ClearLogs(const FPCGStack& InPCGStack)
 			{
 				if (!bSourceValid)
 				{
-					UE_LOG(LogPCG, Verbose, TEXT("Cleared out logs for null source."));
+					UE_LOGF(LogPCG, Verbose, "Cleared out logs for null source.");
 				}
 
 				StacksToRemove.Add(Entry.Key);

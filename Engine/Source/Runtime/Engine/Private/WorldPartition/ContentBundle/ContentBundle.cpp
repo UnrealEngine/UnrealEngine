@@ -41,17 +41,17 @@ void FContentBundle::DoInitialize()
 			}
 			else
 			{
-				UE_LOG(LogContentBundle, Error, TEXT("%s No streaming object found in package %s. No content will be injected."), *ContentBundle::Log::MakeDebugInfoString(*this), *GetExternalStreamingObjectPackagePath());
+				UE_LOGF(LogContentBundle, Error, "%ls No streaming object found in package %ls. No content will be injected.", *ContentBundle::Log::MakeDebugInfoString(*this), *GetExternalStreamingObjectPackagePath());
 			}
 		}
 		else
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s Streaming package %s failed to load. No content will be injected."), *ContentBundle::Log::MakeDebugInfoString(*this), *GetExternalStreamingObjectPackagePath());
+			UE_LOGF(LogContentBundle, Error, "%ls Streaming package %ls failed to load. No content will be injected.", *ContentBundle::Log::MakeDebugInfoString(*this), *GetExternalStreamingObjectPackagePath());
 		}
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("%s Has no content for the current World (this can happen if the ContentBundle has no Actors for the current World, or if the GameFeaturePlugin containing the CB is not yet mounted)."), *ContentBundle::Log::MakeDebugInfoString(*this));
+		UE_LOGF(LogContentBundle, Log, "%ls Has no content for the current World (this can happen if the ContentBundle has no Actors for the current World, or if the GameFeaturePlugin containing the CB is not yet mounted).", *ContentBundle::Log::MakeDebugInfoString(*this));
 	}
 #endif
 
@@ -72,18 +72,18 @@ void FContentBundle::DoInjectContent()
 	{
 		if (GetInjectedWorld()->GetWorldPartition()->InjectExternalStreamingObject(ExternalStreamingObject))
 		{
-			UE_LOG(LogContentBundle, Log, TEXT("%s Streaming Object Injected."), *ContentBundle::Log::MakeDebugInfoString(*this));
+			UE_LOGF(LogContentBundle, Log, "%ls Streaming Object Injected.", *ContentBundle::Log::MakeDebugInfoString(*this));
 			SetStatus(EContentBundleStatus::ContentInjected);
 		}
 		else
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s Failed to inject streaming object."), *ContentBundle::Log::MakeDebugInfoString(*this));
+			UE_LOGF(LogContentBundle, Error, "%ls Failed to inject streaming object.", *ContentBundle::Log::MakeDebugInfoString(*this));
 			SetStatus(EContentBundleStatus::FailedToInject);
 		}
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("%s No streaming object to inject."), *ContentBundle::Log::MakeDebugInfoString(*this));
+		UE_LOGF(LogContentBundle, Log, "%ls No streaming object to inject.", *ContentBundle::Log::MakeDebugInfoString(*this));
 		SetStatus(EContentBundleStatus::ContentInjected);
 	}
 }
@@ -94,7 +94,7 @@ void FContentBundle::DoRemoveContent()
 	{
 		if (!GetInjectedWorld()->GetWorldPartition()->RemoveExternalStreamingObject(ExternalStreamingObject))
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("%s Error while removing streaming object."), *ContentBundle::Log::MakeDebugInfoString(*this));
+			UE_LOGF(LogContentBundle, Error, "%ls Error while removing streaming object.", *ContentBundle::Log::MakeDebugInfoString(*this));
 		}
 	}
 	
@@ -128,7 +128,7 @@ void FContentBundle::InitializeForPIE()
 		ExternalStreamingObject = PIEHelper->RetrieveContentBundleStreamingObject(*this);
 		if (ExternalStreamingObject == nullptr)
 		{
-			UE_LOG(LogContentBundle, Log, TEXT("%s No streaming object found. There are %u existing streaming objects."), *ContentBundle::Log::MakeDebugInfoString(*this), PIEHelper->GetStreamingObjectCount());
+			UE_LOGF(LogContentBundle, Log, "%ls No streaming object found. There are %u existing streaming objects.", *ContentBundle::Log::MakeDebugInfoString(*this), PIEHelper->GetStreamingObjectCount());
 		}
 	}
 }

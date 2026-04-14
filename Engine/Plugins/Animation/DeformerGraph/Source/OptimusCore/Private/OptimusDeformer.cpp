@@ -147,7 +147,7 @@ UOptimusNodeGraph* UOptimusDeformer::GetUpdateGraph() const
 			return Graph;
 		}
 	}
-	UE_LOG(LogOptimusCore, Fatal, TEXT("No upgrade graph on deformer (%s)."), *GetPathName());
+	UE_LOGF(LogOptimusCore, Fatal, "No upgrade graph on deformer (%ls).", *GetPathName());
 	return nullptr;
 }
 
@@ -247,7 +247,7 @@ UOptimusVariableDescription* UOptimusDeformer::AddVariable(
 	FOptimusDataTypeHandle DataType = InDataTypeRef.Resolve();
 	if (!DataType.IsValid() || !EnumHasAnyFlags(DataType->UsageFlags, EOptimusDataTypeUsageFlags::Variable | EOptimusDataTypeUsageFlags::Property))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid data type for variables."));
+		UE_LOGF(LogOptimusCore, Error, "Invalid data type for variables.");
 		return nullptr;
 	}
 
@@ -278,7 +278,7 @@ bool UOptimusDeformer::RemoveVariable(
 	}
 	if (InVariableDesc->GetOuter() != Variables)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Variable not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Variable not owned by this deformer.");
 		return false;
 	}
 	
@@ -315,12 +315,12 @@ bool UOptimusDeformer::RenameVariable(
 	}
 	if (InVariableDesc->GetOuter() != Variables)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Variable not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Variable not owned by this deformer.");
 		return false;
 	}
 	if (InNewName.IsNone())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid resource name."));
+		UE_LOGF(LogOptimusCore, Error, "Invalid resource name.");
 		return false;
 	}
 
@@ -371,13 +371,13 @@ bool UOptimusDeformer::SetVariableDataType(
 	}
 	if (InVariableDesc->GetOuter() != Variables)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Resource not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Resource not owned by this deformer.");
 		return false;
 	}
 	
 	if (!InDataType.IsValid())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid data type"));
+		UE_LOGF(LogOptimusCore, Error, "Invalid data type");
 		return false;
 	}
 
@@ -618,7 +618,7 @@ UOptimusResourceDescription* UOptimusDeformer::AddResource(
 	FOptimusDataTypeHandle DataType = InDataTypeRef.Resolve();
 	if (!DataType.IsValid() || !EnumHasAnyFlags(DataType->UsageFlags, EOptimusDataTypeUsageFlags::Resource))
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid data type for resources."));
+		UE_LOGF(LogOptimusCore, Error, "Invalid data type for resources.");
 		return nullptr;
 	}
 
@@ -647,7 +647,7 @@ bool UOptimusDeformer::RemoveResource(UOptimusResourceDescription* InResourceDes
 	}
 	if (InResourceDesc->GetOuter() != Resources)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Resource not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Resource not owned by this deformer.");
 		return false;
 	}
 
@@ -684,13 +684,13 @@ bool UOptimusDeformer::RenameResource(
 	}
 	if (InResourceDesc->GetOuter() != Resources)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Resource not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Resource not owned by this deformer.");
 		return false;
 	}
 	
 	if (InNewName.IsNone())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid resource name"));
+		UE_LOGF(LogOptimusCore, Error, "Invalid resource name");
 		return false;
 	}
 
@@ -741,13 +741,13 @@ bool UOptimusDeformer::SetResourceDataType(
 	}
 	if (InResourceDesc->GetOuter() != Resources)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Resource not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Resource not owned by this deformer.");
 		return false;
 	}
 
 	if (!InDataType.IsValid())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid data type"));
+		UE_LOGF(LogOptimusCore, Error, "Invalid data type");
 		return false;
 	}
 
@@ -810,7 +810,7 @@ bool UOptimusDeformer::SetResourceDataDomain(
 	}
 	if (InResourceDesc->GetOuter() != Resources)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Resource not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Resource not owned by this deformer.");
 		return false;
 	}
 
@@ -1141,12 +1141,12 @@ bool UOptimusDeformer::RemoveComponentBinding(
 	}
 	if (InBinding->GetOuter() != Bindings)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Component binding not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Component binding not owned by this deformer.");
 		return false;
 	}
 	if (InBinding->bIsPrimaryBinding)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("The primary binding cannot be removed."));
+		UE_LOGF(LogOptimusCore, Error, "The primary binding cannot be removed.");
 		return false;
 	}
 
@@ -1204,13 +1204,13 @@ bool UOptimusDeformer::RenameComponentBinding(
 	}
 	if (InBinding->GetOuter() != Bindings)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Binding not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Binding not owned by this deformer.");
 		return false;
 	}
 	
 	if (InNewName.IsNone())
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid binding name"));
+		UE_LOGF(LogOptimusCore, Error, "Invalid binding name");
 		return false;
 	}
 
@@ -1281,13 +1281,13 @@ bool UOptimusDeformer::SetComponentBindingSource(
 	}
 	if (InBinding->GetOuter() != Bindings)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Binding not owned by this deformer."));
+		UE_LOGF(LogOptimusCore, Error, "Binding not owned by this deformer.");
 		return false;
 	}
 	
 	if (!InComponentSource)
 	{
-		UE_LOG(LogOptimusCore, Error, TEXT("Invalid component source"));
+		UE_LOGF(LogOptimusCore, Error, "Invalid component source");
 		return false;
 	}
 
@@ -3615,7 +3615,7 @@ void UOptimusDeformer::PostLoad()
 							}
 						});
 
-				UE_LOG(LogOptimusCore, Warning, TEXT("Deformer Graph should be recompiled and resaved to avoid issues in the packaged build, Asset: %s"),  *GetPackage()->GetName());
+				UE_LOGF(LogOptimusCore, Warning, "Deformer Graph should be recompiled and resaved to avoid issues in the packaged build, Asset: %ls",  *GetPackage()->GetName());
 			}
 		}
 

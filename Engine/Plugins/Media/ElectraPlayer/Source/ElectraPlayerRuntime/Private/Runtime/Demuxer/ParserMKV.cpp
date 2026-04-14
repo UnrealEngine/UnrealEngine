@@ -2693,15 +2693,15 @@ namespace Electra
 				}
 				else if (CueDeltas[3])
 				{
-					UE_LOG(LogElectraMKVParser, Warning, TEXT("Distance between neighboring Cues exceeds 15 seconds. Seek performance will be unacceptable!"));
+					UE_LOGF(LogElectraMKVParser, Warning, "Distance between neighboring Cues exceeds 15 seconds. Seek performance will be unacceptable!");
 				}
 				else if (CueDeltas[2])
 				{
-					UE_LOG(LogElectraMKVParser, Log, TEXT("Distance between neighboring Cues exceeds 10 seconds. Seek performance will be poor!"));
+					UE_LOGF(LogElectraMKVParser, Log, "Distance between neighboring Cues exceeds 10 seconds. Seek performance will be poor!");
 				}
 				else if (CueDeltas[1])
 				{
-					UE_LOG(LogElectraMKVParser, Log, TEXT("Distance between neighboring Cues exceeds 5 seconds. Seek performance will be impaired!"));
+					UE_LOGF(LogElectraMKVParser, Log, "Distance between neighboring Cues exceeds 5 seconds. Seek performance will be impaired!");
 				}
 			}
 			#if 0
@@ -3282,7 +3282,7 @@ namespace Electra
 			// If there is no default duration set we try to calculate it from the sample rate.
 			if (InFromTrack->GetDefaultDurationNanos() == 0)
 			{
-				UE_LOG(LogElectraMKVParser, Error, TEXT("A_FLAC requires a sample default duration specified in the track!"));
+				UE_LOGF(LogElectraMKVParser, Error, "A_FLAC requires a sample default duration specified in the track!");
 				return false;
 			}
 			return true;
@@ -3315,7 +3315,7 @@ namespace Electra
 			// If there is no default duration set we try to calculate it from the sample rate.
 			if (InFromTrack->GetDefaultDurationNanos() == 0)
 			{
-				UE_LOG(LogElectraMKVParser, Error, TEXT("A_MPEG requires a sample default duration specified in the track!"));
+				UE_LOGF(LogElectraMKVParser, Error, "A_MPEG requires a sample default duration specified in the track!");
 				return false;
 			}
 			return true;
@@ -3375,7 +3375,7 @@ namespace Electra
 
 			if (Track->GetTrackTimestampScale() != 1.0)
 			{
-				UE_LOG(LogElectraMKVParser, Warning, TEXT("Track timestamp scale present and not 1.0. Playback will probably not be correct!"));
+				UE_LOGF(LogElectraMKVParser, Warning, "Track timestamp scale present and not 1.0. Playback will probably not be correct!");
 			}
 
 			TMKVElementPtr<FMKVTrack> NewTrack = MakeMKVElementPtr<FMKVTrack>();

@@ -218,10 +218,8 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning,
-					       TEXT(
-						       "\tBad Vertex Positions buffer position ( at %d instead of %d )."
-					       ), Buffer, MUTABLE_VERTEXBUFFER_POSITION)
+					UE_LOGF(LogMutable, Warning,
+					       "\tBad Vertex Positions buffer position ( at %d instead of %d ).", Buffer, MUTABLE_VERTEXBUFFER_POSITION)
 				}
 
 				bCanBeConverted = false;
@@ -254,10 +252,8 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning,
-					       TEXT(
-						       "\tBad Tangent buffer position (  at %d instead of %d ). "
-					       ), Buffer, MUTABLE_VERTEXBUFFER_TANGENT);
+					UE_LOGF(LogMutable, Warning,
+					       "\tBad Tangent buffer position (  at %d instead of %d ). ", Buffer, MUTABLE_VERTEXBUFFER_TANGENT);
 				}
 
 				bCanBeConverted = false;
@@ -278,10 +274,8 @@ namespace MutableMeshPreviewUtils
 			{
 				if (bLogFindingsToConsole)
 				{
-					UE_LOG(LogMutable, Warning,
-					       TEXT(
-						       "\tBad TexCoords buffer position ( at %d instead of %d ). "
-					       ), Buffer, MUTABLE_VERTEXBUFFER_TEXCOORDS);
+					UE_LOGF(LogMutable, Warning,
+					       "\tBad TexCoords buffer position ( at %d instead of %d ). ", Buffer, MUTABLE_VERTEXBUFFER_TEXCOORDS);
 				}
 
 				bCanBeConverted = false;
@@ -474,10 +468,8 @@ namespace MutableMeshPreviewUtils
 			// and only then format the mesh to follow what our systems and Unreal expect in terms of channel on buffer structure
 			if (!AreVertexBuffersCorrectlyLocated(InMutableMesh))
 			{
-				UE_LOG(LogMutable, Warning,
-				       TEXT(
-					       "Restructuring Mutable Mesh Buffers:  "
-				       ));
+				UE_LOGF(LogMutable, Warning,
+				       "Restructuring Mutable Mesh Buffers:  ");
 				
 				// Since we know the mesh does not have the required buffer structure do format it to match our requirements
 				MeshCopy = GenerateCompatibleMutableMesh(InMutableMesh);

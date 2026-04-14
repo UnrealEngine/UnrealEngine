@@ -318,13 +318,13 @@ int32 UMovieSceneLiveLinkSubSectionProperties::CreateChannelProxyInternal(FPrope
 		else
 		{
 			//This should not happen. Supported properties should be filtered in UMovieSceneLiveLinkSubSectionProperties::IsPropertyTypeSupported with this code updated accordingly.
-			UE_LOG(LogLiveLinkMovieScene, Warning, TEXT("Trying to create a proxy channel for subject role '%s' for an unsupported structure type '%s'"), *SubjectRole.GetDefaultObject()->GetDisplayName().ToString(), *StructProperty->Struct->GetFName().ToString());
+			UE_LOGF(LogLiveLinkMovieScene, Warning, "Trying to create a proxy channel for subject role '%ls' for an unsupported structure type '%ls'", *SubjectRole.GetDefaultObject()->GetDisplayName().ToString(), *StructProperty->Struct->GetFName().ToString());
 		}
 	}
 	else
 	{
 		//This should not happen. Supported properties should be filtered in UMovieSceneLiveLinkSubSectionProperties::IsPropertyTypeSupported with this code updated accordingly.
-		UE_LOG(LogLiveLinkMovieScene, Warning, TEXT("Trying to create a proxy channel for subject role '%s' for an unsupported property type '%s'"), *SubjectRole.GetDefaultObject()->GetDisplayName().ToString(), *InPropertyPtr->GetFName().ToString());
+		UE_LOGF(LogLiveLinkMovieScene, Warning, "Trying to create a proxy channel for subject role '%ls' for an unsupported property type '%ls'", *SubjectRole.GetDefaultObject()->GetDisplayName().ToString(), *InPropertyPtr->GetFName().ToString());
 	}
 
 	return CreatedChannelCount;

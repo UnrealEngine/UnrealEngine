@@ -102,7 +102,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRend
 
 		if (++FrameCompletionCounter == CfgFrameCompletionLimit)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Disabled completion after %d frames"), FrameCompletionCounter);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Disabled completion after %d frames", FrameCompletionCounter);
 		}
 	}
 
@@ -117,7 +117,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::SynchronizeClusterRend
 
 		if (++PrePresentAlignmentCounter == CfgPrePresentAlignmentLimit)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Disabled PrePresent sync after %d frames"), PrePresentAlignmentCounter);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Disabled PrePresent sync after %d frames", PrePresentAlignmentCounter);
 		}
 	}
 
@@ -135,7 +135,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 	// No sense to proceed if NVIDIA library has not been initialized
 	if (!bNvLibraryInitialized)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't initialize present barrier because NVIDIA library has not been initialized."));
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Couldn't initialize present barrier because NVIDIA library has not been initialized.");
 		return false;
 	}
 
@@ -149,7 +149,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 
 	if (!Data->D3DDevice || !DXGISwapChain)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't get DX device or swap chain while initializing present barrier sync policy"));
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Couldn't get DX device or swap chain while initializing present barrier sync policy");
 		return false;
 	}
 
@@ -165,12 +165,12 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		NVResult = NvAPI_D3D12_QueryPresentBarrierSupport(Data->D3DDevice, &bSupported);
 		if (NVResult != NVAPI_OK || !bSupported)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Present barrier is not supported on current device. Error=%d."), NVResult);
+			UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Present barrier is not supported on current device. Error=%d.", NVResult);
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Present barrier is supported"));
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Present barrier is supported");
 		}
 	}
 
@@ -179,12 +179,12 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		NVResult = NvAPI_D3D12_CreatePresentBarrierClient(Data->D3DDevice, DXGISwapChain, &Data->NvBarrierClientHandle);
 		if (NVResult != NVAPI_OK || !Data->NvBarrierClientHandle)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't initialize present barrier client. Error=%d."), NVResult);
+			UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Couldn't initialize present barrier client. Error=%d.", NVResult);
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Present barrier client has been initialized"));
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Present barrier client has been initialized");
 		}
 	}
 
@@ -193,12 +193,12 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		HRESULT HResult = Data->D3DDevice->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(Data->PresentBarrierFence.GetInitReference()));
 		if (FAILED(HResult))
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't create ID3D12Fence instance. Error=%d."), HResult);
+			UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Couldn't create ID3D12Fence instance. Error=%d.", HResult);
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Successfully obtained an instance of ID3D12Fence"));
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Successfully obtained an instance of ID3D12Fence");
 		}
 	}
 
@@ -209,7 +209,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		HRESULT HResult = DXGISwapChain->GetDesc(&SwapChainDesc);
 		if (FAILED(HResult))
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't create SwapChain info. Error=%d."), HResult);
+			UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Couldn't create SwapChain info. Error=%d.", HResult);
 			return false;
 		}
 
@@ -227,12 +227,12 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		NVResult = NvAPI_D3D12_RegisterPresentBarrierResources(Data->NvBarrierClientHandle, Data->PresentBarrierFence, BackBuffersRaw.GetData(), SwapChainDesc.BufferCount);
 		if (NVResult != NVAPI_OK)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't register barrier resources. Error=%d."), NVResult);
+			UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Couldn't register barrier resources. Error=%d.", NVResult);
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Barrier resources have been registered"));
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Barrier resources have been registered");
 		}
 	}
 
@@ -271,12 +271,12 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		NVResult = NvAPI_JoinPresentBarrier(Data->NvBarrierClientHandle, &Params);
 		if (NVResult != NVAPI_OK)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_PB: Couldn't join the barrier. Error=%d."), NVResult);
+			UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_PB: Couldn't join the barrier. Error=%d.", NVResult);
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Joined the barrier successfully"));
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Joined the barrier successfully");
 		}
 	}
 
@@ -287,7 +287,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::InitializePresentBarri
 		FPlatformProcess::SleepNoStats(CfgPostBarrierJoinSleep);
 	}
 
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Initialized successfully"));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Initialized successfully");
 
 	return true;
 #else
@@ -354,11 +354,11 @@ void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::LogPresentBarrierStats
 		const NvAPI_Status NVResult = NvAPI_QueryPresentBarrierFrameStatistics(Data->NvBarrierClientHandle, &PBStats);
 		if (NVResult != NVAPI_OK)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_PB: Couldn't obtain present barrier stats"));
+			UE_LOGF(LogDisplayClusterRenderSync, Warning, "NVS_PB: Couldn't obtain present barrier stats");
 			return;
 		}
 
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_PB: Stats: SyncMode=%s, PresentCount=%u, PresentInSyncCount=%u, FlipInSyncCount=%u, RefreshCount=%u")
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_PB: Stats: SyncMode=%ls, PresentCount=%u, PresentInSyncCount=%u, FlipInSyncCount=%u, RefreshCount=%u"
 			, GetSyncModeName(PBStats.SyncMode)
 			, PBStats.PresentCount
 			, PBStats.PresentInSyncCount

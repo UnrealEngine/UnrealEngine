@@ -328,7 +328,7 @@ public:
 		IAssetEditorInstance* EditorInst = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(BlueprintObj, /*bool bFocusIfOpen =*/false);
 		if (EditorInst != nullptr)
 		{
-			UE_LOG(LogBlueprintAutomationTests, Log, TEXT("Closing '%s' so we don't invalidate the open version when unloading it."), *BlueprintObj->GetName());
+			UE_LOGF(LogBlueprintAutomationTests, Log, "Closing '%ls' so we don't invalidate the open version when unloading it.", *BlueprintObj->GetName());
 			EditorInst->CloseWindow(EAssetEditorCloseReason::AssetUnloadingOrInvalid);
 		}
 	}
@@ -347,15 +347,15 @@ public:
 		UPackage* const TransientPackage = GetTransientPackage();
 		if (OldPackage == TransientPackage)
 		{
-			UE_LOG(LogBlueprintAutomationTests, Log, TEXT("No need to unload '%s' from the transient package."), *BlueprintObj->GetName());
+			UE_LOGF(LogBlueprintAutomationTests, Log, "No need to unload '%ls' from the transient package.", *BlueprintObj->GetName());
 		}
 		else if (OldPackage->IsRooted() || BlueprintObj->IsRooted())
 		{
-			UE_LOG(LogBlueprintAutomationTests, Error, TEXT("Cannot unload '%s' when its root is set (it will not be garbage collected, leaving it in an erroneous state)."), *OldPackage->GetName());
+			UE_LOGF(LogBlueprintAutomationTests, Error, "Cannot unload '%ls' when its root is set (it will not be garbage collected, leaving it in an erroneous state).", *OldPackage->GetName());
 		}
 		else if (OldPackage->IsDirty())
 		{
-			UE_LOG(LogBlueprintAutomationTests, Error, TEXT("Cannot unload '%s' when it has unsaved changes (save the asset and then try again)."), *OldPackage->GetName());
+			UE_LOGF(LogBlueprintAutomationTests, Error, "Cannot unload '%ls' when it has unsaved changes (save the asset and then try again).", *OldPackage->GetName());
 		}
 		else 
 		{
@@ -495,7 +495,7 @@ public:
 		UBlueprint* BlueprintObj = Cast<UBlueprint>(StaticLoadObject(UBlueprint::StaticClass(), NULL, *BlueprintAssetPath));
 		if (!BlueprintObj || !BlueprintObj->ParentClass)
 		{
-			UE_LOG(LogBlueprintAutomationTests, Error, TEXT("Failed to compile invalid blueprint, or blueprint parent no longer exists."));
+			UE_LOGF(LogBlueprintAutomationTests, Error, "Failed to compile invalid blueprint, or blueprint parent no longer exists.");
 			return false;
 		}
 
@@ -841,7 +841,7 @@ void FCompileBlueprintsTest::GetTests(TArray<FString>& OutBeautifiedNames, TArra
 
 bool FCompileBlueprintsTest::RunTest(const FString& Parameters)
 {
-	UE_LOG(LogBlueprintAutomationTests, Log, TEXT("Beginning compile test for %s"), *Parameters);
+	UE_LOGF(LogBlueprintAutomationTests, Log, "Beginning compile test for %ls", *Parameters);
 	return FBlueprintAutomationTestUtilities::CompileBlueprint(Parameters);
 }
 

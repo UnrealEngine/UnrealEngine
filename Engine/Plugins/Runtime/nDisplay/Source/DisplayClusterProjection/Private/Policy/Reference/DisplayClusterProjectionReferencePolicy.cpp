@@ -25,7 +25,7 @@ FDisplayClusterProjectionReferencePolicy::FDisplayClusterProjectionReferencePoli
 		DisplayClusterProjectionStrings::cfg::reference::ViewportId,
 		ReferencedViewportId))
 	{
-		UE_LOG(LogDisplayClusterProjectionReference, Verbose, TEXT("Found Argument '%s'='%s'"),
+		UE_LOGF(LogDisplayClusterProjectionReference, Verbose, "Found Argument '%ls'='%ls'",
 			DisplayClusterProjectionStrings::cfg::reference::ViewportId, *ReferencedViewportId);
 	}
 }
@@ -218,8 +218,8 @@ IDisplayClusterViewport* FDisplayClusterProjectionReferencePolicy::GetSourceView
 		{
 			EnumAddFlags(LogMsgState, EDisplayClusterProjectionReferencePolicyLogMsgState::InvalidName);
 
-			UE_LOG(LogDisplayClusterProjectionReference, Warning,
-				TEXT("The source viewport '%s' that referenced by the viewport '%s' not exist."),
+			UE_LOGF(LogDisplayClusterProjectionReference, Warning,
+				"The source viewport '%ls' that referenced by the viewport '%ls' not exist.",
 				*ReferencedViewportId, *InViewport->GetId());
 		}
 
@@ -233,8 +233,8 @@ IDisplayClusterViewport* FDisplayClusterProjectionReferencePolicy::GetSourceView
 		{
 			EnumAddFlags(LogMsgState, EDisplayClusterProjectionReferencePolicyLogMsgState::LocalNode);
 
-			UE_LOG(LogDisplayClusterProjectionReference, Warning,
-				TEXT("The source viewport '%s' that referenced by the viewport '%s' must be on the same node."),
+			UE_LOGF(LogDisplayClusterProjectionReference, Warning,
+				"The source viewport '%ls' that referenced by the viewport '%ls' must be on the same node.",
 				*ReferencedViewportId, *InViewport->GetId());
 		}
 
@@ -249,8 +249,8 @@ IDisplayClusterViewport* FDisplayClusterProjectionReferencePolicy::GetSourceView
 		{
 			EnumAddFlags(LogMsgState, EDisplayClusterProjectionReferencePolicyLogMsgState::Recursion);
 
-			UE_LOG(LogDisplayClusterProjectionReference, Warning,
-				TEXT("The source viewport '%s' that referenced by the viewport '%s' can't be referenced."),
+			UE_LOGF(LogDisplayClusterProjectionReference, Warning,
+				"The source viewport '%ls' that referenced by the viewport '%ls' can't be referenced.",
 				*ReferencedViewportId, *InViewport->GetId());
 		}
 
@@ -285,8 +285,8 @@ IDisplayClusterViewportProxy* FDisplayClusterProjectionReferencePolicy::GetSourc
 		{
 			EnumAddFlags(LogMsgState_RenderThread, EDisplayClusterProjectionReferencePolicyLogMsgState::InvalidName);
 
-			UE_LOG(LogDisplayClusterProjectionReference, Warning,
-				TEXT("The source viewport proxy '%s' that referenced by the viewport '%s' not exist."),
+			UE_LOGF(LogDisplayClusterProjectionReference, Warning,
+				"The source viewport proxy '%ls' that referenced by the viewport '%ls' not exist.",
 				*ReferencedViewportId, *InViewportProxy->GetId());
 		}
 
@@ -300,8 +300,8 @@ IDisplayClusterViewportProxy* FDisplayClusterProjectionReferencePolicy::GetSourc
 		{
 			EnumAddFlags(LogMsgState_RenderThread, EDisplayClusterProjectionReferencePolicyLogMsgState::LocalNode);
 
-			UE_LOG(LogDisplayClusterProjectionReference, Warning,
-				TEXT("The source viewport proxy '%s' that referenced by the viewport '%s' must be on the same node."),
+			UE_LOGF(LogDisplayClusterProjectionReference, Warning,
+				"The source viewport proxy '%ls' that referenced by the viewport '%ls' must be on the same node.",
 				*ReferencedViewportId, *InViewportProxy->GetId());
 		}
 
@@ -317,8 +317,8 @@ IDisplayClusterViewportProxy* FDisplayClusterProjectionReferencePolicy::GetSourc
 		{
 			EnumAddFlags(LogMsgState_RenderThread, EDisplayClusterProjectionReferencePolicyLogMsgState::Recursion);
 
-			UE_LOG(LogDisplayClusterProjectionReference, Warning,
-				TEXT("The source viewport proxy '%s' that referenced by the viewport '%s' can't be referenced."),
+			UE_LOGF(LogDisplayClusterProjectionReference, Warning,
+				"The source viewport proxy '%ls' that referenced by the viewport '%ls' can't be referenced.",
 				*ReferencedViewportId, *InViewportProxy->GetId());
 		}
 

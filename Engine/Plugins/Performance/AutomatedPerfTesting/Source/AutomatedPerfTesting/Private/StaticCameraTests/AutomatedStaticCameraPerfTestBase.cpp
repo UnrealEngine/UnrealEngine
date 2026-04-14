@@ -50,12 +50,12 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 
 				if(CamerasToTest.Num() <= 0)
 				{
-					UE_LOG(LogAutomatedPerfTest, Warning, TEXT("No cameras found in the map %s, skipping to next map"), *CurrentMapPath.GetAssetName());
+					UE_LOGF(LogAutomatedPerfTest, Warning, "No cameras found in the map %ls, skipping to next map", *CurrentMapPath.GetAssetName());
 					NextMap();
 					return;
 				}
 
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Found %d cameras to test in map %s"), CamerasToTest.Num(), *CurrentMapPath.GetAssetName());
+				UE_LOGF(LogAutomatedPerfTest, Log, "Found %d cameras to test in map %ls", CamerasToTest.Num(), *CurrentMapPath.GetAssetName());
 
 				GetFirstPlayerController()->SetCinematicMode(true, true, true);
 
@@ -75,7 +75,7 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Name %s is not expected %s, calling NextMap."), *GetCurrentMap(), *CurrentMapPath.GetAssetName())
+			UE_LOGF(LogAutomatedPerfTest, Log, "Current Map Name %ls is not expected %ls, calling NextMap.", *GetCurrentMap(), *CurrentMapPath.GetAssetName())
 			NextMap();
 		}
 	}
@@ -121,7 +121,7 @@ void UAutomatedStaticCameraPerfTestBase::SetUpNextCamera()
 
 	CurrentCamera = CamerasToTest.Pop();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Setting up %s to test"), *CurrentCamera->GetActorNameOrLabel());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Setting up %ls to test", *CurrentCamera->GetActorNameOrLabel());
 
 	GetFirstPlayerController()->SetViewTarget(CurrentCamera);
 	FVector ViewLocation = CurrentCamera->GetActorLocation();
@@ -172,17 +172,17 @@ void UAutomatedStaticCameraPerfTestBase::NextMap()
 	if(MapsToTest.Num() > 0)
 	{
 		CurrentMapPath = MapsToTest.Pop();
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Setting up test for Map %s"), *CurrentMapPath.GetAssetName())
+		UE_LOGF(LogAutomatedPerfTest, Log, "Setting up test for Map %ls", *CurrentMapPath.GetAssetName())
 
 		// no need to prepend this with a ? since OpenLevel handles that part for us
 		FString OptionsString;
 		if(!Settings->GameModeOverride.IsEmpty())
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("Game Mode overridden to %s"), *Settings->GameModeOverride)
+			UE_LOGF(LogAutomatedPerfTest, Log, "Game Mode overridden to %ls", *Settings->GameModeOverride)
 			OptionsString += "game=" + Settings->GameModeOverride;
 		}
 		
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Opening map %s%s"), *CurrentMapPath.GetAssetName(), *OptionsString);
+		UE_LOGF(LogAutomatedPerfTest, Log, "Opening map %ls%ls", *CurrentMapPath.GetAssetName(), *OptionsString);
 		UGameplayStatics::OpenLevel(AutomatedPerfTest::FindCurrentWorld(), *CurrentMapPath.GetAssetName(), true, OptionsString);
 	}
 	else
@@ -265,7 +265,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 		}
 		if(MapsToTest.IsEmpty())
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Couldn't find a map name matching %s in Static Camera Maps to Test setting. Exiting."), *CurrentMapName)
+			UE_LOGF(LogAutomatedPerfTest, Error, "Couldn't find a map name matching %ls in Static Camera Maps to Test setting. Exiting.", *CurrentMapName)
 			EndTestFailure();
 			return;
 		}
@@ -280,7 +280,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 		}
 	}
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Initialized with %d MapSequence combos"), MapsToTest.Num());
+	UE_LOGF(LogAutomatedPerfTest, Log, "Initialized with %d MapSequence combos", MapsToTest.Num());
 	
 	// early out if there aren't actually any maps set in project settings
 	if(Settings->MapsToTest.IsEmpty())

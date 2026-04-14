@@ -124,7 +124,7 @@ T* PrecompileDuplicateObject(T const* SourceObject, UObject* Outer, const FName 
 	//float DeltaTime = (float)(FPlatformTime::Seconds() - StartTime);
 	//if (DeltaTime > 0.01f)
 	//{
-	//	UE_LOG(LogNiagaraEditor, Log, TEXT("\tPrecompile Duplicate %s took %f sec"), *SourceObject->GetPathName(), DeltaTime);
+	//	UE_LOGF(LogNiagaraEditor, Log, "\tPrecompile Duplicate %ls took %f sec", *SourceObject->GetPathName(), DeltaTime);
 	//}
 	return DupeObj;
 
@@ -505,7 +505,7 @@ void FNiagaraCompileRequestData::AddRapidIterationParameters(const FNiagaraParam
 
 				if (StoreParams[i] != ExistingVar)
 				{
-					UE_LOG(LogNiagaraEditor, Display, TEXT("Mismatch in values for Rapid iteration param: %s vs %s"), *StoreParams[i].ToString(), *ExistingVar.ToString());
+					UE_LOGF(LogNiagaraEditor, Display, "Mismatch in values for Rapid iteration param: %ls vs %ls", *StoreParams[i].ToString(), *ExistingVar.ToString());
 				}
 			}
 		}
@@ -556,7 +556,7 @@ void FNiagaraCompileRequestData::CompareAgainst(FNiagaraGraphCachedBuiltHistory*
 		bool bDumpVars = false;
 		if (StaticVariables.Num() != InCachedDataBase->StaticVariables.Num())
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraCompileRequestData::CompareAgainst> StaticVariables.Num() != InCachedDataBase->StaticVariables.Num()"));
+			UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraCompileRequestData::CompareAgainst> StaticVariables.Num() != InCachedDataBase->StaticVariables.Num()");
 			bDumpVars = true;
 		}
 		
@@ -574,7 +574,7 @@ void FNiagaraCompileRequestData::CompareAgainst(FNiagaraGraphCachedBuiltHistory*
 
 			if (!bFound)
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraCompileRequestData::CompareAgainst> Could not find %s"), *Var.ToString());
+				UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraCompileRequestData::CompareAgainst> Could not find %ls", *Var.ToString());
 				bDumpVars = true;
 			}
 		}
@@ -583,7 +583,7 @@ void FNiagaraCompileRequestData::CompareAgainst(FNiagaraGraphCachedBuiltHistory*
 		{
 			for (const FNiagaraVariable& Var : InCachedDataBase->StaticVariables)
 			{
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("%s"), *Var.ToString());
+				UE_LOGF(LogNiagaraEditor, Warning, "%ls", *Var.ToString());
 			}
 		}
 	}
@@ -673,7 +673,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 						EncounteredVariables.AddUnique(Var);
 						if (Var.GetType() == FNiagaraTypeDefinition::GetGenericNumericDef())
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid numeric parameter found! %s"), *Var.GetName().ToString())
+							UE_LOGF(LogNiagaraEditor, Log, "Invalid numeric parameter found! %ls", *Var.GetName().ToString())
 						}
 
 						if (Var.GetType().IsStatic())
@@ -697,7 +697,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 									{
 										if (UNiagaraScript::LogCompileStaticVars > 0)
 										{
-											UE_LOG(LogNiagaraEditor, Log, TEXT("Mismatch in static vars %s: \"%s\" vs \"%s\""), *BuilderVar.GetName().ToString(),
+											UE_LOGF(LogNiagaraEditor, Log, "Mismatch in static vars %ls: \"%ls\" vs \"%ls\"", *BuilderVar.GetName().ToString(),
 												*BuilderVar.ToString(), *Builder.StaticVariables[LastIndex].ToString());
 										}
 
@@ -719,7 +719,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 					{
 						for (auto Iter : History.PinToConstantValues)
 						{
-							UE_LOG(LogNiagaraEditor, Log, TEXT("History [%d] Pin: %s Value: %s"), HistoryIdx , *Iter.Key.ToString(), *Iter.Value);
+							UE_LOGF(LogNiagaraEditor, Log, "History [%d] Pin: %ls Value: %ls", HistoryIdx , *Iter.Key.ToString(), *Iter.Value);
 						}
 					}
 					PinToConstantValues.Append(History.PinToConstantValues);
@@ -733,7 +733,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 
 				if (UNiagaraScript::LogCompileStaticVars > 0)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Builder.StaticVariables After Param Map Traversal............................"));
+					UE_LOGF(LogNiagaraEditor, Log, "Builder.StaticVariables After Param Map Traversal............................");
 				}
 
 				for (int32 StaticIdx = 0; StaticIdx < Builder.StaticVariables.Num(); StaticIdx++)
@@ -743,7 +743,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 
 					if (UNiagaraScript::LogCompileStaticVars > 0)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("%s > %s"), *Var.ToString(), bProcess ? TEXT("EXPORT") : TEXT("SkipExport"));
+						UE_LOGF(LogNiagaraEditor, Log, "%ls > %ls", *Var.ToString(), bProcess ? TEXT("EXPORT") : TEXT("SkipExport"));
 					}
 
 					if (!bProcess)
@@ -759,7 +759,7 @@ void FNiagaraCompileRequestData::FinishPrecompile(const TArray<FNiagaraVariable>
 				{
 					for (auto Iter : PinToConstantValues)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Pin: %s Value: %s"), *Iter.Key.ToString(), *Iter.Value);
+						UE_LOGF(LogNiagaraEditor, Log, "Pin: %ls Value: %ls", *Iter.Key.ToString(), *Iter.Value);
 					}
 				}
 
@@ -909,7 +909,7 @@ void FNiagaraCompileRequestDuplicateData::FinishPrecompileDuplicate(const TArray
 					const FNiagaraVariable& Var = History.Variables[VarIdx];
 					if (Var.GetType() == FNiagaraTypeDefinition::GetGenericNumericDef())
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Invalid numeric parameter found! %s"), *Var.GetName().ToString())
+						UE_LOGF(LogNiagaraEditor, Log, "Invalid numeric parameter found! %ls", *Var.GetName().ToString())
 					}
 				}
 			}
@@ -1216,7 +1216,7 @@ TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> FNiagaraEditorMo
 		}
 	}
 
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("'%s' Precompile took %f sec."), *LogName,
+	UE_LOGF(LogNiagaraEditor, Verbose, "'%ls' Precompile took %f sec.", *LogName,
 		(float)(FPlatformTime::Seconds() - StartTime));
 
 	return BasePtr;
@@ -1413,7 +1413,7 @@ TSharedPtr<FNiagaraCompileRequestDuplicateDataBase, ESPMode::ThreadSafe> FNiagar
 
 	BasePtr->CreateDataInterfaceCDO(DataInterfaceClasses);
 
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("'%s' PrecompileDuplicate took %f sec."), *LogName,
+	UE_LOGF(LogNiagaraEditor, Verbose, "'%ls' PrecompileDuplicate took %f sec.", *LogName,
 		(float)(FPlatformTime::Seconds() - StartTime));
 
 	return BasePtr;
@@ -1428,7 +1428,7 @@ int32 FNiagaraEditorModule::CompileScript(const FNiagaraCompileRequestDataBase* 
 	const FNiagaraCompileRequestDuplicateData* CompileRequestDuplicate = (const FNiagaraCompileRequestDuplicateData*)InCompileRequestDuplicate;
 	TArray<FNiagaraVariable> CookedRapidIterationParams = CompileRequest->GetUseRapidIterationParams() ? TArray<FNiagaraVariable>() : CompileRequest->RapidIterationParams;
 
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("Compiling System %s ..................................................................."), *InCompileOptions.FullName);
+	UE_LOGF(LogNiagaraEditor, Verbose, "Compiling System %ls ...................................................................", *InCompileOptions.FullName);
 
 	FNiagaraCompileResults Results;
 	FActiveCompilation ActiveCompilation;
@@ -1463,7 +1463,7 @@ int32 FNiagaraEditorModule::CompileScript(const FNiagaraCompileRequestDataBase* 
 	}
 
 	ActiveCompilation.TranslationTime = (float) (FPlatformTime::Seconds() - TranslationStartTime);
-	UE_LOG(LogNiagaraEditor, Verbose, TEXT("Translating System %s took %f sec."), *InCompileOptions.FullName, (float)(FPlatformTime::Seconds() - TranslationStartTime));
+	UE_LOGF(LogNiagaraEditor, Verbose, "Translating System %ls took %f sec.", *InCompileOptions.FullName, (float)(FPlatformTime::Seconds() - TranslationStartTime));
 
 	if (GbForceNiagaraTranslatorDump != 0)
 	{
@@ -1619,12 +1619,12 @@ TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe> FNiagaraEditorModul
 	CachedPtr->StaticVariables = StaticVariables;
 	if (GbForceNiagaraCacheDump != 0 && Obj )
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("==================================================================\nCacheGraphTraversal %s\n=================================================================="), *Obj->GetPathName());
+		UE_LOGF(LogNiagaraEditor, Log, "==================================================================\nCacheGraphTraversal %ls\n==================================================================", *Obj->GetPathName());
 		int32 i = 0;
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Static Variables: %d"), StaticVariables.Num());
+		UE_LOGF(LogNiagaraEditor, Log, "Static Variables: %d", StaticVariables.Num());
 		for (const FNiagaraVariable& Var : StaticVariables)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("[%d] %s"), i, *Var.ToString());
+			UE_LOGF(LogNiagaraEditor, Log, "[%d] %ls", i, *Var.ToString());
 			++i;
 		}
 	}
@@ -1654,7 +1654,7 @@ TSharedPtr<FNiagaraVMExecutableData> FNiagaraEditorModule::GetCompilationResult(
 	for (const FNiagaraCompileEvent& Message : Results.CompileEvents)
 	{
 		#if defined(NIAGARA_SCRIPT_COMPILE_LOGGING_MEDIUM)
-			UE_LOG(LogNiagaraCompiler, Log, TEXT("%s"), *Message.Message);
+			UE_LOGF(LogNiagaraCompiler, Log, "%ls", *Message.Message);
 		#endif
 		if (Message.Severity == FNiagaraCompileEventSeverity::Error)
 		{
@@ -1713,21 +1713,21 @@ void FNiagaraEditorModule::TestCompileScriptFromConsole(const TArray<FString>& A
 
 			if (bSucceeded)
 			{
-				UE_LOG(LogNiagaraCompiler, Log, TEXT("Test compile of %s took %f seconds and succeeded."), *Arguments[0], DeltaTime);
+				UE_LOGF(LogNiagaraCompiler, Log, "Test compile of %ls took %f seconds and succeeded.", *Arguments[0], DeltaTime);
 			}
 			else
 			{
-				UE_LOG(LogNiagaraCompiler, Error, TEXT("Test compile of %s took %f seconds and failed.  Errors: %s"), *Arguments[0], DeltaTime, *CompilationOutput.Errors);
+				UE_LOGF(LogNiagaraCompiler, Error, "Test compile of %ls took %f seconds and failed.  Errors: %ls", *Arguments[0], DeltaTime, *CompilationOutput.Errors);
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagaraCompiler, Error, TEXT("Test compile of %s failed, the file could not be loaded or it was empty."), *Arguments[0]);
+			UE_LOGF(LogNiagaraCompiler, Error, "Test compile of %ls failed, the file could not be loaded or it was empty.", *Arguments[0]);
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagaraCompiler, Error, TEXT("Test compile failed, file name argument was missing."));
+		UE_LOGF(LogNiagaraCompiler, Error, "Test compile failed, file name argument was missing.");
 	}
 }
 

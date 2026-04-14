@@ -121,7 +121,7 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 				// Found a duplicate reference to an object, make unique copy.
 				else if (SeenObjects.Contains(InInstanceObject))
 				{
-					UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Making duplicate node instance %s unique."), *Outer->GetFullName(), *GetNameSafe(InInstanceObject));
+					UE_LOGF(LogStateTreeEditor, Log, "%ls: Making duplicate node instance %ls unique.", *Outer->GetFullName(), *GetNameSafe(InInstanceObject));
 					InInstanceObject = DuplicateObject(InInstanceObject, Outer);
 					bDirty = true;
 				}
@@ -130,7 +130,7 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 					// Make sure the instance object is properly outered.
 					if (InInstanceObject->GetOuter() != Outer)
 					{
-						UE_LOG(LogStateTreeEditor, Log, TEXT("%s: Fixing outer on node instance %s."), *Outer->GetFullName(), *GetNameSafe(InInstanceObject));
+						UE_LOGF(LogStateTreeEditor, Log, "%ls: Fixing outer on node instance %ls.", *Outer->GetFullName(), *GetNameSafe(InInstanceObject));
 						InInstanceObject->Rename(nullptr, Outer, REN_DontCreateRedirectors | REN_DoNotDirty | REN_AllowPackageLinkerMismatch);
 						bDirty = true;
 					}

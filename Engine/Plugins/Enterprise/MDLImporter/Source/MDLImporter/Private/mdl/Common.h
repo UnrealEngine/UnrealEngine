@@ -69,7 +69,7 @@ namespace Mdl
 				if (Result)
 				{
 					checkSlow(false);
-					UE_LOG(LogMDLImporter, Error, TEXT("Function returned: %d at line: %d"), Result, LineNumber);
+					UE_LOGF(LogMDLImporter, Error, "Function returned: %d at line: %d", Result, LineNumber);
 				}
 			}
 		};

@@ -625,7 +625,7 @@ TMap<FName, UMaterialInterface*> UGeometryScriptLibrary_StaticMeshFunctions::Con
 	TMap<FName, UMaterialInterface*> ToRet;
 	if (MaterialSlotNames.Num() != MaterialList.Num())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ConvertMaterialListToMaterialMap: Number of Material Slot Names does not match number of Materials"));
+		UE_LOGF(LogGeometry, Warning, "ConvertMaterialListToMaterialMap: Number of Material Slot Names does not match number of Materials");
 	}
 
 	ToRet.Reserve(MaterialList.Num());

@@ -407,7 +407,7 @@ void FRemoteSessionARCameraChannel::QueueARCameraImage()
     }
     else
     {
-        UE_LOG(LogRemoteSession, Warning, TEXT("No AR Camera Image to send!"));
+        UE_LOGF(LogRemoteSession, Warning, "No AR Camera Image to send!");
     }
 }
 
@@ -547,7 +547,7 @@ TSharedPtr<IRemoteSessionChannel> FRemoteSessionARCameraChannelFactoryWorker::Co
 	}
 	else
 	{
-		UE_LOG(LogRemoteSession, Warning, TEXT("FRemoteSessionARCameraChannel does not support sending on this platform/device"));
+		UE_LOGF(LogRemoteSession, Warning, "FRemoteSessionARCameraChannel does not support sending on this platform/device");
 	}
 	return TSharedPtr<IRemoteSessionChannel>();
 }

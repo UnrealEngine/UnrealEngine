@@ -62,7 +62,7 @@ namespace UE::MovieGraph
 			if (ConnectionPath.Contains(ConnectedValuePin))
 			{
 				// Recursive connection found
-				UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Found a cycle when following the data connection on pin '%s' for node '%s'. Value will not be resolved."),
+				UE_LOGF(LogMovieRenderPipeline, Warning, "Found a cycle when following the data connection on pin '%ls' for node '%ls'. Value will not be resolved.",
 					*ConnectedValuePin->Properties.Label.ToString(), *InFromPin->Node->GetName());
 				break;
 			}

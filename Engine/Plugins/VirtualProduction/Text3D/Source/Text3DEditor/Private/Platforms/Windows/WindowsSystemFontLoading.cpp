@@ -243,17 +243,17 @@ namespace UE::Text3D::Private::Fonts
 			return;
 		}
 
-		UE_LOG(LogText3DEditor, Log, TEXT("Font Manager Subsystem: listing system fonts and their typefaces:"));
+		UE_LOGF(LogText3DEditor, Log, "Font Manager Subsystem: listing system fonts and their typefaces:");
 
 		for (const TPair<FString, FText3DFontFamily>& FontsInfoPair : FontsInfoMap)
 		{
 			const FText3DFontFamily& FontParameters = FontsInfoPair.Value;
-			UE_LOG(LogText3DEditor, Log, TEXT("== Font: %s =="), *FontParameters.FontFamilyName);
+			UE_LOGF(LogText3DEditor, Log, "== Font: %ls ==", *FontParameters.FontFamilyName);
 
 			int32 FontFaceIndex = 0;
 			for (const TPair<FString, FString>& FontFaceName : FontParameters.FontFacePaths)
 			{
-				UE_LOG(LogText3DEditor, Log, TEXT("\t\tFace Name: %s found at %s"), *FontFaceName.Key, *FontFaceName.Value);
+				UE_LOGF(LogText3DEditor, Log, "\t\tFace Name: %ls found at %ls", *FontFaceName.Key, *FontFaceName.Value);
 				FontFaceIndex++;
 			}
 		}

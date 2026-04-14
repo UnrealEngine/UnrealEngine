@@ -494,7 +494,7 @@ namespace UE::TmvMedia::FrameConverter
 			}
 			else
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("FastSwizzle: Plane bit depth %d floating point is not supported."), DstBitDepth);
+				UE_LOGF(LogTmvMedia, Error, "FastSwizzle: Plane bit depth %d floating point is not supported.", DstBitDepth);
 			}
 			break;
 		case ETmvMediaFrameComponentType::Int:
@@ -508,7 +508,7 @@ namespace UE::TmvMedia::FrameConverter
 			}
 			else
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("FastSwizzle: Plane bit depth %d integer is not supported."), DstBitDepth);
+				UE_LOGF(LogTmvMedia, Error, "FastSwizzle: Plane bit depth %d integer is not supported.", DstBitDepth);
 			}
 			break;
 		}
@@ -525,7 +525,7 @@ namespace UE::TmvMedia::FrameConverter
 			const int32 PlaneIndex = DstMipInfo.GetPlaneIndexForComponent(ComponentIndex, &ComponentIndexInPlane);
 			if (!DstMipInfo.Planes.IsValidIndex(PlaneIndex))
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("FastSwizzle: Invalid plane index %d for component %d."), PlaneIndex, ComponentIndex);
+				UE_LOGF(LogTmvMedia, Error, "FastSwizzle: Invalid plane index %d for component %d.", PlaneIndex, ComponentIndex);
 				continue;
 			}
 
@@ -575,7 +575,7 @@ namespace UE::TmvMedia::FrameConverter
 			// For now expect a float 16 input image.
 			if (InSourceImage->Format != ERawImageFormat::RGBA16F)
 			{
-				UE_LOG(LogTmvMedia, Error, TEXT("RGB->YUV transform is only supported for rgba 16f for now."));
+				UE_LOGF(LogTmvMedia, Error, "RGB->YUV transform is only supported for rgba 16f for now.");
 				return false;
 			}
 
@@ -617,7 +617,7 @@ namespace UE::TmvMedia::FrameConverter
 		}
 
 		// planar conversions are not supported yet.
-		UE_LOG(LogTmvMedia, Error, TEXT("Convert Not Supported: %s"), *ErrorMsg);
+		UE_LOGF(LogTmvMedia, Error, "Convert Not Supported: %ls", *ErrorMsg);
 		return false;
 	}
 
@@ -639,7 +639,7 @@ namespace UE::TmvMedia::FrameConverter
 		// We push the tiling down to the encoder itself because it is typically already implemented.
 		if (InMipInfoSrc.Layout == ETmvMediaFrameBufferLayout::Tiled)
 		{
-			UE_LOG(LogTmvMedia, Warning, TEXT("Frame Converter doesn't support input buffer being tiled."));
+			UE_LOGF(LogTmvMedia, Warning, "Frame Converter doesn't support input buffer being tiled.");
 		}
 
 		for (int32 PlaneIndex = 0; PlaneIndex < InMipInfoSrc.Planes.Num(); ++PlaneIndex)
@@ -666,20 +666,20 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 {
 	if (!InParentJob)
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Invalid Transcoding Job."));
+		UE_LOGF(LogTmvMedia, Error, "Invalid Transcoding Job.");
 		return;
 	}
 
 	if (!InMips || InMips->MipBuffers.IsEmpty())
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Transcoding Job: No mips to convert."));
+		UE_LOGF(LogTmvMedia, Error, "Transcoding Job: No mips to convert.");
 		return;
 	}
 
 	UTmvMediaFrameEncoder* FrameEncoder = InParentJob ? InParentJob->GetStage<UTmvMediaFrameEncoder>() : nullptr;
 	if (!FrameEncoder)
 	{
-		UE_LOG(LogTmvMedia, Error, TEXT("Transcoding Job: Encoding stage not found."));
+		UE_LOGF(LogTmvMedia, Error, "Transcoding Job: Encoding stage not found.");
 		return;
 	}
 
@@ -697,7 +697,7 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 		else
 		{
 			const FText Message = LOCTEXT("InvalidMipsParam", "Invalid Source Mips Parameter: No images or buffers to get info from");			
-			UE_LOG(LogTmvMedia, Error, TEXT("FrameConverter: %s."), *Message.ToString());
+			UE_LOGF(LogTmvMedia, Error, "FrameConverter: %ls.", *Message.ToString());
 			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return;
 		}
@@ -723,7 +723,7 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 					if (!NewMip->RequestAllocation(EncoderFrameMipInfo[MipIndex]))
 					{
 						const FText Message = FText::Format(LOCTEXT("FailedAllocateMip", "Failed to allocate mip {0}"), FText::AsNumber(MipIndex));			
-						UE_LOG(LogTmvMedia, Error, TEXT("FrameConverter: %s."), *Message.ToString());
+						UE_LOGF(LogTmvMedia, Error, "FrameConverter: %ls.", *Message.ToString());
 						UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 						return;
 					}
@@ -732,7 +732,7 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 				if (!UE::TmvMedia::FrameConverter::Convert(InMips->MipBuffers[MipIndex].Get(), NewMip.Get()))
 				{
 					const FText Message = FText::Format(LOCTEXT("FailedConvertMip", "Failed to convert mip {0}"), FText::AsNumber(MipIndex));			
-					UE_LOG(LogTmvMedia, Error, TEXT("FrameConverter: %s."), *Message.ToString());
+					UE_LOGF(LogTmvMedia, Error, "FrameConverter: %ls.", *Message.ToString());
 					UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 					return;
 				}
@@ -754,7 +754,7 @@ void UTmvMediaFrameConverter::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TU
 	}
 	else
 	{
-		UE_LOG(LogTmvMedia, Warning, TEXT("Transcoding Job: No mips where converted."));
+		UE_LOGF(LogTmvMedia, Warning, "Transcoding Job: No mips where converted.");
 	}
 }
 

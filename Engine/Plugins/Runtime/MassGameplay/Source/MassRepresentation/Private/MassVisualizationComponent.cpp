@@ -94,7 +94,7 @@ FStaticMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrAd
 		}
 		else
 		{
-			UE_LOG(LogMassRepresentation, Warning, TEXT("%hs: invalid FStaticMeshInstanceVisualizationDesc passed in. Check the contained meshes."), __FUNCTION__);
+			UE_LOGF(LogMassRepresentation, Warning, "%s: invalid FStaticMeshInstanceVisualizationDesc passed in. Check the contained meshes.", __FUNCTION__);
 		}
 	}
 
@@ -217,7 +217,7 @@ void UMassVisualizationComponent::ConstructStaticMeshComponents()
 		// Check if there are any specified meshes for this visual type
 		if(Info.Desc.Meshes.Num() == 0)
 		{
-			UE_LOG(LogMassRepresentation, Error, TEXT("No associated meshes for this instanced static mesh type"));
+			UE_LOGF(LogMassRepresentation, Error, "No associated meshes for this instanced static mesh type");
 			continue;
 		}
 
@@ -1028,7 +1028,7 @@ FSkinnedMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrA
 		}
 		else
 		{
-			UE_LOG(LogMassRepresentation, Warning, TEXT("%hs: invalid FSkinnedMeshInstanceVisualizationDesc passed in. Check the contained meshes."), __FUNCTION__);
+			UE_LOGF(LogMassRepresentation, Warning, "%s: invalid FSkinnedMeshInstanceVisualizationDesc passed in. Check the contained meshes.", __FUNCTION__);
 		}
 	}
 
@@ -1284,7 +1284,7 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 		// Check if there are any specified meshes for this visual type
 		if (Info.Desc.Meshes.Num() == 0)
 		{
-			UE_LOG(LogMassRepresentation, Error, TEXT("No associated meshes for this instanced static mesh type"));
+			UE_LOGF(LogMassRepresentation, Error, "No associated meshes for this instanced static mesh type");
 			continue;
 		}
 

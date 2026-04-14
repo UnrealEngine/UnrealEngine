@@ -36,7 +36,7 @@ UActorModifierCoreSharedObject* UActorModifierCoreBase::GetShared(TSubclassOf<UA
 
 	if (bInCreateIfNone && !SharedObject)
 	{
-		UE_LOG(LogActorModifierCore, Error, TEXT("[%s][%s][%s] Failed to create and retrieve the specific shared object : %s")
+		UE_LOGF(LogActorModifierCore, Error, "[%ls][%ls][%ls] Failed to create and retrieve the specific shared object : %ls"
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
@@ -137,7 +137,7 @@ void UActorModifierCoreBase::Fail(const FText& InFailReason)
 
 void UActorModifierCoreBase::Unapply()
 {
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Unapplying modifier")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Unapplying modifier"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString());
@@ -372,7 +372,7 @@ void UActorModifierCoreBase::LockModifierExecution()
 	{
 		bModifierExecutionLocked = true;
 
-		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Locking modifier execution")
+		UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Locking modifier execution"
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString());
@@ -385,7 +385,7 @@ void UActorModifierCoreBase::UnlockModifierExecution()
 	{
 		bModifierExecutionLocked = false;
 
-		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Unlocking modifier execution")
+		UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Unlocking modifier execution"
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString());
@@ -404,7 +404,7 @@ void UActorModifierCoreBase::AddExtensionInternal(const FName& InExtensionType, 
 		return;
 	}
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Adding modifier extension %s")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Adding modifier extension %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -510,7 +510,7 @@ void UActorModifierCoreBase::PostLoad()
 				const FString ThisStackName = GetName();
 				const EObjectFlags ThisStackFlags = GetFlags();
 
-				UE_LOG(LogActorModifierCore, Log, TEXT("[%s][%s][%s] Modifier stack migrated to component stack %s %s with %i modifiers")
+				UE_LOGF(LogActorModifierCore, Log, "[%ls][%ls][%ls] Modifier stack migrated to component stack %ls %ls with %i modifiers"
 					, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 					, *GetNameSafe(GetClass())
 					, *GetModifierName().ToString()
@@ -533,7 +533,7 @@ void UActorModifierCoreBase::PostLoad()
 		{
 			const bool bSuccess = Rename(nullptr, OwningComponent->GetModifierStack(), RenameFlags);
 
-			UE_LOG(LogActorModifierCore, Log, TEXT("[%s][%s][%s] Modifier outer renamed to stack %s : %s")
+			UE_LOGF(LogActorModifierCore, Log, "[%ls][%ls][%ls] Modifier outer renamed to stack %ls : %ls"
 				, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 				, *GetNameSafe(GetClass())
 				, *GetModifierName().ToString()
@@ -639,7 +639,7 @@ bool UActorModifierCoreBase::RemoveExtension(const FName& InExtensionType)
 {
 	if (const TSharedPtr<FActorModifierCoreExtension>* Extension = ModifierExtensions.Find(InExtensionType))
 	{
-		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Removing modifier extension %s")
+		UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Removing modifier extension %ls"
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
@@ -804,7 +804,7 @@ void UActorModifierCoreBase::InitializeModifier(EActorModifierCoreEnableReason I
 			// Cannot proceed with invalid metadata
 			if (!Metadata.IsValid())
 			{
-				UE_LOG(LogActorModifierCoreBase, Fatal, TEXT("Invalid modifier metadata for instance of class %s"), *GetClass()->GetName())	
+				UE_LOGF(LogActorModifierCoreBase, Fatal, "Invalid modifier metadata for instance of class %ls", *GetClass()->GetName())	
 			}
 		}
 
@@ -814,7 +814,7 @@ void UActorModifierCoreBase::InitializeModifier(EActorModifierCoreEnableReason I
 			Profiler = Metadata->CreateProfilerInstance(this);
 		}
 
-		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Initializing modifier with reason %i")
+		UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Initializing modifier with reason %i"
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
@@ -842,7 +842,7 @@ void UActorModifierCoreBase::UninitializeModifier(EActorModifierCoreDisableReaso
 	{
 		bModifierInitialized = false;
 
-		UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Uninitializing modifier with reason %i")
+		UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Uninitializing modifier with reason %i"
 			, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 			, *GetNameSafe(GetClass())
 			, *GetModifierName().ToString()
@@ -874,7 +874,7 @@ void UActorModifierCoreBase::UninitializeModifier(EActorModifierCoreDisableReaso
 
 void UActorModifierCoreBase::OnModifierEnabledChanged(bool bInExecute)
 {
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Modifier %s")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Modifier %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()
@@ -905,7 +905,7 @@ void UActorModifierCoreBase::BeginModifierExecution()
 		Profiler->BeginProfiling();
 	}
 
-	UE_LOG(LogActorModifierCore, Verbose, TEXT("[%s][%s][%s] Applying Modifier")
+	UE_LOGF(LogActorModifierCore, Verbose, "[%ls][%ls][%ls] Applying Modifier"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString());
@@ -924,7 +924,7 @@ void UActorModifierCoreBase::EndModifierExecution()
 		Profiler->EndProfiling();
 	}
 
-	UE_CLOG(Status.GetStatus() != EActorModifierCoreStatus::Success, LogActorModifierCore, Warning, TEXT("[%s][%s][%s] Modifier execution failed due to reason : %s")
+	UE_CLOGF(Status.GetStatus() != EActorModifierCoreStatus::Success, LogActorModifierCore, Warning, "[%ls][%ls][%ls] Modifier execution failed due to reason : %ls"
 		, *UE::ActorModifierCore::Utilities::GetActorNameSafe(GetModifiedActor())
 		, *GetNameSafe(GetClass())
 		, *GetModifierName().ToString()

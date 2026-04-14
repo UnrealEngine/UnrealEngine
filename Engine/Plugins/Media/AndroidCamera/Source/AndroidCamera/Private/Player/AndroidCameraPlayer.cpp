@@ -251,7 +251,7 @@ bool FAndroidCameraPlayer::Open(const FString& Url, const IMediaOptions* /*Optio
 
 		if (!JavaCameraPlayer->SetDataSource(FilePath))
 		{
-			UE_LOG(LogAndroidCamera, Warning, TEXT("Failed to set data source for vidcam %s"), *FilePath);
+			UE_LOGF(LogAndroidCamera, Warning, "Failed to set data source for vidcam %ls", *FilePath);
 			return false;
 		}
 	}
@@ -259,7 +259,7 @@ bool FAndroidCameraPlayer::Open(const FString& Url, const IMediaOptions* /*Optio
 	{
 		if (!JavaCameraPlayer->SetDataSource(Url))
 		{
-			UE_LOG(LogAndroidCamera, Warning, TEXT("Failed to set data source for URL %s"), *Url);
+			UE_LOGF(LogAndroidCamera, Warning, "Failed to set data source for URL %ls", *Url);
 			return false;
 		}
 	}
@@ -312,7 +312,7 @@ static void ConditionalInitializeVideoTexture_RenderThread(FRHICommandListBase& 
 
 		if (VideoTexture == nullptr)
 		{
-			UE_LOG(LogAndroidCamera, Warning, TEXT("CreateTexture failed!"));
+			UE_LOGF(LogAndroidCamera, Warning, "CreateTexture failed!");
 			return;
 		}
 
@@ -1293,11 +1293,11 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 	case EMediaTrackType::Audio:
 		if (TrackIndex != SelectedAudioTrack)
 		{
-			UE_LOG(LogAndroidCamera, Verbose, TEXT("Player %p: Selecting audio track %i instead of %i (%i tracks)"), this, TrackIndex, SelectedVideoTrack, AudioTracks.Num());
+			UE_LOGF(LogAndroidCamera, Verbose, "Player %p: Selecting audio track %i instead of %i (%i tracks)", this, TrackIndex, SelectedVideoTrack, AudioTracks.Num());
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling audio"), this);
+				UE_LOGF(LogAndroidCamera, VeryVerbose, "Player %p: Disabling audio", this);
 
 				JavaCameraPlayer->SetAudioEnabled(false);
 			}
@@ -1308,7 +1308,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 					return false;
 				}
 
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Enabling audio"), this);
+				UE_LOGF(LogAndroidCamera, VeryVerbose, "Player %p: Enabling audio", this);
 
 				JavaCameraPlayer->SetAudioEnabled(true);
 			}
@@ -1320,11 +1320,11 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 	case EMediaTrackType::Caption:
 		if (TrackIndex != SelectedCaptionTrack)
 		{
-			UE_LOG(LogAndroidCamera, Verbose, TEXT("Player %p: Selecting caption track %i instead of %i (%i tracks)"), this, TrackIndex, SelectedCaptionTrack, CaptionTracks.Num());
+			UE_LOGF(LogAndroidCamera, Verbose, "Player %p: Selecting caption track %i instead of %i (%i tracks)", this, TrackIndex, SelectedCaptionTrack, CaptionTracks.Num());
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling captions"), this);
+				UE_LOGF(LogAndroidCamera, VeryVerbose, "Player %p: Disabling captions", this);
 			}
 			else
 			{
@@ -1333,7 +1333,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 					return false;
 				}
 
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Enabling captions"), this);
+				UE_LOGF(LogAndroidCamera, VeryVerbose, "Player %p: Enabling captions", this);
 			}
 
 			SelectedCaptionTrack = TrackIndex;
@@ -1343,11 +1343,11 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 	case EMediaTrackType::Video:
 		if (TrackIndex != SelectedVideoTrack)
 		{
-			UE_LOG(LogAndroidCamera, Verbose, TEXT("Player %p: Selecting video track %i instead of %i (%i tracks)."), this, TrackIndex, SelectedVideoTrack, VideoTracks.Num());
+			UE_LOGF(LogAndroidCamera, Verbose, "Player %p: Selecting video track %i instead of %i (%i tracks).", this, TrackIndex, SelectedVideoTrack, VideoTracks.Num());
 
 			if (TrackIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Disabling video"), this);
+				UE_LOGF(LogAndroidCamera, VeryVerbose, "Player %p: Disabling video", this);
 				JavaCameraPlayer->SetVideoEnabled(false);
 			}
 			else
@@ -1378,7 +1378,7 @@ bool FAndroidCameraPlayer::SelectTrack(EMediaTrackType TrackType, int32 TrackInd
 					}
 				}
 
-				UE_LOG(LogAndroidCamera, VeryVerbose, TEXT("Player %p: Enabling video"), this);
+				UE_LOGF(LogAndroidCamera, VeryVerbose, "Player %p: Enabling video", this);
 				JavaCameraPlayer->SetVideoEnabled(true);
 			}
 
@@ -1583,11 +1583,11 @@ bool FAndroidCameraPlayer::Seek(const FTimespan& Time)
 		(CurrentState == EMediaState::Error) ||
 		(CurrentState == EMediaState::Preparing))
 	{
-		UE_LOG(LogAndroidCamera, Warning, TEXT("Cannot seek while closed, preparing, or in error state"));
+		UE_LOGF(LogAndroidCamera, Warning, "Cannot seek while closed, preparing, or in error state");
 		return false;
 	}
 
-	UE_LOG(LogAndroidCamera, Verbose, TEXT("Player %p: Seeking to %s"), this, *Time.ToString());
+	UE_LOGF(LogAndroidCamera, Verbose, "Player %p: Seeking to %ls", this, *Time.ToString());
 
 	JavaCameraPlayer->SeekTo(static_cast<int32>(Time.GetTotalMilliseconds()));
 	EventSink.ReceiveMediaEvent(EMediaEvent::SeekCompleted);
@@ -1616,7 +1616,7 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 	if ((CurrentState == EMediaState::Closed) ||
 		(CurrentState == EMediaState::Error))
 	{
-		UE_LOG(LogAndroidCamera, Warning, TEXT("Cannot set rate while closed, preparing, or in error state"));
+		UE_LOGF(LogAndroidCamera, Warning, "Cannot set rate while closed, preparing, or in error state");
 		return false;
 	}
 
@@ -1624,11 +1624,11 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 	{
 		if (IsSetRateThreadRunning)
 		{
-			UE_LOG(LogAndroidCamera, Warning, TEXT("It's unnecessary to Play the camera player repeatedly."));
+			UE_LOGF(LogAndroidCamera, Warning, "It's unnecessary to Play the camera player repeatedly.");
 			return true;
 		}
 
-		UE_LOG(LogAndroidCamera, Log, TEXT("Camera is under preparation."));
+		UE_LOGF(LogAndroidCamera, Log, "Camera is under preparation.");
 
 		StopSetRateThread = false;
 
@@ -1641,26 +1641,26 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 			{
 				Arg->ThisPtr->IsSetRateThreadRunning = true;
 
-				UE_LOG(LogAndroidCamera, Log, TEXT("Waiting for camera to become ready..."));
+				UE_LOGF(LogAndroidCamera, Log, "Waiting for camera to become ready...");
 
 				float ExitTime = FPlatformTime::Seconds() + 3.0f;
 				while (true)
 				{
 					if (FPlatformTime::Seconds() > ExitTime)
 					{
-						UE_LOG(LogAndroidCamera, Log, TEXT("Timed out after waiting for camera preparation for 3 seconds."));
+						UE_LOGF(LogAndroidCamera, Log, "Timed out after waiting for camera preparation for 3 seconds.");
 						break;
 					}
 					if (Arg->ThisPtr->StopSetRateThread)
 					{
-						UE_LOG(LogAndroidCamera, Log, TEXT("Stopped waiting for camera preparation."));
+						UE_LOGF(LogAndroidCamera, Log, "Stopped waiting for camera preparation.");
 						break;
 					}
 					if ((Arg->ThisPtr->CurrentState != EMediaState::Preparing) &&
 						(Arg->ThisPtr->CurrentState != EMediaState::Error) &&
 						(Arg->ThisPtr->CurrentState != EMediaState::Closed))
 					{
-						UE_LOG(LogAndroidCamera, Log, TEXT("Camera is ready."));
+						UE_LOGF(LogAndroidCamera, Log, "Camera is ready.");
 						Arg->ThisPtr->SetRate(1.0f);
 						break;
 					}
@@ -1671,7 +1671,7 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 			}
 			else
 			{
-				UE_LOG(LogAndroidCamera, Error, TEXT("The camera player object has been deleted."));
+				UE_LOGF(LogAndroidCamera, Error, "The camera player object has been deleted.");
 			}
 
 			delete Arg;
@@ -1686,7 +1686,7 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 		return true; // rate already set
 	}
 
-	UE_LOG(LogAndroidCamera, Verbose, TEXT("Player %p: Setting rate from to %f to %f"), this, GetRate(), Rate);
+	UE_LOGF(LogAndroidCamera, Verbose, "Player %p: Setting rate from to %f to %f", this, GetRate(), Rate);
 
 	if (Rate == 0.0f)
 	{
@@ -1710,7 +1710,7 @@ bool FAndroidCameraPlayer::SetRate(float Rate)
 	}
 	else
 	{
-		UE_LOG(LogAndroidCamera, Warning, TEXT("The rate %f is not supported"), Rate);
+		UE_LOGF(LogAndroidCamera, Warning, "The rate %f is not supported", Rate);
 		return false;
 	}
 
@@ -1749,7 +1749,7 @@ void FAndroidCameraPlayer::HandleApplicationHasEnteredForeground()
 		}
 		else
 		{
-			UE_LOG(LogAndroidCamera, Warning, TEXT("HandleApplicationHasEnteredForeground - RestoreCamera failed."));
+			UE_LOGF(LogAndroidCamera, Warning, "HandleApplicationHasEnteredForeground - RestoreCamera failed.");
 		}
 	}
 }

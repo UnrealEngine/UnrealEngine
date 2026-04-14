@@ -1589,7 +1589,7 @@ void SPlasticSourceControlChangesetsWidget::OnSaveRevisionClicked(FPlasticSource
 		// save the selected revision
 		if (SelectedRevision->Get(AbsolutePath))
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("Revision saved to '%s'"), *AbsolutePath);
+			UE_LOGF(LogSourceControl, Log, "Revision saved to '%ls'", *AbsolutePath);
 		}
 	}
 }

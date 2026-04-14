@@ -688,7 +688,7 @@ void FImageOverlappedAccumulator::AccumulatePixelData(const FImagePixelData& InP
 		if(bLogTiming)
 		{
 			const float ElapsedMs = float((AccumulateEndTime - AccumulateBeginTime)*1000.0f);
-			UE_LOG(LogTemp, Log, TEXT("    [%8.2f] Unpack time."), ElapsedMs);
+			UE_LOGF(LogTemp, Log, "    [%8.2f] Unpack time.", ElapsedMs);
 		}
 	
 		if (AccumulationGamma != 1.0f)
@@ -738,14 +738,14 @@ void FImageOverlappedAccumulator::AccumulatePixelData(const FImagePixelData& InP
 		if (bLogTiming)
 		{
 			const float ElapsedMs = float((GammaEndTime - AccumulateEndTime)*1000.0f);
-			UE_LOG(LogTemp, Log, TEXT("    [%8.2f] Gamma time."), ElapsedMs);
+			UE_LOGF(LogTemp, Log, "    [%8.2f] Gamma time.", ElapsedMs);
 		}
 
 		const double TileEndTime = FPlatformTime::Seconds();
 		if (bLogTiming)
 		{
 			const float ElapsedMs = float((TileEndTime - GammaEndTime)*1000.0f);
-			UE_LOG(LogTemp, Log, TEXT("    [%8.2f] Tile time."), ElapsedMs);
+			UE_LOGF(LogTemp, Log, "    [%8.2f] Tile time.", ElapsedMs);
 		}
 
 		{
@@ -776,7 +776,7 @@ void FImageOverlappedAccumulator::AccumulatePixelData(const FImagePixelData& InP
 		if (bLogTiming)
 		{
 			const float ElapsedMs = float((PlaneEndTime - TileEndTime)*1000.0f);
-			UE_LOG(LogTemp, Log, TEXT("    [%8.2f] Plane time."), ElapsedMs);
+			UE_LOGF(LogTemp, Log, "    [%8.2f] Plane time.", ElapsedMs);
 		}
 	}
 }

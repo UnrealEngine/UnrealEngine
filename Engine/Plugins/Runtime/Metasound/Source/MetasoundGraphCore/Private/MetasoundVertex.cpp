@@ -191,7 +191,7 @@ namespace Metasound
 					const int32 VariantIndex = InVariantSchema.Variants.IndexOfByPredicate(HasSameVariantName);
 					if (INDEX_NONE == VariantIndex)
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Failed to find variant description in class interface for variant configuration %s"), *VariantConfig.VariantName.ToString());
+						UE_LOGF(LogMetaSound, Error, "Failed to find variant description in class interface for variant configuration %ls", *VariantConfig.VariantName.ToString());
 						continue;
 					}
 
@@ -201,7 +201,7 @@ namespace Metasound
 					const int32 DataTypeIndex = VariantDescription.DataTypes.IndexOfByKey(VariantConfig.DataType);
 					if (INDEX_NONE == DataTypeIndex)
 					{
-						UE_LOG(LogMetaSound, Error, TEXT("Cannot configure variant %s with data type %s because it is not a supported data type of the variant"), *VariantConfig.VariantName.ToString(), *VariantConfig.DataType.ToString());
+						UE_LOGF(LogMetaSound, Error, "Cannot configure variant %ls with data type %ls because it is not a supported data type of the variant", *VariantConfig.VariantName.ToString(), *VariantConfig.DataType.ToString());
 						continue;
 					}
 
@@ -222,13 +222,13 @@ namespace Metasound
 								if (nullptr == Vertex)
 								{
 									// Vertices in the VariantSchema should always exist by now. 
-									UE_LOG(LogMetaSound, Error, TEXT("Failed to find vertex %s when configuring variant %s"), *VertexKeyIndexPair.Key.Name.ToString(), *VariantConfig.VariantName.ToString());
+									UE_LOGF(LogMetaSound, Error, "Failed to find vertex %ls when configuring variant %ls", *VertexKeyIndexPair.Key.Name.ToString(), *VariantConfig.VariantName.ToString());
 									continue;
 								}
 								else if (Vertex->DataTypeName != GVariantDataTypeName)
 								{
 									// We shouldn't be configuration a variant vertex twice. 
-									UE_LOG(LogMetaSound, Error, TEXT("While attempting to configure variant vertex %s, the vertex is already configured to datatype %s when configuring variant %s"), *Vertex->VertexName.ToString(), *Vertex->DataTypeName.ToString(), *VariantConfig.VariantName.ToString());
+									UE_LOGF(LogMetaSound, Error, "While attempting to configure variant vertex %ls, the vertex is already configured to datatype %ls when configuring variant %ls", *Vertex->VertexName.ToString(), *Vertex->DataTypeName.ToString(), *VariantConfig.VariantName.ToString());
 									continue;
 								}
 

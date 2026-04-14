@@ -196,7 +196,7 @@ void FCEEditorEffectorTypeDetailCustomization::OnSelectionChanged(FName InSelect
 
 		if (Idx != INDEX_NONE && EasingPropertyHandle->SetValue(static_cast<uint8>(Idx), EPropertyValueSetFlags::DefaultFlags) != FPropertyAccess::Success)
 		{
-			UE_LOG(LogCEEditorEffectorTypeDetailCustomization, Warning, TEXT("EffectorTypeDetailCustomization : Failed to set property value %s on selection"), *InSelection.ToString())
+			UE_LOGF(LogCEEditorEffectorTypeDetailCustomization, Warning, "EffectorTypeDetailCustomization : Failed to set property value %ls on selection", *InSelection.ToString())
 		}
 	}
 }

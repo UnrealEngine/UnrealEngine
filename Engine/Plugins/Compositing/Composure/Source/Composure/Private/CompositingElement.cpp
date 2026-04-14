@@ -589,7 +589,7 @@ UTextureRenderTarget2D* ACompositingElement::RequestNamedRenderTarget(const FNam
 {
 	if (!ensure((FreezeFrameMask & (int32)UsageTag) == 0x00))
 	{
-		UE_LOG(Composure, Warning, TEXT("Requesting a render target for usage that is currently freeze-framed - everything should be static while 'frozen'."));
+		UE_LOGF(Composure, Warning, "Requesting a render target for usage that is currently freeze-framed - everything should be static while 'frozen'.");
 	}
 
 	const FSharedTargetPoolPtr& RenderTargetPoolPtr = GetRenderTargetPool();
@@ -602,7 +602,7 @@ UTextureRenderTarget2D* ACompositingElement::RequestNamedRenderTarget(const FNam
 		const int32 PreExistingUsageTags = RenderTargetPoolPtr->FindAssignedUsageTags(PreExistingTarget);
 		if ((PreExistingUsageTags & (int32)ETargetUsageFlags::USAGE_Persistent) != 0x00)
 		{
-			UE_LOG(Composure, Warning, TEXT("Requesting a new render target using the name of one that is already in use - and persistent! Returning that to you instead."));
+			UE_LOGF(Composure, Warning, "Requesting a new render target using the name of one that is already in use - and persistent! Returning that to you instead.");
 			return PreExistingTarget;
 		}
 	}
@@ -633,7 +633,7 @@ bool ACompositingElement::ReleaseOwnedTarget(UTextureRenderTarget2D* OwnedTarget
 		}
 		else 
 		{
-			UE_LOG(Composure, Error, TEXT("Blocked an attempt to release a render target that is currently freeze-framed - everything should be static while 'frozen'."));
+			UE_LOGF(Composure, Error, "Blocked an attempt to release a render target that is currently freeze-framed - everything should be static while 'frozen'.");
 		}
 	}
 	return false;
@@ -1329,7 +1329,7 @@ void ACompositingElement::RegisterTaggedPassResult(FName ReferenceName, UTexture
 		{
 			UTexture* PreExistingResult = nullptr;
 			PassResultsTable.FindNamedPassResult(ReferenceName, /*bSearchLinkedTables =*/false, PreExistingResult);
-			UE_CLOG(PreExistingResult != PassResult, Composure, Error, TEXT("Attempting to register a pass result over a pre-existing persistent one. Blocking this action (release the persistent target first)."));
+			UE_CLOGF(PreExistingResult != PassResult, Composure, Error, "Attempting to register a pass result over a pre-existing persistent one. Blocking this action (release the persistent target first).");
 		}
 		else
 		{

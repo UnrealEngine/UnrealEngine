@@ -432,7 +432,7 @@ private:
 		AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, InSpawnParams);
 		if (!IsValid(Actor))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateTexturePatchModifierActor: Failed to create TexturePatchModifier actor"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateTexturePatchModifierActor: Failed to create TexturePatchModifier actor");
 			return nullptr;
 		}
 
@@ -450,13 +450,13 @@ private:
 	{
 		if (!IsValid(TexturePatchActor))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateTexturePatchModifier: Actor is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateTexturePatchModifier: Actor is null or invalid");
 			return nullptr;
 		}
 
 		if (!IsValid(MeshPartition))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateTexturePatchModifier: MeshPartition is null or invalid"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateTexturePatchModifier: MeshPartition is null or invalid");
 			return nullptr;
 		}
 
@@ -468,7 +468,7 @@ private:
 
 		if (!Modifier)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("CreateTexturePatchModifier: Failed to create UTexturePatchModifier object"));
+			UE_LOGF(LogMegaMeshEditor, Error, "CreateTexturePatchModifier: Failed to create UTexturePatchModifier object");
 			return nullptr;
 		}
 
@@ -482,8 +482,8 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Warning,
-				TEXT("CreateTexturePatchModifier: Actor has no root component, component will not be attached"));
+			UE_LOGF(LogMegaMeshEditor, Warning,
+				"CreateTexturePatchModifier: Actor has no root component, component will not be attached");
 		}
 
 		// Register the component

@@ -217,7 +217,7 @@ void FDataflowSimulationGenerator::StartGenerateSimulation()
 	
 	if (TaskManager != nullptr)
 	{
-		UE_LOG(LogDataflowSimulationGenerator, Error, TEXT("Previous generation is still running."));
+		UE_LOGF(LogDataflowSimulationGenerator, Error, "Previous generation is still running.");
 		PendingAction = EDataflowGeneratorActions::NoAction;
 		return;
 	}
@@ -346,7 +346,7 @@ void FDataflowSimulationGenerator::FreeTaskResource(bool bCancelled)
 	TaskManager->AsyncNotification->SetProgressText(LOCTEXT("Finishing", "Finishing, please wait"));
 	TaskManager->FreeSimulationResource();
 	const FDateTime CurrentTime = FDateTime::UtcNow();
-	UE_LOG(LogDataflowSimulationGenerator, Log, TEXT("Simulation finished in %f seconds"), (CurrentTime - TaskManager->StartTime).GetTotalSeconds());
+	UE_LOGF(LogDataflowSimulationGenerator, Log, "Simulation finished in %f seconds", (CurrentTime - TaskManager->StartTime).GetTotalSeconds());
 
 	{
 		// TODO : save the result to the chaos cache collection

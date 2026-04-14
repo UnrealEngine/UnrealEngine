@@ -46,7 +46,7 @@ public:
 
 		if (!AudioCapture.OpenAudioCaptureStream(Params, MoveTemp(OnCapture), NumberCaptureFrames))
 		{
-			UE_LOG(LogAudioCaptureTimecodeProvider, Error, TEXT("Can't open the default capture stream for %s."), *Owner->GetName());
+			UE_LOGF(LogAudioCaptureTimecodeProvider, Error, "Can't open the default capture stream for %ls.", *Owner->GetName());
 			return false;
 		}
 
@@ -66,7 +66,7 @@ public:
 		if (!AudioCapture.StartStream())
 		{
 			AudioCapture.CloseStream();
-			UE_LOG(LogAudioCaptureTimecodeProvider, Error, TEXT("Can't start the default capture stream for %s."), *Owner->GetName());
+			UE_LOGF(LogAudioCaptureTimecodeProvider, Error, "Can't start the default capture stream for %ls.", *Owner->GetName());
 			return false;
 		}
 
@@ -86,7 +86,7 @@ public:
 		if (!bWarnedAboutTheInvalidAudioChannel && AudioChannelIndex != Owner->AudioChannel-1)
 		{
 			bWarnedAboutTheInvalidAudioChannel = true;
-			UE_LOG(LogAudioCaptureTimecodeProvider, Warning, TEXT("The AudioChannel provided is invalid for %s. The number of channels available is %d."), *Owner->GetName(), NumChannels);
+			UE_LOGF(LogAudioCaptureTimecodeProvider, Warning, "The AudioChannel provided is invalid for %ls. The number of channels available is %d.", *Owner->GetName(), NumChannels);
 
 		}
 
@@ -241,7 +241,7 @@ bool UAudioCaptureTimecodeProvider::Initialize(class UEngine* InEngine)
 {
 	if (IsRunningCommandlet() && !FParse::Param(FCommandLine::Get(), TEXT("useaudiocapturetimecode")))
 	{
-		UE_LOG(LogAudioCaptureTimecodeProvider, Display, TEXT("Audio Capture Timecode Provided initilization was skipped because UE is running in a commandlet. Use -useaudiocapturetimecode to force the initialization."));		
+		UE_LOGF(LogAudioCaptureTimecodeProvider, Display, "Audio Capture Timecode Provided initilization was skipped because UE is running in a commandlet. Use -useaudiocapturetimecode to force the initialization.");		
 		return false;
 	}
 	

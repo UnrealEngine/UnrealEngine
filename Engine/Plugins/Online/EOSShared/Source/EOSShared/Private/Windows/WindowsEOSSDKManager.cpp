@@ -36,7 +36,7 @@ FWindowsEOSSDKManager::FWindowsEOSSDKManager()
 		
 		if (!SteamSharedModule)
 		{
-			UE_LOG(LogEOSShared, Warning, TEXT("SteamShared module not available, creation of platforms requiring Steam integration will fail, ensure SteamShared plugin is enabled"));
+			UE_LOGF(LogEOSShared, Warning, "SteamShared module not available, creation of platforms requiring Steam integration will fail, ensure SteamShared plugin is enabled");
 		}
 	}
 #endif
@@ -69,7 +69,7 @@ IEOSPlatformHandlePtr FWindowsEOSSDKManager::CreatePlatform(EOS_Platform_Options
 	// If native platform integration is enabled, and the Steam client isn't avaible, the EOS Platform should not be created
 	if (bEnablePlatformIntegration && !SteamAPIClientHandle.IsValid())
 	{
-		UE_LOG(LogEOSShared, Warning, TEXT("FWindowsEOSSDKManager::CreatePlatform failed. Steam integrated platform is enabled and steam initialization failed. EosPlatformHandle=nullptr"));
+		UE_LOGF(LogEOSShared, Warning, "FWindowsEOSSDKManager::CreatePlatform failed. Steam integrated platform is enabled and steam initialization failed. EosPlatformHandle=nullptr");
 		return nullptr;
 	}
 #endif 

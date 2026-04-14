@@ -311,7 +311,7 @@ public:
 			{
 				const bool bDelegatesAreBound = Params.ObjectToNetRefHandleSerial.IsBound() || Params.NetRefHandleSerialToObject.IsBound();
 				check(!bDelegatesAreBound);
-				UE_CLOG(bDelegatesAreBound, LogIris, Error, TEXT("Cannot bind FNetRefHandle mapping delegates when using a shared object reference cache."));
+				UE_CLOGF(bDelegatesAreBound, LogIris, Error, "Cannot bind FNetRefHandle mapping delegates when using a shared object reference cache.");
 			}
 
 			ReplicationSystemInternal.GetObjectReferenceCache().Init(InitParams);
@@ -1307,18 +1307,18 @@ void UReplicationSystem::InitializeNetRefHandleGenerator(UReplicationSystem::FRe
 	NetRefHandleGenerator = NewObject<UNetRefHandleGenerator>(this, GeneratorClass);
 	if (!NetRefHandleGenerator)
 	{
-		UE_LOG(LogIris, Error, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: Unable to instantiate class %s"), *GeneratorClass->GetName());
+		UE_LOGF(LogIris, Error, "UReplicationSystem::InitializeNetRefHandleGenerator: Unable to instantiate class %ls", *GeneratorClass->GetName());
 		return;
 	}
 
-	UE_LOG(LogIris, Log, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: Using generator %s"), *GeneratorClass->GetName());
+	UE_LOGF(LogIris, Log, "UReplicationSystem::InitializeNetRefHandleGenerator: Using generator %ls", *GeneratorClass->GetName());
 
 	UE::Net::FNetRefHandleGeneratorBindParams BindParams;
 	BindParams.ObjectToNetRefHandleSerial = &Params.ObjectToNetRefHandleSerial;
 	BindParams.NetRefHandleSerialToObject = &Params.NetRefHandleSerialToObject;
 
-	UE_CLOG(BindParams.ObjectToNetRefHandleSerial->IsBound(), LogIris, Warning, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: ObjectToNetRefHandleSerial is already set and will be overwritten."));
-	UE_CLOG(BindParams.NetRefHandleSerialToObject->IsBound(), LogIris, Warning, TEXT("UReplicationSystem::InitializeNetRefHandleGenerator: NetRefHandleSerialToObject is already set and will be overwritten."));
+	UE_CLOGF(BindParams.ObjectToNetRefHandleSerial->IsBound(), LogIris, Warning, "UReplicationSystem::InitializeNetRefHandleGenerator: ObjectToNetRefHandleSerial is already set and will be overwritten.");
+	UE_CLOGF(BindParams.NetRefHandleSerialToObject->IsBound(), LogIris, Warning, "UReplicationSystem::InitializeNetRefHandleGenerator: NetRefHandleSerialToObject is already set and will be overwritten.");
 
 	NetRefHandleGenerator->Bind(BindParams);
 }

@@ -329,7 +329,7 @@ void SFrameEventsView::RequestRefresh(const FScrubState& InScrubState)
 
 	if (!Spans.IsValidIndex(SpanIdx))
 	{
-		UE_LOG(LogStateTree, Error, TEXT("Invalid index in span: Idx: %i, Num Spans: %i"), SpanIdx, Spans.Num());
+		UE_LOGF(LogStateTree, Error, "Invalid index in span: Idx: %i, Num Spans: %i", SpanIdx, Spans.Num());
 		return;
 	}
 

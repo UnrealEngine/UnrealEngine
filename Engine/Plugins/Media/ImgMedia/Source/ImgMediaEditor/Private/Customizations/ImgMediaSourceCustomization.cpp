@@ -111,7 +111,7 @@ FString FImgMediaSourceCustomization::GetSequencePathFromChildProperty(const TSh
 	{
 		if (SequencePathProperty->GetValue(FilePath) != FPropertyAccess::Success)
 		{
-			UE_LOG(LogImgMediaEditor, Error, TEXT("FImgMediaSourceCustomization could not get SequencePath."));
+			UE_LOGF(LogImgMediaEditor, Error, "FImgMediaSourceCustomization could not get SequencePath.");
 		}
 	}
 
@@ -181,7 +181,7 @@ void FImgMediaSourceCustomization::HandleSequencePathPickerPathPicked(const FStr
 	{
 		if (SequencePathPathProperty->SetValue(SanitizedPickedPath) != FPropertyAccess::Success)
 		{
-			UE_LOG(LogImgMediaEditor, Error, TEXT("FImgMediaSourceCustomization could not set SequencePath."));
+			UE_LOGF(LogImgMediaEditor, Error, "FImgMediaSourceCustomization could not set SequencePath.");
 		}
 	}
 }

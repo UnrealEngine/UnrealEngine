@@ -232,11 +232,10 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 			{
 				if (!Asset->HasHalfEdgeBuffer(MeshObject->GetLOD()))
 				{
-					UE_LOG(LogOptimusCore, Warning,
-						   TEXT("Please add Deformer Graph %s to TargetMeshDeformers of Skeletal Mesh Asset %s to "
+					UE_LOGF(LogOptimusCore, Warning,
+						   "Please add Deformer Graph %ls to TargetMeshDeformers of Skeletal Mesh Asset %ls to "
 							   "make sure extra data required by the Deformer is cooked for non-editor builds"
-							   "This warning can be turned off with %s 0"
-						   ),
+							   "This warning can be turned off with %ls 0",
 						   *DeformerAssetPath.GetPackageName().ToString(),
 						   *Asset->GetPackage()->GetName(),
 						   *Optimus::GetEnableAssetValidationCVarName().ToString()

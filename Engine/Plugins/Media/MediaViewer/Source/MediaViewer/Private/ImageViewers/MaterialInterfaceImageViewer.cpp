@@ -49,7 +49,7 @@ bool FMaterialInterfaceImageViewer::FFactory::SupportsAsset(const FAssetData& In
 
 			if (ParentCount >= MaxParentCheck)
 			{
-				UE_LOG(LogMediaViewer, Error, TEXT("Unable to resolve material parent for \"%s\"."), *InAssetData.GetObjectPathString());
+				UE_LOGF(LogMediaViewer, Error, "Unable to resolve material parent for \"%ls\".", *InAssetData.GetObjectPathString());
 				break;
 			}
 		}

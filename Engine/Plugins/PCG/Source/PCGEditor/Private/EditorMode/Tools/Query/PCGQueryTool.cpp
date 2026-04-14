@@ -176,20 +176,20 @@ void UPCGQueryTool::OnHitProxy(HHitProxy* HitProxy, UActorComponent* HitComponen
 	{
 		if(CurrentComponent)
 		{
-			UE_LOG(LogPCGEditor, Warning, TEXT("Component: '%s'"), *CurrentComponent->GetName());
+			UE_LOGF(LogPCGEditor, Warning, "Component: '%ls'", *CurrentComponent->GetName());
 			
 			if (InstanceIndex != INDEX_NONE)
 			{
-				UE_LOG(LogPCGEditor, Warning, TEXT("Instance: '%d'"), InstanceIndex);
+				UE_LOGF(LogPCGEditor, Warning, "Instance: '%d'", InstanceIndex);
 			}
 
 			if (!CurrentComponent->ComponentTags.IsEmpty())
 			{
-				UE_LOG(LogPCGEditor, Warning, TEXT("Tags: "));
+				UE_LOGF(LogPCGEditor, Warning, "Tags: ");
 				for (FName Tag : CurrentComponent->ComponentTags)
 				{
 					SelectedTags.Add(Tag.ToString());
-					UE_LOG(LogPCGEditor, Warning, TEXT("      %s"), *Tag.ToString());
+					UE_LOGF(LogPCGEditor, Warning, "      %ls", *Tag.ToString());
 				}
 			}
 		}
@@ -199,14 +199,14 @@ void UPCGQueryTool::OnHitProxy(HHitProxy* HitProxy, UActorComponent* HitComponen
 			{
 				FoundActorLabel = CurrentActor->GetActorLabel();
 			}
-			UE_LOG(LogPCGEditor, Warning, TEXT("Actor: '%s'"), *CurrentActor->GetActorLabel());
+			UE_LOGF(LogPCGEditor, Warning, "Actor: '%ls'", *CurrentActor->GetActorLabel());
 			if (!CurrentActor->Tags.IsEmpty())
 			{
-				UE_LOG(LogPCGEditor, Warning, TEXT("Tags: "));
+				UE_LOGF(LogPCGEditor, Warning, "Tags: ");
 				for (FName Tag : CurrentActor->Tags)
 				{
 					SelectedTags.Add(Tag.ToString());
-					UE_LOG(LogPCGEditor, Warning, TEXT("      %s"), *Tag.ToString());
+					UE_LOGF(LogPCGEditor, Warning, "      %ls", *Tag.ToString());
 				}
 			}
 		}

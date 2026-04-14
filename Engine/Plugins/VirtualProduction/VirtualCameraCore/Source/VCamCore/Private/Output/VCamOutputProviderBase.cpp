@@ -63,7 +63,7 @@ namespace UE::VCamCore
 	{
 		// Null IS allowed and means "do not create any class"
 		const bool bHasCorrectClassFlags = !InUMGClass || !InUMGClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated);
-		UE_CLOG(!bHasCorrectClassFlags, LogVCamOutputProvider, Warning, TEXT("Class %s cannot be deprecated nor abstract"), *InUMGClass->GetPathName());
+		UE_CLOGF(!bHasCorrectClassFlags, LogVCamOutputProvider, Warning, "Class %ls cannot be deprecated nor abstract", *InUMGClass->GetPathName());
 		return bHasCorrectClassFlags;
 	}
 }
@@ -237,9 +237,9 @@ void UVCamOutputProviderBase::SetActiveInternal(const bool bInActive)
 	else
 	{
 		// ... and instead of resolving that here, we defer to the API user to resolve the issue by initializing the owning VCamComponent, e.g. with a SetEnabled(true) call. 
-		UE_LOG(LogVCamOutputProvider,
+		UE_LOGF(LogVCamOutputProvider,
 			   Warning,
-			   TEXT("SetActive: Owning VCamComponent is not enabled or initialized. Call SetEnabled(true) on the owning VCamComponent. Output provider bIsActive was set to true but the activation logic was skipped; it will run once you initialize the owning VCamComponent. Output provider: %s"),
+			   "SetActive: Owning VCamComponent is not enabled or initialized. Call SetEnabled(true) on the owning VCamComponent. Output provider bIsActive was set to true but the activation logic was skipped; it will run once you initialize the owning VCamComponent. Output provider: %ls",
 			   *GetPathName()
 		);
 	}
@@ -274,7 +274,7 @@ void UVCamOutputProviderBase::CreateUMG()
 
 	if (UMGWidget)
 	{
-		UE_LOG(LogVCamOutputProvider, Error, TEXT("CreateUMG widget already set - failed to create"));
+		UE_LOGF(LogVCamOutputProvider, Error, "CreateUMG widget already set - failed to create");
 		return;
 	}
 
@@ -313,7 +313,7 @@ void UVCamOutputProviderBase::CreateUMG()
 #endif
 
 	UMGWidget->SetWidgetClass(UMGClass);
-	UE_LOG(LogVCamOutputProvider, Log, TEXT("CreateUMG widget named %s from class %s"), *UMGWidget->GetName(), *UMGWidget->GetWidgetClass()->GetName());
+	UE_LOGF(LogVCamOutputProvider, Log, "CreateUMG widget named %ls from class %ls", *UMGWidget->GetName(), *UMGWidget->GetWidgetClass()->GetName());
 }
 
 void UVCamOutputProviderBase::DisplayUMG()
@@ -328,7 +328,7 @@ void UVCamOutputProviderBase::DisplayUMG()
 			UMGWidget->SetCustomPostProcessSettingsSource(this);
 
 			FLevelEditorViewportClient* Client = GetTargetLevelViewportClient();
-			UE_CLOG(DisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial && !Client, LogVCamOutputProvider, Error, TEXT("Failed to find viewport client. The widget will not be rendered."));
+			UE_CLOGF(DisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial && !Client, LogVCamOutputProvider, Error, "Failed to find viewport client. The widget will not be rendered.");
 			if (DisplayType == EViewportWidgetOverlay_DisplayType::PostProcessWithBlendMaterial && Client)
 			{
 				ensure(!ModifyViewportPostProcessSettingsDelegateHandle.IsValid());
@@ -392,9 +392,9 @@ void UVCamOutputProviderBase::DestroyUMG()
 #endif
 			
 			UMGWidget->Hide();
-			UE_LOG(LogVCamOutputProvider, Log, TEXT("DestroyUMG widget %s hidden"), *UMGWidget->GetName());
+			UE_LOGF(LogVCamOutputProvider, Log, "DestroyUMG widget %ls hidden", *UMGWidget->GetName());
 		}
-		UE_LOG(LogVCamOutputProvider, Log, TEXT("DestroyUMG widget %s destroyed"), *UMGWidget->GetName());
+		UE_LOGF(LogVCamOutputProvider, Log, "DestroyUMG widget %ls destroyed", *UMGWidget->GetName());
 
 #if WITH_EDITOR
 		UMGWidget->ResetEditorTargetViewport();

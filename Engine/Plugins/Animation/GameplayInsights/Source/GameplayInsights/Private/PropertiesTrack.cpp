@@ -106,7 +106,7 @@ namespace RewindDebugger
 						}
 						else
 						{
-							UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to find parent property with named id {%d} while creating property watch track for {%s}"), FoundProperty.Property.ParentNameId, *FoundProperty.Name.ToString());
+							UE_LOGF(LogRewindDebugger, Warning, "Failed to find parent property with named id {%d} while creating property watch track for {%ls}", FoundProperty.Property.ParentNameId, *FoundProperty.Name.ToString());
 							break;
 						}
 					}
@@ -116,7 +116,7 @@ namespace RewindDebugger
 			}
 			else
 			{
-				UE_LOG(LogRewindDebugger, Warning, TEXT("Failed to find property with named id {%d} while creating its watch track."), FoundProperty.Property.NameId);
+				UE_LOGF(LogRewindDebugger, Warning, "Failed to find property with named id {%d} while creating its watch track.", FoundProperty.Property.NameId);
 			}
 		}
 
@@ -158,7 +158,7 @@ namespace RewindDebugger
 						}
 						else
 						{
-							UE_LOG(LogRewindDebugger, Warning, TEXT("Unable to find watch track for parent property with id {%d}"), ParentNameId);
+							UE_LOGF(LogRewindDebugger, Warning, "Unable to find watch track for parent property with id {%d}", ParentNameId);
 						}
 					}
 

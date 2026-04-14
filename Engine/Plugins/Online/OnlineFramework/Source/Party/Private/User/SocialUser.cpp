@@ -49,14 +49,14 @@ public:
 		if (CVarSocialUserDeferInitializePauseIds.GetValueOnGameThread().Contains(Parent.GetUserId(ESocialSubsystem::Primary).ToString()))
 		{
 			// Pause until the cvar changes
-			UE_LOG(LogParty, Log, TEXT("%hs Deferring initialization of user [%s] until they are removed from party.SocialUserDeferInitializePauseIds"), __FUNCTION__, *Parent.ToDebugString());
+			UE_LOGF(LogParty, Log, "%s Deferring initialization of user [%ls] until they are removed from party.SocialUserDeferInitializePauseIds", __FUNCTION__, *Parent.ToDebugString());
 			PausedSocialUsers.Emplace(TWeakObjectPtr<USocialUser>(&Parent));
 		}
 		else if (int32 DelaySeconds = CVarSocialUserDeferInitializeSeconds.GetValueOnGameThread(); 
 			DelaySeconds > 0)
 		{
 			// Pause for config driven number of seconds
-			UE_LOG(LogParty, Log, TEXT("%hs Deferring initialization of user [%s] for %d seconds"), __FUNCTION__, *Parent.ToDebugString(), DelaySeconds);
+			UE_LOGF(LogParty, Log, "%s Deferring initialization of user [%ls] for %d seconds", __FUNCTION__, *Parent.ToDebugString(), DelaySeconds);
 			TickHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("USocialUser::FDebugInitializer"), (double)DelaySeconds, [this](float)->bool
 			{
 				TickHandle.Reset();
@@ -93,7 +93,7 @@ private:
 			}
 			else if (!PausedSocialUserIds.Contains(SocialUser->GetUserId(ESocialSubsystem::Primary).ToString()))
 			{
-				UE_LOG(LogParty, Log, TEXT("%hs Finishing initialization of user [%s]"), __FUNCTION__, *SocialUser->ToDebugString());
+				UE_LOGF(LogParty, Log, "%s Finishing initialization of user [%ls]", __FUNCTION__, *SocialUser->ToDebugString());
 				PausedSocialUsers.Remove(WeakSocialUser);
 				SocialUser->FinishInitialization();
 			}
@@ -155,7 +155,7 @@ public:
 						{
 							FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(USocialManager::GetPresenceFrameworkInstance());
 
-							UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 executing for [%d] users on services [%s]"), SocialUserAccountIds.Num(), ToString(SubsystemType));
+							UE_LOGF(LogParty, Log, "FSocialQuery_UserInfoV2 executing for [%d] users on services [%ls]", SocialUserAccountIds.Num(), ToString(SubsystemType));
 
 							UserInfo->QueryUserInfo({ LocalUserAccountId, SocialUserAccountIds })
 								.OnComplete([this, LocalUserAccountId, SocialUserAccountIds, UserInfoWeakPtr = UserInfo.ToWeakPtr()](const TOnlineResult<FQueryUserInfo>& Result)
@@ -164,7 +164,7 @@ public:
 
 									if (Result.IsOk())
 									{
-										UE_LOG(LogParty, VeryVerbose, TEXT("FSocialQuery_UserInfoV2 completed query on services [%s]"), ToString(SubsystemType));
+										UE_LOGF(LogParty, VeryVerbose, "FSocialQuery_UserInfoV2 completed query on services [%ls]", ToString(SubsystemType));
 										
 										if (IUserInfoPtr UserInfo = UserInfoWeakPtr.Pin())
 										{
@@ -201,7 +201,7 @@ public:
 									{
 										Error = Result.GetErrorValue();
 
-										UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfoV2 failed query on services [%s] with error [%s]"), ToString(SubsystemType), *ToLogString(Error));										
+										UE_LOGF(LogParty, Log, "FSocialQuery_UserInfoV2 failed query on services [%ls] with error [%ls]", ToString(SubsystemType), *ToLogString(Error));										
 									}
 
 									for (const FAccountId& UserAccountId : SocialUserAccountIds)
@@ -252,7 +252,7 @@ public:
 
 			TArray<FUniqueNetIdRef> UserIds;
 			CompletionCallbacksByUserId.GenerateKeyArray(UserIds);
-			UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfo executing for [%d] users on subsystem [%s]"), UserIds.Num(), ToString(SubsystemType));
+			UE_LOGF(LogParty, Log, "FSocialQuery_UserInfo executing for [%d] users on subsystem [%ls]", UserIds.Num(), ToString(SubsystemType));
 
 			UserInterface->QueryUserInfo(LocalUserNum, UserIds);
 		}
@@ -266,7 +266,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogParty, Log, TEXT("FSocialQuery_UserInfo completed query for [%d] users on subsystem [%s] with error [%s]"), UserIds.Num(), ToString(SubsystemType), *ErrorStr);
+		UE_LOGF(LogParty, Log, "FSocialQuery_UserInfo completed query for [%d] users on subsystem [%ls] with error [%ls]", UserIds.Num(), ToString(SubsystemType), *ErrorStr);
 		
 		IOnlineSubsystem* OSS = GetOSS();
 		if (IOnlineUserPtr UserInterface = OSS ? OSS->GetUserInterface() : nullptr)
@@ -348,7 +348,7 @@ void USocialUser::InitLocalUser()
 	check(IsLocalUser());
 
 	USocialToolkit& OwningToolkit = GetOwningToolkit();
-	UE_LOG(LogParty, Log, TEXT("Initializing local SocialUser for Toolkit [%d]"), OwningToolkit.GetLocalUserNum());
+	UE_LOGF(LogParty, Log, "Initializing local SocialUser for Toolkit [%d]", OwningToolkit.GetLocalUserNum());
 
 	for (ESocialSubsystem SubsystemType : USocialManager::GetDefaultSubsystems())
 	{
@@ -365,7 +365,7 @@ void USocialUser::InitLocalUser()
 			}
 			else
 			{
-				UE_LOG(LogParty, Warning, TEXT("Local SocialUser unable to establish a valid UniqueId on subsystem [%s]"), ToString(SubsystemType));
+				UE_LOGF(LogParty, Warning, "Local SocialUser unable to establish a valid UniqueId on subsystem [%ls]", ToString(SubsystemType));
 			}
 		}
 	}
@@ -379,7 +379,7 @@ void USocialUser::Initialize(const FUniqueNetIdRepl& PrimaryId)
 	
 	if (ensure(SubsystemInfoByType.Num() == 0 && !bIsInitialized))
 	{
-		UE_LOG(LogParty, VeryVerbose, TEXT("Initializing new SocialUser with ID [%s]"), *PrimaryId.ToDebugString());
+		UE_LOGF(LogParty, VeryVerbose, "Initializing new SocialUser with ID [%ls]", *PrimaryId.ToDebugString());
 
 		//@todo DanH: Move out of this layer - currently it's possible when running replays w/ -nomcp to get in this situation. Make the FN team member deal with it instead.
 		if (USocialManager::IsSocialSubsystemEnabled(ESocialSubsystem::Primary))
@@ -389,7 +389,7 @@ void USocialUser::Initialize(const FUniqueNetIdRepl& PrimaryId)
 		}
 		else
 		{
-			UE_LOG(LogParty, Error, TEXT("User cannot be initialized with ID [%s] - no primary OSS available."), *PrimaryId.ToDebugString());
+			UE_LOGF(LogParty, Error, "User cannot be initialized with ID [%ls] - no primary OSS available.", *PrimaryId.ToDebugString());
 		}
 	}
 }
@@ -674,7 +674,7 @@ void USocialUser::TryBroadcastInitializationComplete()
 			else
 			{
 				//ensureAlwaysMsgf(!IsLocalUser(), TEXT("%s LocalUser %s does not have UserInfo!"), ANSI_TO_TCHAR(__FUNCTION__), *ToDebugString());
-				UE_LOG(LogParty, Warning, TEXT("%s User %s does not have UserInfo!"), ANSI_TO_TCHAR(__FUNCTION__), *ToDebugString());
+				UE_LOGF(LogParty, Warning, "%ls User %ls does not have UserInfo!", ANSI_TO_TCHAR(__FUNCTION__), *ToDebugString());
 
 				// User is invalid with no open queries
 				// Assume that this means the sought user doesn't exist
@@ -689,7 +689,7 @@ void USocialUser::TryBroadcastInitializationComplete()
 
 void USocialUser::FinishInitialization()
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("SocialUser [%s] fully initialized."), *ToDebugString());
+	UE_LOGF(LogParty, VeryVerbose, "SocialUser [%ls] fully initialized.", *ToDebugString());
 	bIsInitialized = true;
 #if !UE_BUILD_SHIPPING
 	DebugInitializer.Reset();
@@ -827,7 +827,7 @@ FString USocialUser::GetDisplayName() const
 									// Temporary redundancy check
 									if (DisplayName != DisplayNameV2)
 									{
-										UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayName, *DisplayNameV2);
+										UE_LOGF(LogParty, Warning, "DisplayName disparity: DisplayNameV1: %ls. DisplayNameV2: %ls", *DisplayName, *DisplayNameV2);
 									}
 #endif
 									if (!DisplayNameV2.IsEmpty())
@@ -890,7 +890,7 @@ FString USocialUser::GetDisplayName(ESocialSubsystem SubsystemType) const
 											// Temporary redundancy check
 											if (DisplayName != DisplayNameV2)
 											{
-												UE_LOG(LogParty, Warning, TEXT("DisplayName disparity: DisplayNameV1: %s. DisplayNameV2: %s"), *DisplayName, *DisplayNameV2);
+												UE_LOGF(LogParty, Warning, "DisplayName disparity: DisplayNameV1: %ls. DisplayNameV2: %ls", *DisplayName, *DisplayNameV2);
 											}
 #endif
 											if (!DisplayNameV2.IsEmpty())
@@ -1234,13 +1234,13 @@ FUserPlatform USocialUser::GetCurrentPlatform() const
 		}
 		else
 		{
-			UE_LOG(LogOnline, VeryVerbose, TEXT("%s - No Presence found for user, searching Party..."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogOnline, VeryVerbose, "%ls - No Presence found for user, searching Party...", ANSI_TO_TCHAR(__FUNCTION__));
 			if (USocialParty* Party = GetOwningToolkit().GetSocialManager().GetPersistentParty())
 			{
 				if (UPartyMember* PartyMember = Party->GetPartyMember(GetUserId(ESocialSubsystem::Primary)))
 				{
 					const FUserPlatform& PartyMemberPlatform = PartyMember->GetRepData().GetPlatformDataPlatform();
-					UE_LOG(LogOnline, VeryVerbose, TEXT("%s - Party Member Found for user! RepDataPlatform: %s"), ANSI_TO_TCHAR(__FUNCTION__), *PartyMemberPlatform.ToString());
+					UE_LOGF(LogOnline, VeryVerbose, "%ls - Party Member Found for user! RepDataPlatform: %ls", ANSI_TO_TCHAR(__FUNCTION__), *PartyMemberPlatform.ToString());
 					if (PartyMemberPlatform.IsValid())
 					{
 						PlatformString = PartyMemberPlatform;
@@ -1282,10 +1282,10 @@ FString USocialUser::GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRu
 	switch (DisplayRule)
 	{
 	case EPlatformIconDisplayRule::Always:
-		UE_LOG(LogOnline, VeryVerbose, TEXT("    %s - User: %s - Returning Platform Tag %s due to ALWAYS"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), *MarkupTag);
+		UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning Platform Tag %ls due to ALWAYS", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), *MarkupTag);
 		return MarkupTag;
 	case EPlatformIconDisplayRule::AlwaysIfDifferent:
-		UE_LOG(LogOnline, VeryVerbose, TEXT("    %s - User: %s - CrossplayLocalPlatform? %d Returning %s due to ALWAYSIFDIFFERENT"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), UserPlatform.IsCrossplayWithLocalPlatform(), UserPlatform.IsCrossplayWithLocalPlatform() ? *MarkupTag : TEXT(""));
+		UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - CrossplayLocalPlatform? %d Returning %ls due to ALWAYSIFDIFFERENT", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), UserPlatform.IsCrossplayWithLocalPlatform(), UserPlatform.IsCrossplayWithLocalPlatform() ? *MarkupTag : TEXT(""));
 		if (!UserPlatform.IsCrossplayWithLocalPlatform())
 		{
 			OutLegacyString = TEXT("");
@@ -1305,7 +1305,7 @@ FString USocialUser::GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRu
 		{
 			if (!Party->IsCurrentlyCrossplaying())
 			{
-				UE_LOG(LogOnline, VeryVerbose, TEXT("    %s - User: %s - Returning nothing due to Not Being In Crossplay with WHENINCROSSPLAYPARTY specified"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+				UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning nothing due to Not Being In Crossplay with WHENINCROSSPLAYPARTY specified", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
 				OutLegacyString = TEXT("");
 				return TEXT("");
 			}
@@ -1316,11 +1316,11 @@ FString USocialUser::GetPlatformIconMarkupTag(EPlatformIconDisplayRule DisplayRu
 	if (DisplayRule == EPlatformIconDisplayRule::AlwaysWhenInCrossplayParty ||
 		(DisplayRule == EPlatformIconDisplayRule::AlwaysIfDifferentWhenInCrossplayParty && bIsCrossplayWithMe))
 	{
-		UE_LOG(LogOnline, VeryVerbose, TEXT("    %s - User: %s - Returning Platform Tag %s, DisplayRule: %d, bIsCrossplayWithMe: %d"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), *MarkupTag, (int32)DisplayRule, bIsCrossplayWithMe);
+		UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning Platform Tag %ls, DisplayRule: %d, bIsCrossplayWithMe: %d", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName(), *MarkupTag, (int32)DisplayRule, bIsCrossplayWithMe);
 		return MarkupTag;
 	}
 
-	UE_LOG(LogOnline, VeryVerbose, TEXT("    %s - User: %s - Returning nothing, likely due to AlwaysIfDifferentWhenInCrossplayParty and not being different, being in a Crossplay Party, and not being Different"), ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
+	UE_LOGF(LogOnline, VeryVerbose, "    %ls - User: %ls - Returning nothing, likely due to AlwaysIfDifferentWhenInCrossplayParty and not being different, being in a Crossplay Party, and not being Different", ANSI_TO_TCHAR(__FUNCTION__), *GetDisplayName());
 	OutLegacyString = TEXT("");
 	return TEXT("");
 }
@@ -1839,7 +1839,7 @@ void USocialUser::DismissRequestToJoinParty() const
 
 void USocialUser::HandlePartyRequestToJoinSent(const FUniqueNetId& LocalUserId, const FUniqueNetId& PartyLeaderId, const FDateTime& ExpiresAt, const ERequestToJoinPartyCompletionResult Result, FName JoinMethod, FString Metadata)
 {
-	UE_LOG(LogParty, VeryVerbose, TEXT("%s - User [%s] sent a join request to [%s] with result[%s]"), ANSI_TO_TCHAR(__FUNCTION__), *LocalUserId.ToDebugString(), *PartyLeaderId.ToDebugString(), ToString(Result));
+	UE_LOGF(LogParty, VeryVerbose, "%ls - User [%ls] sent a join request to [%ls] with result[%ls]", ANSI_TO_TCHAR(__FUNCTION__), *LocalUserId.ToDebugString(), *PartyLeaderId.ToDebugString(), ToString(Result));
 
 	if (Result == ERequestToJoinPartyCompletionResult::Succeeded)
 	{
@@ -1958,7 +1958,7 @@ void USocialUser::NotifyUserUnblocked(ESocialSubsystem SubsystemType)
 		// Make sure the existing blocked player info isn't still valid
 		if (SubsystemInfo->BlockedPlayerInfo.IsValid())
 		{
-			UE_LOG(LogParty, Log, TEXT("SocialUser [%s] has been unblocked on [%s], but still has valid blocked player info. Possible leak via hard ref somewhere."),*ToDebugString(), ToString(SubsystemType));
+			UE_LOGF(LogParty, Log, "SocialUser [%ls] has been unblocked on [%ls], but still has valid blocked player info. Possible leak via hard ref somewhere.",*ToDebugString(), ToString(SubsystemType));
 			SubsystemInfo->BlockedPlayerInfo.Reset();
 		}
 		OnBlockedStatusChanged().Broadcast(SubsystemType, false);
@@ -1972,7 +1972,7 @@ void USocialUser::NotifyFriendInviteRemoved(ESocialSubsystem SubsystemType)
 		// Make sure the existing friend info isn't valid
 		if (SubsystemInfo->FriendInfo.IsValid())
 		{
-			UE_LOG(LogParty, Log, TEXT("SocialUser [%s] has cancelled a friend invite on [%s], but still has valid friend info. Possible leak via hard ref somewhere."), *ToDebugString(), ToString(SubsystemType));
+			UE_LOGF(LogParty, Log, "SocialUser [%ls] has cancelled a friend invite on [%ls], but still has valid friend info. Possible leak via hard ref somewhere.", *ToDebugString(), ToString(SubsystemType));
 			SubsystemInfo->FriendInfo.Reset();
 		}
 		OnFriendInviteRemoved().Broadcast(SubsystemType);
@@ -1986,7 +1986,7 @@ void USocialUser::NotifyUserUnfriended(ESocialSubsystem SubsystemType)
 		// Make sure the existing friend info isn't valid
 		if (SubsystemInfo->FriendInfo.IsValid())
 		{
-			UE_LOG(LogParty, Log, TEXT("SocialUser [%s] has been unfriended on [%s], but still has valid friend info. Possible leak via hard ref somewhere."), *ToDebugString(), ToString(SubsystemType));
+			UE_LOGF(LogParty, Log, "SocialUser [%ls] has been unfriended on [%ls], but still has valid friend info. Possible leak via hard ref somewhere.", *ToDebugString(), ToString(SubsystemType));
 			SubsystemInfo->FriendInfo.Reset();
 		}
 		OnFriendRemoved().Broadcast(SubsystemType);
@@ -1999,7 +1999,7 @@ void USocialUser::EstablishOssInfo(const TSharedRef<FOnlineFriend>& InFriendInfo
 
 	if (InFriendInfo != SubsystemInfo.FriendInfo)
 	{
-		/*UE_CLOG(!SubsystemInfo.FriendInfo.IsValid(), LogParty, Warning, TEXT("SocialUser [%s] is establishing new friend info on [%s], but the existing info is still valid."),
+		/*UE_CLOGF(!SubsystemInfo.FriendInfo.IsValid(), LogParty, Warning, "SocialUser [%ls] is establishing new friend info on [%ls], but the existing info is still valid.",
 			*ToDebugString(), ToString(SubsystemType));*/
 
 		SubsystemInfo.FriendInfo = InFriendInfo;
@@ -2022,7 +2022,7 @@ void USocialUser::EstablishOssInfo(const TSharedRef<FOnlineBlockedPlayer>& InBlo
 
 	if (InBlockedPlayerInfo != SubsystemInfo.BlockedPlayerInfo)
 	{
-		UE_CLOG(SubsystemInfo.BlockedPlayerInfo.IsValid(), LogParty, Warning, TEXT("SocialUser [%s] is establishing new blocked player info on [%s], but the existing info is still valid."),
+		UE_CLOGF(SubsystemInfo.BlockedPlayerInfo.IsValid(), LogParty, Warning, "SocialUser [%ls] is establishing new blocked player info on [%ls], but the existing info is still valid.",
 			*ToDebugString(), ToString(SubsystemType));
 
 		SubsystemInfo.BlockedPlayerInfo = InBlockedPlayerInfo;
@@ -2036,7 +2036,7 @@ void USocialUser::EstablishOssInfo(const TSharedRef<FOnlineRecentPlayer>& InRece
 
 	if (InRecentPlayerInfo != SubsystemInfo.RecentPlayerInfo)
 	{
-		UE_CLOG(SubsystemInfo.RecentPlayerInfo.IsValid(), LogParty, Warning, TEXT("SocialUser [%s] is establishing new recent player info on [%s], but the existing info is still valid."),
+		UE_CLOGF(SubsystemInfo.RecentPlayerInfo.IsValid(), LogParty, Warning, "SocialUser [%ls] is establishing new recent player info on [%ls], but the existing info is still valid.",
 			*ToDebugString(), ToString(SubsystemType));
 
 		SubsystemInfo.RecentPlayerInfo = InRecentPlayerInfo;
@@ -2113,7 +2113,7 @@ void USocialUser::SetSubsystemId(ESocialSubsystem SubsystemType, const FUniqueNe
 				}
 				else
 				{
-					UE_LOG(LogParty, VeryVerbose, TEXT("SocialUser [%s] querying user info on subsystem [%s]"), *ToDebugString(), ToString(SubsystemType));
+					UE_LOGF(LogParty, VeryVerbose, "SocialUser [%ls] querying user info on subsystem [%ls]", *ToDebugString(), ToString(SubsystemType));
 
 					// No valid user info exists on this subsystem, so queue up a query for it in both subsystem and services, if enabled
 
@@ -2135,7 +2135,7 @@ void USocialUser::SetSubsystemId(ESocialSubsystem SubsystemType, const FUniqueNe
 					{
 						using namespace UE::OnlineFramework;
 
-						UE_LOG(LogParty, VeryVerbose, TEXT("SocialUser [%s] querying user info on services [%s]"), *StrongThis->ToDebugString(), ToString(ESocialSubsystem::Primary));
+						UE_LOGF(LogParty, VeryVerbose, "SocialUser [%ls] querying user info on services [%ls]", *StrongThis->ToDebugString(), ToString(ESocialSubsystem::Primary));
 
 						const FUniqueNetIdRepl UserId = StrongThis->GetUserId(ESocialSubsystem::Primary);
 						if (UserId.IsValid())
@@ -2218,7 +2218,7 @@ void USocialUser::SetUserInfo(ESocialSubsystem SubsystemType, const TSharedRef<F
 								}
 								else 
 								{
-									UE_LOG(LogParty, Error, TEXT("SocialUser [%s] Failed to create SubsystemId for SubsystemType: [%s] SubsystemIdKey [%s] IdPrefix: [%s] SubsystemIdStr: [%s] for OnlineUser [%s]"), *ToDebugString(), ToString(SubsystemType), *SubsystemIdKey, *IdPrefix, *SubsystemIdStr, *UserInfo->GetUserId()->ToDebugString());
+									UE_LOGF(LogParty, Error, "SocialUser [%ls] Failed to create SubsystemId for SubsystemType: [%ls] SubsystemIdKey [%ls] IdPrefix: [%ls] SubsystemIdStr: [%ls] for OnlineUser [%ls]", *ToDebugString(), ToString(SubsystemType), *SubsystemIdKey, *IdPrefix, *SubsystemIdStr, *UserInfo->GetUserId()->ToDebugString());
 								}
 							}
 						}
@@ -2249,7 +2249,7 @@ void USocialUser::HandleQueryUserInfoComplete(ESocialSubsystem SubsystemType, bo
 		SetUserInfo(SubsystemType, UserInfo.ToSharedRef());
 	}
 
-	UE_LOG(LogParty, VeryVerbose, TEXT("User [%s] finished querying user info on subsystem [%s] with result [%d]. [%d] queries still pending."), *ToDebugString(), ToString(SubsystemType), bWasSuccessful, NumPendingQueries);
+	UE_LOGF(LogParty, VeryVerbose, "User [%ls] finished querying user info on subsystem [%ls] with result [%d]. [%d] queries still pending.", *ToDebugString(), ToString(SubsystemType), bWasSuccessful, NumPendingQueries);
 	TryBroadcastInitializationComplete();
 }
 
@@ -2257,7 +2257,7 @@ void USocialUser::HandleQueryUserInfoV2Complete(ESocialSubsystem SubsystemType, 
 {
 	--NumPendingQueries;
 
-	UE_LOG(LogParty, VeryVerbose, TEXT("User [%s] finished querying user info on services [%s] with result [%d]. [%d] queries still pending."), *ToDebugString(), ToString(SubsystemType), bWasSuccessful, NumPendingQueries);
+	UE_LOGF(LogParty, VeryVerbose, "User [%ls] finished querying user info on services [%ls] with result [%d]. [%d] queries still pending.", *ToDebugString(), ToString(SubsystemType), bWasSuccessful, NumPendingQueries);
 	TryBroadcastInitializationComplete();
 }
 
@@ -2265,7 +2265,7 @@ void USocialUser::HandleSetNicknameComplete(int32 LocalUserNum, const FUniqueNet
 {
 	if (!Error.WasSuccessful())
 	{
-		UE_LOG(LogOnline, Log, TEXT("Set nickname request failed for user: %s with error message: %s"), *FriendId.ToDebugString(), *Error.GetErrorMessage().ToString());
+		UE_LOGF(LogOnline, Log, "Set nickname request failed for user: %ls with error message: %ls", *FriendId.ToDebugString(), *Error.GetErrorMessage().ToString());
 	}
 	OnSetNicknameCompleted().Broadcast(Error.GetErrorMessage());
 }

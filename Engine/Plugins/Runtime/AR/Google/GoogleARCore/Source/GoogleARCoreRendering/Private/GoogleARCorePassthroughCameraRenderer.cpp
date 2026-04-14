@@ -220,7 +220,7 @@ public:
 
 		case EYCbCrModelConversion::None: // None value is not expected, otherwise it should be using FGoogleARCoreCameraOverlayPS shader instead.
 		default:
-			UE_LOG(LogTemp, Error, TEXT("Unexpected YCbCr Model conversion: %d"), YCbCrConversion.YCbCrModelConversion);
+			UE_LOGF(LogTemp, Error, "Unexpected YCbCr Model conversion: %d", YCbCrConversion.YCbCrModelConversion);
 			break;
 		}
 
@@ -231,7 +231,7 @@ public:
 		case 16: YCbCrRangeOffset = bFullRange ? MediaShaders::YUVOffsetNoScale16bits : MediaShaders::YUVOffset16bits; break;
 		case 32: YCbCrRangeOffset = bFullRange ? MediaShaders::YUVOffsetNoScaleFloat : MediaShaders::YUVOffsetFloat; break;
 		default:
-			UE_LOG(LogTemp, Error, TEXT("Unexpected number of bits in YCbCr conversion: %d"), YCbCrConversion.NumBits);
+			UE_LOGF(LogTemp, Error, "Unexpected number of bits in YCbCr conversion: %d", YCbCrConversion.NumBits);
 			break;
 		}
 
@@ -250,7 +250,7 @@ void FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlayWithMaterial(FRHI
 	if (FAndroidMisc::ShouldUseVulkan() && IsMobileHDR() && !RHICmdList.IsInsideRenderPass())
 	{
 		// We must NOT call DrawIndexedPrimitive below if not in a render pass on Vulkan, it's very likely to crash!
-		UE_LOG(LogTemp, Warning, TEXT("FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlayWithMaterial: skipped due to not called within a render pass on Vulkan!"));
+		UE_LOGF(LogTemp, Warning, "FGoogleARCorePassthroughCameraRenderer::RenderVideoOverlayWithMaterial: skipped due to not called within a render pass on Vulkan!");
 		return;
 	}
 	

@@ -267,7 +267,7 @@ ERayTracingMode GetRayTracingMode()
 	{
 		if (PreviousRequestedMode != RequestedMode)
 		{
-			UE_LOG(LogNanite, Warning, TEXT("Unable to use ERayTracingMode::CLAS because device doesn't support ray tracing cluster operations."));
+			UE_LOGF(LogNanite, Warning, "Unable to use ERayTracingMode::CLAS because device doesn't support ray tracing cluster operations.");
 		}
 
 		Mode = ERayTracingMode::Fallback;

@@ -1435,7 +1435,7 @@ FInstancedPropertyBag UMovieSceneControlRigParameterTrack::BuildNewRigSettings(c
 		const FControlRigOverrideValueErrorPipe::TReportFunction ReportFunction = [this, Pair, &bSuccess](const TCHAR* V, ELogVerbosity::Type Verbosity)
 			{
 				bSuccess = false;
-				UE_LOG(LogControlRig, Warning, TEXT("Problem during import of property '%s' for Control Rig Track '%s': %s"), *Pair.Key.ToString(), *TrackName.ToString(), V);
+				UE_LOGF(LogControlRig, Warning, "Problem during import of property '%ls' for Control Rig Track '%ls': %ls", *Pair.Key.ToString(), *TrackName.ToString(), V);
 			};
 		StringParser.SetFromString(Pair.Value, ReportFunction);
 		if (!StringParser.IsValid())

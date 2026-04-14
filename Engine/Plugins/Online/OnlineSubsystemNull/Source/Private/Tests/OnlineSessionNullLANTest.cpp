@@ -125,7 +125,7 @@ bool FOnlineSessionNullMultiSessionLANDiscovery::RunTest(const FString& Paramete
 	// --- Validate results ---
 
 	const int32 NumResults = SearchSettings->SearchResults.Num();
-	UE_LOG(LogTemp, Log, TEXT("[UE-178220 Test] Search returned %d result(s)."), NumResults);
+	UE_LOGF(LogTemp, Log, "[UE-178220 Test] Search returned %d result(s).", NumResults);
 
 	if (NumResults < 2)
 	{
@@ -141,7 +141,7 @@ bool FOnlineSessionNullMultiSessionLANDiscovery::RunTest(const FString& Paramete
 		for (const FOnlineSessionSearchResult& Result : SearchSettings->SearchResults)
 		{
 			FString SessionId = Result.Session.GetSessionIdStr();
-			UE_LOG(LogTemp, Log, TEXT("[UE-178220 Test] Found session: %s"), *SessionId);
+			UE_LOGF(LogTemp, Log, "[UE-178220 Test] Found session: %ls", *SessionId);
 			UniqueSessionIds.Add(SessionId);
 		}
 
@@ -151,7 +151,7 @@ bool FOnlineSessionNullMultiSessionLANDiscovery::RunTest(const FString& Paramete
 		}
 		else
 		{
-			UE_LOG(LogTemp, Log, TEXT("[UE-178220 Test] PASSED: Found %d unique sessions."), UniqueSessionIds.Num());
+			UE_LOGF(LogTemp, Log, "[UE-178220 Test] PASSED: Found %d unique sessions.", UniqueSessionIds.Num());
 		}
 	}
 

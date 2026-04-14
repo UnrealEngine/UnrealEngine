@@ -59,13 +59,13 @@ private:
 				// up in the tail if two hitches are reported in close proximity
 				FTraceAuxiliary::DisableChannels(TEXT("Screenshot"));
 				SnapshotHitchesHandle = Stats.NewFrameDelegate.AddStatic(&FTraceHitches::SnapshotFrameOnHitch);
-				UE_LOG(LogEngine, Display, TEXT("Enabled automatic hitch snapshots"));
+				UE_LOGF(LogEngine, Display, "Enabled automatic hitch snapshots");
 				bIsActive = true;
 			}
 			else if (bIsStop)
 			{
 				Stats.NewFrameDelegate.Remove(SnapshotHitchesHandle);
-				UE_LOG(LogEngine, Display, TEXT("Disabled automatic hitch snapshots"));
+				UE_LOGF(LogEngine, Display, "Disabled automatic hitch snapshots");
 				bIsActive = false;
 			}
 	}
@@ -96,7 +96,7 @@ private:
 			//Write snapshot to target directory. This will also create directory in case it doesn't exist
 			FTraceAuxiliary::WriteSnapshot(*SnapshotFile);
 			FScreenshotRequest::RequestScreenshot(ScreenshotFile, true, false, false);
-			UE_LOG(LogEngine, Display, TEXT("Hitch detected on frame %lld, snapshot saved in '%s'."), Frame, *SnapshotFile);
+			UE_LOGF(LogEngine, Display, "Hitch detected on frame %lld, snapshot saved in '%ls'.", Frame, *SnapshotFile);
 
 			LastHitchFrame = Frame;
 		}

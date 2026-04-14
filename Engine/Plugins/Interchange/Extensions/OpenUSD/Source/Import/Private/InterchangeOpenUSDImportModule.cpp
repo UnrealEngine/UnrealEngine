@@ -108,11 +108,11 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 				FInterchangePipelineStack& PipelineStack = AssetImportSettings.PipelineStacks[DefaultPipelineStack];
 				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
 				
-				UE_LOG(LogInterchangeUSDModule, Log, TEXT("InterchangeUSD's pipelines added to default Asset pipeline stack, %s"), *DefaultPipelineStack.ToString());
+				UE_LOGF(LogInterchangeUSDModule, Log, "InterchangeUSD's pipelines added to default Asset pipeline stack, %ls", *DefaultPipelineStack.ToString());
 			}
 			else
 			{
-				UE_LOG(LogInterchangeUSDModule, Warning, TEXT("Cannot find Interchange default Asset's stack to add pipelines. InterchangeUSD asset import may not work properly."));
+				UE_LOGF(LogInterchangeUSDModule, Warning, "Cannot find Interchange default Asset's stack to add pipelines. InterchangeUSD asset import may not work properly.");
 			}
 		}
 
@@ -131,11 +131,11 @@ void FInterchangeOpenUSDImportModule::StartupModule()
 				FInterchangePipelineStack& PipelineStack = SceneImportSettings.PipelineStacks[DefaultPipelineStack];
 				PipelineStack.PerTranslatorPipelines.Add(TranslatorPipelines);
 
-				UE_LOG(LogInterchangeUSDModule, Log, TEXT("InterchangeUSD's pipelines added to default Scene pipeline stack, %s"), *DefaultPipelineStack.ToString());
+				UE_LOGF(LogInterchangeUSDModule, Log, "InterchangeUSD's pipelines added to default Scene pipeline stack, %ls", *DefaultPipelineStack.ToString());
 			}
 			else
 			{
-				UE_LOG(LogInterchangeUSDModule, Warning, TEXT("Cannot find Interchange default Scene's stack to add pipelines. InterchangeUSD level import may not work properly."));
+				UE_LOGF(LogInterchangeUSDModule, Warning, "Cannot find Interchange default Scene's stack to add pipelines. InterchangeUSD level import may not work properly.");
 			}
 		}
 

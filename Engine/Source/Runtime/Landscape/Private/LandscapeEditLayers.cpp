@@ -377,7 +377,7 @@ private:
 			}
 		}
 
-		UE_LOG(LogLandscape, Verbose, TEXT("Landscape.Dirty: %s"), bCleared ? TEXT("Cleared") : TEXT("Landscape.Dirty: Nothing to clear"));
+		UE_LOGF(LogLandscape, Verbose, "Landscape.Dirty: %ls", bCleared ? TEXT("Cleared") : TEXT("Landscape.Dirty: Nothing to clear"));
 	}
 };
 
@@ -1308,7 +1308,7 @@ void ALandscape::ConvertNonEditLayerLandscape()
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
 	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
-		UE_LOG(LogLandscape, Error, TEXT("Attempting to make illegal call to ConvertNonEditLayerLandscape during UpdateLayersContent."));
+		UE_LOGF(LogLandscape, Error, "Attempting to make illegal call to ConvertNonEditLayerLandscape during UpdateLayersContent.");
 		return;
 	}
 	check(LayerUpdateCount == 0);
@@ -1316,7 +1316,7 @@ void ALandscape::ConvertNonEditLayerLandscape()
 	// If this landscape already has edit-layers it cannot be converted again
 	if (!LandscapeEditLayers.IsEmpty())
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("Attempting to ConvertNonEditLayerLandscape on a landscape with edit-layer data."));
+		UE_LOGF(LogLandscape, Warning, "Attempting to ConvertNonEditLayerLandscape on a landscape with edit-layer data.");
 		return;
 	}
 
@@ -1410,7 +1410,7 @@ void ALandscape::CopyDataToEditLayer(ALandscapeProxy* InProxy, const FGuid& InSo
 	const ULandscapeEditLayerBase* FinalDestEditLayer = InDestEditLayerGuid.IsValid() ? GetEditLayerConst(InDestEditLayerGuid) : GetEditLayerConst(0);
 	if (FinalDestEditLayer == nullptr || !Cast<ULandscapeEditLayerPersistent>(FinalDestEditLayer))
 	{
-		UE_LOG(LogLandscape, Error, TEXT("CopyDataToEditLayer: Failed to copy data to destination layer for proxy %s. Destination edit layer is not found in ALandscape or does not support persistent edit layer data"), *InProxy->GetName());
+		UE_LOGF(LogLandscape, Error, "CopyDataToEditLayer: Failed to copy data to destination layer for proxy %ls. Destination edit layer is not found in ALandscape or does not support persistent edit layer data", *InProxy->GetName());
 		return;
 	}
 
@@ -1426,7 +1426,7 @@ void ALandscape::CopyDataToEditLayer(ALandscapeProxy* InProxy, const FGuid& InSo
 		if (DestLayerComponentData == nullptr || !DestLayerComponentData->IsInitialized())
 		{
 			InProxy->AddLayer(FinalDestEditLayer->GetGuid());
-			UE_LOG(LogLandscape, Warning, TEXT("CopyDataToEditLayer: Defensively creating edit layer before data copy. It's expected this layer should have already been created via FixupSharedData. Other shared properties may not have upgraded properly!"));
+			UE_LOGF(LogLandscape, Warning, "CopyDataToEditLayer: Defensively creating edit layer before data copy. It's expected this layer should have already been created via FixupSharedData. Other shared properties may not have upgraded properly!");
 		}
 
 		Component->CopyComponentDataToEditLayer(InSourceEditLayerGuid, FinalDestEditLayer->GetGuid(), bInUseObsoleteLayerData, ProcessedHeightmaps, ProcessedWeightmaps);
@@ -3177,9 +3177,9 @@ namespace UE::Landscape::EditLayers::Private
 		{
 			if (!bInOutWarnedMergeDimensionsExceeded)
 			{
-				UE_LOG(LogLandscape, Error, TEXT("Cannot render landscape edit layers because the current device does not support render targets of the required size (required resolution: %ix%i, "
+				UE_LOGF(LogLandscape, Error, "Cannot render landscape edit layers because the current device does not support render targets of the required size (required resolution: %ix%i, "
 					"maximum resolution supported by the render device: %ix%i). Please reduce landscape size, use a different render device, or make sure that all edit layer renderers participating "
-					"to this landscape don't require an input area that is larger than the device's max texture dimensions."), 
+					"to this landscape don't require an input area that is larger than the device's max texture dimensions.", 
 					MinBatchResolution.X, MinBatchResolution.Y, (int32)GRHIGlobals.MaxTextureDimensions, (int32)GRHIGlobals.MaxTextureDimensions);
 				bInOutWarnedMergeDimensionsExceeded = true;
 			}
@@ -3195,12 +3195,12 @@ namespace UE::Landscape::EditLayers::Private
 				if (CVarSilenceMergeBatchResolutionWarning.GetValueOnGameThread())
 				{
 					// Reduce level to Display and slightly different message
-					UE_LOG(LogLandscape, Display, TEXT("Landscape edit layers merge requires a minimum batch size of resolution %ix%i, which is higher than the current desired maximum batch resolution %ix%i. Consider adjusting the maximum batch resolution (landscape.BatchedMerge.MaxResolutionPerRenderBatch) or make sure the landscape edit layers renderers in use require smaller work area."),
+					UE_LOGF(LogLandscape, Display, "Landscape edit layers merge requires a minimum batch size of resolution %ix%i, which is higher than the current desired maximum batch resolution %ix%i. Consider adjusting the maximum batch resolution (landscape.BatchedMerge.MaxResolutionPerRenderBatch) or make sure the landscape edit layers renderers in use require smaller work area.",
 						MinBatchResolution.X, MinBatchResolution.Y, DesiredMaxBatchResolution, DesiredMaxBatchResolution);
 				}
 				else
 				{
-					UE_LOG(LogLandscape, Warning, TEXT("Landscape edit layers merge requires a minimum batch size of resolution %ix%i, which is higher than the current desired maximum batch resolution %ix%i. Consider adjusting the maximum batch resolution (landscape.BatchedMerge.MaxResolutionPerRenderBatch) or make sure the landscape edit layers renderers in use require smaller work area. (Quiet this warning by setting landscape.BatchedMerge.SilenceResolutionWarning to 1)."),
+					UE_LOGF(LogLandscape, Warning, "Landscape edit layers merge requires a minimum batch size of resolution %ix%i, which is higher than the current desired maximum batch resolution %ix%i. Consider adjusting the maximum batch resolution (landscape.BatchedMerge.MaxResolutionPerRenderBatch) or make sure the landscape edit layers renderers in use require smaller work area. (Quiet this warning by setting landscape.BatchedMerge.SilenceResolutionWarning to 1).",
 						MinBatchResolution.X, MinBatchResolution.Y, DesiredMaxBatchResolution, DesiredMaxBatchResolution);
 				}
 			}
@@ -3667,7 +3667,7 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 		{
 			if (!InMergeContext.IsValidTargetLayerName(TargetLayerName))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Target layer \"%s\" was requested by the merge but is invalid (missing its layer info object asset). It will be ignored"), *TargetLayerName.ToString());
+				UE_LOGF(LogLandscape, Warning, "Target layer \"%ls\" was requested by the merge but is invalid (missing its layer info object asset). It will be ignored", *TargetLayerName.ToString());
 			}
 		}
 	}
@@ -3883,12 +3883,12 @@ UE::Landscape::EditLayers::FMergeRenderContext ALandscape::PrepareEditLayersMerg
 			VisualLogShowComponentDependenciesIndex = Component2DIndexer.GetValueIndexForKeySafe(ComponentKey);
 			if (VisualLogShowComponentDependenciesIndex == INDEX_NONE)
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Component key \"%s\" specified for dependencies filter does not correspond to a valid component. Ignoring show component dependencies filter"), *VisualLogShowComponentDependenciesFilter);
+				UE_LOGF(LogLandscape, Warning, "Component key \"%ls\" specified for dependencies filter does not correspond to a valid component. Ignoring show component dependencies filter", *VisualLogShowComponentDependenciesFilter);
 			}
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Cannot parse string \"%s\". Ignoring show component dependencies filter"), *VisualLogShowComponentDependenciesFilter);
+			UE_LOGF(LogLandscape, Warning, "Cannot parse string \"%ls\". Ignoring show component dependencies filter", *VisualLogShowComponentDependenciesFilter);
 		}
 	}
 
@@ -5861,7 +5861,7 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	int32 NumInvalidated = ComponentsWithChangedAllocs.Num();
 
 	// Very spammy logging for interactive edits.
-	UE_LOG(LogLandscape, VeryVerbose, TEXT("ReallocateLayersWeightmaps - Components ToResolve: %d, Invalidated: %d - Added: %d, Removed: %d, NoAlloc: %d, UndoFlagged: %d"),
+	UE_LOGF(LogLandscape, VeryVerbose, "ReallocateLayersWeightmaps - Components ToResolve: %d, Invalidated: %d - Added: %d, Removed: %d, NoAlloc: %d, UndoFlagged: %d",
 		NumToResolve, NumInvalidated, NumWithAdds, NumWithRemoves, NumNoAllocs, NumUndoFlagged);
 
 	// When the last pixels are removed from a component it loses its allocations, which means we stop tracking it through the update pipeline.  Add a tracking
@@ -7118,7 +7118,7 @@ bool ALandscape::SelectiveRenderEditLayersHeightmaps(const FLandscapeEditLayerRe
 	if (AffectedComponents.Num() == 0)
 	{
 		// No loaded components in region
-		UE_LOG(LogLandscape, Display, TEXT("SelectiveRenderLayers with no affected components"));
+		UE_LOGF(LogLandscape, Display, "SelectiveRenderLayers with no affected components");
 		return true;
 	}
 
@@ -7177,7 +7177,7 @@ bool ALandscape::SelectiveRenderEditLayersWeightmaps(const FLandscapeEditLayerRe
 	if (AffectedComponents.Num() == 0)
 	{
 		// No loaded components in region
-		UE_LOG(LogLandscape, Display, TEXT("SelectiveRenderLayers with no affected components"));
+		UE_LOGF(LogLandscape, Display, "SelectiveRenderLayers with no affected components");
 		return true;
 	}
 
@@ -7207,7 +7207,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	// Detect any attempt to re-enter.  If called from blueprint, log an error and return early instead of asserting.
 	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
-		UE_LOG(LogLandscapeBP, Error, TEXT("Attempting to make illegal re-entrant call to UpdateLayersContent."));
+		UE_LOGF(LogLandscapeBP, Error, "Attempting to make illegal re-entrant call to UpdateLayersContent.");
 		return;
 	}
 
@@ -7381,7 +7381,7 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 		{
 			if (!bHasWarnedAboutInvalidShadingModel)
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Cannot update landscape with a feature level less than SM5"));
+				UE_LOGF(LogLandscape, Warning, "Cannot update landscape with a feature level less than SM5");
 				bHasWarnedAboutInvalidShadingModel = true;
 			}
 		}
@@ -7806,7 +7806,7 @@ bool ALandscapeProxy::RemoveObsoleteEditLayers(bool bShowMapCheckWarning)
 	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
 	if (!LandscapeSubsystem || !GetLandscapeActor())
 	{
-		UE_LOG(LogLandscape, Error, TEXT("RemoveObsoleteEditLayers: Cannot remove obsolete edit layer data until proxy is registered with parent ALandscape."));
+		UE_LOGF(LogLandscape, Error, "RemoveObsoleteEditLayers: Cannot remove obsolete edit layer data until proxy is registered with parent ALandscape.");
 		return bModified;
 	}
 
@@ -7852,7 +7852,7 @@ TMap<FGuid, FName> ALandscapeProxy::GetObsoleteEditLayersInComponents()
 
 	if (!GetLandscapeActor())
 	{
-		UE_LOG(LogLandscape, Error, TEXT("GetObsoleteEditLayersInComponents: Cannot get obsolete edit layer data until proxy is registered with parent ALandscape."));
+		UE_LOGF(LogLandscape, Error, "GetObsoleteEditLayersInComponents: Cannot get obsolete edit layer data until proxy is registered with parent ALandscape.");
 		return ObsoleteEditLayers;
 	}
 
@@ -8272,7 +8272,7 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
 	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
-		UE_LOG(LogLandscapeBP, Error, TEXT("Attempting to make illegal call to DeleteLayer during UpdateLayersContent."));
+		UE_LOGF(LogLandscapeBP, Error, "Attempting to make illegal call to DeleteLayer during UpdateLayersContent.");
 		return false;
 	}
 	check(LayerUpdateCount == 0);
@@ -8862,7 +8862,7 @@ FLandscapeLayer* ALandscape::DuplicateLayerAndMoveBrushes(const FLandscapeLayer&
 
 	if (IsMaxLayersReached())
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("Cannot duplicate layer : %s as the max number of layers (%i) has been reached"), *InOtherLayer.EditLayer->GetName().ToString(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers);
+		UE_LOGF(LogLandscape, Warning, "Cannot duplicate layer : %ls as the max number of layers (%i) has been reached", *InOtherLayer.EditLayer->GetName().ToString(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers);
 		return nullptr;
 	}
 
@@ -8894,7 +8894,7 @@ int32 ALandscape::CreateLayer(FName InName, const TSubclassOf<ULandscapeEditLaye
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
 	if (LayerUpdateCount > 0 && UE::Landscape::Private::InBPCallstack())
 	{
-		UE_LOG(LogLandscapeBP, Error, TEXT("Attempting to make illegal call to CreateLayer during UpdateLayersContent."));
+		UE_LOGF(LogLandscapeBP, Error, "Attempting to make illegal call to CreateLayer during UpdateLayersContent.");
 		return INDEX_NONE;
 	}
 	check(LayerUpdateCount == 0);
@@ -9326,7 +9326,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: Unknown parameter %s"), *Arg);
+			UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: Unknown parameter %ls", *Arg);
 		}
 	}
 
@@ -9344,13 +9344,13 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 
 	if (!Landscape)
 	{
-		UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: landscape not found"));
+		UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: landscape not found");
 		return;
 	}
 
 	if (!bRenderHeight && !bRenderWeight)
 	{
-		UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: must specify either -h or -w"));
+		UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: must specify either -h or -w");
 		return;
 	}
 
@@ -9365,7 +9365,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 
 	if (!bHasRegion)
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("LandscapeDumpSelectiveLayerRender: couldn't determine landscape extent.  Nothing loaded?"));
+		UE_LOGF(LogLandscape, Warning, "LandscapeDumpSelectiveLayerRender: couldn't determine landscape extent.  Nothing loaded?");
 		return;
 	}
 
@@ -9393,7 +9393,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 				{
 					if (!AllNames.Contains(TestName))
 					{
-						UE_LOG(LogLandscape, Warning, TEXT("LandscapeDumpSelectiveLayerRender: weightmap named %s not found."), *TestName.ToString());
+						UE_LOGF(LogLandscape, Warning, "LandscapeDumpSelectiveLayerRender: weightmap named %ls not found.", *TestName.ToString());
 						return true;
 					}
 					return false;
@@ -9402,7 +9402,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 
 		if (WeightmapNames.IsEmpty())
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("LandscapeDumpSelectiveLayerRender: no weightmaps to render."));
+			UE_LOGF(LogLandscape, Warning, "LandscapeDumpSelectiveLayerRender: no weightmaps to render.");
 			bRenderWeight = false;
 		}
 	}
@@ -9415,7 +9415,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 
 	if (bRenderHeight)
 	{
-		UE_LOG(LogLandscape, Display, TEXT("LandscapeDumpSelectiveLayerRender: SelectiveRenderLayers heightmap, landscape=%s region=(%d,%d)-(%d,%d) layers=%x"),
+		UE_LOGF(LogLandscape, Display, "LandscapeDumpSelectiveLayerRender: SelectiveRenderLayers heightmap, landscape=%ls region=(%d,%d)-(%d,%d) layers=%x",
 			*Landscape->GetActorNameOrLabel(), Region.Min.X, Region.Min.Y, Region.Max.X, Region.Max.Y, LayerMask);
 
 		TArray<uint16> HeightData;
@@ -9448,7 +9448,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 		bool bRenderRet = Landscape->SelectiveRenderEditLayersHeightmaps(RenderParams);
 		if (!bRenderRet)
 		{
-			UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: SelectiveRenderEditLayersHeightmaps failed"));
+			UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: SelectiveRenderEditLayersHeightmaps failed");
 			return;
 		}
 
@@ -9484,7 +9484,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 			}
 			else
 			{
-				UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: ReadPixels failed"));
+				UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: ReadPixels failed");
 				return;
 			}
 
@@ -9497,11 +9497,11 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 		FString Filename = FilePattern + "Heightmap.png";
 		if (FImageUtils::SaveImageByExtension(*Filename, ImageView))
 		{
-			UE_LOG(LogLandscape, Display, TEXT("LandscapeDumpSelectiveLayerRender: wrote heightmap data to %s"), *Filename);
+			UE_LOGF(LogLandscape, Display, "LandscapeDumpSelectiveLayerRender: wrote heightmap data to %ls", *Filename);
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: failed to write heightmap data to %s"), *Filename);
+			UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: failed to write heightmap data to %ls", *Filename);
 		}
 	}
 
@@ -9509,7 +9509,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 
 	if (bRenderWeight)
 	{
-		UE_LOG(LogLandscape, Display, TEXT("LandscapeDumpSelectiveLayerRender: SelectiveRenderLayers weightmaps, landscape=%s region=(%d,%d)-(%d,%d) layers=%x"),
+		UE_LOGF(LogLandscape, Display, "LandscapeDumpSelectiveLayerRender: SelectiveRenderLayers weightmaps, landscape=%ls region=(%d,%d)-(%d,%d) layers=%x",
 			*Landscape->GetActorNameOrLabel(), Region.Min.X, Region.Min.Y, Region.Max.X, Region.Max.Y, LayerMask);
 
 		const int32 SingleWeightmapSizePixels = Region.Area();
@@ -9527,7 +9527,7 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 		bool bRenderRet = Landscape->SelectiveRenderEditLayersWeightmaps(RenderParams);
 		if (!bRenderRet)
 		{
-			UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: SelectiveRenderEditLayersHeightmaps failed"));
+			UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: SelectiveRenderEditLayersHeightmaps failed");
 			return;
 		}
 
@@ -9541,11 +9541,11 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 			FString Filename = FilePattern + "Weightmap_" + WeightmapName.ToString() + ".png";
 			if (FImageUtils::SaveImageByExtension(*Filename, ImageView))
 			{
-				UE_LOG(LogLandscape, Display, TEXT("LandscapeDumpSelectiveLayerRender: wrote weightmap data to %s"), *Filename);
+				UE_LOGF(LogLandscape, Display, "LandscapeDumpSelectiveLayerRender: wrote weightmap data to %ls", *Filename);
 			}
 			else
 			{
-				UE_LOG(LogLandscape, Error, TEXT("LandscapeDumpSelectiveLayerRender: failed to write weightmap data to %s"), *Filename);
+				UE_LOGF(LogLandscape, Error, "LandscapeDumpSelectiveLayerRender: failed to write weightmap data to %ls", *Filename);
 			}
 		}
 
@@ -9568,7 +9568,7 @@ void LandscapeForceLayersFullUpdate(const TArray<FString>& Args)
 		const FString ActorName = Landscape->GetActorNameOrLabel();
 		if (StringFilters.IsEmpty() || StringFilters.FindByPredicate([ActorName](const FString& InStringFilter){ return ActorName.Find(InStringFilter) != INDEX_NONE; }))
 		{
-			UE_LOG(LogLandscape, Display, TEXT("LandscapeForceLayersFullUpdate : %s"), *ActorName);
+			UE_LOGF(LogLandscape, Display, "LandscapeForceLayersFullUpdate : %ls", *ActorName);
 			Landscape->ForceLayersFullUpdate();
 			bAtLeastOneLandscapeUpdated = true;
 		}
@@ -9576,7 +9576,7 @@ void LandscapeForceLayersFullUpdate(const TArray<FString>& Args)
 
 	if (!bAtLeastOneLandscapeUpdated)
 	{
-		UE_LOG(LogLandscape, Display, TEXT("LandscapeForceLayersFullUpdate : no landscape updated"));
+		UE_LOGF(LogLandscape, Display, "LandscapeForceLayersFullUpdate : no landscape updated");
 	}
 }
 

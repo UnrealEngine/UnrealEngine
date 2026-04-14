@@ -31,7 +31,7 @@ void UReOrientRootBoneModifier::ReOrientRootBone_Internal(UAnimSequence* Animati
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ReOrientMeshModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "ReOrientMeshModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
@@ -40,21 +40,21 @@ void UReOrientRootBoneModifier::ReOrientRootBone_Internal(UAnimSequence* Animati
 
 	if (Model == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ReOrientMeshModifier failed. Reason: Invalid Data Model. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "ReOrientMeshModifier failed. Reason: Invalid Data Model. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
 	const USkeleton* Skeleton = Animation->GetSkeleton();
 	if (Skeleton == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ReOrientMeshModifier failed. Reason: Invalid Skeleton. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "ReOrientMeshModifier failed. Reason: Invalid Skeleton. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
 	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
 	if (RefSkeleton.GetNum() == 0)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ReOrientMeshModifier failed. Reason: Ref Skeleton. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "ReOrientMeshModifier failed. Reason: Ref Skeleton. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 

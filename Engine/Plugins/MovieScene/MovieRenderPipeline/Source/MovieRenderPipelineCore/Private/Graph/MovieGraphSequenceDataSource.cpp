@@ -108,7 +108,7 @@ void UMovieGraphSequenceDataSource::OverrideSequencePlaybackRangeFromGlobalOutpu
 	// Warn about zero length playback ranges, often happens because they set the Start/End frame to the same frame.
 	if (InSequence->GetMovieScene()->GetPlaybackRange().IsEmpty())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?"));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Playback Range was zero. End Frames are exclusive, did you mean [n, n+1]?");
 	}
 }
 
@@ -169,7 +169,7 @@ void UMovieGraphSequenceDataSource::OnSequenceEvaluated(const UMovieSceneSequenc
 	// This callback exists for logging purposes. DO NOT HINGE LOGIC ON THIS CALLBACK
 	// because this may get called multiple times per frame and may be the result of
 	// a seek operation which is reverted before a frame is even rendered.
-	UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("Sequence Evaluated. CurrentTime: %s PreviousTime: %s"), *LexToString(CurrentTime), *LexToString(PreviousTime));
+	UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "Sequence Evaluated. CurrentTime: %ls PreviousTime: %ls", *LexToString(CurrentTime), *LexToString(PreviousTime));
 }
 
 FFrameRate UMovieGraphSequenceDataSource::GetTickResolution() const
@@ -424,7 +424,7 @@ namespace UE::MovieGraph
 	FFrameTime FMovieGraphSequenceTimeController::OnRequestCurrentTime(const FQualifiedFrameTime& InCurrentTime, float InPlayRate)
 	{
 		FFrameTime RequestTime = FFrameRate::TransformTime(TimeCache.Time, TimeCache.Rate, InCurrentTime.Rate);
-		UE_LOG(LogMovieRenderPipeline, VeryVerbose, TEXT("[%d] OnRequestCurrentTime: %d %f"), GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
+		UE_LOGF(LogMovieRenderPipeline, VeryVerbose, "[%d] OnRequestCurrentTime: %d %f", GFrameCounter, RequestTime.FloorToFrame().Value, RequestTime.GetSubFrame());
 
 		return RequestTime;
 	}

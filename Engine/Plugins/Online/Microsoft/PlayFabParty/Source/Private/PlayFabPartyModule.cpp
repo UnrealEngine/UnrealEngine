@@ -33,7 +33,7 @@ namespace
 void FPlayFabPartyModule::StartupModule()
 {
 #if WITH_PLAYFAB_PARTY
-	UE_LOG(LogPlayFabParty, Log, TEXT("FPlayFabPartyModule::StartupModule()"));
+	UE_LOGF(LogPlayFabParty, Log, "FPlayFabPartyModule::StartupModule()");
 
 	// Setup our memory allocator once so PlayFab allocations are tracked
 	static const bool bSetCallbacks = []() -> bool
@@ -52,7 +52,7 @@ void FPlayFabPartyModule::StartupModule()
 	FString ErrorMessage;
 	if (!PlayFabPartySocketSubsystem->Init(ErrorMessage))
 	{
-		UE_CLOG(!IsRunningCommandlet(), LogPlayFabParty, Warning, TEXT("Failed to initialize: ErrorMessage=[%s]"), *ErrorMessage);
+		UE_CLOGF(!IsRunningCommandlet(), LogPlayFabParty, Warning, "Failed to initialize: ErrorMessage=[%ls]", *ErrorMessage);
 		PlayFabPartySocketSubsystem.Reset();
 		return;
 	}
@@ -64,7 +64,7 @@ void FPlayFabPartyModule::StartupModule()
 void FPlayFabPartyModule::ShutdownModule()
 {
 #if WITH_PLAYFAB_PARTY
-	UE_LOG(LogPlayFabParty, Log, TEXT("FPlayFabPartyModule::ShutdownModule()"));
+	UE_LOGF(LogPlayFabParty, Log, "FPlayFabPartyModule::ShutdownModule()");
 
 	if (PlayFabPartySocketSubsystem.IsValid())
 	{

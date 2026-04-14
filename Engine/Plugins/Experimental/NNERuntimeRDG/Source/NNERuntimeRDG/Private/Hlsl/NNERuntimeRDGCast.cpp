@@ -40,7 +40,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (!Output.HasPreparedData() && Has64BitDataType)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Cast: Output could not be computed as a constant tensor, however Cast doesn't support dynamic 64 bit tensor types."));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Cast: Output could not be computed as a constant tensor, however Cast doesn't support dynamic 64 bit tensor types.");
 				return -1;
 			}
 
@@ -57,7 +57,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 
 			if (ToFromAttribute != ToFromTensor)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Cast: Should output a tensor of type %d but was of type %d."), int(ToFromAttribute), int(ToFromTensor));
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Cast: Should output a tensor of type %d but was of type %d.", int(ToFromAttribute), int(ToFromTensor));
 				return false;
 			}
 			
@@ -126,7 +126,7 @@ namespace UE::NNERuntimeRDG::Private::Hlsl
 					break;
 				default:
 					FString TargetType = LogHelper::GetTensorDataTypeName(To);
-					UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Cast: Target tensor data type %s not supported."), *TargetType);
+					UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Cast: Target tensor data type %ls not supported.", *TargetType);
 					bIsValid = false;
 			}
 		}

@@ -281,7 +281,7 @@ namespace UE::Subsonic::Core
 			}
 			else
 			{
-				UE_LOG(LogSubsonic, Warning, TEXT("Action not specified: Skipping action at '%s'"), *ActionHandle.ToString());
+				UE_LOGF(LogSubsonic, Warning, "Action not specified: Skipping action at '%ls'", *ActionHandle.ToString());
 			}
 		}
 	}

@@ -64,7 +64,7 @@ void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSo
 
 	WeakProcessedAssets.Add(Asset);
 
-	UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, TEXT("ProcessAsset: %s %i"), *InSoftAsset.GetAssetName(), Depth);
+	UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(),LogAnimation, Warning, "ProcessAsset: %ls %i", *InSoftAsset.GetAssetName(), Depth);
 
 	// Adjust asset depth to ensure SharedVariables are always pinned to 0 depth
 	const int32 AssetDepth = Asset->GetClass() && Asset->GetClass() == UUAFSharedVariables::StaticClass() ? 0 : Depth;
@@ -75,7 +75,7 @@ void FOutlinerHierarchy::ProcessAsset(const TSoftObjectPtr<UUAFRigVMAsset>& InSo
 	{
 		OutItems.Add(AssetItem);
 
-		UE_CLOG(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, TEXT("* FOutlinerAssetItem: %s %i"), *InSoftAsset.GetAssetName(), AssetDepth);
+		UE_CLOGF(GOutputHierarchyDebugInformationCvar.GetValueOnAnyThread(), LogAnimation, Warning, "* FOutlinerAssetItem: %ls %i", *InSoftAsset.GetAssetName(), AssetDepth);
 	}
 
 	CreateItemsForAsset(EditorData, OutItems);

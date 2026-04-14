@@ -117,7 +117,7 @@ bool FChaosClothSimulationLodModel::Serialize(FArchive& Ar)
 			Value.Shrink();
 			const uint64 Size = (uint64)Value.GetAllocatedSize();
 			WeightMaps.Remove(Key);
-			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook [%s]: Removed WeightMap [%s] (%llu bytes)"), *Ar.GetArchiveName(), *Key.ToString(), Size);
+			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook [%ls]: Removed WeightMap [%ls] (%llu bytes)", *Ar.GetArchiveName(), *Key.ToString(), Size);
 		}
 
 		TArray<FName> VertexSetsToRemove;
@@ -134,7 +134,7 @@ bool FChaosClothSimulationLodModel::Serialize(FArchive& Ar)
 			Value.Shrink();
 			const uint64 Size = (uint64)Value.GetAllocatedSize();
 			VertexSets.Remove(Key);
-			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook [%s]: Removed VertexSet [%s] (%llu bytes)"), *Ar.GetArchiveName(), *Key.ToString(), Size);
+			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook [%ls]: Removed VertexSet [%ls] (%llu bytes)", *Ar.GetArchiveName(), *Key.ToString(), Size);
 		}
 
 		TArray<FName> FaceSetsToRemove;
@@ -151,7 +151,7 @@ bool FChaosClothSimulationLodModel::Serialize(FArchive& Ar)
 			Value.Shrink();
 			const uint64 Size = (uint64)Value.GetAllocatedSize();
 			FaceSets.Remove(Key);
-			UE_LOG(LogChaosClothAsset, Display, TEXT("TrimOnCook [%s]: Removed FaceSet [%s] (%llu bytes)"), *Ar.GetArchiveName(), *Key.ToString(), Size);
+			UE_LOGF(LogChaosClothAsset, Display, "TrimOnCook [%ls]: Removed FaceSet [%ls] (%llu bytes)", *Ar.GetArchiveName(), *Key.ToString(), Size);
 		}
 	}
 #endif

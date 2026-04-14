@@ -155,7 +155,7 @@ bool UGizmoDebugProvider::GetDebugObjectFor(const FGizmoDebugObjectVariant& InOb
 
 	if (ParentClass && BestCandidate)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No debug object found for Class %s, using %s instead"), *ObjectClass->GetName(), *BestCandidate->GetClass()->GetName());
+		UE_LOGF(LogTemp, Warning, "No debug object found for Class %ls, using %ls instead", *ObjectClass->GetName(), *BestCandidate->GetClass()->GetName());
 
 		DebugObjects.Emplace(ObjectClass, BestCandidate);
 		OutDebugObject = BestCandidate;

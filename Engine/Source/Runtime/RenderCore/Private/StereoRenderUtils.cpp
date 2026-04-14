@@ -27,7 +27,7 @@
 	{ \
 		if (UNLIKELY(bSSALogEnable)) \
 		{ \
-			UE_LOG(LogInit, Verbosity, TEXT("FStereoShaderAspects: %s"), *FString::Printf(Format, ##__VA_ARGS__)); \
+			UE_LOGF(LogInit, Verbosity, "FStereoShaderAspects: %ls", *FString::Printf(Format, ##__VA_ARGS__)); \
 		} \
 	}
 #else
@@ -143,8 +143,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 RENDERCORE_API void LogISRInit(const UE::StereoRenderUtils::FStereoShaderAspects& Aspects)
 {
-	UE_LOG(LogInit, Log, TEXT("XR: Instanced Stereo Rendering is %s"), (Aspects.IsInstancedStereoEnabled() ? TEXT("Enabled") : TEXT("Disabled")));
-	UE_LOG(LogInit, Log, TEXT("XR: Mobile Multiview is %s"), (Aspects.IsMobileMultiViewEnabled() ? TEXT("Enabled") : TEXT("Disabled")));
+	UE_LOGF(LogInit, Log, "XR: Instanced Stereo Rendering is %ls", (Aspects.IsInstancedStereoEnabled() ? TEXT("Enabled") : TEXT("Disabled")));
+	UE_LOGF(LogInit, Log, "XR: Mobile Multiview is %ls", (Aspects.IsMobileMultiViewEnabled() ? TEXT("Enabled") : TEXT("Disabled")));
 }
 
 } // namespace UE::StereoRenderUtils

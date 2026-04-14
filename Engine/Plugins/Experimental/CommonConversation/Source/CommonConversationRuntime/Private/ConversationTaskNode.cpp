@@ -46,7 +46,7 @@ EConversationRequirementResult UConversationTaskNode::CheckRequirements(const FC
 
 			if (RequirementResult != EConversationRequirementResult::Passed)
 			{
-				UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("\tRequirement %s %s"), *GetPathNameSafe(RequirementNode), *StaticEnum<EConversationRequirementResult>()->GetNameStringByValue((int64)RequirementResult));
+				UE_LOGF(LogCommonConversationRuntime, Verbose, "\tRequirement %ls %ls", *GetPathNameSafe(RequirementNode), *StaticEnum<EConversationRequirementResult>()->GetNameStringByValue((int64)RequirementResult));
 			}
 
 			if (FinalRequirementResult == EConversationRequirementResult::FailedAndHidden)
@@ -66,7 +66,7 @@ EConversationRequirementResult UConversationTaskNode::CheckRequirements(const FC
 			const EConversationRequirementResult RequirementResult = IsRequirementSatisfied(Context);
 			if (RequirementResult != EConversationRequirementResult::Passed)
 			{
-				UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("\tRequirement %s %s"), *GetPathNameSafe(this), *StaticEnum<EConversationRequirementResult>()->GetNameStringByValue((int64)RequirementResult));
+				UE_LOGF(LogCommonConversationRuntime, Verbose, "\tRequirement %ls %ls", *GetPathNameSafe(this), *StaticEnum<EConversationRequirementResult>()->GetNameStringByValue((int64)RequirementResult));
 			}
 
 			FinalRequirementResult = MergeRequirements(FinalRequirementResult, RequirementResult);
@@ -122,7 +122,7 @@ FConversationTaskResult UConversationTaskNode::ExecuteTaskNodeWithSideEffects(co
 			{
 				if (UConversationSideEffectNode* SideEffectNode = Cast<UConversationSideEffectNode>(SubNode))
 				{
-					UE_LOG(LogCommonConversationRuntime, Verbose, TEXT("\tRunning side effect %s"), *GetPathNameSafe(SideEffectNode));
+					UE_LOGF(LogCommonConversationRuntime, Verbose, "\tRunning side effect %ls", *GetPathNameSafe(SideEffectNode));
 					SideEffectNode->CauseSideEffect(InContext);
 				}
 			}

@@ -578,7 +578,7 @@ void UDMMaterialProperty::GeneratePreviewMaterial(UMaterial* InPreviewMaterial)
 	TSharedRef<FDMMaterialBuildState> BuildState = EditorOnlyData->CreateBuildState(InPreviewMaterial);
 	BuildState->SetPreviewObject(this);
 
-	UE_LOG(LogDynamicMaterialEditor, Display, TEXT("Building Material Designer Property Preview (%s)..."), *GetName());
+	UE_LOGF(LogDynamicMaterialEditor, Display, "Building Material Designer Property Preview (%ls)...", *GetName());
 
 	UE::DynamicMaterial::ForEachMaterialPropertyType(
 		[this, &BuildState](EDMMaterialPropertyType InType)

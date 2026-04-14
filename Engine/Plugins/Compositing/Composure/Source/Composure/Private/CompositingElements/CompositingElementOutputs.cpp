@@ -235,12 +235,12 @@ void UCompositingMediaCaptureOutput::RelayOutput_Implementation(UTexture* Render
 			}
 			else
 			{
-				UE_LOG(Composure, Warning, TEXT("Desired media capture size is too big - unable to convert the render result. Invalid Media Output?"));
+				UE_LOGF(Composure, Warning, "Desired media capture size is too big - unable to convert the render result. Invalid Media Output?");
 			}
 		}
 		else
 		{
-			UE_LOG(Composure, Warning, TEXT("Requested media capture format is unsupported - unable to convert the render result. Invalid Media Output?"));
+			UE_LOGF(Composure, Warning, "Requested media capture format is unsupported - unable to convert the render result. Invalid Media Output?");
 		}
 	}
 

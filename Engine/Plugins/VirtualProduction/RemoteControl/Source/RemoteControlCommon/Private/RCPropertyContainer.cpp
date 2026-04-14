@@ -116,8 +116,8 @@ namespace PropertyContainers
 				}
 				else
 				{
-					UE_LOG(LogRemoteControlCommon, Error,
-						TEXT("Invalid property '%s' structure '%s' error: %s"),
+					UE_LOGF(LogRemoteControlCommon, Error,
+						"Invalid property '%ls' structure '%ls' error: %ls",
 						*InPropertyName.ToString(),
 						*SubType->GetName(),
 						*StructureError);
@@ -133,8 +133,8 @@ namespace PropertyContainers
 				// If this is from a degenerate pin, because the object type has been removed, default this to a UObject subtype so we can make a dummy term for it to allow the compiler to continue
 				SubType = UObject::StaticClass();
 
-				UE_LOG(LogRemoteControlCommon, Error,
-					TEXT("Invalid property '%s' class, replaced with Object.  Please fix or remove."),
+				UE_LOGF(LogRemoteControlCommon, Error,
+					"Invalid property '%ls' class, replaced with Object.  Please fix or remove.",
 					*InPropertyName.ToString());
 			}
 
@@ -372,7 +372,7 @@ namespace PropertyContainers
 			{
 				if(!NewProperty->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
 				{
-					UE_LOG(LogRemoteControlCommon, Error, TEXT("Property has key of type %s which cannot be hashed and is therefore invalid."), TEXT("@todo"));
+					UE_LOGF(LogRemoteControlCommon, Error, "Property has key of type %ls which cannot be hashed and is therefore invalid.", TEXT("@todo"));
 				}
 
 				NewMapProperty->KeyProp = NewProperty;
@@ -409,7 +409,7 @@ namespace PropertyContainers
 			{
 				if(!NewProperty->HasAnyPropertyFlags(CPF_HasGetValueTypeHash))
 				{
-					UE_LOG(LogRemoteControlCommon, Error, TEXT("Property is set of type %s which cannot be hashed and is therefore invalid."), TEXT("@todo"));
+					UE_LOGF(LogRemoteControlCommon, Error, "Property is set of type %ls which cannot be hashed and is therefore invalid.", TEXT("@todo"));
 					NewProperty->SetPropertyFlags(CPF_HasGetValueTypeHash);
 				}
 				
@@ -497,7 +497,7 @@ URCPropertyContainerBase* URCPropertyContainerRegistry::CreateContainer(UObject*
 	}
 	else
 	{
-		UE_LOG(LogRemoteControlCommon, Warning, TEXT("Could not create PropertyContainer found for %s"), *SanitizedName.ToString());
+		UE_LOGF(LogRemoteControlCommon, Warning, "Could not create PropertyContainer found for %ls", *SanitizedName.ToString());
 		return nullptr;
 	}
 }

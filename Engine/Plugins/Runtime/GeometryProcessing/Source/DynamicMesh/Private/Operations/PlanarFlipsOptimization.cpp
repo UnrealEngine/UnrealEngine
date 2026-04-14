@@ -132,7 +132,7 @@ void FPlanarFlipsOptimization::ApplySinglePass()
 					(Mesh->GetTriNormal(EdgeT.B).Dot(Normal) < PlanarDotThresh);
 				if (bInvertedNormal)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("FPlanarFlipsOptimization: Invalid Flip!"));
+					UE_LOGF(LogTemp, Warning, "FPlanarFlipsOptimization: Invalid Flip!");
 					Mesh->FlipEdge(eid, FlipInfo);
 					AspectRatios[EdgeT.A] = UnitAspectRatio(*Mesh, EdgeT.A);
 					AspectRatios[EdgeT.B] = UnitAspectRatio(*Mesh, EdgeT.B);

@@ -198,7 +198,7 @@ bool FDisplayClusterCommDataCache::OpIsCachedImpl(const FName& SlotName) const
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterFailover, Warning, TEXT("Local cache doesn't have a '%s' slot"), *SlotName.ToString());
+			UE_LOGF(LogDisplayClusterFailover, Warning, "Local cache doesn't have a '%ls' slot", *SlotName.ToString());
 			checkNoEntry();
 		}
 	}
@@ -250,7 +250,7 @@ void FDisplayClusterCommDataCache::OpLoadImpl(const FName& SlotName, Args&... Sl
 		}
 	}
 
-	UE_LOG(LogDisplayClusterFailover, Warning, TEXT("No cached data found for '%s'"), *SlotName.ToString());
+	UE_LOGF(LogDisplayClusterFailover, Warning, "No cached data found for '%ls'", *SlotName.ToString());
 	checkNoEntry();
 }
 
@@ -305,7 +305,7 @@ void FDisplayClusterCommDataCache::SubscribeToCallbacks()
 
 		if (!bSubscribedToNegotiationSync)
 		{
-			UE_LOG(LogDisplayClusterFailover, Warning, TEXT("Couldn't set up a post-failure negotiation delegate"));
+			UE_LOGF(LogDisplayClusterFailover, Warning, "Couldn't set up a post-failure negotiation delegate");
 		}
 	}
 }
@@ -346,7 +346,7 @@ void FDisplayClusterCommDataCache::ProcessDCEndFrame(uint64 FrameNum)
 
 void FDisplayClusterCommDataCache::OnPostFailureBarrierSync(FDisplayClusterBarrierPreSyncEndDelegateData& SyncData)
 {
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("Post-failure recovery. Building actual sync state..."));
+	UE_LOGF(LogDisplayClusterFailover, Log, "Post-failure recovery. Building actual sync state...");
 
 	// Build cluster sync state based on the sync states of all nodes
 	BuildClusterSyncState(SyncData.RequestData, SyncData.ResponseData);
@@ -368,7 +368,7 @@ void FDisplayClusterCommDataCache::GenerateNodeSyncState(TArray<uint8>& OutNodeS
 
 	FScopeLock Lock(&LocalDataCache.GameThreadDataCacheCS);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Local sync state:\n%s"), *LocalDataCache.ToLogString());
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Post-failure recovery. Local sync state:\n%ls", *LocalDataCache.ToLogString());
 
 	// Serialize local state
 	FMemoryWriter MemoryWriter(OutNodeSyncState);
@@ -381,20 +381,20 @@ void FDisplayClusterCommDataCache::UpdateClusterSyncState(const TArray<uint8>& I
 	FMemoryReader MemoryReader(InClusterSyncState);
 	ClusterDataCache.Serialize(MemoryReader);
 
-	UE_LOG(LogDisplayClusterFailover, Verbose, TEXT("Post-failure recovery. Got cluster sync state:\n%s"), *ClusterDataCache.ToLogString());
+	UE_LOGF(LogDisplayClusterFailover, Verbose, "Post-failure recovery. Got cluster sync state:\n%ls", *ClusterDataCache.ToLogString());
 }
 
 void FDisplayClusterCommDataCache::BuildClusterSyncState(const TMap<FString, TArray<uint8>>& RequestData, TMap<FString, TArray<uint8>>& ResponseData)
 {
 	// Deserialize all node states
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("\n Post-failure synchronization \n\nInput states: \n"));
+	UE_LOGF(LogDisplayClusterFailover, Log, "\n Post-failure synchronization \n\nInput states: \n");
 	TMap<FString, FDataCacheHolder> NodeSyncStates;
 	for (const TPair<FString, TArray<uint8>>& NodeRequest : RequestData)
 	{
 		FMemoryReader MemoryReader(NodeRequest.Value);
 		FDataCacheHolder& NodeSyncState = NodeSyncStates.Emplace(NodeRequest.Key, 0);
 		NodeSyncState.Serialize(MemoryReader);
-		UE_LOG(LogDisplayClusterFailover, Log, TEXT(" * %s: %s\n"), *NodeRequest.Key, *NodeSyncState.ToLogString());
+		UE_LOGF(LogDisplayClusterFailover, Log, " * %ls: %ls\n", *NodeRequest.Key, *NodeSyncState.ToLogString());
 	}
 
 	// Cluster sync state. This one gonna be the post-failure negotiation outcome.
@@ -457,7 +457,7 @@ void FDisplayClusterCommDataCache::BuildClusterSyncState(const TMap<FString, TAr
 	}
 
 
-	UE_LOG(LogDisplayClusterFailover, Log, TEXT("\nOutput state: \n [%s]"), *ClusterSyncData.ToLogString());
+	UE_LOGF(LogDisplayClusterFailover, Log, "\nOutput state: \n [%ls]", *ClusterSyncData.ToLogString());
 
 	// Serialize the final cluster state
 	TArray<uint8> GeneratedResponseData;

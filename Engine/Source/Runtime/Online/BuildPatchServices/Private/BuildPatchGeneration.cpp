@@ -139,8 +139,8 @@ namespace PatchGenerationHelpers
 				}
 				else
 				{
-					UE_LOG(LogPatchGeneration, Warning, TEXT("Did not find an ending quote for a regex. Regexes must be quoted: R\"<>\""));
-					UE_LOG(LogPatchGeneration, Warning, TEXT("Item is considered as a filename %s."), *Filename);
+					UE_LOGF(LogPatchGeneration, Warning, "Did not find an ending quote for a regex. Regexes must be quoted: R\"<>\"");
+					UE_LOGF(LogPatchGeneration, Warning, "Item is considered as a filename %ls.", *Filename);
 				}
 			}
 
@@ -170,13 +170,13 @@ namespace PatchGenerationHelpers
 				const bool bRemove = IgnoreFiles.Contains(RemovalCandidate) || FRegexFinder::Match(RemovalCandidate, IgnorePatterns);
 				if (bRemove)
 				{
-					UE_LOG(LogPatchGeneration, Log, TEXT("    - %s"), *RemovalCandidate);
+					UE_LOGF(LogPatchGeneration, Log, "    - %ls", *RemovalCandidate);
 				}
 				return bRemove;
 			}
 		};
 
-		UE_LOG(LogPatchGeneration, Log, TEXT("Stripping ignorable files"));
+		UE_LOGF(LogPatchGeneration, Log, "Stripping ignorable files");
 		const int32 OriginalNumFiles = AllFiles.Num();
 		
 		// Filter file list
@@ -184,7 +184,7 @@ namespace PatchGenerationHelpers
 		AllFiles.RemoveAll(FileFilter);
 
 		const int32 NewNumFiles = AllFiles.Num();
-		UE_LOG(LogPatchGeneration, Log, TEXT("Stripped %d ignorable file(s)"), (OriginalNumFiles - NewNumFiles));
+		UE_LOGF(LogPatchGeneration, Log, "Stripped %d ignorable file(s)", (OriginalNumFiles - NewNumFiles));
 	}
 
 	class FChunkWriterEventsHandler
@@ -361,7 +361,7 @@ namespace BuildPatchServices
 		// Check for the required output filename.
 		if (Configuration.OutputFilename.IsEmpty())
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Manifest OutputFilename was not provided"));
+			UE_LOGF(LogPatchGeneration, Error, "Manifest OutputFilename was not provided");
 			return false;
 		}
 
@@ -369,7 +369,7 @@ namespace BuildPatchServices
 #if !BPS_WITH_OPENSSL
 		if (Configuration.FeatureLevel >= EFeatureLevel::StoresFileSHA256Hashes)
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Platforms without OPENSSL support cannot generate output as %s. Please use feature level EFeatureLevel::StoresFileMIMEType or lower."), LexToString(Configuration.FeatureLevel));
+			UE_LOGF(LogPatchGeneration, Error, "Platforms without OPENSSL support cannot generate output as %ls. Please use feature level EFeatureLevel::StoresFileMIMEType or lower.", LexToString(Configuration.FeatureLevel));
 			return false;
 		}
 #endif
@@ -378,7 +378,7 @@ namespace BuildPatchServices
 		IFileManager::Get().MakeDirectory(*Configuration.CloudDirectory, true);
 		if (!IFileManager::Get().DirectoryExists(*Configuration.CloudDirectory))
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Unable to create specified cloud directory %s"), *Configuration.CloudDirectory);
+			UE_LOGF(LogPatchGeneration, Error, "Unable to create specified cloud directory %ls", *Configuration.CloudDirectory);
 			return false;
 		}
 
@@ -432,7 +432,7 @@ namespace BuildPatchServices
 		ChunkWriter->OnChunkFileWriteFailed().AddLambda([this, ChunkWriterPtr = ChunkWriter.Get()](const FString& FullFilePath) {
 			ChunkWriterPtr->Abort();
 			bShouldAbort = true;
-			UE_LOG(LogPatchGeneration, Error, TEXT("Chunk writer aborted"));
+			UE_LOGF(LogPatchGeneration, Error, "Chunk writer aborted");
 		});
 
 		// Create a manifest details.
@@ -460,7 +460,7 @@ namespace BuildPatchServices
 			TMap<FString, FFileAttributes> FileAttributes;
 			if (!FileAttributesParser->ParseFileAttributes(Configuration.AttributeListFile, FileAttributes))
 			{
-				UE_LOG(LogPatchGeneration, Error, TEXT("Attributes list file did not parse %s"), *Configuration.AttributeListFile);
+				UE_LOGF(LogPatchGeneration, Error, "Attributes list file did not parse %ls", *Configuration.AttributeListFile);
 				return false;
 			}
 			ManifestDetails.FileAttributesMap.Emplace(MoveTemp(FileAttributes));
@@ -497,7 +497,7 @@ namespace BuildPatchServices
 		PatchGenerationHelpers::NormalizeFilenames(EnumeratedFiles);
 		uint32 FileEnumerationEnd = FStatsCollector::GetCycles();
 		uint32 FileEnumerationTime = FileEnumerationEnd - FileEnumerationStart;
-		UE_LOG(LogPatchGeneration, Log, TEXT("Enumerated %d files in %s"), EnumeratedFiles.Num(), *FPlatformTime::PrettyTime(FStatsCollector::CyclesToSeconds(FileEnumerationTime)));
+		UE_LOGF(LogPatchGeneration, Log, "Enumerated %d files in %ls", EnumeratedFiles.Num(), *FPlatformTime::PrettyTime(FStatsCollector::CyclesToSeconds(FileEnumerationTime)));
 
 		// Remove the files that appear in the ignore list.
 		if (!Configuration.IgnoreListFile.IsEmpty())
@@ -515,21 +515,21 @@ namespace BuildPatchServices
 		// Check existence of launch exe, if specified.
 		if (!Configuration.LaunchExe.IsEmpty() && !BuildFiles.Contains(Configuration.LaunchExe))
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Provided launch executable file was not found within the build root. %s"), *Configuration.LaunchExe);
+			UE_LOGF(LogPatchGeneration, Error, "Provided launch executable file was not found within the build root. %ls", *Configuration.LaunchExe);
 			return false;
 		}
 
 		// Check existence of prereq exe, if specified.
 		if (!Configuration.PrereqPath.IsEmpty() && !BuildFiles.Contains(Configuration.PrereqPath))
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Provided prerequisite executable file was not found within the build root. %s"), *Configuration.PrereqPath);
+			UE_LOGF(LogPatchGeneration, Error, "Provided prerequisite executable file was not found within the build root. %ls", *Configuration.PrereqPath);
 			return false;
 		}
 
 		// Check existence of the uninstall action exe, if specified.
 		if (!Configuration.UninstallActionPath.IsEmpty() && !BuildFiles.Contains(Configuration.UninstallActionPath))
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Provided uninstall action executable file was not found within the build root. %s"), *Configuration.UninstallActionPath);
+			UE_LOGF(LogPatchGeneration, Error, "Provided uninstall action executable file was not found within the build root. %ls", *Configuration.UninstallActionPath);
 			return false;
 		}
 
@@ -588,14 +588,14 @@ namespace BuildPatchServices
 
 		if (bShouldAbort)
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Aborting chunk generation process."));
+			UE_LOGF(LogPatchGeneration, Error, "Aborting chunk generation process.");
 			return false;
 		}
 
 		if (CloudEnumeration->GetUnsupportedFeatureLevelBuilds().Num() > 0)
 		{
 			const TArray<FString>& IncompartibleBuilds = CloudEnumeration->GetUnsupportedFeatureLevelBuilds();
-			UE_LOG(LogPatchGeneration, Error, TEXT("Incompatible build(s) detected. Please download and use the latest version of BPT to ensure data consistency. The following %d build(s) were generated by a newer version of BPT: \n\t\"%s\""), IncompartibleBuilds.Num(), *FString::Join(IncompartibleBuilds, TEXT("\"\n\t\"")));
+			UE_LOGF(LogPatchGeneration, Error, "Incompatible build(s) detected. Please download and use the latest version of BPT to ensure data consistency. The following %d build(s) were generated by a newer version of BPT: \n\t\"%ls\"", IncompartibleBuilds.Num(), *FString::Join(IncompartibleBuilds, TEXT("\"\n\t\"")));
 			return false;
 		}
 
@@ -669,7 +669,7 @@ namespace BuildPatchServices
 					if (!bFoundOk)
 					{
 						// Fatal error if the scanner returned a matched range that doesn't fit inside it's data.
-						UE_LOG(LogPatchGeneration, Error, TEXT("Chunk match was not within scanner's data structure."));
+						UE_LOGF(LogPatchGeneration, Error, "Chunk match was not within scanner's data structure.");
 						return false;
 					}
 
@@ -827,7 +827,7 @@ namespace BuildPatchServices
 
 				if (UnknownLayerBlock != nullptr)
 				{
-					UE_LOG(LogPatchGeneration, VeryVerbose, TEXT("Unknown layer[%d] data at %llu bytes"), LayerIdx, BlockStructureHelpers::CountSize(UnknownLayerSpaceStructure));
+					UE_LOGF(LogPatchGeneration, VeryVerbose, "Unknown layer[%d] data at %llu bytes", LayerIdx, BlockStructureHelpers::CountSize(UnknownLayerSpaceStructure));
 				}
 
 				TBlockData<uint8>& LayerSpaceBlockData = LayerToLayerSpaceBlockData.FindOrAdd(LayerIdx);
@@ -863,7 +863,7 @@ namespace BuildPatchServices
 						ChunkInventory.FindOrAdd(NewChunkHash).Add(NewChunkGuid);
 						BlockDataToRemove.Add(NewChunkLayerSpace);
 
-						UE_LOG(LogPatchGeneration, Verbose, TEXT("Created layer[%d] chunk @ %llu for %d out of %llu"), LayerIdx, UnknownBlockOffset, Configuration.OutputChunkWindowSize, UnknownBlockSize);
+						UE_LOGF(LogPatchGeneration, Verbose, "Created layer[%d] chunk @ %llu for %d out of %llu", LayerIdx, UnknownBlockOffset, Configuration.OutputChunkWindowSize, UnknownBlockSize);
 
 						// Add to manifest builder.
 						FBlockStructure BuildSpaceChunkStructure;
@@ -906,7 +906,7 @@ namespace BuildPatchServices
 
 			if (bShouldAbort)
 			{
-				UE_LOG(LogPatchGeneration, Error, TEXT("Aborting chunk generation process."));
+				UE_LOGF(LogPatchGeneration, Error, "Aborting chunk generation process.");
 				return false;
 			}
 
@@ -923,7 +923,7 @@ namespace BuildPatchServices
 					const bool bQueuedDataFull = NextLayerSpaceBlockCount > OneGigabyte;
 					if (bQueuedDataFull)
 					{
-						UE_LOG(LogPatchGeneration, Verbose, TEXT("Not making new scanners on next layer %d due to current backlog %llu bytes"), NextLayer, NextLayerSpaceBlockCount);
+						UE_LOGF(LogPatchGeneration, Verbose, "Not making new scanners on next layer %d due to current backlog %llu bytes", NextLayer, NextLayerSpaceBlockCount);
 						break;
 					}
 
@@ -980,7 +980,7 @@ namespace BuildPatchServices
 							LayerCreatingFinalTest.Add(NextLayer, true);
 						}
 
-						UE_LOG(LogPatchGeneration, Verbose, TEXT("Creating scanner on layer %d at %llu. IsFinal:%d. Mapping:%s, BuildMapping:%s"), NextLayer, NextLayerScannerOffset, bIsFinalScanner, *NewScannerLayerSpaceStructure.ToString(), *NewScannerBuildSpaceStructure.ToString());
+						UE_LOGF(LogPatchGeneration, Verbose, "Creating scanner on layer %d at %llu. IsFinal:%d. Mapping:%ls, BuildMapping:%ls", NextLayer, NextLayerScannerOffset, bIsFinalScanner, *NewScannerLayerSpaceStructure.ToString(), *NewScannerBuildSpaceStructure.ToString());
 						Scanners.Emplace(new FScannerDetails(NextLayer, NextLayerScannerOffset, bIsFinalScanner, PadSize, MoveTemp(ScannerData), NewScannerBuildSpaceStructure, WindowSizes, CloudEnumeration.Get(), StatsCollector.Get()));
 						NextLayerScannerOffset += ScannerDataSize - ScannerOverlapSize;
 
@@ -1000,7 +1000,7 @@ namespace BuildPatchServices
 					}
 					else
 					{
-						UE_LOG(LogPatchGeneration, Verbose, TEXT("Not making Layer[%d] unknown data scanners.. RequiredScannerBytes:%llu UnknownDataSize:%llu"), LayerIdx, RequiredScannerBytes, UnknownDataSize);
+						UE_LOGF(LogPatchGeneration, Verbose, "Not making Layer[%d] unknown data scanners.. RequiredScannerBytes:%llu UnknownDataSize:%llu", LayerIdx, RequiredScannerBytes, UnknownDataSize);
 					}
 				}
 				// Stop when we cannot make scanners anymore.
@@ -1012,7 +1012,7 @@ namespace BuildPatchServices
 
 			if (bShouldAbort)
 			{
-				UE_LOG(LogPatchGeneration, Error, TEXT("Aborting chunk generation process."));
+				UE_LOGF(LogPatchGeneration, Error, "Aborting chunk generation process.");
 				return false;
 			}
 
@@ -1025,7 +1025,7 @@ namespace BuildPatchServices
 				const bool bQueuedDataFull = BottomLayerSpaceBlockCount > OneGigabyte;
 				if (bQueuedDataFull)
 				{
-					UE_LOG(LogPatchGeneration, Verbose, TEXT("Not making new scanners on layer 0 due to current backlog %llu bytes."), BottomLayerSpaceBlockCount);
+					UE_LOGF(LogPatchGeneration, Verbose, "Not making new scanners on layer 0 due to current backlog %llu bytes.", BottomLayerSpaceBlockCount);
 				}
 				else
 				{
@@ -1080,7 +1080,7 @@ namespace BuildPatchServices
 								LayerCreatingFinalTest.Add(0, true);
 							}
 
-							UE_LOG(LogPatchGeneration, Verbose, TEXT("Creating scanner on layer 0 at %llu. IsFinal:%d. Mapping:%s"), DataBufferFirstIdx, BuildStream->IsEndOfData(), *Structure.ToString());
+							UE_LOGF(LogPatchGeneration, Verbose, "Creating scanner on layer 0 at %llu. IsFinal:%d. Mapping:%ls", DataBufferFirstIdx, BuildStream->IsEndOfData(), *Structure.ToString());
 							Scanners.Emplace(new FScannerDetails(0, DataBufferFirstIdx, BuildStream->IsEndOfData(), PadSize, DataBuffer, MoveTemp(Structure), WindowSizes, CloudEnumeration.Get(), StatsCollector.Get()));
 							LayerToScannerCount.FindOrAdd(0)++;
 						}
@@ -1117,7 +1117,7 @@ namespace BuildPatchServices
 
 		if (BuildStream->HasAborted())
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Directory Build Streamer aborted"));
+			UE_LOGF(LogPatchGeneration, Error, "Directory Build Streamer aborted");
 			return false;
 		}
 
@@ -1188,7 +1188,7 @@ namespace BuildPatchServices
 		
 		if (bShouldAbort)
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Aborting manifest finalization."));
+			UE_LOGF(LogPatchGeneration, Error, "Aborting manifest finalization.");
 			return false;
 		}
 
@@ -1221,13 +1221,13 @@ namespace BuildPatchServices
 				{
 					WarningMsgText += "\n         " + Filename;
 				}
-				UE_LOG(LogPatchGeneration, Warning, TEXT("%s"), *WarningMsgText);
+				UE_LOGF(LogPatchGeneration, Warning, "%ls", *WarningMsgText);
 			}
 		}
 
 		if (ManifestBuilder->FinalizeData(FileSpans, MoveTemp(ChunkInfoList)) == false)
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Finalizing manifest failed."));
+			UE_LOGF(LogPatchGeneration, Error, "Finalizing manifest failed.");
 			return false;
 		}
 		uint64 NewChunkBytes = 0;
@@ -1235,8 +1235,8 @@ namespace BuildPatchServices
 		{
 			NewChunkBytes += ChunkWriterSummaries.ChunkOutputFileSizes[NewChunk];
 		}
-		UE_LOG(LogPatchGeneration, Log, TEXT("Created %d chunks (%llu build bytes) (%llu compressed bytes)"), NewCreatedChunks.Num(), BlockStructureHelpers::CountSize(CreatedBuildSpaceMatches), NewChunkBytes);
-		UE_LOG(LogPatchGeneration, Log, TEXT("Completed in %s."), *FPlatformTime::PrettyTime(FStatsCollector::CyclesToSeconds(*StatTotalTime)));
+		UE_LOGF(LogPatchGeneration, Log, "Created %d chunks (%llu build bytes) (%llu compressed bytes)", NewCreatedChunks.Num(), BlockStructureHelpers::CountSize(CreatedBuildSpaceMatches), NewChunkBytes);
+		UE_LOGF(LogPatchGeneration, Log, "Completed in %ls.", *FPlatformTime::PrettyTime(FStatsCollector::CyclesToSeconds(*StatTotalTime)));
 
 		AsyncHelpers::ExecuteOnGameThread<void>([this, &ManifestBuilder]()
 		{
@@ -1249,10 +1249,10 @@ namespace BuildPatchServices
 		const FString OutputFilename = Configuration.CloudDirectory / Configuration.OutputFilename;
 		if (ManifestBuilder->SaveToFile(OutputFilename, &SHAHash, &MD5Hash) == false)
 		{
-			UE_LOG(LogPatchGeneration, Error, TEXT("Saving manifest failed."));
+			UE_LOGF(LogPatchGeneration, Error, "Saving manifest failed.");
 			return false;
 		}
-		UE_LOG(LogPatchGeneration, Log, TEXT("Saved manifest to %s."), *OutputFilename);
+		UE_LOGF(LogPatchGeneration, Log, "Saved manifest to %ls.", *OutputFilename);
 
 		AsyncHelpers::ExecuteOnGameThread<void>([this, OutputFilename, MD5Hash, SHAHash]()
 		{

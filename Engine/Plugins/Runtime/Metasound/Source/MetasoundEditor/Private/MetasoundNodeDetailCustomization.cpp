@@ -202,7 +202,7 @@ namespace Metasound
 							}
 							else
 							{
-								UE_LOG(LogMetaSound, Warning, TEXT("Failed to paste object of type %s which does not match default value type %s"), *ValueClassPath, *ClassPath.ToString());
+								UE_LOGF(LogMetaSound, Warning, "Failed to paste object of type %ls which does not match default value type %ls", *ValueClassPath, *ClassPath.ToString());
 							}
 						}
 
@@ -658,13 +658,13 @@ namespace Metasound
 						if (Prop->GetValue(IntValue) != FPropertyAccess::Success)
 						{
 							IntValue = Interface->GetDefaultValue();
-							UE_LOG(LogMetasoundEditor, Warning, TEXT("Failed to read int Property '%s', defaulting."), *GetNameSafe(Prop->GetProperty()));
+							UE_LOGF(LogMetasoundEditor, Warning, "Failed to read int Property '%ls', defaulting.", *GetNameSafe(Prop->GetProperty()));
 						}
 						if (TOptional<IEnumDataTypeInterface::FGenericInt32Entry> Result = Interface->FindByValue(IntValue))
 						{
 							return Result->DisplayName.ToString();
 						}
-						UE_LOG(LogMetasoundEditor, Warning, TEXT("Failed to resolve int value '%d' to a valid enum value for enum '%s'"),
+						UE_LOGF(LogMetasoundEditor, Warning, "Failed to resolve int value '%d' to a valid enum value for enum '%ls'",
 							IntValue, *Interface->GetNamespace().ToString());
 
 						// Return default (should always succeed as we can't have empty Enums and we must have a default).
@@ -690,7 +690,7 @@ namespace Metasound
 						}
 						else
 						{
-							UE_LOG(LogMetasoundEditor, Warning, TEXT("Failed to Set Valid Value for Property '%s' with Value of '%s', writing default."),
+							UE_LOGF(LogMetasoundEditor, Warning, "Failed to Set Valid Value for Property '%ls' with Value of '%ls', writing default.",
 								*GetNameSafe(Prop->GetProperty()), *InSelected);
 
 							ensure(Prop->SetValue(Interface->GetDefaultValue()) == FPropertyAccess::Success);

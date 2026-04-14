@@ -66,7 +66,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 	// Check if all required objects are available
 	if (!Data->D3DDevice || !Data->DXGISwapChain)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_SB: Couldn't get DX resources, no swap synchronization will be performed"));
+		UE_LOGF(LogDisplayClusterRenderSync, Warning, "NVS_SB: Couldn't get DX resources, no swap synchronization will be performed");
 		// Present frame on a higher level
 		return true;
 	}
@@ -87,7 +87,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 
 		if (++FrameCompletionCounter == CfgFrameCompletionLimit)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Disabled completion after %d frames"), FrameCompletionCounter);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Disabled completion after %d frames", FrameCompletionCounter);
 		}
 	}
 
@@ -102,14 +102,14 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 
 		if (++PrePresentAlignmentCounter == CfgPrePresentAlignmentLimit)
 		{
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Disabled PrePresent sync after %d frames"), PrePresentAlignmentCounter);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Disabled PrePresent sync after %d frames", PrePresentAlignmentCounter);
 		}
 	}
 
 #if WITH_NVAPI
 	if (bNvSyncInitializedSuccessfully && Data->D3DDevice && Data->DXGISwapChain)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, VeryVerbose, TEXT("NVS_SB: presenting the frame with sync..."));
+		UE_LOGF(LogDisplayClusterRenderSync, VeryVerbose, "NVS_SB: presenting the frame with sync...");
 
 		{
 			NvAPI_Status NvApiResult = NVAPI_ERROR;
@@ -136,17 +136,17 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::SynchronizeClusterRenderi
 
 			if (NvApiResult != NVAPI_OK)
 			{
-				UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_SB: An error occurred during frame presentation, error code 0x%x"), NvApiResult);
+				UE_LOGF(LogDisplayClusterRenderSync, Warning, "NVS_SB: An error occurred during frame presentation, error code 0x%x", NvApiResult);
 				// Present frame on a higher level
 				return true;
 			}
 		}
 
-		UE_LOG(LogDisplayClusterRenderSync, VeryVerbose, TEXT("NVS_SB: the frame has been presented successfully"));
+		UE_LOGF(LogDisplayClusterRenderSync, VeryVerbose, "NVS_SB: the frame has been presented successfully");
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Warning, TEXT("NVS_SB: Can't synchronize frame presentation"));
+		UE_LOGF(LogDisplayClusterRenderSync, Warning, "NVS_SB: Can't synchronize frame presentation");
 		// Something went wrong, let the upper level present this frame
 		return true;
 	}
@@ -179,7 +179,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 
 	if (!Data->D3DDevice || !Data->DXGISwapChain)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't get DX context data for NVIDIA swap barrier initialization"));
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't get DX context data for NVIDIA swap barrier initialization");
 		return false;
 	}
 
@@ -193,15 +193,15 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 	NvAPI_Status NvApiResult = NvAPI_D3D1x_QueryMaxSwapGroup(Data->D3DDevice, &MaxGroups, &MaxBarriers);
 	if (NvApiResult != NVAPI_OK)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't query group/barrier limits, error code 0x%x"), NvApiResult);
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't query group/barrier limits, error code 0x%x", NvApiResult);
 		return false;
 	}
 
 	// Make sure resources are available
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: max_groups=%d max_barriers=%d"), (int)MaxGroups, (int)MaxBarriers);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: max_groups=%d max_barriers=%d", (int)MaxGroups, (int)MaxBarriers);
 	if (!(MaxGroups > 0 && MaxBarriers > 0))
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: No available groups or barriers"));
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: No available groups or barriers");
 		return false;
 	}
 
@@ -239,24 +239,24 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 	NvApiResult = NvAPI_D3D1x_JoinSwapGroup(Data->D3DDevice, Data->DXGISwapChain, RequestedGroup, true);
 	if (NvApiResult != NVAPI_OK)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't join swap group %d, error code 0x%x"), RequestedGroup, NvApiResult);
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't join swap group %d, error code 0x%x", RequestedGroup, NvApiResult);
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Successfully joined the swap group %d"), RequestedGroup);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Successfully joined the swap group %d", RequestedGroup);
 	}
 
 	// Bind to sync barrier
 	NvApiResult = NvAPI_D3D1x_BindSwapBarrier(Data->D3DDevice, RequestedGroup, RequestedBarrier);
 	if (NvApiResult != NVAPI_OK)
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Error, TEXT("NVS_SB: Couldn't bind group %d to swap barrier %d, error code 0x%x"), RequestedGroup, RequestedBarrier, NvApiResult);
+		UE_LOGF(LogDisplayClusterRenderSync, Error, "NVS_SB: Couldn't bind group %d to swap barrier %d, error code 0x%x", RequestedGroup, RequestedBarrier, NvApiResult);
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Successfully bound group %d to the swap barrier %d"), RequestedGroup, RequestedBarrier);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Successfully bound group %d to the swap barrier %d", RequestedGroup, RequestedBarrier);
 	}
 
 	// Force sleep if requested
@@ -266,7 +266,7 @@ bool FDisplayClusterRenderSyncPolicyNvidiaSwapBarrier::InitializeNvidiaSwapLock(
 		FPlatformProcess::SleepNoStats(CfgPostBarrierJoinSleep);
 	}
 
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("NVS_SB: Initialized successfully"));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "NVS_SB: Initialized successfully");
 
 	return true;
 #else

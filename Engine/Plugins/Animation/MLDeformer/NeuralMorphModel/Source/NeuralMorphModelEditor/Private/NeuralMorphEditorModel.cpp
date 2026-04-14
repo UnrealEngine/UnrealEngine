@@ -153,7 +153,7 @@ namespace UE::NeuralMorphModel
 		UNeuralMorphNetwork* NeuralNet = NewObject<UNeuralMorphNetwork>(Model);
 		if (!NeuralNet->Load(NetworkFilename))
 		{
-			UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to load neural morph network from file '%s'!"), *NetworkFilename);
+			UE_LOGF(LogNeuralMorphModel, Error, "Failed to load neural morph network from file '%ls'!", *NetworkFilename);
 			NeuralNet->ConditionalBeginDestroy();
 
 			// Restore the deltas to the ones before training started.
@@ -211,19 +211,19 @@ namespace UE::NeuralMorphModel
 					const FBoneReference& BoneRef = BoneGroup.BoneNames[Index];
 					if (!BoneRef.BoneName.IsValid() || BoneRef.BoneName.IsNone())
 					{
-						UE_LOG(LogNeuralMorphModel, Warning, TEXT("Invalid or 'None' bone detected inside curve group %d, please fix this."), BoneGroupIndex);
+						UE_LOGF(LogNeuralMorphModel, Warning, "Invalid or 'None' bone detected inside curve group %d, please fix this.", BoneGroupIndex);
 						continue;
 					}
 
 					if (RefSkeleton.FindBoneIndex(BoneRef.BoneName) == INDEX_NONE)
 					{
-						UE_LOG(LogNeuralMorphModel, Warning, TEXT("Bone '%s' inside bone group %d doesn't exist, please fix this."), *BoneRef.BoneName.ToString(), BoneGroupIndex);
+						UE_LOGF(LogNeuralMorphModel, Warning, "Bone '%ls' inside bone group %d doesn't exist, please fix this.", *BoneRef.BoneName.ToString(), BoneGroupIndex);
 						continue;
 					}
 
 					if (!InputInfo->GetBoneNames().Contains(BoneRef.BoneName))
 					{
-						UE_LOG(LogNeuralMorphModel, Warning, TEXT("Bone '%s' inside bone group %d isn't included in the bone list that are input to the model."), *BoneRef.BoneName.ToString(), BoneGroupIndex);
+						UE_LOGF(LogNeuralMorphModel, Warning, "Bone '%ls' inside bone group %d isn't included in the bone list that are input to the model.", *BoneRef.BoneName.ToString(), BoneGroupIndex);
 						continue;
 					}
 
@@ -255,13 +255,13 @@ namespace UE::NeuralMorphModel
 					const FMLDeformerCurveReference& CurveRef = CurveGroup.CurveNames[Index];
 					if (!CurveRef.CurveName.IsValid() || CurveRef.CurveName.IsNone())
 					{
-						UE_LOG(LogNeuralMorphModel, Warning, TEXT("Invalid or 'None' curve detected inside curve group %d, please fix this."), CurveGroupIndex);
+						UE_LOGF(LogNeuralMorphModel, Warning, "Invalid or 'None' curve detected inside curve group %d, please fix this.", CurveGroupIndex);
 						continue;
 					}
 
 					if (!InputInfo->GetCurveNames().Contains(CurveRef.CurveName))
 					{
-						UE_LOG(LogNeuralMorphModel, Warning, TEXT("Curve '%s' inside curve group %d isn't included in the curve list that are input to the model."), *CurveRef.CurveName.ToString(), CurveGroupIndex);
+						UE_LOGF(LogNeuralMorphModel, Warning, "Curve '%ls' inside curve group %d isn't included in the curve list that are input to the model.", *CurveRef.CurveName.ToString(), CurveGroupIndex);
 						continue;
 					}
 
@@ -519,7 +519,7 @@ namespace UE::NeuralMorphModel
 		const int32 SkeletonBoneIndex = RefSkel.FindBoneIndex(BoneName);
 		if (SkeletonBoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogNeuralMorphModel, Warning, TEXT("Bone '%s' cannot be found in the SkeletalMesh '%s', ignoring during mask generation."), *BoneName.ToString(), *SkeletalMesh->GetName());
+			UE_LOGF(LogNeuralMorphModel, Warning, "Bone '%ls' cannot be found in the SkeletalMesh '%ls', ignoring during mask generation.", *BoneName.ToString(), *SkeletalMesh->GetName());
 			return;
 		}
 
@@ -558,7 +558,7 @@ namespace UE::NeuralMorphModel
 			const FName BoneName = BoneGroup.BoneNames[BoneIndex].BoneName;
 			if (BoneName == NAME_None)
 			{
-				UE_LOG(LogNeuralMorphModel, Warning, TEXT("Bone index %d inside bone group %d has its name set to None, ignoring the bone inside the group's mask."), BoneIndex, InputInfoBoneGroupIndex);
+				UE_LOGF(LogNeuralMorphModel, Warning, "Bone index %d inside bone group %d has its name set to None, ignoring the bone inside the group's mask.", BoneIndex, InputInfoBoneGroupIndex);
 				continue;
 			}
 
@@ -566,7 +566,7 @@ namespace UE::NeuralMorphModel
 			const int32 SkeletonBoneIndex = RefSkel.FindBoneIndex(BoneName);
 			if (SkeletonBoneIndex == INDEX_NONE)
 			{
-				UE_LOG(LogNeuralMorphModel, Warning, TEXT("Bone '%s' cannot be found in the SkeletalMesh '%s', ignoring the bone inside the group's mask."), *BoneName.ToString(), *SkeletalMesh->GetName());
+				UE_LOGF(LogNeuralMorphModel, Warning, "Bone '%ls' cannot be found in the SkeletalMesh '%ls', ignoring the bone inside the group's mask.", *BoneName.ToString(), *SkeletalMesh->GetName());
 				continue;
 			}
 

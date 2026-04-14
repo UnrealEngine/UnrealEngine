@@ -256,13 +256,13 @@ class FUdpMessageProcessor
 				Segmenter->MarkAsAcknowledged(Segments);
 				if (Segmenter->IsSendingComplete() && Segmenter->AreAcknowledgementsComplete())
 				{
-					UE_LOG(LogUdpMessaging, Verbose, TEXT("Segmenter for %s is now complete. Removing"), *NodeId.ToString());
+					UE_LOGF(LogUdpMessaging, Verbose, "Segmenter for %ls is now complete. Removing", *NodeId.ToString());
 					Segmenters.Remove(MessageId);
 				}
 			}
 			else
 			{
-				UE_LOG(LogUdpMessaging, Verbose, TEXT("No such segmenter for message %d"), MessageId);
+				UE_LOGF(LogUdpMessaging, Verbose, "No such segmenter for message %d", MessageId);
 			}
 			return Segmenter;
 		}

@@ -313,7 +313,7 @@ void FServerReplicationRPCParameterNetSerializer::Deserialize(FNetSerializationC
 		if (NumDataBits > MaxNumDataBits)
 		{
 			Context.SetError(GNetError_ArraySizeTooLarge);
-			UE_LOG(LogNetworkPrediction, Error, TEXT("FServerReplicationRPCParameterNetSerializer::Deserialize: Invalidating RPC param due to NumBits (%u) exceeding allowable limit (%u)."), NumDataBits, MaxNumDataBits);
+			UE_LOGF(LogNetworkPrediction, Error, "FServerReplicationRPCParameterNetSerializer::Deserialize: Invalidating RPC param due to NumBits (%u) exceeding allowable limit (%u).", NumDataBits, MaxNumDataBits);
 			ensureMsgf(false, TEXT("Invalidating received FServerReplicationRPCParameterRPC due to NumBits exceeding allowable limit"));
 			return;
 		}
@@ -348,7 +348,7 @@ void FServerReplicationRPCParameterNetSerializer::Quantize(FNetSerializationCont
 	if (NumDataBits > MaxNumDataBits)
 	{
 		// This is just to avoid disconnect and instead warn and invalidate the data on the sending side.
-		UE_LOG(LogNetworkPrediction, Error, TEXT("FServerReplicationRPCParameterNetSerializer::Quantize: Invalidating RPC param due to NumBits (%u) exceeding allowable limit (%u). See FServerReplicationRPCParameterNetSerializerConfig::DefaultMaxQuantizedSizeBits."), NumDataBits, MaxNumDataBits);
+		UE_LOGF(LogNetworkPrediction, Error, "FServerReplicationRPCParameterNetSerializer::Quantize: Invalidating RPC param due to NumBits (%u) exceeding allowable limit (%u). See FServerReplicationRPCParameterNetSerializerConfig::DefaultMaxQuantizedSizeBits.", NumDataBits, MaxNumDataBits);
 		NumDataBits = 0U;
 		ensureMsgf(false, TEXT("Invalidating RPC param due to NumBits exceeding allowable limit"));
 	}

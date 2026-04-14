@@ -102,7 +102,7 @@ bool CompareMesh(const UStaticMesh* InExpected, const MeshType* InActual)
 {
 	if (InExpected == nullptr || !InExpected->IsMeshDescriptionValid(0))
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Failed to load expected mesh data"));
+		UE_LOGF(LogMegaMeshEditor, Error, "Failed to load expected mesh data");
 		return false;
 	}
 	const FMeshDescription* ExpectedMeshDescription = InExpected->GetMeshDescription(0);
@@ -112,7 +112,7 @@ bool CompareMesh(const UStaticMesh* InExpected, const MeshType* InActual)
 	
 	if (ExpectedVertices.Num() != InActual->VertexCount())
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("Vertex counts do not match between actual and expected mesh. Actual %d, Expected: %d"), InActual->VertexCount(), ExpectedVertices.Num());
+		UE_LOGF(LogMegaMeshEditor, Error, "Vertex counts do not match between actual and expected mesh. Actual %d, Expected: %d", InActual->VertexCount(), ExpectedVertices.Num());
 		return false;
 	}
 
@@ -160,7 +160,7 @@ bool CompareMesh(const UStaticMesh* InExpected, const MeshType* InActual)
 		const FVector3f ExpectedPosition = ExpectedPositions[VertexIndex];
 		if (!ActualPosition.Equals(ExpectedPosition, 1.e-2f))
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("Expected vertex position and actual vertex position differ: Actual %s, Expected %s"), *ActualPosition.ToString(), *ExpectedPosition.ToString());
+			UE_LOGF(LogMegaMeshEditor, Error, "Expected vertex position and actual vertex position differ: Actual %ls, Expected %ls", *ActualPosition.ToString(), *ExpectedPosition.ToString());
 			return false;
 		}
 	}
@@ -211,7 +211,7 @@ struct FScopedCVarOverride
 		}
 		else
 		{
-			UE_LOG(LogMegaMeshEditor, Warning, TEXT("FScopedCVarOverride: CVar '%s' not found."), InName);
+			UE_LOGF(LogMegaMeshEditor, Warning, "FScopedCVarOverride: CVar '%ls' not found.", InName);
 		}
 	}
 

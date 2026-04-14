@@ -195,7 +195,7 @@ private:
 		{
 			if (UPackage* ActorPackage = InActor->GetPackage())
 			{
-				UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Actor '%s' deleted, package '%s' added to delete list."),
+				UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Actor '%ls' deleted, package '%ls' added to delete list.",
 					*InActor->GetName(),
 					*ActorPackage->GetName());
 
@@ -277,7 +277,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 	FPCGWorldPartitionBuilderArgs BuilderArgs;
 	TSoftObjectPtr<UPCGBuilderSettings> SettingsPath = CommandlineArgs.SettingAsset.IsSet() ? CommandlineArgs.SettingAsset.GetValue() : GetDefault<UPCGEditorProjectSettings>()->DefaultBuilderSetting;
 	
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Initialize Builder Args"));
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Initialize Builder Args");
 
 	bool bUsingBuilderSettings = false;
 	// Load Settings Asset if any exists
@@ -301,19 +301,19 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 			BuilderArgs.bRevertUnchangedActors = BuilderSettings->bRevertUnchangedActors;
 			BuilderArgs.OutputsToIgnoreForRevert = BuilderSettings->OutputsToIgnoreForRevert;
 
-			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Loaded PCGBuilderSettings '%s'"), *SettingsPath.ToString());
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Loaded PCGBuilderSettings '%ls'", *SettingsPath.ToString());
 			bUsingBuilderSettings = true;
 		}
 		else
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Error, TEXT("Failed to load PCGBuilderSettings '%s'"), *SettingsPath.ToString());
+			UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Failed to load PCGBuilderSettings '%ls'", *SettingsPath.ToString());
 			return false;
 		}
 	}
 	
 	if (!bUsingBuilderSettings)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Not using any PCGBuilderSettings"));
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Not using any PCGBuilderSettings");
 	}
 
 	// Then apply Commandline since it has priority
@@ -327,7 +327,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.bGenerateEditingModeLoadAsPreviewComponents = CommandlineArgs.bGenerateEditingModeLoadAsPreviewComponents.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bGenerateEditingModeLoadAsPreviewComponents : '%d' (%s)"), 
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bGenerateEditingModeLoadAsPreviewComponents : '%d' (%ls)", 
 		BuilderArgs.bGenerateEditingModeLoadAsPreviewComponents ? 1 : 0,
 		bFromCommandline ? FromCommandline : FromDefault);
 	
@@ -338,7 +338,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.bGenerateEditingModeNormalComponents = CommandlineArgs.bGenerateEditingModeNormalComponents.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bGenerateEditingModeNormalComponents : '%d' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bGenerateEditingModeNormalComponents : '%d' (%ls)",
 		BuilderArgs.bGenerateEditingModeNormalComponents ? 1 : 0,
 		bFromCommandline ? FromCommandline : FromDefault);
 	
@@ -349,7 +349,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.bGenerateEditingModePreviewComponents = CommandlineArgs.bGenerateEditingModePreviewComponents.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bGenerateEditingModePreviewComponents : '%d' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bGenerateEditingModePreviewComponents : '%d' (%ls)",
 		BuilderArgs.bGenerateEditingModePreviewComponents ? 1 : 0,
 		bFromCommandline ? FromCommandline : FromDefault);
 
@@ -361,7 +361,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.bOneComponentAtATime = CommandlineArgs.bOneComponentAtATime.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bOneComponentAtATime : '%d' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bOneComponentAtATime : '%d' (%ls)",
 		BuilderArgs.bOneComponentAtATime ? 1 : 0,
 		bFromCommandline ? FromCommandline : FromDefault);
 	
@@ -372,7 +372,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.bIgnoreGenerationErrors = CommandlineArgs.bIgnoreGenerationErrors.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bIgnoreGenerationErrors : '%d' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bIgnoreGenerationErrors : '%d' (%ls)",
 		BuilderArgs.bIgnoreGenerationErrors ? 1 : 0,
 		bFromCommandline ? FromCommandline : FromDefault);
 		
@@ -383,7 +383,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.IncludeActorIDs = CommandlineArgs.IncludeActorIDs.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("IncludeActorIDs : '%s' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "IncludeActorIDs : '%ls' (%ls)",
 		BuilderArgs.IncludeActorIDs.IsEmpty() ? TEXT("None") : *FString::Join(BuilderArgs.IncludeActorIDs, TEXT(",")),
 		bFromCommandline ? FromCommandline : FromDefault);
 		
@@ -396,14 +396,14 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.IncludeGraphNames = CommandlineArgs.IncludeGraphNames.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("IncludeGraphNames : '%s' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "IncludeGraphNames : '%ls' (%ls)",
 		BuilderArgs.IncludeGraphNames.IsEmpty() ? TEXT("None") : *FString::Join(BuilderArgs.IncludeGraphNames, TEXT(",")),
 		bFromCommandline ? FromCommandline : TEXT("Default"));
 
 	TArray<FString> GraphsToString;
 	Algo::Transform(BuilderArgs.IncludeGraphs, GraphsToString, [](const TSoftObjectPtr<UPCGGraphInterface>& Graph) { return Graph.ToString(); });
 		
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("IncludeGraphs '%s' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "IncludeGraphs '%ls' (%ls)",
 		GraphsToString.IsEmpty() ? TEXT("None") : *FString::Join(GraphsToString, TEXT(",")),
 		FromDefault);
 
@@ -414,7 +414,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.bIterativeCellLoading = CommandlineArgs.bIterativeCellLoading.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bIterativeCellLoading : '%d' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bIterativeCellLoading : '%d' (%ls)",
 		BuilderArgs.bIterativeCellLoading ? 1 : 0,
 		bFromCommandline ? FromCommandline : FromDefault);
 
@@ -425,7 +425,7 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 		BuilderArgs.IterativeCellSize = CommandlineArgs.IterativeCellSize.GetValue();
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("IterativeCellSize : '%d' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "IterativeCellSize : '%d' (%ls)",
 		BuilderArgs.IterativeCellSize,
 		bFromCommandline ? FromCommandline : FromDefault);
 
@@ -433,23 +433,23 @@ bool FPCGWorldPartitionBuilderArgs::InitializeFrom(const FPCGWorldPartitionComma
 	TArray<FString> DataLayersToString;
 	Algo::Transform(BuilderArgs.IncludedDataLayers, DataLayersToString, [](const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset) { return DataLayerAsset.ToString(); });
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("IncludedDataLayers '%s' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "IncludedDataLayers '%ls' (%ls)",
 		DataLayersToString.IsEmpty() ? TEXT("None") : *FString::Join(DataLayersToString, TEXT(",")),
 		FromDefault);
 
 	DataLayersToString.Empty();
 	Algo::Transform(BuilderArgs.ExcludedDataLayers, DataLayersToString, [](const TSoftObjectPtr<UDataLayerAsset>& DataLayerAsset) { return DataLayerAsset.ToString(); });
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("ExcludedDataLayers '%s' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "ExcludedDataLayers '%ls' (%ls)",
 		DataLayersToString.IsEmpty() ? TEXT("None") : *FString::Join(DataLayersToString, TEXT(",")),
 		FromDefault);
 
 	// Log Revert parameters
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("bRevertUnchangedActors '%d' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "bRevertUnchangedActors '%d' (%ls)",
 		BuilderArgs.bRevertUnchangedActors ? 1 : 0,
 		FromDefault);
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("OutputsToIgnoreForRevert '%s' (%s)"),
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "OutputsToIgnoreForRevert '%ls' (%ls)",
 		BuilderArgs.OutputsToIgnoreForRevert.IsEmpty() ? TEXT("None") : *FString::Join(BuilderArgs.OutputsToIgnoreForRevert, TEXT(",")),
 		FromDefault);
 
@@ -522,7 +522,7 @@ UPCGWorldPartitionBuilder::UPCGWorldPartitionBuilder(const FObjectInitializer& O
 			}
 			else
 			{
-				UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Minimum value for 'IterativeCellSize' is %d"), MinIterativeCellSize);
+				UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "Minimum value for 'IterativeCellSize' is %d", MinIterativeCellSize);
 			}
 		}
 	}
@@ -538,7 +538,7 @@ void UPCGWorldPartitionBuilderHelper::AddAssetToSubmitAllowList(const TSoftObjec
 
 void UPCGWorldPartitionBuilder::AddAssetToSubmitAllowList(const TSoftObjectPtr<UObject>& InPath)
 {
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Added Asset to Submit Allow List: '%s'"), *InPath.ToString());
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Added Asset to Submit Allow List: '%ls'", *InPath.ToString());
 	AllowedAssetPackages.Add(InPath.GetLongPackageName());
 }
 
@@ -686,20 +686,20 @@ bool UPCGWorldPartitionBuilder::RunEntireWorld(UWorld* World, FPackageSourceCont
 
 	if (!bGeneratedAnyComponent)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("No components found to generate. No packages will be saved."));
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "No components found to generate. No packages will be saved.");
 	}
 	else if (DirtyPackages.IsEmpty())
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("At least one component was generated but no additional packages were dirtied."));
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "At least one component was generated but no additional packages were dirtied.");
 	}
 	else
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Generation complete, %d packages dirtied."), DirtyPackages.Num());
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Generation complete, %d packages dirtied.", DirtyPackages.Num());
 	}
 
 	if (!bGeneratedAnyComponent)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Dirty package detection and save skipped due to trivial run"));
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Dirty package detection and save skipped due to trivial run");
 		return !bErrorOccurredWhileGenerating;
 	}
 
@@ -713,13 +713,13 @@ bool UPCGWorldPartitionBuilder::SaveEntireWorldPackages(UWorld* World, FPackageS
 	{
 		if (!Args.bIgnoreGenerationErrors)
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Dirty package detection and save skipped due to errors during generation."));
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Dirty package detection and save skipped due to errors during generation.");
 
 			return !bErrorOccurredWhileGenerating;
 		}
 		else
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Generation errors ignored, dirty packages will be saved."));
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Generation errors ignored, dirty packages will be saved.");
 		}
 	}
 
@@ -954,7 +954,7 @@ bool UPCGWorldPartitionBuilder::RunPerCell(UWorld* InWorld, const FCellInfo& InC
 	{
 		if (bCellHasChanges)
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Save skipped due to errors during generation."));
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Save skipped due to errors during generation.");
 		}
 		return false;
 	}
@@ -975,7 +975,7 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	FPCGWorldPartitionBuilder::LogRevertedActors(RevertedActors);
 
 	// Log final changes after combining packages (there may have been duplicates in the two deleted package lists).
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("PostRun: Final package changes: %d new, %d modified, %d deleted, %d unchanged."), NumNewPackages, NumModifiedPackages , NumDeletedPackages, RevertedActors.Num());
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "PostRun: Final package changes: %d new, %d modified, %d deleted, %d unchanged.", NumNewPackages, NumModifiedPackages , NumDeletedPackages, RevertedActors.Num());
 
 	FPCGWorldPartitionBuilder::SetDisablePartitionActorCreationForWorld(World, /*bDisable=*/false);
 
@@ -996,7 +996,7 @@ bool UPCGWorldPartitionBuilder::PostRun(UWorld* World, FPackageSourceControlHelp
 	ISourceControlProvider::FInitResult InitResult = ISourceControlModule::Get().GetProvider().Init(ISourceControlProvider::EInitFlags::AttemptConnection);
 	if (!InitResult.bIsAvailable)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Error, TEXT("Failed to initialize source control provider."));
+		UE_LOGF(LogPCGWorldPartitionBuilder, Error, "Failed to initialize source control provider.");
 		return false;
 	}
 
@@ -1125,7 +1125,7 @@ bool UPCGWorldPartitionBuilder::SavePerCellPackages(UWorld* InWorld, FPackageSou
 		return false;
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Cell package changes: %d modified, %d new, %d deleted."), CellModifiedPackageCount, CellNewPackageCount, CellDeletedPackageCount);
+	UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Cell package changes: %d modified, %d new, %d deleted.", CellModifiedPackageCount, CellNewPackageCount, CellDeletedPackageCount);
 	return true;
 }
 
@@ -1146,7 +1146,7 @@ bool FPCGWorldPartitionBuilder::GenerateComponents(
 
 	auto WaitForComponentGeneration = [InWorld](const UPCGComponent* InComponent)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Completing generation on PCG component on actor '%s' label '%s', graph '%s'"),
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Completing generation on PCG component on actor '%ls' label '%ls', graph '%ls'",
 			*InComponent->GetOwner()->GetName(),
 			*InComponent->GetOwner()->GetActorNameOrLabel(),
 			*InComponent->GetGraph()->GetName());
@@ -1224,7 +1224,7 @@ bool FPCGWorldPartitionBuilder::GenerateComponents(
 			}
 			else
 			{
-				UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("GeneratedComponent reference lost, abandoning."));
+				UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "GeneratedComponent reference lost, abandoning.");
 			}
 		}
 	}
@@ -1319,14 +1319,14 @@ FPCGTaskId FPCGWorldPartitionBuilder::GenerateComponent(UPCGComponent* InCompone
 	{
 		if (ensure(InComponent->GetOwner()))
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Scheduling generate task failed for PCG Component on actor '%s' label '%s' graph '%s'."),
+			UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "Scheduling generate task failed for PCG Component on actor '%ls' label '%ls' graph '%ls'.",
 				*InComponent->GetOwner()->GetName(),
 				*InComponent->GetOwner()->GetActorNameOrLabel(),
 				*InComponent->GetGraph()->GetName());
 		}
 		else
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Scheduling generate task failed for PCG Component with no owner. Component '%s' graph '%s'."),
+			UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "Scheduling generate task failed for PCG Component with no owner. Component '%ls' graph '%ls'.",
 				*InComponent->GetName(),
 				*InComponent->GetGraph()->GetName());
 		}
@@ -1382,7 +1382,7 @@ TUniquePtr<IWorldPartitionActorLoaderInterface::ILoaderAdapter> FPCGWorldPartiti
 		// Try to eliminate as much background noise as possible before getting started.
 		FPCGWorldPartitionBuilder::WaitForAllAsyncEditorProcesses(InWorld);
 
-		UE_LOG(LogPCGWorldPartitionBuilder, Verbose, TEXT("Expanding Cell Bounds: Min %s, Max %s"), *InNewBounds.Min.ToString(), *InNewBounds.Max.ToString());
+		UE_LOGF(LogPCGWorldPartitionBuilder, Verbose, "Expanding Cell Bounds: Min %ls, Max %ls", *InNewBounds.Min.ToString(), *InNewBounds.Max.ToString());
 	}
 
 	return LoaderAdapter;
@@ -1453,7 +1453,7 @@ bool FPCGWorldPartitionBuilder::IsActorRevertable(AActor* InActor, const FPCGWor
 		return false;
 	}
 
-	UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : begin"), *InActor->GetActorLabel());
+	UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : begin", *InActor->GetActorLabel());
 
 	const bool bLocalComponents = InActor->IsA<APCGPartitionActor>();
 	bool bCanRevertActor = true;
@@ -1468,13 +1468,13 @@ bool FPCGWorldPartitionBuilder::IsActorRevertable(AActor* InActor, const FPCGWor
 		else if (!InComponent->IsDefaultSubobject())
 		{
 			bCanRevertActor = false;
-			UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : Can't revert actor because of non default component '%s'"), *InComponent->GetOwner()->GetActorLabel(), *InComponent->GetName());
+			UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : Can't revert actor because of non default component '%ls'", *InComponent->GetOwner()->GetActorLabel(), *InComponent->GetName());
 		}
 	});
 
 	if (!bCanRevertActor)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : end"), *InActor->GetActorLabel());
+		UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : end", *InActor->GetActorLabel());
 		return false;
 	}
 
@@ -1500,12 +1500,12 @@ bool FPCGWorldPartitionBuilder::IsActorRevertable(AActor* InActor, const FPCGWor
 			if (!ResourceCrc.IsValid())
 			{
 				bCanRevertActor = false;
-				UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' Can't revert actor because of invalid crc for resource : '%s'"), *InActor->GetActorLabel(), *ManagedResource->GetName());
+				UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' Can't revert actor because of invalid crc for resource : '%ls'", *InActor->GetActorLabel(), *ManagedResource->GetName());
 			}
 			else
 			{
 				Crc.Combine(ManagedResource->GetCrc());
-				UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : resource '%s' : crc '%d'"), *InActor->GetActorLabel(), *ManagedResource->GetName(), ResourceCrc.GetValue());
+				UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : resource '%ls' : crc '%d'", *InActor->GetActorLabel(), *ManagedResource->GetName(), ResourceCrc.GetValue());
 			}
 		});
 
@@ -1513,24 +1513,24 @@ bool FPCGWorldPartitionBuilder::IsActorRevertable(AActor* InActor, const FPCGWor
 		{
 			if (InArgs.OutputsToIgnoreForRevert.Contains(Output.Pin.ToString()))
 			{
-				UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : output pin ignored: '%s'"), *InActor->GetActorLabel(), *Output.Pin.ToString());
+				UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : output pin ignored: '%ls'", *InActor->GetActorLabel(), *Output.Pin.ToString());
 				continue;
 			}
 
 			FPCGCrc OutputCrc = Output.ComputeCrc(/*bFullDataCrc=*/true);
-			UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : output pin: '%s' : crc '%d'"), *InActor->GetActorLabel() , *Output.Pin.ToString(), OutputCrc.GetValue());
+			UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : output pin: '%ls' : crc '%d'", *InActor->GetActorLabel() , *Output.Pin.ToString(), OutputCrc.GetValue());
 			Crc.Combine(OutputCrc);
 		}
 	}
 		
 	if (!bCanRevertActor)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : end"), *InActor->GetActorLabel());
+		UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : end", *InActor->GetActorLabel());
 		return false;
 	}
 
 	OutCrc = Crc;
-	UE_LOG(LogPCGWorldPartitionBuilder, VeryVerbose, TEXT("IsActorRevertable : '%s' : crc : '%d' : end"), *InActor->GetActorLabel(), OutCrc.GetValue());
+	UE_LOGF(LogPCGWorldPartitionBuilder, VeryVerbose, "IsActorRevertable : '%ls' : crc : '%d' : end", *InActor->GetActorLabel(), OutCrc.GetValue());
 	return true;
 }
 
@@ -1625,7 +1625,7 @@ void FPCGWorldPartitionBuilder::LogRevertedActors(const TSet<TSoftObjectPtr<AAct
 	{
 		if (AActor* RevertedActor = RevertedActorPtr.Get())
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Unchanged actor '%s' (name '%s' - package '%s')"), *RevertedActor->GetActorLabel(), *RevertedActor->GetName(), *RevertedActor->GetPackage()->GetName());
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Unchanged actor '%ls' (name '%ls' - package '%ls')", *RevertedActor->GetActorLabel(), *RevertedActor->GetName(), *RevertedActor->GetPackage()->GetName());
 		}
 	}
 }
@@ -1639,12 +1639,12 @@ void FPCGWorldPartitionBuilder::LogModifiedAndNewActorsFromDirtyPackages(const T
 	// Log actor changes
 	for (AActor* ModifiedActor : ModifiedActors)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Modified actor '%s' (name '%s' - package '%s')"), *ModifiedActor->GetActorLabel(), *ModifiedActor->GetName(), *ModifiedActor->GetPackage()->GetName());
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Modified actor '%ls' (name '%ls' - package '%ls')", *ModifiedActor->GetActorLabel(), *ModifiedActor->GetName(), *ModifiedActor->GetPackage()->GetName());
 	}
 
 	for (AActor* NewActor : NewActors)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Added actor '%s' (name '%s' - package '%s')"), *NewActor->GetActorLabel(), *NewActor->GetName(), *NewActor->GetPackage()->GetName());
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Added actor '%ls' (name '%ls' - package '%ls')", *NewActor->GetActorLabel(), *NewActor->GetName(), *NewActor->GetPackage()->GetName());
 	}
 }
 
@@ -1659,7 +1659,7 @@ void FPCGWorldPartitionBuilder::UpdateEditingMode(UPCGComponent* InComponent, bo
 {
 	if (InComponent->GetSerializedEditingMode() == EPCGEditorDirtyMode::LoadAsPreview && (bForce || InComponent->GetEditingMode() != EPCGEditorDirtyMode::LoadAsPreview))
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Setting PCG editing mode to Load As Preview on actor '%s' label '%s' graph '%s'."),
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Setting PCG editing mode to Load As Preview on actor '%ls' label '%ls' graph '%ls'.",
 			*InComponent->GetOwner()->GetName(),
 			*InComponent->GetOwner()->GetActorNameOrLabel(),
 			*InComponent->GetGraph()->GetName());
@@ -1683,14 +1683,14 @@ FBox FPCGWorldPartitionBuilder::GetPCGBuilderVolumeBounds(UWorld* InWorld)
 			if (FBox Bounds = BuilderVolume->GetBounds().GetBox(); Bounds.IsValid)
 			{
 				PCGBuilderVolumeBounds += Bounds;
-				UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("Found PCGBuilderVolume actor '%s' label '%s' bounds : %s"),
+				UE_LOGF(LogPCGWorldPartitionBuilder, Display, "Found PCGBuilderVolume actor '%ls' label '%ls' bounds : %ls",
 					*BuilderVolume->GetName(),
 					*BuilderVolume->GetActorNameOrLabel(),
 					*Bounds.ToString());
 			}
 			else
 			{
-				UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("Found PCGBuilderVolume actor '%s' label '%s' with invalid bounds (ignored)"),
+				UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "Found PCGBuilderVolume actor '%ls' label '%ls' with invalid bounds (ignored)",
 					*BuilderVolume->GetName(),
 					*BuilderVolume->GetActorNameOrLabel());
 			}
@@ -1699,7 +1699,7 @@ FBox FPCGWorldPartitionBuilder::GetPCGBuilderVolumeBounds(UWorld* InWorld)
 
 	if (PCGBuilderVolumeBounds.IsValid)
 	{
-		UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("PCG builder bounds '%s'"), *PCGBuilderVolumeBounds.ToString());
+		UE_LOGF(LogPCGWorldPartitionBuilder, Display, "PCG builder bounds '%ls'", *PCGBuilderVolumeBounds.ToString());
 	}
 
 	return PCGBuilderVolumeBounds;
@@ -1872,7 +1872,7 @@ void FPCGWorldPartitionBuilder::LoadPartitionedActorDependencies(UWorld* InWorld
 								if (AActor* LoadedActor = ActorReference.GetActor())
 								{
 									OutLoadedActorDependencies.Add(ActorReference);
-									UE_LOG(LogPCGWorldPartitionBuilder, Verbose, TEXT("Loaded Original PCG Component Actor '%s' label '%s'."),
+									UE_LOGF(LogPCGWorldPartitionBuilder, Verbose, "Loaded Original PCG Component Actor '%ls' label '%ls'.",
 										*LoadedActor->GetName(),
 										*LoadedActor->GetActorNameOrLabel());
 									bRebuildOriginalToLocal = true;
@@ -1901,7 +1901,7 @@ void FPCGWorldPartitionBuilder::LoadPartitionedActorDependencies(UWorld* InWorld
 						if (AActor* LoadedActor = ActorReference.GetActor())
 						{
 							OutLoadedActorDependencies.Add(ActorReference);
-							UE_LOG(LogPCGWorldPartitionBuilder, Verbose, TEXT("Loaded Managed Actor '%s' label '%s'."),
+							UE_LOGF(LogPCGWorldPartitionBuilder, Verbose, "Loaded Managed Actor '%ls' label '%ls'.",
 								*LoadedActor->GetName(),
 								*LoadedActor->GetActorNameOrLabel());
 						}
@@ -2157,7 +2157,7 @@ void FPCGWorldPartitionBuilder::CollectComponentsToGenerate(UWorld* InWorld, con
 		UPCGGraph* Graph = Component->GetGraph();
 		if (!Graph)
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Warning, TEXT("PCG component on actor '%s' label '%s' has no graph assigned, skipping."),
+			UE_LOGF(LogPCGWorldPartitionBuilder, Warning, "PCG component on actor '%ls' label '%ls' has no graph assigned, skipping.",
 				*Component->GetOwner()->GetName(),
 				*Component->GetOwner()->GetActorNameOrLabel());
 			continue;
@@ -2200,7 +2200,7 @@ void FPCGWorldPartitionBuilder::CollectComponentsToGenerate(UWorld* InWorld, con
 
 		if (!Component->bActivated)
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("'Activated' toggle was set false on PCG component on actor '%s' label '%s' graph '%s'. Component skipped."),
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "'Activated' toggle was set false on PCG component on actor '%ls' label '%ls' graph '%ls'. Component skipped.",
 				*Component->GetOwner()->GetName(),
 				*Component->GetOwner()->GetActorNameOrLabel(),
 				*Component->GetGraph()->GetName());
@@ -2209,7 +2209,7 @@ void FPCGWorldPartitionBuilder::CollectComponentsToGenerate(UWorld* InWorld, con
 
 		if (Component->IsManagedByRuntimeGenSystem())
 		{
-			UE_LOG(LogPCGWorldPartitionBuilder, Display, TEXT("PCG component generation trigger is set to run-time generation on actor '%s' label '%s' graph '%s'. Component skipped."),
+			UE_LOGF(LogPCGWorldPartitionBuilder, Display, "PCG component generation trigger is set to run-time generation on actor '%ls' label '%ls' graph '%ls'. Component skipped.",
 				*Component->GetOwner()->GetName(),
 				*Component->GetOwner()->GetActorNameOrLabel(),
 				*Component->GetGraph()->GetName());

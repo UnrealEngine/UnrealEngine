@@ -45,7 +45,7 @@ public:
 
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override
 	{
-		// UE_LOG(LogTemp, Log, TEXT("URelativeIKDenseAnimNotify Triggered: %d constraints"), NumSamples);
+		// UE_LOGF(LogTemp, Log, "URelativeIKDenseAnimNotify Triggered: %d constraints", NumSamples);
 		OnRelativeBodyDenseNotify(MeshComp, Animation, NumSamples, OffsetTransformsForBones, BodyPairs, BodyPairsSampleTime, BodyPairsLocalReference, bBodyPairsIsParentDominates);
 	}
 	
@@ -113,7 +113,7 @@ public:
 	
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override
 	{
-		// UE_LOG(LogTemp, Log, TEXT("URelativeBodyPerFrameAnimNotify Triggered: %d constraints"), NumSamples);
+		// UE_LOGF(LogTemp, Log, "URelativeBodyPerFrameAnimNotify Triggered: %d constraints", NumSamples);
 		OnRelativeBodyAnimNotify(MeshComp, Animation, SkeletalMeshAsset, body1, body2, loc1, loc2, bIsParentDominates);
 	}
 
@@ -165,7 +165,7 @@ public:
 
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override
 	{
-		// UE_LOG(LogTemp, Log, TEXT("URelativeIKDenseAnimNotify Triggered: %d constraints"), NumSamples);
+		// UE_LOGF(LogTemp, Log, "URelativeIKDenseAnimNotify Triggered: %d constraints", NumSamples);
 		OnRelativePropsDenseNotify(MeshComp, Animation, NumSamples, OffsetTransformsForBones, PropsPairs, PropsPairsSampleTime, PropsPairsLocalReference);
 	}
 

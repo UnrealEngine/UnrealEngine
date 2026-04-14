@@ -397,7 +397,7 @@ void UContextualAnimUtilities::GenerateAlignmentTrack(const UContextualAnimScene
 	// but any allocation from outside the game tick (like here when generating the alignment tracks off-line) must explicitly add a mark to avoid a leak 
 	FMemMark Mark(FMemStack::Get());
 
-	//UE_LOG(LogContextualAnim, Log, TEXT("Generating AlignmentTracks Tracks. Animation: %s"), *GetNameSafe(AnimTrack.Animation));
+	//UE_LOGF(LogContextualAnim, Log, "Generating AlignmentTracks Tracks. Animation: %ls", *GetNameSafe(AnimTrack.Animation));
 
 	int32 SectionIndex = InBinding.GetSectionIdx();
 	int32 AnimSetIndex = InBinding.GetAnimSetIdx();
@@ -517,7 +517,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 
 	if (UAnimSequenceBase* Animation = InBinding.GetAnimation())
 	{
-		UE_LOG(LogContextualAnim, Log, TEXT("Generating IK Target Tracks. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogContextualAnim, Log, "Generating IK Target Tracks. Animation: %ls", *GetNameSafe(Animation));
 
 		const float SampleInterval = 1.f / SceneAsset.GetSampleRate();
 
@@ -556,7 +556,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 				const int32 BoneIndex = Animation->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(BoneName);
 				if (BoneIndex == INDEX_NONE)
 				{
-					UE_LOG(LogContextualAnim, Warning, TEXT("\t Can't find BoneIndex. BoneName: %s Animation: %s Skel: %s"),
+					UE_LOGF(LogContextualAnim, Warning, "\t Can't find BoneIndex. BoneName: %ls Animation: %ls Skel: %ls",
 						*BoneName.ToString(), *GetNameSafe(Animation), *GetNameSafe(Animation->GetSkeleton()));
 
 					continue;
@@ -570,7 +570,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 				const int32 TargetBoneIndex = TargetAnimation ? TargetAnimation->GetSkeleton()->GetReferenceSkeleton().FindBoneIndex(TargetBoneName) : INDEX_NONE;
 				if (TargetBoneIndex == INDEX_NONE)
 				{
-					UE_LOG(LogContextualAnim, Log, TEXT("\t Can't find TargetBoneIndex. BoneName: %s Animation: %s Skel: %s. Track for this bone will be relative to the origin of the target role."),
+					UE_LOGF(LogContextualAnim, Log, "\t Can't find TargetBoneIndex. BoneName: %ls Animation: %ls Skel: %ls. Track for this bone will be relative to the origin of the target role.",
 						*TargetBoneName.ToString(), *GetNameSafe(TargetAnimation), TargetAnimation ? *GetNameSafe(TargetAnimation->GetSkeleton()) : nullptr);
 
 					TargetBoneName = NAME_None;
@@ -581,7 +581,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 				DataPtr->BonesData.Add(MakeTuple(IKTargetDef.GoalName, BoneName, BoneIndex, TargetBoneName, TargetBoneIndex));
 				TotalTracks++;
 
-				UE_LOG(LogContextualAnim, Log, TEXT("\t Bone added for extraction. GoalName: %s BoneName: %s (%d) TargetRole: %s TargetAnimation: %s TargetBone: %s (%d)"),
+				UE_LOGF(LogContextualAnim, Log, "\t Bone added for extraction. GoalName: %ls BoneName: %ls (%d) TargetRole: %ls TargetAnimation: %ls TargetBone: %ls (%d)",
 					*IKTargetDef.GoalName.ToString(), *BoneName.ToString(), BoneIndex, *TargetRole.ToString(), *GetNameSafe(TargetAnimation), *TargetBoneName.ToString(), TargetBoneIndex);
 			}
 		}
@@ -668,7 +668,7 @@ void UContextualAnimUtilities::GenerateIKTargetTrack(const UContextualAnimSceneA
 						NewTrack.PosKeys.Add(FVector3f(BoneRelativeToOther.GetLocation()));
 						NewTrack.RotKeys.Add(FQuat4f(BoneRelativeToOther.GetRotation()));
 
-						UE_LOG(LogContextualAnim, Verbose, TEXT("\t\t Animation: %s Time: %f BoneName: %s (T: %s) Target Animation: %s TargetBoneName: %s (T: %s)"),
+						UE_LOGF(LogContextualAnim, Verbose, "\t\t Animation: %ls Time: %f BoneName: %ls (T: %ls) Target Animation: %ls TargetBoneName: %ls (T: %ls)",
 							*GetNameSafe(Animation), Time, *BoneName.ToString(), *BoneTransform.GetLocation().ToString(),
 							*GetNameSafe(OtherAnimation), *TargetBoneName.ToString(), *OtherBoneTransform.GetLocation().ToString());
 					}
@@ -773,7 +773,7 @@ bool UContextualAnimUtilities::BP_CreateContextualAnimSceneBindings(const UConte
 {
 	if(SceneAsset == nullptr || !SceneAsset->HasValidData())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_CreateContextualAnimSceneBindings Failed. Reason: Invalid or Empty SceneAsset (%s)"), *GetNameSafe(SceneAsset));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_CreateContextualAnimSceneBindings Failed. Reason: Invalid or Empty SceneAsset (%ls)", *GetNameSafe(SceneAsset));
 		return false;
 	}
 
@@ -785,7 +785,7 @@ bool UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors(
 {
 	if (SceneAsset == nullptr || !SceneAsset->HasValidData())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors Failed. Reason: Invalid or Empty SceneAsset (%s)"), *GetNameSafe(SceneAsset));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_CreateContextualAnimSceneBindingsForTwoActors Failed. Reason: Invalid or Empty SceneAsset (%ls)", *GetNameSafe(SceneAsset));
 		return false;
 	}
 
@@ -808,13 +808,13 @@ void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices(cons
 
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
 	if (!Bindings.AreAllBindingsInTheSameSection())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices Failed. Reason: Not all the actors are in the same section. SceneAsset: %s"), 
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices Failed. Reason: Not all the actors are in the same section. SceneAsset: %ls", 
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -822,7 +822,7 @@ void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices(cons
 	const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding();
 	if (PrimaryBinding == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices Failed. Reason: Can't find Primary Binding. SceneAsset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetIndices Failed. Reason: Can't find Primary Binding. SceneAsset: %ls",
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -867,13 +867,13 @@ void UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints(const FConte
 
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
 	if (!Bindings.AreAllBindingsInTheSameSection())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints Failed. Reason: Not all the actors are in the same section. SceneAsset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints Failed. Reason: Not all the actors are in the same section. SceneAsset: %ls",
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -881,7 +881,7 @@ void UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints(const FConte
 	const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding();
 	if (PrimaryBinding == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints Failed. Reason: Can't find Primary Binding. SceneAsset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_CalculateWarpPoints Failed. Reason: Can't find Primary Binding. SceneAsset: %ls",
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -900,13 +900,13 @@ void UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBinding
 
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
 	if (!Bindings.AreAllBindingsInTheSameSection())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Not all the actors are in the same section. SceneAsset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Not all the actors are in the same section. SceneAsset: %ls",
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -914,7 +914,7 @@ void UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBinding
 	const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding();
 	if (PrimaryBinding == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Can't find Primary Binding. SceneAsset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Can't find Primary Binding. SceneAsset: %ls",
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -926,14 +926,14 @@ void UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForSection
 {
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
 	const FContextualAnimSceneSection* Section = Bindings.GetSceneAsset()->GetSection(SectionIdx);
 	if (Section == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Invalid Section Idx. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_AddOrUpdateWarpTargetsForBindings Failed. Reason: Invalid Section Idx. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
@@ -968,26 +968,26 @@ FTransform UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRo
 		const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByRole(Role);
 		if (Binding == nullptr)
 		{
-			UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Can't find binding for '%s'."), *Role.ToString());
+			UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Can't find binding for '%ls'.", *Role.ToString());
 			return Result;
 		}
 
 		const FContextualAnimSceneBinding* OtherBinding = Bindings.FindBindingByRole(RelativeToRole);
 		if (OtherBinding == nullptr)
 		{
-			UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Can't find binding for '%s'."), *RelativeToRole.ToString());
+			UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Can't find binding for '%ls'.", *RelativeToRole.ToString());
 			return Result;
 		}
 
 		if (Binding->GetSectionIdx() != OtherBinding->GetSectionIdx())
 		{
-			UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Actors in different Sections."));
+			UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Actors in different Sections.");
 			return Result;
 		}
 
 		if (Binding->GetAnimSetIdx() != OtherBinding->GetAnimSetIdx())
 		{
-			UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Actors in different Sets."));
+			UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformForRoleRelativeToOtherRole Failed. Reason: Actors in different Sets.");
 			return Result;
 		}
 
@@ -1017,7 +1017,7 @@ const UAnimSequenceBase* UContextualAnimUtilities::BP_SceneBinding_GetAnimationF
 {
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBinding_GetAnimationFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBinding_GetAnimationFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return nullptr;
 	}
 
@@ -1028,7 +1028,7 @@ FName UContextualAnimUtilities::BP_SceneBinding_GetRoleFromBinding(const FContex
 {
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBinding_GetRoleFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBinding_GetRoleFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return NAME_None;
 	}
 
@@ -1039,7 +1039,7 @@ FTransform UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformFromB
 {
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetAlignmentTransformFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return FTransform::Identity;
 	}
 
@@ -1057,13 +1057,13 @@ void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames(const 
 
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
 	if (!Bindings.AreAllBindingsInTheSameSection())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: Not all the actors are in the same section. SceneAsset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: Not all the actors are in the same section. SceneAsset: %ls",
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -1071,7 +1071,7 @@ void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames(const 
 	const FContextualAnimSceneBinding* PrimaryBinding = Bindings.GetPrimaryBinding();
 	if (PrimaryBinding == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: Can't find Primary Binding. SceneAsset: %s"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNames Failed. Reason: Can't find Primary Binding. SceneAsset: %ls",
 			*GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -1086,14 +1086,14 @@ void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBin
 
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %s"), *GetNameSafe(Bindings.GetSceneAsset()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding Failed. Reason: Invalid Bindings. SceneAsset: %ls", *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
 
 	const FContextualAnimSceneSection* Section = Bindings.GetSceneAsset()->GetSection(Binding.GetSectionIdx());
 	if (Section == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding Failed. Reason: '%d' is not a valid section idx in '%s'"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding Failed. Reason: '%d' is not a valid section idx in '%ls'",
 			Binding.GetSectionIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -1101,7 +1101,7 @@ void UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBin
 	const FContextualAnimSet* AnimSet = Section->GetAnimSet(Binding.GetAnimSetIdx());
 	if (AnimSet == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding Failed. Reason: '%d' is not a valid anim set idx in '%s'"),
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindings_GetSectionAndAnimSetNamesFromBinding Failed. Reason: '%d' is not a valid anim set idx in '%ls'",
 			Binding.GetAnimSetIdx(), *GetNameSafe(Bindings.GetSceneAsset()));
 		return;
 	}
@@ -1118,21 +1118,21 @@ void UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSe
 	const UContextualAnimSceneActorComponent* SceneComp = BindingContext.GetSceneActorComponent();
 	if (SceneComp == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSetNames Failed. Reason: Missing SceneActorComp. Actor: %s"), *GetNameSafe(BindingContext.GetActor()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSetNames Failed. Reason: Missing SceneActorComp. Actor: %ls", *GetNameSafe(BindingContext.GetActor()));
 		return;
 	}
 
 	const FContextualAnimSceneBindings& Bindings = SceneComp->GetBindings();
 	if (!Bindings.IsValid())
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSetNames Failed. Reason: Invalid Bindings. Actor: %s"), *GetNameSafe(BindingContext.GetActor()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSetNames Failed. Reason: Invalid Bindings. Actor: %ls", *GetNameSafe(BindingContext.GetActor()));
 		return;
 	}
 
 	const FContextualAnimSceneBinding* Binding = Bindings.FindBindingByActor(BindingContext.GetActor());
 	if (Binding == nullptr)
 	{
-		UE_LOG(LogContextualAnim, Warning, TEXT("UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSetNames Failed. Reason: Can't find Binding. Actor: %s"), *GetNameSafe(BindingContext.GetActor()));
+		UE_LOGF(LogContextualAnim, Warning, "UContextualAnimUtilities::BP_SceneBindingContext_GetCurrentSectionAndAnimSetNames Failed. Reason: Can't find Binding. Actor: %ls", *GetNameSafe(BindingContext.GetActor()));
 		return;
 	}
 

@@ -309,7 +309,7 @@ void FFusionVoice::AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, in
 void FFusionVoice::AttackWithTargetNote(uint8 InMidiNoteNumber, float InGain, int32 InEventTick, int32 InTriggerTick, double InStartPointMs /*= 0.0f*/)
 #endif
 {
-	//UE_LOG(LogFusionVoice, Log, TEXT("0x%x - Attacking\n"), (size_t)this);
+	//UE_LOGF(LogFusionVoice, Log, "0x%x - Attacking\n", (size_t)this);
 
 #if FUSION_VOICE_DEBUG_DUMP_ENABLED
 	// TODO
@@ -432,7 +432,7 @@ void FFusionVoice::BuildGainMatrix(bool InSnap)
 
 void FFusionVoice::PrepareWithPitchOffsetAndGain(double InPitchOffsetCents, float InGain)
 {
-	//UE_LOG(LogFusionVoice, Log, TEXT("0x%x - Preparing\n"), (size_t)this);
+	//UE_LOGF(LogFusionVoice, Log, "0x%x - Preparing\n", (size_t)this);
 
 	checkSlow(MySampler);
 	checkSlow(KeyZone);
@@ -777,14 +777,14 @@ uint32 FFusionVoice::Process(uint32 InSliceIndex, uint32 InSubsliceIndex, float*
 				{
 					if (ErrorMs > 40.0f)
 					{
-						UE_LOG(LogFusionVoice, Verbose, TEXT("Adjusting start time due to error of %f ms"), ErrorMs);
+						UE_LOGF(LogFusionVoice, Verbose, "Adjusting start time due to error of %f ms", ErrorMs);
 					}
 
 					SamplePos = ExpectedElapsedMs / 1000.0f * (float)KeyZone->SoundWaveProxy->GetSampleRate();
 					
 					if (SamplePos > 0.0)
 					{
-						UE_LOG(LogFusionVoice, Verbose, TEXT("SHAVING %f ms from the beginning of %s"), ErrorMs, *KeyZone->SoundWaveProxy->GetFName().ToString());
+						UE_LOGF(LogFusionVoice, Verbose, "SHAVING %f ms from the beginning of %ls", ErrorMs, *KeyZone->SoundWaveProxy->GetFName().ToString());
 					}
 
 					if (SamplePos < 0.0)
@@ -807,7 +807,7 @@ uint32 FFusionVoice::Process(uint32 InSliceIndex, uint32 InSubsliceIndex, float*
 				{
 					if (ErrorMs > 20.0f)
 					{
-						UE_LOG(LogFusionVoice, Verbose, TEXT("Fixing %s offset -> %f\n"), *KeyZone->SoundWaveProxy->GetFName().ToString(), ErrorMs);
+						UE_LOGF(LogFusionVoice, Verbose, "Fixing %ls offset -> %f\n", *KeyZone->SoundWaveProxy->GetFName().ToString(), ErrorMs);
 					}
 					CurrentVso = -(FusionVoice::kVsoAmount * RenderSpeed);
 				}
@@ -815,7 +815,7 @@ uint32 FFusionVoice::Process(uint32 InSliceIndex, uint32 InSubsliceIndex, float*
 				{
 					if (ErrorMs < -20.0f)
 					{
-						UE_LOG(LogFusionVoice, Verbose, TEXT("Fixing %s offset -> %f\n"), *KeyZone->SoundWaveProxy->GetFName().ToString(), ErrorMs);
+						UE_LOGF(LogFusionVoice, Verbose, "Fixing %ls offset -> %f\n", *KeyZone->SoundWaveProxy->GetFName().ToString(), ErrorMs);
 					}
 					CurrentVso = FusionVoice::kVsoAmount * RenderSpeed;
 				}
@@ -832,7 +832,7 @@ uint32 FFusionVoice::Process(uint32 InSliceIndex, uint32 InSubsliceIndex, float*
 				static int32 print_countdown = 0;
 				if (track == this && print_countdown-- < 0)
 				{
-				   UE_LOG(LogFusionVoice, Verbose, TEXT("offset -> %f (%f)\n"), ErrorMs, CurrentVso);
+				   UE_LOGF(LogFusionVoice, Verbose, "offset -> %f (%f)\n", ErrorMs, CurrentVso);
 				   print_countdown = print_rate;
 				}
 				*/

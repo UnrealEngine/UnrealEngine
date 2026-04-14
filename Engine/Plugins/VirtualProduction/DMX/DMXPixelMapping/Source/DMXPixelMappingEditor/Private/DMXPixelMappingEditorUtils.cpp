@@ -20,14 +20,14 @@ UDMXPixelMappingRendererComponent* FDMXPixelMappingEditorUtils::AddRenderer(UDMX
 {
 	if (InPixelMapping == nullptr)
 	{
-		UE_LOG(LogDMXPixelMappingEditor, Warning, TEXT("Cannot find PixelMapping in AddRenderer call. PixelMapping is nullptr."));
+		UE_LOGF(LogDMXPixelMappingEditor, Warning, "Cannot find PixelMapping in AddRenderer call. PixelMapping is nullptr.");
 
 		return nullptr;
 	}	
 	
 	if (InPixelMapping->RootComponent == nullptr)
 	{
-		UE_LOG(LogDMXPixelMappingEditor, Warning, TEXT("Cannot find RootComponent in AddRenderer call. RootComponent is nullptr."));
+		UE_LOGF(LogDMXPixelMappingEditor, Warning, "Cannot find RootComponent in AddRenderer call. RootComponent is nullptr.");
 
 		return nullptr;
 	}

@@ -29,7 +29,7 @@ UMediaCapture* UMediaOutput::CreateMediaCapture()
 	}
 	else
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("Couldn't create the media capture. %s"), *FailureReason);
+		UE_LOGF(LogMediaIOCore, Error, "Couldn't create the media capture. %ls", *FailureReason);
 	}
 
 	return Result;

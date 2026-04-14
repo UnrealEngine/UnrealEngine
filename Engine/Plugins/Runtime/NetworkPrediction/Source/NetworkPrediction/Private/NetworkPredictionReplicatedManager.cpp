@@ -87,10 +87,10 @@ uint8 ANetworkPredictionReplicatedManager::AddObjectToSharedPackageMap(TSoftObje
 {
 	if (SharedPackageMap.Items.Num()+1 >= TNumericLimits<uint8>::Max())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Mock SharedPackageMap has overflowed!"));
+		UE_LOGF(LogTemp, Warning, "Mock SharedPackageMap has overflowed!");
 		for (FSharedPackageMapItem& Item : SharedPackageMap.Items)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("   %s"), *Item.SoftPtr.ToString());
+			UE_LOGF(LogTemp, Warning, "   %ls", *Item.SoftPtr.ToString());
 		}
 		ensureMsgf(false, TEXT("SharedPackageMap overflowed"));
 		return 0;

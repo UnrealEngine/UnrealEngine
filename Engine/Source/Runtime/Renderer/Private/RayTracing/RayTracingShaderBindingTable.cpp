@@ -210,7 +210,7 @@ FRayTracingShaderBindingDataOneFrameArray FRayTracingShaderBindingTable::GetDirt
 					DirtyBindings.Add(VisibleBinding);
 					DirtyRecordIndex = false;
 
-					//UE_LOG(LogRenderer, Log, TEXT("Marking SBT Record %d NOT dirty anymore"), VisibleBinding.SBTRecordIndex);
+					//UE_LOGF(LogRenderer, Log, "Marking SBT Record %d NOT dirty anymore", VisibleBinding.SBTRecordIndex);
 				}
 				else if (GValidatePersistentBindings)
 				{
@@ -332,7 +332,7 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(FRHICommandListBase& RHIC
 
 		if (bRecreate)
 		{			
-			UE_LOG(LogRenderer, Log, TEXT("Recreating Persistent SBTs due to initializer changes: %s"), *Reason);
+			UE_LOGF(LogRenderer, Log, "Recreating Persistent SBTs due to initializer changes: %ls", *Reason);
 		}
 	}
 
@@ -396,7 +396,7 @@ void FRayTracingShaderBindingTable::MarkDirty(FRayTracingSBTAllocation* SBTAlloc
 	for (uint32 Index = 0; Index < SBTAllocation->NumRecords; ++Index)
 	{
 		DirtyPersistentRecords[SBTAllocation->BaseRecordIndex + Index] = true;
-		//UE_LOG(LogRenderer, Log, TEXT("Marking SBT Record %d dirty"), SBTAllocation->BaseRecordIndex + Index);
+		//UE_LOGF(LogRenderer, Log, "Marking SBT Record %d dirty", SBTAllocation->BaseRecordIndex + Index);
 	}
 }
 
@@ -418,7 +418,7 @@ void FRayTracingShaderBindingTable::MarkSet(FRayTracingSBTAllocation* SBTAllocat
 		check(bValue || !PersistentRecordsToClear[RecordIndex]);
 		PersistentRecordsToClear[RecordIndex] = !bValue;
 
-		//UE_LOG(LogRenderer, Log, TEXT("Update set SBT record data for RecordIndex %d with new value: %d"), RecordIndex, bValue ? 1 : 0);
+		//UE_LOGF(LogRenderer, Log, "Update set SBT record data for RecordIndex %d with new value: %d", RecordIndex, bValue ? 1 : 0);
 	}
 }
 

@@ -32,7 +32,7 @@ namespace UE::VCamCore::CookingUtils
 			UVCamOutputProviderBase* OutputProvider = *OutputProviderIt;
 			if (!OutputProvider || !CanIncludeInCookedGame(*OutputProvider, SaveContext))
 			{
-				UE_CLOG(OutputProvider, LogVCamCore, Display, TEXT("Excluding output provider \"%s\" because it is not supported by the target platform"), *OutputProvider->GetPathName());
+				UE_CLOGF(OutputProvider, LogVCamCore, Display, "Excluding output provider \"%ls\" because it is not supported by the target platform", *OutputProvider->GetPathName());
 				OutputProviderIt.RemoveCurrent();
 			}
 		}
@@ -45,7 +45,7 @@ namespace UE::VCamCore::CookingUtils
 			UVCamModifier* Modifier = ModifierIt->GeneratedModifier;
 			if (!Modifier || !CanIncludeInCookedGame(*Modifier, SaveContext))
 			{
-				UE_CLOG(Modifier, LogVCamCore, Display, TEXT("Excluding modifier \"%s\" because it is not supported by the target platform"), *Modifier->GetPathName());
+				UE_CLOGF(Modifier, LogVCamCore, Display, "Excluding modifier \"%ls\" because it is not supported by the target platform", *Modifier->GetPathName());
 				ModifierIt.RemoveCurrent();
 			}
 		}

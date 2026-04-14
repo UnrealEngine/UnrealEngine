@@ -62,7 +62,7 @@ const TArray<uint8>& FBackChannelOSCBundle::GetElement(const int32 Index) const
 
 	if (Index >= Elements.Num())
 	{
-		UE_LOG(LogBackChannel, Error, TEXT("Index %d is greater than element count of %d"), Index, GetElementCount());
+		UE_LOGF(LogBackChannel, Error, "Index %d is greater than element count of %d", Index, GetElementCount());
 		return Dummy;
 	}
 

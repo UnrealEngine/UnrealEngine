@@ -51,7 +51,7 @@ void FPropertySelectionMap::MarkSubobjectForRestoringReferencesButSkipProperties
 		{
 			ensureAlwaysMsgf(Component->CreationMethod == EComponentCreationMethod::Native || Component->CreationMethod == EComponentCreationMethod::UserConstructionScript,
 				TEXT("Native components are expected to wind-up here if they're not referenced by uproperties (see FComponentEditorUtils::CanEditComponentInstance). Instanced and SimpleUserConstructionScriptComponent should never show up here."));
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Reference to component %s will not be restored. Note: native component are only restored if they're referenced by an EditAnywhere property. See FComponentEditorUtils::CanEditComponentInstance."), *WorldSubbject->GetPathName());
+			UE_LOGF(LogLevelSnapshots, Warning, "Reference to component %ls will not be restored. Note: native component are only restored if they're referenced by an EditAnywhere property. See FComponentEditorUtils::CanEditComponentInstance.", *WorldSubbject->GetPathName());
 			return;
 		}
 		

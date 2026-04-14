@@ -59,8 +59,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 		if (Namespace.IsEmpty() || Bucket.IsEmpty() || BuildId.IsEmpty())
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("DownloadBuild requires: -namespace, -bucket, -build-id"));
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Example: -DownloadBuild -namespace=fortnite.oplog -bucket=fortnitegame.staged-build.fortnite-dev-fn-40.windows-client -build-id=09ad702765a4b9f4cbd7c521"));
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "DownloadBuild requires: -namespace, -bucket, -build-id");
+			UE_LOGF(LogIoStoreDependencyViewer, Error, "Example: -DownloadBuild -namespace=fortnite.oplog -bucket=fortnitegame.staged-build.fortnite-dev-fn-40.windows-client -build-id=09ad702765a4b9f4cbd7c521");
 			ExitCode = 1;
 		}
 		else

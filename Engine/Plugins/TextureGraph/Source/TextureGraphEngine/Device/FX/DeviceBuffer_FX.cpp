@@ -34,7 +34,7 @@ DeviceBuffer_FX::DeviceBuffer_FX(Device_FX* Dev, RawBufferPtr RawObj)
 
 DeviceBuffer_FX::~DeviceBuffer_FX()
 {
-	UE_LOG(LogDevice, VeryVerbose, TEXT("DeviceBuffer_FX Destructor: %s [NewHashValue: %llu, this: 0x%p]"), *Desc.Name, HashValue->Value(), this);
+	UE_LOGF(LogDevice, VeryVerbose, "DeviceBuffer_FX Destructor: %ls [NewHashValue: %llu, this: 0x%p]", *Desc.Name, HashValue->Value(), this);
 	check(!Texture || Texture.use_count() > 0);
 }
 
@@ -67,7 +67,7 @@ size_t DeviceBuffer_FX::DeviceNative_MemSize() const
 
 void DeviceBuffer_FX::ReleaseNative()
 {
-	UE_LOG(LogDevice, VeryVerbose, TEXT("DeviceBuffer_FX ReleaseNative: %s [Mem: %llu, N-Mem: %llu, Dim: %dx%d]"), *Desc.Name, MemSize(), DeviceNative_MemSize(), Desc.Width, Desc.Height);
+	UE_LOGF(LogDevice, VeryVerbose, "DeviceBuffer_FX ReleaseNative: %ls [Mem: %llu, N-Mem: %llu, Dim: %dx%d]", *Desc.Name, MemSize(), DeviceNative_MemSize(), Desc.Width, Desc.Height);
 
 	//We dont want to clear RT in TextureObj that we might have just created (e.g InitTiles_RenderTarget)
 	if (Texture && bMarkedForCollection)
@@ -126,12 +126,12 @@ AsyncBufferResultPtr DeviceBuffer_FX::AllocateTexture()
 {
 	if (Texture)
 	{
-		UE_LOG(LogDevice, VeryVerbose, TEXT("Already cached texture: %s"), *Desc.Name);
+		UE_LOGF(LogDevice, VeryVerbose, "Already cached texture: %ls", *Desc.Name);
 		return cti::make_ready_continuable(std::make_shared<BufferResult>());
 	}
 
 	check(RawData);
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Read BIND: %s"), *Desc.Name);
+	UE_LOGF(LogDevice, VeryVerbose, "Read BIND: %ls", *Desc.Name);
 
 	check(IsInGameThread());
 
@@ -153,7 +153,7 @@ AsyncBufferResultPtr DeviceBuffer_FX::AllocateRenderTarget()
 	check(!RawData);
 	check(Desc.Width > 0 && Desc.Height > 0);
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Write BIND: %s"), *Desc.Name);
+	UE_LOGF(LogDevice, VeryVerbose, "Write BIND: %ls", *Desc.Name);
 
 	auto TextureObj = Device_FX::Get()->AllocateRenderTarget(Desc);
 	UpdateRenderTarget(TextureObj);
@@ -229,7 +229,7 @@ AsyncBufferResultPtr DeviceBuffer_FX::Bind(const BlobTransform* Transform, const
 	check(IsInGameThread());
 	check(Transform || BindInfo.bWriteTarget);
 
-	UE_LOG(LogDevice, VeryVerbose, TEXT("Try Bind: %s"), *Desc.Name);
+	UE_LOGF(LogDevice, VeryVerbose, "Try Bind: %ls", *Desc.Name);
 
 	Touch(BindInfo.BatchId);
 
@@ -329,7 +329,7 @@ AsyncBufferResultPtr DeviceBuffer_FX::Unbind(const BlobTransform* Transform, con
 
 	if (BindInfo.bWriteTarget)
 	{
-		UE_LOG(LogDevice, Log, TEXT("Write UN-BIND: %s"), *Desc.Name);
+		UE_LOGF(LogDevice, Log, "Write UN-BIND: %ls", *Desc.Name);
 
 		if (Texture->GetDescriptor().bMipMaps)
 			Texture->GenerateMips();
@@ -349,13 +349,13 @@ AsyncBufferResultPtr DeviceBuffer_FX::Flush(const ResourceBindInfo& BindInfo)
 	check(!RawData);
 	check(Texture && Texture->IsRenderTarget());
 
-	UE_LOG(LogDevice, Warning, TEXT("Flushing buffer: %s [this = %p][RT = 0x%p]"), *Desc.Name, this, Texture->GetRenderTarget());
+	UE_LOGF(LogDevice, Warning, "Flushing buffer: %ls [this = %p][RT = 0x%p]", *Desc.Name, this, Texture->GetRenderTarget());
 
 	/// Fetch the data back from the GPU and calculate the NewHashValue
 	RawData = Texture->Raw();
 	HashValue = RawData->Hash();
 
-	//UE_LOG(LogDevice, Log, TEXT("Clearing render target: %s"), *_desc.name);
+	//UE_LOGF(LogDevice, Log, "Clearing render target: %ls", *_desc.name);
 	//Device_FX::Get()->MarkForCollection(_tex);
 	//_tex = nullptr;
 
@@ -368,7 +368,7 @@ AsyncBufferResultPtr DeviceBuffer_FX::Flush(const ResourceBindInfo& BindInfo)
 	//	Util::OnGameThread([this, promise = std::forward<decltype(promise)>(promise)]() mutable
 	//	{
 	//		/// de allocate texture
-	//		UE_LOG(LogDevice, Log, TEXT("Clearing render target: %s"), *_desc.name);
+	//		UE_LOGF(LogDevice, Log, "Clearing render target: %ls", *_desc.name);
 	//		Device_FX::Get()->MarkForCollection(_tex);
 	//		_tex = nullptr;
 

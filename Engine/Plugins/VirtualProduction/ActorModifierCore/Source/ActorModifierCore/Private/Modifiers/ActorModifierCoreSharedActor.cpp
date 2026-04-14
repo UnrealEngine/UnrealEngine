@@ -29,7 +29,7 @@ void AActorModifierCoreSharedActor::PostLoad()
 			continue;
 		}
 
-		UE_LOG(LogActorModifierCoreSharedActor, Verbose, TEXT("%s : Modifier Shared object of class %s loaded"), *GetActorNameOrLabel(), *It->Key->GetName());
+		UE_LOGF(LogActorModifierCoreSharedActor, Verbose, "%ls : Modifier Shared object of class %ls loaded", *GetActorNameOrLabel(), *It->Key->GetName());
 	}
 }
 
@@ -48,7 +48,7 @@ UActorModifierCoreSharedObject* AActorModifierCoreSharedActor::FindOrAddShared(T
 	UActorModifierCoreSharedObject* NewSharedObject = NewObject<UActorModifierCoreSharedObject>(this, InSharedClass);
 	SharedObjects.Add(InSharedClass, NewSharedObject);
 
-	UE_LOG(LogActorModifierCoreSharedActor, Verbose, TEXT("%s : Modifier Shared object of class %s created"), *GetActorNameOrLabel(), *InSharedClass->GetName());
+	UE_LOGF(LogActorModifierCoreSharedActor, Verbose, "%ls : Modifier Shared object of class %ls created", *GetActorNameOrLabel(), *InSharedClass->GetName());
 
 	return NewSharedObject;
 }

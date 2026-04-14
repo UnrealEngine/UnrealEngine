@@ -120,11 +120,11 @@ bool FControlRigOverrideValue::Serialize(FArchive& Ar)
 	{
 		if (OwnerStruct)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("[%s] Error when loading override for path '%s': '%s'"), *OwnerStruct->GetPathName(), *InPath, *InMessage);
+			UE_LOGF(LogControlRig, Error, "[%ls] Error when loading override for path '%ls': '%ls'", *OwnerStruct->GetPathName(), *InPath, *InMessage);
 		}
 		else
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Error when loading override for path '%s': '%s'"), *InPath, *InMessage);
+			UE_LOGF(LogControlRig, Error, "Error when loading override for path '%ls': '%ls'", *InPath, *InMessage);
 		}
 		bEncounteredError = true;
 	};
@@ -1187,11 +1187,11 @@ bool FControlRigOverrideValue::SetFromString(const FString& InValue, const FCont
 
 			if(SubjectKey.IsSet())
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Unable to import default value '%s' for override '%s' on subject '%s'."), *InValue, *GetPath(), *SubjectKey.GetValue().ToString());
+				UE_LOGF(LogControlRig, Warning, "Unable to import default value '%ls' for override '%ls' on subject '%ls'.", *InValue, *GetPath(), *SubjectKey.GetValue().ToString());
 			}
 			else
 			{
-				UE_LOG(LogControlRig, Warning, TEXT("Unable to import default value '%s' for override '%s'"), *InValue, *GetPath());
+				UE_LOGF(LogControlRig, Warning, "Unable to import default value '%ls' for override '%ls'", *InValue, *GetPath());
 			}
 		}
 	}

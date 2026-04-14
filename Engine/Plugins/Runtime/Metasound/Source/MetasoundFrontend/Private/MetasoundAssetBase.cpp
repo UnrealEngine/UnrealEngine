@@ -108,13 +108,13 @@ namespace Metasound
 
 				virtual FVertexInterface GetDefaultVertexInterface() const override
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Proxy data is not available for non runtime node %s only used for serialization, so interface will not include object literals. Please ensure calling this function is intended."), *FrontendClass.Metadata.GetClassName().ToString())
+					UE_LOGF(LogMetaSound, Warning, "Proxy data is not available for non runtime node %ls only used for serialization, so interface will not include object literals. Please ensure calling this function is intended.", *FrontendClass.Metadata.GetClassName().ToString())
 					return CreateDefaultVertexInterfaceFromClassNoProxy(FrontendClass);
 				}
 
 				virtual const FClassInterface& GetClassInterface() const override
 				{
-					UE_LOG(LogMetaSound, Error, TEXT("ClassInterfaces for assets are not available during cook. Cannot create interface for %s"), *FrontendClass.Metadata.GetClassName().ToString())
+					UE_LOGF(LogMetaSound, Error, "ClassInterfaces for assets are not available during cook. Cannot create interface for %ls", *FrontendClass.Metadata.GetClassName().ToString())
 					return InvalidClassInterface;
 				}
 
@@ -214,7 +214,7 @@ TSharedPtr<Audio::IProxyData> FMetasoundAssetBase::CreateProxyData(const Audio::
 	
 	if (!IsRegistered())
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Cannot make proxy for MetaSound %s. Derived classes should ensure that they are registered before calling into FMetasoundAssetBase::CreateProxyData"), *GetOwningAssetName());
+		UE_LOGF(LogMetaSound, Error, "Cannot make proxy for MetaSound %ls. Derived classes should ensure that they are registered before calling into FMetasoundAssetBase::CreateProxyData", *GetOwningAssetName());
 		return nullptr;
 	}
 
@@ -257,7 +257,7 @@ TSharedPtr<Audio::IProxyData> FMetasoundAssetBase::CreateProxyData(const Audio::
 			const UClass* Class = Owner->GetClass();
 			check(Class);
 			const FString ClassName = Class->GetName();
-			UE_LOG(LogMetaSound, Error, TEXT("Unable to create proxy data. Failed for MetaSound node class '%s' of UObject class '%s'"), *GetOwningAssetName(), *ClassName);
+			UE_LOGF(LogMetaSound, Error, "Unable to create proxy data. Failed for MetaSound node class '%ls' of UObject class '%ls'", *GetOwningAssetName(), *ClassName);
 		}
 	}
 
@@ -365,7 +365,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForExecution(const Metasound::Fronten
 		check(Class);
 		const FString ClassName = Class->GetName();
 		const FString AssetName = Owner->GetName();
-		UE_LOG(LogMetaSound, Error, TEXT("Registration failed for MetaSound node class '%s' of UObject class '%s'"), *AssetName, *ClassName);
+		UE_LOGF(LogMetaSound, Error, "Registration failed for MetaSound node class '%ls' of UObject class '%ls'", *AssetName, *ClassName);
 	}
 }
 
@@ -468,7 +468,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(const Metasound::Fro
 		const UClass* Class = Owner->GetClass();
 		check(Class);
 		const FString ClassName = Class->GetName();
-		UE_LOG(LogMetaSound, Error, TEXT("Presave failed for MetaSound node class '%s' of UObject class '%s'"), *GetOwningAssetName(), *ClassName);
+		UE_LOGF(LogMetaSound, Error, "Presave failed for MetaSound node class '%ls' of UObject class '%ls'", *GetOwningAssetName(), *ClassName);
 	}
 }
 #endif // WITH_EDITORONLY_DATA
@@ -519,7 +519,7 @@ void FMetasoundAssetBase::UnregisterGraphWithFrontend()
 			const bool bSuccess = FNodeClassRegistry::Get().UnregisterGraph(GraphRegistryKey, OwningAsset);
 			if (!bSuccess)
 			{
-				UE_LOG(LogMetaSound, Verbose, TEXT("Failed to unregister node with key %s for asset %s. No registry entry exists with that key."), *GraphRegistryKey.ToString(), *GetOwningAssetName());
+				UE_LOGF(LogMetaSound, Verbose, "Failed to unregister node with key %ls for asset %ls. No registry entry exists with that key.", *GraphRegistryKey.ToString(), *GetOwningAssetName());
 			}
 		}
 

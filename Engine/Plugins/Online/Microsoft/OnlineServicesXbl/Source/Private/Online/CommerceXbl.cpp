@@ -36,15 +36,15 @@ namespace UE::Online {
 		FEntitlement NewEntitlement;
 
 #if DEBUG_LOG_GDK_STORE_ITEMS && !UE_BUILD_SHIPPING
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("storeId"), Product->storeId ? UTF8_TO_TCHAR(Product->storeId) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("title"), Product->title ? UTF8_TO_TCHAR(Product->title) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("description"), Product->description ? UTF8_TO_TCHAR(Product->description) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("language"), Product->language ? UTF8_TO_TCHAR(Product->language) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("inAppOfferToken"), Product->inAppOfferToken ? UTF8_TO_TCHAR(Product->inAppOfferToken) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("linkUri"), Product->linkUri ? UTF8_TO_TCHAR(Product->linkUri) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %ld"), TEXT("productKind"), Product->productKind);
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("hasDigitalDownload"), *LexToString(Product->hasDigitalDownload));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("isInUserCollection"), *LexToString(Product->isInUserCollection));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("storeId"), Product->storeId ? UTF8_TO_TCHAR(Product->storeId) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("title"), Product->title ? UTF8_TO_TCHAR(Product->title) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("description"), Product->description ? UTF8_TO_TCHAR(Product->description) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("language"), Product->language ? UTF8_TO_TCHAR(Product->language) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("inAppOfferToken"), Product->inAppOfferToken ? UTF8_TO_TCHAR(Product->inAppOfferToken) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("linkUri"), Product->linkUri ? UTF8_TO_TCHAR(Product->linkUri) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ld", TEXT("productKind"), Product->productKind);
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("hasDigitalDownload"), *LexToString(Product->hasDigitalDownload));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("isInUserCollection"), *LexToString(Product->isInUserCollection));
 #endif
 		NewEntitlement.ProductId = FString(UTF8_TO_TCHAR(Product->storeId));
 
@@ -87,15 +87,15 @@ namespace UE::Online {
 		FOffer NewOffer;
 
 #if DEBUG_LOG_GDK_STORE_ITEMS && !UE_BUILD_SHIPPING
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("storeId"), Product->storeId ? UTF8_TO_TCHAR(Product->storeId) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("title"), Product->title ? UTF8_TO_TCHAR(Product->title) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("description"), Product->description ? UTF8_TO_TCHAR(Product->description) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("language"), Product->language ? UTF8_TO_TCHAR(Product->language) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("inAppOfferToken"), Product->inAppOfferToken ? UTF8_TO_TCHAR(Product->inAppOfferToken) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("linkUri"), Product->linkUri ? UTF8_TO_TCHAR(Product->linkUri) : TEXT(""));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %ld"), TEXT("productKind"), Product->productKind);
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("hasDigitalDownload"), *LexToString(Product->hasDigitalDownload));
-		UE_LOG(LogOnlineServices, Log, TEXT("ProductDetails: %s = %s"), TEXT("isInUserCollection"), *LexToString(Product->isInUserCollection));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("storeId"), Product->storeId ? UTF8_TO_TCHAR(Product->storeId) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("title"), Product->title ? UTF8_TO_TCHAR(Product->title) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("description"), Product->description ? UTF8_TO_TCHAR(Product->description) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("language"), Product->language ? UTF8_TO_TCHAR(Product->language) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("inAppOfferToken"), Product->inAppOfferToken ? UTF8_TO_TCHAR(Product->inAppOfferToken) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("linkUri"), Product->linkUri ? UTF8_TO_TCHAR(Product->linkUri) : TEXT(""));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ld", TEXT("productKind"), Product->productKind);
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("hasDigitalDownload"), *LexToString(Product->hasDigitalDownload));
+		UE_LOGF(LogOnlineServices, Log, "ProductDetails: %ls = %ls", TEXT("isInUserCollection"), *LexToString(Product->isInUserCollection));
 #endif	
 
 		NewOffer.OfferId = FString(UTF8_TO_TCHAR(Product->storeId));
@@ -215,13 +215,13 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceXbl::QueryOffers(FCommerceQu
 						if (FAILED(Result))
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query products. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query products. Error %ls", __FUNCTION__, *Error.GetLogString());
 							Op->SetError(MoveTemp(Error));
 						}
 					}
 					else
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Opertion removed before async return."), __FUNCTION__);
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Opertion removed before async return.", __FUNCTION__);
 					}
 					Promise->EmplaceValue();
 				});
@@ -231,7 +231,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceXbl::QueryOffers(FCommerceQu
 			if (FAILED(Result))
 			{
 				FOnlineError Error = Errors::FromHRESULT(Result);
-				UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query products. Error %s"), __FUNCTION__, *Error.GetLogString());
+				UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query products. Error %ls", __FUNCTION__, *Error.GetLogString());
 				Promise->EmplaceValue();
 				Op.SetError(MoveTemp(Error));
 				return Future;
@@ -248,7 +248,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceXbl::QueryOffers(FCommerceQu
 				if (FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: QueryProducts failed. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: QueryProducts failed. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}
@@ -260,7 +260,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceXbl::QueryOffers(FCommerceQu
 				{
 					XStoreCloseProductsQueryHandle(ProductQueryHandle);
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: QueryProducts failed to enumerate products. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: QueryProducts failed to enumerate products. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}		
@@ -301,7 +301,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceXbl::QueryOffers(FCommerceQu
 								if (FAILED(Result) || !ParseProducts(Params.LocalAccountId, ProductQueryHandle, nullptr))
 								{
 									FOnlineError Error = Errors::FromHRESULT(Result);
-									UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query products. Error %s"), __FUNCTION__, *Error.GetLogString());
+									UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query products. Error %ls", __FUNCTION__, *Error.GetLogString());
 									Promise->EmplaceValue(TContinuationResult<void>::Complete());
 									Op->SetError(MoveTemp(Error));
 								}	
@@ -312,7 +312,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceXbl::QueryOffers(FCommerceQu
 							}
 							else
 							{
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Opertion removed before async return."), __FUNCTION__);
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Opertion removed before async return.", __FUNCTION__);
 							}
 							Promise->EmplaceValue(TContinuationResult<void>::Repeat());
 						});
@@ -322,7 +322,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffers> FCommerceXbl::QueryOffers(FCommerceQu
 					{
 						Promise->EmplaceValue(TContinuationResult<void>::Complete());
 						FOnlineError Error = Errors::FromHRESULT(Result);
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: QueryProducts failed. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: QueryProducts failed. Error %ls", __FUNCTION__, *Error.GetLogString());
 						Op.SetError(MoveTemp(Error));
 					}
 					XStoreCloseProductsQueryHandle(ProductQueryHandle);
@@ -381,13 +381,13 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceXbl::QueryOffersById(FCo
 							if (FAILED(Result))
 							{
 								FOnlineError Error = Errors::FromHRESULT(Result);								
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query products. Error %s"), __FUNCTION__, *Error.GetLogString());
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query products. Error %ls", __FUNCTION__, *Error.GetLogString());
 								Op->SetError(MoveTemp(Error));
 							}
 						}
 						else
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Opertion removed before async return."), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Opertion removed before async return.", __FUNCTION__);
 						}
 						Promise->EmplaceValue();
 					});
@@ -398,7 +398,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceXbl::QueryOffersById(FCo
 				{
 					Promise->EmplaceValue();
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query products. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query products. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return Future;
 				}
@@ -414,7 +414,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceXbl::QueryOffersById(FCo
 				if (FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: QueryProducts failed. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: QueryProducts failed. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;	
 				}
@@ -426,7 +426,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceXbl::QueryOffersById(FCo
 				if (!ParseProducts(Params.LocalAccountId,ProductQueryHandle,&*OfferIds))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: QueryProducts failed to enumerate products. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: QueryProducts failed to enumerate products. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}
@@ -471,7 +471,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceXbl::QueryOffersById(FCo
 							if (FAILED(Result) || !ParseProducts(Params.LocalAccountId, ProductQueryHandle, &*OfferIds))
 							{
 								FOnlineError Error = Errors::FromHRESULT(Result);
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query products. Error %s"), __FUNCTION__, *Error.GetLogString());
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query products. Error %ls", __FUNCTION__, *Error.GetLogString());
 								Op->SetError(MoveTemp(Error));
 								Promise->EmplaceValue(TContinuationResult<void>::Complete());
 							}
@@ -482,7 +482,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceXbl::QueryOffersById(FCo
 						}
 						else
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Opertion removed before async return."), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Opertion removed before async return.", __FUNCTION__);
 						}
 						Promise->EmplaceValue(TContinuationResult<void>::Repeat());
 					});
@@ -492,7 +492,7 @@ TOnlineAsyncOpHandle<FCommerceQueryOffersById> FCommerceXbl::QueryOffersById(FCo
 				{
 					Promise->EmplaceValue(TContinuationResult<void>::Complete());
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: QueryProductsBy failed. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: QueryProductsBy failed. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 				}
 				XStoreCloseProductsQueryHandle(ProductQueryHandle);
@@ -573,7 +573,7 @@ TOnlineAsyncOpHandle<FCommerceShowStoreUI> FCommerceXbl::ShowStoreUI(FCommerceSh
 				if (StoreId.IsEmpty())
 				{
 					Op.SetError(Errors::InvalidState());
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: No storeId found in target settings"), __FUNCTION__);
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: No storeId found in target settings", __FUNCTION__);
 					return;
 				}
 
@@ -593,7 +593,7 @@ TOnlineAsyncOpHandle<FCommerceShowStoreUI> FCommerceXbl::ShowStoreUI(FCommerceSh
 				{
 					AsyncBlock.Reset();
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to show store UI. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to show store UI. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}
@@ -653,13 +653,13 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceXbl::QueryEntitlements
 							if (FAILED(Result))
 							{
 								FOnlineError Error = Errors::FromHRESULT(Result);
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query entitlements. Error %s"), __FUNCTION__, *Error.GetLogString());
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query entitlements. Error %ls", __FUNCTION__, *Error.GetLogString());
 								Op->SetError(MoveTemp(Error));
 							}
 						}
 						else
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Opertion removed before async return."), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Opertion removed before async return.", __FUNCTION__);
 						}
 						Promise->EmplaceValue();
 					});
@@ -669,7 +669,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceXbl::QueryEntitlements
 				if(FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query entitlements. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query entitlements. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					Promise->EmplaceValue();
 					return Future;
@@ -685,7 +685,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceXbl::QueryEntitlements
 				if (FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Query entitlements failed. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Query entitlements failed. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}
@@ -708,7 +708,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceXbl::QueryEntitlements
 				if (FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Query entitlements failed to enumerate products. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Query entitlements failed to enumerate products. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return;
 				}	
@@ -765,7 +765,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceXbl::QueryEntitlements
 										})))
 									{
 										FOnlineError Error = Errors::FromHRESULT(Result);
-										UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query products. Error %s"), __FUNCTION__, *Error.GetLogString());
+										UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query products. Error %ls", __FUNCTION__, *Error.GetLogString());
 										Op->SetError(MoveTemp(Error));
 										Promise->EmplaceValue(TContinuationResult<void>::Complete());
 									}
@@ -782,7 +782,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceXbl::QueryEntitlements
 								}
 								else
 								{
-									UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Opertion removed before async return."), __FUNCTION__);
+									UE_LOGF(LogOnlineServices, Warning, "[%s]: Opertion removed before async return.", __FUNCTION__);
 								}
 								Promise->EmplaceValue(TContinuationResult<void>::Repeat());
 							});
@@ -792,7 +792,7 @@ TOnlineAsyncOpHandle<FCommerceQueryEntitlements> FCommerceXbl::QueryEntitlements
 						{
 							Promise->EmplaceValue(TContinuationResult<void>::Complete());
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: QueryProducts failed. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: QueryProducts failed. Error %ls", __FUNCTION__, *Error.GetLogString());
 							Op.SetError(MoveTemp(Error));
 						}
 						XStoreCloseProductsQueryHandle(ProductQueryHandle);
@@ -854,7 +854,7 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceXbl::Checkout(FCommerceCheckout
 					return Future;
 				}
 				
-				UE_CLOG(Params.Offers.Num() > 1,LogOnlineServices, Warning, TEXT("[%hs]: Attempting to show purchase UI for more than 1 item. Xbox does not support this"), __FUNCTION__);
+				UE_CLOGF(Params.Offers.Num() > 1,LogOnlineServices, Warning, "[%s]: Attempting to show purchase UI for more than 1 item. Xbox does not support this", __FUNCTION__);
 				
 				uint64 LocalXUID = FOnlineAccountIdRegistryXbl::Get().Find(Params.LocalAccountId);
 				FGDKUserHandle GDKUserHandle = IGDKRuntimeModule::Get().GetUserHandleByXUserId(LocalXUID);
@@ -866,7 +866,7 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceXbl::Checkout(FCommerceCheckout
 						if (FAILED(Result))
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to show store UI. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to show store UI. Error %ls", __FUNCTION__, *Error.GetLogString());
 						}
 						Promise->EmplaceValue();
 					});
@@ -878,7 +878,7 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceXbl::Checkout(FCommerceCheckout
 					if (FAILED(Result))
 					{
 						FOnlineError Error = Errors::FromHRESULT(Result);
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to show store UI. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to show store UI. Error %ls", __FUNCTION__, *Error.GetLogString());
 						Promise->EmplaceValue();
 						Op.SetError(MoveTemp(Error));
 						return Future;
@@ -893,7 +893,7 @@ TOnlineAsyncOpHandle<FCommerceCheckout> FCommerceXbl::Checkout(FCommerceCheckout
 						if (FAILED(Result))
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to show store UI. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to show store UI. Error %ls", __FUNCTION__, *Error.GetLogString());
 							Op.SetError(MoveTemp(Error));
 							return;
 						}
@@ -954,13 +954,13 @@ TOnlineAsyncOpHandle<FCommerceRedeemEntitlement> FCommerceXbl::RedeemEntitlement
 							if (FAILED(Result))
 							{
 								FOnlineError Error = Errors::FromHRESULT(Result);
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed redeem entitlement. Error %s"), __FUNCTION__, *Error.GetLogString());
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed redeem entitlement. Error %ls", __FUNCTION__, *Error.GetLogString());
 								Op->SetError(MoveTemp(Error));
 							}
 						}
 						else
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Opertion removed before async return."), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Opertion removed before async return.", __FUNCTION__);
 						}
 						Promise->EmplaceValue();
 						delete Block;
@@ -981,7 +981,7 @@ TOnlineAsyncOpHandle<FCommerceRedeemEntitlement> FCommerceXbl::RedeemEntitlement
 				{
 					Promise->EmplaceValue();
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed redeem entitlement. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed redeem entitlement. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return Future;
 				}
@@ -996,7 +996,7 @@ void FCommerceXbl::CleanupContextHandles()
 {
 	FScopeLock ScopeLock(&StoreContextsLock);
 
-	UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Closing all context handles"), __FUNCTION__);
+	UE_LOGF(LogOnlineServices, Verbose, "[%s]: Closing all context handles", __FUNCTION__);
 
 	for (TPair<FGDKUserHandle, XStoreContextHandle>& Entry : StoreContexts)
 	{

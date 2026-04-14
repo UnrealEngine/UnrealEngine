@@ -245,7 +245,7 @@ TSharedPtr<SWidget> FVariantManagerStructPropertyNode::GetPropertyValueWidget()
 {
 	if (PropertyValues.Num() < 1)
 	{
-		UE_LOG(LogVariantManager, Error, TEXT("PropertyNode has no UPropertyValues!"));
+		UE_LOGF(LogVariantManager, Error, "PropertyNode has no UPropertyValues!");
 		return SNew(SBox);
 	}
 
@@ -256,13 +256,13 @@ TSharedPtr<SWidget> FVariantManagerStructPropertyNode::GetPropertyValueWidget()
 	{
 		if (!PropertyValue.IsValid())
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("PropertyValue was invalid!"));
+			UE_LOGF(LogVariantManager, Error, "PropertyValue was invalid!");
 			return SNew(SBox);
 		}
 
 		if (PropertyValue.Get()->GetPropertyPathHash() != FirstPropHash)
 		{
-			UE_LOG(LogVariantManager, Error, TEXT("A PropertyNode's PropertyValue array describes properties with different paths!"));
+			UE_LOGF(LogVariantManager, Error, "A PropertyNode's PropertyValue array describes properties with different paths!");
 			return SNew(SBox);
 		}
 	}
@@ -496,7 +496,7 @@ void FVariantManagerStructPropertyNode::OnFloatPropCommitted(double InValue, ETe
 		break;
 	}
 	default:
-		UE_LOG(LogVariantManager, Error, TEXT("Float property has unhandled size %d!"), RecordedElementSize );
+		UE_LOGF(LogVariantManager, Error, "Float property has unhandled size %d!", RecordedElementSize );
 		return;
 	}
 
@@ -565,7 +565,7 @@ void FVariantManagerStructPropertyNode::OnSignedPropCommitted(int64 InValue, ETe
 		break;
 	}
 	default:
-		UE_LOG(LogVariantManager, Error, TEXT("Signed int property has unhandled size %d!"), Size);
+		UE_LOGF(LogVariantManager, Error, "Signed int property has unhandled size %d!", Size);
 		return;
 	}
 
@@ -634,7 +634,7 @@ void FVariantManagerStructPropertyNode::OnUnsignedPropCommitted(uint64 InValue, 
 		break;
 	}
 	default:
-		UE_LOG(LogVariantManager, Error, TEXT("Unsigned int property has unhandled size %d!"), Size);
+		UE_LOGF(LogVariantManager, Error, "Unsigned int property has unhandled size %d!", Size);
 		return;
 	}
 

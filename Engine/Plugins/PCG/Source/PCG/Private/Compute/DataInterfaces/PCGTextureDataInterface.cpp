@@ -265,7 +265,7 @@ bool UPCGTextureDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBi
 		{
 			if (BindingInfos[BindingIndex].Filter != Filter)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Encountered multiple unique texture filters on texture data interface: '%s'. Only the first will be used."), *GetOutputPinLabel().ToString());
+				UE_LOGF(LogPCG, Warning, "Encountered multiple unique texture filters on texture data interface: '%ls'. Only the first will be used.", *GetOutputPinLabel().ToString());
 			}
 		}
 	}
@@ -288,7 +288,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 
 		if (!ensure(TextureData))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Unsupported data type encountered by texture data interface: '%s'"), TaggedData.Data ? *TaggedData.Data->GetName() : TEXT("NULL"));
+			UE_LOGF(LogPCG, Error, "Unsupported data type encountered by texture data interface: '%ls'", TaggedData.Data ? *TaggedData.Data->GetName() : TEXT("NULL"));
 			continue;
 		}
 
@@ -303,7 +303,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Texture data interface on pin '%s' received too many textures to bind. Only the first %d textures will be bound."),
+				UE_LOGF(LogPCG, Warning, "Texture data interface on pin '%ls' received too many textures to bind. Only the first %d textures will be bound.",
 					*GetDownstreamInputPinLabelAliases()[0].ToString(),
 					PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS);
 				continue;
@@ -344,7 +344,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("Texture data interface on pin '%s' received too many texture UAVs to bind. Only the first %d texture UAVs will be bound."),
+				UE_LOGF(LogPCG, Warning, "Texture data interface on pin '%ls' received too many texture UAVs to bind. Only the first %d texture UAVs will be bound.",
 					*GetOutputPinLabel().ToString(),
 					PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS);
 				continue;
@@ -378,7 +378,7 @@ bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationDa
 	{
 		if (!BindingInfo.IsValid())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("FPCGTextureDataProviderProxy invalid due to invalid texture binding."));
+			UE_LOGF(LogPCG, Warning, "FPCGTextureDataProviderProxy invalid due to invalid texture binding.");
 			return false;
 		}
 	}
@@ -387,7 +387,7 @@ bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationDa
 	{
 		if (!BindingInfos.IsValidIndex(TextureInfo.BindingIndex) || TextureInfo.SliceIndex < 0)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("FPCGTextureDataProviderProxy invalid due to invalid binding indices."));
+			UE_LOGF(LogPCG, Warning, "FPCGTextureDataProviderProxy invalid due to invalid binding indices.");
 			return false;
 		}
 	}
@@ -575,7 +575,7 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 		UPCGTextureDataProvider* DataProvider = DataProviderWeakPtr.Get();
 		if (!DataProvider)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGTextureDataProvider object to pass back buffer handle."));
+			UE_LOGF(LogPCG, Error, "Could not resolve UPCGTextureDataProvider object to pass back buffer handle.");
 			return;
 		}
 

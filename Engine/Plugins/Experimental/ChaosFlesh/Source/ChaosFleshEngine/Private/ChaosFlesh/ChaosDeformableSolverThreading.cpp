@@ -17,7 +17,7 @@ FAutoConsoleTaskPriority CChaos_FParallelDeformableTaskPriority(
 
 void FParallelDeformableTask::DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	UE_LOG(LogChaosDeformableSolverThreading, Verbose, TEXT("FDeformableTickFunction::ExecuteTick"));
+	UE_LOGF(LogChaosDeformableSolverThreading, Verbose, "FDeformableTickFunction::ExecuteTick");
 	if (DeformableSolverComponent)
 	{
 		DeformableSolverComponent->Simulate(DeltaTime);
@@ -41,7 +41,7 @@ ESubsequentsMode::Type FParallelDeformableTask::GetSubsequentsMode()
 
 void FDeformableEndTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	UE_LOG(LogChaosDeformableSolverThreading, Verbose, TEXT("FDeformableTickFunction::ExecuteTick"));
+	UE_LOGF(LogChaosDeformableSolverThreading, Verbose, "FDeformableTickFunction::ExecuteTick");
 
 	if (DeformableSolverComponent)
 	{

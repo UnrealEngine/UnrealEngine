@@ -16,7 +16,7 @@ FTestEnsureScope::FTestEnsureScope()
 : FEnsureScope(
 	[](const FEnsureHandlerArgs& Args)
 	{
-		UE_LOG(LogNetworkAutomationTest, Display, TEXT("Ensure condition failed: %hs\n%s\n"), Args.Expression, Args.Message);
+		UE_LOGF(LogNetworkAutomationTest, Display, "Ensure condition failed: %s\n%ls\n", Args.Expression, Args.Message);
 		return true;
 	}
   )
@@ -66,7 +66,7 @@ FTestMessageLog::FTestMessageLog(FNetworkAutomationTestSuiteFixture& InTest, ELo
 {
 }
 
-#define UE_TEST_MESSAGE_LOG_(Verbosity) UE_LOG(LogNetworkAutomationTest, Verbosity, TEXT("TestCase %ls: %ls"), Test.GetName(), Message.C_Str())
+#define UE_TEST_MESSAGE_LOG_(Verbosity) UE_LOGF(LogNetworkAutomationTest, Verbosity, "TestCase %ls: %ls", Test.GetName(), Message.C_Str())
 
 FTestMessageLog::~FTestMessageLog()
 {

@@ -30,7 +30,7 @@ static void DisplayCriticalWarningMessage(const FText& InMessage)
 	Info.ExpireDuration = 5.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG(LogGeometry, Warning, TEXT("%s"), *InMessage.ToString());
+	UE_LOGF(LogGeometry, Warning, "%ls", *InMessage.ToString());
 }
 }
 
@@ -104,7 +104,7 @@ bool USkeletalMeshReadOnlyToolTarget::CommitMaterialSetUpdate(USkeletalMesh* Ske
 
 	if (SkeletalMeshIn->GetPathName().StartsWith(TEXT("/Engine/")))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("CANNOT MODIFY BUILT-IN ENGINE ASSET %s"), *SkeletalMeshIn->GetPathName());
+		UE_LOGF(LogTemp, Warning, "CANNOT MODIFY BUILT-IN ENGINE ASSET %ls", *SkeletalMeshIn->GetPathName());
 		return false;
 	}
 

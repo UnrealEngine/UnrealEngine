@@ -98,7 +98,7 @@ bool FWebMVideoDecoder::InitializeInternal(FString InCodecName)
 	}
 	else
 	{
-		UE_LOG(LogWebMMedia, Display, TEXT("Unsupported video codec: %s"), *InCodecName);
+		UE_LOGF(LogWebMMedia, Display, "Unsupported video codec: %ls", *InCodecName);
 		Codec = ECodec::Unknown;
 		return false;
 	}
@@ -153,7 +153,7 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, 
 		{
 			if (VideoFrame->CodecName.IsEmpty())
 			{
-				UE_LOG(LogWebMMedia, Display, TEXT("No codec specified to initialize the codec lazily"));
+				UE_LOGF(LogWebMMedia, Display, "No codec specified to initialize the codec lazily");
 				Samples.ReportVideoDecodingError(TEXT("No codec specified to initialize the codec lazily"));
 				return;
 			}
@@ -162,7 +162,7 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, 
 		{
 			if (!CreateDecoder(VideoFrame->CodecName))
 			{
-				UE_LOG(LogWebMMedia, Display, TEXT("Failed to create codec lazily"));
+				UE_LOGF(LogWebMMedia, Display, "Failed to create codec lazily");
 				Samples.ReportVideoDecodingError(TEXT("Failed to create codec lazily"));
 				return;
 			}
@@ -181,7 +181,7 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, 
 
 		if (vpx_codec_decode(&Context, VideoFrame->Data.GetData(), VideoFrame->Data.Num(), nullptr, 0) != 0)
 		{
-			UE_LOG(LogWebMMedia, Display, TEXT("Error decoding video frame"));
+			UE_LOGF(LogWebMMedia, Display, "Error decoding video frame");
 			Samples.ReportVideoDecodingError(TEXT("Error decoding video frame"));
 			return;
 		}
@@ -192,7 +192,7 @@ void FWebMVideoDecoder::DoDecodeVideoFrames(const TArray<TSharedPtr<FWebMFrame, 
 			// We only handle 8 bit bitdepth for now.
 			if (Image->bit_depth > 8)
 			{
-				UE_LOG(LogWebMMedia, Display, TEXT("%d bit video frames are not supported"), Image->bit_depth);
+				UE_LOGF(LogWebMMedia, Display, "%d bit video frames are not supported", Image->bit_depth);
 				Samples.ReportVideoDecodingError(FString::Printf(TEXT("%d bit video frames are not supported"), Image->bit_depth));
 				return;
 			}

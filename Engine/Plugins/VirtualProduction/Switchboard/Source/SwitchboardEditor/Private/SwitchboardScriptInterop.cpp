@@ -143,7 +143,7 @@ TFuture<FSwitchboardVerifyResult> FSwitchboardVerifyResult::RunVerify(FStringVie
 
 			if (!FPaths::FileExists(Verify.PythonExe))
 			{
-				UE_LOG(LogSwitchboardPlugin, Log, TEXT("RunVerify: Python interpreter not found: %s"), *Verify.PythonExe);
+				UE_LOGF(LogSwitchboardPlugin, Log, "RunVerify: Python interpreter not found: %ls", *Verify.PythonExe);
 				Result.Summary = FSwitchboardVerifyResult::ESummary::InterpreterMissing;
 				return Result;
 			}
@@ -152,7 +152,7 @@ TFuture<FSwitchboardVerifyResult> FSwitchboardVerifyResult::RunVerify(FStringVie
 			const FString Args = FString::Printf(TEXT("\"%s\" verify --output-json"), *SbSetupPath);
 			if (!Verify.Run(Args))
 			{
-				UE_LOG(LogSwitchboardPlugin, Log, TEXT("RunVerify: Failed to launch: \"%s\" %s"),
+				UE_LOGF(LogSwitchboardPlugin, Log, "RunVerify: Failed to launch: \"%ls\" %ls",
 					*Verify.PythonExe, *Args);
 				Result.Summary = FSwitchboardVerifyResult::ESummary::LaunchFailed;
 				return Result;
@@ -172,7 +172,7 @@ TFuture<FSwitchboardVerifyResult> FSwitchboardVerifyResult::RunVerify(FStringVie
 					}
 					else
 					{
-						UE_LOG(LogSwitchboardPlugin, Warning, TEXT("RunVerify: Exceeded timeout"));
+						UE_LOGF(LogSwitchboardPlugin, Warning, "RunVerify: Exceeded timeout");
 						FPlatformProcess::TerminateProc(Verify.ProcHandle);
 						Result.Summary = FSwitchboardVerifyResult::ESummary::Timeout;
 						return Result;
@@ -185,7 +185,7 @@ TFuture<FSwitchboardVerifyResult> FSwitchboardVerifyResult::RunVerify(FStringVie
 
 			if (ReturnCode != 0)
 			{
-				UE_LOG(LogSwitchboardPlugin, Warning, TEXT("RunVerify: Returned non-zero exit status %d"), ReturnCode.GetValue());
+				UE_LOGF(LogSwitchboardPlugin, Warning, "RunVerify: Returned non-zero exit status %d", ReturnCode.GetValue());
 				Result.Summary = FSwitchboardVerifyResult::ESummary::UnexpectedExitStatus;
 				Result.Log = StdoutSV;
 				return Result;
@@ -203,21 +203,21 @@ void FSwitchboardVerifyResult::SetFromJson(FStringView JsonSV)
 	TSharedPtr< FJsonObject > JsonObject;
 	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || !JsonObject.IsValid())
 	{
-		UE_LOG(LogSwitchboardPlugin, Warning, TEXT("FSwitchboardVerifyResult::SetFromJson: Couldn't deserialize"));
+		UE_LOGF(LogSwitchboardPlugin, Warning, "FSwitchboardVerifyResult::SetFromJson: Couldn't deserialize");
 		this->Summary = ESummary::InvalidOutput;
 		return;
 	}
 
 	if (!JsonObject->TryGetStringField(TEXT("log"), this->Log))
 	{
-		UE_LOG(LogSwitchboardPlugin, Error, TEXT("FSwitchboardVerifyResult: 'log' field missing"));
+		UE_LOGF(LogSwitchboardPlugin, Error, "FSwitchboardVerifyResult: 'log' field missing");
 		this->Log.Empty();
 	}
 
 	bool bSuccess = false;
 	if (!JsonObject->TryGetBoolField(TEXT("success"), bSuccess))
 	{
-		UE_LOG(LogSwitchboardPlugin, Error, TEXT("FSwitchboardVerifyResult: 'success' field missing"));
+		UE_LOGF(LogSwitchboardPlugin, Error, "FSwitchboardVerifyResult: 'success' field missing");
 		this->Summary = ESummary::InvalidOutput;
 		return;
 	}

@@ -326,7 +326,7 @@ void ULandscapeWeightTextureBackedRenderTarget::CopyToInternalTexture()
 	}
 	else
 	{
-		UE_LOG(LogLandscapePatch, Error, TEXT("Couldn't copy render target to internal texture: %s"), *ErrorMessage.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "Couldn't copy render target to internal texture: %ls", *ErrorMessage.ToString());
 	}
 #endif // WITH_EDITOR
 }
@@ -493,7 +493,7 @@ void ULandscapeHeightTextureBackedRenderTarget::CopyToInternalTexture()
 	}
 	else
 	{
-		UE_LOG(LogLandscapePatch, Error, TEXT("Couldn't copy render target to internal texture: %s"), *ErrorMessage.ToString());
+		UE_LOGF(LogLandscapePatch, Error, "Couldn't copy render target to internal texture: %ls", *ErrorMessage.ToString());
 	}
 #endif // WITH_EDITOR
 }

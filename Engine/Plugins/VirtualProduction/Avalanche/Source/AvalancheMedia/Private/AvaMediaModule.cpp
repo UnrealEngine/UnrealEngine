@@ -175,7 +175,7 @@ void FAvaMediaModule::StartupModule()
 		if (IConsoleVariable* AllowThrottling = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.bAllowThrottling")))
 		{
 			AllowThrottling->Set(0);
-			UE_LOG(LogAvaMedia, Log, TEXT("Setting Slate.bAllowThrottling to false."));
+			UE_LOGF(LogAvaMedia, Log, "Setting Slate.bAllowThrottling to false.");
 		}
 	}
 
@@ -338,7 +338,7 @@ void FAvaMediaModule::LaunchGameModeLocalPlaybackServer()
 	if (!IsPlaybackClientStarted())
 	{
 		// For now, we issue an error.
-		UE_LOG(LogAvaMedia, Error, TEXT("Playback Client must be started prior to starting a local playback server."));
+		UE_LOGF(LogAvaMedia, Error, "Playback Client must be started prior to starting a local playback server.");
 		return;
 
 		// TODO: We could automatically start the playback client.
@@ -373,7 +373,7 @@ void FAvaMediaModule::StopGameModeLocalPlaybackServer()
 	if (LocalPlaybackServerProcess.IsValid() && LocalPlaybackServerProcess->IsLaunched())
 	{
 		LocalPlaybackServerProcess->Stop();
-		UE_LOG(LogAvaMedia, Log, TEXT("Local playback server has been stopped."));
+		UE_LOGF(LogAvaMedia, Log, "Local playback server has been stopped.");
 	}
 
 	LocalPlaybackServerProcess.Reset();
@@ -508,13 +508,13 @@ void FAvaMediaModule::PostEngineInit()
 	{
 		if (bIsGameMode)
 		{
-			UE_LOG(LogAvaMedia, Log, TEXT("Auto start of Playback Client has been suppressed in game mode in favor of Playback Server."));
+			UE_LOGF(LogAvaMedia, Log, "Auto start of Playback Client has been suppressed in game mode in favor of Playback Server.");
 			bShouldStartClient = false; // In game mode, the client is suppressed.
 
 		}
 		else
 		{
-			UE_LOG(LogAvaMedia, Log, TEXT("Auto start of Playback Server has been suppressed in editor mode in favor of Playback Client."));
+			UE_LOGF(LogAvaMedia, Log, "Auto start of Playback Server has been suppressed in editor mode in favor of Playback Client.");
 			bShouldStartServer = false; // In editor mode, the server is suppressed.
 		}
 	}
@@ -595,7 +595,7 @@ void FAvaMediaModule::StartRundownServerCommand(const TArray<FString>& Args)
 {
 	if (RundownServer)
 	{
-		UE_LOG(LogAvaMedia, Log, TEXT("Rundown Server is already started."));
+		UE_LOGF(LogAvaMedia, Log, "Rundown Server is already started.");
 		return;
 	}
 
@@ -612,14 +612,14 @@ void FAvaMediaModule::StartRundownServerCommand(const TArray<FString>& Args)
 	RundownServer->Init(Args.Num() > 0 ? Args[0] : TEXT(""));
 	OnRundownServerStarted.Broadcast(RundownServer);
 
-	UE_LOG(LogAvaMedia, Log, TEXT("Rundown Server Started."));
+	UE_LOGF(LogAvaMedia, Log, "Rundown Server Started.");
 }
 
 void FAvaMediaModule::StopRundownServerCommand(const TArray<FString>& Args)
 {
 	if (RundownServer)
 	{
-		UE_LOG(LogAvaMedia, Log, TEXT("Stopping Rundown Server..."));
+		UE_LOGF(LogAvaMedia, Log, "Stopping Rundown Server...");
 		OnRundownServerStopping.Broadcast(RundownServer);
 	}
 	RundownServer.Reset();
@@ -630,7 +630,7 @@ void FAvaMediaModule::StartPlaybackServerCommand(const TArray<FString>& InArgs)
 	// Starting a playback server in the same process as playback client is forbidden.
 	if (AvaPlaybackClient)
 	{
-		UE_LOG(LogAvaMedia, Error, TEXT("A Playback Server can't be started in the same process as a Playback Client."));
+		UE_LOGF(LogAvaMedia, Error, "A Playback Server can't be started in the same process as a Playback Client.");
 		return;
 	}
 	
@@ -639,7 +639,7 @@ void FAvaMediaModule::StartPlaybackServerCommand(const TArray<FString>& InArgs)
 		AvaPlaybackServer = MakeShared<FAvaPlaybackServer>();
 		AvaPlaybackServer->Init(InArgs.Num() > 0 ? InArgs[0] : TEXT(""));
 		OnAvaPlaybackServerStarted.Broadcast();
-		UE_LOG(LogAvaMedia, Log, TEXT("Playback Server Started"));
+		UE_LOGF(LogAvaMedia, Log, "Playback Server Started");
 	}
 }
 
@@ -659,7 +659,7 @@ void FAvaMediaModule::StartPlaybackClientCommand(const TArray<FString>& InArgs)
 {
 	if (AvaPlaybackClient)
 	{
-		UE_LOG(LogAvaMedia, Log, TEXT("Playback client already started."));
+		UE_LOGF(LogAvaMedia, Log, "Playback client already started.");
 		return;
 	}
 	
@@ -677,11 +677,11 @@ void FAvaMediaModule::StartPlaybackClientCommand(const TArray<FString>& InArgs)
 	{
 		if (!bForce)
 		{
-			UE_LOG(LogAvaMedia, Error, TEXT("A playback client can't be started in the same process as a playback server."));
+			UE_LOGF(LogAvaMedia, Error, "A playback client can't be started in the same process as a playback server.");
 			return;
 		}
 
-		UE_LOG(LogAvaMedia, Warning, TEXT("Playback server has been stopped in editor mode in favor of playback client."));
+		UE_LOGF(LogAvaMedia, Warning, "Playback server has been stopped in editor mode in favor of playback client.");
 		StopPlaybackServer();
 
 		// Stopping the playback server requires a reload of the broadcast client config.
@@ -699,7 +699,7 @@ void FAvaMediaModule::StartPlaybackClientCommand(const TArray<FString>& InArgs)
 	AvaPlaybackClient = MakeShared<FAvaPlaybackClient>(this);
 	AvaPlaybackClient->Init();
 	OnAvaPlaybackClientStarted.Broadcast();
-	UE_LOG(LogAvaMedia, Log, TEXT("Playback client started"));
+	UE_LOGF(LogAvaMedia, Log, "Playback client started");
 }
 
 void FAvaMediaModule::StopPlaybackClientCommand(const TArray<FString>& InArgs)
@@ -716,7 +716,7 @@ void FAvaMediaModule::StartHttpPlaybackServerCommand(const TArray<FString>& InAr
 {
 	if (!AvaPlaybackServer.IsValid())
 	{
-		UE_LOG(LogAvaMedia, Error, TEXT("Playback Server must be started in order to start Http Playback Server."));
+		UE_LOGF(LogAvaMedia, Error, "Playback Server must be started in order to start Http Playback Server.");
 		return;
 	}
 	
@@ -734,7 +734,7 @@ void FAvaMediaModule::StartHttpPlaybackServerCommand(const TArray<FString>& InAr
 	{
 		const int32 Port = GetDefault<UAvaMediaSettings>()->HttpServerPort;
 		AvaPlaybackHttpPlaybackServer->Start(AvaPlaybackServer, Port);
-		UE_LOG(LogAvaMedia, Log, TEXT("Http Playback Server Started"));
+		UE_LOGF(LogAvaMedia, Log, "Http Playback Server Started");
 	}
 }
 
@@ -771,7 +771,7 @@ void FAvaMediaModule::HandleStatCommand(const TArray<FString>& InArgs)
 {
 	if (InArgs.IsEmpty())
 	{
-		UE_LOG(LogAvaMedia, Error, TEXT("Stat Command: No arguments specified."));
+		UE_LOGF(LogAvaMedia, Error, "Stat Command: No arguments specified.");
 		return;
 	}
 

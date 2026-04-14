@@ -8,7 +8,7 @@ void UCineSplineMetadata::InsertPoint(int32 Index, float Alpha, bool bClosedLoop
 {
 	if (Index < 0)
 	{
-		UE_LOG(LogCineSpline, Error, TEXT("InsertPoint - invalid Index: %d"), Index);
+		UE_LOGF(LogCineSpline, Error, "InsertPoint - invalid Index: %d", Index);
 		return;
 	}
 	Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
@@ -77,7 +77,7 @@ void UCineSplineMetadata::UpdatePoint(int32 Index, float Alpha, bool bClosedLoop
 	int32 NumPoints = FocalLength.Points.Num();
 	if (!FocalLength.Points.IsValidIndex(Index))
 	{
-		UE_LOG(LogCineSpline, Error, TEXT("UpdatePoint - invalid Index: %d"), Index);
+		UE_LOGF(LogCineSpline, Error, "UpdatePoint - invalid Index: %d", Index);
 		return;
 	}
 	Alpha = FMath::Clamp(Alpha, 0.f, 1.f);

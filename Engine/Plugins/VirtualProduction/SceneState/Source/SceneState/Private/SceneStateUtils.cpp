@@ -28,7 +28,7 @@ TArray<FStructView> GetStructViews(FInstancedStructContainer& InStructContainer,
 
 	if (!InStructContainer.IsValidIndex(InRange.Index) || !InStructContainer.IsValidIndex(InRange.GetLastIndex()))
 	{
-		UE_LOG(LogSceneState, Error, TEXT("GetStructViews failed. Range [%d, %d] out of bounds. Struct Container Num: %d")
+		UE_LOGF(LogSceneState, Error, "GetStructViews failed. Range [%d, %d] out of bounds. Struct Container Num: %d"
 			, InRange.Index
 			, InRange.GetLastIndex()
 			, InStructContainer.Num());
@@ -148,19 +148,19 @@ bool ReplaceObject(UObject*& InOutObject
 {
 	if (!InOuter)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("ReplaceObjectSafe did not take place (Context: %s). Outer is invalid."), InContextName);
+		UE_LOGF(LogSceneState, Error, "ReplaceObjectSafe did not take place (Context: %ls). Outer is invalid.", InContextName);
 		return false;
 	}
 
 	if (!InObjectName)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("ReplaceObjectSafe did not take place (Context: %s). Object Name is invalid."), InContextName);
+		UE_LOGF(LogSceneState, Error, "ReplaceObjectSafe did not take place (Context: %ls). Object Name is invalid.", InContextName);
 		return false;
 	}
 
 	if (InOutObject && InOutObject->GetName() != InObjectName)
 	{
-		UE_LOG(LogSceneState, Error, TEXT("ReplaceObjectSafe did not take place (Context: %s). Object Name '%s' does not match existing object name '%s'.")
+		UE_LOGF(LogSceneState, Error, "ReplaceObjectSafe did not take place (Context: %ls). Object Name '%ls' does not match existing object name '%ls'."
 			, InContextName
 			, InObjectName
 			, *InOutObject->GetName());
@@ -169,7 +169,7 @@ bool ReplaceObject(UObject*& InOutObject
 
 	if (InOutObject && InClass && InOutObject->GetClass() == InClass)
 	{
-		UE_LOG(LogSceneState, Log, TEXT("ReplaceObjectSafe did not take place (Context: %s). '%s' (%p) as is already of class %s.")
+		UE_LOGF(LogSceneState, Log, "ReplaceObjectSafe did not take place (Context: %ls). '%ls' (%p) as is already of class %ls."
 			, InContextName
 			, *InOutObject->GetName()
 			, InOutObject

@@ -201,7 +201,7 @@ private:
 
 	bool HandleBeforePopup(FString Url, FString Target)
 	{
-		UE_LOG(LogLoginFlow, Log, TEXT("HandleBeforePopup %s %s"), *Url, *Target);
+		UE_LOGF(LogLoginFlow, Log, "HandleBeforePopup %ls %ls", *Url, *Target);
 
 		// Chrome debug tools are allowed to open a popup window.
 		if(Url.Contains(TEXT("chrome-devtools")))
@@ -233,7 +233,7 @@ private:
 
 	void HandleLoadError()
 	{
-		UE_LOG(LogLoginFlow, Warning, TEXT("HandleLoadError"));
+		UE_LOGF(LogLoginFlow, Warning, "HandleLoadError");
 		//@todo: Should forward whatever info we can about the load error
 		ViewModel->HandleLoadError();
 		bEncounteredError = false;
@@ -241,7 +241,7 @@ private:
 
 	void HandleOverlayBrowserLoadError(TWeakPtr<IWebBrowserWindow> BrowserWindowPtr)
 	{
-		UE_LOG(LogLoginFlow, Warning, TEXT("HandleOverlayBrowserLoadError"));
+		UE_LOGF(LogLoginFlow, Warning, "HandleOverlayBrowserLoadError");
 
 		TSharedPtr<IWebBrowserWindow> WebBrowserWindow = BrowserWindowPtr.Pin();
 		if (WebBrowserWindow->IsValid() && !WebBrowserWindow->IsClosing())
@@ -254,7 +254,7 @@ private:
 
 	bool HandleLoadUrl(const FString& Method, const FString& Url, FString& OutResponse)
 	{
-		//UE_LOG(LogLoginFlow, Log, TEXT("HandleLoadUrl %s %s"), *Method, *Url);
+		//UE_LOGF(LogLoginFlow, Log, "HandleLoadUrl %ls %ls", *Method, *Url);
 		return false;
 	}
 
@@ -263,7 +263,7 @@ private:
 		#if (0) // HandleBrowserBeforeBrowse seems to do all that is required atm
 		{
 			FString CurrentURL = MainBrowser->GetUrl();
-			UE_LOG(LogLoginFlow, Log, TEXT("HandleBrowserUrlChanged Current: %s New: %s"), *CurrentURL, *Url.ToString());
+			UE_LOGF(LogLoginFlow, Log, "HandleBrowserUrlChanged Current: %ls New: %ls", *CurrentURL, *Url.ToString());
 
 			ViewModel->HandleBrowserUrlChanged(Url);
 		}
@@ -272,7 +272,7 @@ private:
 
 	bool HandleBrowserCloseWindow(const TWeakPtr<IWebBrowserWindow>& BrowserWindowPtr)
 	{
-		UE_LOG(LogLoginFlow, Log, TEXT("HandleBrowserCloseWindow"));
+		UE_LOGF(LogLoginFlow, Log, "HandleBrowserCloseWindow");
 
 		TSharedPtr<IWebBrowserWindow> BrowserWindow = BrowserWindowPtr.Pin();
 		if(BrowserWindow.IsValid())
@@ -317,7 +317,7 @@ private:
 
 	bool HandleBrowserCreateWindow(const TWeakPtr<IWebBrowserWindow>& NewBrowserWindow, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
 	{
-		UE_LOG(LogLoginFlow, Log, TEXT("HandleBrowserCreateWindow"));
+		UE_LOGF(LogLoginFlow, Log, "HandleBrowserCreateWindow");
 
 		TSharedPtr<IWebBrowserPopupFeatures> PopupFeaturesSP = PopupFeatures.Pin();
 		check(PopupFeatures.IsValid())
@@ -435,7 +435,7 @@ private:
 
 	bool HandleBrowserBeforeBrowse(const FString& Url, const FWebNavigationRequest& Request)
 	{
-		UE_LOG(LogLoginFlow, Log, TEXT("HandleBrowserBeforeBrowse Main:%d Redirect:%d URL: %s"), Request.bIsMainFrame, Request.bIsRedirect, *Url);
+		UE_LOGF(LogLoginFlow, Log, "HandleBrowserBeforeBrowse Main:%d Redirect:%d URL: %ls", Request.bIsMainFrame, Request.bIsRedirect, *Url);
 		return ViewModel->HandleBeforeBrowse(Url);
 	}
 

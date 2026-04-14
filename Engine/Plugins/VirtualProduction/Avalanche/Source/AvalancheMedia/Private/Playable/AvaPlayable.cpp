@@ -121,7 +121,7 @@ UAvaPlayable* UAvaPlayable::Create(UObject* InOuter, const FPlayableCreationInfo
 		// For the moment, remote outputs will be ignored.
 		if (UE::AvaMedia::PlayableUtils::HasRemotePlay(Broadcast, InPlayableInfo.ChannelName))
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Forked Channels with both local and remote outputs are not supported in this version. Only local instance will be created."));
+			UE_LOGF(LogAvaPlayable, Error, "Forked Channels with both local and remote outputs are not supported in this version. Only local instance will be created.");
 		}
 		
 		NewPlayable = CreateLocalPlayable(InOuter, InPlayableInfo);
@@ -158,8 +158,8 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 		|| PlayableStatus == EAvaPlayableStatus::Error
 		|| PlayableStatus == EAvaPlayableStatus::Unloaded)
 	{
-		UE_LOG(LogAvaPlayable, Verbose,
-			TEXT("%s Playable {%s} -> Discarding Sequence Command: {%s}."),
+		UE_LOGF(LogAvaPlayable, Verbose,
+			"%ls Playable {%ls} -> Discarding Sequence Command: {%ls}.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *GetPrettySequenceCommandInfo(InAnimAction, InAnimPlaySettings));
 	
 		// Discard the command
@@ -170,8 +170,8 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 	// If not visible, the components are not yet added to the world and animations won't execute.
 	if (PlayableStatus != EAvaPlayableStatus::Visible)
 	{
-		UE_LOG(LogAvaPlayable, Verbose,
-			TEXT("%s Playable {%s} -> ReQueueing Sequence Command: {%s}."),
+		UE_LOGF(LogAvaPlayable, Verbose,
+			"%ls Playable {%ls} -> ReQueueing Sequence Command: {%ls}.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *GetPrettySequenceCommandInfo(InAnimAction, InAnimPlaySettings));
 		
 		// Keep the command in the queue for next tick.
@@ -198,8 +198,8 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 		return EAvaPlayableCommandResult::ErrorDiscard;
 	}
 
-	UE_LOG(LogAvaPlayable, Verbose,
-		TEXT("%s Playable {%s} -> Executing Sequence Command: {%s}."),
+	UE_LOGF(LogAvaPlayable, Verbose,
+		"%ls Playable {%ls} -> Executing Sequence Command: {%ls}.",
 		*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *GetPrettySequenceCommandInfo(InAnimAction, InAnimPlaySettings));
 
 	bool bFoundPreviewMark = false;
@@ -242,7 +242,7 @@ EAvaPlayableCommandResult UAvaPlayable::ExecuteAnimationCommand(EAvaPlaybackAnim
 		{
 			return FString::Printf(TEXT("%s' ('%s')"), *InSequence->GetLabel().ToString(), *InSequence->GetName());
 		});		
-		UE_LOG(LogAvaPlayable, Warning , TEXT("Failed to Preview Sequence. Preview Mark was not found in any sequences: %s.") , *SequenceList);
+		UE_LOGF(LogAvaPlayable, Warning , "Failed to Preview Sequence. Preview Mark was not found in any sequences: %ls." , *SequenceList);
 	}
 	
 	return EAvaPlayableCommandResult::Executed;
@@ -257,7 +257,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 		|| PlayableStatus == EAvaPlayableStatus::Unloaded)
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Discarding RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> Discarding RC Update.", *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
 		// Discard the command
 		return EAvaPlayableCommandResult::ErrorDiscard;
@@ -268,7 +268,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	if (PlayableStatus != EAvaPlayableStatus::Visible)
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> ReQueueing RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> ReQueueing RC Update.", *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
 		// Keep the command in the queue for next tick.
 		return EAvaPlayableCommandResult::KeepPending;
@@ -285,8 +285,8 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	{
 		const bool bIsRemoteControlPresetExpectedToBePresent = Scene->IsRemoteControlPresetExpectedToBePresent();
 
-		UE_CLOG(bIsRemoteControlPresetExpectedToBePresent, LogAvaPlayable, Error,
-			TEXT("Remote Control command for asset \"%s\": Remote Control Preset is null."),
+		UE_CLOGF(bIsRemoteControlPresetExpectedToBePresent, LogAvaPlayable, Error,
+			"Remote Control command for asset \"%ls\": Remote Control Preset is null.",
 			*GetSourceAssetPath().ToString());
 
 		return bIsRemoteControlPresetExpectedToBePresent
@@ -295,7 +295,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	}
 
 	using namespace UE::AvaPlayable::Private;
-	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Executing RC Update."), *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
+	UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> Executing RC Update.", *GetBriefFrameInfo(), *GetPrettyPlayableInfo(this));
 
 #if WITH_EDITOR
 	extern ENGINE_API bool GFlushRenderingCommandsOnPreEditChange;
@@ -399,7 +399,7 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 				if (bBehaviorsEnabled)
 				{
 					GetEntitiesControlledByController(RemoteControlPreset, Controller, AppliedOrIgnoredEntities);
-					UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s} -> Updating Controller %s (with behaviors)."),
+					UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls} -> Updating Controller %ls (with behaviors).",
 						*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this), *Controller->DisplayName.ToString());
 				}
 			}
@@ -498,7 +498,7 @@ bool UAvaPlayable::InitPlayable(const FPlayableCreationInfo& InPlayableInfo)
 	}
 	
 	// Currently, playables must have a playable group otherwise they are unplayable.
-	UE_LOG(LogAvaPlayable, Error, TEXT("Failed to create or acquire a playable group for \"%s\". Playable will be discarded."), *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
+	UE_LOGF(LogAvaPlayable, Error, "Failed to create or acquire a playable group for \"%ls\". Playable will be discarded.", *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
 	return false;
 }
 
@@ -507,7 +507,7 @@ void UAvaPlayable::HandleOnSequenceStarted(UAvaSequencePlayer* InSequencePlayer,
 	if (HasSequence(InSequence))
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s}: Sequence {%s} started."),
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls}: Sequence {%ls} started.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this),  *GetPrettySequenceInfo(InSequence));
 		OnSequenceEventDelegate.Broadcast(this, InSequence->GetLabel(), EAvaPlayableSequenceEventType::Started);
 	}
@@ -518,7 +518,7 @@ void UAvaPlayable::HandleOnSequencePaused(UAvaSequencePlayer* InSequencePlayer, 
 	if (HasSequence(InSequence))
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s}: Sequence {%s} paused."),
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls}: Sequence {%ls} paused.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this),  *GetPrettySequenceInfo(InSequence));
 		OnSequenceEventDelegate.Broadcast(this, InSequence->GetLabel(), EAvaPlayableSequenceEventType::Paused);
 	}
@@ -529,7 +529,7 @@ void UAvaPlayable::HandleOnSequenceFinished(UAvaSequencePlayer* InSequencePlayer
 	if (HasSequence(InSequence))
 	{
 		using namespace UE::AvaPlayable::Private;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable {%s}: Sequence {%s} finished."),
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable {%ls}: Sequence {%ls} finished.",
 			*GetBriefFrameInfo(), *GetPrettyPlayableInfo(this),  *GetPrettySequenceInfo(InSequence));
 		OnSequenceEventDelegate.Broadcast(this, InSequence->GetLabel(), EAvaPlayableSequenceEventType::Finished);
 	}
@@ -542,7 +542,7 @@ UAvaPlayable* UAvaPlayable::CreateLocalPlayable(UObject* InOuter, const FPlayabl
 	case EMotionDesignAssetType::World:
 		return NewObject<UAvaPlayableLevelStreaming>(InOuter ? InOuter : GEngine);
 	default:
-		UE_LOG(LogAvaPlayable, Error, TEXT("Asset \"%s\" is an unsupported type."), *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
+		UE_LOGF(LogAvaPlayable, Error, "Asset \"%ls\" is an unsupported type.", *InPlayableInfo.SourceAsset.ToSoftObjectPath().ToString());
 		return nullptr;
 	}
 }

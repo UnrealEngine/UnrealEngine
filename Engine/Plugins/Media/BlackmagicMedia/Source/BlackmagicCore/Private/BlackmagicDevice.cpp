@@ -161,7 +161,7 @@ namespace BlackmagicDesign
 						}
 						else
 						{
-							UE_LOG(LogBlackmagicCore, Error,TEXT("The channel options are not compatible with the already defined options for channel '%d'."), ChannelInfo.DeviceIndex);
+							UE_LOGF(LogBlackmagicCore, Error,"The channel options are not compatible with the already defined options for channel '%d'.", ChannelInfo.DeviceIndex);
 							Callback->OnInitializationCompleted(false);
 						}
 					}
@@ -300,7 +300,7 @@ namespace BlackmagicDesign
 						}
 						else
 						{
-							UE_LOG(LogBlackmagicCore, Error,TEXT("The channel options are not compatible with the already defined options for channel '%d'."), ChannelInfo.DeviceIndex);
+							UE_LOGF(LogBlackmagicCore, Error,"The channel options are not compatible with the already defined options for channel '%d'.", ChannelInfo.DeviceIndex);
 							Callback->OnInitializationCompleted(false);
 						}
 					}

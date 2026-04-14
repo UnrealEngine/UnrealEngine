@@ -57,7 +57,7 @@ void USceneStateObject::Setup()
 
 	if (!TemplateData)
 	{
-		UE_LOG(LogSceneState, Warning, TEXT("[%s] did not find a valid template data object. Scene State will not execute in this instance."), *GetFullName());
+		UE_LOGF(LogSceneState, Warning, "[%ls] did not find a valid template data object. Scene State will not execute in this instance.", *GetFullName());
 		return;
 	}
 

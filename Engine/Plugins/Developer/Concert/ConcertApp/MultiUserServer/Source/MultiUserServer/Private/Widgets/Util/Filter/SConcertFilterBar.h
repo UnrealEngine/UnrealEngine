@@ -99,7 +99,7 @@ namespace UE::MultiUserServer
 		{
 			Super::PopulateCommonFilterSections(InMenu);
 
-			UE_CLOG(this->AllFilterCategories.Num() > 1, LogConcert, Warning, TEXT("This widget is designed for uncategorisied filters"));
+			UE_CLOGF(this->AllFilterCategories.Num() > 1, LogConcert, Warning, "This widget is designed for uncategorisied filters");
 			FToolMenuSection& Section = InMenu->AddSection("BasicFilterBarFiltersMenu");
 			for (const TSharedRef<FFilterBase<TFilterType>>& Filter : this->AllFrontendFilters)
 			{

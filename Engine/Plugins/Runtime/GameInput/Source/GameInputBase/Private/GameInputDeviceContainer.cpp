@@ -70,8 +70,8 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors()
 
 void FGameInputDeviceContainer::RecreateDeviceProcessors(const GameInputKind InAllowedGameInputKinds)
 {
-	UE_CLOG(AllowedGameInputKinds != InAllowedGameInputKinds,
-		LogGameInput, Log, TEXT("[%hs] Recreating device processors with new allowance. Changing from %s to %s"),
+	UE_CLOGF(AllowedGameInputKinds != InAllowedGameInputKinds,
+		LogGameInput, Log, "[%s] Recreating device processors with new allowance. Changing from %ls to %ls",
 		__func__, *UE::GameInput::LexToString(AllowedGameInputKinds), *UE::GameInput::LexToString(InAllowedGameInputKinds));
 	
 	AllowedGameInputKinds = InAllowedGameInputKinds;
@@ -332,7 +332,7 @@ const GameInputKind FGameInputDeviceContainer::ProcessInput(IGameInput* GameInpu
 		LastReadingTimestamp = LastReading->GetTimestamp();
 	}
 
-	UE_CLOG(NumReadingsProcessed > 0, LogGameInput, VeryVerbose, TEXT("Processed '%d' GameInput readings off the input stack for device: %s"), NumReadingsProcessed, *UE::GameInput::LexToString(Device));
+	UE_CLOGF(NumReadingsProcessed > 0, LogGameInput, VeryVerbose, "Processed '%d' GameInput readings off the input stack for device: %ls", NumReadingsProcessed, *UE::GameInput::LexToString(Device));
 
 	return OutProcessedInputKinds;
 }

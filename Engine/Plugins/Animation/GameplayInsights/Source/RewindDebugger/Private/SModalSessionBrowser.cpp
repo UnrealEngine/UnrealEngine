@@ -206,12 +206,12 @@ SModalSessionBrowser::FTraceSessionInfo SModalSessionBrowser::GetSelectedTraceIn
 		}
 		else
 		{
-			UE_LOG(LogSessionBrowser, Error, TEXT("Selected session [%s] is no longer available"), *CurrentTraceSessionSelected.ToString())
+			UE_LOGF(LogSessionBrowser, Error, "Selected session [%ls] is no longer available", *CurrentTraceSessionSelected.ToString())
 		}
 	}
 	else
 	{
-		UE_LOG(LogSessionBrowser, Error, TEXT("Selected session [%s] is invalid"), *CurrentTraceSessionSelected.ToString())
+		UE_LOGF(LogSessionBrowser, Error, "Selected session [%ls] is invalid", *CurrentTraceSessionSelected.ToString())
 	}
 
 	return FTraceSessionInfo();
@@ -242,7 +242,7 @@ void SModalSessionBrowser::UpdateCurrentSessionInfoMap()
 
 	if (!StoreClient)
 	{
-		UE_LOG(LogSessionBrowser, Error, TEXT("Failed to connect to trace store at [%s]"), *CurrentTraceStoreAddress)
+		UE_LOGF(LogSessionBrowser, Error, "Failed to connect to trace store at [%ls]", *CurrentTraceStoreAddress)
 		return;
 	}
 

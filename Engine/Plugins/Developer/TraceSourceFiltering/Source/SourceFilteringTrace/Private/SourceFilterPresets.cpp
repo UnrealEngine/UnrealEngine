@@ -40,7 +40,7 @@ void FSourceFilterPresets::ListAvailablePresets()
 	for (int32 AssetDataIndex = 0; AssetDataIndex < PresetAssetData.Num(); ++AssetDataIndex)
 	{
 		const FAssetData& AssetData = PresetAssetData[AssetDataIndex];
-		UE_LOG(SourceFilterPresets, Display, TEXT("[%i]: %s\n"), AssetDataIndex, *AssetData.GetExportTextName());
+		UE_LOGF(SourceFilterPresets, Display, "[%i]: %ls\n", AssetDataIndex, *AssetData.GetExportTextName());
 	}
 }
 
@@ -57,12 +57,12 @@ void FSourceFilterPresets::LoadPreset(const FSoftObjectPath& PresetPath)
 	{
 		FTraceSourceFiltering::Get().GetFilterCollection()->CopyData(Preset);
 
-		UE_LOG(SourceFilterPresets, Display, TEXT("Loaded Trace Source Filter preset: %s\n"), *PresetPath.ToString());
+		UE_LOGF(SourceFilterPresets, Display, "Loaded Trace Source Filter preset: %ls\n", *PresetPath.ToString());
 	}
 	else
 	{
 		// Unable to load
-		UE_LOG(SourceFilterPresets, Display, TEXT("Failed to find preset: %s\n"), *PresetPath.ToString());
+		UE_LOGF(SourceFilterPresets, Display, "Failed to find preset: %ls\n", *PresetPath.ToString());
 	}
 }
 
@@ -84,7 +84,7 @@ void FSourceFilterPresets::LoadPresetCommand(const TArray<FString>& Arguments)
 			}
 			else
 			{
-				UE_LOG(SourceFilterPresets, Display, TEXT("Invalid preset index\n"));
+				UE_LOGF(SourceFilterPresets, Display, "Invalid preset index\n");
 				ListAvailablePresets();
 			}
 		}
@@ -99,9 +99,6 @@ void FSourceFilterPresets::LoadPresetCommand(const TArray<FString>& Arguments)
 	}
 	else
 	{
-		UE_LOG(SourceFilterPresets, Display, TEXT("Expecting a single argument:\n")
-		TEXT("Integer: index of preset within Trace.ListPresets output\n")
-		TEXT("or\n")
-		TEXT("String: path to UTraceFilterCollection object\n"));
+		UE_LOGF(SourceFilterPresets, Display, "Expecting a single argument:\n" "Integer: index of preset within Trace.ListPresets output\n" "or\n" "String: path to UTraceFilterCollection object\n");
 	}
 }

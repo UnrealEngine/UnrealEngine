@@ -99,7 +99,7 @@ bool FReflexMaxTickRateHandler::HandleMaxTickRate(float DesiredMaxTickRate)
 				// Need to verify that Low Latency mode change actually applied successfully
 				if (bLowLatencyMode && (status != NVAPI_OK))
 				{
-					UE_LOG(LogMaxTickRateHandler, Warning, TEXT("Unable to turn on low latency"));
+					UE_LOGF(LogMaxTickRateHandler, Warning, "Unable to turn on low latency");
 					// Clear the ULL flag
 					CustomFlags = CustomFlags & ~1;
 					bLowLatencyMode = false;
@@ -131,7 +131,7 @@ bool FReflexMaxTickRateHandler::HandleMaxTickRate(float DesiredMaxTickRate)
 				params.minimumIntervalUs = 0;
 				params.bUseMarkersToOptimize = false;
 				status = NvAPI_D3D_SetSleepMode(FReflexModule::GetD3DDevice(), &params);
-				UE_LOG(LogMaxTickRateHandler, Log, TEXT("SetSleepMode clean up"));
+				UE_LOGF(LogMaxTickRateHandler, Log, "SetSleepMode clean up");
 
 				// Reset module back to default values in case re-enabled in the same session
 				MinimumInterval = -1.0f;
@@ -215,7 +215,7 @@ bool FReflexMaxTickRateHandler::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, 
 				LocalPlayer->ViewportClient->ViewportConsole->OutputText("Reflex Low Latency mode: Off");
 			}
 
-			UE_LOG(LogMaxTickRateHandler, Log, TEXT("Reflex Low Latency mode: Off"));
+			UE_LOGF(LogMaxTickRateHandler, Log, "Reflex Low Latency mode: Off");
 		}
 		else if (ReflexMode == "1")
 		{
@@ -227,7 +227,7 @@ bool FReflexMaxTickRateHandler::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, 
 				LocalPlayer->ViewportClient->ViewportConsole->OutputText("Reflex Low Latency mode: On");
 			}
 
-			UE_LOG(LogMaxTickRateHandler, Log, TEXT("Reflex Low Latency mode: On"));
+			UE_LOGF(LogMaxTickRateHandler, Log, "Reflex Low Latency mode: On");
 		}
 		else if (ReflexMode == "2")
 		{
@@ -239,7 +239,7 @@ bool FReflexMaxTickRateHandler::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, 
 				LocalPlayer->ViewportClient->ViewportConsole->OutputText("Reflex Low Latency mode: On+Boost");
 			}
 
-			UE_LOG(LogMaxTickRateHandler, Log, TEXT("Reflex Low Latency mode: On+Boost"));
+			UE_LOGF(LogMaxTickRateHandler, Log, "Reflex Low Latency mode: On+Boost");
 		}
 		
 		bHandled = true;
@@ -257,7 +257,7 @@ bool FReflexMaxTickRateHandler::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, 
 				LocalPlayer->ViewportClient->ViewportConsole->OutputText("Reflex Low Latency mode: Off");
 			}
 
-			UE_LOG(LogMaxTickRateHandler, Log, TEXT("Reflex Low Latency mode: Off"));
+			UE_LOGF(LogMaxTickRateHandler, Log, "Reflex Low Latency mode: Off");
 		}
 		else
 		{
@@ -269,7 +269,7 @@ bool FReflexMaxTickRateHandler::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, 
 				LocalPlayer->ViewportClient->ViewportConsole->OutputText("Reflex Low Latency mode: On");
 			}
 
-			UE_LOG(LogMaxTickRateHandler, Log, TEXT("Reflex Low Latency mode: On"));
+			UE_LOGF(LogMaxTickRateHandler, Log, "Reflex Low Latency mode: On");
 		}
 
 		bHandled = true;

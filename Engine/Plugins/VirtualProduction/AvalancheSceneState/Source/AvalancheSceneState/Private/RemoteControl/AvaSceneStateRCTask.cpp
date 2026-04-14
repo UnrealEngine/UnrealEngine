@@ -119,7 +119,7 @@ void FAvaSceneStateRCTask::OnStart(const FSceneStateExecutionContext& InContext,
 	const uint8* SourceValuesMemory = Instance.ControllerValues.GetValue().GetMemory();
 	if (!SourcePropertyBag)
 	{
-		UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] No valid source data to copy from!"), *InContext.GetExecutionContextName());
+		UE_LOGF(LogAvaSceneState, Warning, "[%ls] No valid source data to copy from!", *InContext.GetExecutionContextName());
 		return;
 	}
 
@@ -138,7 +138,7 @@ void FAvaSceneStateRCTask::OnStart(const FSceneStateExecutionContext& InContext,
 	{
 		if (!SourcePropertyDesc.CachedProperty)
 		{
-			UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Property '%s' was not invalid in the controller values!")
+			UE_LOGF(LogAvaSceneState, Warning, "[%ls] Property '%ls' was not invalid in the controller values!"
 				, *InContext.GetExecutionContextName()
 				, *SourcePropertyDesc.Name.ToString());
 			continue;
@@ -147,7 +147,7 @@ void FAvaSceneStateRCTask::OnStart(const FSceneStateExecutionContext& InContext,
 		const FAvaSceneStateRCControllerMapping* ControllerMapping = Instance.ControllerMappings.FindByKey(SourcePropertyDesc.ID);
 		if (!ControllerMapping)
 		{
-			UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Property '%s' was not found in the controller mappings!")
+			UE_LOGF(LogAvaSceneState, Warning, "[%ls] Property '%ls' was not found in the controller mappings!"
 				, *InContext.GetExecutionContextName()
 				, *SourcePropertyDesc.Name.ToString());
 			continue;
@@ -156,7 +156,7 @@ void FAvaSceneStateRCTask::OnStart(const FSceneStateExecutionContext& InContext,
 		URCController* const Controller = Cast<URCController>(ControllerMapping->TargetController.FindController(Preset));
 		if (!Controller)
 		{
-			UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Controller '%s' was not found in preset '%s'!")
+			UE_LOGF(LogAvaSceneState, Warning, "[%ls] Controller '%ls' was not found in preset '%ls'!"
 				, *InContext.GetExecutionContextName()
 				, *SourcePropertyDesc.Name.ToString()
 				, *Preset->GetName());
@@ -166,7 +166,7 @@ void FAvaSceneStateRCTask::OnStart(const FSceneStateExecutionContext& InContext,
 		FProperty* const TargetProperty = Controller->GetProperty();
 		if (!TargetProperty)
 		{
-			UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Controller '%s' has invalid target property in preset '%s'")
+			UE_LOGF(LogAvaSceneState, Warning, "[%ls] Controller '%ls' has invalid target property in preset '%ls'"
 				, *InContext.GetExecutionContextName()
 				, *Controller->DisplayName.ToString()
 				, *Preset->GetName());
@@ -176,7 +176,7 @@ void FAvaSceneStateRCTask::OnStart(const FSceneStateExecutionContext& InContext,
 		const UE::PropertyBinding::EPropertyCompatibility Compatibility = UE::PropertyBinding::GetPropertyCompatibility(SourcePropertyDesc.CachedProperty, TargetProperty);
 		if (Compatibility == UE::PropertyBinding::EPropertyCompatibility::Incompatible)
 		{
-			UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Controller '%s' has type incompatibility in preset '%s'")
+			UE_LOGF(LogAvaSceneState, Warning, "[%ls] Controller '%ls' has type incompatibility in preset '%ls'"
 				, *InContext.GetExecutionContextName()
 				, *Controller->DisplayName.ToString()
 				, *Preset->GetName());
@@ -228,14 +228,14 @@ bool FAvaSceneStateRCTask::GetControllerDataView(const FSceneStateExecutionConte
 	OutPreset = SceneInterface->GetRemoteControlPreset();
 	if (!OutPreset)
 	{
-		UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Failed to find Remote Control Preset in Scene!"), *InContext.GetExecutionContextName());
+		UE_LOGF(LogAvaSceneState, Warning, "[%ls] Failed to find Remote Control Preset in Scene!", *InContext.GetExecutionContextName());
 		return false;
 	}
 
 	URCVirtualPropertyContainerBase* const ControllerContainer = OutPreset->GetControllerContainer();
 	if (!ControllerContainer)
 	{
-		UE_LOG(LogAvaSceneState, Warning, TEXT("[%s] Failed to find Remote Control Preset in Scene!"), *InContext.GetExecutionContextName());
+		UE_LOGF(LogAvaSceneState, Warning, "[%ls] Failed to find Remote Control Preset in Scene!", *InContext.GetExecutionContextName());
 		return false;
 	}
 

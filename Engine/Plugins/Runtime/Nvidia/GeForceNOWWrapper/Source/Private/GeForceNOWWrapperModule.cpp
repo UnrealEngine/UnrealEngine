@@ -25,9 +25,9 @@ public:
 		const bool bGfnRuntimeSDKInitialized = GfnResult == gfnSuccess || GfnResult == gfnInitSuccessClientOnly;
 		if (bGfnRuntimeSDKInitialized)
 		{
-			UE_LOG(LogGeForceNow, Log, TEXT("GeForceNow SDK initialized: %d"), (int32)GfnResult);
+			UE_LOGF(LogGeForceNow, Log, "GeForceNow SDK initialized: %d", (int32)GfnResult);
 			const bool bIsRunningInTheCloud = GeForceNOWWrapper::Get().IsRunningInCloud();
-			UE_LOG(LogGeForceNow, Log, TEXT("GeForceNow IsRunningInCloud %d"), bIsRunningInTheCloud ? 1 : 0);
+			UE_LOGF(LogGeForceNow, Log, "GeForceNow IsRunningInCloud %d", bIsRunningInTheCloud ? 1 : 0);
 			if (bIsRunningInTheCloud)
 			{
 				if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.WarnOfBadDrivers")))
@@ -46,7 +46,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogGeForceNow, Log, TEXT("GeForceNow SDK initialization failed: %d"), (int32)GfnResult);
+			UE_LOGF(LogGeForceNow, Log, "GeForceNow SDK initialization failed: %d", (int32)GfnResult);
 		}
 #endif // NV_GEFORCENOW
 	}

@@ -18,7 +18,7 @@ bool FSmartObjectWorldConditionSlotTagQuery::Initialize(const UWorldConditionSch
 	const USmartObjectWorldConditionSchema* SmartObjectSchema = Cast<USmartObjectWorldConditionSchema>(&Schema);
 	if (!SmartObjectSchema)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("SmartObjectWorldConditionSlotTagQuery: Expecting schema based on SmartObjectWorldConditionSchema."));
+		UE_LOGF(LogSmartObject, Error, "SmartObjectWorldConditionSlotTagQuery: Expecting schema based on SmartObjectWorldConditionSchema.");
 		return false;
 	}
 

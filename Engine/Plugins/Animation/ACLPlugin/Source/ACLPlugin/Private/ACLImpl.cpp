@@ -115,7 +115,7 @@ acl::track_array_qvvf BuildACLTransformTrackArray(ACLAllocator& AllocatorImpl, c
 	check(!bIsAdditive || bIsAdditiveBakedIntoRaw);
 	if (bIsAdditive && !bIsAdditiveBakedIntoRaw)
 	{
-		UE_LOG(LogAnimationCompression, Fatal, TEXT("Animation sequence is additive but it is not baked into the raw data, this is not supported. [%s]"), *CompressibleAnimData.FullName);
+		UE_LOGF(LogAnimationCompression, Fatal, "Animation sequence is additive but it is not baked into the raw data, this is not supported. [%ls]", *CompressibleAnimData.FullName);
 		return acl::track_array_qvvf();
 	}
 
@@ -276,7 +276,7 @@ acl::track_array_qvvf BuildACLTransformTrackArray(ACLAllocator& AllocatorImpl, c
 		{
 			if (PhantomTrackMode == ACLPhantomTrackMode::Warn)
 			{
-				UE_LOG(LogAnimationCompression, Warning, TEXT("Animation sequence has phantom tracks that do not map to any skeleton bone. Track %d in [%s]"), UETrackIndex, *CompressibleAnimData.FullName);
+				UE_LOGF(LogAnimationCompression, Warning, "Animation sequence has phantom tracks that do not map to any skeleton bone. Track %d in [%ls]", UETrackIndex, *CompressibleAnimData.FullName);
 			}
 
 			// We have raw track data, use it

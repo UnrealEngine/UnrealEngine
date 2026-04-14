@@ -109,7 +109,7 @@ void AColorCorrectRegion::HandleAffectedActorsPropertyChange(uint32 ActorListCha
 			}
 			if (ActorsToRemove.Num() > 0)
 			{
-				UE_LOG(ColorCorrectRegions, Warning, TEXT("Color Correct Region or Window assignment to Per Actor CC is not supported."));
+				UE_LOGF(ColorCorrectRegions, Warning, "Color Correct Region or Window assignment to Per Actor CC is not supported.");
 			}
 			for (const TSoftObjectPtr<AActor>& StencilActor : ActorsToRemove)
 			{

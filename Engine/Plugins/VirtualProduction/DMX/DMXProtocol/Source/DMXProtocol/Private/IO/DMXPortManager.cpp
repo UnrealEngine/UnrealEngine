@@ -247,7 +247,7 @@ void FDMXPortManager::UpdateFromProtocolSettings(bool bForceUpdateRegistrationWi
 		}
 		else
 		{
-			UE_LOG(LogDMXProtocol, Error, TEXT("Input Port '%s' has no valid PortGUID and can no longer be used. If you changed the DefaultEngine.ini directly, please undo your changes. Otherwise please report the issue."), *InputPortConfig.GetPortName());
+			UE_LOGF(LogDMXProtocol, Error, "Input Port '%ls' has no valid PortGUID and can no longer be used. If you changed the DefaultEngine.ini directly, please undo your changes. Otherwise please report the issue.", *InputPortConfig.GetPortName());
 		}
 	}
 
@@ -263,7 +263,7 @@ void FDMXPortManager::UpdateFromProtocolSettings(bool bForceUpdateRegistrationWi
 		}
 		else
 		{
-			UE_LOG(LogDMXProtocol, Error, TEXT("Output Port '%s' has no valid GUID and can no longer be used. If you changed the DefaultEngine.ini directly, please undo your changes. Otherwise please report the issue."), *OutputPortConfig.GetPortName());
+			UE_LOGF(LogDMXProtocol, Error, "Output Port '%ls' has no valid GUID and can no longer be used. If you changed the DefaultEngine.ini directly, please undo your changes. Otherwise please report the issue.", *OutputPortConfig.GetPortName());
 		}
 	}
 
@@ -338,7 +338,7 @@ void FDMXPortManager::RemoveOutputPortChecked(const FGuid& PortGuid)
 
 void FDMXPortManager::StartupManager()
 {
-	UE_LOG(LogDMXProtocol, Verbose, TEXT("Starting up DMXPortManager"));
+	UE_LOGF(LogDMXProtocol, Verbose, "Starting up DMXPortManager");
 
 	check(!CurrentManager.IsValid());
 	CurrentManager = MakeUnique<FDMXPortManager>();
@@ -346,7 +346,7 @@ void FDMXPortManager::StartupManager()
 
 void FDMXPortManager::ShutdownManager()
 {
-	UE_LOG(LogDMXProtocol, Verbose, TEXT("Shutting down DMXPortManager"));
+	UE_LOGF(LogDMXProtocol, Verbose, "Shutting down DMXPortManager");
 
 	CurrentManager.Reset();
 }

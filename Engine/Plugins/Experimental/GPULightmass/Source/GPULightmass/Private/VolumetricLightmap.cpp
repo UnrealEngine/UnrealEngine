@@ -66,7 +66,7 @@ void InitializeBrickData(FRHICommandListBase& RHICmdList, FIntVector BrickDataDi
 	TotalSize += GPixelFormats[BrickData.DirectionalLightShadowing.Format].BlockBytes;
 	TotalSize *= BrickDataDimensions.X * BrickDataDimensions.Y * BrickDataDimensions.Z;
 	
-	UE_LOG(LogGPULightmass, Log, TEXT("Allocated %.2fMB for volumetric lightmap %s brick data"), TotalSize / 1024.0f / 1024.0f, bForAccumulation ? TEXT("accumulation") : TEXT("display"));
+	UE_LOGF(LogGPULightmass, Log, "Allocated %.2fMB for volumetric lightmap %ls brick data", TotalSize / 1024.0f / 1024.0f, bForAccumulation ? TEXT("accumulation") : TEXT("display"));
 }
 
 void ReleaseBrickData(FVolumetricLightmapBrickData& BrickData)
@@ -186,7 +186,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmd
 			IndirectionTexture = GraphBuilder.ConvertToExternalTexture(Texture);
 			IndirectionTextureUAV = GraphBuilder.CreateUAV(Texture);
 
-			UE_LOG(LogGPULightmass, Log, TEXT("Allocated %.2fMB for volumetric lightmap indirection texture"),
+			UE_LOGF(LogGPULightmass, Log, "Allocated %.2fMB for volumetric lightmap indirection texture",
 				IndirectionTextureDimensions.X * IndirectionTextureDimensions.Y * IndirectionTextureDimensions.Z * GPixelFormats[Desc.Format].BlockBytes / 1024.0f / 1024.0f);
 		}
 
@@ -425,7 +425,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmd
 
 		int32* Buffer = (int32*)NumBricksReadback.Lock(8);
 		NumTotalBricks = Buffer[0];
-		UE_LOG(LogGPULightmass, Log, TEXT("Volumetric lightmap NumTotalBricks = %d"), NumTotalBricks);
+		UE_LOGF(LogGPULightmass, Log, "Volumetric lightmap NumTotalBricks = %d", NumTotalBricks);
 		NumBricksReadback.Unlock();
 	}
 
@@ -477,7 +477,7 @@ void FVolumetricLightmapRenderer::VoxelizeScene(FRHICommandListImmediate& RHICmd
 
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(ValidityMask), 0u);
 
-		UE_LOG(LogGPULightmass, Log, TEXT("Allocated %.2fMB for volumetric lightmap validity mask"),
+		UE_LOGF(LogGPULightmass, Log, "Allocated %.2fMB for volumetric lightmap validity mask",
 			VolumetricLightmapData.BrickDataDimensions.X * VolumetricLightmapData.BrickDataDimensions.Y * VolumetricLightmapData.BrickDataDimensions.Z * GPixelFormats[PF_R8_UINT].BlockBytes / 1024.0f / 1024.0f);
 		
 		FRDGTextureUAV* IndirectionTextureUAV = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalTexture(IndirectionTexture));

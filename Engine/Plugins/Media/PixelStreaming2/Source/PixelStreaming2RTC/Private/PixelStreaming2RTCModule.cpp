@@ -105,7 +105,7 @@ namespace UE::PixelStreaming2
 			))
 		{
 	#if !WITH_DEV_AUTOMATION_TESTS
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Only D3D11/D3D12/Vulkan/Metal/OpenGL(Android only) Dynamic RHI is supported. Detected %s"), GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("[null]"));
+			UE_LOGF(LogPixelStreaming2RTC, Warning, "Only D3D11/D3D12/Vulkan/Metal/OpenGL(Android only) Dynamic RHI is supported. Detected %ls", GDynamicRHI != nullptr ? GDynamicRHI->GetName() : TEXT("[null]"));
 	#endif
 			return;
 		}
@@ -388,7 +388,7 @@ namespace UE::PixelStreaming2
 		EpicRtcErrorCode Result = GetOrCreatePlatform(PlatformConfig, EpicRtcPlatform.GetInitReference());
 		if (Result != EpicRtcErrorCode::Ok && Result != EpicRtcErrorCode::FoundExistingPlatform)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Unable to create EpicRtc Platform. GetOrCreatePlatform returned %s"), *ToString(Result));
+			UE_LOGF(LogPixelStreaming2RTC, Warning, "Unable to create EpicRtc Platform. GetOrCreatePlatform returned %ls", *ToString(Result));
 			return false;
 		}
 
@@ -457,7 +457,7 @@ namespace UE::PixelStreaming2
 		Result = EpicRtcPlatform->CreateConference(ToEpicRtcStringView(EpicRtcConferenceName), ConferenceConfig, EpicRtcConference.GetInitReference());
 		if (Result != EpicRtcErrorCode::Ok)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Warning, TEXT("Unable to create EpicRtc Conference: CreateConference returned %s"), *ToString(Result));
+			UE_LOGF(LogPixelStreaming2RTC, Warning, "Unable to create EpicRtc Conference: CreateConference returned %ls", *ToString(Result));
 			return false;
 		}
 

@@ -122,7 +122,7 @@ void FLayeredMoveInstanceGroup::NetSerialize(FArchive& Ar, uint8 MaxNumMovesToSe
 		uint8 NumMovesToSerialize;
 		if (Ar.IsSaving())
 		{
-			UE_CLOG(MovesArray.Num() > MaxArraySize, LogMover, Warning, TEXT("Too many Layered Moves (%d!) to net serialize. Clamping to %d"), MovesArray.Num(), MaxArraySize);
+			UE_CLOGF(MovesArray.Num() > MaxArraySize, LogMover, Warning, "Too many Layered Moves (%d!) to net serialize. Clamping to %d", MovesArray.Num(), MaxArraySize);
 			NumMovesToSerialize = FMath::Min<int32>(MovesArray.Num(), MaxArraySize);
 		}
 
@@ -363,7 +363,7 @@ void FLayeredMoveInstanceGroup::ProcessFinishedMove(const FLayeredMoveInstance& 
 		case EMoveMixMode::OverrideVelocity:
 		case EMoveMixMode::OverrideAll:
 			{
-				UE_CLOG(bClampVelocityOverridden, LogMover, Log, TEXT("Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect."));
+				UE_CLOGF(bClampVelocityOverridden, LogMover, Log, "Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect.");
 				bResidualVelocityOverridden = true;
 				ResidualVelocity = FinishVelocitySettings.SetVelocity;
 			}
@@ -391,7 +391,7 @@ void FLayeredMoveInstanceGroup::ProcessFinishedMove(const FLayeredMoveInstance& 
 		case EMoveMixMode::OverrideVelocity:
 		case EMoveMixMode::OverrideAll:
 			{
-				UE_CLOG(bClampVelocityOverridden, LogMover, Log, TEXT("Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect."));
+				UE_CLOGF(bClampVelocityOverridden, LogMover, Log, "Multiple LayeredMove residual settings have a MixMode that overrides. Only one will take effect.");
 				bClampVelocityOverridden = true;
 				ResidualClamping = FinishVelocitySettings.ClampVelocity;
 			}

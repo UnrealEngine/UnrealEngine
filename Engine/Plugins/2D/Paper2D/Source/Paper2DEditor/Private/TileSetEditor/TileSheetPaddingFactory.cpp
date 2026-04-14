@@ -34,7 +34,7 @@ UObject* UTileSheetPaddingFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 
 	if (SourceTexture->Source.GetFormat() != TSF_BGRA8)
 	{
-		UE_LOG(LogPaper2DEditor, Error, TEXT("Tile sheet texture '%s' is not BGRA8, cannot create a padded texture from it"), *SourceTexture->GetName());
+		UE_LOGF(LogPaper2DEditor, Error, "Tile sheet texture '%ls' is not BGRA8, cannot create a padded texture from it", *SourceTexture->GetName());
 		return nullptr;
 	}
 
@@ -44,7 +44,7 @@ UObject* UTileSheetPaddingFactory::FactoryCreateNew(UClass* Class, UObject* InPa
 
 	if ((NumTilesX <= 0) || (NumTilesY <= 0))
 	{
-		UE_LOG(LogPaper2DEditor, Error, TEXT("Tile sheet texture '%s' is too small to contain any tiles, cannot create a padded texture from it"), *SourceTexture->GetName());
+		UE_LOGF(LogPaper2DEditor, Error, "Tile sheet texture '%ls' is too small to contain any tiles, cannot create a padded texture from it", *SourceTexture->GetName());
 		return nullptr;
 	}
 

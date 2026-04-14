@@ -253,12 +253,12 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 	// Trivial results
 	if (Data.Num() == 0)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid union"));
+		UE_LOGF(LogPCG, Error, "Invalid union");
 		return nullptr;
 	}
 	else if (Data.Num() == 1 && !bBinaryDensity)
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Union is trivial"));
+		UE_LOGF(LogPCG, Verbose, "Union is trivial");
 		return ToPointDataFunc(Context, Data[0]);
 	}
 
@@ -391,7 +391,7 @@ const UPCGBasePointData* UPCGUnionData::CreateBasePointData(FPCGContext* Context
 		break;
 	}
 
-	UE_LOG(LogPCG, Verbose, TEXT("Union generated %d points out of %d data sources"), PointData->GetNumPoints(), Data.Num());
+	UE_LOGF(LogPCG, Verbose, "Union generated %d points out of %d data sources", PointData->GetNumPoints(), Data.Num());
 
 	return PointData;
 }

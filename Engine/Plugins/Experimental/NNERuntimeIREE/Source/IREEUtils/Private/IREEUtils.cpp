@@ -32,16 +32,16 @@ TOptional<FString> GetMacSdkPath()
 
 		if (bLaunched && ReturnCode == 0 && !Output.IsEmpty() && IFileManager::Get().DirectoryExists(*Output))
 		{
-			UE_LOG(LogIREEUtils, Log, TEXT("Found macOS SDK at %s"), *Output);
+			UE_LOGF(LogIREEUtils, Log, "Found macOS SDK at %ls", *Output);
 			
 			return Output;
 		}
 
 		if (!Output.IsEmpty())
 		{
-			UE_LOG(LogIREEUtils, Warning, TEXT("xcrun output: %s"), *Output);
+			UE_LOGF(LogIREEUtils, Warning, "xcrun output: %ls", *Output);
 		}
-		UE_LOG(LogIREEUtils, Warning, TEXT("Failed to get macOS SDK path (launched = %d, code = %d). Error: %s"), (bLaunched ? 1 : 0), ReturnCode, *Error);
+		UE_LOGF(LogIREEUtils, Warning, "Failed to get macOS SDK path (launched = %d, code = %d). Error: %ls", (bLaunched ? 1 : 0), ReturnCode, *Error);
 
 		return {};
 	}();
@@ -117,7 +117,7 @@ void RunCommand(const FString& Command, const FString& Arguments, const FString&
 
 	if (!Process.Launch())
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("Failed to launch subprocess!"));
+		UE_LOGF(LogIREEUtils, Warning, "Failed to launch subprocess!");
 		return;
 	}
 
@@ -128,11 +128,11 @@ void RunCommand(const FString& Command, const FString& Arguments, const FString&
 
 	if (IsCanceled)
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("Execution of subprocess was canceled!"));
+		UE_LOGF(LogIREEUtils, Warning, "Execution of subprocess was canceled!");
 	}
 	else if (ReturnCode)
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("Subprocess exited with non-zero code %d"), ReturnCode);
+		UE_LOGF(LogIREEUtils, Warning, "Subprocess exited with non-zero code %d", ReturnCode);
 	}
 
 	if (!LogFilePath.IsEmpty())
@@ -148,7 +148,7 @@ void RunCommand(const FString& Command, const FString& Arguments, const FString&
 
 		FFileHelper::SaveStringToFile(Builder, *LogFilePath);
 
-		UE_LOG(LogIREEUtils, Log, TEXT("Saved subprocess output to: %s"), *LogFilePath);
+		UE_LOGF(LogIREEUtils, Log, "Saved subprocess output to: %ls", *LogFilePath);
 	}
 }
 
@@ -167,7 +167,7 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 
 		if(!FFileHelper::SaveArrayToFile(InFileData, *InputFilePath))
 		{
-			UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG failed to save ONNX model \"%s\""), *InputFilePath);
+			UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG failed to save ONNX model \"%ls\"", *InputFilePath);
 			return false;
 		}
 	}
@@ -178,7 +178,7 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 	FString ImporterArgumentsCopy = ImporterArguments;
 	if (!IREEUtils::ResolveEnvironmentVariables(ImporterArgumentsCopy))
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG could not replace environment variables in %s"), *ImporterArgumentsCopy);
+		UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG could not replace environment variables in %ls", *ImporterArgumentsCopy);
 		return false;
 	}
 	ImporterArgumentsCopy.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
@@ -192,8 +192,8 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 
 	if (!PlatformFile.FileExists(*OutputFilePath))
 	{
-		UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG failed to import the model \"%s\" using the command:"), *InputFilePath);
-		UE_LOG(LogIREEUtils, Warning, TEXT("\"%s\" %s"), *ImporterCommand, *ImporterArgumentsCopy);
+		UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG failed to import the model \"%ls\" using the command:", *InputFilePath);
+		UE_LOGF(LogIREEUtils, Warning, "\"%ls\" %ls", *ImporterCommand, *ImporterArgumentsCopy);
 		return false;
 	}
 
@@ -201,7 +201,7 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 		SCOPED_NAMED_EVENT_TEXT("Load", FColor::Magenta);
 		if(!FFileHelper::LoadFileToArray(OutMlirData, *OutputFilePath))
 		{
-			UE_LOG(LogIREEUtils, Warning, TEXT("IREECompilerRDG failed to load imported model \"%s\""), *OutputFilePath);
+			UE_LOGF(LogIREEUtils, Warning, "IREECompilerRDG failed to load imported model \"%ls\"", *OutputFilePath);
 			return false;
 		}
 	}

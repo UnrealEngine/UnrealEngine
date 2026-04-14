@@ -9,7 +9,7 @@
 
 bool UNiagaraConvertInPlaceEmitterAndSystemState::Convert(UNiagaraScript* InOldScript, UNiagaraClipboardContent* InOldClipboardContent, UNiagaraScript* InNewScript, UNiagaraStackScriptHierarchyRoot* InHierarchyRoot, UNiagaraClipboardContent* InNewClipboardContent, UNiagaraNodeFunctionCall* InCallingNode, FText& OutMessage)
 {
-	UE_LOG(LogNiagaraEditor, Log, TEXT("%s to %s"), *InOldScript->GetPathName(), *InNewScript->GetPathName());
+	UE_LOGF(LogNiagaraEditor, Log, "%ls to %ls", *InOldScript->GetPathName(), *InNewScript->GetPathName());
 
 	if (InOldScript->GetPathName() == TEXT("/Niagara/Modules/Emitter/EmitterLifeCycle.EmitterLifeCycle") && InNewScript->GetPathName() == TEXT("/Niagara/Modules/Emitter/EmitterState.EmitterState"))
 	{
@@ -31,7 +31,7 @@ bool UNiagaraConvertInPlaceEmitterAndSystemState::Convert(UNiagaraScript* InOldS
 			{
 				if (Input)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("OldInput \"%s\""), *Input->InputName.ToString());
+					UE_LOGF(LogNiagaraEditor, Log, "OldInput \"%ls\"", *Input->InputName.ToString());
 
 					bool bSuccess = false;
 					if (Input->InputName == TEXT("MaxLoopCount"))
@@ -75,7 +75,7 @@ bool UNiagaraConvertInPlaceEmitterAndSystemState::Convert(UNiagaraScript* InOldS
 			{
 				if (Input)
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("New Input \"%s\""), *Input->InputName.ToString());
+					UE_LOGF(LogNiagaraEditor, Log, "New Input \"%ls\"", *Input->InputName.ToString());
 					bool bSuccess = false;
 					if (Input->InputName == TEXT("Life Cycle Mode"))
 					{

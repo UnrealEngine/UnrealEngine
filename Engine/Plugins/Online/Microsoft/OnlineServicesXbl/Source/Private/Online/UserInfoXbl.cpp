@@ -50,7 +50,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoXbl::QueryUserInfo(FQueryUserInfo:
 					}
 					else
 					{
-						UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: No XUIDs for local users  %s"), __FUNCTION__, *ToString(TargetAccountId));
+						UE_LOGF(LogOnlineServices, Verbose, "[%s]: No XUIDs for local users  %ls", __FUNCTION__, *ToString(TargetAccountId));
 					}
 				}
 
@@ -58,7 +58,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoXbl::QueryUserInfo(FQueryUserInfo:
 				{
 					Op.SetError(Errors::NotLoggedIn());
 					Promise->EmplaceValue();
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: No XUIDs for local users."), __FUNCTION__);
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: No XUIDs for local users.", __FUNCTION__);
 				}
 
 				FGDKContextHandle GDKContext = static_cast<FOnlineServicesXbl&>(Services).ContextManager->GetGDKContext(FOnlineAccountIdRegistryXbl::Get().Find(Params.LocalAccountId));
@@ -68,7 +68,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoXbl::QueryUserInfo(FQueryUserInfo:
 					FOnlineError Error = Errors::FromHRESULT(Result);
 					Op.SetError(MoveTemp(Error));
 					Promise->EmplaceValue();
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to request user profiles. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to request user profiles. Error %ls", __FUNCTION__, *Error.GetLogString());
 				}
 
 				return Future;
@@ -81,7 +81,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoXbl::QueryUserInfo(FQueryUserInfo:
 					{
 						FOnlineError Error = Errors::FromHRESULT(Result);
 						Op.SetError(MoveTemp(Error));
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to get user profiles count. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to get user profiles count. Error %ls", __FUNCTION__, *Error.GetLogString());
 						return;
 					}
 					TArray<XblUserProfile> UserProfiles;
@@ -91,7 +91,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoXbl::QueryUserInfo(FQueryUserInfo:
 					{
 						FOnlineError Error = Errors::FromHRESULT(Result);
 						Op.SetError(MoveTemp(Error));
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to get user profiles. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to get user profiles. Error %ls", __FUNCTION__, *Error.GetLogString());
 						return;
 					}
 					UserProfiles.SetNum(NumProfiles);
@@ -227,7 +227,7 @@ TOnlineAsyncOpHandle<FShowUserProfile> FUserInfoXbl::ShowUserProfile(FShowUserPr
 	{
 		AsyncBlock.Reset();
 		FOnlineError Error = Errors::FromHRESULT(Result);
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to show UI. Error %s"), __FUNCTION__, *Error.GetLogString());
+		UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to show UI. Error %ls", __FUNCTION__, *Error.GetLogString());
 		Operation->SetError(MoveTemp(Error));
 	}
 	else

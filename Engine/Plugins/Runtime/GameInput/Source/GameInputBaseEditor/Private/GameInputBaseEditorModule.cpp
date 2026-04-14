@@ -109,14 +109,14 @@ private:
 		// Unattended app can't receive any user input, so there is no need to try and create the GameInput interface.
 		if (FApp::IsUnattended() && !FApp::AllowUnattendedInput())
 		{
-			UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot receive user input. GameInput will not be initialized."));
+			UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot receive user input. GameInput will not be initialized.");
 			return false;
 		}
 
 		// Doesn't make sense to have headless apps create game input
 		if (!FApp::CanEverRender())
 		{
-			UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initialized."));
+			UE_LOGF(LogGameInput, Log, "GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initialized.");
 			return false;
 		}
 
@@ -145,7 +145,7 @@ private:
 		
 		if (UE::GameInput::HasValidVersionOfGameInput())
 		{			
-			UE_LOG(LogGameInput, Log, TEXT("A valid Game Input installation was detected: %s"), *UE::GameInput::GetInstalledGameInputVersionInfoString());
+			UE_LOGF(LogGameInput, Log, "A valid Game Input installation was detected: %ls", *UE::GameInput::GetInstalledGameInputVersionInfoString());
 			return;
 		}
 
@@ -205,7 +205,7 @@ private:
 #if PLATFORM_WINDOWS
 		const FString GameInputInstallerPath = GetFullGameInputInstallerPath();
 		
-		UE_LOG(LogGameInput, Log, TEXT("Starting the game input installer: %s"), *GameInputInstallerPath);
+		UE_LOGF(LogGameInput, Log, "Starting the game input installer: %ls", *GameInputInstallerPath);
 		
 		// Start the game input installer
 		SHELLEXECUTEINFO ShellExecuteInfo;
@@ -217,7 +217,7 @@ private:
 		
 		if (!ShellExecuteExW(&ShellExecuteInfo))
 		{
-			UE_LOG(LogGameInput, Error, TEXT("Failed to run the game input installer: %s"), *GameInputInstallerPath);
+			UE_LOGF(LogGameInput, Error, "Failed to run the game input installer: %ls", *GameInputInstallerPath);
 			return 9000;
 		}
 
@@ -244,14 +244,14 @@ private:
 
 		if (!IFileManager::Get().FileExists(*GameInputInstallerPath))
 		{
-			UE_LOG(LogGameInput, Error, TEXT("Failed to locate the Game Input Installer: %s"), *GameInputInstallerPath);
+			UE_LOGF(LogGameInput, Error, "Failed to locate the Game Input Installer: %ls", *GameInputInstallerPath);
 			return;
 		}
 		
 		// The user has elected not to install game input
 		if (!PromptUserToInstallGameInput())
 		{
-			UE_LOG(LogGameInput, Warning, TEXT("Game Input was not detected, and the user has denied installation. Some input devices may not work."));
+			UE_LOGF(LogGameInput, Warning, "Game Input was not detected, and the user has denied installation. Some input devices may not work.");
 			return;
 		}
 		
@@ -259,7 +259,7 @@ private:
 		// 1638: Newer version already installed
 		const bool bSuccessfulInstall = ExitCode == 0 || ExitCode == 1638;
 
-		UE_LOG(LogGameInput, Display, TEXT("Game Input Installer returned exit code %d"), ExitCode);
+		UE_LOGF(LogGameInput, Display, "Game Input Installer returned exit code %d", ExitCode);
 
 		// If we failed, then notify the user that some devices may not work and give them the error code
 		if (!bSuccessfulInstall)
@@ -288,7 +288,7 @@ private:
 		
 		const EAppReturnType::Type RebootEditorRes = FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::YesNo, RebootEditorPrompt, InstallationSuccessMessageTitle);
 
-		UE_CLOG(RebootEditorRes == EAppReturnType::No, LogGameInput, Warning, TEXT("Game Input was installed successfully, but without restarting the editor some input devices may not work."));
+		UE_CLOGF(RebootEditorRes == EAppReturnType::No, LogGameInput, Warning, "Game Input was installed successfully, but without restarting the editor some input devices may not work.");
 		
 		if (RebootEditorRes == EAppReturnType::Yes)
 		{

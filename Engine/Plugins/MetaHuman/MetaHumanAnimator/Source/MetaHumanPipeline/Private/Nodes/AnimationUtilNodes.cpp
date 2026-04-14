@@ -21,17 +21,17 @@ bool FAnimationMergeNode::Process(const TSharedPtr<FPipelineData>& InPipelineDat
 
 	if (Animation0.AnimationQuality == EFrameAnimationQuality::Undefined && Animation1.AnimationQuality == EFrameAnimationQuality::Undefined)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Both animation inputs (%s and %s) are invalid"), *Animation0Name, *Animation1Name);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Both animation inputs (%ls and %ls) are invalid", *Animation0Name, *Animation1Name);
 		Output = Animation0;
 	}
 	else if (Animation0.AnimationQuality != EFrameAnimationQuality::Undefined && Animation1.AnimationQuality == EFrameAnimationQuality::Undefined)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Second animation input (%s) is invalid"), *Animation1Name);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Second animation input (%ls) is invalid", *Animation1Name);
 		Output = Animation0;
 	}
 	else if (Animation0.AnimationQuality == EFrameAnimationQuality::Undefined && Animation1.AnimationQuality != EFrameAnimationQuality::Undefined)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("First animation input (%s) is invalid"), *Animation0Name);
+		UE_LOGF(LogMetaHumanPipeline, Warning, "First animation input (%ls) is invalid", *Animation0Name);
 		Output = Animation1;
 	}
 	else

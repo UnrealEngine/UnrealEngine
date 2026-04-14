@@ -31,7 +31,7 @@ bool FMetaHumanBatchOperationContext::IsValid() const
 
 	if (AssetsToProcess.Num() == 0)
 	{
-		UE_LOG(LogMetaHumanBatch, Warning, TEXT("Invalid Batch Context. No assets were specified."))
+		UE_LOGF(LogMetaHumanBatch, Warning, "Invalid Batch Context. No assets were specified.")
 		bIsValid = false;
 	}
 
@@ -40,7 +40,7 @@ bool FMetaHumanBatchOperationContext::IsValid() const
 	{
 		if (!ValidatePerformanceNameRule())
 		{
-			UE_LOG(LogMetaHumanBatch, Warning, TEXT("Invalid Batch Context. Performance output asset paths override source asset paths."));
+			UE_LOGF(LogMetaHumanBatch, Warning, "Invalid Batch Context. Performance output asset paths override source asset paths.");
 			bIsValid = false;
 		}
 	}
@@ -49,7 +49,7 @@ bool FMetaHumanBatchOperationContext::IsValid() const
 	{
 		if (!ValidateExportAssetNameRule())
 		{
-			UE_LOG(LogMetaHumanBatch, Warning, TEXT("Invalid Batch Context. Export output asset paths override source asset paths."));
+			UE_LOGF(LogMetaHumanBatch, Warning, "Invalid Batch Context. Export output asset paths override source asset paths.");
 			bIsValid = false;
 		}
 	}
@@ -59,7 +59,7 @@ bool FMetaHumanBatchOperationContext::IsValid() const
 	{
 		if (TargetSkeletonOrSkeletalMesh.IsNull())
 		{
-			UE_LOG(LogMetaHumanBatch, Warning, TEXT("Invalid Batch Context. A target skeleton or skel mesh must be specified when exporting anim sequence."));
+			UE_LOGF(LogMetaHumanBatch, Warning, "Invalid Batch Context. A target skeleton or skel mesh must be specified when exporting anim sequence.");
 			bIsValid = false;
 		}
 	}
@@ -140,7 +140,7 @@ void UMetaHumanBatchOperation::RunProcess(FMetaHumanBatchOperationContext& InCon
 	ExportMetaHuman = InContext.TargetMetaHuman.LoadSynchronous();
 	if (EnumHasAnyFlags(InContext.BatchStepsFlags, EBatchOperationStepsFlags::ExportAnimSequence) && !ExportSkeleton && !ExportSkeletalMesh)
 	{
-		UE_LOG(LogMetaHumanBatch, Warning, TEXT("Batch speech to animation aborted. Unable to load skeleton or skeltal mesh needed to export anim sequence"));
+		UE_LOGF(LogMetaHumanBatch, Warning, "Batch speech to animation aborted. Unable to load skeleton or skeltal mesh needed to export anim sequence");
 		NotifyResults(InContext, Progress, true);
 		return;
 	}
@@ -278,7 +278,7 @@ bool UMetaHumanBatchOperation::ProcessPerformanceAsset(const FMetaHumanBatchOper
 
 	if (!InPerformance->CanProcess())
 	{
-		UE_LOG(LogMetaHumanBatch, Warning, TEXT("Unable to process performance: %s"), *AssetName);
+		UE_LOGF(LogMetaHumanBatch, Warning, "Unable to process performance: %ls", *AssetName);
 		return false;
 	}
 
@@ -321,7 +321,7 @@ bool UMetaHumanBatchOperation::ProcessPerformanceAsset(const FMetaHumanBatchOper
 		bProcessStatusOk = ExitStatus == UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok || ExitStatus == UE::MetaHuman::Pipeline::EPipelineExitStatus::Aborted;
 		if (!bProcessStatusOk)
 		{
-			UE_LOG(LogMetaHumanBatch, Warning, TEXT("Performance processing pipeline exited with an error %s"), *(InPipelineData->GetErrorMessage()));
+			UE_LOGF(LogMetaHumanBatch, Warning, "Performance processing pipeline exited with an error %ls", *(InPipelineData->GetErrorMessage()));
 		}
 	});
 
@@ -371,7 +371,7 @@ void UMetaHumanBatchOperation::ExportAnimationSequence(const FMetaHumanBatchOper
 
 		if (!InPerformance->CanExportAnimation())
 		{
-			UE_LOG(LogMetaHumanBatch, Warning, TEXT("Unable to export anim sequence from performance: %s"), *AssetName);
+			UE_LOGF(LogMetaHumanBatch, Warning, "Unable to export anim sequence from performance: %ls", *AssetName);
 			return;
 		}
 
@@ -409,7 +409,7 @@ void UMetaHumanBatchOperation::ExportLevelSequence(const FMetaHumanBatchOperatio
 
 		if (!InPerformance->CanExportAnimation())
 		{
-			UE_LOG(LogMetaHumanBatch, Warning, TEXT("Unable to export level sequence from performance: %s"), *AssetName);
+			UE_LOGF(LogMetaHumanBatch, Warning, "Unable to export level sequence from performance: %ls", *AssetName);
 			return;
 		}
 
@@ -546,7 +546,7 @@ void UMetaHumanBatchOperation::NotifyResults(const FMetaHumanBatchOperationConte
 		// log details of what assets were created
 		for (const FAssetData& CreatedAssetData : CreatedAssetsArray)
 		{
-			UE_LOG(LogMetaHumanBatch, Display, TEXT("Process MetaHuman Performance - New Asset Created: %s"), *(CreatedAssetData.GetAsset()->GetPathName()));
+			UE_LOGF(LogMetaHumanBatch, Display, "Process MetaHuman Performance - New Asset Created: %ls", *(CreatedAssetData.GetAsset()->GetPathName()));
 		}
 
 		// notify user that processing completed

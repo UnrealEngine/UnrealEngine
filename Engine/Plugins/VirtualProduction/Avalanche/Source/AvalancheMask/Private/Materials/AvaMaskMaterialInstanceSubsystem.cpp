@@ -48,7 +48,7 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 
 	if (MaterialInstanceFactories.IsEmpty())
 	{
-		UE_LOG(LogAvaMask, Warning, TEXT("No MID found for the given key, and MaterialInstanceFactories is empty. Returning nullptr."))
+		UE_LOGF(LogAvaMask, Warning, "No MID found for the given key, and MaterialInstanceFactories is empty. Returning nullptr.")
 		return nullptr;
 	}
 
@@ -60,7 +60,7 @@ UMaterialInstanceDynamic* UAvaMaskMaterialInstanceProvider::FindOrAddMID(
 	}
 	else
 	{
-		UE_LOG(LogAvaMask, Warning, TEXT("No UAvaMaskMaterialFactory was found for class '%s', using UMaterialInstanceDynamic::Create"), *InParentMaterial->StaticClass()->GetName());
+		UE_LOGF(LogAvaMask, Warning, "No UAvaMaskMaterialFactory was found for class '%ls', using UMaterialInstanceDynamic::Create", *InParentMaterial->StaticClass()->GetName());
 		MaterialInstance = UMaterialInstanceDynamic::Create(InParentMaterial, this);
 	}
 

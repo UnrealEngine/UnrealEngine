@@ -549,7 +549,7 @@ void UStateTree::PostLoad()
 	{
 		if (!Link())
 		{
-			UE_CLOG(CompileStatus == ECompileStatus::Link, LogStateTree, Warning, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetPathName());
+			UE_CLOGF(CompileStatus == ECompileStatus::Link, LogStateTree, Warning, "%ls failed to link. Asset will not be usable at runtime.", *GetPathName());
 		}
 	}
 }
@@ -592,7 +592,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (!Link() && !HasAnyFlags(RF_ClassDefaultObject))
 		{
-			UE_LOG(LogStateTree, Log, TEXT("%s failed to link. Asset will not be usable at runtime."), *GetName());	
+			UE_LOGF(LogStateTree, Log, "%ls failed to link. Asset will not be usable at runtime.", *GetName());	
 		}
 	}
 }
@@ -633,7 +633,7 @@ bool UStateTree::ValidateInstanceData()
 				{
 					if (CurrentInstanceDataType == nullptr)
 					{
-						UE_LOG(LogStateTree, Error, TEXT("%s: node (%d) '%s' with name '%s' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion.")
+						UE_LOGF(LogStateTree, Error, "%ls: node (%d) '%ls' with name '%ls' failed. Missing instance value, possibly due to Blueprint class or C++ class/struct template deletion."
 							, *GetPathName()
 							, Index
 							, *WriteToString<64>(Node->StaticStruct()->GetFName())
@@ -672,7 +672,7 @@ bool UStateTree::ValidateInstanceData()
 
 						if (bLogError)
 						{
-							UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' has a newer version."), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
+							UE_LOGF(LogStateTree, Error, "%ls: node '%ls' failed. The source Instance Data type '%ls' has a newer version.", *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *WriteToString<64>(CurrentInstanceDataType->GetFName()));
 						}
 
 						bResult = false;
@@ -702,7 +702,7 @@ bool UStateTree::ValidateInstanceData()
 #endif
 							if (bLogError)
 							{
-								UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed. The source Instance Data type '%s' does not match '%s'"), *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *GetNameSafe(CurrentInstanceDataType), *GetNameSafe(DesiredInstanceDataType));
+								UE_LOGF(LogStateTree, Error, "%ls: node '%ls' failed. The source Instance Data type '%ls' does not match '%ls'", *GetPathName(), *WriteToString<64>(Node->StaticStruct()->GetFName()), *GetNameSafe(CurrentInstanceDataType), *GetNameSafe(DesiredInstanceDataType));
 							}
 							bResult = false;
 						}
@@ -789,7 +789,7 @@ bool UStateTree::Link()
 		{
 			if (!Node.IsValid())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing node). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
+				UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing node). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
 				return false;
 			}
 		}
@@ -808,7 +808,7 @@ bool UStateTree::Link()
 				const bool bLinkSucceeded = NodePtr->Link(Linker);
 				if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 				{
-					UE_LOG(LogStateTree, Error, TEXT("%s: node '%s' failed to resolve its references."), *GetPathName(), *NodePtr->StaticStruct()->GetName());
+					UE_LOGF(LogStateTree, Error, "%ls: node '%ls' failed to resolve its references.", *GetPathName(), *NodePtr->StaticStruct()->GetName());
 					return false;
 				}
 			}
@@ -820,7 +820,7 @@ bool UStateTree::Link()
 			const bool bSchemaLinkSucceeded = Schema->Link(Linker);
 			if (!bSchemaLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: schema failed to resolve its references."), *GetPathName());
+				UE_LOGF(LogStateTree, Error, "%ls: schema failed to resolve its references.", *GetPathName());
 				return false;
 			}
 		}
@@ -833,7 +833,7 @@ bool UStateTree::Link()
 				const bool bLinkSucceeded = Extension->Link(Linker);
 				if (!bLinkSucceeded || Linker.GetStatus() == EStateTreeLinkerStatus::Failed)
 				{
-					UE_LOG(LogStateTree, Error, TEXT("%s: extension failed to resolve its references."), *GetPathName());
+					UE_LOGF(LogStateTree, Error, "%ls: extension failed to resolve its references.", *GetPathName());
 					return false;
 				}
 			}
@@ -846,25 +846,25 @@ bool UStateTree::Link()
 
 	if (!DefaultInstanceData.AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
 		return false;
 	}
 
 	if (!SharedInstanceData.AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing shared instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing shared instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
 		return false;
 	}
 
 	if (!DefaultEvaluationScopeInstanceData.AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing evaluation scope instance data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing evaluation scope instance data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
 		return false;
 	}
 
 	if (!GetDefaultExecutionRuntimeData().AreAllInstancesValid())
 	{
-		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing execution runtime data). See log for loading failures, or recompile the StateTree asset."), *GetPathName());
+		UE_LOGF(LogStateTree, Error, "%ls: State Tree asset was not properly loaded (missing execution runtime data). See log for loading failures, or recompile the StateTree asset.", *GetPathName());
 		return false;
 	}
 	
@@ -1082,7 +1082,7 @@ bool UStateTree::PatchBindings()
 		{
 			if (!State.ParameterTemplateIndex.IsValid())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: Data for state '%s' is malformed. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: Data for state '%ls' is malformed. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString());
 				return false;
 			}
 		}
@@ -1094,7 +1094,7 @@ bool UStateTree::PatchBindings()
 			FStateTreeBindableStructDesc* Desc = GetSourceStructByHandle(State.ParameterDataHandle);
 			if (!Desc)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: Data for state '%s' is malformed. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: Data for state '%ls' is malformed. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString());
 				return false;
 			}
 			Desc->Struct = Params.GetValue().GetScriptStruct();
@@ -1117,7 +1117,7 @@ bool UStateTree::PatchBindings()
 			if (State.ParameterTemplateIndex.IsValid() == false
 				|| LinkedState.ParameterTemplateIndex.IsValid() == false)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: Data for state '%s' is malformed. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: Data for state '%ls' is malformed. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString());
 				return false;
 			}
 
@@ -1127,7 +1127,7 @@ bool UStateTree::PatchBindings()
 
 			if (LinkedStateParams.GetValue().GetScriptStruct() != Params.GetValue().GetScriptStruct())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: The parameters on state '%s' does not match the linked state parameters in state '%s'. Please recompile the StateTree asset."), *GetPathName(), *State.Name.ToString(), *LinkedState.Name.ToString());
+				UE_LOGF(LogStateTree, Error, "%ls: The parameters on state '%ls' does not match the linked state parameters in state '%ls'. Please recompile the StateTree asset.", *GetPathName(), *State.Name.ToString(), *LinkedState.Name.ToString());
 				return false;
 			}
 		}
@@ -1139,7 +1139,7 @@ bool UStateTree::PatchBindings()
 			const bool bIsValid = TargetTreeParameters.GetPropertyBagStruct() == Params.GetValue().GetScriptStruct();
 			if (!bIsValid)
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s: The parameters on state '%s' does not match the linked asset parameters '%s'. Please recompile the StateTree asset."),
+				UE_LOGF(LogStateTree, Error, "%ls: The parameters on state '%ls' does not match the linked asset parameters '%ls'. Please recompile the StateTree asset.",
 					*GetPathName(), *State.Name.ToString(), *State.LinkedAsset->GetPathName());
 				return false;
 			}
@@ -1238,7 +1238,7 @@ bool UStateTree::PatchBindings()
 		FStateTreeDataView TargetView = GetBindingBatchDataView(FStateTreeIndex16(BatchIndex));
 		if (!TargetView.IsValid())
 		{
-			UE_LOG(LogStateTree, Error, TEXT("%hs: '%s' Invalid target struct when trying to bind to '%s'")
+			UE_LOGF(LogStateTree, Error, "%s: '%ls' Invalid target struct when trying to bind to '%ls'"
 				, __FUNCTION__
 				, *GetPathName()
 				, *Batch.TargetStruct.Get().Name.ToString());
@@ -1259,7 +1259,7 @@ bool UStateTree::PatchBindings()
 
 				if (!Binding.GetMutableSourcePath().UpdateSegmentsFromValue(SourceView, &ErrorMsg))
 				{
-					UE_LOG(LogStateTree, Error, TEXT("%hs: '%s' Failed to update source instance structs for property binding '%s'. Reason: %s")
+					UE_LOGF(LogStateTree, Error, "%s: '%ls' Failed to update source instance structs for property binding '%ls'. Reason: %ls"
 						, __FUNCTION__
 						, *GetPathName()
 						, *Binding.GetTargetPath().ToString()
@@ -1270,7 +1270,7 @@ bool UStateTree::PatchBindings()
 
 			if (!Binding.GetMutableTargetPath().UpdateSegmentsFromValue(TargetView, &ErrorMsg))
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%hs: '%s' Failed to update target instance structs for property binding '%s'. Reason: %s")
+				UE_LOGF(LogStateTree, Error, "%s: '%ls' Failed to update target instance structs for property binding '%ls'. Reason: %ls"
 					, __FUNCTION__
 					, *GetPathName()
 					, *Binding.GetTargetPath().ToString()

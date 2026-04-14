@@ -539,11 +539,11 @@ namespace UsdWrapperUtils
 	void CheckIfForceDisabled()
 	{
 #if USD_FORCE_DISABLED
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Error,
-			TEXT("The USD SDK is disabled because the executable is not forcing the ansi C allocator (you need to set 'FORCE_ANSI_ALLOCATOR=1' as a "
-				 "global definition on your project *.Target.cs file). Read the comments at the end of UnrealUSDWrapper.Build.cs for more details.")
+			"The USD SDK is disabled because the executable is not forcing the ansi C allocator (you need to set 'FORCE_ANSI_ALLOCATOR=1' as a "
+				 "global definition on your project *.Target.cs file). Read the comments at the end of UnrealUSDWrapper.Build.cs for more details."
 		);
 #endif	  // USD_FORCE_DISABLED
 	}
@@ -647,18 +647,16 @@ namespace UE::UnrealUSDWrapper::Private
 		const FName ModuleName = TEXT("UnrealUSDWrapper");
 		if (!Manager.IsModuleLoaded(ModuleName))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Log,
-				TEXT(
-					"Attempted to call a static function from UnrealUSDWrapper before the module is actually loaded! The module will be loaded now, but not all static functions have this check. In general, please ensure an Unreal module is loaded before calling any of its static functions, for example by calling 'FModuleManager::LoadModuleChecked<IUnrealUSDWrapperModule>(\"UnrealUSDWrapper\");' beforehand."
-				)
+				"Attempted to call a static function from UnrealUSDWrapper before the module is actually loaded! The module will be loaded now, but not all static functions have this check. In general, please ensure an Unreal module is loaded before calling any of its static functions, for example by calling 'FModuleManager::LoadModuleChecked<IUnrealUSDWrapperModule>(\"UnrealUSDWrapper\");' beforehand."
 			);
 
 			IModuleInterface* LoadedModule = Manager.LoadModule(ModuleName);
 			if (!LoadedModule)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Failed to load the UnrealUSDWrapper module!"));
+				UE_LOGF(LogUsd, Warning, "Failed to load the UnrealUSDWrapper module!");
 			}
 		}
 	}

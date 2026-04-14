@@ -52,7 +52,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (CanValidateAsset_Implementation(AssetData, Asset, Context))
 	{
 		EDataValidationResult NewResult = ValidateLoadedAsset_Implementation(AssetData, Asset, Context);
-		UE_LOG(LogContentValidation, VeryVerbose, TEXT("Validation result: '%d'"), int(NewResult));
+		UE_LOGF(LogContentValidation, VeryVerbose, "Validation result: '%d'", int(NewResult));
 
 		NewResult = CombineDataValidationResults(GetValidationResult(), NewResult);
 		ensureMsgf(NewResult != EDataValidationResult::NotValidated, TEXT("Validator %s did not return a validation result from native validation path for asset %s"), *GetClass()->GetPathName(), *Asset->GetPathName());
@@ -72,7 +72,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FText::FromString(Asset->GetPathName()),
 			FText::FromString(GetClass()->GetPathName()),
 			FText::AsNumber(ElapsedTimeMS, &TimeFormat));
-		UE_LOG(LogContentValidation, VeryVerbose, TEXT("%s"), *ElapsedTimeMessage.ToString());
+		UE_LOGF(LogContentValidation, VeryVerbose, "%ls", *ElapsedTimeMessage.ToString());
 	}
 	Result = CombineDataValidationResults(Result, ExtractValidationState(Context)); // Extract messages and validation state from members (primarily for use by BP interface functions)
 

@@ -48,13 +48,13 @@ public:
 		// without causing overflow issues.
 		if (MessageSize > static_cast<int64>(TNumericLimits<int32>::Max()) || MessageSize <= 0)
 		{
-			UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage: Invalid MessageSize, marking message malformed. Message=%s, MessageSize=%lli"),
+			UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage: Invalid MessageSize, marking message malformed. Message=%ls, MessageSize=%lli",
 				*Describe(), MessageSize);
 			bIsMalformed = true;
 		}
 		if (SegmentCount > static_cast<uint32>(TNumericLimits<int32>::Max()) || SegmentCount == 0)
 		{
-			UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage: Invalid SegmentCount, marking message malformed. Message=%s, SegmentCount=%u"),
+			UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage: Invalid SegmentCount, marking message malformed. Message=%ls, SegmentCount=%u",
 				*Describe(), SegmentCount);
 			bIsMalformed = true;
 		}
@@ -295,7 +295,7 @@ public:
 		}
 		else if (!PendingSegments.IsValidIndex(SegmentNumber))
 		{
-			UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage::Reassemble: Invalid Segment Number, ignoring segment. Message=%s, Segment=%d"),
+			UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage::Reassemble: Invalid Segment Number, ignoring segment. Message=%ls, Segment=%d",
 				*Describe(), SegmentNumber);
 			return;
 		}
@@ -305,7 +305,7 @@ public:
 			const int32 MaxAllowableOffset = Data.Num() - SegmentData.Num();
 			if (SegmentOffset < 0 || SegmentOffset > MaxAllowableOffset)
 			{
-				UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpReassembledMessage::Reassemble: SegmentOffset is invalid or would overflow Data. Message=%s, Segment=%d, SegmentOffset=%d, SegmentSize=%d, DataSize=%d"),
+				UE_LOGF(LogUdpMessaging, Warning, "FUdpReassembledMessage::Reassemble: SegmentOffset is invalid or would overflow Data. Message=%ls, Segment=%d, SegmentOffset=%d, SegmentSize=%d, DataSize=%d",
 					*Describe(), SegmentNumber, SegmentOffset, SegmentData.Num(), Data.Num());
 				return;
 			}

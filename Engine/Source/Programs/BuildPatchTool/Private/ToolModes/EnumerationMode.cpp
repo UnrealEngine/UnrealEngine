@@ -49,7 +49,7 @@ public:
 		// Check existence of input file
 		if (!FPaths::FileExists(InputFile))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Provided input file was not found: %s"), *InputFile);
+			UE_LOGF(LogBuildPatchTool, Error, "Provided input file was not found: %ls", *InputFile);
 			return EReturnCode::FileNotFound;
 		}
 
@@ -83,13 +83,13 @@ private:
 		if (!PARSE_SWITCH(InputFile) || InputFile.IsEmpty()
 		  || !PARSE_SWITCH(OutputFile) || OutputFile.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("InputFile and OutputFile are required parameters"));
+			UE_LOGF(LogBuildPatchTool, Error, "InputFile and OutputFile are required parameters");
 			return false;
 		}
 
 		if (InputFile.Equals(OutputFile, ESearchCase::IgnoreCase))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("InputFile and OutputFile cannot be the same"));
+			UE_LOGF(LogBuildPatchTool, Error, "InputFile and OutputFile cannot be the same");
 			return false;
 		}
 
@@ -103,7 +103,7 @@ private:
 		FString ParseErrorMessage;
 		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 			return false;
 		}
 
@@ -113,13 +113,13 @@ private:
 
 	void LogConfig() const
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for EnumerationMode------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   InputFile: %s"), *InputFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   bIncludeSizes: %s"), bIncludeSizes ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for EnumerationMode------");
+		UE_LOGF(LogBuildPatchTool, Log, "   InputFile: %ls", *InputFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   OutputFile: %ls", *OutputFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   bIncludeSizes: %ls", bIncludeSizes ? TEXT("true") : TEXT("false"));
 		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+			UE_LOGF(LogBuildPatchTool, Log, "   AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 		}
 	}
 

@@ -142,7 +142,7 @@ namespace PCGGraphExecutor
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{
 			// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
-			UE_LOG(LogPCG, Warning, TEXT("pcg.MaxConcurrentTasks is deprecated in 5.8. use pcg.Editor.MaxProcessingTasks or pcg.Runtime.MaxProcessingTasks instead."));
+			UE_LOGF(LogPCG, Warning, "pcg.MaxConcurrentTasks is deprecated in 5.8. use pcg.Editor.MaxProcessingTasks or pcg.Runtime.MaxProcessingTasks instead.");
 			check(InVariable);
 			int32 NewValue = 0;
 			InVariable->GetValue(NewValue);
@@ -160,7 +160,7 @@ namespace PCGGraphExecutor
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{
 			// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
-			UE_LOG(LogPCG, Warning, TEXT("pcg.MaxPercentageOfThreadsToUse is deprecated in 5.8. use pcg.Editor.MaxPercentageOfThreadsToUse or pcg.Runtime.MaxPercentageOfThreadsToUse instead."));
+			UE_LOGF(LogPCG, Warning, "pcg.MaxPercentageOfThreadsToUse is deprecated in 5.8. use pcg.Editor.MaxPercentageOfThreadsToUse or pcg.Runtime.MaxPercentageOfThreadsToUse instead.");
 			check(InVariable);
 			float NewValue = 0.f;
 			InVariable->GetValue(NewValue);
@@ -178,7 +178,7 @@ namespace PCGGraphExecutor
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 		{
 			// Called when user sets cvar from console, or when this cvar is set when launching standalone build. Pushes value to new cvars.
-			UE_LOG(LogPCG, Warning, TEXT("pcg.MaxPercentageOfExecutingThreads is deprecated in 5.8. use pcg.Editor.MaxPercentageOfExecutingThreads or pcg.Runtime.MaxPercentageOfExecutingThreads instead."));
+			UE_LOGF(LogPCG, Warning, "pcg.MaxPercentageOfExecutingThreads is deprecated in 5.8. use pcg.Editor.MaxPercentageOfExecutingThreads or pcg.Runtime.MaxPercentageOfExecutingThreads instead.");
 			check(InVariable);
 			float NewValue = 0.f;
 			InVariable->GetValue(NewValue);
@@ -222,7 +222,7 @@ namespace PCGGraphExecutor
 				CVarRuntimeMaxNumProcessingTasks->Set(Value, (EConsoleVariableFlags)MaxNumTasks_SetBy);
 				CVarEditorMaxNumProcessingTasks->Set(Value, (EConsoleVariableFlags)MaxNumTasks_SetBy);
 
-				UE_LOG(LogPCG, Warning, TEXT("Cvar 'pcg.MaxConcurrentTasks' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxProcessingTasks=%d, pcg.Editor.MaxProcessingTasks=%d (SetBy=0x%x)."), Value, Value, MaxNumTasks_SetBy);
+				UE_LOGF(LogPCG, Warning, "Cvar 'pcg.MaxConcurrentTasks' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxProcessingTasks=%d, pcg.Editor.MaxProcessingTasks=%d (SetBy=0x%x).", Value, Value, MaxNumTasks_SetBy);
 			}
 		}
 
@@ -238,7 +238,7 @@ namespace PCGGraphExecutor
 				CVarRuntimeMaxPercentageOfThreadsToUse->Set(Value, (EConsoleVariableFlags)MaxPercentage_SetBy);
 				CVarEditorMaxPercentageOfThreadsToUse->Set(Value, (EConsoleVariableFlags)MaxPercentage_SetBy);
 
-				UE_LOG(LogPCG, Warning, TEXT("Cvar 'pcg.MaxPercentageOfThreadsToUse' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxPercentageOfThreadsToUse=%f, pcg.Editor.MaxPercentageOfThreadsToUse=%f (SetBy=0x%x)."), Value, Value, MaxPercentage_SetBy);
+				UE_LOGF(LogPCG, Warning, "Cvar 'pcg.MaxPercentageOfThreadsToUse' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxPercentageOfThreadsToUse=%f, pcg.Editor.MaxPercentageOfThreadsToUse=%f (SetBy=0x%x).", Value, Value, MaxPercentage_SetBy);
 			}
 		}
 
@@ -254,7 +254,7 @@ namespace PCGGraphExecutor
 				CVarRuntimeMaxPercentageOfExecutingThreads->Set(Value, (EConsoleVariableFlags)MaxExecutePercentage_SetBy);
 				CVarEditorMaxPercentageOfExecutingThreads->Set(Value, (EConsoleVariableFlags)MaxExecutePercentage_SetBy);
 
-				UE_LOG(LogPCG, Warning, TEXT("Cvar 'pcg.MaxPercentageOfExecutingThreads' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxPercentageOfExecutingThreads=%f, pcg.Editor.MaxPercentageOfExecutingThreads=%f (SetBy=0x%x)."), Value, Value, MaxExecutePercentage_SetBy);
+				UE_LOGF(LogPCG, Warning, "Cvar 'pcg.MaxPercentageOfExecutingThreads' was set from ini but is deprecated in 5.8. Migrated value to pcg.Runtime.MaxPercentageOfExecutingThreads=%f, pcg.Editor.MaxPercentageOfExecutingThreads=%f (SetBy=0x%x).", Value, Value, MaxExecutePercentage_SetBy);
 			}
 		}
 	}
@@ -1068,7 +1068,7 @@ void FPCGGraphExecutor::CheckState(bool bIsInGameThread)
 	// This is a safeguard to check if we're in a stuck state
 	if (CachingResultsForGC.Num() == 0 && ReadyTasks.Num() == 0 && ActiveTasks.Num() == 0 && ActiveTasksGameThreadOnly.Num() == 0 && PausedTasks.Num() == 0 && Tasks.Num() > 0)
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCG Graph executor error: tasks are in a deadlocked state. Will drop all tasks."));
+		UE_LOGF(LogPCG, Error, "PCG Graph executor error: tasks are in a deadlocked state. Will drop all tasks.");
 		ClearAllTasks();
 	}
 }
@@ -2528,7 +2528,7 @@ void FPCGGraphExecutor::BuildTaskInput(FPCGGraphTask& Task, FTaskIds& ResultsToM
 		Task.LogVisual(ELogVerbosity::Warning, FText::FromString(Message));
 #endif // WITH_EDITOR
 
-		UE_LOG(LogPCG, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogPCG, Warning, "%ls", *Message);
 #endif
 	};
 
@@ -3085,7 +3085,7 @@ void FPCGGraphExecutor::LogTaskStateNoLock() const
 #if WITH_EDITOR
 	if (PCGGraphExecutionLogging::CullingLogEnabled())
 	{
-		UE_LOG(LogPCG, Log, TEXT("\tDORMANT (FPCGGraphExecutor::Tasks):"));
+		UE_LOGF(LogPCG, Log, "\tDORMANT (FPCGGraphExecutor::Tasks):");
 		PCGGraphExecutionLogging::LogGraphTasks(Tasks, &TaskSuccessors);
 	}
 #endif

@@ -15,7 +15,7 @@ void UVehicleDefaultInputProducer::InitializeContainer(TArray<FModuleInputSetup>
 
 void UVehicleDefaultInputProducer::BufferInput(const FInputNameMap& InNameMap, const FName InName, const FModuleInputValue& InValue, EModuleInputBufferActionType BufferAction)
 {
-	//UE_LOG(LogTemp, Warning, TEXT("BufferInput - InName %s Val=%s"), *InName.ToString(), *InValue.ToString());
+	//UE_LOGF(LogTemp, Warning, "BufferInput - InName %ls Val=%ls", *InName.ToString(), *InValue.ToString());
 
 	switch(BufferAction)
 	{
@@ -45,9 +45,9 @@ void UVehicleDefaultInputProducer::BufferInput(const FInputNameMap& InNameMap, c
 
 void UVehicleDefaultInputProducer::ProduceInput(int32 PhysicsStep, int32 NumSteps, const FInputNameMap& InNameMap, FModuleInputContainer& InOutContainer)
 {
-	//UE_LOG(LogTemp, Warning, TEXT("ProduceInput - PhysicsStep %d, NumSteps %d"), PhysicsStep, NumSteps);
+	//UE_LOGF(LogTemp, Warning, "ProduceInput - PhysicsStep %d, NumSteps %d", PhysicsStep, NumSteps);
 	//FInputInterface Inputs(InNameMap, MergedInput);
-	//UE_LOG(LogTemp, Warning, TEXT(".. Throttle %s"), *Inputs.GetValue("Throttle").ToString());
+	//UE_LOGF(LogTemp, Warning, ".. Throttle %ls", *Inputs.GetValue("Throttle").ToString());
 
 	// copy state out
 	InOutContainer = MergedInput;

@@ -84,12 +84,12 @@ namespace UE::MultiUserClient::Replication
 			HandleFailureResponse(Response.Error);
 		}
 
-		UE_LOG(LogConcert, Log, TEXT("Remote client %s accepted change request"), *GetRemoteClientName());
+		UE_LOGF(LogConcert, Log, "Remote client %ls accepted change request", *GetRemoteClientName());
 	}
 	
 	void FSubmissionWorkflow_RemoteClient::TimeoutAndClean()
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Change request to client %s timed out"), *GetRemoteClientName());
+		UE_LOGF(LogConcert, Warning, "Change request to client %ls timed out", *GetRemoteClientName());
 		
 		TimeoutStreamChangeIfUnset();
 		TimeoutAuthorityChangeIfUnset();
@@ -120,7 +120,7 @@ namespace UE::MultiUserClient::Replication
 
 	void FSubmissionWorkflow_RemoteClient::HandleFailureResponse(EMultiUserChangeRemoteRequestError ErrorFlags)
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Change request to client %s failed (error flags: %d)"), *GetRemoteClientName(), static_cast<int32>(ErrorFlags));
+		UE_LOGF(LogConcert, Warning, "Change request to client %ls failed (error flags: %d)", *GetRemoteClientName(), static_cast<int32>(ErrorFlags));
 		
 		switch (ErrorFlags)
 		{
@@ -202,7 +202,7 @@ namespace UE::MultiUserClient::Replication
 		}
 		
 		// TODO UE-200925: Display better error handling to user
-		UE_CLOG(!EventData.bProcessedSuccessfully, LogConcert, Error, TEXT("Remote stream change to client %s failed"), *GetRemoteClientName());
+		UE_CLOGF(!EventData.bProcessedSuccessfully, LogConcert, Error, "Remote stream change to client %ls failed", *GetRemoteClientName());
 		FinishSubmissionIfDone();
 	}
 

@@ -1435,7 +1435,7 @@ void FMeshTerrainModeToolkit::GetToolPaletteNames(TArray<FName>& PaletteNames) c
 			FName SectionIndex(SectionName.ToString());
 			if (ExistingNames.Contains(SectionIndex))
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Modeling Mode Extension [%s] uses existing Section Name [%s] - buttons may not be visible"), *ExtensionName.ToString(), *SectionName.ToString());
+				UE_LOGF(LogTemp, Warning, "Modeling Mode Extension [%ls] uses existing Section Name [%ls] - buttons may not be visible", *ExtensionName.ToString(), *SectionName.ToString());
 			}
 			else
 			{
@@ -1906,7 +1906,7 @@ bool FMeshTerrainModeToolkit::RequestAcceptCancelButtonOverride(IToolHostCustomi
 {
 	if (!Params.OnAcceptCancelTriggered || !Params.CanAccept || Params.Label.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("FMeshTerrainModeToolkit::RequestAcceptCancelButtonOverride received request with insufficient parameters."));
+		UE_LOGF(LogGeometry, Warning, "FMeshTerrainModeToolkit::RequestAcceptCancelButtonOverride received request with insufficient parameters.");
 		return false;
 	}
 
@@ -1924,7 +1924,7 @@ bool FMeshTerrainModeToolkit::RequestCompleteButtonOverride(IToolHostCustomizati
 {
 	if (!Params.OnCompleteTriggered || Params.Label.IsEmpty())
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("FMeshTerrainModeToolkit::RequestCompleteButtonOverride received request with insufficient parameters."));
+		UE_LOGF(LogGeometry, Warning, "FMeshTerrainModeToolkit::RequestCompleteButtonOverride received request with insufficient parameters.");
 		return false;
 	}
 

@@ -317,7 +317,7 @@ void UColorCorrectRegionsSubsystem::TransferStates()
 		if (!bNotifiedAboutCustomDepth && !bSupportsStencil)
 		{
 			FString InvalidCustomDepthSettingString = "Per Actor Color Correction requires Custom Depth Mode to be set to \"Enabled With Stencil\"";
-			UE_LOG(ColorCorrectRegions, Error, TEXT("%s"), *InvalidCustomDepthSettingString);
+			UE_LOGF(ColorCorrectRegions, Error, "%ls", *InvalidCustomDepthSettingString);
 
 #if WITH_EDITOR
 			FNotificationInfo Info(FText::FromString(InvalidCustomDepthSettingString));

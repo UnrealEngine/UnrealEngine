@@ -43,7 +43,7 @@ FNiagaraDebuggerClient::FNiagaraDebuggerClient()
 	SessionId = FApp::GetSessionId();
 	InstanceId = FApp::GetInstanceId();
 	InstanceName = FApp::GetInstanceName();
-	UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Niagara Debugger Client Initialized | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+	UE_LOGF(LogNiagaraDebuggerClient, Log, "Niagara Debugger Client Initialized | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FNiagaraDebuggerClient::Tick));
 }
@@ -130,12 +130,12 @@ void FNiagaraDebuggerClient::HandleConnectionRequestMessage(const FNiagaraDebugg
 	{
 		if (Connection.IsValid())
 		{
-			UE_LOG(LogNiagaraDebuggerClient, Warning, TEXT("Connection request received but we already have a connected debugger. Current connection being dropped and new connection accepted. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+			UE_LOGF(LogNiagaraDebuggerClient, Warning, "Connection request received but we already have a connected debugger. Current connection being dropped and new connection accepted. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 			CloseConnection();
 		}
 		else
 		{
-			UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Connection request received and accepted. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+			UE_LOGF(LogNiagaraDebuggerClient, Log, "Connection request received and accepted. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 		}
 		
 		//Accept the connection and inform the debugger we have done so with an accepted message.
@@ -153,12 +153,12 @@ void FNiagaraDebuggerClient::HandleConnectionClosedMessage(const FNiagaraDebugge
 	{
 		if (Connection == Context->GetSender())
 		{
-			UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Connection Closed. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+			UE_LOGF(LogNiagaraDebuggerClient, Log, "Connection Closed. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 			OnConnectionClosed();
 		}
 		else
 		{
-			UE_LOG(LogNiagaraDebuggerClient, Warning, TEXT("Received connection closed message for unconnected debugger. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+			UE_LOGF(LogNiagaraDebuggerClient, Warning, "Received connection closed message for unconnected debugger. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 		}
 	}
 }
@@ -215,24 +215,24 @@ void FNiagaraDebuggerClient::UpdateOutlinerSettings(const FNiagaraOutlinerCaptur
 			OutlinerOnCapture = OnCapture;
 			if (Message.CaptureDelayFrames <= 0)
 			{
-				UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Received request to capture outliner data. Capturing now. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+				UE_LOGF(LogNiagaraDebuggerClient, Log, "Received request to capture outliner data. Capturing now. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 				UpdateOutliner(0.001f);
 			}
 			else
 			{
 				OutlinerCountdown = Message.CaptureDelayFrames;
-				UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Received request to capture outliner data. Capturing in %u frames. | Session: %s | Instance: %s (%s)."), Message.CaptureDelayFrames, *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+				UE_LOGF(LogNiagaraDebuggerClient, Log, "Received request to capture outliner data. Capturing in %u frames. | Session: %ls | Instance: %ls (%ls).", Message.CaptureDelayFrames, *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FNiagaraDebuggerClient::UpdateOutliner));
 			}
 		}
 		else
 		{
-			UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Received request to capture outliner data. Ignoring as we already have a pending outliner capture. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+			UE_LOGF(LogNiagaraDebuggerClient, Log, "Received request to capture outliner data. Ignoring as we already have a pending outliner capture. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 		}
 	}
 	else
 	{
-		UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Received request to capture outliner data but the capture bool is false. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+		UE_LOGF(LogNiagaraDebuggerClient, Log, "Received request to capture outliner data but the capture bool is false. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 	}
 }
 
@@ -262,7 +262,7 @@ void FNiagaraDebuggerClient::HandleExecConsoleCommandMessage(const FNiagaraDebug
 {
 	if (ensure(Context->GetSender() == Connection))
 	{
-		UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Executing console command. %s | Session: %s | Instance: %s (%s)."), *Message.Command, *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+		UE_LOGF(LogNiagaraDebuggerClient, Log, "Executing console command. %ls | Session: %ls | Instance: %ls (%ls).", *Message.Command, *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 		ExecConsoleCommand(Message);
 	}
 }
@@ -271,7 +271,7 @@ void FNiagaraDebuggerClient::HandleDebugHUDSettingsMessage(const FNiagaraDebugHU
 {
 	if (ensure(Context->GetSender() == Connection))
 	{
-		UE_LOG(LogNiagaraDebuggerClient, Log, TEXT("Received updated DebugHUD settings. | Session: %s | Instance: %s (%s)."), *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
+		UE_LOGF(LogNiagaraDebuggerClient, Log, "Received updated DebugHUD settings. | Session: %ls | Instance: %ls (%ls).", *SessionId.ToString(), *InstanceId.ToString(), *InstanceName);
 
 		UpdateDebugHUDSettings(Message);
 	}

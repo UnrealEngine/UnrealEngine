@@ -575,7 +575,7 @@ void UNiagaraGraph::PostLoad()
 			{
 				ScriptVar = NewObject<UNiagaraScriptVariable>(const_cast<UNiagaraGraph*>(this));
 				ScriptVar->Init(Var, FNiagaraVariableMetaData());
-				UE_LOG(LogNiagaraEditor, Display, TEXT("Fixed null UNiagaraScriptVariable | variable %s | asset path %s"), *Var.GetName().ToString(), *GetPathName());
+				UE_LOGF(LogNiagaraEditor, Display, "Fixed null UNiagaraScriptVariable | variable %ls | asset path %ls", *Var.GetName().ToString(), *GetPathName());
 			}
 			else
 			{
@@ -612,7 +612,7 @@ void UNiagaraGraph::PostLoad()
 					if (ScriptVariable->GetIsSubscribedToParameterDefinitions() && MatchingScriptVariable->GetIsSubscribedToParameterDefinitions())
 					{
 						// Both of the script variables with duplicate ids are controlled by parameter definitions so issue a warning because neither will be updated.
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Duplicate ids found for script variables which are both subscribed to parameter definitions.\nScript Variable 1 Name: %s Type: %s Path: %s\nScript Variable 2 Name: %s Type: %s Path: %s"),
+						UE_LOGF(LogNiagaraEditor, Log, "Duplicate ids found for script variables which are both subscribed to parameter definitions.\nScript Variable 1 Name: %ls Type: %ls Path: %ls\nScript Variable 2 Name: %ls Type: %ls Path: %ls",
 							*MatchingScriptVariable->Variable.GetName().ToString(), *MatchingScriptVariable->Variable.GetType().GetName(), *MatchingScriptVariable->GetPathName(),
 							*ScriptVariable->Variable.GetName().ToString(), *ScriptVariable->Variable.GetType().GetName(), *ScriptVariable->GetPathName());
 					}
@@ -625,7 +625,7 @@ void UNiagaraGraph::PostLoad()
 							ScriptVariable->Metadata.SetVariableGuid(UNiagaraScriptVariable::GenerateStableGuid(ScriptVariable));
 							if (VariableGuidToScriptVariable.Contains(ScriptVariable->Metadata.GetVariableGuid()))
 							{
-								UE_LOG(LogNiagaraEditor, Log, TEXT("Could not generate a stable unique variable guid for script variable. Name: %s Type: %s Path: %s"),
+								UE_LOGF(LogNiagaraEditor, Log, "Could not generate a stable unique variable guid for script variable. Name: %ls Type: %ls Path: %ls",
 									*ScriptVariable->Variable.GetName().ToString(), *ScriptVariable->Variable.GetType().GetName(), *ScriptVariable->GetPathName());
 							}
 							else
@@ -638,7 +638,7 @@ void UNiagaraGraph::PostLoad()
 							MatchingScriptVariable->Metadata.SetVariableGuid(UNiagaraScriptVariable::GenerateStableGuid(MatchingScriptVariable));
 							if (VariableGuidToScriptVariable.Contains(MatchingScriptVariable->Metadata.GetVariableGuid()))
 							{
-								UE_LOG(LogNiagaraEditor, Log, TEXT("Could not generate a stable unique variable guid for script variable. Name: %s Type: %s Path: %s"),
+								UE_LOGF(LogNiagaraEditor, Log, "Could not generate a stable unique variable guid for script variable. Name: %ls Type: %ls Path: %ls",
 									*MatchingScriptVariable->Variable.GetName().ToString(), *MatchingScriptVariable->Variable.GetType().GetName(), *MatchingScriptVariable->GetPathName());
 							}
 							else
@@ -1204,7 +1204,7 @@ void UNiagaraGraph::ValidateDefaultPins()
 
 			if (!IsCustom && !IsConsistent)
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Niagara graph %s: The default value declaration for the variable '%s' is not consistent between the graph and the metadata.\n  Either change the default mode to 'custom' or check the input pins in the parameter map get node in the graph."),
+				UE_LOGF(LogNiagaraEditor, Log, "Niagara graph %ls: The default value declaration for the variable '%ls' is not consistent between the graph and the metadata.\n  Either change the default mode to 'custom' or check the input pins in the parameter map get node in the graph.",
 					*GetFullName(), *Variable.GetName().ToString());
 				continue;
 			}
@@ -1890,7 +1890,7 @@ UNiagaraGraph* UNiagaraGraph::CreateCompilationCopy(const TArray<ENiagaraScriptU
 					UEdGraphNode* NodeB = Pin->LinkedTo[j]->GetOwningNode();
 					if (Node && NodeB && Node->GetGraph() != NodeB->GetGraph())
 					{
-						UE_LOG(LogNiagaraEditor, Error, TEXT("%s"), *NodeB->GetPathName());
+						UE_LOGF(LogNiagaraEditor, Error, "%ls", *NodeB->GetPathName());
 						const FText WarningTemplate = LOCTEXT("DuplicationErrorToast", "Duplication Error! {0} was touched when cloning for compilation. Please report this issue to the Niagara team! ");
 						FText MismatchWarning = FText::Format(
 							WarningTemplate,
@@ -2431,7 +2431,7 @@ TArray<FGuid> UNiagaraGraph::GetChildScriptVariableGuidsForInput(FGuid VariableG
 			}
 			else
 			{
-				UE_LOG(LogNiagaraEditor, Log, TEXT("Couldn't find metadata for variable"));
+				UE_LOGF(LogNiagaraEditor, Log, "Couldn't find metadata for variable");
 			}
 		}
 	}
@@ -3513,7 +3513,7 @@ bool UNiagaraGraph::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor, con
 		if (!IFileManager::Get().DirectoryExists(*DumpDebugInfoPath))
 		{
 			if (!IFileManager::Get().MakeDirectory(*DumpDebugInfoPath, true))
-				UE_LOG(LogNiagaraEditor, Warning, TEXT("Failed to create directory for debug info '%s'"), *DumpDebugInfoPath);
+				UE_LOGF(LogNiagaraEditor, Warning, "Failed to create directory for debug info '%ls'", *DumpDebugInfoPath);
 		}
 		FString ExportText = FString::Printf(TEXT("UNiagaraGraph::AppendCompileHash %s %s\n===========================\n"), *GetFullName(), *InTraversal[InTraversal.Num()- 1]->GetNodeTitle(ENodeTitleType::ListView).ToString());
 		for (int32 i = 0; i < InVisitor->Values.Num(); i++)
@@ -3536,7 +3536,7 @@ void DiffProperties(const FNiagaraCompileHashVisitorDebugInfo& A, const FNiagara
 {
 	if (A.PropertyKeys.Num() != B.PropertyKeys.Num())
 	{
-		UE_LOG(LogNiagaraEditor, Log, TEXT("Hash Difference: Property Count Mismatch %d vs %d on %s"), A.PropertyKeys.Num(), B.PropertyKeys.Num(), *A.Object);
+		UE_LOGF(LogNiagaraEditor, Log, "Hash Difference: Property Count Mismatch %d vs %d on %ls", A.PropertyKeys.Num(), B.PropertyKeys.Num(), *A.Object);
 	}
 	else
 	{
@@ -3548,7 +3548,7 @@ void DiffProperties(const FNiagaraCompileHashVisitorDebugInfo& A, const FNiagara
 				bFoundMatch = true;
 				if (A.PropertyValues[i] != B.PropertyValues[i])
 				{
-					UE_LOG(LogNiagaraEditor, Log, TEXT("Hash Difference: Property Value Mismatch %s vs %s on property %s of %s"), *A.PropertyValues[i], *B.PropertyValues[i], *A.PropertyKeys[i], *A.Object);
+					UE_LOGF(LogNiagaraEditor, Log, "Hash Difference: Property Value Mismatch %ls vs %ls on property %ls of %ls", *A.PropertyValues[i], *B.PropertyValues[i], *A.PropertyKeys[i], *A.Object);
 				}
 			}
 		}
@@ -3696,7 +3696,7 @@ void UNiagaraGraph::RebuildCachedCompileIds()
 
 					if (!bFound)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Hash Difference: New Object: %s"), *NewUsageCache[i].CompileLastObjects[ObjIdx].Object);
+						UE_LOGF(LogNiagaraEditor, Log, "Hash Difference: New Object: %ls", *NewUsageCache[i].CompileLastObjects[ObjIdx].Object);
 					}
 				}
 
@@ -3705,7 +3705,7 @@ void UNiagaraGraph::RebuildCachedCompileIds()
 				{
 					if (bFoundIndices[ObjIdx] == false)
 					{
-						UE_LOG(LogNiagaraEditor, Log, TEXT("Hash Difference: Removed Object: %s"), *OldDebugValues[ObjIdx].Object);
+						UE_LOGF(LogNiagaraEditor, Log, "Hash Difference: Removed Object: %ls", *OldDebugValues[ObjIdx].Object);
 					}					
 				}
 			}
@@ -3918,7 +3918,7 @@ void UNiagaraGraph::MarkGraphRequiresSynchronization(FString Reason)
 	ChangeId = FGuid::NewGuid();
 	if (GEnableVerboseNiagaraChangeIdLogging)
 	{
-		UE_LOG(LogNiagaraEditor, Verbose, TEXT("Graph %s was marked requires synchronization.  Reason: %s"), *GetPathName(), *Reason);
+		UE_LOGF(LogNiagaraEditor, Verbose, "Graph %ls was marked requires synchronization.  Reason: %ls", *GetPathName(), *Reason);
 	}
 }
 

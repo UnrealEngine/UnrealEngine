@@ -214,7 +214,7 @@ void FLiveLinkFaceIngestBase::GetTakesProcessing(const TArray<TakeId>& InTakeIdL
 
 			// Get a reference to the task info we are processing for this instance of the parallel for
 			FTakeConversionTaskInfo& TaskInfo = TaskInfoList[TaskIndex];
-			UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Processing take (%d of %d): %s"), TaskIndex + 1, TaskInfoList.Num(), *TaskInfo.TakeInfo.TakeOriginDirectory);
+			UE_LOGF(LogMetaHumanCaptureSource, Display, "Processing take (%d of %d): %ls", TaskIndex + 1, TaskInfoList.Num(), *TaskInfo.TakeInfo.TakeOriginDirectory);
 
 			// convert a single take; this is a virtual method so can be overridden
 			GetTake(TaskTakeId, TaskInfo);
@@ -583,7 +583,7 @@ FLiveLinkFaceTakeInfo FLiveLinkFaceIngestBase::ReadTake(const FString& CurrentDi
 	{
 		TakeInfo.Issues.Emplace(Result.GetValue());
 
-		UE_LOG(LogMetaHumanCaptureSource, Warning, TEXT("Allowed limit can be extended using \"au.SoundWaveImportLengthLimitInSeconds\""));
+		UE_LOGF(LogMetaHumanCaptureSource, Warning, "Allowed limit can be extended using \"au.SoundWaveImportLengthLimitInSeconds\"");
 	}
 
 	FString FolderName = FPaths::GetPathLeaf(CurrentDirectory);
@@ -689,7 +689,7 @@ TResult<void, FMetaHumanCaptureError> FLiveLinkFaceArchiveIngest::ReadTakeList(c
 
 		const FString& CurrentDirectory = TakeDirectories[DirectoryIndex];
 
-		UE_LOG(LogMetaHumanCaptureSource, Display, TEXT("Parsing recording in folder (%d of %d): %s"), DirectoryIndex + 1, NumTakeDirectories, *CurrentDirectory);
+		UE_LOGF(LogMetaHumanCaptureSource, Display, "Parsing recording in folder (%d of %d): %ls", DirectoryIndex + 1, NumTakeDirectories, *CurrentDirectory);
 
 		FLiveLinkFaceTakeInfo TakeInfo = ReadTake(CurrentDirectory);
 

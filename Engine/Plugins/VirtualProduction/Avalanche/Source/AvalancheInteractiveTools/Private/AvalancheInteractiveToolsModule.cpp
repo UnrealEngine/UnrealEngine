@@ -266,7 +266,7 @@ void FAvalancheInteractiveToolsModule::RegisterAutoRegisterTools()
 
 		ToolCDO->OnRegisterTool(this);
 
-		UE_LOG(LogAvaInteractiveTools, Log, TEXT("Tool %s auto registered"), *Class->GetName())
+		UE_LOGF(LogAvaInteractiveTools, Log, "Tool %ls auto registered", *Class->GetName())
 	}
 }
 

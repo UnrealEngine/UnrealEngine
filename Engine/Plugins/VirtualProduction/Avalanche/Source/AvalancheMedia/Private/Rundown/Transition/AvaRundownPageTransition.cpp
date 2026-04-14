@@ -128,8 +128,8 @@ bool UAvaRundownPageTransition::AddEnterPage(UAvaRundownPagePlayer* InPagePlayer
 			
 			if (bHasLayer)
 			{
-				UE_LOG(LogAvaRundown, Error,
-						TEXT("Page Transition \"%s\" Error: page %d can't be played with page %d because they are on the same layer."),
+				UE_LOGF(LogAvaRundown, Error,
+						"Page Transition \"%ls\" Error: page %d can't be played with page %d because they are on the same layer.",
 						*GetInstanceName(), InPagePlayer->PageId, Player->PageId);
 				return false;
 			}
@@ -359,7 +359,7 @@ void UAvaRundownPageTransition::Stop()
 			{
 				if (InstancesMarkedForDiscard.Contains(InInstancePlayer->GetPlaybackInstanceId()))
 				{
-					UE_LOG(LogAvaRundown, Error, TEXT("%s Page Transition \"%s\" has marked instance \"%s\" for discard but it is still playing in page %d"),
+					UE_LOGF(LogAvaRundown, Error, "%ls Page Transition \"%ls\" has marked instance \"%ls\" for discard but it is still playing in page %d",
 						*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *GetInstanceName(), *InInstancePlayer->GetPlaybackInstanceId().ToString(), PagePlayer->PageId);			
 				}
 			});
@@ -367,7 +367,7 @@ void UAvaRundownPageTransition::Stop()
 	}
 	else
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Page Transition \"%s\" Failed to remove transition: No rundown specified."), *GetInstanceName());
+		UE_LOGF(LogAvaRundown, Error, "Page Transition \"%ls\" Failed to remove transition: No rundown specified.", *GetInstanceName());
 	}
 }
 
@@ -473,7 +473,7 @@ void UAvaRundownPageTransition::OnTransitionEvent(UAvaPlayable* InPlayable, UAva
 	{
 		InstancesMarkedForDiscard.Add(InPlayable->GetInstanceId());
 		
-		UE_LOG(LogAvaRundown, Verbose, TEXT("%s Instance Player Marked for Discard: Id:%s, Asset:\"%s\" -> Transition %s"),
+		UE_LOGF(LogAvaRundown, Verbose, "%ls Instance Player Marked for Discard: Id:%ls, Asset:\"%ls\" -> Transition %ls",
 			*GetBriefFrameInfo(), *InstancePlayer->GetPlaybackInstanceId().ToString(), *InstancePlayer->SourceAssetPath.ToString(), *TransitionId.ToString());
 	}
 	
@@ -482,12 +482,12 @@ void UAvaRundownPageTransition::OnTransitionEvent(UAvaPlayable* InPlayable, UAva
 		// Validating that we are not removing an "enter" playable.
 		if (PlayableTransition->IsEnterPlayable(InPlayable))
 		{
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("%s Page Transition \"%s\" Error: An \"enter\" playable is being discarded for page %d."),
+			UE_LOGF(LogAvaRundown, Error,
+				"%ls Page Transition \"%ls\" Error: An \"enter\" playable is being discarded for page %d.",
 				*GetBriefFrameInfo(), *GetInstanceName(), (PagePlayer ? PagePlayer->PageId : -1));
 		}
 
-		UE_LOG(LogAvaRundown, Verbose, TEXT("%s Page Transition \"%s\" Stopping Instance Player: Id:%s, Asset:\"%s\""),
+		UE_LOGF(LogAvaRundown, Verbose, "%ls Page Transition \"%ls\" Stopping Instance Player: Id:%ls, Asset:\"%ls\"",
 			*GetBriefFrameInfo(), *GetInstanceName(), *InstancePlayer->GetPlaybackInstanceId().ToString(), *InstancePlayer->SourceAssetPath.ToString());
 
 		// With combo-templates, page players can be partially stopped.
@@ -496,7 +496,7 @@ void UAvaRundownPageTransition::OnTransitionEvent(UAvaPlayable* InPlayable, UAva
 		// Check if the page player is still playing (i.e. if all instance players have been stopped)
 		if (PagePlayer && !PagePlayer->IsPlaying())
 		{
-			UE_LOG(LogAvaRundown, Verbose, TEXT("%s Stopping Page Player: PageId:%d"), *GetBriefFrameInfo(), PagePlayer->PageId);
+			UE_LOGF(LogAvaRundown, Verbose, "%ls Stopping Page Player: PageId:%d", *GetBriefFrameInfo(), PagePlayer->PageId);
 
 			// Stop the whole page player and propagate page events.
 			PagePlayer->Stop();
@@ -507,7 +507,7 @@ void UAvaRundownPageTransition::OnTransitionEvent(UAvaPlayable* InPlayable, UAva
 			}
 			else
 			{
-				UE_LOG(LogAvaRundown, Error, TEXT("Page Transition \"%s\" failed to remove stopped players: No rundown specified."), *GetInstanceName());
+				UE_LOGF(LogAvaRundown, Error, "Page Transition \"%ls\" failed to remove stopped players: No rundown specified.", *GetInstanceName());
 			}
 		}
 	}
@@ -515,7 +515,7 @@ void UAvaRundownPageTransition::OnTransitionEvent(UAvaPlayable* InPlayable, UAva
 	if (EnumHasAnyFlags(InTransitionFlags, EAvaPlayableTransitionEventFlags::Finished))
 	{
 		using namespace UE::AvaPlayback::Utils;
-		UE_LOG(LogAvaRundown, Verbose, TEXT("%s Finishing Page Transition: %s"), *GetBriefFrameInfo(), *GetBriefTransitionDescription());
+		UE_LOGF(LogAvaRundown, Verbose, "%ls Finishing Page Transition: %ls", *GetBriefFrameInfo(), *GetBriefTransitionDescription());
 
 		Stop();
 	}
@@ -594,8 +594,8 @@ void UAvaRundownPageTransition::AddPlayablesToBuilder(FAvaPlayableTransitionBuil
 		else
 		{
 			// If this happens, likely the playable is not yet loaded.
-			UE_LOG(LogAvaRundown, Error,
-				TEXT("%s Page Transition \"%s\" Error: Failed to retrieve \"%s\" playable for instance {%s} of page %d."),
+			UE_LOGF(LogAvaRundown, Error,
+				"%ls Page Transition \"%ls\" Error: Failed to retrieve \"%ls\" playable for instance {%ls} of page %d.",
 				*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *GetInstanceName(), InCategory, *GetPrettyInstancePlayerInfo(InstancePlayer), InPlayer->PageId);
 		}
 	}
@@ -651,7 +651,7 @@ void UAvaRundownPageTransition::LogDetailedTransitionInfo() const
 	}
 	
 	using namespace UE::AvaPlayback::Utils;
-	UE_LOG(LogAvaRundown, Verbose, TEXT("%s Starting Page Transition \"%s\":"), *GetBriefFrameInfo(), *GetInstanceName());
+	UE_LOGF(LogAvaRundown, Verbose, "%ls Starting Page Transition \"%ls\":", *GetBriefFrameInfo(), *GetInstanceName());
 	
 	auto LogPlayers = [this](const TArray<TWeakObjectPtr<UAvaRundownPagePlayer>>& InPlayersWeak, const TCHAR* InCategory)
 	{
@@ -660,7 +660,7 @@ void UAvaRundownPageTransition::LogDetailedTransitionInfo() const
 		{
 			if (const UAvaRundownPagePlayer* Player = PlayerWeak.Get())
 			{
-				UE_LOG(LogAvaRundown, Verbose, TEXT("- %s Page: %d, %s."), InCategory, Player->PageId, *GetPrettyPagePlayerInfo(Player));
+				UE_LOGF(LogAvaRundown, Verbose, "- %ls Page: %d, %ls.", InCategory, Player->PageId, *GetPrettyPagePlayerInfo(Player));
 			}
 		}
 	};
@@ -787,7 +787,7 @@ void UAvaRundownPageTransition::UpdateChannelName(const UAvaRundownPagePlayer* I
 		// Validate the channel is the same.
 		if (ChannelName != InPagePlayer->ChannelFName)
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("%s Page Transition \"%s\": Adding Page: %d, {%s} in a different channel than previous pages (\"%s\")."),
+			UE_LOGF(LogAvaRundown, Error, "%ls Page Transition \"%ls\": Adding Page: %d, {%ls} in a different channel than previous pages (\"%ls\").",
 				*GetBriefFrameInfo(), *GetInstanceName(), InPagePlayer->PageId, *GetPrettyPagePlayerInfo(InPagePlayer), *ChannelName.ToString());
 		}
 	}

@@ -578,7 +578,7 @@ void UDirectMeshPolygroupTool::OnShutdown(EToolShutdownType ShutdownType)
 				{
 					// If we can't find or create the layer (which should not be possible) the tool is going to do nothing,
 					// this is the safest option at this point
-					UE_LOG(LogGeometry, Warning, TEXT("Output group layer missing?"));
+					UE_LOGF(LogGeometry, Warning, "Output group layer missing?");
 				}
 			}
 

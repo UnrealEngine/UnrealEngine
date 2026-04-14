@@ -34,8 +34,8 @@ static void LogEstimatedTime(
 	
 	const TOptional<double> ClockTime = Clock.GetUnderlyingClockTime_AnyThread();
 	const double AppTime = FApp::GetCurrentTime();
-	UE_CLOG(CVarLogEstimation.GetValueOnAnyThread(), LogTimeManagement, Log,
-		TEXT("Estimate %f at %s \t\t(Unrounded: %s \tClock %s, \tApp: %f)"),
+	UE_CLOGF(CVarLogEstimation.GetValueOnAnyThread(), LogTimeManagement, Log,
+		"Estimate %f at %ls \t\t(Unrounded: %ls \tClock %ls, \tApp: %f)",
 		InRelativeTime,
 		*ToString(FQualifiedFrameTime(InEstimatedTime, InFrameRate).ToTimecode()),
 		*ToString(FQualifiedFrameTime(InUnroundedEstimatedTime, InFrameRate).ToTimecode()),
@@ -58,8 +58,8 @@ static void LogEstimatedTime(
 		if (InEstimatedTime > ActualFrameTime.Time)
 		{
 			const FTimecode AbsDeltaTC = FQualifiedFrameTime(InEstimatedTime - ActualFrameTime.Time, InFrameRate).ToTimecode();
-			UE_CLOG(!bIsTimeEqual && InEstimatedTime > ActualFrameTime.Time, LogTimeManagement, Warning,
-				TEXT("Leading timecode \tDelta: +%s \tActual: %s \tEstimate: %s \tEstimate (unrounded): %s"),
+			UE_CLOGF(!bIsTimeEqual && InEstimatedTime > ActualFrameTime.Time, LogTimeManagement, Warning,
+				"Leading timecode \tDelta: +%ls \tActual: %ls \tEstimate: %ls \tEstimate (unrounded): %ls",
 				*ToString(AbsDeltaTC), *ToString(ActualTC), *ToString(EstimatedTC), *ToString(EstimatedRoundedTC)
 			);
 		}
@@ -125,8 +125,8 @@ TOptional<FFetchAndUpdateStats> FTimecodeEstimator::FetchAndUpdate()
 	ComputeLinearRegressionSlopeAndOffset(ClockToTimecodeSamples.CachedSums, LinearRegressionFunction);
 
 	constexpr bool bForceSignDisplay = false, bDisplaySubframe = true;
-	UE_CLOG(CVarLogSampling.GetValueOnAnyThread(), LogTimeManagement, Log,
-		TEXT("Sampling %f at %s\t\t(Clock: %f, \tApp: %f)"),
+	UE_CLOGF(CVarLogSampling.GetValueOnAnyThread(), LogTimeManagement, Log,
+		"Sampling %f at %ls\t\t(Clock: %f, \tApp: %f)",
 		RelativeTime, *FQualifiedFrameTime(FrameTime, LastFrameRate).ToTimecode().ToString(bForceSignDisplay, bDisplaySubframe),
 		*ClockTime, FApp::GetCurrentTime()
 		);
@@ -166,7 +166,7 @@ void FTimecodeEstimator::CalculateEstimatedFrameTime()
 	}
 
 	// This may cause jumps at the beginning, but it can be circumvented by warming up the engine, i.e. just let it run for a few frames
-	UE_LOG(LogTimeManagement, Log, TEXT("No data sampled, yet. This frame will fall back to actual timecode without estimation."));
+	UE_LOGF(LogTimeManagement, Log, "No data sampled, yet. This frame will fall back to actual timecode without estimation.");
 	CachedEstimatedFrameTime = TimecodeProvider.GetQualifiedFrameTime();
 }
 
@@ -202,13 +202,13 @@ FFrameTime FTimecodeEstimator::RoundFrameOrResetEstimator(const FFrameTime& Unro
 	const FTimecode PreviousTimecode = PreviousEstimatedFrameTime->ToTimecode();
 	if (BaseFrame < PreviousFrame)
 	{
-		UE_LOG(LogTimeManagement, Warning, TEXT("We have calculated new timecode value (%s) that is before our current timecode (%s). This could be because of timecode rollover. This will reset our estimator to the start state. "), *BaseTimecode.ToString(false, true), *PreviousTimecode.ToString(false, true));
+		UE_LOGF(LogTimeManagement, Warning, "We have calculated new timecode value (%ls) that is before our current timecode (%ls). This could be because of timecode rollover. This will reset our estimator to the start state. ", *BaseTimecode.ToString(false, true), *PreviousTimecode.ToString(false, true));
 
 		Reset();
 		return UnroundedEstimatedTime.RoundToFrame();
 	}
 
-	UE_LOG(LogTimeManagement, Warning, TEXT("FTimecodeEstimator has calculated a new timecode (%s) more than one frame greater than previous (%s). Likely because your game thread cannot keep up with desired rated."), *BaseTimecode.ToString(false, true), *PreviousTimecode.ToString(false,true)); 
+	UE_LOGF(LogTimeManagement, Warning, "FTimecodeEstimator has calculated a new timecode (%ls) more than one frame greater than previous (%ls). Likely because your game thread cannot keep up with desired rated.", *BaseTimecode.ToString(false, true), *PreviousTimecode.ToString(false,true)); 
 	return FFrameTime(BaseFrame);
 }
 

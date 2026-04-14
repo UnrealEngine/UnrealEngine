@@ -62,12 +62,12 @@ namespace UE::PixelStreamingServers
 			FString LogString = FString::Printf(TEXT("Testing num ws connections. Actual=%d | Expected=%d"), ActualNumberOfStreamers, ExpectedNumStreamers);
 			if (bTestPassed)
 			{
-				UE_LOG(LogPixelStreamingServers, Log, TEXT("Success: %s"), *LogString);
+				UE_LOGF(LogPixelStreamingServers, Log, "Success: %ls", *LogString);
 				return true;
 			}
 			else if (GetCurrentRunTime() > 2.0f)
 			{
-				UE_LOG(LogPixelStreamingServers, Error, TEXT("Failed (timed out after 2s): %s"), *LogString);
+				UE_LOGF(LogPixelStreamingServers, Error, "Failed (timed out after 2s): %ls", *LogString);
 				return true;
 			}
 		}
@@ -79,7 +79,7 @@ namespace UE::PixelStreamingServers
 	{
 		if (GetCurrentRunTime() > 2.0f)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Timed out after 2s of waiting for websocket to connect"));
+			UE_LOGF(LogPixelStreamingServers, Error, "Timed out after 2s of waiting for websocket to connect");
 			return true;
 		}
 
@@ -96,7 +96,7 @@ namespace UE::PixelStreamingServers
 
 		if (Probe->Probe())
 		{
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket client probe connected."));
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket client probe connected.");
 			return true;
 		}
 		else
@@ -110,7 +110,7 @@ namespace UE::PixelStreamingServers
 	{
 		if (GetCurrentRunTime() > 2.0f)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Timed out after 2s of waiting for websocket to close"));
+			UE_LOGF(LogPixelStreamingServers, Error, "Timed out after 2s of waiting for websocket to close");
 			return true;
 		}
 
@@ -129,12 +129,12 @@ namespace UE::PixelStreamingServers
 		if (Probe->IsConnected())
 		{
 			Probe->Close();
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Asked websocket client probe to close."));
+			UE_LOGF(LogPixelStreamingServers, Log, "Asked websocket client probe to close.");
 			return false;
 		}
 		else
 		{
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket client probe closed."));
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket client probe closed.");
 			return true;
 		}
 	}
@@ -156,10 +156,10 @@ namespace UE::PixelStreamingServers
 		return ServerPath;
 
 	#elif PLATFORM_MAC
-		UE_LOG(LogPixelStreamingServers, Error, TEXT("No cirrus binaries exist for Mac!"));
+		UE_LOGF(LogPixelStreamingServers, Error, "No cirrus binaries exist for Mac!");
 		return "";
 	#else
-		UE_LOG(LogPixelStreamingServers, Error, TEXT("Unsupported platform for Pixel Streaming."));
+		UE_LOGF(LogPixelStreamingServers, Error, "Unsupported platform for Pixel Streaming.");
 		return "";
 	#endif
 	}
@@ -167,7 +167,7 @@ namespace UE::PixelStreamingServers
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLaunchDownloadedCirrusTest, "System.Plugins.PixelStreaming.LaunchDownloadedCirrus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FLaunchDownloadedCirrusTest::RunTest(const FString& Parameters)
 	{
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("----------- LaunchDownloadedCirrusTest -----------"));
+		UE_LOGF(LogPixelStreamingServers, Log, "----------- LaunchDownloadedCirrusTest -----------");
 
 		TSharedPtr<IServer> SignallingServer = MakeCirrusServer();
 		FLaunchArgs			LaunchArgs;
@@ -195,27 +195,27 @@ namespace UE::PixelStreamingServers
 			TestTrue("Got server OnReady.", true);
 
 			FString ActualWebserverUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_Webserver]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Http address for webserver. Actual=%s | Expected=%s"), *ActualWebserverUrl, *ExpectedWebserverAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Http address for webserver. Actual=%ls | Expected=%ls", *ActualWebserverUrl, *ExpectedWebserverAddress);
 			TestTrue(FString::Printf(TEXT("Http address for webserver. Actual=%s | Expected=%s"), *ActualWebserverUrl, *ExpectedWebserverAddress),
 				ActualWebserverUrl == ExpectedWebserverAddress);
 
 			FString ActualStreamerUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_Streamer]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket address for streamer messages. Actual=%s | Expected=%s"), *ActualStreamerUrl, *ExpectedStreamerAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket address for streamer messages. Actual=%ls | Expected=%ls", *ActualStreamerUrl, *ExpectedStreamerAddress);
 			TestTrue(FString::Printf(TEXT("Websocket address for streamer messages. Actual=%s | Expected=%s"), *ActualStreamerUrl, *ExpectedStreamerAddress),
 				ActualStreamerUrl == ExpectedStreamerAddress);
 
 			FString ActualPlayersUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_Players]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket address for player messages. Actual=%s | Expected=%s"), *ActualPlayersUrl, *ExpectedPlayerWSAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket address for player messages. Actual=%ls | Expected=%ls", *ActualPlayersUrl, *ExpectedPlayerWSAddress);
 			TestTrue(FString::Printf(TEXT("Websocket address for player messages. Actual=%s | Expected=%s"), *ActualPlayersUrl, *ExpectedPlayerWSAddress),
 				ActualPlayersUrl == ExpectedPlayerWSAddress);
 
 			FString ActualSFUUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_SFU]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket address for SFU messages. Actual=%s | Expected=%s"), *ActualSFUUrl, *ExpectedSFUAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket address for SFU messages. Actual=%ls | Expected=%ls", *ActualSFUUrl, *ExpectedSFUAddress);
 			TestTrue(FString::Printf(TEXT("Websocket address for SFU messages. Actual=%s | Expected=%s"), *ActualSFUUrl, *ExpectedSFUAddress),
 				ActualSFUUrl == ExpectedSFUAddress);
 
 			FString ActualMatchmakerUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_Matchmaker]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket address for matchmaker messages. Actual=%s | Expected=%s"), *ActualMatchmakerUrl, *ExpectedMatchmakerAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket address for matchmaker messages. Actual=%ls | Expected=%ls", *ActualMatchmakerUrl, *ExpectedMatchmakerAddress);
 			TestTrue(FString::Printf(TEXT("Websocket address for matchmaker messages. Actual=%s | Expected=%s"), *ActualMatchmakerUrl, *ExpectedMatchmakerAddress),
 				ActualMatchmakerUrl == ExpectedMatchmakerAddress);
 		});
@@ -233,7 +233,7 @@ namespace UE::PixelStreamingServers
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLaunchEmbeddedCirrusTest, "System.Plugins.PixelStreaming.LaunchEmbeddedCirrus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FLaunchEmbeddedCirrusTest::RunTest(const FString& Parameters)
 	{
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("----------- LaunchEmbeddedCirrusTest -----------"));
+		UE_LOGF(LogPixelStreamingServers, Log, "----------- LaunchEmbeddedCirrusTest -----------");
 
 		TSharedPtr<IServer> SignallingServer = MakeSignallingServer();
 		FLaunchArgs			LaunchArgs;
@@ -243,7 +243,7 @@ namespace UE::PixelStreamingServers
 		LaunchArgs.ProcessArgs = FString::Printf(TEXT("--HttpPort=%d --StreamerPort=%d"), HttpPort, StreamerPort);
 
 		bool bLaunched = SignallingServer->Launch(LaunchArgs);
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Embedded cirrus launched: %s"), bLaunched ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogPixelStreamingServers, Log, "Embedded cirrus launched: %ls", bLaunched ? TEXT("true") : TEXT("false"));
 		TestTrue("Embedded cirrus launched.", bLaunched);
 
 		if (!bLaunched)
@@ -255,17 +255,17 @@ namespace UE::PixelStreamingServers
 			TestTrue("Got server OnReady.", true);
 
 			FString ActualWebserverUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_Webserver]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Http address for webserver. Actual=%s | Expected=%s"), *ActualWebserverUrl, *ExpectedWebserverAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Http address for webserver. Actual=%ls | Expected=%ls", *ActualWebserverUrl, *ExpectedWebserverAddress);
 			TestTrue(FString::Printf(TEXT("Http address for webserver. Actual=%s | Expected=%s"), *ActualWebserverUrl, *ExpectedWebserverAddress),
 				ActualWebserverUrl == ExpectedWebserverAddress);
 
 			FString ActualStreamerUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_Streamer]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket address for streamer messages. Actual=%s | Expected=%s"), *ActualStreamerUrl, *ExpectedStreamerAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket address for streamer messages. Actual=%ls | Expected=%ls", *ActualStreamerUrl, *ExpectedStreamerAddress);
 			TestTrue(FString::Printf(TEXT("Websocket address for streamer messages. Actual=%s | Expected=%s"), *ActualStreamerUrl, *ExpectedStreamerAddress),
 				ActualStreamerUrl == ExpectedStreamerAddress);
 
 			FString ActualPlayersUrl = Utils::ToString(Endpoints[EEndpoint::Signalling_Players]);
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Websocket address for player messages. Actual=%s | Expected=%s"), *ActualPlayersUrl, *ExpectedPlayerWSAddress);
+			UE_LOGF(LogPixelStreamingServers, Log, "Websocket address for player messages. Actual=%ls | Expected=%ls", *ActualPlayersUrl, *ExpectedPlayerWSAddress);
 			TestTrue(FString::Printf(TEXT("Websocket address for player messages. Actual=%s | Expected=%s"), *ActualPlayersUrl, *ExpectedPlayerWSAddress),
 				ActualPlayersUrl == ExpectedPlayerWSAddress);
 		});
@@ -283,7 +283,7 @@ namespace UE::PixelStreamingServers
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTwoWebsocketToEmbeddedCirrusTest, "System.Plugins.PixelStreaming.TwoWebsocketToEmbeddedCirrus", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FTwoWebsocketToEmbeddedCirrusTest::RunTest(const FString& Parameters)
 	{
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("----------- TwoWebsocketToEmbeddedCirrus -----------"));
+		UE_LOGF(LogPixelStreamingServers, Log, "----------- TwoWebsocketToEmbeddedCirrus -----------");
 
 		TSharedPtr<IServer> SignallingServer = MakeSignallingServer();
 		FLaunchArgs			LaunchArgs;
@@ -293,7 +293,7 @@ namespace UE::PixelStreamingServers
 		LaunchArgs.ProcessArgs = FString::Printf(TEXT("--HttpPort=%d --StreamerPort=%d"), HttpPort, StreamerPort);
 
 		bool bLaunched = SignallingServer->Launch(LaunchArgs);
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Embedded cirrus launched: %s"), bLaunched ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogPixelStreamingServers, Log, "Embedded cirrus launched: %ls", bLaunched ? TEXT("true") : TEXT("false"));
 		TestTrue("Embedded cirrus launched.", bLaunched);
 
 		if (!bLaunched)

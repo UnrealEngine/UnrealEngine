@@ -45,7 +45,7 @@ namespace UE::LevelSnapshots::Private::Internal
 				if (bSnapshotIsMissingRoot && bSnapshotWasSavedWithoutRootComponentData)
 				{
 					USceneComponent* SnapshotRoot = DuplicateObject<USceneComponent>(OriginalRoot, SnapshotActor, OriginalRoot->GetFName());
-					UE_CLOG(SnapshotRoot == nullptr, LogLevelSnapshots, Warning, TEXT("Failed to recreate instanced root component for %s's snapshot counterpart"), *OriginalActor->GetPathName());
+					UE_CLOGF(SnapshotRoot == nullptr, LogLevelSnapshots, Warning, "Failed to recreate instanced root component for %ls's snapshot counterpart", *OriginalActor->GetPathName());
 					if (SnapshotRoot)
 					{
 						SnapshotActor->SetRootComponent(
@@ -75,8 +75,8 @@ namespace UE::LevelSnapshots::Private::Internal
 				const TOptional<TNonNullPtr<AActor>> SnapshotAttachParent = GetDeserializedActor(WorldAttachParent->GetOwner(), WorldData, Cache, InLocalisationSnapshotPackage, bWarnIfNotFound);
 				if (!SnapshotAttachParent)
 				{
-					UE_LOG(LogLevelSnapshots, Warning,
-						TEXT("Actor %s had no attach parent saved. Its current attach parent %s was added after the snapshot was added so we when this actor is restored, we'll fallback to unparenting it."),
+					UE_LOGF(LogLevelSnapshots, Warning,
+						"Actor %ls had no attach parent saved. Its current attach parent %ls was added after the snapshot was added so we when this actor is restored, we'll fallback to unparenting it.",
 						*OriginalActor->GetPathName(),
 						*WorldAttachParent->GetOwner()->GetPathName());
 					return;
@@ -99,7 +99,7 @@ namespace UE::LevelSnapshots::Private::Internal
 				}
 				else
 				{
-					UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to fix up AttachParent for %s's snapshot counterpart"), *OriginalActor->GetPathName());
+					UE_LOGF(LogLevelSnapshots, Warning, "Failed to fix up AttachParent for %ls's snapshot counterpart", *OriginalActor->GetPathName());
 				}
 			}
 		};
@@ -176,7 +176,7 @@ namespace UE::LevelSnapshots::Private::Internal
 	{
 		if (ComponentToDeserializeInto->CreationMethod == EComponentCreationMethod::UserConstructionScript)
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Components created dynamically in the construction script are not supported (%s). Skipping..."), *ComponentToDeserializeInto->GetPathName());
+			UE_LOGF(LogLevelSnapshots, Warning, "Components created dynamically in the construction script are not supported (%ls). Skipping...", *ComponentToDeserializeInto->GetPathName());
 			return;
 		}
 		
@@ -200,7 +200,7 @@ namespace UE::LevelSnapshots::Private::Internal
 	static TOptional<TNonNullPtr<AActor>> GetDeserialized(const FSoftObjectPath& OriginalActorPath, FWorldSnapshotData& WorldData, FSnapshotDataCache& Cache, UPackage* InLocalisationSnapshotPackage, bool bWarnIfNotFound)
 	{
 		SCOPED_SNAPSHOT_CORE_TRACE(GetDeserialized);
-		UE_LOG(LogLevelSnapshots, Verbose, TEXT("========== Get Deserialized %s =========="), *OriginalActorPath.ToString());
+		UE_LOGF(LogLevelSnapshots, Verbose, "========== Get Deserialized %ls ==========", *OriginalActorPath.ToString());
 		
 		const TOptional<TNonNullPtr<AActor>> Preallocated = GetPreallocated(OriginalActorPath, WorldData, Cache, bWarnIfNotFound);
 		if (!Preallocated)
@@ -228,7 +228,7 @@ namespace UE::LevelSnapshots::Private::Internal
 			SerializeClassDefaultsIntoActor(PreallocatedActor, WorldData, ActorData.ClassIndex, Cache);
 			FLoadSnapshotObjectArchive::ApplyToSnapshotWorldObject(ActorData.SerializedActorData, WorldData, Cache, PreallocatedActor, ProcessObjectDependency, InLocalisationSnapshotPackage);
 #if WITH_EDITOR
-			UE_LOG(LogLevelSnapshots, Verbose, TEXT("ActorLabel is \"%s\" for \"%s\" (editor object path \"%s\")"), *PreallocatedActor->GetActorLabel(), *PreallocatedActor->GetPathName(), *OriginalActorPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Verbose, "ActorLabel is \"%ls\" for \"%ls\" (editor object path \"%ls\")", *PreallocatedActor->GetActorLabel(), *PreallocatedActor->GetPathName(), *OriginalActorPath.ToString());
 #endif
 		}
 		
@@ -323,7 +323,7 @@ TOptional<TNonNullPtr<UClass>> UE::LevelSnapshots::Private::GetActorClass(const 
 
 	if (!ActorData)
 	{
-		UE_CLOG(bWarnIfNotFound, LogLevelSnapshots, Warning, TEXT("Failed to get the UClass for actor %s due to missing data"), *OriginalActorPath.ToString());
+		UE_CLOGF(bWarnIfNotFound, LogLevelSnapshots, Warning, "Failed to get the UClass for actor %ls due to missing data", *OriginalActorPath.ToString());
 		return {};
 	}
 
@@ -332,7 +332,7 @@ TOptional<TNonNullPtr<UClass>> UE::LevelSnapshots::Private::GetActorClass(const 
 
 	if (!ActorClass)
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to load the UClass for actor %s."), *OriginalActorPath.ToString());
+		UE_LOGF(LogLevelSnapshots, Warning, "Failed to load the UClass for actor %ls.", *OriginalActorPath.ToString());
 		return {};
 	}
 
@@ -358,7 +358,7 @@ TOptional<TNonNullPtr<AActor>> UE::LevelSnapshots::Private::GetPreallocated(cons
 		const FActorSnapshotData* ActorData = WorldData.ActorData.Find(OriginalActorPath);
 		if (!ActorData)
 		{
-			UE_CLOG(bWarnIfNotFound, LogLevelSnapshots, Warning, TEXT("Failed to allocate %s due to missing data"), *OriginalActorPath.ToString());
+			UE_CLOGF(bWarnIfNotFound, LogLevelSnapshots, Warning, "Failed to allocate %ls due to missing data", *OriginalActorPath.ToString());
 			return {};
 		}
 		
@@ -366,7 +366,7 @@ TOptional<TNonNullPtr<AActor>> UE::LevelSnapshots::Private::GetPreallocated(cons
 		UClass* ActorClass = ClassPath.TryLoadClass<AActor>();
 		if (!ActorClass)
 		{
-			UE_LOG(LogLevelSnapshots, Warning, TEXT("Failed to allocate %s due to missing class."), *OriginalActorPath.ToString());
+			UE_LOGF(LogLevelSnapshots, Warning, "Failed to allocate %ls due to missing class.", *OriginalActorPath.ToString());
 			return {};
 		}
 
@@ -382,7 +382,7 @@ TOptional<TNonNullPtr<AActor>> UE::LevelSnapshots::Private::GetPreallocated(cons
 		ActorCache.CachedSnapshotActor = SnapshotWorld->SpawnActor<AActor>(ActorClass, SpawnParams);
 
 		const bool bSpawnWasSuccess = ActorCache.CachedSnapshotActor.IsValid();
-		UE_CLOG(!bSpawnWasSuccess, LogLevelSnapshots, Error, TEXT("Failed to allocate %s due to missing class."), *OriginalActorPath.ToString());
+		UE_CLOGF(!bSpawnWasSuccess, LogLevelSnapshots, Error, "Failed to allocate %ls due to missing class.", *OriginalActorPath.ToString());
 		if (ensure(bSpawnWasSuccess))
 		{
 #if WITH_EDITOR

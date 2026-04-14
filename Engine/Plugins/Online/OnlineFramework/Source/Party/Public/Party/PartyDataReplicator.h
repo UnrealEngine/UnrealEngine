@@ -132,7 +132,7 @@ protected:
 
 					if (LoadHandle.IsValid() && LoadHandle->IsLoadingInProgress())
 					{
-						UE_LOG(LogParty, Verbose, TEXT("Queueing RepData load request %d for %s. Loading %d assets."), RequestId, *(Owner->GetName()), LoadParams.TargetsToStream.Num());
+						UE_LOGF(LogParty, Verbose, "Queueing RepData load request %d for %ls. Loading %d assets.", RequestId, *(Owner->GetName()), LoadParams.TargetsToStream.Num());
 
 						// Our lifetime is tied to our owner, so use it to prevent the callback from firing after we've been destroyed.
 						LoadHandle->BindCompleteDelegate(
@@ -143,7 +143,7 @@ protected:
 					}
 					else
 					{
-						UE_LOG(LogParty, Verbose, TEXT("Queueing RepData request %d for %s. All required assets already loaded."), RequestId, *(Owner->GetName()));
+						UE_LOGF(LogParty, Verbose, "Queueing RepData request %d for %ls. All required assets already loaded.", RequestId, *(Owner->GetName()));
 
 						// Try pumping the queue immediately since there's no load to wait on.
 						ProcessLoadQueue();
@@ -151,7 +151,7 @@ protected:
 				}
 				else
 				{
-					UE_LOG(LogParty, Error, TEXT("Failed to serialize received party data!"));
+					UE_LOGF(LogParty, Error, "Failed to serialize received party data!");
 				}
 			}
 			else
@@ -254,7 +254,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogParty, Error, TEXT("Failed to serialize received party data!"));
+			UE_LOGF(LogParty, Error, "Failed to serialize received party data!");
 		}
 	}
 
@@ -270,11 +270,11 @@ private:
 			// We won't always be waiting on a load as some updates don't contain assets that needed to be loaded first.
 			if (Request.LoadHandle.IsValid() && Request.LoadHandle->IsLoadingInProgress())
 			{
-				UE_LOG(LogParty, Verbose, TEXT("Waiting for RepData request %d to finish loading. %d requests in the queue."), Request.Id, RepDataLoadQueue.Num());
+				UE_LOGF(LogParty, Verbose, "Waiting for RepData request %d to finish loading. %d requests in the queue.", Request.Id, RepDataLoadQueue.Num());
 				break;
 			}
 
-			UE_LOG(LogParty, Verbose, TEXT("Applying loaded RepData request %d."), Request.Id);
+			UE_LOGF(LogParty, Verbose, "Applying loaded RepData request %d.", Request.Id);
 			PostReceiveData(Request.KeyValueAttrs, Request.bCompareToPrevious, MoveTemp(Request.LoadHandle));
 
 			++Index;

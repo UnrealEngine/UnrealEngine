@@ -67,7 +67,7 @@ void UNamingTokens::Validate() const
 		FText ErrorMessage;
 		if (!UE::NamingTokens::Utils::ValidateName(Namespace, ErrorMessage))
 		{
-			UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Namespace '%s' has an invalid name. This should be corrected by the owner of this namespace. Error: %s"),
+			UE_LOGF(LogNamingTokens, Error, "NamingTokens Namespace '%ls' has an invalid name. This should be corrected by the owner of this namespace. Error: %ls",
 				*Namespace, *ErrorMessage.ToString());
 		}
 	}
@@ -79,7 +79,7 @@ void UNamingTokens::Validate() const
 		FText ErrorMessage;
 		if (!UE::NamingTokens::Utils::ValidateName(TokenData.TokenKey, ErrorMessage))
 		{
-			UE_LOG(LogNamingTokens, Error, TEXT("NamingTokens Token '%s' under namespace '%s' has an invalid name. This should be corrected by the owner of this namespace. Error: %s"),
+			UE_LOGF(LogNamingTokens, Error, "NamingTokens Token '%ls' under namespace '%ls' has an invalid name. This should be corrected by the owner of this namespace. Error: %ls",
 				*TokenData.TokenKey, *Namespace, *ErrorMessage.ToString());
 		}
 	}
@@ -361,7 +361,7 @@ FText UNamingTokens::ProcessToken(const FNamingTokenData& InToken, const FString
 	}
 	else
 	{
-		UE_LOG(LogNamingTokens, Error, TEXT("Could not find function process for token %s"), *FormattedToken);
+		UE_LOGF(LogNamingTokens, Error, "Could not find function process for token %ls", *FormattedToken);
 		return ProcessedToken;
 	}
 
@@ -385,8 +385,8 @@ UFunction* UNamingTokens::FindBlueprintFunctionForToken(const FNamingTokenData& 
 			return Function;
 		}
 		
-		UE_LOG(LogNamingTokens, Warning,
-			TEXT("Token processor function '%s' found for token '%s', but it doesn't have the correct signature"),
+		UE_LOGF(LogNamingTokens, Warning,
+			"Token processor function '%ls' found for token '%ls', but it doesn't have the correct signature",
 			*FunctionName.ToString(), *InTokenData.TokenKey);
 	}
 

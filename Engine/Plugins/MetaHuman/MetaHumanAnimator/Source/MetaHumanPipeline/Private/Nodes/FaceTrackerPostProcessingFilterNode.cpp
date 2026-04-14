@@ -52,7 +52,7 @@ bool FFaceTrackerPostProcessingFilterNode::Start(const TSharedPtr<FPipelineData>
 
 	default:
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unhandled EMeshSolverDefinitionsType value"));
+		UE_LOGF(LogMetaHumanPipeline, Error, "Unhandled EMeshSolverDefinitionsType value");
 		bValidConfig = false;
 		break;
 	}

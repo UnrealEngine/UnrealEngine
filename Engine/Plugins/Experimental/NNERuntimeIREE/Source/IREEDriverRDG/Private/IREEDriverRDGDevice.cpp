@@ -89,7 +89,7 @@ private:
 	static void Destroy(iree_hal_device_t *BaseDevice)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		FDevice* Device = Cast(BaseDevice);
 
@@ -108,7 +108,7 @@ private:
 	static iree_string_view_t ID(iree_hal_device_t* BaseDevice)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return Cast(BaseDevice)->Identifier;
 	}
@@ -116,7 +116,7 @@ private:
 	static iree_allocator_t GetHostAllocator(iree_hal_device_t* BaseDevice)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return Cast(BaseDevice)->HostAllocator;
 	}
@@ -124,7 +124,7 @@ private:
 	static iree_hal_allocator_t* GetDeviceAllocator(iree_hal_device_t* BaseDevice)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return Cast(BaseDevice)->DeviceAllocator;
 	}
@@ -132,7 +132,7 @@ private:
 	static void SetDeviceAllocator(iree_hal_device_t* BaseDevice, iree_hal_allocator_t* DeviceAllocator)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		FDevice* Device = Cast(BaseDevice);
 		iree_hal_allocator_retain(DeviceAllocator);
@@ -143,7 +143,7 @@ private:
 	static void SetChannelProvider(iree_hal_device_t* BaseDevice, iree_hal_channel_provider_t* ChannelProvider)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		FDevice* Device = Cast(BaseDevice);
 		iree_hal_channel_provider_retain(ChannelProvider);
@@ -154,7 +154,7 @@ private:
 	static iree_status_t Trim(iree_hal_device_t* BaseDevice)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		FDevice* Device = Cast(BaseDevice);
 		iree_arena_block_pool_trim(&Device->BlockPool);
@@ -164,7 +164,7 @@ private:
 	static iree_status_t QueryInt64(iree_hal_device_t* BaseDevice, iree_string_view_t Category, iree_string_view_t Key, int64_t* OutValue)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s: category='%.*hs' key='%.*hs'"), StringCast<TCHAR>(__FUNCTION__).Get(), (int)Category.size, Category.data, (int)Key.size, Key.data);
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls: category='%.*s' key='%.*s'", StringCast<TCHAR>(__FUNCTION__).Get(), (int)Category.size, Category.data, (int)Key.size, Key.data);
 #endif
 		check(OutValue);
 
@@ -229,7 +229,7 @@ private:
 	static iree_status_t CreateChannel(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, iree_hal_channel_params_t Params, iree_hal_channel_t **OutChannel)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "Collectives not implemented");
 	}
@@ -237,7 +237,7 @@ private:
 	static iree_status_t CreateCommandBuffer(iree_hal_device_t* BaseDevice, iree_hal_command_buffer_mode_t Mode, iree_hal_command_category_t CommandCategories, iree_hal_queue_affinity_t QueueAffinity, iree_host_size_t BindingCapacity, iree_hal_command_buffer_t **OutCommandBuffer)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 
 		FDevice* Device = Cast(BaseDevice);
@@ -253,7 +253,7 @@ private:
 	static iree_status_t CreateEvent(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, iree_hal_event_flags_t Flags, iree_hal_event_t **OutEvent)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
@@ -261,7 +261,7 @@ private:
 	static iree_status_t CreateExecutableCache(iree_hal_device_t* BaseDevice, iree_string_view_t Identifier, iree_loop_t Loop, iree_hal_executable_cache_t **OutExecutableCache)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 
 		FDevice* Device = Cast(BaseDevice);
@@ -271,7 +271,7 @@ private:
 	static iree_status_t ImportFile(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, iree_hal_memory_access_t Access, iree_io_file_handle_t *Handle, iree_hal_external_file_flags_t Flags, iree_hal_file_t **OutFile)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_hal_file_from_handle(iree_hal_device_allocator(BaseDevice), QueueAffinity, Access, Handle, iree_hal_device_host_allocator(BaseDevice), OutFile);
 	}
@@ -285,7 +285,7 @@ private:
 	static iree_hal_semaphore_compatibility_t QuerySemaphoreCompatibility(iree_hal_device_t* BaseDevice, iree_hal_semaphore_t* Semaphore)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return IREE_HAL_SEMAPHORE_COMPATIBILITY_NONE;
 	}
@@ -293,7 +293,7 @@ private:
 	static iree_status_t QueueAlloca(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_allocator_pool_t Pool, iree_hal_buffer_params_t Params, iree_device_size_t AllocationSize, iree_hal_alloca_flags_t Flags, iree_hal_buffer_t **OutBuffer)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s AllocationSize %d"), StringCast<TCHAR>(__FUNCTION__).Get(), AllocationSize);
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls AllocationSize %d", StringCast<TCHAR>(__FUNCTION__).Get(), AllocationSize);
 #endif
 		return iree_hal_allocator_allocate_buffer(iree_hal_device_allocator(BaseDevice), Params, AllocationSize, OutBuffer);
 	}
@@ -301,7 +301,7 @@ private:
 	static iree_status_t QueueDealloca(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_buffer_t *Buffer, iree_hal_dealloca_flags_t Flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s Buffer 0x%x, AllocationSize %d"), StringCast<TCHAR>(__FUNCTION__).Get(), Buffer, Buffer->allocation_size);
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls Buffer 0x%x, AllocationSize %d", StringCast<TCHAR>(__FUNCTION__).Get(), Buffer, Buffer->allocation_size);
 #endif
 		IREE_RETURN_IF_ERROR(iree_hal_device_queue_barrier(BaseDevice, QueueAffinity, WaitSemaphoreList, SignalSemaphoreList, IREE_HAL_EXECUTE_FLAG_NONE));
 		return iree_ok_status();
@@ -310,7 +310,7 @@ private:
 	// static iree_status_t QueueFill(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList,const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, const void* Pattern, iree_host_size_t PatternLength, iree_hal_fill_flags_t Flags)
 	// {
 // #if IREE_DRIVER_RDG_VERBOSITY == 1
-	// 	UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+	// 	UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 // #endif
 	// 	return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	// }
@@ -318,7 +318,7 @@ private:
 	// static iree_status_t QueueUpdate(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, const void* SourceBuffer, iree_host_size_t SourceOffset, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, iree_hal_update_flags_t Flags)
 	// {
 // #if IREE_DRIVER_RDG_VERBOSITY == 1
-	// 	UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+	// 	UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 // #endif
 	// 	return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	// }
@@ -326,7 +326,7 @@ private:
 	// static iree_status_t QueueCopy(iree_hal_device_t* device, iree_hal_queue_affinity_t queue_affinity, const iree_hal_semaphore_list_t wait_semaphore_list, const iree_hal_semaphore_list_t signal_semaphore_list, iree_hal_buffer_t* source_buffer, iree_device_size_t source_offset, iree_hal_buffer_t* target_buffer, iree_device_size_t target_offset, iree_device_size_t length, iree_hal_copy_flags_t flags)
 	// {
 // #if IREE_DRIVER_RDG_VERBOSITY == 1
-	// 	UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+	// 	UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 // #endif
 	// 	return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	// }
@@ -334,7 +334,7 @@ private:
 	static iree_status_t QueueRead(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_file_t* SourceFile, uint64_t SourceOffset, iree_hal_buffer_t* TargetBuffer, iree_device_size_t TargetOffset, iree_device_size_t Length, iree_hal_read_flags_t Flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 
 		iree_status_t LoopStatus = iree_ok_status();
@@ -352,14 +352,14 @@ private:
 	static iree_status_t QueueWrite(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_buffer_t* SourceBuffer, iree_device_size_t SourceOffset, iree_hal_file_t* TargetFile, uint64_t TargetOffset, iree_device_size_t Length, iree_hal_write_flags_t Flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
 	static iree_status_t QueueExecute(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity, const iree_hal_semaphore_list_t WaitSemaphoreList, const iree_hal_semaphore_list_t SignalSemaphoreList, iree_hal_command_buffer_t* CommandBuffer, iree_hal_buffer_binding_table_t BindingTable, iree_hal_execute_flags_t flags)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		iree_hal_command_buffer_t* TranslatedCommandBuffer = nullptr;
 		iree_status_t Status = iree_ok_status();
@@ -403,7 +403,7 @@ private:
 	static iree_status_t QueueFlush(iree_hal_device_t* BaseDevice, iree_hal_queue_affinity_t QueueAffinity)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
@@ -411,7 +411,7 @@ private:
 	static iree_status_t WaitSemaphore(iree_hal_device_t* BaseDevice, iree_hal_wait_mode_t WaitMode, const iree_hal_semaphore_list_t SemaphoreList, iree_timeout_t Timeout, iree_hal_wait_flags_t /*Flags*/)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
@@ -419,7 +419,7 @@ private:
 	static iree_status_t ProfilingBegin(iree_hal_device_t* BaseDevice, const iree_hal_device_profiling_options_t* Options)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
@@ -427,7 +427,7 @@ private:
 	static iree_status_t ProfilingFlush(iree_hal_device_t* BaseDevice)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}
@@ -435,7 +435,7 @@ private:
 	static iree_status_t ProfilingEnd(iree_hal_device_t* BaseDevice)
 	{
 #if IREE_DRIVER_RDG_VERBOSITY == 1
-		UE_LOG(LogIREEDriverRDG, Display, TEXT("%s"), StringCast<TCHAR>(__FUNCTION__).Get());
+		UE_LOGF(LogIREEDriverRDG, Display, "%ls", StringCast<TCHAR>(__FUNCTION__).Get());
 #endif
 		return iree_make_status(IREE_STATUS_UNIMPLEMENTED, __FUNCTION__);
 	}

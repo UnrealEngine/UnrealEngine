@@ -103,7 +103,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeORTCpu::CreateModelData(const F
 
 	if (CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform) != ECanCreateModelDataStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Cannot create the CPU model data with id %s (Filetype: %s)"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+		UE_LOGF(LogNNERuntimeORT, Error, "Cannot create the CPU model data with id %ls (Filetype: %ls)", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 		return {};
 	}
 
@@ -122,7 +122,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeORTCpu::CreateModelData(const F
 
 			if (!OptimizeModel(Environment.ToSharedRef(), *SessionOptions, FileData, OptimizedModelBuffer))
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to optimize model for CPU with id %s, model data will not be available"), *FileId.ToString(EGuidFormats::Digits).ToLower());
+				UE_LOGF(LogNNERuntimeORT, Error, "Failed to optimize model for CPU with id %ls, model data will not be available", *FileId.ToString(EGuidFormats::Digits).ToLower());
 				return {};
 			}
 
@@ -187,7 +187,7 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeORTCpu::CreateModelCPU(const TObjectPt
 
 	if (CanCreateModelCPU(ModelData) != ECanCreateModelCPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Cannot create a CPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeORT, Error, "Cannot create a CPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelCPU>();
 	}
 
@@ -236,7 +236,7 @@ virtual TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& Fil
 
 	if (CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform) != ECanCreateModelDataStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Cannot create the Dml model data with id %s (Filetype: %s)"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+		UE_LOGF(LogNNERuntimeORT, Error, "Cannot create the Dml model data with id %ls (Filetype: %ls)", *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 		return {};
 	}
 
@@ -255,7 +255,7 @@ virtual TSharedPtr<UE::NNE::FSharedModelData> CreateModelData(const FString& Fil
 
 			if (!OptimizeModel(Environment.ToSharedRef(), *SessionOptions, FileData, OptimizedModelBuffer))
 			{
-				UE_LOG(LogNNERuntimeORT, Error, TEXT("Failed to optimize model for DirectML with id %s, model data will not be available"), *FileId.ToString(EGuidFormats::Digits).ToLower());
+				UE_LOGF(LogNNERuntimeORT, Error, "Failed to optimize model for DirectML with id %ls, model data will not be available", *FileId.ToString(EGuidFormats::Digits).ToLower());
 
 				return {};
 			}
@@ -296,7 +296,7 @@ virtual TSharedPtr<UE::NNE::IModelGPU> CreateModelGPU(const TObjectPtr<UNNEModel
 
 	if (CanCreateModelGPU(ModelData) != ECanCreateModelGPUStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Cannot create a GPU model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeORT, Error, "Cannot create a GPU model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return {};
 	}
 
@@ -325,7 +325,7 @@ virtual TSharedPtr<UE::NNE::IModelRDG> CreateModelRDG(TObjectPtr<UNNEModelData> 
 
 	if (CanCreateModelRDG(ModelData) != ECanCreateModelRDGStatus::Ok)
 	{
-		UE_LOG(LogNNERuntimeORT, Error, TEXT("Cannot create a RDG model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
+		UE_LOGF(LogNNERuntimeORT, Error, "Cannot create a RDG model from the model data with id %ls", *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return {};
 	}
 
@@ -404,23 +404,23 @@ TWeakObjectPtr<UNNERuntimeORTDmlProxy> MakeRuntimeDml(bool bDirectMLAvailable)
 
 	const bool bIsAvailableRDG = bDirectMLAvailable && bRHID3D12Available;
 
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("MakeRuntimeORTDml:"));
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("  DirectML:  %s"), (bDirectMLAvailable ? TEXT("yes") : TEXT("no")));
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("  RHI D3D12: %s"), (bRHID3D12Available ? TEXT("yes") : TEXT("no")));
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("  D3D12:     n/a (checked in CanCreateModelGPU)"));
+	UE_LOGF(LogNNERuntimeORT, Log, "MakeRuntimeORTDml:");
+	UE_LOGF(LogNNERuntimeORT, Log, "  DirectML:  %ls", (bDirectMLAvailable ? TEXT("yes") : TEXT("no")));
+	UE_LOGF(LogNNERuntimeORT, Log, "  RHI D3D12: %ls", (bRHID3D12Available ? TEXT("yes") : TEXT("no")));
+	UE_LOGF(LogNNERuntimeORT, Log, "  D3D12:     n/a (checked in CanCreateModelGPU)");
 
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("Interface availability:"));
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("  GPU: n/a (checked in CanCreateModelGPU)"));
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("  RDG: %s"), (bIsAvailableRDG ? TEXT("yes") : TEXT("no")));
+	UE_LOGF(LogNNERuntimeORT, Log, "Interface availability:");
+	UE_LOGF(LogNNERuntimeORT, Log, "  GPU: n/a (checked in CanCreateModelGPU)");
+	UE_LOGF(LogNNERuntimeORT, Log, "  RDG: %ls", (bIsAvailableRDG ? TEXT("yes") : TEXT("no")));
 
 	if (bIsAvailableRDG) return NewObject<UNNERuntimeORTDml_GPU_RDG>();
 	else if (bDirectMLAvailable) return NewObject<UNNERuntimeORTDml_GPU>();
 
 #if WITH_EDITOR
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("NNERuntimeORTDml can only cook!"));
+	UE_LOGF(LogNNERuntimeORT, Log, "NNERuntimeORTDml can only cook!");
 	return NewObject<UNNERuntimeORTDmlProxy>();
 #else
-	UE_LOG(LogNNERuntimeORT, Log, TEXT("NNERuntimeORTDml is not available!"));
+	UE_LOGF(LogNNERuntimeORT, Log, "NNERuntimeORTDml is not available!");
 	return {};
 #endif
 }

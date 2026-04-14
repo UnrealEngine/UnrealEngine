@@ -133,7 +133,7 @@ void UPixelStreaming2MediaIOCapture::OnCustomCapture_RenderingThread(
 
 bool UPixelStreaming2MediaIOCapture::InitializeCapture()
 {
-	UE_LOG(LogPixelStreaming2, Log, TEXT("Initializing Media IO capture for Pixel Streaming."));
+	UE_LOGF(LogPixelStreaming2, Log, "Initializing Media IO capture for Pixel Streaming.");
 	bViewportResized = false;
 	bDoGPUCopy = true;
 
@@ -241,7 +241,7 @@ void UPixelStreaming2MediaIOCapture::ViewportResized(FViewport* Viewport, uint32
 
 	if (GetState() == EMediaCaptureState::Capturing)
 	{
-		UE_LOG(LogPixelStreaming2, Warning, TEXT("Stopping PixelStreaming MediaIO capture because viewport was resized."));
+		UE_LOGF(LogPixelStreaming2, Warning, "Stopping PixelStreaming MediaIO capture because viewport was resized.");
 		StopCapture(false);
 	}
 }

@@ -151,7 +151,7 @@ public:
 		if (!IsValid(RawNNEModelData))
 		{
 #if WITH_EDITOR
-			UE_LOG(LogNeuralPostProcessing, Error, TEXT("NNEModelData is invalid at Slot %d."), AllocationId);
+			UE_LOGF(LogNeuralPostProcessing, Error, "NNEModelData is invalid at Slot %d.", AllocationId);
 #endif
 			FNeuralPostProcessModelInstanceManager::Get()->SetModelInstance(AllocationId, nullptr);
 			return;
@@ -760,7 +760,7 @@ public:
 void FNeuralPostProcessingModule::StartupModule()
 {
 #if WITH_EDITOR
-	UE_LOG(LogNeuralPostProcessing, Log, TEXT("NeuralPostProcessing starting up"));
+	UE_LOGF(LogNeuralPostProcessing, Log, "NeuralPostProcessing starting up");
 #endif
 
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("NeuralRendering"));
@@ -772,7 +772,7 @@ void FNeuralPostProcessingModule::StartupModule()
 	else
 	{
 #if WITH_EDITOR
-		UE_LOG(LogNeuralPostProcessing, Error, TEXT("Shaders directory not added. Failed to find NeuralPostProcessing plugin"));
+		UE_LOGF(LogNeuralPostProcessing, Error, "Shaders directory not added. Failed to find NeuralPostProcessing plugin");
 #endif
 	}
 
@@ -783,7 +783,7 @@ void FNeuralPostProcessingModule::StartupModule()
 void FNeuralPostProcessingModule::ShutdownModule()
 {
 #if WITH_EDITOR
-	UE_LOG(LogNeuralPostProcessing, Log, TEXT("NeuralPostProcessing function shutting down"));
+	UE_LOGF(LogNeuralPostProcessing, Log, "NeuralPostProcessing function shutting down");
 #endif
 
 	GNeuralProfileManager.Reset(nullptr);

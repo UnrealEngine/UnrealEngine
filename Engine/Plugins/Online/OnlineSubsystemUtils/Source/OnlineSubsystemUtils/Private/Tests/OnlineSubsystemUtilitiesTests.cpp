@@ -37,7 +37,7 @@ namespace OSSUtilsTestHelper
 
 		if ( OutUsername.IsEmpty() || OutPassword.IsEmpty() )
 		{
-			UE_LOG( OSSUtilsTestLog, Error, TEXT( "Missing test username and/or password." ) );
+			UE_LOGF( OSSUtilsTestLog, Error, "Missing test username and/or password." );
 			return false;
 		}
 		return true;
@@ -109,11 +109,11 @@ bool FTestIdentityInterfaceLoginOut::Update()
 	switch ( TestStruct.TestStatus )
 	{
 	case OSSUtilsTestHelper::NotStarted:
-		UE_LOG( OSSUtilsTestLog, Log, TEXT( "Starting the 'Login' or 'Logout' functional test." ) );
+		UE_LOGF( OSSUtilsTestLog, Log, "Starting the 'Login' or 'Logout' functional test." );
 		TestStruct.TestStatus = OSSUtilsTestHelper::BeginTest;
 		break;
 	case OSSUtilsTestHelper::BeginTest:
-		UE_LOG( OSSUtilsTestLog, Log, TEXT( "Attempting to %s." ), 
+		UE_LOGF( OSSUtilsTestLog, Log, "Attempting to %ls.", 
 			TestStruct.bIsLogoutTest ? TEXT( "'Logout'" ) : TEXT( "'Login'" ) );
 
 		TestStruct.IdentityInterface->Test( 

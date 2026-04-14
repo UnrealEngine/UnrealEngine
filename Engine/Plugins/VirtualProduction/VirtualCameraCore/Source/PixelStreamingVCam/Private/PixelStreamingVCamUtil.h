@@ -27,7 +27,7 @@ public:
 #elif PLATFORM_LINUX
 		OutPath = PluginContentDir / TEXT("SignallingWebServer") / TEXT("cirrus");
 #else
-		UE_LOG(LogPixelStreamingVCam, Log, TEXT("Unsupported platform for Pixel Streaming VCam plugin - only Windows and Linux are supported."))
+		UE_LOGF(LogPixelStreamingVCam, Log, "Unsupported platform for Pixel Streaming VCam plugin - only Windows and Linux are supported.")
 		return false;
 #endif
 

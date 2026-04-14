@@ -34,7 +34,7 @@ void FJsonWebToken::DumpJsonObject(const FJsonObject& InJsonObject)
 		return;
 	}
 
-	UE_LOG(LogJwt, VeryVerbose, TEXT("size=%d, fields:"), InJsonObject.Values.Num());
+	UE_LOGF(LogJwt, VeryVerbose, "size=%d, fields:", InJsonObject.Values.Num());
 
 	for (const TMap<UE::FSharedString, TSharedPtr<FJsonValue>>::ElementType& Pair : InJsonObject.Values)
 	{
@@ -43,13 +43,13 @@ void FJsonWebToken::DumpJsonObject(const FJsonObject& InJsonObject)
 
 		if (!Value)
 		{
-			UE_LOG(LogJwt, VeryVerbose, TEXT("  %s [undefined]"), *Name);
+			UE_LOGF(LogJwt, VeryVerbose, "  %ls [undefined]", *Name);
 			continue;
 		}
 
 		if (Value->IsNull())
 		{
-			UE_LOG(LogJwt, VeryVerbose, TEXT("  %s [null]"), *Name);
+			UE_LOGF(LogJwt, VeryVerbose, "  %ls [null]", *Name);
 			continue;
 		}
 
@@ -58,14 +58,14 @@ void FJsonWebToken::DumpJsonObject(const FJsonObject& InJsonObject)
 		FString OutString;
 		if (Value->TryGetString(OutString))
 		{
-			UE_LOG(LogJwt, VeryVerbose, TEXT("  %s: %s"), *Name, *OutString);
+			UE_LOGF(LogJwt, VeryVerbose, "  %ls: %ls", *Name, *OutString);
 			continue;
 		}
 
 		const TArray< TSharedPtr<FJsonValue> >* OutArray = nullptr;
 		if (Value->TryGetArray(OutArray))
 		{
-			UE_LOG(LogJwt, VeryVerbose, TEXT("  %s [array, len=%d]"), *Name, OutArray->Num());
+			UE_LOGF(LogJwt, VeryVerbose, "  %ls [array, len=%d]", *Name, OutArray->Num());
 			continue;
 		}
 
@@ -74,11 +74,11 @@ void FJsonWebToken::DumpJsonObject(const FJsonObject& InJsonObject)
 		{
 			const int32 Length = (*OutObject).IsValid() ? (*OutObject)->Values.Num() : 0;
 
-			UE_LOG(LogJwt, VeryVerbose, TEXT("  %s [object, len=%d]"), *Name, Length);
+			UE_LOGF(LogJwt, VeryVerbose, "  %ls [object, len=%d]", *Name, Length);
 			continue;
 		}
 
-		UE_LOG(LogJwt, VeryVerbose, TEXT("  %s [unknown type])"), *Name);
+		UE_LOGF(LogJwt, VeryVerbose, "  %ls [unknown type])", *Name);
 	}
 }
 
@@ -92,11 +92,11 @@ TSharedPtr<FJsonObject> FJsonWebToken::FromJson(const FString& InJsonStr)
 
 	if (!bDeserializeOk)
 	{
-		UE_LOG(LogJwt, VeryVerbose, TEXT("deserialization of JWT failed"));
+		UE_LOGF(LogJwt, VeryVerbose, "deserialization of JWT failed");
 	}
 	else if (!JsonObject.IsValid())
 	{
-		UE_LOG(LogJwt, VeryVerbose, TEXT("no custom properties in JWT"));
+		UE_LOGF(LogJwt, VeryVerbose, "no custom properties in JWT");
 	}
 	else
 	{
@@ -137,7 +137,7 @@ TOptional<FJsonWebToken> FJsonWebToken::FromString(const FStringView InEncodedJs
 	// Check for the correct number of dots.
 	if (Algo::Count(InEncodedJsonWebToken, TEXT('.')) != 2)
 	{
-		UE_LOG(LogJwt, Verbose, TEXT("[FJsonWebToken::FromString] Failed. Token is not in {header}.{payload}.[{signature}] form."));
+		UE_LOGF(LogJwt, Verbose, "[FJsonWebToken::FromString] Failed. Token is not in {header}.{payload}.[{signature}] form.");
 		return {};
 	}
 
@@ -155,20 +155,20 @@ TOptional<FJsonWebToken> FJsonWebToken::FromString(const FStringView InEncodedJs
 		*FString(EncodedHeader), *FString(EncodedPayload));
 
 	// Decode and parse the header.
-	UE_LOG(LogJwt, VeryVerbose, TEXT("[FJsonWebToken::FromString] Parsing JWT header."));
+	UE_LOGF(LogJwt, VeryVerbose, "[FJsonWebToken::FromString] Parsing JWT header.");
 	const TSharedPtr<FJsonObject> HeaderPtr = ParseEncodedJson(EncodedHeader);
 	if (!HeaderPtr)
 	{
-		UE_LOG(LogJwt, Verbose, TEXT("[FJsonWebToken::FromString] Failed to decode and parse the header."));
+		UE_LOGF(LogJwt, Verbose, "[FJsonWebToken::FromString] Failed to decode and parse the header.");
 		return {};
 	}
 
 	// Decode and parse the payload.
-	UE_LOG(LogJwt, VeryVerbose, TEXT("[FJsonWebToken::FromString] Parsing JWT payload."));
+	UE_LOGF(LogJwt, VeryVerbose, "[FJsonWebToken::FromString] Parsing JWT payload.");
 	const TSharedPtr<FJsonObject> PayloadPtr = ParseEncodedJson(EncodedPayload);
 	if (!PayloadPtr)
 	{
-		UE_LOG(LogJwt, Verbose, TEXT("[FJsonWebToken::FromString] Failed to decode and parse the payload."));
+		UE_LOGF(LogJwt, Verbose, "[FJsonWebToken::FromString] Failed to decode and parse the payload.");
 		return {};
 	}
 
@@ -177,13 +177,13 @@ TOptional<FJsonWebToken> FJsonWebToken::FromString(const FStringView InEncodedJs
 
 	if (!SignaturePart.IsEmpty())
 	{
-		UE_LOG(LogJwt, VeryVerbose, TEXT("[FJsonWebToken::FromString] Decoding JWT signature."));
+		UE_LOGF(LogJwt, VeryVerbose, "[FJsonWebToken::FromString] Decoding JWT signature.");
 
 		TArray<uint8> SignatureBytes;
 
 		if (!FJwtUtils::Base64UrlDecode(SignaturePart, SignatureBytes))
 		{
-			UE_LOG(LogJwt, Verbose, TEXT("[FJsonWebToken::FromString] Failed to decode the signature."));
+			UE_LOGF(LogJwt, Verbose, "[FJsonWebToken::FromString] Failed to decode the signature.");
 			return {};
 		}
 
@@ -197,7 +197,7 @@ TOptional<FJsonWebToken> FJsonWebToken::FromString(const FStringView InEncodedJs
 	FString Type;
 	if (JsonWebToken.GetType(Type) && (Type != TYPE_VALUE_JWT))
 	{
-		UE_LOG(LogJwt, Verbose, TEXT("[FJsonWebToken::FromString] Failed. Type field exists but is not JWT: \"%s\""), *Type);
+		UE_LOGF(LogJwt, Verbose, "[FJsonWebToken::FromString] Failed. Type field exists but is not JWT: \"%ls\"", *Type);
 		return {};
 	}
 
@@ -281,7 +281,7 @@ bool FJsonWebToken::HasExpired() const
 
 	if (!GetExpiration(ExpirationTimestamp))
 	{
-		UE_LOG(LogJwt, Error, TEXT("[FJsonWebToken::HasExpired] Could not get expiration timestamp."));
+		UE_LOGF(LogJwt, Error, "[FJsonWebToken::HasExpired] Could not get expiration timestamp.");
 
 		return false;
 	}
@@ -295,7 +295,7 @@ bool FJsonWebToken::HasExpired() const
 
 bool FJsonWebToken::Verify() const
 {
-	UE_LOG(LogJwt, Error, TEXT("[FJsonWebToken::Verify] JWT signature verification is not implemented yet and will always return false."));
+	UE_LOGF(LogJwt, Error, "[FJsonWebToken::Verify] JWT signature verification is not implemented yet and will always return false.");
 	return false;
 }
 
@@ -306,8 +306,8 @@ bool FJsonWebToken::Verify(
 	// Check whether the signature is set
 	if (!Signature.IsSet())
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] No signature to verify."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] No signature to verify.");
 
 		return false;
 	}
@@ -317,8 +317,8 @@ bool FJsonWebToken::Verify(
 	// Check whether the algorithm is set
 	if (!GetAlgorithm(IndicatedAlgorithm))
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] Could not get token's algorithm."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] Could not get token's algorithm.");
 
 		return false;
 	}
@@ -326,8 +326,8 @@ bool FJsonWebToken::Verify(
 	// Check whether the algorithms match
 	if (Algorithm.GetAlgString() != IndicatedAlgorithm)
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] Algorithms don't match."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] Algorithms don't match.");
 
 		return false;
 	}
@@ -338,8 +338,8 @@ bool FJsonWebToken::Verify(
 	// Verify the signature
 	if (!Algorithm.VerifySignature(EncodedHeaderPayloadBytes, Signature.GetValue()))
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] Signature verification failed."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] Signature verification failed.");
 
 		return false;
 	}
@@ -349,8 +349,8 @@ bool FJsonWebToken::Verify(
 	// Check whether the issuer is set
 	if (!GetIssuer(Issuer))
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] Issuer not set."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] Issuer not set.");
 
 		return false;
 	}
@@ -358,8 +358,8 @@ bool FJsonWebToken::Verify(
 	// Check whether the issuers match
 	if (ExpectedIssuer != FStringView(Issuer))
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] Issuer does not match expected issuer."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] Issuer does not match expected issuer.");
 
 		return false;
 	}
@@ -369,8 +369,8 @@ bool FJsonWebToken::Verify(
 	// Check whether IssuedAt and Expiration timestamps are set
 	if (!GetIssuedAt(IssuedAt) || !GetExpiration(Expiration))
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] IssuedAt or Expiration timestamp is not set."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] IssuedAt or Expiration timestamp is not set.");
 
 		return false;
 	}
@@ -381,8 +381,8 @@ bool FJsonWebToken::Verify(
 	// Check whether the token has expired or is invalid
 	if (TimeIssuedAt >= Now || HasExpired())
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[FJsonWebToken::Verify] Token not valid or has expired already."));
+		UE_LOGF(LogJwt, Error,
+			"[FJsonWebToken::Verify] Token not valid or has expired already.");
 
 		return false;
 	}
@@ -396,8 +396,8 @@ bool FJsonWebToken::Verify(
 
 		if (TimeNotBefore >= Now)
 		{
-			UE_LOG(LogJwt, Error,
-				TEXT("[FJsonWebToken::Verify] Token not valid yet."));
+			UE_LOGF(LogJwt, Error,
+				"[FJsonWebToken::Verify] Token not valid yet.");
 
 			return false;
 		}

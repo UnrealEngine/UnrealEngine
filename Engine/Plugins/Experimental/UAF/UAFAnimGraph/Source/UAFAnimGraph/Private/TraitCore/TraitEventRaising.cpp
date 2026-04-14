@@ -19,7 +19,7 @@ namespace UE::UAF
 
 		if (!StackBinding.IsValid())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("RaiseTraitEvent: Could not raise trait event - The stack binding is invalid."));
+			UE_LOGF(LogAnimation, Warning, "RaiseTraitEvent: Could not raise trait event - The stack binding is invalid.");
 			return;
 		}
 
@@ -40,7 +40,7 @@ namespace UE::UAF
 	{
 		if (!StackBinding.IsValid())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("RaiseTraitEvents: Could not raise trait events - The stack binding is invalid."));
+			UE_LOGF(LogAnimation, Warning, "RaiseTraitEvents: Could not raise trait events - The stack binding is invalid.");
 			return;
 		}
 

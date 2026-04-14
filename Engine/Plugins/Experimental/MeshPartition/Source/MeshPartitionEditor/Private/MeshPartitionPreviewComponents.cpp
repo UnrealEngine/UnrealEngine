@@ -70,7 +70,7 @@ void UPreviewMeshComponent::SetMeshData(TSharedRef<const MeshPartition::FMeshDat
 		RebuildPhysicsData();
 
 		Timer.Stop();
-		UE_LOG(LogMegaMeshEditor, Verbose, TEXT("UPreviewMeshComponent::SetMeshData created physics state in %.2f seconds"), Time);
+		UE_LOGF(LogMegaMeshEditor, Verbose, "UPreviewMeshComponent::SetMeshData created physics state in %.2f seconds", Time);
 	}
 }
 
@@ -136,7 +136,7 @@ void UPreviewMeshComponent::RebuildPhysicsData()
 	}
 
 	AsyncBodySetup = CreateBodySetupHelper();
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("UPreviewMeshComponent::RebuildPhysicsData enqueuing async physics generation.  guid=%s"), *AsyncBodySetup->BodySetupGuid.ToString());
+	UE_LOGF(LogMegaMeshEditor, Verbose, "UPreviewMeshComponent::RebuildPhysicsData enqueuing async physics generation.  guid=%ls", *AsyncBodySetup->BodySetupGuid.ToString());
 
 	AsyncBodySetup->CreatePhysicsMeshesAsync(FOnAsyncPhysicsCookFinished::CreateUObject(this, &UPreviewMeshComponent::FinishPhysicsAsyncCook, AsyncBodySetup.Get()));
 }
@@ -145,12 +145,12 @@ void UPreviewMeshComponent::FinishPhysicsAsyncCook(bool bSuccess, UBodySetup* Fi
 {
 	if (FinishedBodySetup != AsyncBodySetup)
 	{
-		UE_LOG(LogMegaMeshEditor, Display, TEXT("UPreviewMeshComponent::FinishPhysicsAsyncCook discarding cancelled UBodySetup generation.  guid=%s"), *FinishedBodySetup->BodySetupGuid.ToString());
+		UE_LOGF(LogMegaMeshEditor, Display, "UPreviewMeshComponent::FinishPhysicsAsyncCook discarding cancelled UBodySetup generation.  guid=%ls", *FinishedBodySetup->BodySetupGuid.ToString());
 		return;
 	}
 
 	// Received the UBodySetup containing the cooked physics data.  Apply it.
-	UE_LOG(LogMegaMeshEditor, Verbose, TEXT("UPreviewMeshComponent::FinishPhysicsAsyncCook applying new UBodySetup.  guid=%s"), *FinishedBodySetup->BodySetupGuid.ToString());
+	UE_LOGF(LogMegaMeshEditor, Verbose, "UPreviewMeshComponent::FinishPhysicsAsyncCook applying new UBodySetup.  guid=%ls", *FinishedBodySetup->BodySetupGuid.ToString());
 	MeshBodySetup = FinishedBodySetup;
 	AsyncBodySetup = nullptr;
 
@@ -161,7 +161,7 @@ void UPreviewMeshComponent::AbortPendingPhysicsCook()
 {
 	if (AsyncBodySetup)
 	{
-		UE_LOG(LogMegaMeshEditor, Display, TEXT("UPreviewMeshComponent::AbortPendingPhysicsCook aborting stale UBodySetup generation.  guid=%s"), *AsyncBodySetup->BodySetupGuid.ToString());
+		UE_LOGF(LogMegaMeshEditor, Display, "UPreviewMeshComponent::AbortPendingPhysicsCook aborting stale UBodySetup generation.  guid=%ls", *AsyncBodySetup->BodySetupGuid.ToString());
 		AsyncBodySetup->AbortPhysicsMeshAsyncCreation();
 		AsyncBodySetup = nullptr;
 	}

@@ -150,7 +150,7 @@ void URigVMNativized::FDefaultValueImportErrorPipe::Serialize(const TCHAR* V, EL
 {
 	if (Verbosity == ELogVerbosity::Error || Verbosity == ELogVerbosity::Warning)
 	{
-		UE_LOG(LogRigVM, Error, TEXT("%s: Error Importing Default Value: %s"), *Owner, V);
+		UE_LOGF(LogRigVM, Error, "%ls: Error Importing Default Value: %ls", *Owner, V);
 		NumErrors++;
 	}
 }

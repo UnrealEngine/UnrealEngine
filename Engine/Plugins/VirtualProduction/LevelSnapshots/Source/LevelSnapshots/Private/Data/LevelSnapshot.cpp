@@ -38,11 +38,11 @@ void ULevelSnapshot::ApplySnapshotToWorld(UWorld* TargetWorld, const FPropertySe
 		return;
 	}
 	
-	UE_LOG(LogLevelSnapshots, Log, TEXT("Applying snapshot %s to world %s. %s"), *GetPathName(), *TargetWorld->GetPathName(), *GenerateDebugLogInfo());
-	UE_CLOG(MapPath != FSoftObjectPath(TargetWorld), LogLevelSnapshots, Log, TEXT("Snapshot was taken for different world called '%s'"), *MapPath.ToString());
+	UE_LOGF(LogLevelSnapshots, Log, "Applying snapshot %ls to world %ls. %ls", *GetPathName(), *TargetWorld->GetPathName(), *GenerateDebugLogInfo());
+	UE_CLOGF(MapPath != FSoftObjectPath(TargetWorld), LogLevelSnapshots, Log, "Snapshot was taken for different world called '%ls'", *MapPath.ToString());
 	ON_SCOPE_EXIT
 	{
-		UE_LOG(LogLevelSnapshots, Log, TEXT("Finished applying snapshot"));
+		UE_LOGF(LogLevelSnapshots, Log, "Finished applying snapshot");
 	};
 	
 	EnsureWorldInitialised();
@@ -68,7 +68,7 @@ bool ULevelSnapshot::SnapshotWorld(UWorld* TargetWorld)
 	
 	if (!ensure(TargetWorld))
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Unable To Snapshot World as World was invalid"));
+		UE_LOGF(LogLevelSnapshots, Warning, "Unable To Snapshot World as World was invalid");
 		return false;
 	}
 
@@ -83,7 +83,7 @@ bool ULevelSnapshot::SnapshotWorld(UWorld* TargetWorld)
 			);
 		}
 #endif // WITH_EDITOR
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("Level snapshots currently only support editors. Snapshots taken in other world types are experimental any may not function as expected."));
+		UE_LOGF(LogLevelSnapshots, Warning, "Level snapshots currently only support editors. Snapshots taken in other world types are experimental any may not function as expected.");
 	}
 
 	UE::LevelSnapshots::Private::FLevelSnapshotsModule& Module = UE::LevelSnapshots::Private::FLevelSnapshotsModule::GetInternalModuleInstance();
@@ -115,7 +115,7 @@ bool ULevelSnapshot::HasChangedSinceSnapshotWasTaken(AActor* WorldActor)
 	FActorSnapshotData* SavedActorData = SerializedData.ActorData.Find(ActorPath);
 	if (!SavedActorData)
 	{
-		UE_LOG(LogLevelSnapshots, Warning, TEXT("No data found for actor %s"), *ActorPath.ToString());
+		UE_LOGF(LogLevelSnapshots, Warning, "No data found for actor %ls", *ActorPath.ToString());
 		return false;
 	}
 
@@ -145,7 +145,7 @@ bool ULevelSnapshot::HasChangedSinceSnapshotWasTaken(AActor* WorldActor)
 		if (!bHasHashInfo || !bNeedsHash || !UE::LevelSnapshots::Private::HasMatchingHash(SavedActorData->Hash, WorldActor))
 		{
 			const TOptional<TNonNullPtr<AActor>> DeserializedActor = GetDeserializedActor(WorldActor);
-			UE_CLOG(!DeserializedActor, LogLevelSnapshots, Warning, TEXT("Failed to load snapshot actor %s. Actor will not be restored."), *WorldActor->GetPathName());
+			UE_CLOGF(!DeserializedActor, LogLevelSnapshots, Warning, "Failed to load snapshot actor %ls. Actor will not be restored.", *WorldActor->GetPathName());
 			return DeserializedActor && HasOriginalChangedPropertiesSinceSnapshotWasTaken(DeserializedActor.GetValue(), WorldActor);
 		}
 
@@ -214,10 +214,10 @@ void ULevelSnapshot::DiffWorld(UWorld* World, FActorConsumer HandleMatchedActor,
 	{
 		return;
 	}
-	UE_LOG(LogLevelSnapshots, Log, TEXT("Diffing snapshot %s in world %s. %s"), *GetPathName(), *World->GetPathName(), *GenerateDebugLogInfo());
+	UE_LOGF(LogLevelSnapshots, Log, "Diffing snapshot %ls in world %ls. %ls", *GetPathName(), *World->GetPathName(), *GenerateDebugLogInfo());
 	ON_SCOPE_EXIT
 	{
-		UE_LOG(LogLevelSnapshots, Log, TEXT("Finished diffing snapshot"));
+		UE_LOGF(LogLevelSnapshots, Log, "Finished diffing snapshot");
 	};
 
 	const FString DebugActorName = UE::LevelSnapshots::ConsoleVariables::CVarBreakOnDiffMatchedActor.GetValueOnAnyThread();
@@ -253,7 +253,7 @@ void ULevelSnapshot::DiffWorld(UWorld* World, FActorConsumer HandleMatchedActor,
 				}
 				else
 				{
-					UE_CLOG(!ExclusionReason.IsEmpty(), LogLevelSnapshots, Warning, TEXT("Actor %s was not considered for removal. Reason: %s"), *ActorInLevel->GetPathName(), *ExclusionReason.ToString());
+					UE_CLOGF(!ExclusionReason.IsEmpty(), LogLevelSnapshots, Warning, "Actor %ls was not considered for removal. Reason: %ls", *ActorInLevel->GetPathName(), *ExclusionReason.ToString());
 				}
 			}
 		}
@@ -274,7 +274,7 @@ void ULevelSnapshot::DiffWorld(UWorld* World, FActorConsumer HandleMatchedActor,
 			const FSoftObjectPath LevelPath = OriginalActorPath.GetAssetPathString();
 			if (!LoadedLevels.Contains(LevelPath))
 			{
-				UE_LOG(LogLevelSnapshots, Log, TEXT("Skipping actor %s because level %s is not loaded or does not exist (see Levels window)."), *OriginalActorPath.ToString(), *LevelPath.ToString());
+				UE_LOGF(LogLevelSnapshots, Log, "Skipping actor %ls because level %ls is not loaded or does not exist (see Levels window).", *OriginalActorPath.ToString(), *LevelPath.ToString());
 				return;
 			}
 			
@@ -282,7 +282,7 @@ void ULevelSnapshot::DiffWorld(UWorld* World, FActorConsumer HandleMatchedActor,
 			UClass* const ActorClass = ClassPath.TryLoadClass<AActor>();
 			if (!ActorClass)
 			{
-				UE_LOG(LogLevel, Warning, TEXT("Cannot find class %s. Saved actor %s will not be restored."), *ClassPath.ToString(), *OriginalActorPath.ToString());
+				UE_LOGF(LogLevel, Warning, "Cannot find class %ls. Saved actor %ls will not be restored.", *ClassPath.ToString(), *OriginalActorPath.ToString());
 				return;
 			}
 			
@@ -299,7 +299,7 @@ void ULevelSnapshot::DiffWorld(UWorld* World, FActorConsumer HandleMatchedActor,
 					HandleRemovedActor.Execute(OriginalActorPath);
 				}
 				
-				UE_CLOG(!ExclusionReason.IsEmpty(), LogLevelSnapshots, Warning, TEXT("Actor %s was not considered for recreation. Reason: %s"), *OriginalActorPath.ToString(), *ExclusionReason.ToString());
+				UE_CLOGF(!ExclusionReason.IsEmpty(), LogLevelSnapshots, Warning, "Actor %ls was not considered for recreation. Reason: %ls", *OriginalActorPath.ToString(), *ExclusionReason.ToString());
 				return;
 			}
 			if (Settings->SkippedClasses.SkippedClasses.Contains(ActorClass))
@@ -320,11 +320,11 @@ void ULevelSnapshot::DiffWorld(UWorld* World, FActorConsumer HandleMatchedActor,
 				UE::LevelSnapshots::Private::Internal::ConditionalBreakOnActor(DebugActorName, OriginalActorPath);
 				SCOPED_SNAPSHOT_CORE_TRACE(HandleMatchedActor)
 				
-				UE_LOG(LogLevelSnapshots, VeryVerbose, TEXT("Matched actor %s"), *OriginalActorPath.ToString());
+				UE_LOGF(LogLevelSnapshots, VeryVerbose, "Matched actor %ls", *OriginalActorPath.ToString());
 				HandleMatchedActor.Execute(Cast<AActor>(ResolvedActor));
 			}
 			
-			UE_CLOG(!ExclusionReason.IsEmpty(), LogLevelSnapshots, Warning, TEXT("Actor %s was skipped for modification. Reason: %s"), *OriginalActorPath.ToString(), *ExclusionReason.ToString());
+			UE_CLOGF(!ExclusionReason.IsEmpty(), LogLevelSnapshots, Warning, "Actor %ls was skipped for modification. Reason: %ls", *OriginalActorPath.ToString(), *ExclusionReason.ToString());
 		});
 	}
 }

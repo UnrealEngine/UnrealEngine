@@ -383,7 +383,7 @@ void UVCamComponent::CheckForErrors()
 	{
 		if (!GetTargetCamera())
 		{
-			UE_LOG(LogVCamComponent, Error, TEXT("Attached Parent should be a CineCamera derived component."));
+			UE_LOGF(LogVCamComponent, Error, "Attached Parent should be a CineCamera derived component.");
 		}
 	}
 }
@@ -740,7 +740,7 @@ void UVCamComponent::Update()
 		AActor* OwningActor = GetOwner();
 		if (OwningActor && OwningActor->ActorHasTag(SequencerActorTag))
 		{
-			UE_LOG(LogVCamComponent, Warning, TEXT("%s was spawned by Sequencer. Disabling the component because \"Disable Component When Spawned By Sequencer\" was true."), *GetFullName(OwningActor->GetOuter()));
+			UE_LOGF(LogVCamComponent, Warning, "%ls was spawned by Sequencer. Disabling the component because \"Disable Component When Spawned By Sequencer\" was true.", *GetFullName(OwningActor->GetOuter()));
 			SetEnabled(false);
 			return;
 		}
@@ -808,7 +808,7 @@ bool UVCamComponent::AddModifier(const FName Name, const TSubclassOf<UVCamModifi
 
 	if (GetModifierByName(Name))
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Unable to add Modifier to Stack as another Modifier with the name \"%s\" exists"), *Name.ToString());
+		UE_LOGF(LogVCamComponent, Warning, "Unable to add Modifier to Stack as another Modifier with the name \"%ls\" exists", *Name.ToString());
 		return false;
 	}
 
@@ -825,13 +825,13 @@ bool UVCamComponent::InsertModifier(const FName Name, int32 Index, const TSubcla
 
 	if (GetModifierByName(Name))
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Unable to add Modifier to Stack as another Modifier with the name \"%s\" exists"), *Name.ToString());
+		UE_LOGF(LogVCamComponent, Warning, "Unable to add Modifier to Stack as another Modifier with the name \"%ls\" exists", *Name.ToString());
 		return false;
 	}
 
 	if (Index < 0 || Index > ModifierStack.Num())
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Insert Modifier failed with invalid index %d for stack of size %d."), Index, ModifierStack.Num());
+		UE_LOGF(LogVCamComponent, Warning, "Insert Modifier failed with invalid index %d for stack of size %d.", Index, ModifierStack.Num());
 		return false;
 	}
 	
@@ -846,13 +846,13 @@ bool UVCamComponent::SetModifierIndex(int32 OriginalIndex, int32 NewIndex)
 {
 	if (!ModifierStack.IsValidIndex(OriginalIndex))
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Set Modifier Index failed as the Original Index, %d, was out of range for stack of size %d"), OriginalIndex, ModifierStack.Num());
+		UE_LOGF(LogVCamComponent, Warning, "Set Modifier Index failed as the Original Index, %d, was out of range for stack of size %d", OriginalIndex, ModifierStack.Num());
 		return false;
 	}
 
 	if (!ModifierStack.IsValidIndex(NewIndex))
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Set Modifier Index failed as the New Index, %d, was out of range for stack of size %d"), NewIndex, ModifierStack.Num());
+		UE_LOGF(LogVCamComponent, Warning, "Set Modifier Index failed as the New Index, %d, was out of range for stack of size %d", NewIndex, ModifierStack.Num());
 		return false;
 	}
 
@@ -1014,7 +1014,7 @@ bool UVCamComponent::InsertOutputProvider(int32 Index, TSubclassOf<UVCamOutputPr
 
 	if (Index < 0 || Index > OutputProviders.Num())
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Insert Output Provider failed with invalid index %d for stack of size %d."), Index, OutputProviders.Num());
+		UE_LOGF(LogVCamComponent, Warning, "Insert Output Provider failed with invalid index %d for stack of size %d.", Index, OutputProviders.Num());
 		return false;
 	}
 
@@ -1031,13 +1031,13 @@ bool UVCamComponent::SetOutputProviderIndex(int32 OriginalIndex, int32 NewIndex)
 {
 	if (!OutputProviders.IsValidIndex(OriginalIndex))
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Set Output Provider Index failed as the Original Index, %d, was out of range for stack of size %d"), OriginalIndex, OutputProviders.Num());
+		UE_LOGF(LogVCamComponent, Warning, "Set Output Provider Index failed as the Original Index, %d, was out of range for stack of size %d", OriginalIndex, OutputProviders.Num());
 		return false;
 	}
 
 	if (!OutputProviders.IsValidIndex(NewIndex))
 	{
-		UE_LOG(LogVCamComponent, Warning, TEXT("Set Output Provider Index failed as the New Index, %d, was out of range for stack of size %d"), NewIndex, OutputProviders.Num());
+		UE_LOGF(LogVCamComponent, Warning, "Set Output Provider Index failed as the New Index, %d, was out of range for stack of size %d", NewIndex, OutputProviders.Num());
 		return false;
 	}
 
@@ -1283,9 +1283,9 @@ void UVCamComponent::ApplyInputProfile()
 			Settings->MapPlayerKey(Args, FailureReason);
 		}
 			
-		UE_CLOG(!FailureReason.IsEmpty(), LogVCamComponent, Warning, TEXT("Failed to map %s. Possible Reasons: "
+		UE_CLOGF(!FailureReason.IsEmpty(), LogVCamComponent, Warning, "Failed to map %ls. Possible Reasons: "
 			"1. The input action is currently not registered: check whether your modifier has registered your input action."
-			"2. Settings class is incorrectly specified for the input action. Go into the InputMappingContext, set SettingBehavior to OverrideSettings, specify a PlayerMappableKeySettings, and set the Name to the entry."),
+			"2. Settings class is incorrectly specified for the input action. Go into the InputMappingContext, set SettingBehavior to OverrideSettings, specify a PlayerMappableKeySettings, and set the Name to the entry.",
 			*MappingName.ToString()
 			);
 	}
@@ -1319,7 +1319,7 @@ void UVCamComponent::SetupVCamSystemsIfNeeded()
 		}
 		else
 		{
-			UE_LOG(LogVCamComponent, Error, TEXT("LiveLink is not available. Some VCamCore features may not work as expected"));
+			UE_LOGF(LogVCamComponent, Error, "LiveLink is not available. Some VCamCore features may not work as expected");
 		}
 
 #if WITH_EDITOR
@@ -1686,7 +1686,7 @@ void UVCamComponent::ValidateModifierStack(const FString BaseName /*= "NewModifi
 			ModifierStack[ModifiedStackIndex].Name = SavedModifierStack[ModifiedStackIndex].Name;
 
 			// Add a warning to the log
-			UE_LOG(LogVCamComponent, Warning, TEXT("Unable to set Modifier Name to \"%s\" as it is already in use. Resetting Name to previous value \"%s\""),
+			UE_LOGF(LogVCamComponent, Warning, "Unable to set Modifier Name to \"%ls\" as it is already in use. Resetting Name to previous value \"%ls\"",
 				*NewModifierName.ToString(),
 				*SavedModifierStack[ModifiedStackIndex].Name.ToString());
 		}

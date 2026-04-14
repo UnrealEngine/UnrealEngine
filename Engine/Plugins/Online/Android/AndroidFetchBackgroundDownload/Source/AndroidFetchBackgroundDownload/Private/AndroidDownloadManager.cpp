@@ -127,7 +127,7 @@ namespace UE::Online::Download::Android
 			return;
 		}
 		
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("PauseRequest called on %s"), *GetRequestID());
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "PauseRequest called on %ls", *GetRequestID());
 
 		bIsPaused = true;
 		
@@ -144,7 +144,7 @@ namespace UE::Online::Download::Android
 			return;
 		}
 		
-		UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("ResumeRequest called on %s"), *GetRequestID());
+		UE_LOGF(LogBackgroundHttpManager, Verbose, "ResumeRequest called on %ls", *GetRequestID());
 
 		bIsPaused = false;
 
@@ -225,12 +225,12 @@ namespace UE::Online::Download::Android
 
 			for (const FString& File : FilesToDelete)
 			{
-				UE_LOG(LogBackgroundHttpManager, Log, TEXT("Deleting File:%s"), *File);
+				UE_LOGF(LogBackgroundHttpManager, Log, "Deleting File:%ls", *File);
 				const bool bDidDelete = PlatformFile.DeleteFile(*File);
 
 				if (!bDidDelete)
 				{
-					UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Failure to Delete Temp File:%s"), *File);
+					UE_LOGF(LogBackgroundHttpManager, Warning, "Failure to Delete Temp File:%ls", *File);
 				}
 			}
 		}		
@@ -244,7 +244,7 @@ namespace UE::Online::Download::Android
 			const FString BuildDownloadPath = FPaths::Combine(FBackgroundHttpFileHashHelper::GetTemporaryRootPath(), BuildSettings::GetBranchName());
 			if (!IAndroidPlatformFile::GetPlatformPhysical().CreateDirectory(*BuildDownloadPath))
 			{
-				UE_LOG(LogBackgroundHttpManager, Display, TEXT("Failed to create build temp download path: %s"), *BuildDownloadPath);
+				UE_LOGF(LogBackgroundHttpManager, Display, "Failed to create build temp download path: %ls", *BuildDownloadPath);
 			}
 		}
 	}
@@ -272,7 +272,7 @@ namespace UE::Online::Download::Android
 
 	void FDownloadManager::DeleteAllTemporaryFiles()
 	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("Cleaning Up Temporary Files"));
+		UE_LOGF(LogBackgroundHttpManager, Log, "Cleaning Up Temporary Files");
 
 		TArray<FString> FilesToDelete;
 
@@ -282,12 +282,12 @@ namespace UE::Online::Download::Android
 
 		for (const FString& File : FilesToDelete)
 		{
-			UE_LOG(LogBackgroundHttpManager, Log, TEXT("Deleting File:%s"), *File);
+			UE_LOGF(LogBackgroundHttpManager, Log, "Deleting File:%ls", *File);
 			const bool bDidDelete = PlatformFile.DeleteFile(*File);
 
 			if (!bDidDelete)
 			{
-				UE_LOG(LogBackgroundHttpManager, Warning, TEXT("Failure to Delete Temp File:%s"), *File);
+				UE_LOGF(LogBackgroundHttpManager, Warning, "Failure to Delete Temp File:%ls", *File);
 			}
 		}
 	}
@@ -337,7 +337,7 @@ namespace UE::Online::Download::Android
 	{
 		TSharedPtr<FRequest> Request = SharedThis(&_Request);
 		
-		UE_LOG(LogBackgroundHttpRequest, Verbose, TEXT("Processing Request - RequestID:%s"), *Request->RequestID);
+		UE_LOGF(LogBackgroundHttpRequest, Verbose, "Processing Request - RequestID:%ls", *Request->RequestID);
 		
 		if (!ensure(!Request->URLList.IsEmpty()))
 		{
@@ -354,7 +354,7 @@ namespace UE::Online::Download::Android
 				if (IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile(); PlatformFile.FileExists(*Request->DestinationLocation))
 				{
 					int64 ExistingFileSize = PlatformFile.FileSize(*Request->DestinationLocation);
-					UE_LOG(LogBackgroundHttpManager, Display, TEXT("Found existing background task to associate with! RequestID:%s | ExistingFileSize:%lld | ExistingFilePath:%s"), *Request->GetRequestID(), ExistingFileSize, *Request->DestinationLocation);
+					UE_LOGF(LogBackgroundHttpManager, Display, "Found existing background task to associate with! RequestID:%ls | ExistingFileSize:%lld | ExistingFilePath:%ls", *Request->GetRequestID(), ExistingFileSize, *Request->DestinationLocation);
 
 					Request->OnProgressUpdated().ExecuteIfBound(Request, ExistingFileSize, ExistingFileSize);
 					Request->SetMetricsExtended(
@@ -395,7 +395,7 @@ namespace UE::Online::Download::Android
 	{
 		if (TSharedPtr<FRequest> Request; Requests.RemoveAndCopyValue(_Request.DestinationLocation, Request))
 		{
-			UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("CancelRequest called on %s"), *Request->RequestID);
+			UE_LOGF(LogBackgroundHttpManager, Verbose, "CancelRequest called on %ls", *Request->RequestID);
 			
 			Request->Parent = nullptr;
 		
@@ -409,7 +409,7 @@ namespace UE::Online::Download::Android
 
 		FRequest& Request = static_cast<FRequest&>(*GenericRequest);
 
-		UE_LOG(LogBackgroundHttpManager, Display, TEXT("RequeueRequest - RequestID:%s"), *Request.RequestID);
+		UE_LOGF(LogBackgroundHttpManager, Display, "RequeueRequest - RequestID:%ls", *Request.RequestID);
 
 		// Cancel existing Java-side download
 		CancelRequest(Request);
@@ -450,7 +450,7 @@ namespace UE::Online::Download::Android
 
 	void FDownloadManager::OnProgress(const FString& DestinationLocation, int64 TotalBytesWritten, int64 BytesWrittenSinceLastCall) const
 	{
-		UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("Download Progress... DestinationLocation:%s BytesWrittenSinceLastCall:%lld TotalBytesWritten:%lld"), *DestinationLocation, BytesWrittenSinceLastCall, TotalBytesWritten);
+		UE_LOGF(LogBackgroundHttpManager, VeryVerbose, "Download Progress... DestinationLocation:%ls BytesWrittenSinceLastCall:%lld TotalBytesWritten:%lld", *DestinationLocation, BytesWrittenSinceLastCall, TotalBytesWritten);
 		
 		if (TSharedPtr<FRequest> Request = Requests.FindRef(DestinationLocation))
 		{
@@ -460,8 +460,8 @@ namespace UE::Online::Download::Android
 	
 	void FDownloadManager::OnComplete(const FString& DestinationLocation, bool bDidSucceed, int64 TotalBytesDownloaded, int64 DownloadDuration, int64 DownloadStartTimeUTC, int64 DownloadEndTimeUTC)
 	{
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("DownloadMetrics... DestinationLocation:%s TotalBytesDownloaded:%ld DownloadDuration:%ld"), *DestinationLocation, TotalBytesDownloaded, DownloadDuration);
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("DownloadComplete... DestinationLocation:%s bWasSuccess:%d"), *DestinationLocation, int(bDidSucceed));
+		UE_LOGF(LogBackgroundHttpManager, Log, "DownloadMetrics... DestinationLocation:%ls TotalBytesDownloaded:%ld DownloadDuration:%ld", *DestinationLocation, TotalBytesDownloaded, DownloadDuration);
+		UE_LOGF(LogBackgroundHttpManager, Log, "DownloadComplete... DestinationLocation:%ls bWasSuccess:%d", *DestinationLocation, int(bDidSucceed));
 		
 		if (TSharedPtr<FRequest> Request; Requests.RemoveAndCopyValue(DestinationLocation, Request))
 		{
@@ -480,7 +480,7 @@ namespace UE::Online::Download::Android
 		}
 		else
 		{
-			UE_LOG(LogBackgroundHttpManager, Log, TEXT("Taking no action as DestinationLocation:%s did not have a corresponding active Request"), *DestinationLocation);
+			UE_LOGF(LogBackgroundHttpManager, Log, "Taking no action as DestinationLocation:%ls did not have a corresponding active Request", *DestinationLocation);
 		}
 	}
 	
@@ -499,7 +499,7 @@ namespace UE::Online::Download::Android
 			
 			GConfig->GetBool(TEXT("BackgroundHttp"), TEXT("RemoveURLMappingEntriesWithoutPhysicalTempFiles"), bRemoveURLMappingEntriesWithoutPhysicalTempFiles, GEngineIni);
 			
-			UE_LOG(LogBackgroundHttpManager, Log, TEXT("Stale Settings -- TempFileTimeOutSeconds:%f DeleteTempFilesWithoutURLMappingEntries:%d RemoveURLMappingEntriesWithoutPhysicalTempFiles:%d"), static_cast<float>(FileAgeTimeOutSettings),static_cast<int>(bDeleteTempFilesWithoutURLMappings),static_cast<int>(bRemoveURLMappingEntriesWithoutPhysicalTempFiles));
+			UE_LOGF(LogBackgroundHttpManager, Log, "Stale Settings -- TempFileTimeOutSeconds:%f DeleteTempFilesWithoutURLMappingEntries:%d RemoveURLMappingEntriesWithoutPhysicalTempFiles:%d", static_cast<float>(FileAgeTimeOutSettings),static_cast<int>(bDeleteTempFilesWithoutURLMappings),static_cast<int>(bRemoveURLMappingEntriesWithoutPhysicalTempFiles));
 		}
 		const bool bWillDoAnyWork = bDeleteTimedOutFiles || bDeleteTempFilesWithoutURLMappings || bRemoveURLMappingEntriesWithoutPhysicalTempFiles;
 		
@@ -508,7 +508,7 @@ namespace UE::Online::Download::Android
 		if (bWillDoAnyWork)
 		{
 			GatherAllTempFilenames(AllTempFilesToCheck);
-			UE_LOG(LogBackgroundHttpManager, Display, TEXT("Found %d temp download files."), AllTempFilesToCheck.Num());
+			UE_LOGF(LogBackgroundHttpManager, Display, "Found %d temp download files.", AllTempFilesToCheck.Num());
 		}
 		
 		//Handle all timed out files based on the .ini time out settings
@@ -525,11 +525,11 @@ namespace UE::Online::Download::Android
 			{
 				if (IFileManager::Get().Delete(*FullFilePath))
 				{
-					UE_LOG(LogBackgroundHttpManager, Log, TEXT("Successfully deleted %s due to time out settings"), *FullFilePath);
+					UE_LOGF(LogBackgroundHttpManager, Log, "Successfully deleted %ls due to time out settings", *FullFilePath);
 				}
 				else
 				{
-					UE_LOG(LogBackgroundHttpManager, Error, TEXT("Failed to delete timed out file %s"), *FullFilePath);
+					UE_LOGF(LogBackgroundHttpManager, Error, "Failed to delete timed out file %ls", *FullFilePath);
 				}
 			}
 			
@@ -553,11 +553,11 @@ namespace UE::Online::Download::Android
 			{
 				if (IFileManager::Get().Delete(*FullFilePath))
 				{
-					UE_LOG(LogBackgroundHttpManager, Log, TEXT("Successfully deleted %s due to missing a URL mapping for this temp data"), *FullFilePath);
+					UE_LOGF(LogBackgroundHttpManager, Log, "Successfully deleted %ls due to missing a URL mapping for this temp data", *FullFilePath);
 				}
 				else
 				{
-					UE_LOG(LogBackgroundHttpManager, Error, TEXT("Failed to delete file %s that was being deleted due to a missing URL mapping"), *FullFilePath);
+					UE_LOGF(LogBackgroundHttpManager, Error, "Failed to delete file %ls that was being deleted due to a missing URL mapping", *FullFilePath);
 				}
 			}
 			
@@ -575,10 +575,10 @@ namespace UE::Online::Download::Android
 			FileHashHelper->SaveData();
 		}
 		
-		UE_LOG(LogBackgroundHttpManager, Log, TEXT("Kept %d temp download files:"), AllTempFilesToCheck.Num());
+		UE_LOGF(LogBackgroundHttpManager, Log, "Kept %d temp download files:", AllTempFilesToCheck.Num());
 		for (const FString& ValidFile : AllTempFilesToCheck)
 		{
-			UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("Kept: %s"), *ValidFile);
+			UE_LOGF(LogBackgroundHttpManager, Verbose, "Kept: %ls", *ValidFile);
 		}
 	}
 
@@ -601,7 +601,7 @@ namespace UE::Online::Download::Android
 
 		if (SecondsToConsiderOld >= 0)
 		{
-			UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("Checking for BackgroundHTTP temp files that are older then: %lf"), SecondsToConsiderOld);
+			UE_LOGF(LogBackgroundHttpManager, Verbose, "Checking for BackgroundHTTP temp files that are older then: %lf", SecondsToConsiderOld);
 			
 			for (const FString& FullFilePath : GatheredFullFilePathFiles)
 			{
@@ -612,7 +612,7 @@ namespace UE::Online::Download::Android
 				const bool bShouldReturn = (FileAge > SecondsToConsiderOld);
 				if (bShouldReturn)
 				{
-					UE_LOG(LogBackgroundHttpManager, Verbose, TEXT("FoundTempFile: %s with age %lf"), *FullFilePath, FileAge);
+					UE_LOGF(LogBackgroundHttpManager, Verbose, "FoundTempFile: %ls with age %lf", *FullFilePath, FileAge);
 					
 					//Need to save output as just filename to be consistent with other functions
 					OutTimedOutTempFilenames.Add(FPaths::GetCleanFilename(FullFilePath));

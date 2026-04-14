@@ -78,7 +78,7 @@ bool USmartObjectBlueprintFunctionLibrary::AddOrRemoveMultipleSmartObjects(const
 	{
 		if (SmartObjectActor == nullptr)
 		{
-			UE_LOG(LogSmartObject, Warning, TEXT("Null actor found and skipped"))
+			UE_LOGF(LogSmartObject, Warning, "Null actor found and skipped")
 			bSuccess = false;
 			continue;
 		}
@@ -88,7 +88,7 @@ bool USmartObjectBlueprintFunctionLibrary::AddOrRemoveMultipleSmartObjects(const
 			Subsystem = USmartObjectSubsystem::GetCurrent(SmartObjectActor->GetWorld());
 			if (Subsystem == nullptr)
 			{
-				UE_LOG(LogSmartObject, Warning, TEXT("Unable to find SmartObjectSubsystem for the provided actors."))
+				UE_LOGF(LogSmartObject, Warning, "Unable to find SmartObjectSubsystem for the provided actors.")
 				return false;
 			}
 		}
@@ -208,7 +208,7 @@ FString USmartObjectBlueprintFunctionLibrary::Conv_SmartObjectDefinitionToString
 		return LexToString(*Definition);	
 	}
 
-	UE_LOG(LogSmartObject, Error, TEXT("Attempted to convert null SmartObjectDefinition to string!"));
+	UE_LOGF(LogSmartObject, Error, "Attempted to convert null SmartObjectDefinition to string!");
 	
 	static const FString InvalidDefinitionString = TEXT("INVALID");
 	return InvalidDefinitionString;
@@ -267,7 +267,7 @@ bool USmartObjectBlueprintFunctionLibrary::SetMultipleSmartObjectsEnabled(const 
 	{
 		if (SmartObjectActor == nullptr)
 		{
-			UE_LOG(LogSmartObject, Warning, TEXT("Null actor found and skipped"))
+			UE_LOGF(LogSmartObject, Warning, "Null actor found and skipped")
 			bSuccess = false;
 			continue;
 		}
@@ -277,7 +277,7 @@ bool USmartObjectBlueprintFunctionLibrary::SetMultipleSmartObjectsEnabled(const 
 			Subsystem = USmartObjectSubsystem::GetCurrent(SmartObjectActor->GetWorld());
 			if (Subsystem == nullptr)
 			{
-				UE_LOG(LogSmartObject, Warning, TEXT("Unable to find SmartObjectSubsystem for the provided actors."))
+				UE_LOGF(LogSmartObject, Warning, "Unable to find SmartObjectSubsystem for the provided actors.")
 				return false;
 			}
 		}
@@ -307,14 +307,14 @@ int32 USmartObjectBlueprintFunctionLibrary::GetNumSlotEntrances(const USmartObje
 	if (Definition == nullptr)
 	{
 		// Null definition - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetNumSlotEntrances: Definition is null."));
+		UE_LOGF(LogSmartObject, Warning, "GetNumSlotEntrances: Definition is null.");
 		return 0;
 	}
 
 	if (!Definition->IsValidSlotIndex(SlotIndex))
 	{
 		// Invalid slot index - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetNumSlotEntrances: SlotIndex %d is invalid for definition '%s'."), SlotIndex, *Definition->GetName());
+		UE_LOGF(LogSmartObject, Warning, "GetNumSlotEntrances: SlotIndex %d is invalid for definition '%ls'.", SlotIndex, *Definition->GetName());
 		return 0;
 	}
 
@@ -343,14 +343,14 @@ bool USmartObjectBlueprintFunctionLibrary::GetSlotEntranceOffsetAndRotation(cons
 	if (Definition == nullptr)
 	{
 		// Null definition - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotEntranceOffsetAndRotation: Definition is null."));
+		UE_LOGF(LogSmartObject, Warning, "GetSlotEntranceOffsetAndRotation: Definition is null.");
 		return false;
 	}
 
 	if (!Definition->IsValidSlotIndex(SlotIndex))
 	{
 		// Invalid slot index - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotEntranceOffsetAndRotation: SlotIndex %d is invalid for definition '%s'."), SlotIndex, *Definition->GetName());
+		UE_LOGF(LogSmartObject, Warning, "GetSlotEntranceOffsetAndRotation: SlotIndex %d is invalid for definition '%ls'.", SlotIndex, *Definition->GetName());
 		return false;
 	}
 
@@ -380,7 +380,7 @@ bool USmartObjectBlueprintFunctionLibrary::GetSlotEntranceOffsetAndRotation(cons
 	}
 
 	// Entrance not found at the requested index - get out.
-	UE_LOG(LogSmartObject, Warning, TEXT("GetSlotEntranceOffsetAndRotation: EntranceIndex %d not found for slot %d in definition '%s'. Found %d entrance(s)."), EntranceIndex, SlotIndex, *Definition->GetName(), CurrentEntranceIndex);
+	UE_LOGF(LogSmartObject, Warning, "GetSlotEntranceOffsetAndRotation: EntranceIndex %d not found for slot %d in definition '%ls'. Found %d entrance(s).", EntranceIndex, SlotIndex, *Definition->GetName(), CurrentEntranceIndex);
 	return false;
 }
 
@@ -432,7 +432,7 @@ DEFINE_FUNCTION(USmartObjectBlueprintFunctionLibrary::execGetSlotDefinitionDataB
 	if (!ArrayAddr)
 	{
 		// Null array address - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Output array address is null."));
+		UE_LOGF(LogSmartObject, Warning, "GetSlotDefinitionDataByType: Output array address is null.");
 		*(bool*)RESULT_PARAM = false;
 		return;
 	}
@@ -446,7 +446,7 @@ DEFINE_FUNCTION(USmartObjectBlueprintFunctionLibrary::execGetSlotDefinitionDataB
 	if (InnerStructProperty == nullptr)
 	{
 		// Output array is not a struct array - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Output array must be a struct type that inherits from FSmartObjectDefinitionData."));
+		UE_LOGF(LogSmartObject, Warning, "GetSlotDefinitionDataByType: Output array must be a struct type that inherits from FSmartObjectDefinitionData.");
 		*(bool*)RESULT_PARAM = false;
 		return;
 	}
@@ -455,7 +455,7 @@ DEFINE_FUNCTION(USmartObjectBlueprintFunctionLibrary::execGetSlotDefinitionDataB
 	if (!RequestedStruct->IsChildOf(FSmartObjectDefinitionData::StaticStruct()))
 	{
 		// Requested type does not inherit from FSmartObjectDefinitionData - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Struct type '%s' does not inherit from FSmartObjectDefinitionData."), *RequestedStruct->GetName());
+		UE_LOGF(LogSmartObject, Warning, "GetSlotDefinitionDataByType: Struct type '%ls' does not inherit from FSmartObjectDefinitionData.", *RequestedStruct->GetName());
 		*(bool*)RESULT_PARAM = false;
 		return;
 	}
@@ -463,7 +463,7 @@ DEFINE_FUNCTION(USmartObjectBlueprintFunctionLibrary::execGetSlotDefinitionDataB
 	if (RequestedStruct == FSmartObjectDefinitionData::StaticStruct())
 	{
 		// Base type has no UPROPERTY fields — matching all entries would yield empty shells via struct slicing. Get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Output type is the base FSmartObjectDefinitionData which has no Blueprint-visible fields. Use a derived type instead."));
+		UE_LOGF(LogSmartObject, Warning, "GetSlotDefinitionDataByType: Output type is the base FSmartObjectDefinitionData which has no Blueprint-visible fields. Use a derived type instead.");
 		*(bool*)RESULT_PARAM = false;
 		return;
 	}
@@ -473,13 +473,13 @@ DEFINE_FUNCTION(USmartObjectBlueprintFunctionLibrary::execGetSlotDefinitionDataB
 	if (Definition == nullptr)
 	{
 		// Null definition - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Definition is null."));
+		UE_LOGF(LogSmartObject, Warning, "GetSlotDefinitionDataByType: Definition is null.");
 		*(bool*)RESULT_PARAM = false;
 	}
 	else if (!Definition->IsValidSlotIndex(SlotIndex))
 	{
 		// Invalid slot index - get out.
-		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: SlotIndex %d is invalid for definition '%s'."), SlotIndex, *Definition->GetName());
+		UE_LOGF(LogSmartObject, Warning, "GetSlotDefinitionDataByType: SlotIndex %d is invalid for definition '%ls'.", SlotIndex, *Definition->GetName());
 		*(bool*)RESULT_PARAM = false;
 	}
 	else

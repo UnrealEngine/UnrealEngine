@@ -533,13 +533,13 @@ void UCEClonerSubsystem::FireMaterialWarning(const AActor* InClonerActor, const 
 		return;
 	}
 
-	UE_LOG(LogCECloner, Warning, TEXT("%s : %i unsupported material(s) detected due to missing niagara usage flag (bUsedWithNiagaraMeshParticles) on actor (%s), see logs below"), *InClonerActor->GetActorNameOrLabel(), InUnsetMaterials.Num(), *InContextActor->GetActorNameOrLabel());
+	UE_LOGF(LogCECloner, Warning, "%ls : %i unsupported material(s) detected due to missing niagara usage flag (bUsedWithNiagaraMeshParticles) on actor (%ls), see logs below", *InClonerActor->GetActorNameOrLabel(), InUnsetMaterials.Num(), *InContextActor->GetActorNameOrLabel());
 
 	for (const TWeakObjectPtr<UMaterialInterface>& UnsetMaterialWeak : InUnsetMaterials)
 	{
 		if (UMaterialInterface* UnsetMaterial = UnsetMaterialWeak.Get())
 		{
-			UE_LOG(LogCECloner, Warning, TEXT("%s : The following materials (%s) on actor (%s) does not have the usage flag (bUsedWithNiagaraMeshParticles) set to work with the cloner, set the flag and resave the asset to avoid this warning"), *InClonerActor->GetActorNameOrLabel(), *UnsetMaterial->GetMaterial()->GetPathName(), *InContextActor->GetActorNameOrLabel());
+			UE_LOGF(LogCECloner, Warning, "%ls : The following materials (%ls) on actor (%ls) does not have the usage flag (bUsedWithNiagaraMeshParticles) set to work with the cloner, set the flag and resave the asset to avoid this warning", *InClonerActor->GetActorNameOrLabel(), *UnsetMaterial->GetMaterial()->GetPathName(), *InContextActor->GetActorNameOrLabel());
 		}
 	}
 

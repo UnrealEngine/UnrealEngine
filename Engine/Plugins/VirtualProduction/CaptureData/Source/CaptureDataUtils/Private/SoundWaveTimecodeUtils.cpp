@@ -13,7 +13,7 @@ void USoundWaveTimecodeUtils::SetTimecodeInfo(const FTimecode& InTimecode, const
 {
 	if (!ensure(IsValid(OutSoundWave)))
 	{
-		UE_LOG(LogSoundWaveTimecodeUtils, Error, TEXT("[%s] Sound wave pointer is invalid"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogSoundWaveTimecodeUtils, Error, "[%ls] Sound wave pointer is invalid", ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
 
@@ -33,7 +33,7 @@ void USoundWaveTimecodeUtils::SetTimecodeInfo(const FTimecode& InTimecode, const
 #else 
 	// This function may not really belong in this module...
 	check(false);
-	UE_LOG(LogSoundWaveTimecodeUtils, Error, TEXT("Function %s is not supported in non-editor targets"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogSoundWaveTimecodeUtils, Error, "Function %ls is not supported in non-editor targets", ANSI_TO_TCHAR(__FUNCTION__));
 #endif
 }
 
@@ -41,7 +41,7 @@ FTimecode USoundWaveTimecodeUtils::GetTimecode(const USoundWave* InSoundWave)
 {
 	if (!ensure(IsValid(InSoundWave)))
 	{
-		UE_LOG(LogSoundWaveTimecodeUtils, Error, TEXT("[%s] Sound wave pointer is invalid"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogSoundWaveTimecodeUtils, Error, "[%ls] Sound wave pointer is invalid", ANSI_TO_TCHAR(__FUNCTION__));
 		return {};
 	}
 
@@ -52,7 +52,7 @@ FTimecode USoundWaveTimecodeUtils::GetTimecode(const USoundWave* InSoundWave)
 #else 
 	// This function may not really belong in this module...
 	check(false);
-	UE_LOG(LogSoundWaveTimecodeUtils, Error, TEXT("Function %s is not supported in non-editor targets"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogSoundWaveTimecodeUtils, Error, "Function %ls is not supported in non-editor targets", ANSI_TO_TCHAR(__FUNCTION__));
 #endif
 
 	if (!SoundWaveTimecodeInfo)
@@ -77,7 +77,7 @@ FFrameRate USoundWaveTimecodeUtils::GetFrameRate(const USoundWave* InSoundWave)
 {
 	if (!ensure(IsValid(InSoundWave)))
 	{
-		UE_LOG(LogSoundWaveTimecodeUtils, Error, TEXT("[%s] Sound wave pointer is invalid"), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOGF(LogSoundWaveTimecodeUtils, Error, "[%ls] Sound wave pointer is invalid", ANSI_TO_TCHAR(__FUNCTION__));
 		return {};
 	}
 
@@ -88,7 +88,7 @@ FFrameRate USoundWaveTimecodeUtils::GetFrameRate(const USoundWave* InSoundWave)
 #else 
 	// This function may not really belong in this module...
 	check(false);
-	UE_LOG(LogSoundWaveTimecodeUtils, Error, TEXT("Function %s is not supported in non-editor targets"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogSoundWaveTimecodeUtils, Error, "Function %ls is not supported in non-editor targets", ANSI_TO_TCHAR(__FUNCTION__));
 #endif
 
 	if (!SoundWaveTimecodeInfo)

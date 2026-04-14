@@ -67,7 +67,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::Initialize(const FDis
 	const EasyBlendSDKError Result = EasyBlendAPI->EasyBlendSDK_Initialize(FileName.Get(), EasyBlendMeshData.Get(), EasyBlendSDK_SDKMODE_DX12, nullptr, nullptr);
 	if (EasyBlendSDK_FAILED(Result))
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("Couldn't initialize EasyBlend internals from file '%s'"), *InEasyBlendConfiguration.CalibrationFile);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "Couldn't initialize EasyBlend internals from file '%ls'", *InEasyBlendConfiguration.CalibrationFile);
 		ImplRelease();
 
 		return false;
@@ -79,7 +79,7 @@ bool FDisplayClusterProjectionEasyBlendPolicyViewDataDX12::Initialize(const FDis
 	// Only perspective projection is supported so far
 	if (EasyBlendMeshData->Projection != EasyBlendSDK_PROJECTION_Perspective)
 	{
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("EasyBlend mesh data from file '%s' has projection value %d. Only perspective projection is allowed at this version."), *InEasyBlendConfiguration.CalibrationFile, EasyBlendMeshData->Projection);
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "EasyBlend mesh data from file '%ls' has projection value %d. Only perspective projection is allowed at this version.", *InEasyBlendConfiguration.CalibrationFile, EasyBlendMeshData->Projection);
 		ImplRelease();
 
 		return false;

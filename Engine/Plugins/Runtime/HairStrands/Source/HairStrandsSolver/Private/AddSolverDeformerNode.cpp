@@ -543,7 +543,7 @@ TArray<UE::Dataflow::FPin> FAddSolverDeformerDataflowNode::AddPins()
 			}
 			else
 			{
-				UE_LOG(LogTemp, Error, TEXT("Unsupported Dataflow variable type"));
+				UE_LOGF(LogTemp, Error, "Unsupported Dataflow variable type");
 			}			
 		}
 		return Pins;

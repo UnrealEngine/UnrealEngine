@@ -59,7 +59,7 @@ void UDataprepAssetInterface::PostLoad()
 			{
 				if( CurrentClass->IsChildOf( UDataprepContentConsumer::StaticClass() ) )
 				{
-					UE_LOG( LogDataprepCore, Warning, TEXT("Default Dataprep consumer was assigned") );
+					UE_LOGF( LogDataprepCore, Warning, "Default Dataprep consumer was assigned" );
 					SetConsumer( CurrentClass );
 					break;
 				}

@@ -1055,7 +1055,7 @@ TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() cons
 // 	FString CPPType = InCPPType;
 // 	if (CPPType.StartsWith(TEXT("TMap<")))
 // 	{
-// 		UE_LOG(LogRigVMDeveloper, Warning, TEXT("TMap Variables are not supported."));
+// 		UE_LOGF(LogRigVMDeveloper, Warning, "TMap Variables are not supported.");
 // 		return false;
 // 	}
 //

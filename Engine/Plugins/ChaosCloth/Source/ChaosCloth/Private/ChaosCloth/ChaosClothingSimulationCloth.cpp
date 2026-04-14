@@ -1105,7 +1105,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 				Collider->ResetStartPose(Solver, this);
 			}
 
-			UE_LOG(LogChaosCloth, Verbose, TEXT("Cloth in group Id %d Needs reset."), GroupId);
+			UE_LOGF(LogChaosCloth, Verbose, "Cloth in group Id %d Needs reset.", GroupId);
 		}
 		else if (bNeedsTeleport)
 		{
@@ -1116,7 +1116,7 @@ void FClothingSimulationCloth::Update(FClothingSimulationSolver* Solver)
 			AppliedReferenceSpaceAngularVelocity = FVec3(0.);
 			AppliedReferenceSpaceVelocity = FVec3(0.);
 			bDisableFictitiousForces = true;
-			UE_LOG(LogChaosCloth, Verbose, TEXT("Cloth in group Id %d Needs teleport."), GroupId);
+			UE_LOGF(LogChaosCloth, Verbose, "Cloth in group Id %d Needs teleport.", GroupId);
 		}
 		else
 		{

@@ -47,7 +47,7 @@ void AOnlineBeaconHost::OnNetCleanup(UNetConnection* Connection)
 {
 	// minor hack here. AOnlineBeaconHost is considered the connection's OwningActor until we spawn a client actor,
 	// so if we get this call it means the connection has disconnected before fully joining 
-	UE_LOG(LogBeacon, Log, TEXT("%s: Cleaning up in-progress connection due to closure."), *GetDebugName(Connection));
+	UE_LOGF(LogBeacon, Log, "%ls: Cleaning up in-progress connection due to closure.", *GetDebugName(Connection));
 	OnConnectionClosed(Connection);
 }
 
@@ -57,7 +57,7 @@ void AOnlineBeaconHost::OnConnectionClosed(UNetConnection* Connection)
 	if (ClientActor)
 	{
 		AOnlineBeaconHostObject* BeaconHostObject = GetHost(ClientActor->GetBeaconType());
-		UE_LOG(LogBeacon, Verbose, TEXT("%s: Connection closed. BeaconType: %s, BeaconActor: %s, HostObject: %s"),
+		UE_LOGF(LogBeacon, Verbose, "%ls: Connection closed. BeaconType: %ls, BeaconActor: %ls, HostObject: %ls",
 			*GetDebugName(Connection), *ClientActor->GetBeaconType(), *ClientActor->GetName(), *GetNameSafe(BeaconHostObject));
 
 		if (BeaconHostObject)
@@ -116,7 +116,7 @@ bool AOnlineBeaconHost::InitHost()
 			else
 			{
 				// error initializing the network stack...
-				UE_LOG(LogBeacon, Log, TEXT("%s: AOnlineBeaconHost::InitHost failed"), *GetName());
+				UE_LOGF(LogBeacon, Log, "%ls: AOnlineBeaconHost::InitHost failed", *GetName());
 				OnFailure(EBeaconFailureReason::InitFailure, TEXTVIEW("beacon_host_init_failure"));
 			}
 		}
@@ -143,7 +143,7 @@ void AOnlineBeaconHost::NotifyControlMessage(UNetConnection* Connection, uint8 M
 	{
 		// We are the server.
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOG(LogBeacon, Verbose, TEXT("%s: Host received: %s"), *GetDebugName(Connection), FNetControlMessageInfo::GetName(MessageType));
+		UE_LOGF(LogBeacon, Verbose, "%ls: Host received: %ls", *GetDebugName(Connection), FNetControlMessageInfo::GetName(MessageType));
 #endif
 		if (!HandleControlMessage(Connection, MessageType, Bunch))
 		{
@@ -185,7 +185,7 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 			}
 			ConnState->bHasSentHello = true;
 
-			UE_LOG(LogBeacon, Log, TEXT("%s: Beacon Hello"), *GetDebugName(Connection));
+			UE_LOGF(LogBeacon, Log, "%ls: Beacon Hello", *GetDebugName(Connection));
 
 			uint8 IsLittleEndian = 0;
 			uint32 RemoteNetworkVersion = 0;
@@ -213,7 +213,7 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 				FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(LocalNetworkFeatures, LocalNetFeaturesDescription);
 				FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(RemoteNetworkFeatures, RemoteNetFeaturesDescription);
 
-				UE_LOG(LogBeacon, Error, TEXT("Client not network compatible %s: LocalNetVersion=%u, RemoteNetVersion=%u, LocalNetFeatures=%s, RemoteNetFeatures=%s"), 
+				UE_LOGF(LogBeacon, Error, "Client not network compatible %ls: LocalNetVersion=%u, RemoteNetVersion=%u, LocalNetFeatures=%ls, RemoteNetFeatures=%ls", 
 					*GetDebugName(Connection), 
 					LocalNetworkVersion, RemoteNetworkVersion,
 					LocalNetFeaturesDescription.ToString(), RemoteNetFeaturesDescription.ToString()
@@ -303,7 +303,7 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 				OptionsURL = Connection->RequestURL.RightChop(OptionsStart);
 			}
 
-			UE_LOG(LogBeacon, Log, TEXT("%s: Login request: %s userId: %s platform: %s"),
+			UE_LOGF(LogBeacon, Log, "%ls: Login request: %ls userId: %ls platform: %ls",
 				*GetDebugName(Connection), *OptionsURL, *UniqueIdRepl.ToDebugString(), *OnlinePlatformName);
 
 			// keep track of net id for player associated with remote connection
@@ -351,7 +351,7 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 				return false;
 			}
 			Connection->CurrentNetSpeed = FMath::Clamp(Rate, 1800, NetDriver->MaxClientRate);
-			UE_LOG(LogBeacon, Log, TEXT("%s: Client netspeed is %i"), *GetDebugName(Connection), Connection->CurrentNetSpeed);
+			UE_LOGF(LogBeacon, Log, "%ls: Client netspeed is %i", *GetDebugName(Connection), Connection->CurrentNetSpeed);
 		}
 		break;
 	case NMT_BeaconJoin:
@@ -401,11 +401,11 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 					return false;
 				}
 
-				UE_LOG(LogBeacon, Log, TEXT("%s: Beacon Join %s %s"), *GetDebugName(Connection), *BeaconType, *UniqueId.ToDebugString());
+				UE_LOGF(LogBeacon, Log, "%ls: Beacon Join %ls %ls", *GetDebugName(Connection), *BeaconType, *UniqueId.ToDebugString());
 			}
 			else
 			{
-				UE_LOG(LogBeacon, Log, TEXT("%s: Beacon Join %s %s (unauthenticated)"), *GetDebugName(Connection), *BeaconType, *UniqueId.ToDebugString());
+				UE_LOGF(LogBeacon, Log, "%ls: Beacon Join %ls %ls (unauthenticated)", *GetDebugName(Connection), *BeaconType, *UniqueId.ToDebugString());
 			}
 
 			// set the connection's client world package
@@ -498,13 +498,13 @@ bool AOnlineBeaconHost::HandleControlMessage(UNetConnection* Connection, uint8 M
 			}
 			else if (Delay > 0.0f)
 			{
-				UE_LOG(LogBeacon, Verbose, TEXT("%s: BeaconType: %s, Delay for handshake completion: %.3f"), *GetDebugName(Connection), *BeaconType, Delay);
+				UE_LOGF(LogBeacon, Verbose, "%ls: BeaconType: %ls, Delay for handshake completion: %.3f", *GetDebugName(Connection), *BeaconType, Delay);
 				FTimerDelegate TimerDelegate = FTimerDelegate::CreateUObject(this, &AOnlineBeaconHost::FinishHandshake, Connection, MoveTemp(BeaconType));
 				GetWorldTimerManager().SetTimer(ConnState->FinishHandshakeTimerHandle, TimerDelegate, Delay, false);
 			}
 			else
 			{
-				UE_LOG(LogBeacon, Verbose, TEXT("%s: BeaconType: %s, Handshake will never complete, client will either timeout or hang if timeouts are disabled."), *GetDebugName(Connection), *BeaconType);
+				UE_LOGF(LogBeacon, Verbose, "%ls: BeaconType: %ls, Handshake will never complete, client will either timeout or hang if timeouts are disabled.", *GetDebugName(Connection), *BeaconType);
 			}
 		}
 
@@ -554,7 +554,7 @@ void AOnlineBeaconHost::FinishHandshake(UNetConnection* Connection, FString Beac
 	ClientActor->ClientOnConnected();
 	Connection->FlushNet(true);
 
-	UE_LOG(LogBeacon, Log, TEXT("%s: Handshake complete."), *GetDebugName(Connection));
+	UE_LOGF(LogBeacon, Log, "%ls: Handshake complete.", *GetDebugName(Connection));
 	OnBeaconConnectedDelegate->ExecuteIfBound(ClientActor, Connection);
 }
 
@@ -570,7 +570,7 @@ void AOnlineBeaconHost::SendFailurePacket(UNetConnection* Connection, FNetCloseR
 		FString ErrorMsg = ErrorText.ToString();
 		FNetCloseResult CloseReasonCopy = CloseReason;
 
-		UE_LOG(LogBeacon, Log, TEXT("%s: Send failure: %s"), ToCStr(GetDebugName(Connection)), ToCStr(ErrorMsg));
+		UE_LOGF(LogBeacon, Log, "%ls: Send failure: %ls", ToCStr(GetDebugName(Connection)), ToCStr(ErrorMsg));
 
 		Connection->SendCloseReason(MoveTemp(CloseReasonCopy));
 		FNetControlMessage<NMT_Failure>::Send(Connection, ErrorMsg);
@@ -583,12 +583,12 @@ void AOnlineBeaconHost::CloseHandshakeConnection(UNetConnection* Connection)
 {
 	if (Connection && Connection->GetConnectionState() != USOCK_Closed)
 	{
-		UE_LOG(LogBeacon, Verbose, TEXT("%s: Closing connection: %s"), *GetDebugName(Connection), *Connection->PlayerId.ToDebugString());
+		UE_LOGF(LogBeacon, Verbose, "%ls: Closing connection: %ls", *GetDebugName(Connection), *Connection->PlayerId.ToDebugString());
 		OnConnectionClosed(Connection);
 		Connection->OwningActor = nullptr; // don't notify us again
 		Connection->FlushNet(true);
 		Connection->Close();
-		UE_LOG(LogBeacon, Verbose, TEXT("--------------------------------"));
+		UE_LOGF(LogBeacon, Verbose, "--------------------------------");
 	}
 }
 
@@ -600,7 +600,7 @@ void AOnlineBeaconHost::DisconnectClient(AOnlineBeaconClient* ClientActor)
 
 		UNetConnection* Connection = ClientActor->GetNetConnection();
 
-		UE_LOG(LogBeacon, Log, TEXT("%s: DisconnectClient for %s. UNetDriver %s State %d"),
+		UE_LOGF(LogBeacon, Log, "%ls: DisconnectClient for %ls. UNetDriver %ls State %d",
 			*GetDebugName(Connection),
 			*GetNameSafe(ClientActor),
 			Connection ? *GetNameSafe(Connection->Driver) : TEXT("null"),
@@ -663,7 +663,7 @@ void AOnlineBeaconHost::OnAuthenticationVerificationComplete(UNetConnection* Con
 				ConnState->bHasAuthenticated = true;
 
 				// send the welcome packet
-				UE_LOG(LogBeacon, Verbose, TEXT("%s: OnAuthenticationVerificationComplete: Successfully authenticated."), *GetDebugName(Connection));
+				UE_LOGF(LogBeacon, Verbose, "%ls: OnAuthenticationVerificationComplete: Successfully authenticated.", *GetDebugName(Connection));
 				ConnState->bHasSentWelcome = true;
 				FNetControlMessage<NMT_BeaconWelcome>::Send(Connection);
 				Connection->FlushNet();
@@ -671,19 +671,19 @@ void AOnlineBeaconHost::OnAuthenticationVerificationComplete(UNetConnection* Con
 			else
 			{
 				// Auth failure.
-				UE_LOG(LogBeacon, Log, TEXT("%s: OnAuthenticationVerificationComplete: Failed to authenticate error: %s"), *GetDebugName(Connection), *Error.ToLogString());
+				UE_LOGF(LogBeacon, Log, "%ls: OnAuthenticationVerificationComplete: Failed to authenticate error: %ls", *GetDebugName(Connection), *Error.ToLogString());
 				SendFailurePacket(Connection, ENetCloseResult::BeaconAuthenticationFailure, Error_Authentication);
 				CloseHandshakeConnection(Connection);
 			}
 		}
 		else
 		{
-			UE_LOG(LogBeacon, Warning, TEXT("%s: OnAuthenticationVerificationComplete: Invalid beacon connection state for auth challenge result. error: %s"), *GetDebugName(Connection), *Error.ToLogString());
+			UE_LOGF(LogBeacon, Warning, "%ls: OnAuthenticationVerificationComplete: Invalid beacon connection state for auth challenge result. error: %ls", *GetDebugName(Connection), *Error.ToLogString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogBeacon, Warning, TEXT("%s: OnAuthenticationVerificationComplete: Failed to find connection state. error: %s"), *GetDebugName(Connection), *Error.ToLogString());
+		UE_LOGF(LogBeacon, Warning, "%ls: OnAuthenticationVerificationComplete: Failed to find connection state. error: %ls", *GetDebugName(Connection), *Error.ToLogString());
 	}
 }
 
@@ -696,30 +696,30 @@ void AOnlineBeaconHost::OnHelloSequenceComplete(UNetConnection* Connection)
 {
 	if (Connection == nullptr)
 	{
-		UE_LOG(LogBeacon, Log, TEXT("%s: OnlineBeaconHost::OnHelloSequenceComplete: Connection is null."), *GetDebugName());
+		UE_LOGF(LogBeacon, Log, "%ls: OnlineBeaconHost::OnHelloSequenceComplete: Connection is null.", *GetDebugName());
 		return;
 	}
 	if (Connection->GetConnectionState() == USOCK_Invalid || Connection->GetConnectionState() == USOCK_Closed || Connection->Driver == nullptr)
 	{
-		UE_LOG(LogBeacon, Log, TEXT("%s: OnlineBeaconHost::OnHelloSequenceComplete: connection in invalid state. %s"), *GetDebugName(Connection), *Connection->Describe());
+		UE_LOGF(LogBeacon, Log, "%ls: OnlineBeaconHost::OnHelloSequenceComplete: connection in invalid state. %ls", *GetDebugName(Connection), *Connection->Describe());
 		return;
 	}
 	FConnectionState* ConnState = ConnectionState.Find(Connection);
 	if (ConnState == nullptr)
 	{
-		UE_LOG(LogBeacon, Log, TEXT("%s: OnlineBeaconHost::OnHelloSequenceComplete: unable to find connection state."), *GetDebugName(Connection));
+		UE_LOGF(LogBeacon, Log, "%ls: OnlineBeaconHost::OnHelloSequenceComplete: unable to find connection state.", *GetDebugName(Connection));
 		return;
 	}
 	if (ConnState->bHasSentWelcome)
 	{
-		UE_LOG(LogBeacon, Log, TEXT("%s: OnlineBeaconHost::OnHelloSequenceComplete: sequence error, user already sent welcome."), *GetDebugName(Connection));
+		UE_LOGF(LogBeacon, Log, "%ls: OnlineBeaconHost::OnHelloSequenceComplete: sequence error, user already sent welcome.", *GetDebugName(Connection));
 		return;
 	}
 
 	if (bAuthRequired)
 	{
 		// ask the client to send login
-		UE_LOG(LogBeacon, Verbose, TEXT("%s: Sending challenge."), *GetDebugName(Connection));
+		UE_LOGF(LogBeacon, Verbose, "%ls: Sending challenge.", *GetDebugName(Connection));
 		ConnState->bHasSentChallenge = true;
 		Connection->SetClientLoginState(EClientLoginState::LoggingIn);
 		Connection->SendChallengeControlMessage();
@@ -727,7 +727,7 @@ void AOnlineBeaconHost::OnHelloSequenceComplete(UNetConnection* Connection)
 	else
 	{
 		// send the welcome method (no challenge)
-		UE_LOG(LogBeacon, Verbose, TEXT("%s: Connection welcomed."), *GetDebugName(Connection));
+		UE_LOGF(LogBeacon, Verbose, "%ls: Connection welcomed.", *GetDebugName(Connection));
 		Connection->Challenge = FString::Printf(TEXT("%08X"), FPlatformTime::Cycles());
 		ConnState->bHasSentWelcome = true;
 		FNetControlMessage<NMT_BeaconWelcome>::Send(Connection);
@@ -750,7 +750,7 @@ void AOnlineBeaconHost::OnEncryptionResponse(const FEncryptionKeyResponse& Respo
 			else
 			{
 				FString ResponseStr(LexToString(Response.Response));
-				UE_LOG(LogBeacon, Warning, TEXT("%s: OnlineBeaconHost::OnEncryptionResponse: encryption failure [%s] %s"), *GetDebugName(Connection), *ResponseStr, *Response.ErrorMsg);
+				UE_LOGF(LogBeacon, Warning, "%ls: OnlineBeaconHost::OnEncryptionResponse: encryption failure [%ls] %ls", *GetDebugName(Connection), *ResponseStr, *Response.ErrorMsg);
 
 				Connection->SendCloseReason(ENetCloseResult::EncryptionFailure);
 				FNetControlMessage<NMT_Failure>::Send(Connection, ResponseStr);
@@ -760,12 +760,12 @@ void AOnlineBeaconHost::OnEncryptionResponse(const FEncryptionKeyResponse& Respo
 		}
 		else
 		{
-			UE_LOG(LogBeacon, Warning, TEXT("%s: OnlineBeaconHost::OnEncryptionResponse: connection in invalid state. %s"), *GetDebugName(Connection), *Connection->Describe());
+			UE_LOGF(LogBeacon, Warning, "%ls: OnlineBeaconHost::OnEncryptionResponse: connection in invalid state. %ls", *GetDebugName(Connection), *Connection->Describe());
 		}
 	}
 	else
 	{
-		UE_LOG(LogBeacon, Warning, TEXT("%s: OnlineBeaconHost::OnEncryptionResponse: Connection is null."), *GetDebugName());
+		UE_LOGF(LogBeacon, Warning, "%ls: OnlineBeaconHost::OnEncryptionResponse: Connection is null.", *GetDebugName());
 	}
 }
 
@@ -780,7 +780,7 @@ void AOnlineBeaconHost::RegisterHost(AOnlineBeaconHostObject* NewHostObject)
 	}
 	else
 	{
-		UE_LOG(LogBeacon, Warning, TEXT("%s: Beacon host type %s already exists"), *GetName(), *BeaconType);
+		UE_LOGF(LogBeacon, Warning, "%ls: Beacon host type %ls already exists", *GetName(), *BeaconType);
 	}
 }
 

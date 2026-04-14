@@ -388,7 +388,7 @@ const UPCGBasePointData* UPCGProjectionData::CreateBasePointData(FPCGContext* Co
 		/*bEnableTimeSlicing=*/false);
 
 
-	UE_LOG(LogPCG, Verbose, TEXT("Projection generated %d points from %d source points"), PointData->GetNumPoints(), SourcePointData->GetNumPoints());
+	UE_LOGF(LogPCG, Verbose, "Projection generated %d points from %d source points", PointData->GetNumPoints(), SourcePointData->GetNumPoints());
 
 	return PointData;
 }

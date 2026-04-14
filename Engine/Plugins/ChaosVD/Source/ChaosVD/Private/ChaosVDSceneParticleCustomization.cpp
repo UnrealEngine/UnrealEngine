@@ -99,7 +99,7 @@ void FChaosVDSceneParticleCustomization::CustomizeDetails(IDetailLayoutBuilder& 
 		//TODO: Add support for multi-selection.
 		if (!ensure(SelectedObjects.Num() == 1))
 		{
-			UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s] [%d] objects were selected but this customization panel only support single object selection."), ANSI_TO_TCHAR(__FUNCTION__), SelectedObjects.Num())
+			UE_LOGF(LogChaosVDEditor, Warning, "[%ls] [%d] objects were selected but this customization panel only support single object selection.", ANSI_TO_TCHAR(__FUNCTION__), SelectedObjects.Num())
 		}
 		
 		FChaosVDSceneParticle* CurrentParticleInstance = CurrentObservedParticle;

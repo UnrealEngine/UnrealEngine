@@ -578,7 +578,7 @@ void FFastGeoInstancedStaticMeshComponent::CreateAllInstanceBodies()
 	{
 		// In case we get into some bad state where the BodySetup is invalid but bPhysicsStateCreated is true,
 		// issue a warning and add nullptrs to InstanceBodies.
-		UE_LOG(LogFastGeoStreaming, Warning, TEXT("Instance Static Mesh Component unable to create InstanceBodies!"));
+		UE_LOGF(LogFastGeoStreaming, Warning, "Instance Static Mesh Component unable to create InstanceBodies!");
 		InstanceBodies.AddZeroed(NumBodies);
 	}
 }

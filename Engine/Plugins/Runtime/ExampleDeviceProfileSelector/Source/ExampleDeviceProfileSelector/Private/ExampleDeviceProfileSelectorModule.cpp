@@ -20,6 +20,6 @@ void FExampleDeviceProfileSelectorModule::ShutdownModule()
 const FString FExampleDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 {
 	FString ProfileName = FPlatformProperties::PlatformName();
-	UE_LOG(LogInit, Log, TEXT("Selected Device Profile: [%s]"), *ProfileName);
+	UE_LOGF(LogInit, Log, "Selected Device Profile: [%ls]", *ProfileName);
 	return ProfileName;
 }

@@ -92,23 +92,23 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::Synchronize()
 		// Sync on the barrier if everything is good
 		if (!IsRunning())
 		{
-			UE_LOG(LogRivermaxSync, Warning, TEXT("'%s': Synchronization is off"), *GetMediaDeviceId());
+			UE_LOGF(LogRivermaxSync, Warning, "'%ls': Synchronization is off", *GetMediaDeviceId());
 			return;
 		}
 
 		TSharedPtr<IDisplayClusterGenericBarriersClient> BarrierClient = GetBarrierClient();
 		if (!BarrierClient)
 		{
-			UE_LOG(LogRivermaxSync, Warning, TEXT("'%s': Barrier client is nullptr"), *GetMediaDeviceId());
+			UE_LOGF(LogRivermaxSync, Warning, "'%ls': Barrier client is nullptr", *GetMediaDeviceId());
 			return;
 		}
 
-		UE_LOG(LogRivermaxSync, Verbose, TEXT("'%s': Synchronizing caller '%s' at the barrier '%s'"), *GetMediaDeviceId(), *GetThreadMarker(), *GetBarrierId());
+		UE_LOGF(LogRivermaxSync, Verbose, "'%ls': Synchronizing caller '%ls' at the barrier '%ls'", *GetMediaDeviceId(), *GetThreadMarker(), *GetBarrierId());
 
 		URivermaxMediaCapture* RmaxCapture = Cast<URivermaxMediaCapture>(CapturingDevice);
 		if (RmaxCapture == nullptr || RmaxCapture->GetState() != EMediaCaptureState::Capturing)
 		{
-			UE_LOG(LogRivermaxSync, Warning, TEXT("'%s': Rivermax Capture isn't valid or not capturing"), *GetMediaDeviceId());
+			UE_LOGF(LogRivermaxSync, Warning, "'%ls': Rivermax Capture isn't valid or not capturing", *GetMediaDeviceId());
 			return;
 		}
 
@@ -128,7 +128,7 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::Synchronize()
 				// Sleep for a bit longer to skip the alignment timepoint
 				const float SleepTime = TimeLeftSeconds + OffsetTimeSeconds;
 
-				UE_LOG(LogRivermaxSync, VeryVerbose, TEXT("'%s': TimeLeft(%lf) < Margin(%lf) --> Sleeping for %lf..."),
+				UE_LOGF(LogRivermaxSync, VeryVerbose, "'%ls': TimeLeft(%lf) < Margin(%lf) --> Sleeping for %lf...",
 					*GetMediaDeviceId(), TimeLeftSeconds, MarginSeconds, SleepTime);
 
 				FPlatformProcess::SleepNoStats(SleepTime);
@@ -142,7 +142,7 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::Synchronize()
 
 		// Fill the memory to be exchanged by nodes in the barrier.
 		BarrierDataStruct.InsertFrameInfo(FrameInfo);
-		UE_LOG(LogRivermaxSync, VeryVerbose, TEXT("'%s' Entering with %u"), *GetMediaDeviceId(), BarrierDataStruct.LastRenderedFrameNumber[0]);
+		UE_LOGF(LogRivermaxSync, VeryVerbose, "'%ls' Entering with %u", *GetMediaDeviceId(), BarrierDataStruct.LastRenderedFrameNumber[0]);
 		FMemory::Memcpy(BarrierData.GetData(), &BarrierDataStruct, sizeof(FMediaSyncBarrierData));
 
 		// We don't use response data for now
@@ -230,7 +230,7 @@ bool FMediaOutputSynchronizationPolicyRivermaxHandler::InitializeBarrier(const F
 	// Base initialization first
 	if (!Super::InitializeBarrier(SyncInstanceId))
 	{
-		UE_LOG(LogRivermaxSync, Warning, TEXT("Couldn't initialize barrier for '%s'"), *GetMediaDeviceId());
+		UE_LOGF(LogRivermaxSync, Warning, "Couldn't initialize barrier for '%ls'", *GetMediaDeviceId());
 		return false;
 	}
 
@@ -238,7 +238,7 @@ bool FMediaOutputSynchronizationPolicyRivermaxHandler::InitializeBarrier(const F
 	TSharedPtr<IDisplayClusterGenericBarriersClient> BarrierClient = GetBarrierClient();
 	if (!BarrierClient)
 	{
-		UE_LOG(LogRivermaxSync, Warning, TEXT("Couldn't access a barrier client for '%s'"), *GetMediaDeviceId());
+		UE_LOGF(LogRivermaxSync, Warning, "Couldn't access a barrier client for '%ls'", *GetMediaDeviceId());
 		return false;
 	}
 
@@ -246,7 +246,7 @@ bool FMediaOutputSynchronizationPolicyRivermaxHandler::InitializeBarrier(const F
 	IDisplayClusterGenericBarriersClient::FOnGenericBarrierSynchronizationDelegate* Delegate = BarrierClient->GetBarrierSyncDelegate(GetBarrierId());
 	if (!Delegate)
 	{
-		UE_LOG(LogRivermaxSync, Warning, TEXT("'%s': Couldn't access a barrier delegate for barrier '%s'"), *GetMediaDeviceId(), *GetBarrierId());
+		UE_LOGF(LogRivermaxSync, Warning, "'%ls': Couldn't access a barrier delegate for barrier '%ls'", *GetMediaDeviceId(), *GetBarrierId());
 		return false;
 	}
 
@@ -408,7 +408,7 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::HandleBarrierSync(FGeneri
 	// Nothing to do if there is no barrier data.
 	if (BarrierSyncData.RequestData.Num() <= 0)
 	{
-		UE_LOG(LogRivermaxSync, Verbose, TEXT("'%s': No data was provided by nodes for sync barrier."), *GetMediaDeviceId())
+		UE_LOGF(LogRivermaxSync, Verbose, "'%ls': No data was provided by nodes for sync barrier.", *GetMediaDeviceId())
 		return;
 	}
 
@@ -419,7 +419,7 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::HandleBarrierSync(FGeneri
 
 	if (!PickPtpBaseNodeAndData(BarrierSyncData, PtpBaseNodeData, PtpBaseNodeId))
 	{
-		UE_LOG(LogRivermaxSync, Warning, TEXT("Could not find a base node for ptp mismatch comparisons"));
+		UE_LOGF(LogRivermaxSync, Warning, "Could not find a base node for ptp mismatch comparisons");
 		return;
 	}
 
@@ -470,8 +470,8 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::HandleBarrierSync(FGeneri
 		{
 			bSelfRepairRequired = true;
 
-			UE_LOG(LogRivermaxSync, Warning,
-				TEXT("Desync detected: Node '%s' presented frames (%s) at boundaries (%s), but node '%s' presented frames (%s) at boundaries (%s)"),
+			UE_LOGF(LogRivermaxSync, Warning,
+				"Desync detected: Node '%ls' presented frames (%ls) at boundaries (%ls), but node '%ls' presented frames (%ls) at boundaries (%ls)",
 				*PtpBaseNodeId,
 				*PtpBaseNodeData->LastRenderedFrameNumbersAsString(),
 				*PtpBaseNodeData->PresentedFrameBoundaryNumbersAsString(),
@@ -483,8 +483,8 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::HandleBarrierSync(FGeneri
 		}
 		else if (VsyncDelta != 0)
 		{
-			UE_LOG(LogRivermaxSync, Warning,
-				TEXT("Frames not presented at the same PTP frame boundary: Node '%s' presented frames (%s) at boundaries (%s), but node '%s' presented frames (%s) at boundaries (%s)"),
+			UE_LOGF(LogRivermaxSync, Warning,
+				"Frames not presented at the same PTP frame boundary: Node '%ls' presented frames (%ls) at boundaries (%ls), but node '%ls' presented frames (%ls) at boundaries (%ls)",
 				*PtpBaseNodeId,
 				*PtpBaseNodeData->LastRenderedFrameNumbersAsString(),
 				*PtpBaseNodeData->PresentedFrameBoundaryNumbersAsString(),
@@ -534,7 +534,7 @@ void FMediaOutputSynchronizationPolicyRivermaxHandler::HandleBarrierSync(FGeneri
 	{
 		// VeryVerbose log of the ptp frame presentation values when everything is in ptp sync.
 
-		UE_LOG(LogRivermaxSync, VeryVerbose, TEXT("'%s': Cluster likely synchronized (no confirmed desync). ptp base node '%s' presented frame %u at frame boundary %llu"), 
+		UE_LOGF(LogRivermaxSync, VeryVerbose, "'%ls': Cluster likely synchronized (no confirmed desync). ptp base node '%ls' presented frame %u at frame boundary %llu", 
 			*GetMediaDeviceId(),
 			*PtpBaseNodeId,
 			PtpBaseNodeData->LastRenderedFrameNumber[0],

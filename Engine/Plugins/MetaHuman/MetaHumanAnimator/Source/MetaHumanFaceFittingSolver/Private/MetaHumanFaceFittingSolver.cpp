@@ -57,12 +57,12 @@ void UMetaHumanFaceFittingSolver::LoadPredictiveSolver()
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanConfig, Error, TEXT("Failed to load predictive solver"));
+			UE_LOGF(LogMetaHumanConfig, Error, "Failed to load predictive solver");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanConfig, Error, TEXT("Unable to load predictive solver. Please make sure the Depth Processing plugin is enabled. (Available on Fab)"));
+		UE_LOGF(LogMetaHumanConfig, Error, "Unable to load predictive solver. Please make sure the Depth Processing plugin is enabled. (Available on Fab)");
 	}
 }
 
@@ -161,7 +161,7 @@ FString UMetaHumanFaceFittingSolver::JsonObjectAsString(TSharedPtr<FJsonObject> 
 
 	if (!InJsonObject || !FJsonSerializer::Serialize(InJsonObject.ToSharedRef(), JsonWriter))
 	{
-		UE_LOG(LogMetaHumanConfig, Fatal, TEXT("Failed to serialize json"));
+		UE_LOGF(LogMetaHumanConfig, Fatal, "Failed to serialize json");
 	}
 
 	return JsonString;

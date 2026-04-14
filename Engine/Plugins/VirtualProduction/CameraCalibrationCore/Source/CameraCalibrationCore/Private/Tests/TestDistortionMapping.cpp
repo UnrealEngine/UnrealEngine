@@ -123,7 +123,7 @@ namespace CameraCalibrationTestUtil
 	{
 		if (!JsonObj.IsValid())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Invalid JSON object when getting field '%s'"), *FieldName);
+			UE_LOGF(LogTemp, Warning, "Invalid JSON object when getting field '%ls'", *FieldName);
 			OutValue = DefaultValue;
 			return false;
 		}
@@ -136,7 +136,7 @@ namespace CameraCalibrationTestUtil
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Field '%s' is not a valid number in JSON, using default value %f"), *FieldName, DefaultValue);
+			UE_LOGF(LogTemp, Warning, "Field '%ls' is not a valid number in JSON, using default value %f", *FieldName, DefaultValue);
 			OutValue = DefaultValue;
 			return false;
 		}
@@ -147,7 +147,7 @@ namespace CameraCalibrationTestUtil
 	{
 		if (!JsonValue.IsValid())
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Invalid JSON value when parsing number"));
+			UE_LOGF(LogTemp, Warning, "Invalid JSON value when parsing number");
 			OutValue = DefaultValue;
 			return false;
 		}
@@ -160,7 +160,7 @@ namespace CameraCalibrationTestUtil
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("JSON value is not a valid number, using default value %f"), DefaultValue);
+			UE_LOGF(LogTemp, Warning, "JSON value is not a valid number, using default value %f", DefaultValue);
 			OutValue = DefaultValue;
 			return false;
 		}
@@ -235,12 +235,12 @@ namespace CameraCalibrationTestUtil
 
 		if (FFileHelper::SaveStringToFile(OutputString, *FilePath))
 		{
-			UE_LOG(LogTemp, Log, TEXT("Saved test reference data to: %s"), *FilePath);
+			UE_LOGF(LogTemp, Log, "Saved test reference data to: %ls", *FilePath);
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to save test reference data to: %s"), *FilePath);
+			UE_LOGF(LogTemp, Error, "Failed to save test reference data to: %ls", *FilePath);
 			return false;
 		}
 	}
@@ -476,12 +476,12 @@ namespace CameraCalibrationTestUtil
 
 		if (FFileHelper::SaveStringToFile(OutputString, *FilePath))
 		{
-			UE_LOG(LogTemp, Log, TEXT("Saved test suite to: %s"), *FilePath);
+			UE_LOGF(LogTemp, Log, "Saved test suite to: %ls", *FilePath);
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("Failed to save test suite to: %s"), *FilePath);
+			UE_LOGF(LogTemp, Error, "Failed to save test suite to: %ls", *FilePath);
 			return false;
 		}
 	}
@@ -657,7 +657,7 @@ namespace CameraCalibrationTestUtil
 			}
 		}
 		
-		UE_LOG(LogTemp, Log, TEXT("Running test suite '%s' with %d test cases"), *TestSuite.SuiteName, TestSuite.TestCases.Num());
+		UE_LOGF(LogTemp, Log, "Running test suite '%ls' with %d test cases", *TestSuite.SuiteName, TestSuite.TestCases.Num());
 		
 		for (const FTestCase& TestCase : TestSuite.TestCases)
 		{

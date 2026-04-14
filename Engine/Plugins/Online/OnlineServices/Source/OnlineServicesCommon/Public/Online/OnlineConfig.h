@@ -399,7 +399,7 @@ auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionH
 		bool bLoadedInCurrentSection = LoadConfig(Provider, Section, Value);
 		if (bLoadedInCurrentSection && Section.Contains(" "))
 		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("Space in online config section has been deprecated, use : instead in [%s]"), *Section);
+			UE_LOGF(LogOnlineServices, Warning, "Space in online config section has been deprecated, use : instead in [%ls]", *Section);
 		}
 		bLoadedValue |= bLoadedInCurrentSection;
 	}

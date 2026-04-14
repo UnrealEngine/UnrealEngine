@@ -378,7 +378,7 @@ void UNiagaraSystem::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCook
 
 void UNiagaraSystem::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPlatform)
 {
-	//UE_LOG(LogNiagara, Display, TEXT("UNiagaraSystem::BeginCacheForCookedPlatformData %s %s"), *GetFullName(), UE::IsSavingPackage() ? TEXT("Saving...") : TEXT("Not Saving..."));
+	//UE_LOGF(LogNiagara, Display, "UNiagaraSystem::BeginCacheForCookedPlatformData %ls %ls", *GetFullName(), UE::IsSavingPackage() ? TEXT("Saving...") : TEXT("Not Saving..."));
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 	
 	EnsureFullyLoaded();
@@ -662,7 +662,7 @@ TSharedPtr<const FNiagaraScriptRuntimeData> UNiagaraSystem::GetScriptRuntimeData
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Could not create script runtime data for script %s due to compiled DI count %i and resolved DI count %i difference."),
+				UE_LOGF(LogNiagara, Log, "Could not create script runtime data for script %ls due to compiled DI count %i and resolved DI count %i difference.",
 					*TargetCompiledScript->GetPathName(), TargetCompiledScript->GetVMExecutableData().DataInterfaceInfo.Num(), ScriptRuntimeCompiledDataHandle->Instance->ResolvedDataInterfaces.Num());
 			}
 		}
@@ -787,16 +787,16 @@ namespace FNiagaraSystemParameterUtilities
 		UE_LOG(LogNiagara, Log, *Message);
 		for (FNiagaraEmitterHandle& EmitterHandle : EmitterHandles)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("Emitter Handle: %s"), *EmitterHandle.GetUniqueInstanceName());
+			UE_LOGF(LogNiagara, Log, "Emitter Handle: %ls", *EmitterHandle.GetUniqueInstanceName());
 			UNiagaraScript* UpdateScript = EmitterHandle.GetInstance()->GetScript(ENiagaraScriptUsage::ParticleUpdateScript, FGuid());
 			UNiagaraScript* SpawnScript = EmitterHandle.GetInstance()->GetScript(ENiagaraScriptUsage::ParticleSpawnScript, FGuid());
-			UE_LOG(LogNiagara, Log, TEXT("Spawn Parameters"));
+			UE_LOGF(LogNiagara, Log, "Spawn Parameters");
 			SpawnScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagara, Log, TEXT("Spawn RI Parameters"));
+			UE_LOGF(LogNiagara, Log, "Spawn RI Parameters");
 			SpawnScript->RapidIterationParameters.DumpParameters();
-			UE_LOG(LogNiagara, Log, TEXT("Update Parameters"));
+			UE_LOGF(LogNiagara, Log, "Update Parameters");
 			UpdateScript->GetVMExecutableData().Parameters.DumpParameters();
-			UE_LOG(LogNiagara, Log, TEXT("Update RI Parameters"));
+			UE_LOGF(LogNiagara, Log, "Update RI Parameters");
 			UpdateScript->RapidIterationParameters.DumpParameters();
 		}
 	}
@@ -893,7 +893,7 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 		if (UNiagaraEmitter::GetForceCompileOnLoad())
 		{
 			ForceGraphToRecompileOnNextCheck();
-			UE_LOG(LogNiagara, Log, TEXT("System %s being rebuilt because UNiagaraEmitter::GetForceCompileOnLoad() == true."), *GetPathName());
+			UE_LOGF(LogNiagara, Log, "System %ls being rebuilt because UNiagaraEmitter::GetForceCompileOnLoad() == true.", *GetPathName());
 		}
 
 		if (EmitterCompiledData.Num() == 0 || EmitterCompiledData[0]->DataSetCompiledData.Variables.Num() == 0)
@@ -956,12 +956,12 @@ void UNiagaraSystem::UpdateSystemAfterLoad()
 
 		if (bSystemScriptsAreSynchronized == false && GEnableVerboseNiagaraChangeIdLogging)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("System %s being compiled because there were changes to a system script Change ID."), *GetPathName());
+			UE_LOGF(LogNiagara, Log, "System %ls being compiled because there were changes to a system script Change ID.", *GetPathName());
 		}
 
 		if (bEmitterScriptsAreSynchronized == false && GEnableVerboseNiagaraChangeIdLogging)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("System %s being compiled because there were changes to an emitter script Change ID."), *GetPathName());
+			UE_LOGF(LogNiagara, Log, "System %ls being compiled because there were changes to an emitter script Change ID.", *GetPathName());
 		}
 
 		if (bSystemScriptsAreSynchronized == false || bEmitterScriptsAreSynchronized == false)
@@ -1431,7 +1431,7 @@ void UNiagaraSystem::PostLoad()
 		{
 			if (Dependency->HasAnyFlags(RF_NeedLoad))
 			{
-				UE_LOG(LogNiagara, Log, TEXT("NiagaraSystem::PostLoad() - SubObject(%s) RF_NeedLoad"), *GetFullNameSafe(Dependency));
+				UE_LOGF(LogNiagara, Log, "NiagaraSystem::PostLoad() - SubObject(%ls) RF_NeedLoad", *GetFullNameSafe(Dependency));
 			}
 
 			if (GNiagaraObjectNeedsLoadMode == 2)
@@ -1741,7 +1741,7 @@ bool UNiagaraSystem::IsReadyToRunInternal() const
 	{
 		if (FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("%s IsReadyToRunInternal() failed due to missing SystemScript.  Spawn[%s] Update[%s]"),
+			UE_LOGF(LogNiagara, Warning, "%ls IsReadyToRunInternal() failed due to missing SystemScript.  Spawn[%ls] Update[%ls]",
 				*GetFullName(),
 				SystemSpawnScript ? *SystemSpawnScript->GetName() : TEXT("<none>"),
 				SystemUpdateScript ? *SystemUpdateScript->GetName() : TEXT("<none>"));
@@ -1780,7 +1780,7 @@ bool UNiagaraSystem::IsReadyToRunInternal() const
 		{
 			if (FPlatformProperties::RequiresCookedData())
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("%s IsReadyToRunInternal() failed due to Emitter not being ready to run.  Emitter #%d - %s"),
+				UE_LOGF(LogNiagara, Warning, "%ls IsReadyToRunInternal() failed due to Emitter not being ready to run.  Emitter #%d - %ls",
 					*GetFullName(),
 					EmitterIt,
 					Handle.GetInstance().Emitter ? *Handle.GetInstance().Emitter->GetUniqueEmitterName() : TEXT("<none>"));
@@ -1796,7 +1796,7 @@ bool UNiagaraSystem::IsReadyToRunInternal() const
 	{
 		if (FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("%s IsReadyToRunInternal() failed due to mismatch between System spawn and update script attributes."), *GetFullName());
+			UE_LOGF(LogNiagara, Warning, "%ls IsReadyToRunInternal() failed due to mismatch between System spawn and update script attributes.", *GetFullName());
 		}
 
 		return false;
@@ -2353,7 +2353,7 @@ void UNiagaraSystem::ComputeEmittersExecutionOrder()
 						// check to see if the emitter we're dependent on may have been culled during the cook
 						if (HasSourceEmitter && !HasDependentEmitter)
 						{
-							UE_LOG(LogNiagara, Error, TEXT("Emitter[%s] depends on Emitter[%s] which is not available (has scalability removed it during a cook?)."),
+							UE_LOGF(LogNiagara, Error, "Emitter[%ls] depends on Emitter[%ls] which is not available (has scalability removed it during a cook?).",
 								*EmitterHandles[EmitterIdx].GetName().ToString(),
 								*EmitterHandles[OtherEmitterIdx].GetName().ToString());
 						}
@@ -2414,7 +2414,7 @@ void UNiagaraSystem::ComputeEmittersExecutionOrder()
 					MessageStore.AddMessage(ComputeEmitterExecutionOrderMessageId, ComputeEmitterExecutionOrderMessage);
 					if (MessageStore.IsMessageDismissed(ComputeEmitterExecutionOrderMessageId) == false)
 					{
-						UE_LOG(LogNiagara, Log, TEXT("%s"), *ErrorMessage.ToString());
+						UE_LOGF(LogNiagara, Log, "%ls", *ErrorMessage.ToString());
 					}
 				#endif
 					break;
@@ -2685,10 +2685,10 @@ void UNiagaraSystem::InitScriptCompiledData()
 		MessageStore.AddMessage(ResolveDIsMessageId, ResolveDIsMessage);
 		if (MessageStore.IsMessageDismissed(ResolveDIsMessageId) == false)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Issues reported while resolving data interfaces for system %s"), *this->GetPathName());
+			UE_LOGF(LogNiagara, Warning, "Issues reported while resolving data interfaces for system %ls", *this->GetPathName());
 			for (const FText& ErrorMessage : ErrorMessages)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("%s"), *ErrorMessage.ToString());
+				UE_LOGF(LogNiagara, Warning, "%ls", *ErrorMessage.ToString());
 			}
 		}
 	}
@@ -3239,13 +3239,13 @@ void UNiagaraSystem::WaitForCompilationComplete(bool bIncludingGPUShaders, bool 
 			if (DeltaTimeSinceLastLog > TimeLogThreshold)
 			{
 				StartTime = CurrentTime;
-				UE_LOG(LogNiagara, Log, TEXT("Waiting for %f seconds > %s"), (float)DeltaTimeSinceLastLog, *GetPathNameSafe(this));
+				UE_LOGF(LogNiagara, Log, "Waiting for %f seconds > %ls", (float)DeltaTimeSinceLastLog, *GetPathNameSafe(this));
 				NumLogIterations--;
 			}
 
 			if (NumLogIterations == 0)
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Timed out for compiling > %s"), *GetPathNameSafe(this));
+				UE_LOGF(LogNiagara, Warning, "Timed out for compiling > %ls", *GetPathNameSafe(this));
 				break;
 			}
 		}
@@ -4469,7 +4469,7 @@ void UNiagaraSystem::FixupPositionUserParameters()
 		});
 
 		ExposedParameters.ConvertParameterType(LinkedParameter, FNiagaraTypeDefinition::GetPositionDef());
-		UE_LOG(LogNiagara, Log, TEXT("Converted parameter %s from vec3 to position type in asset %s"), *LinkedParameter.GetName().ToString(), *GetPathName());
+		UE_LOGF(LogNiagara, Log, "Converted parameter %ls from vec3 to position type in asset %ls", *LinkedParameter.GetName().ToString(), *GetPathName());
 	}
 }
 

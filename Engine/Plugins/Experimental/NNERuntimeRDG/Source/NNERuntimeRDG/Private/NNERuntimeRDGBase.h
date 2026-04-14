@@ -190,7 +190,7 @@ public:
 		const FOperatorFunctions* OperatorFunctions = OpFindFunctions(OpDesc);
 		if(OperatorFunctions == nullptr)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Operator: %s is not registered"), *OpDesc.GetFullName());
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Operator: %ls is not registered", *OpDesc.GetFullName());
 			return nullptr;
 		}
 
@@ -202,7 +202,7 @@ public:
 		const FOperatorFunctions* OperatorFunctions = OpFindFunctions(OpDesc);
 		if(OperatorFunctions == nullptr)
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Operator: %s is not registered"), *OpDesc.GetFullName());
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Operator: %ls is not registered", *OpDesc.GetFullName());
 			return nullptr;
 		}
 
@@ -217,12 +217,12 @@ public:
 			const FOperatorFunctions* OperatorFunctions = VersionToFunctions->Find(OpDesc.Version);
 			if(OperatorFunctions != nullptr)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Operator is already registered: %s"), *OpDesc.GetFullName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Operator is already registered: %ls", *OpDesc.GetFullName());
 				return false;
 			}
 			else if(!OpDesc.Version.IsSet() || VersionToFunctions->Find(TOptional<TOperatorVersionType>()) != nullptr)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Operator %s is unversioned, can't register a version of it"), *FOperatorDesc{{OpDesc}}.GetFullName());
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Operator %ls is unversioned, can't register a version of it", *FOperatorDesc{{OpDesc}}.GetFullName());
 				return false;
 			}
 			VersionToFunctions->Add(OpDesc.Version, FOperatorFunctions{CreateFunc, ValidateFunc});
@@ -332,7 +332,7 @@ private:
 			}
 		}
 
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Operator: %s is not registered"), *OpDesc.GetFullName());
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Operator: %ls is not registered", *OpDesc.GetFullName());
 		return nullptr;
 	}
 
@@ -388,13 +388,13 @@ public:
 
 			if (!ValidationFn)
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("OperatorRegistry failed to find validation for operator:%s"), *OpType);
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "OperatorRegistry failed to find validation for operator:%ls", *OpType);
 				return false;
 			}
 			
 			if (!ValidationFn(AttributeMap, InputTensorTypes, InputTensorShapes))
 			{
-				UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("OperatorRegistry failed to validate operator:%s"), *OpType);
+				UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "OperatorRegistry failed to validate operator:%ls", *OpType);
 				return false;
 			}
 		}

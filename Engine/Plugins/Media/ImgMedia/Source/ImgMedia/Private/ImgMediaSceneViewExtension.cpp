@@ -104,7 +104,7 @@ void FImgMediaSceneViewExtension::CacheViewInfo(FSceneViewFamily& InViewFamily, 
 			!IntFitsIn<int32>(UnconstrainedViewportRect64.Max.X) ||
 			!IntFitsIn<int32>(UnconstrainedViewportRect64.Max.Y))
 		{
-			UE_LOG(LogImgMedia, Error, TEXT("Scaled Unconstrained viewport is out of bounds. Original Viewport rect: Min: %d x %d, Max: %d x %d, Screen Percentage: %f"), 
+			UE_LOGF(LogImgMedia, Error, "Scaled Unconstrained viewport is out of bounds. Original Viewport rect: Min: %d x %d, Max: %d x %d, Screen Percentage: %f", 
 				View.UnconstrainedViewRect.Min.X,
 				View.UnconstrainedViewRect.Min.Y,
 				View.UnconstrainedViewRect.Max.X,

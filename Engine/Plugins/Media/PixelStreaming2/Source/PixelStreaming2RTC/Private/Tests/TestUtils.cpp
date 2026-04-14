@@ -72,17 +72,17 @@ namespace UE::PixelStreaming2
 
 	bool FSendCustomMessageToStreamer::Update()
 	{
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("FSendCustomMessageToStreamer: %s"), *MessageType);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "FSendCustomMessageToStreamer: %ls", *MessageType);
 		if (Player->DataChannelAvailable())
 		{
 			if (!Player->SendMessage(MessageType, Body))
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Data channel send message failed."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Data channel send message failed.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("No DataChannel on player."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "No DataChannel on player.");
 		}
 
 		return true;
@@ -90,17 +90,17 @@ namespace UE::PixelStreaming2
 
 	bool FSendDataChannelMessageToStreamer::Update()
 	{
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("SendDataChannelMessageToStreamer: %s, %s"), *MessageType, *Body);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "SendDataChannelMessageToStreamer: %ls, %ls", *MessageType, *Body);
 		if (Player->DataChannelAvailable())
 		{
 			if (!Player->SendMessage(MessageType, Body))
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Data channel send message failed."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Data channel send message failed.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("No DataChannel on player."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "No DataChannel on player.");
 		}
 
 		return true;
@@ -108,14 +108,14 @@ namespace UE::PixelStreaming2
 
 	bool FSendDataChannelMessageFromStreamer::Update()
 	{
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("SendDataChannelMessageFromStreamer: %s, %s"), *MessageType, *Body);
+		UE_LOGF(LogPixelStreaming2RTC, Log, "SendDataChannelMessageFromStreamer: %ls, %ls", *MessageType, *Body);
 		if (Streamer)
 		{
 			Streamer->SendAllPlayersMessage(MessageType, Body);
 		}
 		else
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("No DataChannel on player."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "No DataChannel on player.");
 		}
 
 		return true;
@@ -125,7 +125,7 @@ namespace UE::PixelStreaming2
 	{
 		if (VideoSink && VideoSink->HasReceivedFrame())
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Successfully received streamed frame."));
+			UE_LOGF(LogPixelStreaming2RTC, Log, "Successfully received streamed frame.");
 
 			TRefCountPtr<EpicRtcVideoBufferInterface> Buffer = VideoSink->GetReceivedBuffer();
 
@@ -137,23 +137,23 @@ namespace UE::PixelStreaming2
 
 			if (FrameConfig.Width != Buffer->GetWidth() || FrameConfig.Height != Buffer->GetHeight())
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("%s"), *WidthTestString);
+				UE_LOGF(LogPixelStreaming2RTC, Error, "%ls", *WidthTestString);
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2RTC, Log, TEXT("%s"), *WidthTestString);
+				UE_LOGF(LogPixelStreaming2RTC, Log, "%ls", *WidthTestString);
 			}
 
 			FEpicRtcVideoBuffer* const BaseFrameBuffer = static_cast<FEpicRtcVideoBuffer*>(Buffer.GetReference());
 			if (!BaseFrameBuffer)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Invalid frame buffer"));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Invalid frame buffer");
 				return true;
 			}
 
 			if (BaseFrameBuffer->GetBufferFormat() != PixelCaptureBufferFormat::FORMAT_I420)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Invalid Pixel Format"));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Invalid Pixel Format");
 				return true;
 			}
 
@@ -180,11 +180,11 @@ namespace UE::PixelStreaming2
 			// Match pixel values within a tolerance as compression can result in color variations, but not much as this is a solid color.
 			if (YDelta > Tolerance || UDelta > Tolerance || VDelta > Tolerance)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("%s"), *PixelTestString);
+				UE_LOGF(LogPixelStreaming2RTC, Error, "%ls", *PixelTestString);
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2RTC, Log, TEXT("%s"), *PixelTestString);
+				UE_LOGF(LogPixelStreaming2RTC, Log, "%ls", *PixelTestString);
 			}
 
 			// So we can use this sink for this test again if we want.
@@ -196,7 +196,7 @@ namespace UE::PixelStreaming2
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting to receive a frame of video through the video sink."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Timed out waiting to receive a frame of video through the video sink.");
 			return true;
 		}
 		return false;
@@ -212,7 +212,7 @@ namespace UE::PixelStreaming2
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting to data channel to be available."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Timed out waiting to data channel to be available.");
 			return true;
 		}
 		return false; // Not connected or timed out so run this latent test again next frame
@@ -223,7 +223,7 @@ namespace UE::PixelStreaming2
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Player timed out waiting for a datachannel message."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Player timed out waiting for a datachannel message.");
 			return true;
 		}
 		return *bComplete.Get(); // Not connected or timed out so run this latent test again next frame
@@ -337,7 +337,7 @@ namespace UE::PixelStreaming2
 		OutStreamer->SetConnectionURL(FString::Printf(TEXT("ws://127.0.0.1:%d"), StreamerPort));
 
 		OutStreamer->OnStreamingStarted().AddLambda([](IPixelStreaming2Streamer*) {
-			UE_LOG(LogPixelStreaming2RTC, Verbose, TEXT("CreateStreamer: Streamer Connected"));
+			UE_LOGF(LogPixelStreaming2RTC, Verbose, "CreateStreamer: Streamer Connected");
 		});
 
 		return OutStreamer;
@@ -360,9 +360,9 @@ namespace UE::PixelStreaming2
 		bool bLaunchedSignallingServer = OutSignallingServer->Launch(LaunchArgs);
 		if (!bLaunchedSignallingServer)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Failed to launch signalling server."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Failed to launch signalling server.");
 		}
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Signalling server launched=%s"), bLaunchedSignallingServer ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogPixelStreaming2RTC, Log, "Signalling server launched=%ls", bLaunchedSignallingServer ? TEXT("true") : TEXT("false"));
 		return OutSignallingServer;
 	}
 } // namespace UE::PixelStreaming2

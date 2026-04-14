@@ -735,15 +735,15 @@ void FNiagaraVariableAttributeBinding::PostLoad(ENiagaraRendererSourceDataMode I
 
 void FNiagaraVariableAttributeBinding::Dump() const
 {
-	UE_LOG(LogNiagara, Log, TEXT("PostLoad for FNiagaraVariableAttributeBinding...."));
-	UE_LOG(LogNiagara, Log, TEXT("ParamMapVariable: %s %s"), *ParamMapVariable.GetName().ToString(), *ParamMapVariable.GetType().GetName());
-	UE_LOG(LogNiagara, Log, TEXT("DataSetName: %s"), *DataSetName.ToString());
-	UE_LOG(LogNiagara, Log, TEXT("RootVariable: %s"), *RootName.ToString());
+	UE_LOGF(LogNiagara, Log, "PostLoad for FNiagaraVariableAttributeBinding....");
+	UE_LOGF(LogNiagara, Log, "ParamMapVariable: %ls %ls", *ParamMapVariable.GetName().ToString(), *ParamMapVariable.GetType().GetName());
+	UE_LOGF(LogNiagara, Log, "DataSetName: %ls", *DataSetName.ToString());
+	UE_LOGF(LogNiagara, Log, "RootVariable: %ls", *RootName.ToString());
 #if WITH_EDITORONLY_DATA
-	UE_LOG(LogNiagara, Log, TEXT("BoundVariable: %s %s"), *BoundVariable.GetName().ToString(), *BoundVariable.GetType().GetName());
-	UE_LOG(LogNiagara, Log, TEXT("CachedDisplayName: %s"), *CachedDisplayName.ToString());
+	UE_LOGF(LogNiagara, Log, "BoundVariable: %ls %ls", *BoundVariable.GetName().ToString(), *BoundVariable.GetType().GetName());
+	UE_LOGF(LogNiagara, Log, "CachedDisplayName: %ls", *CachedDisplayName.ToString());
 #endif
-	UE_LOG(LogNiagara, Log, TEXT("BindingSourceMode: %d     bBindingExistsOnSource: %d     bIsCachedParticleValue: %d"), (int32)BindingSourceMode.GetValue(),
+	UE_LOGF(LogNiagara, Log, "BindingSourceMode: %d     bBindingExistsOnSource: %d     bIsCachedParticleValue: %d", (int32)BindingSourceMode.GetValue(),
 		bBindingExistsOnSource ? 1 : 0, bIsCachedParticleValue ? 1 : 0 );
 }
 
@@ -1212,7 +1212,7 @@ bool FNiagaraScriptDataInterfaceCompileInfo::CanExecuteOnTarget(ENiagaraSimTarge
 	{
 		return Obj->CanExecuteOnTarget(SimTarget);
 	}
-	UE_LOG(LogNiagara, Error, TEXT("Failed to call CanExecuteOnTarget for DataInterface \"%s\". Perhaps missing a plugin for your project?"), *Name.ToString());
+	UE_LOGF(LogNiagara, Error, "Failed to call CanExecuteOnTarget for DataInterface \"%ls\". Perhaps missing a plugin for your project?", *Name.ToString());
 	return false;
 }
 
@@ -1228,12 +1228,12 @@ UNiagaraDataInterface* FNiagaraScriptDataInterfaceCompileInfo::GetDefaultDataInt
 			if (Obj)
 				return Obj;
 
-			UE_LOG(LogNiagara, Error, TEXT("Failed to create default object for class \"%s\". Perhaps missing a plugin for your project?"), *TargetClass->GetName());
+			UE_LOGF(LogNiagara, Error, "Failed to create default object for class \"%ls\". Perhaps missing a plugin for your project?", *TargetClass->GetName());
 			return nullptr;
 		}
 
 	}
-	UE_LOG(LogNiagara, Error, TEXT("Failed to create default object for compiled variable \"%s\". Perhaps missing a plugin for your project?"), *this->Name.ToString());
+	UE_LOGF(LogNiagara, Error, "Failed to create default object for compiled variable \"%ls\". Perhaps missing a plugin for your project?", *this->Name.ToString());
 	return nullptr;
 }
 
@@ -1265,15 +1265,15 @@ bool FNiagaraScriptDataInterfaceCompileInfo::MatchesClass(const UClass* InClass)
 
 void FNiagaraUtilities::DumpHLSLText(const FString& SourceCode, const FString& DebugName)
 {
-	UE_LOG(LogNiagara, Display, TEXT("Compile output as text: %s"), *DebugName);
-	UE_LOG(LogNiagara, Display, TEXT("==================================================================================="));
+	UE_LOGF(LogNiagara, Display, "Compile output as text: %ls", *DebugName);
+	UE_LOGF(LogNiagara, Display, "===================================================================================");
 	TArray<FString> OutputByLines;
 	SourceCode.ParseIntoArrayLines(OutputByLines, false);
 	for (int32 i = 0; i < OutputByLines.Num(); i++)
 	{
-		UE_LOG(LogNiagara, Display, TEXT("/*%04d*/\t\t%s"), i + 1, *OutputByLines[i]);
+		UE_LOGF(LogNiagara, Display, "/*%04d*/\t\t%ls", i + 1, *OutputByLines[i]);
 	}
-	UE_LOG(LogNiagara, Display, TEXT("==================================================================================="));
+	UE_LOGF(LogNiagara, Display, "===================================================================================");
 }
 
 FString FNiagaraUtilities::SystemInstanceIDToString(FNiagaraSystemInstanceID ID)
@@ -1295,7 +1295,7 @@ TOptional<EPixelFormat> FNiagaraUtilities::BufferFormatToPixelFormat(ENiagaraGpu
 {
 	if (!ensure(NumberOfChannels >= 1 && NumberOfChannels <= 4))
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Invalid number of channels %d"), NumberOfChannels);
+		UE_LOGF(LogNiagara, Error, "Invalid number of channels %d", NumberOfChannels);
 		return TOptional<EPixelFormat>();
 	}
 
@@ -1348,7 +1348,7 @@ TOptional<EPixelFormat> FNiagaraUtilities::BufferFormatToPixelFormat(ENiagaraGpu
 		}
 	};
 
-	UE_LOG(LogNiagara, Error, TEXT("Could not find a valid EPixelFormat for NiagaraFormat(%s) Channels(%d) Caps(%08x) for (%s)"), *StaticEnum<ENiagaraGpuBufferFormat>()->GetNameStringByValue(int64(NiagaraFormat)), NumberOfChannels, int(RequiredCapabilities), *GetFullNameSafe(RequesterForDebugging));
+	UE_LOGF(LogNiagara, Error, "Could not find a valid EPixelFormat for NiagaraFormat(%ls) Channels(%d) Caps(%08x) for (%ls)", *StaticEnum<ENiagaraGpuBufferFormat>()->GetNameStringByValue(int64(NiagaraFormat)), NumberOfChannels, int(RequiredCapabilities), *GetFullNameSafe(RequesterForDebugging));
 	return TOptional<EPixelFormat>();
 }
 
@@ -1378,7 +1378,7 @@ TOptional<ETextureRenderTargetFormat> FNiagaraUtilities::BufferFormatToRenderTar
 			// Intentional fall through to failure
 
 		default:
-			UE_LOG(LogNiagara, Error, TEXT("Could not find a valid ETextureRenderTargetFormat for NiagaraFormat(%s) Caps(%08x) for (%s)"), *StaticEnum<ENiagaraGpuBufferFormat>()->GetNameStringByValue(int64(NiagaraFormat)), int(RequiredCapabilities), *GetFullNameSafe(RequesterForDebugging));
+			UE_LOGF(LogNiagara, Error, "Could not find a valid ETextureRenderTargetFormat for NiagaraFormat(%ls) Caps(%08x) for (%ls)", *StaticEnum<ENiagaraGpuBufferFormat>()->GetNameStringByValue(int64(NiagaraFormat)), int(RequiredCapabilities), *GetFullNameSafe(RequesterForDebugging));
 			return TOptional<ETextureRenderTargetFormat>();
 	}
 }

@@ -98,7 +98,7 @@ void UFileMediaCapture::OnFrameCaptured_RenderingThread(const FCaptureBaseData& 
 		// We only support tightly packed rows without padding
 		if ((BytesPerRow != 0) && (BytesPerRow != (Width * 4)))
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("File media capture only supports tightly packed rows. Expected stride: %d. Received stride: %d. It might also mean that output resolution is too small."), Width * 4, BytesPerRow);
+			UE_LOGF(LogMediaIOCore, Error, "File media capture only supports tightly packed rows. Expected stride: %d. Received stride: %d. It might also mean that output resolution is too small.", Width * 4, BytesPerRow);
 			SetState(EMediaCaptureState::Error);
 			return;
 		}
@@ -112,7 +112,7 @@ void UFileMediaCapture::OnFrameCaptured_RenderingThread(const FCaptureBaseData& 
 		// We only support tightly packed rows without padding
 		if ((BytesPerRow != 0) && (BytesPerRow != (Width * 8)))
 		{
-			UE_LOG(LogMediaIOCore, Error, TEXT("File media capture only supports tightly packed rows. Expected stride: %d. Received stride: %d. It might also mean that output resolution is too small."), Width * 8, BytesPerRow);
+			UE_LOGF(LogMediaIOCore, Error, "File media capture only supports tightly packed rows. Expected stride: %d. Received stride: %d. It might also mean that output resolution is too small.", Width * 8, BytesPerRow);
 			SetState(EMediaCaptureState::Error);
 			return;
 		}

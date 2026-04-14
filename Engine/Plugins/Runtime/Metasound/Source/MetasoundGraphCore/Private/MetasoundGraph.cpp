@@ -235,7 +235,7 @@ namespace Metasound
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Could not set input vertex literal on vertex %s. No node with ID %s found in graph %s"), *InVertexName.ToString(), *InNodeID.ToString(), *GetInstanceName().ToString())
+			UE_LOGF(LogMetaSound, Error, "Could not set input vertex literal on vertex %ls. No node with ID %ls found in graph %ls", *InVertexName.ToString(), *InNodeID.ToString(), *GetInstanceName().ToString())
 		}
 	}
 

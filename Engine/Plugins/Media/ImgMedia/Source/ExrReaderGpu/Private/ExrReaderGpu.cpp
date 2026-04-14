@@ -34,13 +34,13 @@ namespace
 		}
 		catch (...)
 		{
-			UE_LOG(LogExrReaderGpu, Error, TEXT("Error reading bytes"));
+			UE_LOGF(LogExrReaderGpu, Error, "Error reading bytes");
 			return false;
 		}
 		
 		if (Result != Length)
 		{
-			UE_LOG(LogExrReaderGpu, Error, TEXT("Error reading file %i %i"), ferror(FileHandle), feof(FileHandle));
+			UE_LOGF(LogExrReaderGpu, Error, "Error reading file %i %i", ferror(FileHandle), feof(FileHandle));
 			return false;
 		}
 		return true;
@@ -58,7 +58,7 @@ namespace
 		}
 
 		// The string was never terminated.
-		UE_LOG(LogExrReaderGpu, Error, TEXT("Invalid EXR file with string that was never terminated"));
+		UE_LOGF(LogExrReaderGpu, Error, "Invalid EXR file with string that was never terminated");
 		return false;
 	}
 
@@ -148,7 +148,7 @@ bool FExrReader::ReadMagicNumberAndVersionField(FILE* FileHandle)
 
 	if (Magic != MAGIC || getVersion(Version) != EXR_VERSION || !supportsFlags(getFlags(Version)))
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("Invalid EXR file has been detected."));
+		UE_LOGF(LogExrReaderGpu, Error, "Invalid EXR file has been detected.");
 		return false;
 	}
 
@@ -189,7 +189,7 @@ bool FExrReader::ReadHeaderData(FILE* FileHandle)
 
 		if (Size < 0)
 		{
-			UE_LOG(LogExrReaderGpu, Error, TEXT("Invalid EXR file has been detected."));
+			UE_LOGF(LogExrReaderGpu, Error, "Invalid EXR file has been detected.");
 			return false;
 		}
 
@@ -199,7 +199,7 @@ bool FExrReader::ReadHeaderData(FILE* FileHandle)
 		}
 		catch (...)
 		{
-			UE_LOG(LogExrReaderGpu, Error, TEXT("Issue reading attribute from EXR: %hs"), AttributeName);
+			UE_LOGF(LogExrReaderGpu, Error, "Issue reading attribute from EXR: %s", AttributeName);
 			return false;
 		}
 	}
@@ -212,7 +212,7 @@ bool FExrReader::ReadLineOrTileOffsets(FILE* FileHandle, ELineOrder LineOrder, T
 	// LineOrder is currently unused but we might need to take that into account as exr scanlines can go from top to bottom and vice versa.
 	if (LineOrder != INCREASING_Y)
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("Unsupported Line order in EXR: %d"), LineOrder);
+		UE_LOGF(LogExrReaderGpu, Error, "Unsupported Line order in EXR: %d", LineOrder);
 		return false;
 	}
 
@@ -345,7 +345,7 @@ bool FExrReader::OpenExrAndPrepareForPixelReading(FString FilePath, const TArray
 {
 	if (FileHandle != nullptr)
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("The file has already been open for reading but never closed."));
+		UE_LOGF(LogExrReaderGpu, Error, "The file has already been open for reading but never closed.");
 		return false;
 	}
 
@@ -389,19 +389,19 @@ bool FExrReader::ReadExrImageChunk(void* Buffer, int64 ChunkSize)
 {
 	if (FileHandle == nullptr)
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("File is not open for reading. Please use OpenExrAndPrepareForPixelReading. "));
+		UE_LOGF(LogExrReaderGpu, Error, "File is not open for reading. Please use OpenExrAndPrepareForPixelReading. ");
 		return false;
 	}
 	if (Buffer == nullptr)
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("Buffer provided is invalid. Please provide a valid buffer. "));
+		UE_LOGF(LogExrReaderGpu, Error, "Buffer provided is invalid. Please provide a valid buffer. ");
 		return false;
 	}
 	size_t NumElements = 1;
 	size_t NumElementsRead = fread(Buffer, ChunkSize, NumElements, FileHandle);
 	if (NumElementsRead != NumElements)
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("Issue reading EXR chunk. "));
+		UE_LOGF(LogExrReaderGpu, Error, "Issue reading EXR chunk. ");
 	}
 	return NumElementsRead == NumElements;
 }
@@ -410,7 +410,7 @@ bool FExrReader::SeekTileWithinFile(const int32 StartTileIndex, const int32 Leve
 {
 	if (StartTileIndex >= LineOrTileOffsetsPerLevel[Level].Num())
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("Tile index is invalid."));
+		UE_LOGF(LogExrReaderGpu, Error, "Tile index is invalid.");
 		return false;
 	}
 
@@ -452,7 +452,7 @@ bool FExrReader::CloseExrFile()
 {
 	if (FileHandle == nullptr)
 	{
-		UE_LOG(LogExrReaderGpu, Error, TEXT("File is not open for reading. Please use OpenExrAndPrepareForPixelReading"));
+		UE_LOGF(LogExrReaderGpu, Error, "File is not open for reading. Please use OpenExrAndPrepareForPixelReading");
 		return false;
 	}
 	fclose(FileHandle);

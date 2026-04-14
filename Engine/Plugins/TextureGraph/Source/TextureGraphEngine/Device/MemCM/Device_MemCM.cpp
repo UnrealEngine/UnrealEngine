@@ -25,7 +25,7 @@ void Device_MemCM::Update(float Delta)
 
 	//if (_shouldPrintStats)
 	//{
-	//	UE_LOG(LogDevice, Log, TEXT("===== BEGIN Device: MemCM STATS ====="));
+	//	UE_LOGF(LogDevice, Log, "===== BEGIN Device: MemCM STATS =====");
 	//}
 
 	Device::Update(Delta);

@@ -290,14 +290,14 @@ void FUserInterfaceCommand::InitializeSlateApplication(bool bFrontendMode, const
 
 			if (!SecureAuthBase64.IsEmpty() && !FBase64::Decode(SecureAuthBase64, SecureAuthBin))
 			{
-				UE_LOG(LogInit, Error, TEXT("Failed to decode secure authorization token."));
+				UE_LOGF(LogInit, Error, "Failed to decode secure authorization token.");
 				RequestEngineExit(UserInterfaceCommand::EngineExitInvalidArgsReason);
 				return;
 			}
 
 			if (!SecureCertBase64.IsEmpty() && !FBase64::Decode(SecureCertBase64, SecureCertBin))
 			{
-				UE_LOG(LogInit, Error, TEXT("Failed to decode secure certificate."));
+				UE_LOGF(LogInit, Error, "Failed to decode secure certificate.");
 				RequestEngineExit(UserInterfaceCommand::EngineExitInvalidArgsReason);
 				return;
 			}

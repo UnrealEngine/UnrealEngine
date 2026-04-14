@@ -31,7 +31,7 @@ void FDisplayClusterConfiguratorViewportDetailsCustomization::CustomizeDetails(I
 	UDisplayClusterConfigurationData* ConfigurationData = GetConfigData();
 	if (ConfigurationData == nullptr)
 	{
-		UE_LOG(DisplayClusterConfiguratorLog, Warning, TEXT("Details panel config data invalid."));
+		UE_LOGF(DisplayClusterConfiguratorLog, Warning, "Details panel config data invalid.");
 		return;
 	}
 
@@ -46,7 +46,7 @@ void FDisplayClusterConfiguratorViewportDetailsCustomization::CustomizeDetails(I
 
 	if (ConfigurationViewportPtr == nullptr)
 	{
-		UE_LOG(DisplayClusterConfiguratorLog, Warning, TEXT("No valid viewport selected in details panel."));
+		UE_LOGF(DisplayClusterConfiguratorLog, Warning, "No valid viewport selected in details panel.");
 		return;
 	}
 

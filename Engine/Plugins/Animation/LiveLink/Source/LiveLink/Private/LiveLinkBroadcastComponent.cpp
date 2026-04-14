@@ -174,7 +174,7 @@ void ULiveLinkBroadcastComponent::InitiateLiveLink()
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("LiveLinkBroadcastComponent role or source mesh isn't set on %s"), *GetOwner()->GetName());
+		UE_LOGF(LogTemp, Warning, "LiveLinkBroadcastComponent role or source mesh isn't set on %ls", *GetOwner()->GetName());
 	}
 }
 

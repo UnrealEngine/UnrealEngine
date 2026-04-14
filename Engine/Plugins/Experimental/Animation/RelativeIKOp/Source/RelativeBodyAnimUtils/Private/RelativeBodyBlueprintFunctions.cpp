@@ -60,7 +60,7 @@ void URelativeBodyAnimBlueprintFunctions::SetRelativeAnimModifiers(UPARAM(ref) T
 		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
 		if (!AssetUserData)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Unable to find modifier user data for anim: %s"), *Anim->GetName());
+			UE_LOGF(LogAnimation, Warning, "Unable to find modifier user data for anim: %ls", *Anim->GetName());
 			continue;
 		}
 
@@ -69,7 +69,7 @@ void URelativeBodyAnimBlueprintFunctions::SetRelativeAnimModifiers(UPARAM(ref) T
 		{
 			if (!AssetUserData->AddAnimationModifierOfClass(Anim, URelativePropsAnimModifier::StaticClass()))
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Unable to create new modifier for anim: %s"), *Anim->GetName());
+				UE_LOGF(LogAnimation, Warning, "Unable to create new modifier for anim: %ls", *Anim->GetName());
 				continue;
 			}
 
@@ -130,7 +130,7 @@ void URelativeBodyAnimBlueprintFunctions::BulkUpdateRelativeBodyModifiers(TArray
 		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
 		if (!AssetUserData)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Unable to find modifier user data for anim: %s"), *Anim->GetName());
+			UE_LOGF(LogAnimation, Warning, "Unable to find modifier user data for anim: %ls", *Anim->GetName());
 			continue;
 		}
 
@@ -139,7 +139,7 @@ void URelativeBodyAnimBlueprintFunctions::BulkUpdateRelativeBodyModifiers(TArray
 		{
 			if (!AssetUserData->AddAnimationModifierOfClass(Anim, URelativeBodyAnimModifier::StaticClass()))
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Unable to create new modifier for anim: %s"), *Anim->GetName());
+				UE_LOGF(LogAnimation, Warning, "Unable to create new modifier for anim: %ls", *Anim->GetName());
 				continue;
 			}
 
@@ -179,7 +179,7 @@ void URelativeBodyAnimBlueprintFunctions::BulkUpdatePropBodyModifiers(UPARAM(ref
 		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
 		if (!AssetUserData)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Unable to find modifier user data for anim: %s"), *Anim->GetName());
+			UE_LOGF(LogAnimation, Warning, "Unable to find modifier user data for anim: %ls", *Anim->GetName());
 			continue;
 		}
 

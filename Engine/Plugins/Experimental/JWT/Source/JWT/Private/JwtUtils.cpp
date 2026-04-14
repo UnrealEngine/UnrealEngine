@@ -13,9 +13,9 @@ TUniquePtr<FEncryptionContext> FJwtUtils::GetEncryptionContext()
 
 	if (!EncryptionContext.IsValid())
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[JwtUtils::GetEncryptionContext] "
-				"EncryptionContext pointer is invalid."));
+		UE_LOGF(LogJwt, Error,
+			"[JwtUtils::GetEncryptionContext] "
+				"EncryptionContext pointer is invalid.");
 	}
 
 	return EncryptionContext;
@@ -30,9 +30,9 @@ bool FJwtUtils::SplitStringView(
 
 	if (!InSource.FindChar(InDelimiter, Position) || Position == INDEX_NONE)
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[JwtUtils::SplitStringView] "
-				"Could not find delimiter in source string."));
+		UE_LOGF(LogJwt, Error,
+			"[JwtUtils::SplitStringView] "
+				"Could not find delimiter in source string.");
 
 		return false;
 	}
@@ -53,27 +53,27 @@ bool FJwtUtils::SplitEncodedJsonWebTokenString(
 	if (!SplitStringView(
 		InEncodedJsonWebTokenString, TEXT('.'), OutEncodedHeaderPart, Rest))
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[JwtUtils::SplitEncodedJsonWebTokenString] "
-				"Cannot extract header from token string."));
+		UE_LOGF(LogJwt, Error,
+			"[JwtUtils::SplitEncodedJsonWebTokenString] "
+				"Cannot extract header from token string.");
 
 		return false;
 	}
 
 	if (!SplitStringView(Rest, TEXT('.'), OutEncodedPayloadPart, OutEncodedSignaturePart))
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[JwtUtils::SplitEncodedJsonWebTokenString] "
-				"Cannot extract payload from token string."));
+		UE_LOGF(LogJwt, Error,
+			"[JwtUtils::SplitEncodedJsonWebTokenString] "
+				"Cannot extract payload from token string.");
 
 		return false;
 	}
 
 	if (OutEncodedHeaderPart.IsEmpty() || OutEncodedPayloadPart.IsEmpty())
 	{
-		UE_LOG(LogJwt, Error,
-			TEXT("[JwtUtils::SplitEncodedJsonWebTokenString] "
-				"Empty header and/or payload in token string."));
+		UE_LOGF(LogJwt, Error,
+			"[JwtUtils::SplitEncodedJsonWebTokenString] "
+				"Empty header and/or payload in token string.");
 
 		return false;
 	}

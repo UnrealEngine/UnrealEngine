@@ -3131,7 +3131,7 @@ void FObjectMixerOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const 
 				if ((Component != NULL) && (Component->HasAnySockets()))
 				{
 					// Create the popup
-					UE_LOG(LogObjectMixerEditor, Warning, TEXT("%hs: Todo: SSocketChooserPopup"), __FUNCTION__);
+					UE_LOGF(LogObjectMixerEditor, Warning, "%s: Todo: SSocketChooserPopup", __FUNCTION__);
 					// FSlateApplication::Get().PushMenu(
 					// 	SceneOutliner->AsShared(),
 					// 	FWidgetPath(),
@@ -3227,7 +3227,7 @@ void FObjectMixerOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const 
 				TArray<AActor*> MovedActors;
 				if (!EditorLevelUtils::MoveActorsToLevel(InActorsToMove, InDestLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, &MovedActors))
 				{
-					UE_LOG(LogObjectMixerEditor, Warning, TEXT("Failed to move actors because not all actors could be moved"));
+					UE_LOGF(LogObjectMixerEditor, Warning, "Failed to move actors because not all actors could be moved");
 				}
 				// Once moved, update actors folder path
 				for (AActor* Actor : MovedActors)

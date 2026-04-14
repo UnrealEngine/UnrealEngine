@@ -50,14 +50,14 @@ namespace UE::ConcertInsightsCore
 		{
 			if (CanSendRequestsToEndpoint(Endpoint, *Session))
 			{
-				UE_LOG(LogConcert, Verbose, TEXT("Sending synchronized trace request to client %s"), *Endpoint.ToString());
+				UE_LOGF(LogConcert, Verbose, "Sending synchronized trace request to client %ls", *Endpoint.ToString());
 				
 				Session->SendCustomRequest<FConcertTrace_StartSyncTrace_Request, FConcertTrace_StartSyncTrace_Response>(Request, Endpoint)
 					.Next([Endpoint](FConcertTrace_StartSyncTrace_Response&& Response)
 					{
-						UE_CLOG(Response.ErrorCode == EConcertTraceErrorCode::Timeout, LogConcert, Warning, TEXT("Client %s timed out answering synchronized trace request"), *Endpoint.ToString());
-						UE_CLOG(Response.ErrorCode == EConcertTraceErrorCode::Joined, LogConcert, Log, TEXT("Client %s accepted synchronized trace request"), *Endpoint.ToString());
-						UE_CLOG(Response.ErrorCode == EConcertTraceErrorCode::Rejected, LogConcert, Error, TEXT("Client %s rejected synchronized trace request"), *Endpoint.ToString());
+						UE_CLOGF(Response.ErrorCode == EConcertTraceErrorCode::Timeout, LogConcert, Warning, "Client %ls timed out answering synchronized trace request", *Endpoint.ToString());
+						UE_CLOGF(Response.ErrorCode == EConcertTraceErrorCode::Joined, LogConcert, Log, "Client %ls accepted synchronized trace request", *Endpoint.ToString());
+						UE_CLOGF(Response.ErrorCode == EConcertTraceErrorCode::Rejected, LogConcert, Error, "Client %ls rejected synchronized trace request", *Endpoint.ToString());
 					});
 			}
 		};
@@ -77,7 +77,7 @@ namespace UE::ConcertInsightsCore
 		{
 			return;
 		}
-		UE_LOG(LogConcert, Log, TEXT("Stopping synchronized trace..."));
+		UE_LOGF(LogConcert, Log, "Stopping synchronized trace...");
 		
 		const TSharedPtr<IConcertSession> Session = InProgressSynchronizedTrace->TraceInitiator.Pin();
 		// Reset before calling FTraceAuxiliary::Stop() so OnTraceStopped does not cause a recursive call
@@ -205,7 +205,7 @@ namespace UE::ConcertInsightsCore
 
 	bool FTraceControls::LocallyStartSynchronizedTrace(FSynchronizedSessionData Data, const FStartTraceArgs& Args)
 	{
-		UE_LOG(LogConcert, Log, TEXT("Starting synchronized trace."));
+		UE_LOGF(LogConcert, Log, "Starting synchronized trace.");
 		
 		check(!InProgressSynchronizedTrace.IsSet());
 		InProgressSynchronizedTrace = MoveTemp(Data);

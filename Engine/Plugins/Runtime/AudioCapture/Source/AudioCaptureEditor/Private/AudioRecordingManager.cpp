@@ -61,7 +61,7 @@ void FAudioRecordingManager::StartRecording(const FRecordingSettings& InSettings
 			AudioCapture.CloseStream();
 		}
 
-		UE_LOG(LogMicManager, Log, TEXT("Starting mic recording."));
+		UE_LOGF(LogMicManager, Log, "Starting mic recording.");
 
 		// Copy the settings
 		Settings = InSettings;
@@ -70,7 +70,7 @@ void FAudioRecordingManager::StartRecording(const FRecordingSettings& InSettings
 		int32 DeviceIndex = INDEX_NONE;
 		if (!GetCaptureDeviceInfo(DeviceInfo, DeviceIndex, Settings.AudioCaptureDeviceId))
 		{
-			UE_LOG(LogMicManager, Error, TEXT("Unable to get audio capture device."));
+			UE_LOGF(LogMicManager, Error, "Unable to get audio capture device.");
 			return;
 		}
 
@@ -79,7 +79,7 @@ void FAudioRecordingManager::StartRecording(const FRecordingSettings& InSettings
 
 		if (NumInputChannels == 0)
 		{
-			UE_LOG(LogMicManager, Warning, TEXT("No audio channels to record."));
+			UE_LOGF(LogMicManager, Warning, "No audio channels to record.");
 			return;
 		}
 
@@ -116,7 +116,7 @@ void FAudioRecordingManager::StartRecording(const FRecordingSettings& InSettings
 
 		uint32 BufferFrames = FMath::Max(RecordingBlockSize, 256);
 
-		UE_LOG(LogMicManager, Log, TEXT("Initialized mic recording manager at %.4f hz sample rate, %d channels, and %d Recording Block Size"), RecordingSampleRate, StreamParams.NumInputChannels, BufferFrames);
+		UE_LOGF(LogMicManager, Log, "Initialized mic recording manager at %.4f hz sample rate, %d channels, and %d Recording Block Size", RecordingSampleRate, StreamParams.NumInputChannels, BufferFrames);
 
 		FOnAudioCaptureFunction OnAudioCaptureCallback = [this](const void* InBuffer, int32 InNumFrames, int32 InNumChannels, int32 InSampleRate, double InStreamTime, bool bInOverflow)
 		{
@@ -206,7 +206,7 @@ void FAudioRecordingManager::StopRecording()
 				NumRecordedSamples = CurrentRecordedPCMData.Num();
 			}
 
-			UE_LOG(LogMicManager, Log, TEXT("Stopping mic recording. Recorded %d frames of audio (%.4f seconds). Detected %d buffer overflows."),
+			UE_LOGF(LogMicManager, Log, "Stopping mic recording. Recorded %d frames of audio (%.4f seconds). Detected %d buffer overflows.",
 				NumRecordedSamples,
 				((float)NumRecordedSamples / RecordingSampleRate) / (float)NumInputChannels,
 				NumOverflowsDetected);
@@ -244,7 +244,7 @@ void FAudioRecordingManager::ProcessRecordedData(const FRecordingManagerSourceSe
 	// If our sample rate isn't 44100, then we need to do a SRC
 	if (RecordingSampleRate != 44100.0f)
 	{
-		UE_LOG(LogMicManager, Log, TEXT("Converting sample rate from %d hz to 44100 hz."), (int32)RecordingSampleRate);
+		UE_LOGF(LogMicManager, Log, "Converting sample rate from %d hz to 44100 hz.", (int32)RecordingSampleRate);
 
 		SampleRateConvert(RecordingSampleRate, (float)WAVE_FILE_SAMPLERATE, NumInputChannels, CurrentRecordedPCMData, NumRecordedSamples, ConvertedPCMData);
 
@@ -306,7 +306,7 @@ void FAudioRecordingManager::ApplyGain(const FRecordingManagerSourceSettings& In
 	// Scale by the linear gain if it's been set to something
 	if (InputGain != 1.0f)
 	{
-		UE_LOG(LogMicManager, Log, TEXT("Scaling gain of recording by %.2f linear gain."), InputGain);
+		UE_LOGF(LogMicManager, Log, "Scaling gain of recording by %.2f linear gain.", InputGain);
 
 		int32 ChannelIndex = InSourceSettings.InputChannelNumber - 1;
 		int16* RawData = DeinterleavedAudio[ChannelIndex].PCMData.GetData();

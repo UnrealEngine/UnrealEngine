@@ -126,12 +126,12 @@ namespace UE::Interchange::InterchangeGenericMaterialPipeline::Private
 					}
 					else
 					{
-						UE_LOG(LogInterchangePipeline, Warning, TEXT("Couldn't load %s"), *PackagePath);
+						UE_LOGF(LogInterchangePipeline, Warning, "Couldn't load %ls", *PackagePath);
 					}
 				}
 				else
 				{
-					UE_LOG(LogInterchangePipeline, Warning, TEXT("Couldn't find %s"), *PackagePath);
+					UE_LOGF(LogInterchangePipeline, Warning, "Couldn't find %ls", *PackagePath);
 				}
 
 				bAllLoaded = false;
@@ -373,14 +373,14 @@ namespace UE::Interchange::Materials::HashUtils
 			TArray<FStringFormatArg> FormattedArgs;
 			AddFormattedArg(FormattedArgs, Args...);
 			FString Message = FString::Format(*Format, FormattedArgs);
-			UE_LOG(LogInterchangePipeline, Log, TEXT("%s"), *Message);
+			UE_LOGF(LogInterchangePipeline, Log, "%ls", *Message);
 			LogMessageContainer.Add(Message);
 		}
 
 		void LogCurrentNodeAddress()
 		{
 			FString NodeAddress = FString::Printf(TEXT("Current Node Address: %s\n"), *GetCurrentNodeAddress());
-			UE_LOG(LogInterchangePipeline, Log, TEXT("%s"), *NodeAddress);
+			UE_LOGF(LogInterchangePipeline, Log, "%ls", *NodeAddress);
 			LogMessageContainer.Add(NodeAddress);
 		}
 
@@ -720,7 +720,7 @@ void UInterchangeGenericMaterialPipeline::AdjustSettingsForContext(const FInterc
 
 	if (!InterchangeGenericMaterialPipeline::Private::AreRequiredPackagesLoaded())
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericMaterialPipeline: Some required packages are missing. Material import might be wrong"));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericMaterialPipeline: Some required packages are missing. Material import might be wrong");
 	}
 }
 #if WITH_EDITOR
@@ -800,7 +800,7 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 
 	if (!InBaseNodeContainer)
 	{
-		UE_LOG(LogInterchangePipeline, Warning, TEXT("UInterchangeGenericMaterialPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null"));
+		UE_LOGF(LogInterchangePipeline, Warning, "UInterchangeGenericMaterialPipeline: Cannot execute pre-import pipeline because InBaseNodeContrainer is null");
 		return;
 	}
 

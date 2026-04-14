@@ -168,7 +168,7 @@ void FAnimNextOffsetRootBoneTask::Execute(UE::UAF::FEvaluationVM& VM) const
 	const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get();
 	if (!RootMotionProvider)
 	{
-		UE_LOG(LogAnimNextWarping, Error, TEXT("FAnimNextOffsetRootBoneTask::Execute, missing RootMotionProvider"));
+		UE_LOGF(LogAnimNextWarping, Error, "FAnimNextOffsetRootBoneTask::Execute, missing RootMotionProvider");
 		return;
 	}
 

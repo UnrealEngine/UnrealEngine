@@ -4083,7 +4083,7 @@ void FRigVMGraphMathTypeDetailCustomization::ConfigureTransformWidgetArgs(TShare
 				
 				virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const class FName& Category) override
 				{
-					UE_LOG(LogRigVM, Error, TEXT("Error Pasting to Widget: %s"), V);
+					UE_LOGF(LogRigVM, Error, "Error Pasting to Widget: %ls", V);
 					NumErrors++;
 				}
 			};

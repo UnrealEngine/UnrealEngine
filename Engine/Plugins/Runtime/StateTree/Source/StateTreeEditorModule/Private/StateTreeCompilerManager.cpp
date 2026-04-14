@@ -561,7 +561,7 @@ int32 FCompilerManagerImpl::CompileWithQueueImpl_AnyThread(TNotNull<UStateTree*>
 			{
 				if (ProcessedAssets.Contains(Dependency))
 				{
-					UE_LOG(LogStateTree, Warning, TEXT("Circular dependency detected while processing %s and %s."), *StateTree->GetFullName(), *Dependency->GetFullName());
+					UE_LOGF(LogStateTree, Warning, "Circular dependency detected while processing %ls and %ls.", *StateTree->GetFullName(), *Dependency->GetFullName());
 				}
 				else
 				{
@@ -597,11 +597,11 @@ void FCompilerManagerImpl::CompileStateTree_AnyThread(TNotNull<UStateTree*> Stat
 	if (bCompilationResult)
 	{
 		StateTree->LastCompiledEditorDataHash = NewHash;
-		UE_LOG(LogStateTreeEditor, Log, TEXT("Compile StateTree '%s' succeeded."), *StateTree->GetFullName());
+		UE_LOGF(LogStateTreeEditor, Log, "Compile StateTree '%ls' succeeded.", *StateTree->GetFullName());
 	}
 	else
 	{
-		UE_LOG(LogStateTreeEditor, Error, TEXT("Failed to compile '%s', errors follow."), *StateTree->GetFullName());
+		UE_LOGF(LogStateTreeEditor, Error, "Failed to compile '%ls', errors follow.", *StateTree->GetFullName());
 		Log.DumpToLog(StateTree, LogStateTreeEditor);
 	}
 
@@ -738,7 +738,7 @@ void FCompilerManagerImpl::HandleStateTreeCooking(TNotNull<UStateTree*> StateTre
 
 	if (StateTree->CompileStatus != UStateTree::ECompileStatus::Executable)
 	{
-		UE_LOG(LogStateTree, Error, TEXT("StateTree asset '%s' failed compilation."), *StateTree->GetPathName());
+		UE_LOGF(LogStateTree, Error, "StateTree asset '%ls' failed compilation.", *StateTree->GetPathName());
 	}
 }
 
@@ -824,7 +824,7 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 		{
 			if (!StateTree->Link())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
+				UE_LOGF(LogStateTree, Error, "%ls failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime.", *StateTree->GetPathName());
 			}
 		}
 	}
@@ -883,7 +883,7 @@ void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap&
 			{
 				if (!StateTree->Link())
 				{
-					UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
+					UE_LOGF(LogStateTree, Error, "%ls failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime.", *StateTree->GetPathName());
 				}
 			}
 		}
@@ -917,7 +917,7 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 		{
 			if (!StateTree->Link())
 			{
-				UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
+				UE_LOGF(LogStateTree, Error, "%ls failed to link after Object reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime.", *StateTree->GetPathName());
 			}
 		}
 	}
@@ -930,7 +930,7 @@ void FCompilerManagerImpl::HandleUserDefinedStructReinstanced(const UUserDefined
 			{
 				if (!StateTree->Link())
 				{
-					UE_LOG(LogStateTree, Error, TEXT("%s failed to link after Struct reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime."), *StateTree->GetPathName());
+					UE_LOGF(LogStateTree, Error, "%ls failed to link after Struct reinstantiation. Take a look at the asset for any errors. Asset will not be usable at runtime.", *StateTree->GetPathName());
 				}
 			}
 		}
@@ -1146,7 +1146,7 @@ void FCompilerManagerImpl::LogDependencies(TNotNull<UStateTree*> StateTree) cons
 		LogString << TEXT("  No Dependency");
 	}
 
-	UE_LOG(LogStateTreeEditor, Log, TEXT("%s"), *LogString);
+	UE_LOGF(LogStateTreeEditor, Log, "%ls", *LogString);
 }
 
 

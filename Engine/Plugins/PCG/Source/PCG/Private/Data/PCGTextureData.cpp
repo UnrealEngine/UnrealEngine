@@ -238,7 +238,7 @@ bool UPCGTexture2DSingleBaseData::SamplePoint(const FTransform& InTransform, con
 	{
 		if (!bEmittedNoReadbackDataError)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled."));
+			UE_LOGF(LogPCG, Error, "Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled.");
 			bEmittedNoReadbackDataError = true;
 		}
 		
@@ -291,13 +291,13 @@ const UPCGBasePointData* UPCGTexture2DSingleBaseData::CreateBasePointData(FPCGCo
 	// Early out for invalid data
 	if (!IsValid())
 	{
-		UE_LOG(LogPCG, Error, TEXT("Texture data does not have valid sizes - will return empty data."));
+		UE_LOGF(LogPCG, Error, "Texture data does not have valid sizes - will return empty data.");
 		return Data;
 	}
 
 	if (bSkipReadbackToCPU)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - will return empty data."));
+		UE_LOGF(LogPCG, Error, "Texture data was initialized with bSkipReadbackToCPU enabled - will return empty data.");
 		return Data;
 	}
 
@@ -311,7 +311,7 @@ const UPCGBasePointData* UPCGTexture2DSingleBaseData::CreateBasePointData(FPCGCo
 
 	if (PointCount <= 0)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Texture data has a texel size larger than its data - will return empty data"));
+		UE_LOGF(LogPCG, Warning, "Texture data has a texel size larger than its data - will return empty data");
 		return Data;
 	}
 
@@ -403,7 +403,7 @@ bool UPCGTexture2DSingleBaseData::SamplePointLocal(const FVector2D& LocalPositio
 	{
 		if (!bEmittedNoReadbackDataError)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled."));
+			UE_LOGF(LogPCG, Error, "Texture data was initialized with bSkipReadbackToCPU enabled - point cannot be sampled.");
 			bEmittedNoReadbackDataError = true;
 		}
 		
@@ -828,7 +828,7 @@ TOptional<bool> UPCGTextureData::InitializeFromCPUTexture()
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGTextureReadback has an invalid format (%d) for CPU texture '%s'."), CPUTextureRef->Format, *Texture2D->GetFName().ToString());
+		UE_LOGF(LogPCG, Error, "PCGTextureReadback has an invalid format (%d) for CPU texture '%ls'.", CPUTextureRef->Format, *Texture2D->GetFName().ToString());
 
 		Width = 0;
 		Height = 0;
@@ -904,8 +904,8 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 
 			if (ReadbackPaddingWidth < 0 || ReadbackPaddingHeight < 0)
 			{
-				UE_LOG(LogPCG, Error,
-					TEXT("PCGTextureData readback has smaller dimensions than the source texture '%s'. Expected greater than or equal to (%d, %d), received (%d, %d)."),
+				UE_LOGF(LogPCG, Error,
+					"PCGTextureData readback has smaller dimensions than the source texture '%ls'. Expected greater than or equal to (%d, %d), received (%d, %d).",
 					*ResourceName,
 					TextureSize.X, TextureSize.Y,
 					ReadbackWidth, ReadbackHeight);
@@ -932,7 +932,7 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 			}
 			else
 			{
-				UE_LOG(LogPCG, Error, TEXT("PCGTextureData unable to get readback results from '%s'."), *ResourceName);
+				UE_LOGF(LogPCG, Error, "PCGTextureData unable to get readback results from '%ls'.", *ResourceName);
 			}
 
 			This->bSuccessfullyInitialized = true;
@@ -950,11 +950,11 @@ bool UPCGTextureData::ReadbackFromGPUTexture()
 	{
 		if (Texture.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource for '%s'."), *Texture->GetFName().ToString());
+			UE_LOGF(LogPCG, Error, "PCGTextureData failed to acquire texture resource for '%ls'.", *Texture->GetFName().ToString());
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCGTextureData failed to acquire texture resource."));
+			UE_LOGF(LogPCG, Error, "PCGTextureData failed to acquire texture resource.");
 		}
 
 		return true;
@@ -1017,7 +1017,7 @@ TOptional<bool> UPCGTextureData::InitializeGPUTextureFromCPU()
 	FTexturePlatformData* PlatformData = TextureForReadback ? TextureForReadback->GetPlatformData() : nullptr;
 	if (!PlatformData)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("GetPlatformData failed"));
+		UE_LOGF(LogPCG, Warning, "GetPlatformData failed");
 		return false;
 	}
 
@@ -1042,7 +1042,7 @@ TOptional<bool> UPCGTextureData::InitializeGPUTextureFromCPU()
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("PCGTextureData unable to get bulk data from '%s'."), *Texture->GetFName().ToString());
+		UE_LOGF(LogPCG, Error, "PCGTextureData unable to get bulk data from '%ls'.", *Texture->GetFName().ToString());
 	}
 
 	return bBulkDataAccessed;

@@ -90,7 +90,7 @@ bool FAjaMediaPlayer::Open(const FString& Url, const IMediaOptions* Options)
 
 	if (!FAja::CanUseAJACard())
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The AjaMediaPlayer can't open URL '%s' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage"), *Url);
+		UE_LOGF(LogAjaMedia, Warning, "The AjaMediaPlayer can't open URL '%ls' because Aja card cannot be used. Are you in a Commandlet? You may override this behavior by launching with -ForceAjaUsage", *Url);
 		return false;
 	}
 
@@ -270,12 +270,12 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			static const int32 NumMaxFrameBeforeWarning = 50;
 			if (PreviousFrameDropCount % NumMaxFrameBeforeWarning == 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Loosing frames on AJA input %s. The current count is %d."), *GetUrl(), PreviousFrameDropCount);
+				UE_LOGF(LogAjaMedia, Warning, "Loosing frames on AJA input %ls. The current count is %d.", *GetUrl(), PreviousFrameDropCount);
 			}
 		}
 		else if (PreviousFrameDropCount > 0)
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d frames on input %s. Unreal Engine's frame rate is too slow and the capture card was not able to send the frame(s) to Unreal."), PreviousFrameDropCount, *GetUrl());
+			UE_LOGF(LogAjaMedia, Warning, "Lost %d frames on input %ls. Unreal Engine's frame rate is too slow and the capture card was not able to send the frame(s) to Unreal.", PreviousFrameDropCount, *GetUrl());
 			PreviousFrameDropCount = 0;
 		}
 		LastFrameDropCount = FrameDropCount;
@@ -293,7 +293,7 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			PreviousMetadataFrameDropCount = CurrentMetadataDropCount;
 			if (DeltaMetadataDropCount > 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d metadata frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaMetadataDropCount, *GetUrl());
+				UE_LOGF(LogAjaMedia, Warning, "Lost %d metadata frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaMetadataDropCount, *GetUrl());
 			}
 
 			const int32 CurrentAudioDropCount = Samples->GetAudioFrameDropCount();
@@ -305,7 +305,7 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			PreviousAudioFrameDropCount = CurrentAudioDropCount;
 			if (DeltaAudioDropCount > 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d audio frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaAudioDropCount, *GetUrl());
+				UE_LOGF(LogAjaMedia, Warning, "Lost %d audio frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaAudioDropCount, *GetUrl());
 			}
 
 			const int32 CurrentVideoDropCount = Samples->GetVideoFrameDropCount();
@@ -317,7 +317,7 @@ void FAjaMediaPlayer::VerifyFrameDropCount()
 			PreviousVideoFrameDropCount = CurrentVideoDropCount;
 			if (DeltaVideoDropCount > 0)
 			{
-				UE_LOG(LogAjaMedia, Warning, TEXT("Lost %d video frames on input %s. Frame rate is either too slow or buffering capacity is too small."), DeltaVideoDropCount, *GetUrl());
+				UE_LOGF(LogAjaMedia, Warning, "Lost %d video frames on input %ls. Frame rate is either too slow or buffering capacity is too small.", DeltaVideoDropCount, *GetUrl());
 			}
 		}
 	}
@@ -374,7 +374,7 @@ void FAjaMediaPlayer::OnFormatChange(AJA::FAJAVideoFormat Format)
 	AJA::AJAInputOutputChannelOptions Options = InputChannel->GetOptions();
 	AJA::AJADeviceOptions DeviceOptions = InputChannel->GetDeviceOptions();
 
-	UE_LOG(LogAjaMedia, Display, TEXT("New configuration was detected for AjaMediaPlayer: %s"), *VideoTrackFormat.TypeName);
+	UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
 
 	Close();
 	AsyncTask(ENamedThreads::GameThread, [this, DeviceOptions, Options]()
@@ -428,7 +428,7 @@ bool FAjaMediaPlayer::OnRequestInputBuffer(const AJA::AJARequestInputBufferData&
 			const bool bHasTextureAvailableForGPUTransfer = HasTextureAvailableForGPUTransfer();
 			if (!bHasTextureAvailableForGPUTransfer)
 			{
-				UE_LOG(LogAjaMedia, Error, TEXT("No texture available while doing a gpu texture transfer."));
+				UE_LOGF(LogAjaMedia, Error, "No texture available while doing a gpu texture transfer.");
 				return false;
 			}
 		}
@@ -472,7 +472,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 		const int32 FrameLimit = InVideoFrame.bIsProgressivePicture ? FMath::RoundToInt(VideoFrameRate.AsDecimal()) : FMath::RoundToInt(VideoFrameRate.AsDecimal()) - 1;
 		if ((int32)InInputFrame.Timecode.Frames >= FrameLimit)
 		{
-			UE_LOG(LogAjaMedia, Warning, TEXT("Input %s received an invalid Timecode frame number (%d) for the current frame rate (%s)."), *GetUrl(), InInputFrame.Timecode.Frames, *VideoFrameRate.ToPrettyText().ToString());
+			UE_LOGF(LogAjaMedia, Warning, "Input %ls received an invalid Timecode frame number (%d) for the current frame rate (%ls).", *GetUrl(), InInputFrame.Timecode.Frames, *VideoFrameRate.ToPrettyText().ToString());
 		}
 
 		DecodedTimecode = FAja::ConvertAJATimecode2Timecode(InInputFrame.Timecode, VideoFrameRate);
@@ -493,7 +493,7 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 
 		if (IsTimecodeLogEnabled())
 		{
-			UE_LOG(LogAjaMedia, Log, TEXT("Input %s has timecode : %02d:%02d:%02d:%02d"), *GetUrl(), InInputFrame.Timecode.Hours, InInputFrame.Timecode.Minutes, InInputFrame.Timecode.Seconds, InInputFrame.Timecode.Frames);
+			UE_LOGF(LogAjaMedia, Log, "Input %ls has timecode : %02d:%02d:%02d:%02d", *GetUrl(), InInputFrame.Timecode.Hours, InInputFrame.Timecode.Minutes, InInputFrame.Timecode.Seconds, InInputFrame.Timecode.Frames);
 		}
 	}
 
@@ -876,7 +876,7 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 	InputChannel = new AJA::AJAInputChannel();
 	if (!InputChannel->Initialize(DeviceOptions, AjaOptions))
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The AJA port couldn't be opened."));
+		UE_LOGF(LogAjaMedia, Warning, "The AJA port couldn't be opened.");
 		CurrentState = EMediaState::Error;
 		AjaThreadNewState = EMediaState::Error;
 		delete InputChannel;
@@ -927,7 +927,7 @@ void FAjaMediaPlayer::OpenFromFormatChange(AJA::AJADeviceOptions DeviceOptions, 
 	InputChannel = new AJA::AJAInputChannel();
 	if (!InputChannel->Initialize(DeviceOptions, AjaOptions))
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("The AJA port couldn't be opened."));
+		UE_LOGF(LogAjaMedia, Warning, "The AJA port couldn't be opened.");
 		CurrentState = EMediaState::Error;
 		AjaThreadNewState = EMediaState::Error;
 		delete InputChannel;
@@ -969,7 +969,7 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 				VideoTrackFormat.TypeName = Configuration.Configuration.MediaMode.GetModeName().ToString();
 			
 				AjaOptions.VideoFormatIndex = Configuration.Configuration.MediaMode.DeviceModeIdentifier;
-				UE_LOG(LogAjaMedia, Display, TEXT("New configuration was detected for AjaMediaPlayer: %s"), *VideoTrackFormat.TypeName);
+				UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
 			}
 
 			if (bAutoDetectTimecodeFormat)
@@ -985,7 +985,7 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 
 	if (!bConfigurationFound)
 	{
-		UE_LOG(LogAjaMedia, Warning, TEXT("No configuration was detected for MediaPlayer."));
+		UE_LOGF(LogAjaMedia, Warning, "No configuration was detected for MediaPlayer.");
 		Close();
 		return;
 	}

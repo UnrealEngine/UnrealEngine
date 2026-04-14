@@ -32,19 +32,19 @@ TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> FDisplayClusterRend
 #if PLATFORM_WINDOWS
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating DX11 monoscopic device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating DX11 monoscopic device...");
 			return MakeShared<FDisplayClusterDeviceMonoscopicDX11, ESPMode::ThreadSafe>();
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating DX12 monoscopic device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating DX12 monoscopic device...");
 			return MakeShared<FDisplayClusterDeviceMonoscopicDX12, ESPMode::ThreadSafe>();
 		}
 		else
 #endif
 		if (RHIType == ERHIInterfaceType::Vulkan)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating Vulkan monoscopic device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating Vulkan monoscopic device...");
 			return MakeShared<FDisplayClusterDeviceMonoscopicVulkan, ESPMode::ThreadSafe>();
 		}
 	}
@@ -54,19 +54,19 @@ TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> FDisplayClusterRend
 #if PLATFORM_WINDOWS
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating D3D11 quad buffer stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating D3D11 quad buffer stereo device...");
 			return MakeShared<FDisplayClusterDeviceQuadBufferStereoDX11, ESPMode::ThreadSafe>();
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating D3D12 quad buffer stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating D3D12 quad buffer stereo device...");
 			return MakeShared<FDisplayClusterDeviceQuadBufferStereoDX12, ESPMode::ThreadSafe>();
 		}
 		else
 #endif
 		if (RHIType == ERHIInterfaceType::Vulkan)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating Vulkan quad buffer stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating Vulkan quad buffer stereo device...");
 			return MakeShared<FDisplayClusterDeviceQuadBufferStereoVulkan, ESPMode::ThreadSafe>();
 		}
 	}
@@ -76,19 +76,19 @@ TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> FDisplayClusterRend
 #if PLATFORM_WINDOWS
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating D3D11 side-by-side stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating D3D11 side-by-side stereo device...");
 			return MakeShared<FDisplayClusterDeviceSideBySideDX11, ESPMode::ThreadSafe>();
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating D3D12 side-by-side stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating D3D12 side-by-side stereo device...");
 			return MakeShared<FDisplayClusterDeviceSideBySideDX12, ESPMode::ThreadSafe>();
 		}
 		else
 #endif
 		if (RHIType == ERHIInterfaceType::Vulkan)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating Vulkan side-by-side stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating Vulkan side-by-side stereo device...");
 			return MakeShared<FDisplayClusterDeviceSideBySideVulkan, ESPMode::ThreadSafe>();
 		}
 	}
@@ -98,24 +98,24 @@ TSharedPtr<IDisplayClusterRenderDevice, ESPMode::ThreadSafe> FDisplayClusterRend
 #if PLATFORM_WINDOWS
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating D3D11 top-bottom stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating D3D11 top-bottom stereo device...");
 			return MakeShared<FDisplayClusterDeviceTopBottomDX11, ESPMode::ThreadSafe>();
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating D3D12 top-bottom stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating D3D12 top-bottom stereo device...");
 			return MakeShared<FDisplayClusterDeviceTopBottomDX12, ESPMode::ThreadSafe>();
 		}
 		else
 #endif
 		if (RHIType == ERHIInterfaceType::Vulkan)
 		{
-			UE_LOG(LogDisplayClusterRender, Log, TEXT("Instantiating Vulkan top-bottom stereo device..."));
+			UE_LOGF(LogDisplayClusterRender, Log, "Instantiating Vulkan top-bottom stereo device...");
 			return MakeShared<FDisplayClusterDeviceTopBottomVulkan, ESPMode::ThreadSafe>();
 		}
 	}
 
-	UE_LOG(LogDisplayClusterRender, Warning, TEXT("An internal rendering device factory couldn't create a device %s:%s"), GDynamicRHI->GetName(), *InDeviceType);
+	UE_LOGF(LogDisplayClusterRender, Warning, "An internal rendering device factory couldn't create a device %ls:%ls", GDynamicRHI->GetName(), *InDeviceType);
 
 	return nullptr;
 }

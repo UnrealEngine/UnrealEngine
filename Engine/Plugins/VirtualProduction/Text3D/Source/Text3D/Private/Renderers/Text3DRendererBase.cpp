@@ -90,7 +90,7 @@ void UText3DRendererBase::Create()
 	bInitialized = true;
 
 	const AActor* Owner = Text3DComponent->GetOwner();
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Created"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
+	UE_LOGF(LogText3D, Verbose, "%ls : Text3DRenderer %ls Created", !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
 }
 
 void UText3DRendererBase::Update(const UE::Text3D::Renderer::FUpdateParameters& InParameters)
@@ -122,7 +122,7 @@ void UText3DRendererBase::Clear()
 	CachedBounds.Reset();
 
 	const AActor* Owner = Text3DComponent->GetOwner();
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Cleared"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
+	UE_LOGF(LogText3D, Verbose, "%ls : Text3DRenderer %ls Cleared", !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
 }
 
 void UText3DRendererBase::Destroy()
@@ -148,7 +148,7 @@ void UText3DRendererBase::Destroy()
 	bInitialized = false;
 
 	const AActor* Owner = Text3DComponent->GetOwner();
-	UE_LOG(LogText3D, Verbose, TEXT("%s : Text3DRenderer %s Destroyed"), !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
+	UE_LOGF(LogText3D, Verbose, "%ls : Text3DRenderer %ls Destroyed", !!Owner ? *Owner->GetActorNameOrLabel() : TEXT("Invalid owner"), *GetFriendlyName().ToString())
 }
 
 FBox UText3DRendererBase::GetBounds() const

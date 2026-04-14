@@ -369,7 +369,7 @@ void UPropertyAnimatorCoreEditorStackCustomization::RemoveAnimatorAction(FOperat
 
 		if (!Subsystem->RemoveAnimators(Animators, /** Transact */true))
 		{
-			UE_LOG(LogPropertyAnimatorCoreEditorStackCustomization, Warning, TEXT("Could not remove %i animator(s)"), Animators.Num())
+			UE_LOGF(LogPropertyAnimatorCoreEditorStackCustomization, Warning, "Could not remove %i animator(s)", Animators.Num())
 		}
 	}
 	else if (InItem->IsA<UPropertyAnimatorCoreComponent>())
@@ -378,7 +378,7 @@ void UPropertyAnimatorCoreEditorStackCustomization::RemoveAnimatorAction(FOperat
 
 		if (!Subsystem->RemoveAnimatorComponents(Components, /** Transact */true))
 		{
-			UE_LOG(LogPropertyAnimatorCoreEditorStackCustomization, Warning, TEXT("Could not remove %i animator component(s)"), Components.Num())
+			UE_LOGF(LogPropertyAnimatorCoreEditorStackCustomization, Warning, "Could not remove %i animator component(s)", Components.Num())
 		}
 	}
 }

@@ -45,7 +45,7 @@ void FDisplayClusterConfiguratorBaseDetailCustomization::CustomizeDetails(IDetai
 	if (!(RootActorPtr.IsValid() || ToolkitPtr.IsValid()))
 	{
 		// Possible to hit if details panel selected during undo/redo.
-		UE_LOG(DisplayClusterConfiguratorLog, Warning, TEXT("Details panel root actor and toolkit invalid."));
+		UE_LOGF(DisplayClusterConfiguratorLog, Warning, "Details panel root actor and toolkit invalid.");
 		return;
 	}
 

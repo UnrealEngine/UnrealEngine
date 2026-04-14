@@ -88,7 +88,7 @@ private:
 
 		// we are an appx package - log the package full name
 		FString PackageFullName(Buffer.Get());
-		UE_LOG(LogInit, Log, TEXT("AppX Package: %s"), *PackageFullName);
+		UE_LOGF(LogInit, Log, "AppX Package: %ls", *PackageFullName);
 
 		return true;
 #endif //WITH_EDITOR

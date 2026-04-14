@@ -47,8 +47,8 @@ bool FTmvMediaFrameMipStructuredBuffer::RequestAllocation(const FTmvMediaFrameMi
 	// RHI buffer allocation api limitation.
 	if (AllocatedBufferSize > MAX_uint32)
 	{
-		UE_LOG(LogTmvMedia, Error,
-			TEXT("Frame Mip Structured Buffers larger than 4 Gb are not supported. Requested size: %llu"),
+		UE_LOGF(LogTmvMedia, Error,
+			"Frame Mip Structured Buffers larger than 4 Gb are not supported. Requested size: %llu",
 			static_cast<uint64>(AllocatedBufferSize));
 		return false;
 	}
@@ -56,8 +56,8 @@ bool FTmvMediaFrameMipStructuredBuffer::RequestAllocation(const FTmvMediaFrameMi
 	// Current shader implementation limitation. The parameters for buffer stride are int32.
 	if (InMipInfo.Layout == ETmvMediaFrameBufferLayout::Tiled && InMipInfo.GetAllPlaneMemorySizeInBytes() > static_cast<SIZE_T>(MAX_int32))
 	{
-		UE_LOG(LogTmvMedia, Error,
-			TEXT("The tile buffer stride (%llu bytes) exceed 2 GB limit. This is not supported by the conversion shader."),
+		UE_LOGF(LogTmvMedia, Error,
+			"The tile buffer stride (%llu bytes) exceed 2 GB limit. This is not supported by the conversion shader.",
 			static_cast<uint64>(InMipInfo.GetAllPlaneMemorySizeInBytes()));
 		return false;
 	}

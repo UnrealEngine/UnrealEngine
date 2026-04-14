@@ -53,7 +53,7 @@ void UNiagaraNodeUsageSelector::PostLoad()
 
 		if(OptionValues.Num() != TargetNumOptionsPerVariable)
 		{
-			UE_LOG(LogNiagaraEditor, Log, TEXT("Mismatch in option values and pin count detected. Please refresh script %s. Setting to current values in the meantime."), *this->GetNiagaraGraph()->GetSource()->GetName());
+			UE_LOGF(LogNiagaraEditor, Log, "Mismatch in option values and pin count detected. Please refresh script %ls. Setting to current values in the meantime.", *this->GetNiagaraGraph()->GetSource()->GetName());
 		}
 		
 		NumOptionsPerVariable = TargetNumOptionsPerVariable;	

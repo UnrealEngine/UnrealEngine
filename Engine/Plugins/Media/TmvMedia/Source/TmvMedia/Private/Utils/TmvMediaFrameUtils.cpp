@@ -306,7 +306,7 @@ namespace UE::TmvMedia::FrameUtils
 
 		if (InPlaneInfo.NumComponents < 1 || InPlaneInfo.NumComponents > 4)
 		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPackedPlanePixelFormat: Invalid Number of Components: %d, should be in [1,4]."), InPlaneInfo.NumComponents);
+			UE_LOGF(LogTmvMedia, Verbose, "GetPackedPlanePixelFormat: Invalid Number of Components: %d, should be in [1,4].", InPlaneInfo.NumComponents);
 			return PF_Unknown;
 		}
 
@@ -314,7 +314,7 @@ namespace UE::TmvMedia::FrameUtils
 
 		if (BytesPerComponent < 1 || BytesPerComponent > 4)
 		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetPackedPlanePixelFormat: Invalid Number of bytes per components: %d, should be in [1,4]."), BytesPerComponent);
+			UE_LOGF(LogTmvMedia, Verbose, "GetPackedPlanePixelFormat: Invalid Number of bytes per components: %d, should be in [1,4].", BytesPerComponent);
 			return PF_Unknown;
 		}
 
@@ -329,7 +329,7 @@ namespace UE::TmvMedia::FrameUtils
 
 		if (BytesPerComponent < 1 || BytesPerComponent > 4)
 		{
-			UE_LOG(LogTmvMedia, Verbose, TEXT("GetInterleavedPlanePixelFormat: Invalid Number of bytes per components: %d, should be in [1,4]."), BytesPerComponent);
+			UE_LOGF(LogTmvMedia, Verbose, "GetInterleavedPlanePixelFormat: Invalid Number of bytes per components: %d, should be in [1,4].", BytesPerComponent);
 			return PF_Unknown;
 		}
 
@@ -446,7 +446,7 @@ namespace UE::TmvMedia::FrameUtils::Y4M
 		case 4:
 			return TEXT("444");	// 4444 is saved as 444. 
 		default:
-			UE_LOG(LogTmvMedia, Error, TEXT("Unsupported color format by Y4m"));
+			UE_LOGF(LogTmvMedia, Error, "Unsupported color format by Y4m");
 			return nullptr;
 		}
 	}
@@ -459,7 +459,7 @@ namespace UE::TmvMedia::FrameUtils::Y4M
 		case 10: return InMipInfo.Planes.Num() == 1 ? TEXT("10") : TEXT("p10");
 		case 12: return TEXT("p12");
 		default:
-			UE_LOG(LogTmvMedia, Error, TEXT("Unsupported bit depth %d by Y4m."), GetBitDepth(InMipInfo));
+			UE_LOGF(LogTmvMedia, Error, "Unsupported bit depth %d by Y4m.", GetBitDepth(InMipInfo));
 			return nullptr;
 		}
 	}

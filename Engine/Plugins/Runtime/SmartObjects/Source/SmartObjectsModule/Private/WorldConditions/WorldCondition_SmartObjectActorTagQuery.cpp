@@ -23,7 +23,7 @@ bool FWorldCondition_SmartObjectActorTagQuery::Initialize(const UWorldConditionS
 	const USmartObjectWorldConditionSchema* SmartObjectSchema = Cast<USmartObjectWorldConditionSchema>(&Schema);
 	if (SmartObjectSchema == nullptr)
 	{
-		UE_LOG(LogSmartObject, Error, TEXT("[%hs] Expecting schema based on %s."), __FUNCTION__, *USmartObjectWorldConditionSchema::StaticClass()->GetName());
+		UE_LOGF(LogSmartObject, Error, "[%s] Expecting schema based on %ls.", __FUNCTION__, *USmartObjectWorldConditionSchema::StaticClass()->GetName());
 		return false;
 	}
 

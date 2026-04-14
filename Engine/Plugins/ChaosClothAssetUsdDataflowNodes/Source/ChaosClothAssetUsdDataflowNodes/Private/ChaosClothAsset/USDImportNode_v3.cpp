@@ -120,13 +120,13 @@ namespace UE::Chaos::ClothAsset::Private
 				const FName VisitedAssetPackageName(VisitedAsset->GetPackage()->GetName());
 				const TArray<UObject*> AssetDependencies = GetAssetDependencies(VisitedAsset);
 
-				UE_CLOG(AssetDependencies.Num(), LogChaosClothAssetDataflowNodes, Verbose, TEXT("Dependencies for Object %s - %s:"), *VisitedAsset->GetName(), *VisitedAssetPackageName.ToString());
+				UE_CLOGF(AssetDependencies.Num(), LogChaosClothAssetDataflowNodes, Verbose, "Dependencies for Object %ls - %ls:", *VisitedAsset->GetName(), *VisitedAssetPackageName.ToString());
 				for (UObject* const AssetDependency : AssetDependencies)
 				{
 					if (!ImportedAssets.Contains(AssetDependency))
 					{
 						// Add the dependency
-						UE_LOG(LogChaosClothAssetDataflowNodes, Verbose, TEXT("Found %s"), *AssetDependency->GetPackage()->GetName());
+						UE_LOGF(LogChaosClothAssetDataflowNodes, Verbose, "Found %ls", *AssetDependency->GetPackage()->GetName());
 						ImportedAssets.Emplace(AssetDependency);
 
 						// Visit this asset too
@@ -1141,10 +1141,10 @@ namespace UE::Chaos::ClothAsset::Private
 										ConvertedVtValue.Entries[Index][1].Get<int32>(),
 										ConvertedVtValue.Entries[Index][3].Get<int32>());
 
-									UE_LOG(
+									UE_LOGF(
 										LogChaosClothAssetDataflowNodes,
 										VeryVerbose,
-										TEXT("Sewing %d:%d-%d:%d"),
+										"Sewing %d:%d-%d:%d",
 										SewingPatterns[Index][0],
 										SewingStitches[Index][0],
 										SewingPatterns[Index][1],
@@ -1399,9 +1399,9 @@ namespace UE::Chaos::ClothAsset::Private
 						}
 					}
 
-					UE_LOG(LogChaosClothAssetDataflowNodes,
+					UE_LOGF(LogChaosClothAssetDataflowNodes,
 						Display,
-						TEXT("Found SimPattern %s, ID %d: %d triangles, %d vertices"), *PatternPrim.GetName().ToString(), PatternId, TriangleCount, VertexCount);
+						"Found SimPattern %ls, ID %d: %d triangles, %d vertices", *PatternPrim.GetName().ToString(), PatternId, TriangleCount, VertexCount);
 
 					TArray<FVector2f> RestPositions2D;
 					const UE::FUsdAttribute RestPositions2DAttr = PatternPrim.GetAttribute(TEXT("RestPositions2D"));
@@ -1422,9 +1422,9 @@ namespace UE::Chaos::ClothAsset::Private
 									ConvertedVtValue.Entries[Index][0].Get<float>(),
 									ConvertedVtValue.Entries[Index][1].Get<float>());
 
-								UE_LOG(LogChaosClothAssetDataflowNodes,
+								UE_LOGF(LogChaosClothAssetDataflowNodes,
 									VeryVerbose,
-									TEXT("RestPositions2D %f %f"), RestPositions2D[Index][0], RestPositions2D[Index][1]);
+									"RestPositions2D %f %f", RestPositions2D[Index][0], RestPositions2D[Index][1]);
 							}
 						}
 					}
@@ -1450,9 +1450,9 @@ namespace UE::Chaos::ClothAsset::Private
 									ConvertedVtValue.Entries[Index][AxesOrder[1]].Get<float>(),
 									ConvertedVtValue.Entries[Index][AxesOrder[2]].Get<float>()) * CentimetersPerUnit;
 
-								UE_LOG(LogChaosClothAssetDataflowNodes,
+								UE_LOGF(LogChaosClothAssetDataflowNodes,
 									VeryVerbose,
-									TEXT("RestPositions2D %f %f %f"), DrapedPositions3D[Index][0], DrapedPositions3D[Index][1], DrapedPositions3D[Index][2]);
+									"RestPositions2D %f %f %f", DrapedPositions3D[Index][0], DrapedPositions3D[Index][1], DrapedPositions3D[Index][2]);
 							}
 						}
 					}
@@ -1478,9 +1478,9 @@ namespace UE::Chaos::ClothAsset::Private
 									ConvertedVtValue.Entries[Index][WindingOrder[1]].Get<int32>(),
 									ConvertedVtValue.Entries[Index][WindingOrder[2]].Get<int32>());
 
-								UE_LOG(LogChaosClothAssetDataflowNodes,
+								UE_LOGF(LogChaosClothAssetDataflowNodes,
 									VeryVerbose,
-									TEXT("TriangleToVertexIndex %d %d %d"), TriangleToVertexIndex[Index][0], TriangleToVertexIndex[Index][1], TriangleToVertexIndex[Index][2]);
+									"TriangleToVertexIndex %d %d %d", TriangleToVertexIndex[Index][0], TriangleToVertexIndex[Index][1], TriangleToVertexIndex[Index][2]);
 							}
 						}
 					}
@@ -1693,7 +1693,7 @@ FChaosClothAssetUSDImportNode_v3::FChaosClothAssetUSDImportNode_v3(const UE::Dat
 				FText ErrorText;
 				if (!ImportUsdFile(UsdFile.FilePath, AssetPath, ErrorText))
 				{
-					UE_LOG(LogChaosClothAssetDataflowNodes, Display, TEXT("No valid USD Cloth Schema was found in file '%s': %s. Will now fallback to the legacy schema-less USD import."), *UsdFile.FilePath, *ErrorText.ToString());
+					UE_LOGF(LogChaosClothAssetDataflowNodes, Display, "No valid USD Cloth Schema was found in file '%ls': %ls. Will now fallback to the legacy schema-less USD import.", *UsdFile.FilePath, *ErrorText.ToString());
 
 					if (!ImportUsdFile_Schemaless(UsdFile.FilePath, AssetPath, ErrorText))
 					{
@@ -2029,12 +2029,12 @@ void FChaosClothAssetUSDImportNode_v3::UpdateImportedAssets(const FString& SimMe
 				if (AssetDatum.AssetName == SimMeshName)
 				{
 					ImportedSimStaticMesh = CastChecked<UStaticMesh>(AssetDatum.GetAsset());
-					UE_LOG(LogChaosClothAssetDataflowNodes, Display, TEXT("Imported USD Sim Mesh %s, path: %s"), *AssetDatum.AssetName.ToString(), *AssetDatum.GetFullName());
+					UE_LOGF(LogChaosClothAssetDataflowNodes, Display, "Imported USD Sim Mesh %ls, path: %ls", *AssetDatum.AssetName.ToString(), *AssetDatum.GetFullName());
 				}
 				else if (AssetDatum.AssetName == RenderMeshName)
 				{
 					ImportedRenderStaticMesh = CastChecked<UStaticMesh>(AssetDatum.GetAsset());
-					UE_LOG(LogChaosClothAssetDataflowNodes, Display, TEXT("Imported USD Render Mesh %s, path: %s"), *AssetDatum.AssetName.ToString(), *AssetDatum.GetFullName());
+					UE_LOGF(LogChaosClothAssetDataflowNodes, Display, "Imported USD Render Mesh %ls, path: %ls", *AssetDatum.AssetName.ToString(), *AssetDatum.GetFullName());
 				}
 				if ((ImportedSimStaticMesh || SimMeshName.IsEmpty()) &&
 					(ImportedRenderStaticMesh || RenderMeshName.IsEmpty()))

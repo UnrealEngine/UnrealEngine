@@ -220,7 +220,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							ImplicitType = ImplicitObject->GetType();
 
 							ComponentToClothTransform = ImplicitTransformed.GetTransform() * ComponentToClothTransform;
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found transformed environmental collision"));
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found transformed environmental collision");
 						}
 
 						switch (ImplicitType)
@@ -231,7 +231,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							const FImplicitSphere3& ImplicitSphere = ImplicitObject->GetObjectChecked<FImplicitSphere3>();;
 							AddSphere(ImplicitSphere, ComponentToClothTransform);
 						}
-						UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Sphere cloth environmental collision in [%s]"), *OwnerDebugName);
+						UE_LOGF(LogSkeletalMesh, Verbose, "Found Sphere cloth environmental collision in [%ls]", *OwnerDebugName);
 						bHasSimpleCollision = true;
 						break;
 						case ImplicitObjectType::Box:
@@ -239,14 +239,14 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							const FImplicitBox3& ImplicitBox = ImplicitObject->GetObjectChecked<FImplicitBox3>();
 							AddBox(ImplicitBox, ComponentToClothTransform);
 						}
-						UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Box cloth environmental collision in [%s]"), *OwnerDebugName);
+						UE_LOGF(LogSkeletalMesh, Verbose, "Found Box cloth environmental collision in [%ls]", *OwnerDebugName);
 						bHasSimpleCollision = true;
 						break;
 						case ImplicitObjectType::Capsule:
 						{
 							const FImplicitCapsule3& ImplicitCapsule = ImplicitObject->GetObjectChecked<FImplicitCapsule3>();
 							AddCapsule(ImplicitCapsule, ComponentToClothTransform);
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Capsule cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Capsule cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -254,7 +254,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 						{
 							const FImplicitConvex3& ImplicitConvex = ImplicitObject->GetObjectChecked<FImplicitConvex3>();
 							AddConvex(ImplicitConvex, ComponentToClothTransform.ToMatrixNoScale());
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Convex cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Convex cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -266,7 +266,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							check(ImplicitInstanced.Object());
 							const FImplicitSphere3& ImplicitSphere = *ImplicitInstanced.GetInstancedObject();
 							AddSphere(ImplicitSphere, ComponentToClothTransform);
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Instanced Sphere cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Instanced Sphere cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -276,7 +276,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							check(ImplicitInstanced.Object());
 							const FImplicitBox3& ImplicitBox = *ImplicitInstanced.GetInstancedObject();
 							AddBox(ImplicitBox, ComponentToClothTransform);
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Instanced Box cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Instanced Box cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -286,7 +286,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							check(ImplicitInstanced.Object());
 							const FImplicitCapsule3& ImplicitCapsule = *ImplicitInstanced.GetInstancedObject();
 							AddCapsule(ImplicitCapsule, ComponentToClothTransform);
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Instanced Capsule cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Instanced Capsule cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -296,7 +296,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							check(ImplicitInstanced.Object());
 							const FImplicitConvex3& ImplicitConvex = *ImplicitInstanced.GetInstancedObject();
 							AddConvex(ImplicitConvex, ComponentToClothTransform.ToMatrixNoScale());
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Instanced Convex cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Instanced Convex cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -309,7 +309,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							const FImplicitSphere3& ImplicitSphere = *ImplicitScaled.GetUnscaledObject();
 							ensure(FVector::DistSquared(ComponentToClothTransform.GetScale3D(), FVector(ImplicitScaled.GetScale())) < UE_KINDA_SMALL_NUMBER);
 							AddSphere(ImplicitSphere, ComponentToClothTransform, ImplicitScaled.GetScale());
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Scaled Sphere cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Scaled Sphere cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -320,7 +320,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							const FImplicitBox3& ImplicitBox = *ImplicitScaled.GetUnscaledObject();
 							ensure(FVector::DistSquared(ComponentToClothTransform.GetScale3D(), FVector(ImplicitScaled.GetScale())) < UE_KINDA_SMALL_NUMBER);
 							AddBox(ImplicitBox, ComponentToClothTransform, ImplicitScaled.GetScale());
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Scaled Box cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Scaled Box cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -331,7 +331,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							const FImplicitCapsule3& ImplicitCapsule = *ImplicitScaled.GetUnscaledObject();
 							ensure(FVector::DistSquared(ComponentToClothTransform.GetScale3D(), FVector(ImplicitScaled.GetScale())) < UE_KINDA_SMALL_NUMBER);
 							AddCapsule(ImplicitCapsule, ComponentToClothTransform, ImplicitScaled.GetScale());
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Scaled Capsule cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Scaled Capsule cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -342,7 +342,7 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							const FImplicitConvex3& ImplicitConvex = *ImplicitScaled.GetUnscaledObject();
 							ensure(FVector::DistSquared(ComponentToClothTransform.GetScale3D(), FVector(ImplicitScaled.GetScale())) < UE_KINDA_SMALL_NUMBER);
 							AddConvex(ImplicitConvex, ComponentToClothTransform.ToMatrixWithScale());
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found Scaled Convex cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found Scaled Convex cloth environmental collision in [%ls]", *OwnerDebugName);
 							bHasSimpleCollision = true;
 						}
 						break;
@@ -354,11 +354,11 @@ void FEnvironmentalCollisions::AppendCollisionDataFromEnvironment(const USceneCo
 							// TODO: We could eventually want to collide cloth against triangle meshes,
 							//       however the concept of simple vs complex shape might need to be clarified
 							//       as it currently iterates over all shape to discard the triangle mesh ones.
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found unusable Triangle Mesh cloth environmental collision in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found unusable Triangle Mesh cloth environmental collision in [%ls]", *OwnerDebugName);
 							break;
 
 						default:
-							UE_LOG(LogSkeletalMesh, Verbose, TEXT("Found unsupported collision type during environmental collision with the cloth in [%s]"), *OwnerDebugName);
+							UE_LOGF(LogSkeletalMesh, Verbose, "Found unsupported collision type during environmental collision with the cloth in [%ls]", *OwnerDebugName);
 							break;
 						}
 					}

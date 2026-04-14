@@ -84,20 +84,20 @@ bool FRtpDecoder::Initialize(FMediaSamples* InSamples, const FSdpSession& InSess
 	
 	if (!SdpSession.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Session unavailable when creating electra decoder"));
+		UE_LOGF(LogRtspMedia, Error, "Session unavailable when creating electra decoder");
 		return false;
 	}
 
 	if (!SdpSession->HasVideo())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Session must contain at least one video track"));
+		UE_LOGF(LogRtspMedia, Error, "Session must contain at least one video track");
 		return false;
 	}
 
 	const FSdpMediaTrack* VideoTrack = SdpSession->GetFirstVideoTrack();
 	if (!VideoTrack)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Session did not provide a video track"));
+		UE_LOGF(LogRtspMedia, Error, "Session did not provide a video track");
 		return false;
 	}
 
@@ -105,7 +105,7 @@ bool FRtpDecoder::Initialize(FMediaSamples* InSamples, const FSdpSession& InSess
 	const uint32 ClockRate = VideoTrack->ClockRate;
 	if (ClockRate == 0)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Session contains a zero clock rate when initializing decoder"));
+		UE_LOGF(LogRtspMedia, Error, "Session contains a zero clock rate when initializing decoder");
 		return false;
 	}
 	VideoClockRate = ClockRate;
@@ -120,18 +120,18 @@ bool FRtpDecoder::Initialize(FMediaSamples* InSamples, const FSdpSession& InSess
 		SequenceParameterSet = VideoTrack->SequenceParameterSet;
 		PictureParameterSet = VideoTrack->PictureParameterSet;
 		bPendingCSDChange = true;
-		UE_LOG(LogRtspMedia, Verbose, TEXT("Seeded SPS (%d bytes) and PPS (%d bytes) from SDP"),
+		UE_LOGF(LogRtspMedia, Verbose, "Seeded SPS (%d bytes) and PPS (%d bytes) from SDP",
 			SequenceParameterSet.Num(), PictureParameterSet.Num());
 	}
 	else if (bHasSPS || bHasPPS)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("SDP contains %s but not %s, deferring decoder creation until in-band parameter sets arrive"),
+		UE_LOGF(LogRtspMedia, Warning, "SDP contains %ls but not %ls, deferring decoder creation until in-band parameter sets arrive",
 			bHasSPS ? TEXT("SPS") : TEXT("PPS"),
 			bHasSPS ? TEXT("PPS") : TEXT("SPS"));
 	}
 	else
 	{
-		UE_LOG(LogRtspMedia, Verbose, TEXT("No SPS or PPS in SDP, deferring decoder creation until in-band parameter sets arrive"));
+		UE_LOGF(LogRtspMedia, Verbose, "No SPS or PPS in SDP, deferring decoder creation until in-band parameter sets arrive");
 	}
 
 	return true;
@@ -145,7 +145,7 @@ bool FRtpDecoder::Start()
 
 	if (!Thread.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to create decoder thread"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to create decoder thread");
 		return false;
 	}
 
@@ -269,30 +269,30 @@ void FRtpDecoder::Stop()
 				}
 				else
 				{
-					UE_LOG(LogRtspMedia, Error, TEXT("Failed to parse sequence parameter set"));
+					UE_LOGF(LogRtspMedia, Error, "Failed to parse sequence parameter set");
 					return false;
 				}
 			}
 			CodecOptions.Emplace("max_width", FVariant(static_cast<int64>(MaxWidth)));
 			CodecOptions.Emplace("max_height", FVariant(static_cast<int64>(MaxHeight)));
-			UE_LOG(LogRtspMedia, Verbose, TEXT("Determined max image dimensions for decoder from SPS. MaxWidth: %d MaxHeight %d"), MaxWidth, MaxHeight);
+			UE_LOGF(LogRtspMedia, Verbose, "Determined max image dimensions for decoder from SPS. MaxWidth: %d MaxHeight %d", MaxWidth, MaxHeight);
 		}
 		else
 		{
-			UE_LOG(LogRtspMedia, Error, TEXT("Zero sequence parameter sets available within H.264 configuration"));
+			UE_LOGF(LogRtspMedia, Error, "Zero sequence parameter sets available within H.264 configuration");
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to create AVC configuration record from CSD"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to create AVC configuration record from CSD");
 		return false;
 	}
 
 	IElectraCodecFactoryModule* FactoryModule = FModuleManager::Get().GetModulePtr<IElectraCodecFactoryModule>("ElectraCodecFactory");
 	if (!FactoryModule)
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to get ElectraCodecFactoryModule"));
+		UE_LOGF(LogRtspMedia, Error, "Failed to get ElectraCodecFactoryModule");
 		return false;
 	}
 
@@ -315,7 +315,7 @@ void FRtpDecoder::Stop()
 
 	if (CodecFormat.IsEmpty())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("CodecFormat was empty when preparing to create decoder"));
+		UE_LOGF(LogRtspMedia, Error, "CodecFormat was empty when preparing to create decoder");
 		return false;
 	}
 	
@@ -332,13 +332,13 @@ void FRtpDecoder::Stop()
 
 		if (!ElectraDecoder.IsValid())
 		{
-			UE_LOG(LogRtspMedia, Error, TEXT("Failed to create decoder for format: %s"), *CodecFormat);
+			UE_LOGF(LogRtspMedia, Error, "Failed to create decoder for format: %ls", *CodecFormat);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Failed to create codec factory for unsupported format: %s"), *CodecFormat);
+		UE_LOGF(LogRtspMedia, Error, "Failed to create codec factory for unsupported format: %ls", *CodecFormat);
 		return false;
 	}
 
@@ -348,7 +348,7 @@ void FRtpDecoder::Stop()
 
 	if (!BitstreamProcessor.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Decoder failed to create bitstream processor"));
+		UE_LOGF(LogRtspMedia, Error, "Decoder failed to create bitstream processor");
 		return false;
 	}
 
@@ -360,14 +360,14 @@ void FRtpDecoder::HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit)
 	// Track in-band SPS/PPS for mid-stream resolution changes (e.g. iPad orientation change).
 	if (!InNalUnit.SequenceParameterSet.IsEmpty() && InNalUnit.SequenceParameterSet != SequenceParameterSet)
 	{
-		UE_LOG(LogRtspMedia, Verbose, TEXT("In-band SPS changed (%d bytes)"), InNalUnit.SequenceParameterSet.Num());
+		UE_LOGF(LogRtspMedia, Verbose, "In-band SPS changed (%d bytes)", InNalUnit.SequenceParameterSet.Num());
 		SequenceParameterSet = MoveTemp(InNalUnit.SequenceParameterSet);
 		bPendingCSDChange = true;
 	}
 
 	if (!InNalUnit.PictureParameterSet.IsEmpty() && InNalUnit.PictureParameterSet != PictureParameterSet)
 	{
-		UE_LOG(LogRtspMedia, Verbose, TEXT("In-band PPS changed (%d bytes)"), InNalUnit.PictureParameterSet.Num());
+		UE_LOGF(LogRtspMedia, Verbose, "In-band PPS changed (%d bytes)", InNalUnit.PictureParameterSet.Num());
 		PictureParameterSet = MoveTemp(InNalUnit.PictureParameterSet);
 		bPendingCSDChange = true;
 	}
@@ -441,16 +441,16 @@ void FRtpDecoder::HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit)
 	{
 		if (SequenceParameterSet.IsEmpty() || PictureParameterSet.IsEmpty())
 		{
-			UE_LOG(LogRtspMedia, Verbose, TEXT("Waiting for both SPS and PPS before creating decoder"));
+			UE_LOGF(LogRtspMedia, Verbose, "Waiting for both SPS and PPS before creating decoder");
 			return;
 		}
 
-		UE_LOG(LogRtspMedia, Verbose, TEXT("CSD changed, %s decoder"), ElectraDecoder.IsValid() ? TEXT("recreating") : TEXT("creating"));
+		UE_LOGF(LogRtspMedia, Verbose, "CSD changed, %ls decoder", ElectraDecoder.IsValid() ? TEXT("recreating") : TEXT("creating"));
 		bPendingCSDChange = false;
 
 		if (!CreateElectraDecoder(SequenceParameterSet, PictureParameterSet))
 		{
-			UE_LOG(LogRtspMedia, Error, TEXT("Failed to create decoder from in-band SPS/PPS"));
+			UE_LOGF(LogRtspMedia, Error, "Failed to create decoder from in-band SPS/PPS");
 			OnDecoderError.ExecuteIfBound();
 			bStopping.store(true);
 			return;
@@ -459,7 +459,7 @@ void FRtpDecoder::HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit)
 
 	if (!BitstreamProcessor.IsValid() || !ElectraDecoder.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("Decoder not yet available, waiting for in-band SPS/PPS"));
+		UE_LOGF(LogRtspMedia, Warning, "Decoder not yet available, waiting for in-band SPS/PPS");
 		return;
 	}
 
@@ -472,7 +472,7 @@ void FRtpDecoder::HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit)
 	const IElectraDecoderBitstreamProcessor::EProcessResult ProcessResult = BitstreamProcessor->ProcessInputForDecoding(BitstreamInfo, AccessUnit, CodecOptions);
 	if (ProcessResult == IElectraDecoderBitstreamProcessor::EProcessResult::Error)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("BitstreamProcessor error: %s"), *BitstreamProcessor->GetLastError());
+		UE_LOGF(LogRtspMedia, Warning, "BitstreamProcessor error: %ls", *BitstreamProcessor->GetLastError());
 		return;
 	}
 
@@ -485,20 +485,20 @@ void FRtpDecoder::HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit)
 			BitstreamInfoQueue.Enqueue(BitstreamInfo);
 			break;
 		case IElectraDecoder::EDecoderError::NoBuffer:
-			UE_LOG(LogRtspMedia, Verbose, TEXT("ElectraDecoder reports no buffer available, dropping unit"));
+			UE_LOGF(LogRtspMedia, Verbose, "ElectraDecoder reports no buffer available, dropping unit");
 			return;
 		case IElectraDecoder::EDecoderError::LostDecoder:
-			UE_LOG(LogRtspMedia, Warning, TEXT("Lost decoder reported, recreating"));
+			UE_LOGF(LogRtspMedia, Warning, "Lost decoder reported, recreating");
 			if (!CreateElectraDecoder(SequenceParameterSet, PictureParameterSet))
 			{
-				UE_LOG(LogRtspMedia, Error, TEXT("Failed to re-create ElectraDecoder after receiving a LostDecoder error"));
+				UE_LOGF(LogRtspMedia, Error, "Failed to re-create ElectraDecoder after receiving a LostDecoder error");
 				OnDecoderError.ExecuteIfBound();
 				bStopping.store(true);
 			}
 			return;
 		default:
 			IElectraDecoder::FError DecodeError = ElectraDecoder->GetError();
-			UE_LOG(LogRtspMedia, Warning, TEXT("ElectraDecoder error: \"%s\" Code: %d SDK Error: %d"), *DecodeError.GetMessage(), DecodeError.GetCode(), DecodeError.GetSdkCode());
+			UE_LOGF(LogRtspMedia, Warning, "ElectraDecoder error: \"%ls\" Code: %d SDK Error: %d", *DecodeError.GetMessage(), DecodeError.GetCode(), DecodeError.GetSdkCode());
 			break;
 	}
 
@@ -510,13 +510,13 @@ void FRtpDecoder::PollDecodedOutput()
 {
 	if (!ElectraDecoder.IsValid())
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("Attempted to process decoded output without an electra decoder instance"));
+		UE_LOGF(LogRtspMedia, VeryVerbose, "Attempted to process decoded output without an electra decoder instance");
 		return;
 	}
 
 	if (!TextureSamplePool.IsValid())
 	{
-		UE_LOG(LogRtspMedia, Error, TEXT("Texture sample buffer not available when processing decoded output"));
+		UE_LOGF(LogRtspMedia, Error, "Texture sample buffer not available when processing decoded output");
 		return;
 	}
 
@@ -531,7 +531,7 @@ void FRtpDecoder::PollDecodedOutput()
 
 		if (!Output.IsValid())
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Received null output from electra decoder"));
+			UE_LOGF(LogRtspMedia, Warning, "Received null output from electra decoder");
 			continue;
 		}
 
@@ -539,21 +539,21 @@ void FRtpDecoder::PollDecodedOutput()
 		
 		if (!VideoOutput.IsValid())
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Cast from IElectraDecoderOutput to IElectraDecoderVideoOutput failed"));
+			UE_LOGF(LogRtspMedia, Warning, "Cast from IElectraDecoderOutput to IElectraDecoderVideoOutput failed");
 			continue;
 		}
 
 		if (VideoOutput->GetOutputType() == IElectraDecoderVideoOutput::EOutputType::DoNotOutput)
 		{
 			// There is a problem with the output, discard it.
-			UE_LOG(LogRtspMedia, Warning, TEXT("Video output type is 'DoNotOutput'. Discarding"));
+			UE_LOGF(LogRtspMedia, Warning, "Video output type is 'DoNotOutput'. Discarding");
 			continue;
 		}
 		
 		TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> TextureSample = TextureSamplePool->AcquireShared();
 		if (!TextureSample.IsValid())
 		{
-			UE_LOG(LogRtspMedia, Error, TEXT("Failed to acquire texture sample from pool"));
+			UE_LOGF(LogRtspMedia, Error, "Failed to acquire texture sample from pool");
 			continue;
 		}
 
@@ -645,7 +645,7 @@ void FRtpDecoder::PollDecodedOutput()
 
 		if (!bSuccess)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Failed to set up texture sample: %s"), *SetupOutputTextureSampleError);
+			UE_LOGF(LogRtspMedia, Warning, "Failed to set up texture sample: %ls", *SetupOutputTextureSampleError);
 			continue;
 		}
 
@@ -654,8 +654,8 @@ void FRtpDecoder::PollDecodedOutput()
 			RtspMedia::PopulateCpuBuffer(TextureSample.Get(), VideoOutput);
 			if (!TextureSample->Buffer.IsValid() && !bLoggedCpuBufferWarning)
 			{
-				UE_LOG(LogRtspMedia, Warning, TEXT("bProvideCpuBuffer is enabled but the active decoder did not provide CPU-accessible data. "
-					"GetBuffer() will return nullptr. Ensure the selected H.264 decoder supports the force_cpu_output codec option."));
+				UE_LOGF(LogRtspMedia, Warning, "bProvideCpuBuffer is enabled but the active decoder did not provide CPU-accessible data. "
+					"GetBuffer() will return nullptr. Ensure the selected H.264 decoder supports the force_cpu_output codec option.");
 				bLoggedCpuBufferWarning = true;
 			}
 		}
@@ -666,11 +666,11 @@ void FRtpDecoder::PollDecodedOutput()
 			if (OptionalTimecode.IsSet())
 			{
 				const FTimecode Timecode = OptionalTimecode.GetValue();
-				UE_LOG(LogRtspMedia, VeryVerbose, TEXT("Adding video sample with timecode: %s with subframe: %f"), *Timecode.ToString(), Timecode.Subframe);
+				UE_LOGF(LogRtspMedia, VeryVerbose, "Adding video sample with timecode: %ls with subframe: %f", *Timecode.ToString(), Timecode.Subframe);
 			}
 			else
 			{
-				UE_LOG(LogRtspMedia, VeryVerbose, TEXT("Adding video sample without timecode"));
+				UE_LOGF(LogRtspMedia, VeryVerbose, "Adding video sample without timecode");
 			}
 		}
 		

@@ -40,8 +40,8 @@ public:
 		// Check if the tag name matches.
 		if (!Utils::IsElementA(XmlElement, TagName))
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveOutputFormatter::%s: Requested to leave \"%s\", but it is \"%s\"."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveOutputFormatter::%ls: Requested to leave \"%ls\", but it is \"%ls\".",
 				FuncName, TagName, *Utils::GetInfo(XmlElement));
 			bPop = false;
 		}
@@ -101,8 +101,8 @@ FXmlArchiveOutputFormatter::~FXmlArchiveOutputFormatter()
 	{
 		if (!SaveDocumentToInnerArchive())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("~FXmlArchiveOutputFormatter: Failed to save XML document to inner archive. Archive might be already destroyed, use SaveDocumentToInnerArchive() to ensure proper order."));
+			UE_LOGF(LogXmlSerialization, Error,
+				"~FXmlArchiveOutputFormatter: Failed to save XML document to inner archive. Archive might be already destroyed, use SaveDocumentToInnerArchive() to ensure proper order.");
 		}
 	}
 	delete Impl;
@@ -114,8 +114,8 @@ bool FXmlArchiveOutputFormatter::SaveDocumentToInnerArchive(EXmlSerializationEnc
 	// We let the user force saving again, but at least issue a warning about it.
 	if (Impl->bDocumentSaveAttempted)
 	{
-		UE_LOG(LogXmlSerialization, Warning,
-			TEXT("FXmlArchiveOutputFormatter: Document has already been saved to archive. Prepare for unforeseen consequences."));
+		UE_LOGF(LogXmlSerialization, Warning,
+			"FXmlArchiveOutputFormatter: Document has already been saved to archive. Prepare for unforeseen consequences.");
 	}
 	
 	bool bSuccess = true;

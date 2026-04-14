@@ -47,13 +47,13 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 	 {
 		if (granted)
 		{
-			UE_LOG(LogFirebase, Log, TEXT("Firebase authorization granted"));
+			UE_LOGF(LogFirebase, Log, "Firebase authorization granted");
 			
 			[[UIApplication sharedApplication] registerForRemoteNotifications];
 		}
 		else
 		{
-			UE_LOG(LogFirebase, Log, TEXT("Firebase authorization denied"));
+			UE_LOGF(LogFirebase, Log, "Firebase authorization denied");
 		}
 	}];
 }
@@ -73,7 +73,7 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 	NSString* filePath = [[NSBundle mainBundle] pathForResource:fileName ofType:ext];
 	if (filePath == nil)
 	{
-		UE_LOG(LogFirebase, Warning, TEXT("Failed to find custom Firebase file, using default configuration"));
+		UE_LOGF(LogFirebase, Warning, "Failed to find custom Firebase file, using default configuration");
 		[self ConfigureFirebase];
 	}
 	else
@@ -81,7 +81,7 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 		FIROptions* options = [[FIROptions alloc] initWithContentsOfFile:filePath];
 		if (options == nil)
 		{
-			UE_LOG(LogFirebase, Warning, TEXT("Failed to parse custom Firebase options, using default configuration"));
+			UE_LOGF(LogFirebase, Warning, "Failed to parse custom Firebase options, using default configuration");
 			[self ConfigureFirebase];
 		}
 		else
@@ -111,7 +111,7 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
     FString Token = FString(fcmToken);
     FFirebaseIOSNotifications::SetFirebaseToken(Token);
 #if !UE_BUILD_SHIPPING
-    UE_LOG(LogFirebase, Log, TEXT("Firebase Token Refreshed : %s"), *Token);
+    UE_LOGF(LogFirebase, Log, "Firebase Token Refreshed : %ls", *Token);
 #endif
 	NSString* projectID = [[[FIRApp defaultApp] options] GCMSenderID];
     [[NSUserDefaults standardUserDefaults] setObject:fcmToken forKey:KEY_FIREBASE_TOKEN];
@@ -128,7 +128,7 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 	{
 		if ([UserDefaults objectForKey:KEY_FIREBASE_TOKEN] != nil)
 		{
-			UE_LOG(LogFirebase, Log, TEXT("Firebase project changed, removing token"));
+			UE_LOGF(LogFirebase, Log, "Firebase project changed, removing token");
 			[UserDefaults removeObjectForKey:KEY_FIREBASE_TOKEN];
 		}
 	}
@@ -138,7 +138,7 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
         FString Token = FString([UserDefaults stringForKey:KEY_FIREBASE_TOKEN]);
         FFirebaseIOSNotifications::SetFirebaseToken(Token);
 #if !UE_BUILD_SHIPPING
-        UE_LOG(LogFirebase, Log, TEXT("Retrieved Firebase Token from cache : %s"), *Token);
+        UE_LOGF(LogFirebase, Log, "Retrieved Firebase Token from cache : %ls", *Token);
 #endif
     }
     
@@ -152,7 +152,7 @@ NSString* KEY_FIREBASE_PROJECT_ID = @"firebaseprojectid";
 			FString Token = FString(firebaseToken);
 			FFirebaseIOSNotifications::SetFirebaseToken(Token);
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogFirebase, Log, TEXT("Firebase Token Queried : %s"), *Token);
+			UE_LOGF(LogFirebase, Log, "Firebase Token Queried : %ls", *Token);
 #endif
 			NSString* projectID = [[[FIRApp defaultApp] options] GCMSenderID];
 			[[NSUserDefaults standardUserDefaults] setObject:firebaseToken forKey:KEY_FIREBASE_TOKEN];
@@ -175,7 +175,7 @@ void FFirebaseIOSNotifications::ConfigureFirebaseWithCustomFile(const FString& F
 {
 	if (IsConfigured())
 	{
-		UE_LOG(LogFirebase, Warning, TEXT("Failed to configure Firebase with custom file. Firebase is already configured!"));
+		UE_LOGF(LogFirebase, Warning, "Failed to configure Firebase with custom file. Firebase is already configured!");
 		return;
 	}
 	
@@ -245,7 +245,7 @@ void FFirebaseIOSNotifications::DeleteFirebaseToken()
 {
 	if (!IsConfigured())
 	{
-		UE_LOG(LogFirebase, Warning, TEXT("Trying to delete Firebase token, but Firebase is not configured."))
+		UE_LOGF(LogFirebase, Warning, "Trying to delete Firebase token, but Firebase is not configured.")
 		return;
 	}
 	

@@ -343,7 +343,7 @@ void UInterchangeDatasmithMaterialPipeline::UpdateMaterialFactoryNodes(const TAr
 			UClass* MaterialExpressionClass = UE::Interchange::MaterialUtils::FindMaterialExpressionClass(*ExpressionClassName);
 			if (!MaterialExpressionClass)
 			{
-				UE_LOG(LogInterchangeMaterialPipeline, Warning, TEXT("Invalid Material Expression Class."));
+				UE_LOGF(LogInterchangeMaterialPipeline, Warning, "Invalid Material Expression Class.");
 			}
 			else
 			{
@@ -422,7 +422,7 @@ void UInterchangeDatasmithMaterialPipeline::PreImportDecalMaterialNode(UIntercha
 	}
 	else
 	{
-		UE_LOG(LogInterchangeMaterialPipeline, Warning, TEXT("Decal Material Node doesn't have Diffuse Texture Path Attribute set."));
+		UE_LOGF(LogInterchangeMaterialPipeline, Warning, "Decal Material Node doesn't have Diffuse Texture Path Attribute set.");
 	}
 
 	// Handle Normal Texture
@@ -438,6 +438,6 @@ void UInterchangeDatasmithMaterialPipeline::PreImportDecalMaterialNode(UIntercha
 	}
 	else
 	{
-		UE_LOG(LogInterchangeMaterialPipeline, Warning, TEXT("Decal Material Node doesn't have Normal Texture Path Attribute set."));
+		UE_LOGF(LogInterchangeMaterialPipeline, Warning, "Decal Material Node doesn't have Normal Texture Path Attribute set.");
 	}	
 }

@@ -18,25 +18,25 @@ namespace UE::PixelStreaming2
 	{
 		if (!OutStreamer.IsValid())
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer not found"));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Streamer not found");
 			return true;
 		}
 
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting for streamer to dis/connect to signalling server."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Timed out waiting for streamer to dis/connect to signalling server.");
 			return true;
 		}
 
 		if (*bIsDisconnected.Get() == true)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer should not be Disconnected"));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Streamer should not be Disconnected");
 		}
 
 		if (*bIsConnected.Get() == true)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Streamer is Connected as expected"));
+			UE_LOGF(LogPixelStreaming2RTC, Log, "Streamer is Connected as expected");
 			return true;
 		}
 
@@ -48,20 +48,20 @@ namespace UE::PixelStreaming2
 	{
 		if (!OutStreamer.IsValid())
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Streamer not found"));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Streamer not found");
 			return true;
 		}
 
 		double DeltaTime = FPlatformTime::Seconds() - StartTime;
 		if (DeltaTime > TimeoutSeconds)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting for streamer to dis/connect to signalling server."));
+			UE_LOGF(LogPixelStreaming2RTC, Error, "Timed out waiting for streamer to dis/connect to signalling server.");
 			return true;
 		}
 
 		if (*bIsStateChanged.Get() == true)
 		{
-			UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Streamer is Disconnected as expected"));
+			UE_LOGF(LogPixelStreaming2RTC, Log, "Streamer is Disconnected as expected");
 			return true;
 		}
 
@@ -137,7 +137,7 @@ namespace UE::PixelStreaming2
 		{
 			if (NumStreamers == NumExpected)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Expected %d streamers and found %d"), NumExpected, NumStreamers);
+				UE_LOGF(LogPixelStreaming2RTC, Log, "Expected %d streamers and found %d", NumExpected, NumStreamers);
 				return true;
 			}
 			else
@@ -151,11 +151,11 @@ namespace UE::PixelStreaming2
 		{
 			if (bHasNumStreamers)
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Expected %d streamers but found %d"), NumExpected, NumStreamers);
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Expected %d streamers but found %d", NumExpected, NumStreamers);
 			}
 			else
 			{
-				UE_LOG(LogPixelStreaming2RTC, Error, TEXT("Timed out waiting for number of streamers to be retrieved."));
+				UE_LOGF(LogPixelStreaming2RTC, Error, "Timed out waiting for number of streamers to be retrieved.");
 			}
 			return true;
 		}
@@ -166,7 +166,7 @@ namespace UE::PixelStreaming2
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPS2MultipleSignallingConnectionsTest, "System.Plugins.PixelStreaming2.MultipleSignallingConnectionsTest", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter);
 	bool FPS2MultipleSignallingConnectionsTest::RunTest(const FString& Parameters)
 	{
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("----------- ConnectAndDisconnectMultipleStreamersEmbeddedCirrus -----------"));
+		UE_LOGF(LogPixelStreaming2RTC, Log, "----------- ConnectAndDisconnectMultipleStreamersEmbeddedCirrus -----------");
 
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		const int HttpPort = 85;
@@ -187,7 +187,7 @@ namespace UE::PixelStreaming2
 			});
 
 		bool bLaunched = SignallingServer->Launch(LaunchArgs);
-		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("Embedded cirrus launched: %s"), bLaunched ? TEXT("true") : TEXT("false"));
+		UE_LOGF(LogPixelStreaming2RTC, Log, "Embedded cirrus launched: %ls", bLaunched ? TEXT("true") : TEXT("false"));
 		TestTrue("Embedded cirrus launched.", bLaunched);
 
 		if (!bLaunched)

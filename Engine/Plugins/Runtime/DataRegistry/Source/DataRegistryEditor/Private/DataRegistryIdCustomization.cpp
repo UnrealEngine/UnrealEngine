@@ -150,7 +150,7 @@ void SDataRegistryItemNameWidget::OnTypeChanged(bool bClearInvalid)
 
 	if (!CachedIdValue.ItemName.IsNone() && !CachedIds.Contains(CachedIdValue) && bClearInvalid)
 	{
-		UE_LOG(LogDataRegistryIdCustomization, Warning, TEXT("%s reset to None because it's not a valid data registry ID"), *CachedIdValue.ToString());
+		UE_LOGF(LogDataRegistryIdCustomization, Warning, "%ls reset to None because it's not a valid data registry ID", *CachedIdValue.ToString());
 		// Name no longer valid, clear
 		OnSetId.Execute(FDataRegistryId(CachedIdValue.RegistryType, NAME_None));
 	}

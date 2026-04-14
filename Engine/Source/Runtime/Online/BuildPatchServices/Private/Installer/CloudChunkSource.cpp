@@ -206,7 +206,7 @@ namespace BuildPatchServices
 			//    even if it means that the rate limit cannot be strictly adhered to.
 			const uint64 TokenCost = ChunkSizeBytes > MaxBurstValue ? MaxBurstValue : ChunkSizeBytes;
 
-			//UE_LOG(LogTemp, Warning, TEXT("Scheduling: %llu bytes, cost %llu, tokens %llu"), ChunkSizeBytes, TokenCost, TokenCount.Load());
+			//UE_LOGF(LogTemp, Warning, "Scheduling: %llu bytes, cost %llu, tokens %llu", ChunkSizeBytes, TokenCost, TokenCount.Load());
 			uint64 BytesPerSecondLimit = RateLimitBps.Load();
 
 			if (BytesPerSecondLimit != 0)
@@ -685,11 +685,11 @@ namespace BuildPatchServices
 					if (!RequestedChunkUris.Contains(FrameRequestedDownload))
 					{
 						PriorityUrlRequests.Add(FrameRequestedDownload);
-						UE_LOG(LogCloudChunkSource, Log, TEXT("New chunk uri priority request: %s"), *FrameRequestedDownload.ToString());
+						UE_LOGF(LogCloudChunkSource, Log, "New chunk uri priority request: %ls", *FrameRequestedDownload.ToString());
 					}
 					else
 					{
-						UE_LOG(LogCloudChunkSource, Log, TEXT("New priority request: %s"), *FrameRequestedDownload.ToString());
+						UE_LOGF(LogCloudChunkSource, Log, "New priority request: %ls", *FrameRequestedDownload.ToString());
 					}
 					if (!TotalRequiredChunks.Contains(FrameRequestedDownload))
 					{
@@ -809,7 +809,7 @@ namespace BuildPatchServices
 						if (!bDownloadSuccess)
 						{
 							CloudChunkSourceStat->OnDownloadCorrupt(DownloadId, TaskInfo.UrlUsed, EChunkLoadResult::SerializationError);
-							UE_LOG(LogCloudChunkSource, Log, TEXT("Chunk download request succeeded but the data header was not valid to inject ShaHash. DownloadedData size: %d for chunk: %s"), DownloadedData.Num(), *TaskInfo.UrlUsed);
+							UE_LOGF(LogCloudChunkSource, Log, "Chunk download request succeeded but the data header was not valid to inject ShaHash. DownloadedData size: %d for chunk: %ls", DownloadedData.Num(), *TaskInfo.UrlUsed);
 						}
 					}
 
@@ -831,7 +831,7 @@ namespace BuildPatchServices
 						{
 							CloudChunkSourceStat->OnDownloadCorrupt(DownloadId, TaskInfo.UrlUsed, LoadResult);
 							bDownloadSuccess = false;
-							UE_LOG(LogCloudChunkSource, Log, TEXT("Chunk download request succeeded but the data was not valid. Load result %s (%d) for chunk: %s"), ToString(LoadResult), LoadResult, *TaskInfo.UrlUsed);
+							UE_LOGF(LogCloudChunkSource, Log, "Chunk download request succeeded but the data was not valid. Load result %ls (%d) for chunk: %ls", ToString(LoadResult), LoadResult, *TaskInfo.UrlUsed);
 						}
 					}
 
@@ -846,7 +846,7 @@ namespace BuildPatchServices
 					CloudChunkSourceStat->OnDownloadFailed(DownloadId, TaskInfo.UrlUsed);
 					FChunkSourceEvent ChunkDownloadFailEvent{ FChunkSourceEvent::EType::HttpRequestFailed, TaskInfo.UrlUsed };
 					MessagePump->SendMessage(ChunkDownloadFailEvent);
-					UE_LOG(LogCloudChunkSource, Log, TEXT("FAILED: %s"), *TaskInfo.UrlUsed);
+					UE_LOGF(LogCloudChunkSource, Log, "FAILED: %ls", *TaskInfo.UrlUsed);
 				}
 
 				// Handle failed (note this also launches a retry on a bad serialization, not just download.
@@ -892,7 +892,7 @@ namespace BuildPatchServices
 						}
 
 						CurrentBestCloudDir = MinAtIndex;
-						UE_LOG(LogCloudChunkSource, Warning, TEXT("CDN %s failed download, updating CDN selection to: %s"), *Configuration.CloudRoots[TaskInfo.CloudDirUsed], *Configuration.CloudRoots[MinAtIndex]);
+						UE_LOGF(LogCloudChunkSource, Warning, "CDN %ls failed download, updating CDN selection to: %ls", *Configuration.CloudRoots[TaskInfo.CloudDirUsed], *Configuration.CloudRoots[MinAtIndex]);
 						CloudChunkSourceStat->OnCloudDirectoryError(Configuration.CloudRoots[TaskInfo.CloudDirUsed]);
 					}
 
@@ -904,7 +904,7 @@ namespace BuildPatchServices
 					}
 					RequestedChunkUris.Remove(DownloadId);
 
-					UE_LOG(LogCloudChunkSource, Log, TEXT("Retry '%d' for chunk '%s'"), TaskInfo.RetryNum, *TaskInfo.UrlUsed);
+					UE_LOGF(LogCloudChunkSource, Log, "Retry '%d' for chunk '%ls'", TaskInfo.RetryNum, *TaskInfo.UrlUsed);
 				}
 				else
 				{
@@ -1057,7 +1057,7 @@ namespace BuildPatchServices
 	
 	ICloudChunkSource* FCloudChunkSourceFactory::Create(FCloudSourceConfig Configuration, IPlatform* Platform, IChunkStore* ChunkStore, IDownloadService* DownloadService, IChunkReferenceTracker* ChunkReferenceTracker, IChunkDataSerialization* ChunkDataSerialization, IMessagePump* MessagePump, IInstallerError* InstallerError, IDownloadConnectionCount* ConnectionCount, ICloudChunkSourceStat* CloudChunkSourceStat, IBuildManifestSet* ManifestSet, TSet<FGuid> InitialDownloadSet)
 	{
-		UE_LOG(LogCloudChunkSource, Verbose, TEXT("FCloudChunkSourceFactory::Create for %d roots"), Configuration.CloudRoots.Num());
+		UE_LOGF(LogCloudChunkSource, Verbose, "FCloudChunkSourceFactory::Create for %d roots", Configuration.CloudRoots.Num());
 
 		check(Platform != nullptr);
 		check(ChunkStore != nullptr);
@@ -1259,7 +1259,7 @@ namespace BuildPatchServices
 				CurrentBestCloudDir = MinAtIndex;
 				CurrentBestCloudDir = MinAtIndex;
 				const TCHAR* Reason = Read->bDecompressionSuccess ? TEXT("download") : TEXT("decompress");
-				UE_LOG(LogCloudChunkSource, Warning, TEXT("CDN %s failed %s, updating CDN selection to: %s"), 
+				UE_LOGF(LogCloudChunkSource, Warning, "CDN %ls failed %ls, updating CDN selection to: %ls", 
 					*Configuration.CloudRoots[Read->CloudDirUsed],
 					Reason,
 					*Configuration.CloudRoots[MinAtIndex]);
@@ -1367,7 +1367,7 @@ namespace BuildPatchServices
 		{
 			double LastReport = FPlatformTime::Seconds();
 			double FirstReport = LastReport;
-			UE_LOG(LogCloudChunkSource, Display, TEXT("Draining outstanding url requests on cancel... (%d)"), InFlightURLRequests.Num());
+			UE_LOGF(LogCloudChunkSource, Display, "Draining outstanding url requests on cancel... (%d)", InFlightURLRequests.Num());
 			while (InFlightURLRequests.Num())
 			{
 				double CurrentTime = FPlatformTime::Seconds();
@@ -1375,7 +1375,7 @@ namespace BuildPatchServices
 				{
 					// We want it to be clear to whoever is looking at the logs that we're waiting on
 					// client code if we are hung here.
-					UE_LOG(LogCloudChunkSource, Display, TEXT("Still waiting on outstanding url requests, %.1f seconds, %d outstanding"), CurrentTime - FirstReport, InFlightURLRequests.Num());
+					UE_LOGF(LogCloudChunkSource, Display, "Still waiting on outstanding url requests, %.1f seconds, %d outstanding", CurrentTime - FirstReport, InFlightURLRequests.Num());
 					LastReport = CurrentTime;
 				}
 
@@ -1434,7 +1434,7 @@ namespace BuildPatchServices
 			TRACE_INT_VALUE(TEXT("BPS.Cloud.ActiveReads"), InFlightDownloads.Num());
 			TRACE_INT_VALUE(TEXT("BPS.Cloud.PendingReads"), PendingCount);
 
-			UE_LOG(LogCloudChunkSource, Verbose, TEXT("Cloud: Active: %d, Pending %d, URLS: %d"), InFlightDownloads.Num(), PendingCount, InFlightURLRequests.Num());
+			UE_LOGF(LogCloudChunkSource, Verbose, "Cloud: Active: %d, Pending %d, URLS: %d", InFlightDownloads.Num(), PendingCount, InFlightURLRequests.Num());
 		}
 
 		// Process completed downloads.
@@ -1524,7 +1524,7 @@ namespace BuildPatchServices
 
 				Read->bQueuedForDownload = false;
 
-				UE_LOG(LogCloudChunkSource, VeryVerbose, TEXT("Downloaded chunk: %s"), *WriteToString<40>(Read->DataId));
+				UE_LOGF(LogCloudChunkSource, VeryVerbose, "Downloaded chunk: %ls", *WriteToString<40>(Read->DataId));
 
 				bool bDownloadSuccess = Download->ResponseSuccessful();
 				if (bDownloadSuccess)
@@ -1534,7 +1534,7 @@ namespace BuildPatchServices
 					TotalBytes += DownloadedData.Num();
 
 					double MegaBytesPerSecond = (TotalBytes / (FStatsCollector::GetSeconds() - StartTime)) / (1024*1024);
-					//UE_LOG(LogTemp, Warning, TEXT("Rate: %.2f MB/s"), MegaBytesPerSecond);
+					//UE_LOGF(LogTemp, Warning, "Rate: %.2f MB/s", MegaBytesPerSecond);
 
 					CloudChunkSourceStat->OnReceivedDataUpdated(TotalBytes);
 					CloudChunkSourceStat->OnCloudDirectoryDataReceived(Configuration.CloudRoots[Read->CloudDirUsed], DownloadedData.Num());
@@ -1550,7 +1550,7 @@ namespace BuildPatchServices
 					if (!Result)
 					{
 						// The header or chunk data was bad.
-						UE_LOG(LogCloudChunkSource, Error, TEXT("Failed to ValidateAndRead chunk %s, download size %d"), *WriteToString<64>(Read->DataId), DownloadedData.Num());
+						UE_LOGF(LogCloudChunkSource, Error, "Failed to ValidateAndRead chunk %ls, download size %d", *WriteToString<64>(Read->DataId), DownloadedData.Num());
 						bDownloadSuccess = false;
 					}
 					else
@@ -1583,7 +1583,7 @@ namespace BuildPatchServices
 				{
 					CloudChunkSourceStat->OnDownloadFailed(Read->DataId, Read->UrlUsed);
 					CloudChunkSourceStat->OnCloudDirectoryError(Configuration.CloudRoots[Read->CloudDirUsed]);
-					UE_LOG(LogCloudChunkSource, Error, TEXT("FAILED: %s"), *Read->UrlUsed);
+					UE_LOGF(LogCloudChunkSource, Error, "FAILED: %ls", *Read->UrlUsed);
 				}
 
 				// Handle failed (note this also launches a retry on a bad serialization, not just download.
@@ -1680,7 +1680,7 @@ namespace BuildPatchServices
 			Read->ExpectedSize = ManifestSet->GetDownloadSize(Read->DataId);
 			Read->SecondsAtRequested = FStatsCollector::GetSeconds();
 			Read->UrlUsed = ChunkUriRequest.CloudDirectory / ChunkUriRequest.ChunkCloudSubdirectory / ChunkUriRequest.ChunkPath;
-			UE_LOG(LogCloudChunkSource, VeryVerbose, TEXT("Downloading: %s"), *Read->UrlUsed);
+			UE_LOGF(LogCloudChunkSource, VeryVerbose, "Downloading: %ls", *Read->UrlUsed);
 
 			InFlightURLRequests.Add(Read->ReadId, Read);
 			bool bMessageSent = MessagePump->SendRequest(ChunkUriRequest, [this, ReadId = Read->ReadId](FChunkUriResponse Response)

@@ -25,7 +25,7 @@ namespace UE::UAF
 
 		if (!VM.PushEvaluationContext(SetName))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FPushNamedSetTask::Execute: Could not push new Named Set, set was not found in current binding."));
+			UE_LOGF(LogAnimation, Warning, "FPushNamedSetTask::Execute: Could not push new Named Set, set was not found in current binding.");
 		}
 	}
 
@@ -47,7 +47,7 @@ namespace UE::UAF
 		const FName ActiveSetName = VM.GetActiveEvaluationContext().GetNamedSet()->GetName();
 		if (ActiveSetName != ExpectedSetName)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("FPopNamedSetTask::Execute: Could not pop active Named Set, the expected set to pop was not active."));
+			UE_LOGF(LogAnimation, Warning, "FPopNamedSetTask::Execute: Could not pop active Named Set, the expected set to pop was not active.");
 			return;
 		}
 

@@ -177,7 +177,7 @@ struct FBufferedTransformKeys
 			else
 			{
 				//shouldn't ever happen.
-				UE_LOG(LogTakesCore, Log, TEXT("Error When Collapsing Animation and Transform"));
+				UE_LOGF(LogTakesCore, Log, "Error When Collapsing Animation and Transform");
 
 			}
 		}

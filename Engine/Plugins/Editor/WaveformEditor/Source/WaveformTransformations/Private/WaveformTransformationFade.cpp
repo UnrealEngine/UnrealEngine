@@ -326,7 +326,7 @@ void UWaveformTransformationFade::LimitFadeRegionsToOne()
 	if (FadeRegions.Num() > 1)
 	{
 		FadeRegions.SetNum(1, EAllowShrinking::Yes);
-		UE_LOG(LogWaveformTransformation, Warning, TEXT("Fade Transformation had more than one fade region. REMOVING excess fade regions!"));
+		UE_LOGF(LogWaveformTransformation, Warning, "Fade Transformation had more than one fade region. REMOVING excess fade regions!");
 	}
 }
 

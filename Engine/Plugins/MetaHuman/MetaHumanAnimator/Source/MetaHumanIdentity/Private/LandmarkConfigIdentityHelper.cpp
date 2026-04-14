@@ -42,7 +42,7 @@ FLandmarkConfigIdentityHelper::FLandmarkConfigIdentityHelper()
 
 	if (!LoadCurvesAndLandmarksFromJson(TEXT("curves_config.json")) || !LoadGroupsFromJson(TEXT("curve_groups.json")))
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("Failed to load curve data for the outliner"));
+		UE_LOGF(LogMetaHumanIdentity, Error, "Failed to load curve data for the outliner");
 	}
 }
 
@@ -77,12 +77,12 @@ bool FLandmarkConfigIdentityHelper::LoadCurvesAndLandmarksFromJson(const FString
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanIdentity, Error, TEXT("Unable to parse curves_config.json. The config does not contain data field"));
+			UE_LOGF(LogMetaHumanIdentity, Error, "Unable to parse curves_config.json. The config does not contain data field");
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *JsonReader->GetErrorMessage());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *JsonReader->GetErrorMessage());
 		return false;
 	}
 
@@ -133,7 +133,7 @@ bool FLandmarkConfigIdentityHelper::LoadGroupsFromJson(const FString& InFileName
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanIdentity, Error, TEXT("%s"), *JsonReader->GetErrorMessage());
+		UE_LOGF(LogMetaHumanIdentity, Error, "%ls", *JsonReader->GetErrorMessage());
 		return false;
 	}
 	return true;

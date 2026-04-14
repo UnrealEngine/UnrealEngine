@@ -25,7 +25,7 @@ namespace UE::ConcertSyncTests::AnalysisTests
 		FScopedSessionDatabaseWithEndpoint SessionDatabase(*this);
 		const TTestActivityArray<FActivityID> Activities = CreateActivityHistory(SessionDatabase, SessionDatabase.GetEndpoint());
 		const FActivityDependencyGraph DependencyGraph = BuildDependencyGraphFrom(SessionDatabase);
-		UE_LOG(LogConcert, Log, TEXT("%s tested graph in Graphviz format:\n\n%s"), *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
+		UE_LOGF(LogConcert, Log, "%ls tested graph in Graphviz format:\n\n%ls", *GetTestFullName(), *ConcertSyncCore::Graphviz::ExportToGraphviz(DependencyGraph, SessionDatabase));
 
 		// I highly recommend visualising the above graph to understand the test better
 		// Unmute an edit operation that took place after an actor rename

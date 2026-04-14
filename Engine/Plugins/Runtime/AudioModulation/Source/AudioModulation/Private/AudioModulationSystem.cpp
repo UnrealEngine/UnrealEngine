@@ -332,7 +332,7 @@ namespace AudioModulation
 				GlobalMix->MixStages[0].Value.TargetValue = InValue;
 				UpdateMix(*GlobalMix, InFadeTime);
 
-				UE_LOG(LogAudioModulation, VeryVerbose, TEXT("GlobalBusMix for ControlBus '%s' updated, target set to '%0.4f'."), *InBus.GetName(), InValue);
+				UE_LOGF(LogAudioModulation, VeryVerbose, "GlobalBusMix for ControlBus '%ls' updated, target set to '%0.4f'.", *InBus.GetName(), InValue);
 			}
 		}
 		else
@@ -341,12 +341,12 @@ namespace AudioModulation
 			if (TObjectPtr<USoundControlBusMix> NewGlobalMix = CreateBusMixFromValue(MixName, { &InBus }, InValue, InFadeTime))
 			{
 				ActiveGlobalBusValueMixes.Add(InBus.GetUniqueID(), NewGlobalMix);
-				UE_LOG(LogAudioModulation, VeryVerbose, TEXT("GlobalBusMix for ControlBus '%s' activated, target set to '%0.4f'."), *InBus.GetName(), InValue);
+				UE_LOGF(LogAudioModulation, VeryVerbose, "GlobalBusMix for ControlBus '%ls' activated, target set to '%0.4f'.", *InBus.GetName(), InValue);
 				ActivateBusMix(*NewGlobalMix);
 			}
 			else
 			{
-				UE_LOG(LogAudioModulation, Warning, TEXT("Could not set Global Bus Mix value: failed to allocate new Global Bus Mix for bus %s."), *InBus.GetName());
+				UE_LOGF(LogAudioModulation, Warning, "Could not set Global Bus Mix value: failed to allocate new Global Bus Mix for bus %ls.", *InBus.GetName());
 			}
 		}
 
@@ -362,12 +362,12 @@ namespace AudioModulation
 				GlobalMix->MixStages[0].Value.ReleaseTime = InFadeTime;
 				DeactivateBusMix(*GlobalMix);
 				ActiveGlobalBusValueMixes.Remove(BusID);
-				UE_LOG(LogAudioModulation, VeryVerbose, TEXT("GlobalBusMix for ControlBus '%s' cleared."), *InBus.GetName());
+				UE_LOGF(LogAudioModulation, VeryVerbose, "GlobalBusMix for ControlBus '%ls' cleared.", *InBus.GetName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAudioModulation, VeryVerbose, TEXT("GlobalBusMix for ControlBus '%s' not active, ignoring clear request."), *InBus.GetName());
+			UE_LOGF(LogAudioModulation, VeryVerbose, "GlobalBusMix for ControlBus '%ls' not active, ignoring clear request.", *InBus.GetName());
 		}
 	}
 
@@ -571,7 +571,7 @@ namespace AudioModulation
 				{
 					if (LastStatus != CurrentStatus)
 					{
-						UE_LOG(LogAudioModulation, Verbose, TEXT("Audio modulation mix '%s' stopped."), *Pair.Value.GetName().ToString());
+						UE_LOGF(LogAudioModulation, Verbose, "Audio modulation mix '%ls' stopped.", *Pair.Value.GetName().ToString());
 					}
 					StoppedMixIds.Add(Pair.Key);
 				}
@@ -662,7 +662,7 @@ namespace AudioModulation
 			const bool bIsActive = MixHandle.IsValid();
 			if (!MixHandle.IsValid())
 			{
-				UE_LOG(LogAudioModulation, Display, TEXT("Mix '%s' is inactive, saving default object to profile '%i'."), *MixName, InProfileIndex);
+				UE_LOGF(LogAudioModulation, Display, "Mix '%ls' is inactive, saving default object to profile '%i'.", *MixName, InProfileIndex);
 				AsyncTask(ENamedThreads::GameThread, [this, MixToSerialize, InProfileIndex]()
 				{
 					AudioModulation::FProfileSerializer::Serialize(*MixToSerialize.Get(), InProfileIndex);
@@ -670,7 +670,7 @@ namespace AudioModulation
 				return;
 			}
 
-			UE_LOG(LogAudioModulation, Display, TEXT("Mix '%s' is active, saving current mix proxy state to profile '%i'."), *MixName, InProfileIndex);
+			UE_LOGF(LogAudioModulation, Display, "Mix '%ls' is active, saving current mix proxy state to profile '%i'.", *MixName, InProfileIndex);
 			AudioModulation::FModulatorBusMixProxy& MixProxy = MixHandle.FindProxy();
 			TMap<FBusId, FSoundModulationMixValue> PassedStageInfo;
 			for (TPair<FBusId, FModulatorBusMixStageProxy>& Pair : MixProxy.Stages)
@@ -1096,7 +1096,7 @@ namespace AudioModulation
 			}
 			else
 			{
-				UE_LOG(LogAudioModulation, Display, TEXT("Could not update mix '%s' because the mix is not currently active."), *BusMixName);
+				UE_LOGF(LogAudioModulation, Display, "Could not update mix '%ls' because the mix is not currently active.", *BusMixName);
 			}
 		});
 	}
@@ -1186,7 +1186,7 @@ namespace AudioModulation
 #if !UE_BUILD_SHIPPING
 			else
 			{
-				UE_LOG(LogAudioModulation, Verbose, TEXT("Update to '%s' Ignored: Control Bus Mix is inactive."), *MixSettings.GetName().ToString());
+				UE_LOGF(LogAudioModulation, Verbose, "Update to '%ls' Ignored: Control Bus Mix is inactive.", *MixSettings.GetName().ToString());
 			}
 #endif // !UE_BUILD_SHIPPING
 		});
@@ -1206,7 +1206,7 @@ namespace AudioModulation
 #if !UE_BUILD_SHIPPING
 				else
 				{
-					UE_LOG(LogAudioModulation, Verbose, TEXT("Update to '%s' Ignored: Generator is inactive."), *GeneratorSettings.GetName().ToString());
+					UE_LOGF(LogAudioModulation, Verbose, "Update to '%ls' Ignored: Generator is inactive.", *GeneratorSettings.GetName().ToString());
 				}
 #endif // !UE_BUILD_SHIPPING
 			});
@@ -1225,7 +1225,7 @@ namespace AudioModulation
 #if !UE_BUILD_SHIPPING
 				else
 				{
-					UE_LOG(LogAudioModulation, Verbose, TEXT("Update to '%s' Ignored: Control Bus is inactive."), *BusSettings.GetName().ToString());
+					UE_LOGF(LogAudioModulation, Verbose, "Update to '%ls' Ignored: Control Bus is inactive.", *BusSettings.GetName().ToString());
 				}
 #endif // !UE_BUILD_SHIPPING
 			});
@@ -1244,7 +1244,7 @@ namespace AudioModulation
 #if !UE_BUILD_SHIPPING
 				else
 				{
-					UE_LOG(LogAudioModulation, Verbose, TEXT("Update to '%s' Ignored: Patch is inactive."), *PatchSettings.GetName().ToString());
+					UE_LOGF(LogAudioModulation, Verbose, "Update to '%ls' Ignored: Patch is inactive.", *PatchSettings.GetName().ToString());
 				}
 #endif // !UE_BUILD_SHIPPING
 			});

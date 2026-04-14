@@ -43,7 +43,7 @@ public:
 	{
 		if (!bHostStarted)
 		{
-			UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("Creating and Hosting CloudARPin."));
+			UE_LOGF(LogGoogleARCoreServices, Verbose, "Creating and Hosting CloudARPin.");
 			NewCloudARPin = FGoogleARCoreServicesModule::GetARCoreServicesManager()->CreateAndHostCloudARPin(PinToHost, LifetimeInDays, OutHostingResult);
 			if (OutHostingResult != EARPinCloudTaskResult::Started)
 			{
@@ -68,8 +68,8 @@ public:
 			{
 				OutHostingResult = EARPinCloudTaskResult::Failed;
 			}
-			UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("Creating and Hosting Finished with TaskResult: %d."), (int)OutHostingResult);
-			UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("CloudARPin Id: %s"), *NewCloudARPin->GetCloudID());
+			UE_LOGF(LogGoogleARCoreServices, Verbose, "Creating and Hosting Finished with TaskResult: %d.", (int)OutHostingResult);
+			UE_LOGF(LogGoogleARCoreServices, Verbose, "CloudARPin Id: %ls", *NewCloudARPin->GetCloudID());
 			OutCloudARPin = NewCloudARPin;
 			Response.FinishAndTriggerIf(true, ExecutionFunction, OutputLink, CallbackTarget);
 		}
@@ -86,7 +86,7 @@ void UGoogleARCoreServicesFunctionLibrary::CreateAndHostCloudARPinLatentAction(U
 {
 	if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
 	{
-		UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("Create Host CloudARPin Action. UUID: %d"), LatentInfo.UUID);
+		UE_LOGF(LogGoogleARCoreServices, Verbose, "Create Host CloudARPin Action. UUID: %d", LatentInfo.UUID);
 		FLatentActionManager& LatentManager = World->GetLatentActionManager();
 		
 		FARCoreServicesHostARPinAction* ExistAction = reinterpret_cast<FARCoreServicesHostARPinAction*>(
@@ -98,7 +98,7 @@ void UGoogleARCoreServicesFunctionLibrary::CreateAndHostCloudARPinLatentAction(U
 		}
 		else
 		{
-			UE_LOG(LogGoogleARCoreServices, Verbose, TEXT("Skipping Create Host CloudARPin latent action."));
+			UE_LOGF(LogGoogleARCoreServices, Verbose, "Skipping Create Host CloudARPin latent action.");
 		}
 	}
 }
@@ -180,7 +180,7 @@ void UGoogleARCoreServicesFunctionLibrary::CreateAndResolveCloudARPinLatentActio
 		}
 		else
 		{
-			UE_LOG(LogGoogleARCoreServices, Log, TEXT("Skipping Create Host CloudARPin latent action %d."), LatentInfo.UUID);
+			UE_LOGF(LogGoogleARCoreServices, Log, "Skipping Create Host CloudARPin latent action %d.", LatentInfo.UUID);
 		}
 	}
 }

@@ -101,14 +101,14 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 						}
 					}
 					// To help diagnose problems
-					UE_LOG(LogAvaPlayable, Verbose, TEXT("Loading Level [%s]: NullActor with tag \"%s\" was not found."),
+					UE_LOGF(LogAvaPlayable, Verbose, "Loading Level [%ls]: NullActor with tag \"%ls\" was not found.",
 						*InSourceAsset.ToSoftObjectPath().ToString(), *SpawnPointString);
 				}
 			}
 			else
 			{
-				UE_LOG(LogAvaPlayable, Error,
-					TEXT("Loading Level [%s]: \"SpawnPoint\" option was specified but the playable doesn't have a valid playable group."),
+				UE_LOGF(LogAvaPlayable, Error,
+					"Loading Level [%ls]: \"SpawnPoint\" option was specified but the playable doesn't have a valid playable group.",
 					*InSourceAsset.ToSoftObjectPath().ToString());
 			}
 		}
@@ -166,7 +166,7 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 
 			if (!PivotActor)
 			{
-				UE_LOG(LogAvaPlayable, Error, TEXT("Failed to create a pivot actor to transform the level."));
+				UE_LOGF(LogAvaPlayable, Error, "Failed to create a pivot actor to transform the level.");
 				return nullptr;
 			}
 		}
@@ -530,7 +530,7 @@ bool UAvaPlayableLevelStreaming::LoadLevel(const TSoftObjectPtr<UWorld>& InSourc
 
 	if (!bSuccess || !LevelStreaming)
 	{
-		UE_LOG(LogAvaPlayable, Error, TEXT("[%s]: Failed to load level instance `%s`."), *GetPathNameSafe(this), *InSourceLevel.ToString());
+		UE_LOGF(LogAvaPlayable, Error, "[%ls]: Failed to load level instance `%ls`.", *GetPathNameSafe(this), *InSourceLevel.ToString());
 		return false;
 	}
 
@@ -610,7 +610,7 @@ void UAvaPlayableLevelStreaming::OnLevelStreamingStateChanged_Synchronized(ELeve
 
 	if (InNewState == ELevelStreamingState::FailedToLoad)
 	{
-		UE_LOG(LogAvaPlayable, Error, TEXT("Level \"%s\" failed to load."), *LevelStreaming->PackageNameToLoad.ToString());		
+		UE_LOGF(LogAvaPlayable, Error, "Level \"%ls\" failed to load.", *LevelStreaming->PackageNameToLoad.ToString());		
 	}
 	else if (InNewState == ELevelStreamingState::LoadedNotVisible || InNewState == ELevelStreamingState::LoadedVisible)
 	{
@@ -713,7 +713,7 @@ void UAvaPlayableLevelStreaming::NotifyPlayableStatusChanged()
 {
 	using namespace UE::AvaPlayback::Utils;
 
-	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable \"%s\" (id:%s) Status Changed: %s"),
+	UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable \"%ls\" (id:%ls) Status Changed: %ls",
 		*GetBriefFrameInfo(),
 		*GetSourceAssetPath().GetAssetName(), *GetInstanceId().ToString(),
 		*StaticEnumToString(PlayableStatus));
@@ -784,7 +784,7 @@ void UAvaPlayableLevelStreaming::ResolveScene(const ULevel* InLevel)
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Loaded level \"%s\" is not an Motion Design level."), *LevelStreaming->PackageNameToLoad.ToString());
+			UE_LOGF(LogAvaPlayable, Error, "Loaded level \"%ls\" is not an Motion Design level.", *LevelStreaming->PackageNameToLoad.ToString());
 		}
 	}
 }
@@ -830,7 +830,7 @@ void UAvaPlayableLevelStreaming::OnPlay()
 		}
 		else
 		{
-			UE_LOG(LogAvaPlayable, Error, TEXT("Level \"%s\" is not loading. Current Streaming State: \"%s\"."),
+			UE_LOGF(LogAvaPlayable, Error, "Level \"%ls\" is not loading. Current Streaming State: \"%ls\".",
 				*LevelStreaming->PackageNameToLoad.ToString(), EnumToString(LevelStreamingState));			
 		}
 		return;

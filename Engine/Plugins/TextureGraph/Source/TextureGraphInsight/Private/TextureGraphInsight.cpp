@@ -21,14 +21,14 @@ TextureGraphInsight* TextureGraphInsight::GInstance = nullptr;
 
 TextureGraphInsight::TextureGraphInsight()
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("Initialising the TextureGraphInsight!"));
+	UE_LOGF(LogTextureGraphInsight, Log, "Initialising the TextureGraphInsight!");
 
 	Session = std::make_shared<TextureGraphInsightSession>();
 }
 
 TextureGraphInsight::~TextureGraphInsight()
 {
-	UE_LOG(LogTextureGraphInsight, Log, TEXT("Destroying the TextureGraphInsight!"));
+	UE_LOGF(LogTextureGraphInsight, Log, "Destroying the TextureGraphInsight!");
 }
 
 bool TextureGraphInsight::Create()

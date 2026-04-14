@@ -90,13 +90,13 @@ void AddReadInputPass(
 
 	if (ChannelMapping.IsEmpty())
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("AddReadInputPass: ChannelMapping is empty. Nothing to do!"));
+		UE_LOGF(LogNNEDenoiser, Warning, "AddReadInputPass: ChannelMapping is empty. Nothing to do!");
 		return;
 	}
 	
 	if (ChannelMapping.Num() >= FMappedCopyConstants::MAX_NUM_MAPPED_CHANNELS)
 	{
-		UE_LOG(LogNNEDenoiser, Warning, TEXT("AddReadInputPass: ChannelMapping has too many entries!"));
+		UE_LOGF(LogNNEDenoiser, Warning, "AddReadInputPass: ChannelMapping has too many entries!");
 		return;
 	}
 
@@ -214,14 +214,14 @@ bool FInputProcessBase::Validate(const IModelInstance& ModelInstance, FIntPoint 
 
 	const int32 NumBatches = 1;
 
-	UE_LOG(LogNNEDenoiser, Log, TEXT("Validate model for extent %dx%d..."), Extent.X, Extent.Y);
+	UE_LOGF(LogNNEDenoiser, Log, "Validate model for extent %dx%d...", Extent.X, Extent.Y);
 
 	if (Extent == FIntPoint(-1, -1))
 	{
 		TConstArrayView<UE::NNE::FTensorDesc> InputTensorDescs = ModelInstance.GetInputTensorDescs();
 		if (InputTensorDescs.Num() != InputLayout.Num())
 		{
-			UE_LOG(LogNNEDenoiser, Error, TEXT("Wrong number of inputs (expected %d, got %d)!"), InputLayout.Num(), InputTensorDescs.Num())
+			UE_LOGF(LogNNEDenoiser, Error, "Wrong number of inputs (expected %d, got %d)!", InputLayout.Num(), InputTensorDescs.Num())
 			return false;
 		}
 
@@ -242,7 +242,7 @@ bool FInputProcessBase::Validate(const IModelInstance& ModelInstance, FIntPoint 
 		TConstArrayView<UE::NNE::FTensorShape> InputTensorShapes = ModelInstance.GetInputTensorShapes();
 		if (InputTensorShapes.Num() != InputLayout.Num())
 		{
-			UE_LOG(LogNNEDenoiser, Error, TEXT("Wrong number of inputs (expected %d, got %d)!"), InputLayout.Num(), InputTensorShapes.Num())
+			UE_LOGF(LogNNEDenoiser, Error, "Wrong number of inputs (expected %d, got %d)!", InputLayout.Num(), InputTensorShapes.Num())
 			return false;
 		}
 
@@ -272,11 +272,11 @@ bool FInputProcessBase::Prepare(IModelInstance& ModelInstance, FIntPoint Extent)
 
 	const int32 NumBatches = 1;
 
-	UE_LOG(LogNNEDenoiser, Log, TEXT("Configure model for extent %dx%d..."), Extent.X, Extent.Y);
+	UE_LOGF(LogNNEDenoiser, Log, "Configure model for extent %dx%d...", Extent.X, Extent.Y);
 
 	TConstArrayView<UE::NNE::FTensorDesc> InputTensorDescs = ModelInstance.GetInputTensorDescs();
 	
-	UE_LOG(LogNNEDenoiser, Log, TEXT("Input shapes (set):"));
+	UE_LOGF(LogNNEDenoiser, Log, "Input shapes (set):");
 
 	TArray<UE::NNE::FTensorShape> InputShapes;
 	for (int32 Idx = 0; Idx < InputTensorDescs.Num(); Idx++)
@@ -287,13 +287,13 @@ bool FInputProcessBase::Prepare(IModelInstance& ModelInstance, FIntPoint Extent)
 
 		InputShapes.Add(UE::NNE::FTensorShape::Make({ (uint32)ModelInputShape.X, (uint32)ModelInputShape.Y, (uint32)ModelInputShape.Z, (uint32)ModelInputShape.W }));
 
-		UE_LOG(LogNNEDenoiser, Log, TEXT("%d: (%d, %d, %d, %d)"), Idx, ModelInputShape.X, ModelInputShape.Y, ModelInputShape.Z, ModelInputShape.W)
+		UE_LOGF(LogNNEDenoiser, Log, "%d: (%d, %d, %d, %d)", Idx, ModelInputShape.X, ModelInputShape.Y, ModelInputShape.Z, ModelInputShape.W)
 	}
 
 	const IModelInstance::ESetInputTensorShapesStatus Status = ModelInstance.SetInputTensorShapes(InputShapes);
 	if (Status != IModelInstance::ESetInputTensorShapesStatus::Ok)
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Could not configure model instance (ModelInstance.SetInputTensorShapes() failed)!"))
+		UE_LOGF(LogNNEDenoiser, Error, "Could not configure model instance (ModelInstance.SetInputTensorShapes() failed)!")
 		return false;
 	}
 
@@ -400,7 +400,7 @@ bool FOutputProcessBase::Validate(const IModelInstance& ModelInstance, FIntPoint
 	TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDescs = ModelInstance.GetOutputTensorDescs();
 	if (OutputTensorDescs.Num() != OutputLayout.Num())
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Wrong number of outputs (expected %d, got %d)!"), OutputLayout.Num(), OutputTensorDescs.Num())
+		UE_LOGF(LogNNEDenoiser, Error, "Wrong number of outputs (expected %d, got %d)!", OutputLayout.Num(), OutputTensorDescs.Num())
 		return false;
 	}
 
@@ -418,17 +418,17 @@ bool FOutputProcessBase::Validate(const IModelInstance& ModelInstance, FIntPoint
 	TConstArrayView<UE::NNE::FTensorShape> OutputShapes = ModelInstance.GetOutputTensorShapes();
 	if (!OutputShapes.IsEmpty() && OutputShapes.Num() != OutputLayout.Num())
 	{
-		UE_LOG(LogNNEDenoiser, Error, TEXT("Wrong number of output shapes!"));
+		UE_LOGF(LogNNEDenoiser, Error, "Wrong number of output shapes!");
 		return false;
 	}
 
 	if (OutputShapes.IsEmpty() && OutputLayout.Num() > 0)
 	{
-		UE_LOG(LogNNEDenoiser, Log, TEXT("Output shapes not resolved yet"));
+		UE_LOGF(LogNNEDenoiser, Log, "Output shapes not resolved yet");
 		return true;
 	}
 	
-	UE_LOG(LogNNEDenoiser, Log, TEXT("Output shapes (resolved):"));
+	UE_LOGF(LogNNEDenoiser, Log, "Output shapes (resolved):");
 
 	for (int32 Idx = 0; Idx < OutputTensorDescs.Num(); Idx++)
 	{
@@ -440,7 +440,7 @@ bool FOutputProcessBase::Validate(const IModelInstance& ModelInstance, FIntPoint
 			return false;
 		}
 	
-		UE_LOG(LogNNEDenoiser, Log, TEXT("%d: (%d, %d, %d, %d)"), Idx, OutputShapeData[0], OutputShapeData[1], OutputShapeData[2], OutputShapeData[3]);
+		UE_LOGF(LogNNEDenoiser, Log, "%d: (%d, %d, %d, %d)", Idx, OutputShapeData[0], OutputShapeData[1], OutputShapeData[2], OutputShapeData[3]);
 	}
 
 	return true;

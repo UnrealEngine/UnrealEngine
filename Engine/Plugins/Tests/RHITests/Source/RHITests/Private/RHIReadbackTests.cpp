@@ -162,7 +162,7 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 			const uint32 ExpectedVal = Index;
 			if (TypedBufferData[Index] != ExpectedVal)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Typed Buffer Readback\"\n\nIndex: %u; Expected Data: %u; Actual Data: %u\n\n"), Index, ExpectedVal, TypedBufferData[Index]);
+				UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Typed Buffer Readback\"\n\nIndex: %u; Expected Data: %u; Actual Data: %u\n\n", Index, ExpectedVal, TypedBufferData[Index]);
 				bTypedBufferResult = false;
 				break;
 			}
@@ -170,7 +170,7 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 
 		if (bTypedBufferResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Typed Buffer Readback\""));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Typed Buffer Readback\"");
 		}
 
 		TypedBufferReadback.Unlock();
@@ -186,7 +186,7 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 			const uint32 ExpectedVal = Index + 1024;
 			if (ByteAddressBufferData[Index] != ExpectedVal)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Byte Address Buffer Readback\"\n\nIndex: %u; Expected Data: %u; Actual Data: %u\n\n"), Index, ExpectedVal, ByteAddressBufferData[Index]);
+				UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Byte Address Buffer Readback\"\n\nIndex: %u; Expected Data: %u; Actual Data: %u\n\n", Index, ExpectedVal, ByteAddressBufferData[Index]);
 				bByteAddressBufferResult = false;
 				break;
 			}
@@ -194,7 +194,7 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 
 		if (bByteAddressBufferResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Byte Address Buffer Readback\""));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Byte Address Buffer Readback\"");
 		}
 
 		ByteAddressBufferReadback.Unlock();
@@ -211,7 +211,7 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 			const float ExpectedFloatVal = Index + 4096;
 			if (StructuredBufferData[Index].IntVal != ExpectedIntVal || StructuredBufferData[Index].FloatVal != ExpectedFloatVal)
 			{
-				UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Structured Buffer Readback\"\n\nIndex: %u; Expected Int Data: %u; Actual Int Data: %u; Expected Float Data: %.2f; Actual Float Data: %.2f\n\n"),
+				UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Structured Buffer Readback\"\n\nIndex: %u; Expected Int Data: %u; Actual Int Data: %u; Expected Float Data: %.2f; Actual Float Data: %.2f\n\n",
 					Index, ExpectedIntVal, StructuredBufferData[Index].IntVal, ExpectedFloatVal, StructuredBufferData[Index].FloatVal);
 				bStructuredBufferResult = false;
 				break;
@@ -220,7 +220,7 @@ bool FRHIReadbackTests::Test_BufferReadback(FRHICommandListImmediate& RHICmdList
 
 		if (bStructuredBufferResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Structured Buffer Readback\""));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Structured Buffer Readback\"");
 		}
 
 		StructuredBufferReadback.Unlock();
@@ -353,7 +353,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 				const uint32 ExpectedVal = (Y + ReadbackOffset2D.Y) * TextureSize.X + (X + ReadbackOffset2D.X);
 				if (RowStart[X] != ExpectedVal)
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Texture 2D Readback\"\n\nCoords: (%u, %u); Expected Data: %u; Actual Data: %u\n\n"), X, Y, ExpectedVal, RowStart[X]);
+					UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Texture 2D Readback\"\n\nCoords: (%u, %u); Expected Data: %u; Actual Data: %u\n\n", X, Y, ExpectedVal, RowStart[X]);
 					bTexture2DResult = false;
 					break;
 				}
@@ -364,7 +364,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 
 		if (bTexture2DResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Texture 2D Readback\""));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Texture 2D Readback\"");
 		}
 
 		Texture2DReadback.Unlock();
@@ -387,7 +387,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 					const uint32 ExpectedVal = (Y + ReadbackOffset3D.Y) * TextureSize.X + (X + ReadbackOffset3D.X) + (Z + ReadbackOffset3D.Z + 10) * 1024;
 					if (RowStart[X] != ExpectedVal)
 					{
-						UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Texture 3D Readback\"\n\nCoords: (%u, %u, %u); Expected Data: %u; Actual Data: %u\n\n"), X, Y, Z, ExpectedVal, RowStart[X]);
+						UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Texture 3D Readback\"\n\nCoords: (%u, %u, %u); Expected Data: %u; Actual Data: %u\n\n", X, Y, Z, ExpectedVal, RowStart[X]);
 						bTexture3DResult = false;
 						break;
 					}
@@ -401,7 +401,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 
 		if (bTexture3DResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Texture 3D Readback\""));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Texture 3D Readback\"");
 		}
 
 		Texture3DReadback.Unlock();
@@ -421,7 +421,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 				const uint32 ExpectedVal = (Y + ReadbackOffsetArray.Y) * TextureSize.X + (X + ReadbackOffsetArray.X) + (ReadbackArraySlice + 10 + TextureSize.Z) * 1024;
 				if (RowStart[X] != ExpectedVal)
 				{
-					UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Texture Array Readback\"\n\nCoords: (%u, %u); Slice: %u; Expected Data: %u; Actual Data: %u\n\n"), X, Y, ReadbackArraySlice, ExpectedVal, RowStart[X]);
+					UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Texture Array Readback\"\n\nCoords: (%u, %u); Slice: %u; Expected Data: %u; Actual Data: %u\n\n", X, Y, ReadbackArraySlice, ExpectedVal, RowStart[X]);
 					bTextureArrayResult = false;
 					break;
 				}
@@ -432,7 +432,7 @@ bool FRHIReadbackTests::Test_TextureReadback(FRHICommandListImmediate& RHICmdLis
 
 		if (bTextureArrayResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Texture Array Readback\""));
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Texture Array Readback\"");
 		}
 
 		TextureArrayReadback.Unlock();

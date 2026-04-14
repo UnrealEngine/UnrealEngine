@@ -302,7 +302,7 @@ namespace PCG::DataOverride
 										}
 										else
 										{
-											UE_LOG(LogPCG, Error, TEXT("Delta marked as replacing but returned null replacement data"));
+											UE_LOGF(LogPCG, Error, "Delta marked as replacing but returned null replacement data");
 										}
 									}
 									else

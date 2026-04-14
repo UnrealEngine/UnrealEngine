@@ -87,7 +87,7 @@ void IStretcherAndPitchShifterFactory::AddClient(IFeatureClient* Client, float S
 		return;
 
 	Clients.Add(Client);
-	UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Adding client. Num Clients: %d"), Clients.Num());
+	UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Adding client. Num Clients: %d", Clients.Num());
 
 	if (ReserveMemoryKBCvar > 0 && TotalMemoryUsed == 0)
 	{
@@ -104,7 +104,7 @@ void IStretcherAndPitchShifterFactory::AddClient(IFeatureClient* Client, float S
 		const TArray<FName>& SupportedNames = Factory->GetFactoryNames();
 		for (FName FactoryName : SupportedNames)
 		{
-			UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Updating Factory: \"%s\""), *FactoryName.ToString());
+			UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Updating Factory: \"%ls\"", *FactoryName.ToString());
 		}
 		NewMemoryUsed += Factory->GetMemoryUsedByPool();
 	}
@@ -129,7 +129,7 @@ void IStretcherAndPitchShifterFactory::RemoveClient(IFeatureClient* Client)
 	if (Clients.Remove(Client) == 0)
 		return;
 
-	UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Removed client. Num Clients: %d"), Clients.Num());
+	UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Removed client. Num Clients: %d", Clients.Num());
 
 	size_t NewMemoryUsed = 0;
 	for (IStretcherAndPitchShifterFactory* Factory : GetAllRegisteredFactories())
@@ -138,7 +138,7 @@ void IStretcherAndPitchShifterFactory::RemoveClient(IFeatureClient* Client)
 		const TArray<FName>& SupportedNames = Factory->GetFactoryNames();
 		for (FName FactoryName : SupportedNames)
 		{
-			UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Updating Factory: \"%s\""), *FactoryName.ToString());
+			UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Updating Factory: \"%ls\"", *FactoryName.ToString());
 		}
 		NewMemoryUsed += Factory->GetMemoryUsedByPool();
 	}
@@ -182,7 +182,7 @@ TArray<FName> IStretcherAndPitchShifterFactory::GetAllRegisteredFactoryNames()
 
 IStretcherAndPitchShifterFactory* IStretcherAndPitchShifterFactory::FindBestFactory(const FTimeStretchConfig& InConfig)
 {
-	UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Finding best factory for FactoryName: \"%s\""), *InConfig.PitchShifter.Name.ToString());
+	UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Finding best factory for FactoryName: \"%ls\"", *InConfig.PitchShifter.Name.ToString());
 
 	const UStretcherAndPitchShifterFactoryConfig* Config = GetDefault<UStretcherAndPitchShifterFactoryConfig>();
 
@@ -194,7 +194,7 @@ IStretcherAndPitchShifterFactory* IStretcherAndPitchShifterFactory::FindBestFact
 	if (FactoryName == NAME_None)
 	{
 		FactoryName = DefaultFactoryName;
-		UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("FactoryName is NONE, using DefaultFactoryName: \"%s\""), *FactoryName.ToString());
+		UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "FactoryName is NONE, using DefaultFactoryName: \"%ls\"", *FactoryName.ToString());
 	}
 
 	while (FactoryName != NAME_None)
@@ -203,11 +203,11 @@ IStretcherAndPitchShifterFactory* IStretcherAndPitchShifterFactory::FindBestFact
 		{
 			if (Factory->HasFreePitchShifters(InConfig))
 			{
-				UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Found available factory for FactoryName: \"%s\""), *FactoryName.ToString());
+				UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Found available factory for FactoryName: \"%ls\"", *FactoryName.ToString());
 				return Factory;
 			}
 
-			UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Factory for FactoryName: \"%s\" has no free pitch shifters. Falling back to next in line."), *FactoryName.ToString());
+			UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Factory for FactoryName: \"%ls\" has no free pitch shifters. Falling back to next in line.", *FactoryName.ToString());
 		}
 
 		if (FactoryPriority.IsValidIndex(PriorityIndex))
@@ -215,25 +215,25 @@ IStretcherAndPitchShifterFactory* IStretcherAndPitchShifterFactory::FindBestFact
 			if (FactoryPriority.IsValidIndex(++PriorityIndex))
 			{
 				FactoryName = FactoryPriority[PriorityIndex];
-				UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Fallback: Finding factory for FactoryName: \"%s\""), *FactoryName.ToString());
+				UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Fallback: Finding factory for FactoryName: \"%ls\"", *FactoryName.ToString());
 			}
 			else // we're at the end of the priority list
 			{
 				FactoryName = NAME_None;
-				UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Fallback: No more factories to fall back to!"));
+				UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Fallback: No more factories to fall back to!");
 			}
 		}
 		// The factory name isn't in the priority list, and it's not the default factory
 		else if (DefaultFactoryName != FactoryName) 
 		{
 			FactoryName = DefaultFactoryName;
-			UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Fallback: Unable to determine a factory to fallback to (the factory name passed in is not in the Priority List!). Using DefaultFactoryName: \"%s\""), *FactoryName.ToString());
+			UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Fallback: Unable to determine a factory to fallback to (the factory name passed in is not in the Priority List!). Using DefaultFactoryName: \"%ls\"", *FactoryName.ToString());
 		}
 		else
 		{
 			// there's nothing left to try
 			FactoryName = NAME_None;
-			UE_LOG(LogStretcherAndPitchShifterFactory, Verbose, TEXT("Fallback: Unable to determine a factory to fallback to (the factory name passed in is not in the Priority List!), and we already tried the DefaultFactory: \"%s\", so there's nothing left to try!"), *DefaultFactoryName.ToString());
+			UE_LOGF(LogStretcherAndPitchShifterFactory, Verbose, "Fallback: Unable to determine a factory to fallback to (the factory name passed in is not in the Priority List!), and we already tried the DefaultFactory: \"%ls\", so there's nothing left to try!", *DefaultFactoryName.ToString());
 		}
 	}
 

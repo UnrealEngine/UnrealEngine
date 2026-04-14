@@ -54,7 +54,7 @@ void SCommonAnimatedSwitcher::TransitionToIndex(int32 NewWidgetIndex, bool bInst
 	else
 	{
 		PendingActiveWidgetIndex = INDEX_NONE;
-		UE_LOG(LogSlate, Verbose, TEXT("Called SCommonAnimatedSwitcher::TransitionToIndex('%d') to an invalid Index"), NewWidgetIndex);
+		UE_LOGF(LogSlate, Verbose, "Called SCommonAnimatedSwitcher::TransitionToIndex('%d') to an invalid Index", NewWidgetIndex);
 		return;
 	}
 
@@ -235,7 +235,7 @@ EActiveTimerReturnType SCommonAnimatedSwitcher::UpdateTransition(double InCurren
 		if (bTransitioningOut && (!PinnedPendingActiveWidget.IsValid() || GetWidgetIndex(PinnedPendingActiveWidget.ToSharedRef()) == INDEX_NONE))
 		{
 			// The PendingActiveWidget is no longer contained in this switcher
-			UE_LOG(LogSlate, Verbose, TEXT("SCommonAnimatedSwitcher Pending Widget was removed or became invalid while a transition was happening"));
+			UE_LOGF(LogSlate, Verbose, "SCommonAnimatedSwitcher Pending Widget was removed or became invalid while a transition was happening");
 			if (TryTransitionFallbackOfPendingWidget())
 			{
 				// We have fallen back to an alternative PendingActiveWidget
@@ -363,7 +363,7 @@ bool SCommonAnimatedSwitcher::TryTransitionFallbackOfPendingWidget()
 		else
 		{
 			PendingActiveWidgetIndex = INDEX_NONE;
-			UE_LOG(LogSlate, Verbose, TEXT("SCommonAnimatedSwitcher failed to fall back to another Pending Widget for the transition"));
+			UE_LOGF(LogSlate, Verbose, "SCommonAnimatedSwitcher failed to fall back to another Pending Widget for the transition");
 		}
 	}
 	

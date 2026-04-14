@@ -185,7 +185,7 @@ void UMoverComponent::InitializeComponent()
 			ModeFSM->RegisterGlobalTransition(Transition);
 		}
 
-		UE_CLOG(!bHasMatchingStartingState, LogMover, Warning, TEXT("Invalid StartingMovementMode '%s' specified on %s. Mover actor will not function."),
+		UE_CLOGF(!bHasMatchingStartingState, LogMover, Warning, "Invalid StartingMovementMode '%ls' specified on %ls. Mover actor will not function.",
 			*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
 
 		if (bHasMatchingStartingState && StartingMovementMode != NAME_None)

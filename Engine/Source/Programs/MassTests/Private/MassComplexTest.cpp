@@ -107,7 +107,7 @@ static void SetupParallelCreationProcessors(
 	OutCreateInts->GetEntityCreationRequirements().AddCreatedArchetype(IntsComposition);
 	OutCreateInts->ExecutionFunction = [&F, NumToSpawn, bUseBatchReserve](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 		{
-			UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating IntsArchetype"));
+			UE_LOGF(LogMassComplexTest, Log, "Begin Creating IntsArchetype");
 
 			TArray<FMassEntityHandle> Entities;
 			F.EntityManager->BatchReserveEntities(NumToSpawn, Entities);
@@ -121,7 +121,7 @@ static void SetupParallelCreationProcessors(
 				}
 			}
 
-			UE_LOG(LogMassComplexTest, Log, TEXT("End Creating IntsArchetype"));
+			UE_LOGF(LogMassComplexTest, Log, "End Creating IntsArchetype");
 		};
 	F.PhaseManager->RegisterDynamicProcessor(*OutCreateInts);
 
@@ -132,7 +132,7 @@ static void SetupParallelCreationProcessors(
 	OutCreateFloats->GetEntityCreationRequirements().AddCreatedArchetype(FloatsComposition);
 	OutCreateFloats->ExecutionFunction = [&F, NumToSpawn, bUseBatchReserve](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 		{
-			UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating FloatsArchetype"));
+			UE_LOGF(LogMassComplexTest, Log, "Begin Creating FloatsArchetype");
 
 			TArray<FMassEntityHandle> Entities;
 			F.EntityManager->BatchReserveEntities(NumToSpawn, Entities);
@@ -146,7 +146,7 @@ static void SetupParallelCreationProcessors(
 				}
 			}
 
-			UE_LOG(LogMassComplexTest, Log, TEXT("End Creating FloatsArchetype"));
+			UE_LOGF(LogMassComplexTest, Log, "End Creating FloatsArchetype");
 		};
 	F.PhaseManager->RegisterDynamicProcessor(*OutCreateFloats);
 
@@ -157,7 +157,7 @@ static void SetupParallelCreationProcessors(
 	OutCreateLarge->GetEntityCreationRequirements().AddCreatedArchetype(LargeComposition);
 	OutCreateLarge->ExecutionFunction = [&F, NumToSpawn](FMassEntityManager& ExecuteEntityManager, FMassExecutionContext& Context)
 		{
-			UE_LOG(LogMassComplexTest, Log, TEXT("Begin Creating LargeArchetype"));
+			UE_LOGF(LogMassComplexTest, Log, "Begin Creating LargeArchetype");
 
 			TArray<FMassEntityHandle> Entities;
 			F.EntityManager->BatchReserveEntities(NumToSpawn, Entities);
@@ -166,7 +166,7 @@ static void SetupParallelCreationProcessors(
 				Context.BuildEntity(F.LargeArchetype, Entities[EntityIndex]);
 			}
 
-			UE_LOG(LogMassComplexTest, Log, TEXT("End Creating LargeArchetype"));
+			UE_LOGF(LogMassComplexTest, Log, "End Creating LargeArchetype");
 		};
 	F.PhaseManager->RegisterDynamicProcessor(*OutCreateLarge);
 }

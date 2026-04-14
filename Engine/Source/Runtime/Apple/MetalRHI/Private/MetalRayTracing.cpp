@@ -1181,17 +1181,17 @@ public:
 		PipelineStateObject = FMetalShaderPipelinePtr(new FMetalShaderPipeline(Device));
 		PipelineStateObject->ComputePipelineState = NS::TransferPtr(MTLDevice->newComputePipelineState(ComputePSODescriptor, 0, nullptr, &Error));
 		
-		UE_CLOG((PipelineStateObject->ComputePipelineState.get() == nullptr), LogMetal, Error, TEXT("Invalid Compute Pipeline State, Descriptor: %s"), *NSStringToFString(ComputePSODescriptor->description()));
+		UE_CLOGF((PipelineStateObject->ComputePipelineState.get() == nullptr), LogMetal, Error, "Invalid Compute Pipeline State, Descriptor: %ls", *NSStringToFString(ComputePSODescriptor->description()));
 		
 		LinkedFunctions->release();
 
 		if (!PipelineStateObject || Error)
 		{
-			UE_LOG(LogMetal, Error, TEXT("Cannot create pipeline state with error: %s"), *NSStringToFString(Error->description()));
+			UE_LOGF(LogMetal, Error, "Cannot create pipeline state with error: %ls", *NSStringToFString(Error->description()));
 		}
 		else
 		{
-			UE_LOG(LogMetal, Log, TEXT("Created a PSO with %llu non-binary and %llu binary functions"), (uint64)NonBinaryFunctions.Num(), (uint64)BinaryFunctions.Num());
+			UE_LOGF(LogMetal, Log, "Created a PSO with %llu non-binary and %llu binary functions", (uint64)NonBinaryFunctions.Num(), (uint64)BinaryFunctions.Num());
 		}
 		check(PipelineStateObject);
 
@@ -1257,8 +1257,8 @@ public:
 			const double CompileTimeMS = 1000.0 * FPlatformTime::ToSeconds64(CompileTime);
 			const double LinkTimeMS = 1000.0 * FPlatformTime::ToSeconds64(LinkTime);
 			const uint32 NumUniqueShaders = UniqueShaderCollections.Num();
-			UE_LOG(LogMetal, Log,
-				TEXT("Creating RTPSO with %d shaders (%d cached, %d new) took %.2f ms. Compile time %.2f ms, link time %.2f ms."),
+			UE_LOGF(LogMetal, Log,
+				"Creating RTPSO with %d shaders (%d cached, %d new) took %.2f ms. Compile time %.2f ms, link time %.2f ms.",
 				PipelineShaderHashes.Num(), NumCacheHits, NumUniqueShaders - NumCacheHits, (float)TotalCreationTimeMS, (float)CompileTimeMS, (float)LinkTimeMS);
 		}
 #endif //!NO_LOGGING
@@ -2098,7 +2098,7 @@ static void SetRayTracingCallableShader(
 	ShaderTable->SetCallableIdentifier(RecordIndex, *Pipeline->CallableShaders.Identifiers[ShaderIndexInPipeline]);
 	ShaderTable->SetCallableUniformBindings(Pipeline, WorkerIndex, RecordIndex, NumUniformBuffers, UniformBuffers, LooseParameterData, LooseParameterDataSize);
 
-	UE_LOG(LogMetal, Log, TEXT("Binding callable shader: RecordIndex=%u, ShaderIndex=%u, Handle=%llu"),
+	UE_LOGF(LogMetal, Log, "Binding callable shader: RecordIndex=%u, ShaderIndex=%u, Handle=%llu",
 		  RecordIndex, ShaderIndexInPipeline,
 		  Pipeline->CallableShaders.Identifiers[ShaderIndexInPipeline]->ShaderIdentifier.shaderHandle);
 }

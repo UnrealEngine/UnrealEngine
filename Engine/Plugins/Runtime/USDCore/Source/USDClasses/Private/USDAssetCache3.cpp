@@ -279,10 +279,10 @@ namespace UE::USDAssetCache3::Private
 							// Already visited, don't push it into the stack again
 							continue;
 						}
-						UE_LOG(
+						UE_LOGF(
 							LogUsd,
 							Verbose,
-							TEXT("Not trying to clean up '%s' because it is referenced by '%s'"),
+							"Not trying to clean up '%ls' because it is referenced by '%ls'",
 							*ReferencedObject->GetPathName(),
 							*Referencer->GetPathName()
 						);
@@ -305,10 +305,10 @@ namespace UE::USDAssetCache3::Private
 			FEditorDelegates::OnAssetsCanDelete.Broadcast(DeletableAssetsArray, CanDeleteResult);
 			if (!CanDeleteResult.Get())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Warning,
-					TEXT("Cancelling the deletion of '%d' assets as the deletion operation was blocked by an engine event"),
+					"Cancelling the deletion of '%d' assets as the deletion operation was blocked by an engine event",
 					DeletableAssetsArray.Num()
 				);
 				return;
@@ -320,8 +320,8 @@ namespace UE::USDAssetCache3::Private
 			FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
 			if (!PreDestructiveArgs.Result.bSuccess)
 			{
-				UE_LOG(LogUsd, Warning, TEXT("Cancelling the deletion of '%d' assets as the deletion operation was blocked by an editor event"), DeletableAssetsArray.Num());
-				UE_LOG(LogUsd, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+				UE_LOGF(LogUsd, Warning, "Cancelling the deletion of '%d' assets as the deletion operation was blocked by an editor event", DeletableAssetsArray.Num());
+				UE_LOGF(LogUsd, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 				return;
 			}
 
@@ -343,7 +343,7 @@ namespace UE::USDAssetCache3::Private
 
 			for (UObject* DeletableAsset : DeletableAssets)
 			{
-				UE_LOG(LogUsd, Verbose, TEXT("Deleting '%s'"), *DeletableAsset->GetPathName());
+				UE_LOGF(LogUsd, Verbose, "Deleting '%ls'", *DeletableAsset->GetPathName());
 
 				Progress.EnterProgressFrame();
 
@@ -359,13 +359,13 @@ namespace UE::USDAssetCache3::Private
 				}
 				else
 				{
-					UE_LOG(LogUsd, Warning, TEXT("Failed to delete asset '%s'"), *DeletableAsset->GetPathName());
+					UE_LOGF(LogUsd, Warning, "Failed to delete asset '%ls'", *DeletableAsset->GetPathName());
 				}
 			}
 #else
 			for (UObject* DeletableAsset : DeletableAssets)
 			{
-				UE_LOG(LogUsd, Verbose, TEXT("Deleting '%s'"), *DeletableAsset->GetPathName());
+				UE_LOGF(LogUsd, Verbose, "Deleting '%ls'", *DeletableAsset->GetPathName());
 
 				// These are essentially the internals of ObjectTools::DeleteSingleObject that actually do the deletion
 				DeletableAsset->MarkPackageDirty();
@@ -385,10 +385,10 @@ namespace UE::USDAssetCache3::Private
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
 			double ElapsedSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Verbose,
-				TEXT("Deleted %d out of %d assets in %.3f s (including GC and transaction reset)"),
+				"Deleted %d out of %d assets in %.3f s (including GC and transaction reset)",
 				DeletableAssets.Num(),
 				ObjectsToDelete.Num(),
 				ElapsedSeconds
@@ -467,12 +467,10 @@ UObject* UUsdAssetCache3::GetOrCreateCustomCachedAsset(
 	{
 		if (!Asset->IsA(Class))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Warning,
-				TEXT(
-					"Asset cache '%s' stopped tracking asset '%s' for hash '%s' as its class ('%s') differs from the requested class '%s'. A new asset of the requested class will be instantiated for that hash."
-				),
+				"Asset cache '%ls' stopped tracking asset '%ls' for hash '%ls' as its class ('%ls') differs from the requested class '%ls'. A new asset of the requested class will be instantiated for that hash.",
 				*GetPathName(),
 				*Asset->GetPathName(),
 				*Hash,
@@ -560,10 +558,10 @@ UObject* UUsdAssetCache3::GetOrCreateCustomCachedAsset(
 			const FString& PackageName = FPackageName::GetShortName(Asset->GetOutermost());
 			if (AssetName != PackageName)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Warning,
-					TEXT("Asset '%s' has a different name than it's package short name '%s' (full name '%s'), which could cause issues"),
+					"Asset '%ls' has a different name than it's package short name '%ls' (full name '%ls'), which could cause issues",
 					*AssetName,
 					*PackageName,
 					*Asset->GetOutermost()->GetPathName()
@@ -614,12 +612,10 @@ UObject* UUsdAssetCache3::GetOrCreateCustomCachedAsset(
 		// be fine. We only care if we somehow have different hashes for the same asset
 		if (*OldHash != Hash)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Warning,
-				TEXT(
-					"An asset can only be associated with a single hash! Discarding old hash '%s' mapped to recently cached asset '%s' (new hash '%s')"
-				),
+				"An asset can only be associated with a single hash! Discarding old hash '%ls' mapped to recently cached asset '%ls' (new hash '%ls')",
 				**OldHash,
 				*Asset->GetPathName(),
 				*Hash
@@ -982,10 +978,10 @@ void UUsdAssetCache3::DeleteUnreferencedAssets(bool bShowConfirmation)
 			UPackage* Package = FindObjectFast<UPackage>(Outer, *PackageName);
 			if (!Package || Package->GetFileSize() > 0)
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Verbose,
-					TEXT("Not trying to clean up '%s' because the path doesn't resolve, or resolve to a saved asset"),
+					"Not trying to clean up '%ls' because the path doesn't resolve, or resolve to a saved asset",
 					*AssetPathString
 				);
 				continue;
@@ -998,7 +994,7 @@ void UUsdAssetCache3::DeleteUnreferencedAssets(bool bShowConfirmation)
 			{
 				// We never want to delete assets that the user manually added to the asset cache
 				// (Only assets added via GetOrCreateCachedAsset/CacheAsset are considered Deletable)
-				UE_LOG(LogUsd, Verbose, TEXT("Not trying to clean up '%s' because it hasn't been set as deletable"), *AssetPathString);
+				UE_LOGF(LogUsd, Verbose, "Not trying to clean up '%ls' because it hasn't been set as deletable", *AssetPathString);
 				continue;
 			}
 
@@ -1007,7 +1003,7 @@ void UUsdAssetCache3::DeleteUnreferencedAssets(bool bShowConfirmation)
 			{
 				if (FoundReferencers->Num() > 0)
 				{
-					UE_LOG(LogUsd, Verbose, TEXT("Not trying to clean up '%s' because it has object referencers"), *AssetPathString);
+					UE_LOGF(LogUsd, Verbose, "Not trying to clean up '%ls' because it has object referencers", *AssetPathString);
 					continue;
 				}
 			}
@@ -1398,7 +1394,7 @@ FSoftObjectPath UUsdAssetCache3::StopTrackingAssetInternal(const FString& Hash)
 	}
 	if (LoadedObject)
 	{
-		UE_LOG(LogUsd, Verbose, TEXT("Setting '%s' as undeletable"), *LoadedObject->GetPathName());
+		UE_LOGF(LogUsd, Verbose, "Setting '%ls' as undeletable", *LoadedObject->GetPathName());
 		DeletableAssetKeys.Remove(FObjectKey{LoadedObject});
 	}
 
@@ -1444,10 +1440,10 @@ void UUsdAssetCache3::TryCachingAssetFromAssetUserData(const FAssetData& Existin
 
 	if (!ExistingAssetData.IsAssetLoaded())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogUsd,
 			Verbose,
-			TEXT("Loading existing asset '%s' to check if it can be automatically added to the asset cache '%s'"),
+			"Loading existing asset '%ls' to check if it can be automatically added to the asset cache '%ls'",
 			*ExistingAssetPathStr,
 			*GetPathName()
 		);
@@ -1460,10 +1456,10 @@ void UUsdAssetCache3::TryCachingAssetFromAssetUserData(const FAssetData& Existin
 		{
 			if (!UserData->OriginalHash.IsEmpty())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogUsd,
 					Verbose,
-					TEXT("Automatically caching asset '%s' into asset cache '%s' with hash '%s'"),
+					"Automatically caching asset '%ls' into asset cache '%ls' with hash '%ls'",
 					*ExistingAssetPathStr,
 					*GetPathName(),
 					*UserData->OriginalHash
@@ -1526,10 +1522,10 @@ void UUsdAssetCache3::ForceValidAssetDirectoryInternal(bool bEmitWarning)
 
 		if (bEmitWarning)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogUsd,
 				Log,
-				TEXT("Resetting %s's AssetDirectory to '%s', as '%s' is not a valid content folder path for this asset cache"),
+				"Resetting %ls's AssetDirectory to '%ls', as '%ls' is not a valid content folder path for this asset cache",
 				*GetPathName(),
 				*NewPath,
 				*AssetDirectory.Path

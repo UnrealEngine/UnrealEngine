@@ -301,9 +301,9 @@ void FCaptureManagerPanelController::OnJobsRemoved(const TArray<FGuid> JobGuids)
 
 	if (NumRemoved != JobGuids.Num())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogCaptureManagerPanelController, Warning,
-			TEXT("Some ingest job settings were not removed from the settings manager (%d out of %d removed)"),
+			"Some ingest job settings were not removed from the settings manager (%d out of %d removed)",
 			NumRemoved,
 			JobGuids.Num()
 		);
@@ -374,7 +374,7 @@ void FCaptureManagerPanelController::OnFinishedEditingJobProperties(const FPrope
 
 			if (!IngestJobProcessorWidget->SetJobSettings(Settings->JobGuid, MoveTemp(IngestJobSettings)))
 			{
-				UE_LOG(LogCaptureManagerPanelController, Warning, TEXT("Failed to update job settings. Job may not exist or may already be in progress"));
+				UE_LOGF(LogCaptureManagerPanelController, Warning, "Failed to update job settings. Job may not exist or may already be in progress");
 			}
 		}
 	}

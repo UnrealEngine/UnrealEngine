@@ -339,7 +339,7 @@ void FWebRemoteControlModule::StartupModule()
 	// By default, disable web remote control in -game, packaged game and on build machines
 	if (!WebRemoteControl::IsWebControlEnabledInEditor() || GIsBuildMachine)
 	{
-		UE_LOG(LogRemoteControl, Display, TEXT("Web remote control is disabled by default when running outside the editor. Use the -RCWebControlEnable flag when launching in order to use it."));
+		UE_LOGF(LogRemoteControl, Display, "Web remote control is disabled by default when running outside the editor. Use the -RCWebControlEnable flag when launching in order to use it.");
 		return;
 	}
 
@@ -487,7 +487,7 @@ void FWebRemoteControlModule::StartHttpServer()
 		HttpRouter = FHttpServerModule::Get().GetHttpRouter(HttpServerPort, /* bFailOnBindFailure = */ true);
 		if (!HttpRouter)
 		{
-			UE_LOG(LogRemoteControl, Error, TEXT("Web Remote Call server couldn't be started on port %d"), HttpServerPort);
+			UE_LOGF(LogRemoteControl, Error, "Web Remote Call server couldn't be started on port %d", HttpServerPort);
 			return;
 		}
 
@@ -537,7 +537,7 @@ void FWebRemoteControlModule::StartWebSocketServer()
 	{
 		if (!WebSocketServer.Start(WebSocketServerPort, WebSocketRouter))
 		{
-			UE_LOG(LogRemoteControl, Error, TEXT("Web Remote Call WebSocket server couldn't be started on port %d"), WebSocketServerPort);
+			UE_LOGF(LogRemoteControl, Error, "Web Remote Call WebSocket server couldn't be started on port %d", WebSocketServerPort);
 #if WITH_EDITOR
 			FNotificationInfo Info{FText::Format(LOCTEXT("FailedStartRemoteControlServer", "Web Remote Call WebSocket server couldn't be started on port {0}"), WebSocketServerPort)};
 			Info.bFireAndForget = true;
@@ -548,7 +548,7 @@ void FWebRemoteControlModule::StartWebSocketServer()
 			return;
 		}
 
-		UE_LOG(LogRemoteControl, Log, TEXT("Web Remote Control WebSocket server started on port %d"), WebSocketServerPort);
+		UE_LOGF(LogRemoteControl, Log, "Web Remote Control WebSocket server started on port %d", WebSocketServerPort);
 		OnWebSocketServerStartedDelegate.Broadcast(WebSocketServerPort);
 
 		for (FRemoteControlWebsocketRoute& Route : RegisteredWebSocketRoutes)
@@ -1228,7 +1228,7 @@ bool FWebRemoteControlModule::HandlePresetCallFunctionRoute(const FHttpServerReq
 				if (!WebRemoteControlInternalUtils::ValidateFunctionCall(Call, &ErrorText))
 				{
 					const FString FormattedMsg = FString::Printf(TEXT("Web Remote Call deserialization error: %s"), *ErrorText);
-					UE_LOG(LogRemoteControl, Error, TEXT("%s"), *FormattedMsg);
+					UE_LOGF(LogRemoteControl, Error, "%ls", *FormattedMsg);
 					IRemoteControlModule::BroadcastError(FormattedMsg);
 					WebRemoteControlInternalUtils::CreateUTF8ErrorMessage(ErrorText, Response->Body);
 					OnComplete(MoveTemp(Response));

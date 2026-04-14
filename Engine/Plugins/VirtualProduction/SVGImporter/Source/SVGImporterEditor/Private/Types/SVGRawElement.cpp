@@ -21,7 +21,7 @@ void FSVGRawElement::AddAttribute(const TSharedRef<FSVGRawAttribute>& InAttribut
 
 void FSVGRawElement::PrintDebugInfo()
 {
-	UE_LOG(SVGImporterEditorLog, Log, TEXT("Element name: %s, value: %s"), *Name.ToString(), *Value);
+	UE_LOGF(SVGImporterEditorLog, Log, "Element name: %ls, value: %ls", *Name.ToString(), *Value);
 
 	for (const TPair<FName, TSharedPtr<FSVGRawAttribute>>& Elem : AttributesMap)
 	{

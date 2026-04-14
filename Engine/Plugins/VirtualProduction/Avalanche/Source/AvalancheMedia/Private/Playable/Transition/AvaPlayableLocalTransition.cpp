@@ -102,7 +102,7 @@ namespace UE::AvaPlayableTransition::Private
 		{
 			if (!InPlayable)
 			{
-				UE_LOG(LogAvaPlayable, Error, TEXT("Playable Transition \"%s\" setup error: Invalid playable."), *ContextName);
+				UE_LOGF(LogAvaPlayable, Error, "Playable Transition \"%ls\" setup error: Invalid playable.", *ContextName);
 				return false;
 			}
 
@@ -110,8 +110,8 @@ namespace UE::AvaPlayableTransition::Private
 
 			if (!TransitionSubsystem)
 			{
-				UE_LOG(LogAvaPlayable, Error,
-					TEXT("Playable Transition \"%s\" setup error: Can't retrieve transition subsystem for playable {%s}."),
+				UE_LOGF(LogAvaPlayable, Error,
+					"Playable Transition \"%ls\" setup error: Can't retrieve transition subsystem for playable {%ls}.",
 					*ContextName, *GetPrettyPlayableInfo(InPlayable));
 				return false;
 			}
@@ -119,8 +119,8 @@ namespace UE::AvaPlayableTransition::Private
 			if (LastTransitionSubsystem != nullptr && LastTransitionSubsystem != TransitionSubsystem)
 			{
 				// Todo: if we hit this error, we need to create multiple playable transitions batched per subsystem.
-				UE_LOG(LogAvaPlayable, Error,
-					TEXT("Playable Transition \"%s\" setup error: Playable {%s} is in a different subsystem."),
+				UE_LOGF(LogAvaPlayable, Error,
+					"Playable Transition \"%ls\" setup error: Playable {%ls} is in a different subsystem.",
 					*ContextName, *GetPrettyPlayableInfo(InPlayable));
 				return false;
 			}
@@ -297,8 +297,8 @@ bool UAvaPlayableLocalTransition::Start()
 	
 	if (EnterPlayables.IsEmpty() && PlayingPlayables.IsEmpty() && ExitPlayables.IsEmpty())
 	{
-		UE_LOG(LogAvaPlayable, Error,
-			TEXT("Playable Transition \"%s\" setup error: no playables specified, either as enter or exit. Nothing to do transition on."),
+		UE_LOGF(LogAvaPlayable, Error,
+			"Playable Transition \"%ls\" setup error: no playables specified, either as enter or exit. Nothing to do transition on.",
 			*Helper.GetContextName());
 		return false;
 	}
@@ -379,7 +379,7 @@ bool UAvaPlayableLocalTransition::Start()
 	if (Helper.HasBehaviorInstances() && Helper.LastTransitionSubsystem)
 	{
 		using namespace UE::AvaPlayback::Utils;
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable Transition \"%s\" starting."), *GetBriefFrameInfo(), *Helper.GetContextName());
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable Transition \"%ls\" starting.", *GetBriefFrameInfo(), *Helper.GetContextName());
 
 		Helper.ExecutorBuilder.SetOnFinished(FSimpleDelegate::CreateUObject(this, &UAvaPlayableLocalTransition::OnTransitionExecutorEnded));
 		
@@ -466,7 +466,7 @@ void UAvaPlayableLocalTransition::OnTransitionExecutorEnded()
 
 		TransitionExecutor.Reset();
 		
-		UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Transition Executor \"%s\" ended."), *GetBriefFrameInfo(), *GetInstanceName());
+		UE_LOGF(LogAvaPlayable, Verbose, "%ls Transition Executor \"%ls\" ended.", *GetBriefFrameInfo(), *GetInstanceName());
 	}
 
 	PostTransitionExecutorPhase();
@@ -514,7 +514,7 @@ void UAvaPlayableLocalTransition::PostTransitionExecutorPhase()
 void UAvaPlayableLocalTransition::NotifyTransitionFinished()
 {
 	using namespace UE::AvaPlayback::Utils;
-	UE_LOG(LogAvaPlayable, Verbose, TEXT("%s Playable Transition \"%s\" ended."), *GetBriefFrameInfo(), *GetInstanceName());
+	UE_LOGF(LogAvaPlayable, Verbose, "%ls Playable Transition \"%ls\" ended.", *GetBriefFrameInfo(), *GetInstanceName());
 
 	// This will indicate the playable transition is completed and can be cleaned up.
 	// Combo templates break the one page one playable rule, so we need a dedicated event to signal the end of the playable transition.

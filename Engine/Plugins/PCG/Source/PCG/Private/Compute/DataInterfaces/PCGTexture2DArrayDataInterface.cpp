@@ -239,7 +239,7 @@ void UPCGTexture2DArrayDataProvider::InitializeFromDataCollection(UPCGDataBindin
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Unsupported data type encountered by Texture2DArray data interface: '%s'"), TaggedData.Data ? *TaggedData.Data->GetName() : TEXT("NULL"));
+			UE_LOGF(LogPCG, Error, "Unsupported data type encountered by Texture2DArray data interface: '%ls'", TaggedData.Data ? *TaggedData.Data->GetName() : TEXT("NULL"));
 		}
 	}
 }
@@ -268,7 +268,7 @@ bool FPCGTexture2DArrayDataProviderProxy::IsValid(FValidationData const& InValid
 {
 	if (!Data.BindingInfo.IsValid())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGTexture2DArrayDataProviderProxy invalid due to invalid texture binding."));
+		UE_LOGF(LogPCG, Warning, "FPCGTexture2DArrayDataProviderProxy invalid due to invalid texture binding.");
 		return false;
 	}
 
@@ -378,7 +378,7 @@ void FPCGTexture2DArrayDataProviderProxy::ExportTextureUAV(TRefCountPtr<IPooledR
 		UPCGTexture2DArrayDataProvider* DataProvider = Data.WeakDataProvider_GT.Get();
 		if (!DataProvider)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGTexture2DArrayDataProvider object to pass back buffer handle."));
+			UE_LOGF(LogPCG, Error, "Could not resolve UPCGTexture2DArrayDataProvider object to pass back buffer handle.");
 			return;
 		}
 

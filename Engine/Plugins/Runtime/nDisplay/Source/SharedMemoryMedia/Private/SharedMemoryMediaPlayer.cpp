@@ -71,7 +71,7 @@ bool FSharedMemoryMediaPlayer::Open(const FString& Url, const IMediaOptions* Opt
 
 		if (!PlatformData.IsValid())
 		{
-			UE_LOG(LogSharedMemoryMedia, Error, TEXT("Unfortunately, SharedMemoryMedia doesn't support the current RHI type '%s'"),
+			UE_LOGF(LogSharedMemoryMedia, Error, "Unfortunately, SharedMemoryMedia doesn't support the current RHI type '%ls'",
 				*FSharedMemoryMediaPlatformFactory::GetRhiTypeString(RhiInterfaceType));
 			Close();
 			return true;
@@ -88,7 +88,7 @@ bool FSharedMemoryMediaPlayer::Open(const FString& Url, const IMediaOptions* Opt
 
 		if (!UniqueName.Len())
 		{
-			UE_LOG(LogSharedMemoryMedia, Error, TEXT("SharedMemoryMediaSource must have a UniqueName that is not empty, and should match the MediaOutput's UniqueName"));
+			UE_LOGF(LogSharedMemoryMedia, Error, "SharedMemoryMediaSource must have a UniqueName that is not empty, and should match the MediaOutput's UniqueName");
 			Close();
 			return true;
 		}
@@ -240,14 +240,14 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 
 			if (SharedMemory[MemIdx])
 			{
-				UE_LOG(LogSharedMemoryMedia, Verbose, TEXT("Opened SharedMemory named '%s'"), *SharedMemoryRegionName);
+				UE_LOGF(LogSharedMemoryMedia, Verbose, "Opened SharedMemory named '%ls'", *SharedMemoryRegionName);
 
 				FSharedMemoryMediaFrameMetadata* Data = static_cast<FSharedMemoryMediaFrameMetadata*>(SharedMemory[MemIdx]->GetAddress());
 				check(Data);
 			}
 			else
 			{
-				UE_LOG(LogSharedMemoryMedia, Warning, TEXT("Could not open SharedMemory named '%s'"), *SharedMemoryRegionName);
+				UE_LOGF(LogSharedMemoryMedia, Warning, "Could not open SharedMemory named '%ls'", *SharedMemoryRegionName);
 			}
 		}
 
@@ -340,7 +340,7 @@ void FSharedMemoryMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan Timecode
 		// Guid of zero is not valid
 		if (SharedGpuTextureGuid == UE::SharedMemoryMedia::ZeroGuid)
 		{
-			UE_LOG(LogSharedMemoryMedia, Warning, TEXT("Invalid zero guid"));
+			UE_LOGF(LogSharedMemoryMedia, Warning, "Invalid zero guid");
 			continue;
 		}
 
@@ -567,7 +567,7 @@ bool FSharedMemoryMediaPlayer::DetermineNextSourceFrameGenlockMode(uint64 FrameN
 	// If our frame number seems far from what is in the buffers, reset our state
 	if (MinDistanceFromLastPicked > 2)
 	{
-		UE_LOG(LogSharedMemoryMedia, Warning, TEXT("SharedMemoryMedia: In genlock mode, the sender's frame count seems to have reset to earlier than %u"),
+		UE_LOGF(LogSharedMemoryMedia, Warning, "SharedMemoryMedia: In genlock mode, the sender's frame count seems to have reset to earlier than %u",
 			State.LastSourceFrameNumberPicked);
 
 		State.Reset();
@@ -642,7 +642,7 @@ bool FSharedMemoryMediaPlayer::DetermineNextSourceFrameFreerunMode(uint64 FrameN
 	{
 		// We have picked in the past a frame number higher than the highest in the buffers.
 		// This is unexpected, something may have happened to our source.
-		UE_LOG(LogSharedMemoryMedia, Warning, TEXT("SharedMemoryMedia: In freerun mode, the sender's frame count seems to have reset from %u to %u."),
+		UE_LOGF(LogSharedMemoryMedia, Warning, "SharedMemoryMedia: In freerun mode, the sender's frame count seems to have reset from %u to %u.",
 			State.LastSourceFrameNumberPicked, HighestFrameNumber);
 
 		OutExpectedFrameNumber = LowestFrameNumber;
@@ -714,8 +714,8 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 	// We only allow this function to run once per frame.
 	if (LastFrameNumberThatUpdatedJustInTime == GFrameCounterRenderThread)
 	{
-		UE_LOG(LogSharedMemoryMedia, Verbose, 
-			TEXT("FSharedMemoryMediaPlayer '%s' JustInTimeSampleRender called more than once in GFrameCounterRenderThread %llu"),
+		UE_LOGF(LogSharedMemoryMedia, Verbose, 
+			"FSharedMemoryMediaPlayer '%ls' JustInTimeSampleRender called more than once in GFrameCounterRenderThread %llu",
 			*UniqueName, GFrameCounterRenderThread
 		);
 
@@ -724,7 +724,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 
 	LastFrameNumberThatUpdatedJustInTime = GFrameCounterRenderThread;
 
-	UE_LOG(LogSharedMemoryMedia, VeryVerbose, TEXT("FSharedMemoryMediaPlayer '%s' JustInTimeSampleRender called for GFrameCounterRenderThread %llu"), 
+	UE_LOGF(LogSharedMemoryMedia, VeryVerbose, "FSharedMemoryMediaPlayer '%ls' JustInTimeSampleRender called for GFrameCounterRenderThread %llu", 
 		*UniqueName, GFrameCounterRenderThread
 	);
 
@@ -786,7 +786,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 						{
 							if (SenderMetadata.FrameNumber > ExpectedFrameNumber)
 							{
-								UE_LOG(LogSharedMemoryMedia, Warning, TEXT("Using too recent frame. Expected %u and used %u"), 
+								UE_LOGF(LogSharedMemoryMedia, Warning, "Using too recent frame. Expected %u and used %u", 
 									ExpectedFrameNumber, SenderMetadata.FrameNumber);
 							}
 
@@ -798,7 +798,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 
 					if ((FPlatformTime::Seconds() - StartTimeSeconds) > TimeoutSeconds)
 					{
-						UE_LOG(LogSharedMemoryMedia, Warning, TEXT("FSharedMemoryMediaPlayer timed out waiting for ExpectedFrameNumber %u for frame %llu, only saw up to frame %u"),
+						UE_LOGF(LogSharedMemoryMedia, Warning, "FSharedMemoryMediaPlayer timed out waiting for ExpectedFrameNumber %u for frame %llu, only saw up to frame %u",
 							ExpectedFrameNumber, FrameNumber, SenderMetadata.FrameNumber);
 
 						// Note: It would be desirable to stop the copy texture from happening, but at this point it has already been enqueued.
@@ -817,7 +817,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 	// But first wait for the fence to be cleared, in case it hasn't (which is not usual).
 	if (bFrameAckFenceBusy[SharedMemoryIdx])
 	{
-		UE_LOG(LogSharedMemoryMedia, Warning, TEXT("bFrameAckFenceBusy[%d] was busy for ExpectedFrameNumber %d"),
+		UE_LOGF(LogSharedMemoryMedia, Warning, "bFrameAckFenceBusy[%d] was busy for ExpectedFrameNumber %d",
 			SharedMemoryIdx, ExpectedFrameNumber);
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(SharedMemMediaWaitForFrameAckFenceBusyToClear);
@@ -839,7 +839,7 @@ void FSharedMemoryMediaPlayer::JustInTimeSampleRender(FRHICommandListImmediate& 
 	}
 	else
 	{
-		UE_LOG(LogSharedMemoryMedia, Error, TEXT("SharedCrossGpuTextures[%d] was unexpectedly invalid"), SharedMemoryIdx);
+		UE_LOGF(LogSharedMemoryMedia, Error, "SharedCrossGpuTextures[%d] was unexpectedly invalid", SharedMemoryIdx);
 	}
 
 	// Write gpu fence to indicate we're done with the shared cross gpu texture

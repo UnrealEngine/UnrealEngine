@@ -41,7 +41,7 @@ bool FMetaHumanAuthoringObjects::FindObject(FString& InOutObjectPath, bool& bOut
 	// File name should be a "mounted" name that starts with a plugin name, ie /MetaHuman/Whatever
 	if (!InOutObjectPath.StartsWith(TEXT("/")))
 	{
-		UE_LOG(LogCore, Warning, TEXT("Object path not in expected format: %s"), *InOutObjectPath);
+		UE_LOGF(LogCore, Warning, "Object path not in expected format: %ls", *InOutObjectPath);
 		bOutWasFound = false;
 		bOutHasMoved = false;
 		return false;
@@ -51,7 +51,7 @@ bool FMetaHumanAuthoringObjects::FindObject(FString& InOutObjectPath, bool& bOut
 	int32 Index = InOutObjectPath.Find(TEXT("/"), ESearchCase::IgnoreCase, ESearchDir::FromStart, 1);
 	if (Index == -1)
 	{
-		UE_LOG(LogCore, Warning, TEXT("Object path not in expected format: %s"), *InOutObjectPath);
+		UE_LOGF(LogCore, Warning, "Object path not in expected format: %ls", *InOutObjectPath);
 		bOutWasFound = false;
 		bOutHasMoved = false;
 		return false;

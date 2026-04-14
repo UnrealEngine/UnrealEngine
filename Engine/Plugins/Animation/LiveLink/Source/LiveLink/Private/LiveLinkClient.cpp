@@ -200,7 +200,7 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, FLiv
 			}
 			else
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Rebroadcaster doesn't exist, but was requested and failed"));
+				UE_LOGF(LogLiveLink, Warning, "Rebroadcaster doesn't exist, but was requested and failed");
 			}
 		}
 	}
@@ -407,7 +407,7 @@ void FLiveLinkClient::Shutdown()
 			if (FPlatformTime::Seconds() - StartShutdownSeconds > Timeout)
 			{
 				bContinue = false;
-				UE_LOG(LogLiveLink, Warning, TEXT("Force shutdown LiveLink after %f seconds. One or more sources refused to shutdown."), Timeout);
+				UE_LOGF(LogLiveLink, Warning, "Force shutdown LiveLink after %f seconds. One or more sources refused to shutdown.", Timeout);
 			}
 		}
 	}
@@ -480,7 +480,7 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 			}
 			else
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Rebroadcaster doesn't exist, but was requested and failed"));
+				UE_LOGF(LogLiveLink, Warning, "Rebroadcaster doesn't exist, but was requested and failed");
 			}
 		}
 	}
@@ -1324,7 +1324,7 @@ void FLiveLinkClient::PushSubjectFrameData_Internal(FPendingSubjectFrame&& Subje
 						if (SubjectItem.GetLiveSubject()->EvaluateFrameAtWorldTime(SubjectFrameData.FrameData.GetBaseData()->WorldTime.GetSourceTime(), SubjectItem.GetLinkSettings()->Role, ChildData))
 						{
 							const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameData.GetBaseData()->MetaData.SceneTime.Rate);
-							UE_LOG(LogLiveLink, Verbose, TEXT("LiveLinkHub Parent (%s) - Child '%s' adding frame with Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), *SubjectItem.Key.SubjectName.ToString(), *FrameTC.ToString(), FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameData.GetBaseData()->WorldTime.GetOffset(), FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
+							UE_LOGF(LogLiveLink, Verbose, "LiveLinkHub Parent (%ls) - Child '%ls' adding frame with Timecode:[%ls.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f", *SubjectKey.SubjectName.ToString(), *SubjectItem.Key.SubjectName.ToString(), *FrameTC.ToString(), FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameData.GetBaseData()->WorldTime.GetOffset(), FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 
 							ChildData.FrameData.GetBaseData()->MetaData.SceneTime = FrameData.GetBaseData()->MetaData.SceneTime;
 							ChildData.FrameData.GetBaseData()->MetaData.SceneTime.Rate = FrameData.GetBaseData()->MetaData.SceneTime.Rate;
@@ -1452,7 +1452,7 @@ void FLiveLinkClient::PauseSubject_AnyThread(FLiveLinkSubjectName SubjectName)
 
 			if (!IsSubjectValid(SubjectName))
 			{
-				UE_LOG(LogLiveLink, Warning, TEXT("Could not pause subject %s since it's not in a valid state."), *SubjectName.ToString());
+				UE_LOGF(LogLiveLink, Warning, "Could not pause subject %ls since it's not in a valid state.", *SubjectName.ToString());
 				return;
 			}
 
@@ -1924,7 +1924,7 @@ bool FLiveLinkClient::EvaluateFrame_AnyThread(FLiveLinkSubjectName InSubjectName
 	}
 	else
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' is not enabled or doesn't exist"), *InSubjectName.ToString());
+		UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' is not enabled or doesn't exist", *InSubjectName.ToString());
 	}
 
 	return bResult;
@@ -1966,7 +1966,7 @@ bool FLiveLinkClient::EvaluateFrameAtWorldTime_AnyThread(FLiveLinkSubjectName In
 	}
 	else
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' is not enabled or doesn't exist"), *InSubjectName.ToString());
+		UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' is not enabled or doesn't exist", *InSubjectName.ToString());
 	}
 
 	return bResult;
@@ -2010,7 +2010,7 @@ bool FLiveLinkClient::EvaluateFrameAtSceneTime_AnyThread(FLiveLinkSubjectName In
 	}
 	else
 	{
-		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' is not enabled or doesn't exist"), *InSubjectName.ToString());
+		UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' is not enabled or doesn't exist", *InSubjectName.ToString());
 	}
 
 	return bResult;

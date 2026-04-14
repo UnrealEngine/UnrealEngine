@@ -420,7 +420,7 @@ void UStateTreeComponent::OnGameplayTaskInitialized(UGameplayTask& Task)
 		// this means that the task has either been created without specifying 
 		// UAITask::OwnerController's value (like via BP's Construct Object node)
 		// or it has been created in C++ with inappropriate function
-		UE_LOG(LogStateTree, Error, TEXT("Missing AIController in AITask %s"), *AITask->GetName());
+		UE_LOGF(LogStateTree, Error, "Missing AIController in AITask %ls", *AITask->GetName());
 	}
 }
 

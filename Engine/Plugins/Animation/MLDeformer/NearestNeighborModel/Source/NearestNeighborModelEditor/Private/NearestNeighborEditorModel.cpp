@@ -156,7 +156,7 @@ namespace UE::NearestNeighborModel
 		const int32 NumBasis = NearestNeighborModel->GetTotalNumBasis();
 		if (NumFrames <= NumBasis)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Training frames (%d) must be greater than the number of basis (%d)"), NumFrames, NumBasis);
+			UE_LOGF(LogNearestNeighborModel, Error, "Training frames (%d) must be greater than the number of basis (%d)", NumFrames, NumBasis);
 			return ETrainingResult::FailPythonError;
 		}
 		return TrainModel<UNearestNeighborTrainingModel>(this);
@@ -517,7 +517,7 @@ namespace UE::NearestNeighborModel
 		}
 		if (!IsReadyForTraining())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Model is not ready for training. Please check if training data is not empty or reload MLDeformer editor."));
+			UE_LOGF(LogNearestNeighborModel, Error, "Model is not ready for training. Please check if training data is not empty or reload MLDeformer editor.");
 			return EOpFlag::Error;
 		}
 		UpdateResult |= UpdateNearestNeighborData();
@@ -545,7 +545,7 @@ namespace UE::NearestNeighborModel
 		}
 		else
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Morph target set is empty"));
+			UE_LOGF(LogNearestNeighborModel, Error, "Morph target set is empty");
 			UpdateResult |= EOpFlag::Error;
 		}
 		SetDefaultDeformerGraphIfNeeded();
@@ -593,7 +593,7 @@ namespace UE::NearestNeighborModel
 
 		if (!NearestNeighborModel->GetOptimizedNetwork().IsValid())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Network is empty. Please (re-)train model."));
+			UE_LOGF(LogNearestNeighborModel, Error, "Network is empty. Please (re-)train model.");
 			return EOpFlag::Error;
 		}
 	
@@ -601,7 +601,7 @@ namespace UE::NearestNeighborModel
 		const int32 NumBasis = NearestNeighborModel->GetTotalNumBasis();
 		if (NumNetworkWeights != NumBasis)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Network output dimension %d does not equal to total number of basis %d. Network needs to be re-trained."), NumNetworkWeights, NumBasis);
+			UE_LOGF(LogNearestNeighborModel, Error, "Network output dimension %d does not equal to total number of basis %d. Network needs to be re-trained.", NumNetworkWeights, NumBasis);
 			return EOpFlag::Error;
 		}
 
@@ -617,12 +617,12 @@ namespace UE::NearestNeighborModel
 		}
 		if (!IsTrained())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Network is not trained. Nearest neighbor data cannot be updated."));
+			UE_LOGF(LogNearestNeighborModel, Error, "Network is not trained. Nearest neighbor data cannot be updated.");
 			return EOpFlag::Error;
 		}
 		if (NearestNeighborModel->GetNumNetworkOutputs() != NearestNeighborModel->GetTotalNumBasis())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Network output dimension %d does not equal to total number of basis %d. Please re-train network."), NearestNeighborModel->GetNumNetworkOutputs(), NearestNeighborModel->GetTotalNumBasis());
+			UE_LOGF(LogNearestNeighborModel, Error, "Network output dimension %d does not equal to total number of basis %d. Please re-train network.", NearestNeighborModel->GetNumNetworkOutputs(), NearestNeighborModel->GetTotalNumBasis());
 			return EOpFlag::Error;
 		}
 		
@@ -649,27 +649,27 @@ namespace UE::NearestNeighborModel
 		const int32 NumBaseMeshVerts = Model->GetNumBaseMeshVerts();
 		if (!SkelMesh || NumBaseMeshVerts == 0)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("SkeletalMesh is empty. No morph targets are generated"));
+			UE_LOGF(LogNearestNeighborModel, Error, "SkeletalMesh is empty. No morph targets are generated");
 			return EOpFlag::Error;
 		}
 	
 		if (Model->GetVertexMap().IsEmpty())
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("VertexMap of the skeletal mesh is empty. No morph targets are generated"));
+			UE_LOGF(LogNearestNeighborModel, Error, "VertexMap of the skeletal mesh is empty. No morph targets are generated");
 			return EOpFlag::Error;
 		}
 	
 		const int32 NumSections = NearestNeighborModel->GetNumSections();
 		if (NumSections == 0)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("There are no cloth sections. No morph targets are generated"));
+			UE_LOGF(LogNearestNeighborModel, Error, "There are no cloth sections. No morph targets are generated");
 			return EOpFlag::Error;
 		}
 	
 		const int32 NumImportedModelVerts = FMath::Max(NearestNeighborModel->GetVertexMap()) + 1;
 		if (NumImportedModelVerts != NumBaseMeshVerts)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("Vertex count mismatch: imported model of SkeletalMesh has %d vertices and cached SkeletalMesh has %d vertices"), NumImportedModelVerts, NumBaseMeshVerts);
+			UE_LOGF(LogNearestNeighborModel, Error, "Vertex count mismatch: imported model of SkeletalMesh has %d vertices and cached SkeletalMesh has %d vertices", NumImportedModelVerts, NumBaseMeshVerts);
 			return EOpFlag::Error;
 		}
 	
@@ -688,7 +688,7 @@ namespace UE::NearestNeighborModel
 			TConstArrayView<float> VertexWeights = Section.GetVertexWeights();
 			if (VertexMap.IsEmpty())
 			{
-				UE_LOG(LogNearestNeighborModel, Warning, TEXT("Section %d has empty vertex map. No morph targets are generated for this section"), SectionIndex);
+				UE_LOGF(LogNearestNeighborModel, Warning, "Section %d has empty vertex map. No morph targets are generated for this section", SectionIndex);
 				Result |= EOpFlag::Warning;
 				continue;
 			}
@@ -727,7 +727,7 @@ namespace UE::NearestNeighborModel
 			}
 			if (!Section.IsReadyForInference())
 			{
-				UE_LOG(LogNearestNeighborModel, Warning, TEXT("Section %d is not ready for inference. No morph targets are generated for this section"), SectionIndex);
+				UE_LOGF(LogNearestNeighborModel, Warning, "Section %d is not ready for inference. No morph targets are generated for this section", SectionIndex);
 				Result |= EOpFlag::Warning;
 				continue;
 			}
@@ -747,7 +747,7 @@ namespace UE::NearestNeighborModel
 	
 		if (Deltas.Num() == 0)
 		{
-			UE_LOG(LogNearestNeighborModel, Error, TEXT("All sections are empty. No morph targets are generated."));
+			UE_LOGF(LogNearestNeighborModel, Error, "All sections are empty. No morph targets are generated.");
 			return EOpFlag::Error;
 		}
 

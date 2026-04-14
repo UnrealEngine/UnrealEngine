@@ -166,7 +166,7 @@ namespace Metasound::Engine
 		}
 #endif // WITH_EDITOR
 
-		UE_LOG(LogMetaSound, Log, TEXT("MetaSound Engine Initialized"));
+		UE_LOGF(LogMetaSound, Log, "MetaSound Engine Initialized");
 	}
 
 	void FModule::FModule::ShutdownModule()

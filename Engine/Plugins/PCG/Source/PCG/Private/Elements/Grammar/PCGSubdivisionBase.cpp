@@ -167,7 +167,7 @@ PCGGrammar::FTokenizedGrammar PCGSubdivisionBase::GetTokenizedGrammar(FPCGContex
 				PCGLog::LogWarningOnGraph(Log.Message, InContext);
 				break;
 			default:
-				UE_LOG(LogPCG, Log, TEXT("%s"), *Log.Message.ToString());
+				UE_LOGF(LogPCG, Log, "%ls", *Log.Message.ToString());
 				break;
 			}
 		}

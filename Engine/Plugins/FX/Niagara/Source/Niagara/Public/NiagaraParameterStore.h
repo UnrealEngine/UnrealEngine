@@ -749,7 +749,7 @@ inline void FNiagaraParameterStoreBinding::Empty(FNiagaraParameterStore* DestSto
 {
 	if (DestStore)
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("Remove Src Binding: Src: 0x%p - Dst: 0x%p"), SrcStore, DestStore);
+		//UE_LOGF(LogNiagara, Log, "Remove Src Binding: Src: 0x%p - Dst: 0x%p", SrcStore, DestStore);
 		DestStore->GetSourceParameterStores().RemoveSingleSwap(SrcStore, EAllowShrinking::No);
 	}
 	DestStore = nullptr;
@@ -765,7 +765,7 @@ inline bool FNiagaraParameterStoreBinding::Initialize(FNiagaraParameterStore* De
 
 	if (BindParameters(DestStore, SrcStore, BoundParameters))
 	{
-		//UE_LOG(LogNiagara, Log, TEXT("Add Src Binding: Src: 0x%p - Dst: 0x%p"), SrcStore, DestStore);
+		//UE_LOGF(LogNiagara, Log, "Add Src Binding: Src: 0x%p - Dst: 0x%p", SrcStore, DestStore);
 		DestStore->GetSourceParameterStores().AddUnique(SrcStore);
 		return true;
 	}

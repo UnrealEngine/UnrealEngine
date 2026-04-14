@@ -579,8 +579,8 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSolver::CreateBody(
 	ImmediatePhysics::FActorHandle* ActorHandle = Simulation->CreateActor(MoveTemp(ActorSetup));
 	if (!ActorHandle)
 	{
-		UE_LOG(LogRigPhysics, Warning,
-			TEXT("Unable to create body %s"), *BodyName.ToString());
+		UE_LOGF(LogRigPhysics, Warning,
+			"Unable to create body %ls", *BodyName.ToString());
 		return nullptr;
 	}
 
@@ -937,8 +937,8 @@ void FRigPhysicsSolver::InstantiateControls(
 
 				if (!ControlRecord.JointHandle)
 				{
-					UE_LOG(LogRigPhysics, Warning,
-						TEXT("Unable to create control constraint for %s"), 
+					UE_LOGF(LogRigPhysics, Warning,
+						"Unable to create control constraint for %ls", 
 						*ControlComponent->GetKey().ToString());
 				}
 
@@ -1397,12 +1397,12 @@ void FRigPhysicsSolver::CheckForResetsPrePhysics(
 	{
 		if (HighestSpeedSq > SpeedThresholdForResetSquared)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Speed %f triggered reset"),
+			UE_LOGF(LogRigPhysics, Log, "Speed %f triggered reset",
 				FMath::Sqrt(HighestSpeedSq));
 		}
 		if (HighestAccelerationSq > AccelerationThresholdForResetSquared)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Acceleration %f triggered reset"),
+			UE_LOGF(LogRigPhysics, Log, "Acceleration %f triggered reset",
 				FMath::Sqrt(HighestAccelerationSq));
 		}
 		SolverComponent.TrackInputCounter = FMath::Max(SolverComponent.TrackInputCounter, 3);
@@ -1450,7 +1450,7 @@ void FRigPhysicsSolver::UpdatePrePhysics(
 
 	if (SolverComponent.TrackInputCounter > 0)
 	{
-		UE_LOG(LogRigPhysics, Log, TEXT("Forcing tracking (counter = %d) of input"), 
+		UE_LOGF(LogRigPhysics, Log, "Forcing tracking (counter = %d) of input", 
 			SolverComponent.TrackInputCounter);
 	}
 
@@ -1737,7 +1737,7 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 	{
 		if (HighestPosition > 0)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Position %f triggered teleport - resetting pose"),
+			UE_LOGF(LogRigPhysics, Log, "Position %f triggered teleport - resetting pose",
 				HighestPosition);
 		}
 		// Avoid cached transforms being used in controls by bumping the update counter. 
@@ -1748,7 +1748,7 @@ void FRigPhysicsSolver::UpdatePostPhysics(
 
 		// If we found something invalid then we force the simulation to be as good as we can make it,
 		// and we don't write back to the hierarchy.
-		UE_LOG(LogRigPhysics, Log, TEXT("Resetting state to input pose"));
+		UE_LOGF(LogRigPhysics, Log, "Resetting state to input pose");
 		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
 			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;

@@ -39,7 +39,7 @@ EPlatformCryptoResult FSHA256HasherOpenSSL::Init()
 {
 	if (Inner->State == FImplDetails::EState::ReadyNeedsFinalize)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FSHA256Hasher::Init was called while there was still a digest being computed."));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FSHA256Hasher::Init was called while there was still a digest being computed.");
 		return EPlatformCryptoResult::Failure;
 	}
 	if (Inner->State == FImplDetails::EState::Ready)
@@ -56,7 +56,7 @@ EPlatformCryptoResult FSHA256HasherOpenSSL::Update(const TArrayView<const uint8>
 {
 	if (Inner->State == FImplDetails::EState::NeedsInit)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FSHA256Hasher::Update was called after the hasher was finalized without first calling Init"));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FSHA256Hasher::Update was called after the hasher was finalized without first calling Init");
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -69,12 +69,12 @@ EPlatformCryptoResult FSHA256HasherOpenSSL::Finalize(const TArrayView<uint8> Out
 {
 	if (Inner->State == FImplDetails::EState::NeedsInit)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FSHA256Hasher::Finalize was called after the hasher was finalized without first calling Init"));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FSHA256Hasher::Finalize was called after the hasher was finalized without first calling Init");
 		return EPlatformCryptoResult::Failure;
 	}
 	if (OutDataBuffer.Num() < (int32)OutputByteLength)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FSHA256Hasher::Finalize called with a buffer that is too small"));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FSHA256Hasher::Finalize called with a buffer that is too small");
 		return EPlatformCryptoResult::Failure;
 	}
 
@@ -233,14 +233,14 @@ TOptional<FCryptoKeyPair> FCryptoKeyGeneratorOpenSSL::GenerateEd25519() const
 	const FScopedEvpPKeyContext Context(EVP_PKEY_ED25519);
 	if (!Context.Get())
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to allocates public key algorithm context"));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Error, "CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to allocates public key algorithm context");
 		return Result;
 	}
 
 	int ErrCode = EVP_PKEY_keygen_init(Context.Get());
 	if (ErrCode != 1)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to initialize a public key algorithm context. ErrCode=[%d]"), ErrCode);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Error, "CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to initialize a public key algorithm context. ErrCode=[%d]", ErrCode);
 		return Result;
 	}
 
@@ -255,7 +255,7 @@ TOptional<FCryptoKeyPair> FCryptoKeyGeneratorOpenSSL::GenerateEd25519() const
 	ErrCode = EVP_PKEY_keygen(Context.Get(), &PvtKey);
 	if (ErrCode != 1)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to generate keys. ErrCode=[%d]"), ErrCode);
+		UE_LOGF(LogPlatformCryptoOpenSSL, Error, "CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to generate keys. ErrCode=[%d]", ErrCode);
 		return Result;
 	}
 
@@ -265,7 +265,7 @@ TOptional<FCryptoKeyPair> FCryptoKeyGeneratorOpenSSL::GenerateEd25519() const
 	ErrCode = EVP_PKEY_get_raw_private_key(PvtKey, KeyPair.PrivateKey.GetData(), &PrivateKeyLen);
 	if (ErrCode != 1)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to get private key. ErrCode=[%d] PrivateKeyLen=[%llu]"), ErrCode, static_cast<uint64_t>(PrivateKeyLen));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Error, "CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to get private key. ErrCode=[%d] PrivateKeyLen=[%llu]", ErrCode, static_cast<uint64_t>(PrivateKeyLen));
 		return Result;
 	}
 
@@ -274,7 +274,7 @@ TOptional<FCryptoKeyPair> FCryptoKeyGeneratorOpenSSL::GenerateEd25519() const
 	ErrCode = EVP_PKEY_get_raw_public_key(PvtKey, KeyPair.PublicKey.GetData(), &PublicKeyLen);
 	if (ErrCode != 1)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Error, TEXT("CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to get public key. ErrCode=[%d] PublicKeyLen=[%llu]"), ErrCode, static_cast<uint64_t>(PublicKeyLen));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Error, "CryptoKeyGeneratorOpenSSL::GenerateEd25519. Unable to get public key. ErrCode=[%d] PublicKeyLen=[%llu]", ErrCode, static_cast<uint64_t>(PublicKeyLen));
 		return Result;
 	}
 
@@ -562,8 +562,8 @@ bool FEncryptionContextOpenSSL::DigestVerify_RS256(const TArrayView<const uint8>
 
 	if (VerifyResult != 1)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Error,
-			TEXT("[FEncryptionContextOpenSSL::DigestVerify_RS256] Signature is invalid: (%u): %s."),
+		UE_LOGF(LogPlatformCryptoOpenSSL, Error,
+			"[FEncryptionContextOpenSSL::DigestVerify_RS256] Signature is invalid: (%u): %ls.",
 				ERR_get_error(), UTF8_TO_TCHAR(ERR_error_string(ERR_get_error(), nullptr)));
 	}
 
@@ -575,7 +575,7 @@ bool FEncryptionContextOpenSSL::GenerateKey_RSA(const int32 InNumKeyBits, TArray
 {
 	if (InNumKeyBits % 8 != 0)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Warning, TEXT("FEncryptionContextOpenSSL::GenerateKey_RSA failed because InNumKeyBits is not divisible by 8."));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Warning, "FEncryptionContextOpenSSL::GenerateKey_RSA failed because InNumKeyBits is not divisible by 8.");
 		return false;
 	}
 
@@ -743,16 +743,16 @@ bool FEncryptionContextOpenSSL::CalcSHA256(const TArrayView<const uint8> Source,
 
 	if (Hasher.Init() != EPlatformCryptoResult::Success)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Verbose,
-			TEXT("[FEncryptionContextOpenSSL::CalcSHA256] Failed to create SHA256Hasher."));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Verbose,
+			"[FEncryptionContextOpenSSL::CalcSHA256] Failed to create SHA256Hasher.");
 
 		return false;
 	}
 
 	if (Hasher.Update(Source) != EPlatformCryptoResult::Success)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Verbose,
-			TEXT("[FEncryptionContextOpenSSL::CalcSHA256] Failed to update SHA256Hasher."));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Verbose,
+			"[FEncryptionContextOpenSSL::CalcSHA256] Failed to update SHA256Hasher.");
 
 		return false;
 	}
@@ -762,8 +762,8 @@ bool FEncryptionContextOpenSSL::CalcSHA256(const TArrayView<const uint8> Source,
 
 	if (Hasher.Finalize(OutHash) != EPlatformCryptoResult::Success)
 	{
-		UE_LOG(LogPlatformCryptoOpenSSL, Verbose,
-			TEXT("[FEncryptionContextOpenSSL::CalcSHA256] Failed to finalize SHA256Hasher."));
+		UE_LOGF(LogPlatformCryptoOpenSSL, Verbose,
+			"[FEncryptionContextOpenSSL::CalcSHA256] Failed to finalize SHA256Hasher.");
 
 		return false;
 	}

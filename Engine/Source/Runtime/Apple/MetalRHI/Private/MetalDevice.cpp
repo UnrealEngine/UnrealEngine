@@ -177,7 +177,7 @@ MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 		case PT_PointList:
 			return MTL::PrimitiveTopologyClassPoint;
 		default:
-			UE_LOG(LogMetal, Fatal, TEXT("Unsupported primitive topology %d"), (int32)PrimitiveType);
+			UE_LOGF(LogMetal, Fatal, "Unsupported primitive topology %d", (int32)PrimitiveType);
 			return MTL::PrimitiveTopologyClassTriangle;
 	}
 }
@@ -195,7 +195,7 @@ FMetalDevice* FMetalDevice::CreateDevice()
 	if (!Device)
 	{
 		static const FText UnsupportedMetal = NSLOCTEXT("MetalRHI", "UnsupportedMetal", "The graphics card in this Mac doesn't support Metal graphics technology, which is required to run this application. The application will now exit.");
-		UE_LOG(LogMetal, Log, TEXT("%s"), *UnsupportedMetal.ToString());
+		UE_LOGF(LogMetal, Log, "%ls", *UnsupportedMetal.ToString());
 		FMessageDialog::Open(EAppMsgType::Ok, UnsupportedMetal); 
 		FPlatformMisc::RequestExit(true, TEXT("FMetalDynamicRHI::FMetalDynamicRHI.UnsupportedMetal"));
 	}
@@ -203,7 +203,7 @@ FMetalDevice* FMetalDevice::CreateDevice()
 	else if(!Device->supportsFamily(MTL::GPUFamilyApple7))
 	{
 		static const FText UnsupportedIntelMac = NSLOCTEXT("MetalRHI", "UnsupportedIntelMac", "Rendering support for Intel based Mac has been removed in this version of the engine.");
-		UE_LOG(LogMetal, Log, TEXT("%s"), *UnsupportedIntelMac.ToString());
+		UE_LOGF(LogMetal, Log, "%ls", *UnsupportedIntelMac.ToString());
 		FMessageDialog::Open(EAppMsgType::Ok, UnsupportedIntelMac); 
 		FPlatformMisc::RequestExit(true, TEXT("FMetalDynamicRHI::FMetalDynamicRHI.UnsupportedIntelMac"));
 	}
@@ -556,7 +556,7 @@ bool FMetalDevice::ValidateIsInactiveBuffer(MTL::Buffer* Buffer, const NS::Range
                     continue;
                 }
                 
-                UE_LOG(LogMetal, Error, TEXT("ValidateIsInactiveBuffer failed on overlapping ranges ({%d, %d} vs {%d, %d}) of buffer %p."), (uint32)Range.location, (uint32)Range.length, (uint32)DestRange.location, (uint32)DestRange.length, Buffer);
+                UE_LOGF(LogMetal, Error, "ValidateIsInactiveBuffer failed on overlapping ranges ({%d, %d} vs {%d, %d}) of buffer %p.", (uint32)Range.location, (uint32)Range.length, (uint32)DestRange.location, (uint32)DestRange.length, Buffer);
                 return false;
             }
         }

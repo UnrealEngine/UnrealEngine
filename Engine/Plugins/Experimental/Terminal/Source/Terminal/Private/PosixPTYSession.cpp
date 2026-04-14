@@ -44,7 +44,7 @@ bool FPosixPTYSession::Create(const FString& ShellPath, const FString& WorkingDi
 
 	if (ChildPid < 0)
 	{
-		UE_LOG(LogTerminal, Error, TEXT("forkpty() failed with errno %d."), errno);
+		UE_LOGF(LogTerminal, Error, "forkpty() failed with errno %d.", errno);
 		return false;
 	}
 
@@ -101,7 +101,7 @@ bool FPosixPTYSession::Create(const FString& ShellPath, const FString& WorkingDi
 	ProcessId = ChildPid;
 	bAlive = MakeShared<TAtomic<bool>>(true);
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("Resolved shell path: %s (requested: %s). Terminal size: %dx%d. PID: %d."),
+	UE_LOGF(LogTerminal, VeryVerbose, "Resolved shell path: %ls (requested: %ls). Terminal size: %dx%d. PID: %d.",
 		*ShellPath, ShellPath.IsEmpty() ? TEXT("<default>") : *ShellPath, Columns, Rows, static_cast<int32>(ProcessId));
 
 	// Start the background reader thread.
@@ -111,12 +111,12 @@ bool FPosixPTYSession::Create(const FString& ShellPath, const FString& WorkingDi
 
 	if (!ReaderThread)
 	{
-		UE_LOG(LogTerminal, Error, TEXT("Failed to create reader thread for shell PID %d."), static_cast<int32>(ProcessId));
+		UE_LOGF(LogTerminal, Error, "Failed to create reader thread for shell PID %d.", static_cast<int32>(ProcessId));
 		Shutdown();
 		return false;
 	}
 
-	UE_LOG(LogTerminal, Display, TEXT("Terminal session created with shell PID %d."), static_cast<int32>(ProcessId));
+	UE_LOGF(LogTerminal, Display, "Terminal session created with shell PID %d.", static_cast<int32>(ProcessId));
 	return true;
 }
 
@@ -156,14 +156,14 @@ void FPosixPTYSession::Shutdown()
 		pid_t Result = waitpid(ProcessId, &Status, WNOHANG);
 		if (Result < 0)
 		{
-			UE_LOG(LogTerminal, Warning, TEXT("Shutdown: waitpid(%d) failed (errno %d)."), static_cast<int32>(ProcessId), errno);
+			UE_LOGF(LogTerminal, Warning, "Shutdown: waitpid(%d) failed (errno %d).", static_cast<int32>(ProcessId), errno);
 		}
 		else if (Result == 0)
 		{
 			// Child still running  - send SIGHUP then SIGKILL.
 			if (kill(ProcessId, SIGHUP) != 0)
 			{
-				UE_LOG(LogTerminal, Warning, TEXT("Shutdown: kill(%d, SIGHUP) failed (errno %d)."), static_cast<int32>(ProcessId), errno);
+				UE_LOGF(LogTerminal, Warning, "Shutdown: kill(%d, SIGHUP) failed (errno %d).", static_cast<int32>(ProcessId), errno);
 			}
 			usleep(100000); // 100ms grace period.
 			Result = waitpid(ProcessId, &Status, WNOHANG);
@@ -171,13 +171,13 @@ void FPosixPTYSession::Shutdown()
 			{
 				if (kill(ProcessId, SIGKILL) != 0)
 				{
-					UE_LOG(LogTerminal, Warning, TEXT("Shutdown: kill(%d, SIGKILL) failed (errno %d)."), static_cast<int32>(ProcessId), errno);
+					UE_LOGF(LogTerminal, Warning, "Shutdown: kill(%d, SIGKILL) failed (errno %d).", static_cast<int32>(ProcessId), errno);
 				}
 				waitpid(ProcessId, &Status, 0);
 			}
 			else if (Result < 0)
 			{
-				UE_LOG(LogTerminal, Warning, TEXT("Shutdown: waitpid(%d) after SIGHUP failed (errno %d)."), static_cast<int32>(ProcessId), errno);
+				UE_LOGF(LogTerminal, Warning, "Shutdown: waitpid(%d) after SIGHUP failed (errno %d).", static_cast<int32>(ProcessId), errno);
 			}
 		}
 		ProcessId = -1;
@@ -201,12 +201,12 @@ void FPosixPTYSession::WriteInput(TArrayView<const uint8> Data)
 			{
 				continue;
 			}
-			UE_LOG(LogTerminal, Warning, TEXT("WriteInput: write() returned %zd (errno %d). Attempted %d bytes."), BytesWritten, BytesWritten < 0 ? errno : 0, Data.Num() - Offset);
+			UE_LOGF(LogTerminal, Warning, "WriteInput: write() returned %zd (errno %d). Attempted %d bytes.", BytesWritten, BytesWritten < 0 ? errno : 0, Data.Num() - Offset);
 			break;
 		}
 		Offset += static_cast<int32>(BytesWritten);
 	}
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("WriteInput: wrote %d/%d bytes to master FD."), Offset, Data.Num());
+	UE_LOGF(LogTerminal, VeryVerbose, "WriteInput: wrote %d/%d bytes to master FD.", Offset, Data.Num());
 }
 
 void FPosixPTYSession::Resize(int32 Columns, int32 Rows)
@@ -221,7 +221,7 @@ void FPosixPTYSession::Resize(int32 Columns, int32 Rows)
 	WindowSize.ws_row = static_cast<unsigned short>(FMath::Clamp(Rows, 1, 32767));
 	if (ioctl(MasterFileDescriptor, TIOCSWINSZ, &WindowSize) != 0)
 	{
-		UE_LOG(LogTerminal, Warning, TEXT("Resize: ioctl(TIOCSWINSZ) failed (errno %d) for %dx%d."), errno, Columns, Rows);
+		UE_LOGF(LogTerminal, Warning, "Resize: ioctl(TIOCSWINSZ) failed (errno %d) for %dx%d.", errno, Columns, Rows);
 	}
 }
 
@@ -253,7 +253,7 @@ uint32 FPosixPTYSession::FReaderRunnable::Run()
 		return 0;
 	}
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread started. Master FD: %d."), CachedMasterFD);
+	UE_LOGF(LogTerminal, VeryVerbose, "Reader thread started. Master FD: %d.", CachedMasterFD);
 
 	constexpr int32 ReadBufferSize = 65536;
 	constexpr int32 MaxStagingBufferSize = 16 * 1024 * 1024; // 16 MB backpressure cap.
@@ -271,13 +271,13 @@ uint32 FPosixPTYSession::FReaderRunnable::Run()
 			{
 				continue;
 			}
-			UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread: read() returned %zd (errno %d). Total bytes read: %lld."),
+			UE_LOGF(LogTerminal, VeryVerbose, "Reader thread: read() returned %zd (errno %d). Total bytes read: %lld.",
 				BytesRead, BytesRead < 0 ? errno : 0, TotalBytesRead);
 			break;
 		}
 
 		TotalBytesRead += BytesRead;
-		UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread: read() returned %zd bytes (total: %lld)."), BytesRead, TotalBytesRead);
+		UE_LOGF(LogTerminal, VeryVerbose, "Reader thread: read() returned %zd bytes (total: %lld).", BytesRead, TotalBytesRead);
 
 		{
 			FScopeLock Lock(&Owner->StagingLock);
@@ -288,18 +288,18 @@ uint32 FPosixPTYSession::FReaderRunnable::Run()
 				Owner->StagingBuffer.Append(ReadBuffer.GetData(), BytesToAppend);
 				if (BytesToAppend < static_cast<int32>(BytesRead))
 				{
-					UE_LOG(LogTerminal, Warning, TEXT("Staging buffer backpressure: %zd of %zd bytes dropped (cap %d)."),
+					UE_LOGF(LogTerminal, Warning, "Staging buffer backpressure: %zd of %zd bytes dropped (cap %d).",
 						BytesRead - BytesToAppend, BytesRead, MaxStagingBufferSize);
 				}
 			}
 			else
 			{
-				UE_LOG(LogTerminal, Warning, TEXT("Staging buffer full: %zd bytes dropped (cap %d)."), BytesRead, MaxStagingBufferSize);
+				UE_LOGF(LogTerminal, Warning, "Staging buffer full: %zd bytes dropped (cap %d).", BytesRead, MaxStagingBufferSize);
 			}
 		}
 	}
 
-	UE_LOG(LogTerminal, VeryVerbose, TEXT("Reader thread exiting. Total bytes read: %lld. StopRequested: %d."), TotalBytesRead, bStopRequested ? 1 : 0);
+	UE_LOGF(LogTerminal, VeryVerbose, "Reader thread exiting. Total bytes read: %lld. StopRequested: %d.", TotalBytesRead, bStopRequested ? 1 : 0);
 
 	// Check for process exit.
 	if (Owner->ProcessId > 0)

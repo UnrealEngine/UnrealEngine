@@ -55,12 +55,12 @@ void FOnlineServicesCommon::Init()
 	Initialize();
 	PostInitialize();
 
-	UE_LOG(LogOnlineServices, Log, TEXT("%p %s online services instance initialize"), this, LexToString(GetServicesProvider()));
+	UE_LOGF(LogOnlineServices, Log, "%p %ls online services instance initialize", this, LexToString(GetServicesProvider()));
 }
 
 void FOnlineServicesCommon::Flush(EAsyncOpFlushReason FlushReason)
 {
-	UE_LOG(LogOnlineServices, Log, TEXT("%p %s online services instance flushing remain operations"), this, LexToString(GetServicesProvider()));
+	UE_LOGF(LogOnlineServices, Log, "%p %ls online services instance flushing remain operations", this, LexToString(GetServicesProvider()));
 
 	FOnlineServicesCommonConfig Config;
 	LoadConfig(Config);
@@ -81,7 +81,7 @@ void FOnlineServicesCommon::Flush(EAsyncOpFlushReason FlushReason)
 
 	if (OpCache.HasAnyRunningOperation())
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("%p %s online services flush timed out, cancelling all operations"), this, LexToString(GetServicesProvider()));
+		UE_LOGF(LogOnlineServices, Warning, "%p %ls online services flush timed out, cancelling all operations", this, LexToString(GetServicesProvider()));
 
 		if (FlushReason == EAsyncOpFlushReason::Shutdown)
 		{
@@ -110,7 +110,7 @@ void FOnlineServicesCommon::Destroy()
 		Flush(EAsyncOpFlushReason::Shutdown);
 	}
 
-	UE_LOG(LogOnlineServices, Log, TEXT("%p %s online services instance destroy"), this, LexToString(GetServicesProvider()));
+	UE_LOGF(LogOnlineServices, Log, "%p %ls online services instance destroy", this, LexToString(GetServicesProvider()));
 
 	PreShutdown();
 

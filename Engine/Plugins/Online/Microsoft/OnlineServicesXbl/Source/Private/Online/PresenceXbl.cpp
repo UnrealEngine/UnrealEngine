@@ -151,7 +151,7 @@ namespace UE::Online {
 					{
 						Op.SetError(Errors::InvalidUser());
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: No XUID for target user."), __FUNCTION__);
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: No XUID for target user.", __FUNCTION__);
 					}
 
 					FGDKContextHandle GDKContext = static_cast<FOnlineServicesXbl&>(Services).ContextManager->GetGDKContext(FOnlineAccountIdRegistryXbl::Get().Find(Params.LocalAccountId));
@@ -170,7 +170,7 @@ namespace UE::Online {
 						FOnlineError Error = Errors::FromHRESULT(Result);
 						Op.SetError(MoveTemp(Error));
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to request presence. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to request presence. Error %ls", __FUNCTION__, *Error.GetLogString());
 					}
 
 					return Future;
@@ -185,7 +185,7 @@ namespace UE::Online {
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
 							Op.SetError(MoveTemp(Error));
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to get presence records. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to get presence records. Error %ls", __FUNCTION__, *Error.GetLogString());
 							return;
 						}
 						
@@ -202,21 +202,21 @@ namespace UE::Online {
 						{
 							FOnlineError Error = Errors::FromHRESULT(IdResult);
 							Op.SetError(MoveTemp(Error));
-							UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Failed to parse presence record. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Verbose, "[%s]: Failed to parse presence record. Error %ls", __FUNCTION__, *Error.GetLogString());
 							return;
 						}
 						if (FAILED(StatusResult))
 						{
 							FOnlineError Error = Errors::FromHRESULT(StatusResult);
 							Op.SetError(MoveTemp(Error));
-							UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Failed to parse presence record. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Verbose, "[%s]: Failed to parse presence record. Error %ls", __FUNCTION__, *Error.GetLogString());
 							return;
 						}
 						if (FAILED(DeviceResult))
 						{
 							FOnlineError Error = Errors::FromHRESULT(DeviceResult);
 							Op.SetError(MoveTemp(Error));
-							UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Failed to parse presence record. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Verbose, "[%s]: Failed to parse presence record. Error %ls", __FUNCTION__, *Error.GetLogString());
 							return;
 						}
 
@@ -224,7 +224,7 @@ namespace UE::Online {
 						if (!UserAccountId.IsValid())
 						{
 							Op.SetError(Errors::InvalidUser());
-							UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: No local account ID register for returned presence."), __FUNCTION__);
+							UE_LOGF(LogOnlineServices, Verbose, "[%s]: No local account ID register for returned presence.", __FUNCTION__);
 						}
 						const FQueryPresence::Params& Params = Op.GetParams();
 						TSharedRef<FUserPresence> Presence = FindOrCreatePresence(Params.LocalAccountId, UserAccountId);
@@ -281,7 +281,7 @@ namespace UE::Online {
 						}
 						else
 						{
-							UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: No XUIDs for target users  %s"), __FUNCTION__, *ToString(TargetAccountId));
+							UE_LOGF(LogOnlineServices, Verbose, "[%s]: No XUIDs for target users  %ls", __FUNCTION__, *ToString(TargetAccountId));
 						}
 					}
 
@@ -289,7 +289,7 @@ namespace UE::Online {
 					{
 						Op.SetError(Errors::InvalidUser());
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: No XUIDs for target users."), __FUNCTION__);
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: No XUIDs for target users.", __FUNCTION__);
 					}
 
 					FGDKContextHandle GDKContext = static_cast<FOnlineServicesXbl&>(Services).ContextManager->GetGDKContext(FOnlineAccountIdRegistryXbl::Get().Find(Params.LocalAccountId));
@@ -310,7 +310,7 @@ namespace UE::Online {
 						FOnlineError Error = Errors::FromHRESULT(Result);
 						Op.SetError(MoveTemp(Error));
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to request presence. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to request presence. Error %ls", __FUNCTION__, *Error.GetLogString());
 					}
 
 					return Future;
@@ -323,7 +323,7 @@ namespace UE::Online {
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
 							Op.SetError(MoveTemp(Error));
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to get presence record count. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to get presence record count. Error %ls", __FUNCTION__, *Error.GetLogString());
 							return;
 						}
 
@@ -333,7 +333,7 @@ namespace UE::Online {
 						{
 							FOnlineError Error = Errors::FromHRESULT(Result);
 							Op.SetError(MoveTemp(Error));
-							UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to get presence records. Error %s"), __FUNCTION__, *Error.GetLogString());
+							UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to get presence records. Error %ls", __FUNCTION__, *Error.GetLogString());
 							return;
 						}
 						FBatchQueryPresence::Result BatchResult;
@@ -351,7 +351,7 @@ namespace UE::Online {
 
 							if (FAILED(IdResult) || FAILED(StatusResult) || FAILED(DeviceResult))
 							{
-								UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: Failed to parse presence record."), __FUNCTION__);
+								UE_LOGF(LogOnlineServices, Verbose, "[%s]: Failed to parse presence record.", __FUNCTION__);
 								continue;
 							}
 
@@ -359,7 +359,7 @@ namespace UE::Online {
 							FAccountId UserAccountId = FOnlineAccountIdRegistryXbl::Get().Find(UserXuid);
 							if (!UserAccountId.IsValid())
 							{
-								UE_LOG(LogOnlineServices, Verbose, TEXT("[%hs]: No local account ID register for returned presence."), __FUNCTION__);
+								UE_LOGF(LogOnlineServices, Verbose, "[%s]: No local account ID register for returned presence.", __FUNCTION__);
 								continue;
 							}
 							TSharedRef<FUserPresence> Presence = FindOrCreatePresence(Params.LocalAccountId, UserAccountId);
@@ -494,7 +494,7 @@ namespace UE::Online {
 						FOnlineError Error = PropertyValueResult.GetError();
 						Op.SetError(MoveTemp(Error));
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to set presence. Can't parse presence property %s. Error %s"), __FUNCTION__, *Property.Key, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to set presence. Can't parse presence property %ls. Error %ls", __FUNCTION__, *Property.Key, *Error.GetLogString());
 						return Future;
 					}
 				}				
@@ -523,7 +523,7 @@ namespace UE::Online {
 					FOnlineError Error = Errors::FromHRESULT(Result);
 					Op.SetError(MoveTemp(Error));
 					Promise->EmplaceValue();
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to set presence. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to set presence. Error %ls", __FUNCTION__, *Error.GetLogString());
 				}	
 
 				return Future;
@@ -536,7 +536,7 @@ namespace UE::Online {
 					{
 						FOnlineError Error = Errors::FromHRESULT(AsyncBlock->GetStatus());
 						Op.SetError(MoveTemp(Error));
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to set presence. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to set presence. Error %ls", __FUNCTION__, *Error.GetLogString());
 						return;
 					}
 
@@ -613,7 +613,7 @@ namespace UE::Online {
 						FOnlineError Error = PropertyValueResult.GetError();
 						Op.SetError(MoveTemp(Error));
 						Promise->EmplaceValue();
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to set presence. Can't parse presence property %s. Error %s"), __FUNCTION__, *Property.Key, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to set presence. Can't parse presence property %ls. Error %ls", __FUNCTION__, *Property.Key, *Error.GetLogString());
 						return Future;
 					}
 				}
@@ -641,7 +641,7 @@ namespace UE::Online {
 					FOnlineError Error = Errors::FromHRESULT(Result);
 					Op.SetError(MoveTemp(Error));
 					Promise->EmplaceValue();
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to set presence. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to set presence. Error %ls", __FUNCTION__, *Error.GetLogString());
 				}
 
 				return Future;
@@ -655,7 +655,7 @@ namespace UE::Online {
 					{
 						FOnlineError Error = Errors::FromHRESULT(AsyncBlock->GetStatus());
 						Op.SetError(MoveTemp(Error));
-						UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to set presence. Error %s"), __FUNCTION__, *Error.GetLogString());
+						UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to set presence. Error %ls", __FUNCTION__, *Error.GetLogString());
 						return;
 					}
 

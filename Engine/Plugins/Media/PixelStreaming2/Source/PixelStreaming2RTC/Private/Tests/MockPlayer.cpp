@@ -151,7 +151,7 @@ namespace UE::PixelStreaming2
 
 	void FMockPlayer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame)
 	{
-		UE_LOG(LogPixelStreaming2RTC, VeryVerbose, TEXT("FMockPlayer::OnVideoTrackFrame received a video frame."));
+		UE_LOGF(LogPixelStreaming2RTC, VeryVerbose, "FMockPlayer::OnVideoTrackFrame received a video frame.");
 
 		VideoSink->OnFrame(Frame);
 	}

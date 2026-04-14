@@ -73,7 +73,7 @@ void UNiagaraNodeParameterMapBase::PinDescriptionTextCommitted(const FText& Text
 	UNiagaraGraph* Graph = GetNiagaraGraph();
 	if (FNiagaraConstants::IsNiagaraConstant(Var))
 	{
-		UE_LOG(LogNiagaraEditor, Error, TEXT("You cannot set the description for a Niagara internal constant \"%s\""),*Var.GetName().ToString());
+		UE_LOGF(LogNiagaraEditor, Error, "You cannot set the description for a Niagara internal constant \"%ls\"",*Var.GetName().ToString());
 		return;
 	}
 

@@ -70,7 +70,7 @@ namespace PCGComputeGraphElementHelpers
 	{ \
 		if (const UEnum* EnumPtr = StaticEnum<EPCGComputeGraphExecutionPhase>()) \
 		{ \
-			UE_LOG(LogPCG, Log, TEXT("BREAKPOINT: FPCGComputeGraphElement: %s"), *EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(Context->ExecutionSubPhase)).ToString()); \
+			UE_LOGF(LogPCG, Log, "BREAKPOINT: FPCGComputeGraphElement: %ls", *EnumPtr->GetDisplayNameTextByValue(static_cast<int64>(Context->ExecutionSubPhase)).ToString()); \
 		} \
 		\
 		UE_DEBUG_BREAK(); \
@@ -175,7 +175,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (!InContext->ExecutionSource.IsValid())
 	{
-		UE_LOG(LogPCG, Warning, TEXT("FPCGComputeGraphElement: Execution source lost, element execution halted."));
+		UE_LOGF(LogPCG, Warning, "FPCGComputeGraphElement: Execution source lost, element execution halted.");
 		return true;
 	}
 
@@ -183,7 +183,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 	if (!Scene)
 	{
-		UE_LOG(LogPCG, Error, TEXT("FPCGComputeGraphElement: Could not resolve a scene for compute dispatch."));
+		UE_LOGF(LogPCG, Error, "FPCGComputeGraphElement: Could not resolve a scene for compute dispatch.");
 		return true;
 	}
 
@@ -212,14 +212,14 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		const UPCGGraph* TopGraph = Source ? Source->GetExecutionState().GetGraph() : nullptr;
 		if (!TopGraph)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Graph was null, compute graph execution aborted."));
+			UE_LOGF(LogPCG, Error, "Graph was null, compute graph execution aborted.");
 			return true;
 		}
 
 		const FPCGStack* StackPtr = Context->GetStack();
 		if (!StackPtr)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Stack information missing from context, compute graph execution aborted."));
+			UE_LOGF(LogPCG, Error, "Stack information missing from context, compute graph execution aborted.");
 			return true;
 		}
 
@@ -235,11 +235,11 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		{
 #if WITH_EDITOR
 			// Normally emitted when a graph compilation is flushed while generation in progress.
-			UE_LOG(LogPCG, Warning, TEXT("Failed to obtain compute graph for %s '%s', grid size %u, compute graph index %d. Expected if graph compilation cache flushed mid-execution. Compute graph execution aborted."),
+			UE_LOGF(LogPCG, Warning, "Failed to obtain compute graph for %ls '%ls', grid size %u, compute graph index %d. Expected if graph compilation cache flushed mid-execution. Compute graph execution aborted.",
 				DynamicSubgraph ? TEXT("dynamic subgraph") : TEXT("top graph"), DynamicSubgraph ? *DynamicSubgraph->GetName() : *TopGraph->GetName(), Context->GenerationGridSize, ComputeGraphIndex);
 #else
 			// Flush unlikely in standalone, so may be that cook failed to produce the compute graph.
-			UE_LOG(LogPCG, Error, TEXT("Failed to obtain compute graph for %s '%s', grid size %u, compute graph index %d. Either the graph compilation cache was flushed mid-execution, or the cook may have failed to produce the required compute graph. Compute graph execution aborted."),
+			UE_LOGF(LogPCG, Error, "Failed to obtain compute graph for %ls '%ls', grid size %u, compute graph index %d. Either the graph compilation cache was flushed mid-execution, or the cook may have failed to produce the required compute graph. Compute graph execution aborted.",
 				DynamicSubgraph ? TEXT("dynamic subgraph") : TEXT("top graph"), DynamicSubgraph ? *DynamicSubgraph->GetName() : *TopGraph->GetName(), Context->GenerationGridSize, ComputeGraphIndex);
 #endif
 
@@ -524,7 +524,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (Context->ComputeGraph->HasKernelResourcesPendingShaderCompilation())
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("Deferring until next frame as the kernel has pending shader compilations."));
+			UE_LOGF(LogPCG, Verbose, "Deferring until next frame as the kernel has pending shader compilations.");
 			SleepUntilNextFrame();
 			return false;
 		}
@@ -603,7 +603,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 #ifdef PCG_GPU_KERNEL_PROFILING
 		if (Context->ComputeGraph->ShouldRepeatDispatch())
 		{
-			UE_LOG(LogPCG, Log, TEXT("Repeating dispatch (graph execution will not complete)."));
+			UE_LOGF(LogPCG, Log, "Repeating dispatch (graph execution will not complete).");
 		}
 		else
 #endif // PCG_GPU_KERNEL_PROFILING
@@ -621,7 +621,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 		if (Context->bGraphSubmitFailed)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Submit of compute graph '%s' failed."), *Context->ComputeGraph->GetName());
+			UE_LOGF(LogPCG, Warning, "Submit of compute graph '%ls' failed.", *Context->ComputeGraph->GetName());
 			return true;
 		}
 

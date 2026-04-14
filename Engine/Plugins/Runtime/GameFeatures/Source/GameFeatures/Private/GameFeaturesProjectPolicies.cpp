@@ -34,7 +34,7 @@ EGameFeaturesProjectPoliciesThreadSafetyVersion UGameFeaturesProjectPolicies::Ge
 
 void UDefaultGameFeaturesProjectPolicies::InitGameFeatureManager()
 {
-	UE_LOG(LogGameFeatures, Log, TEXT("Scanning for built-in game feature plugins"));
+	UE_LOGF(LogGameFeatures, Log, "Scanning for built-in game feature plugins");
 
 	auto AdditionalFilter = [&](const FString& PluginFilename, const FGameFeaturePluginDetails& PluginDetails, FBuiltInGameFeaturePluginBehaviorOptions& OutOptions) -> bool
 	{

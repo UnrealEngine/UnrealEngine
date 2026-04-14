@@ -122,7 +122,7 @@ bool FRealtimeSpeechToAnimNode::LoadModels()
 	UNNEModelData* ModelData = LoadObject<UNNEModelData>(GetTransientPackage(), ISpeechAnimationSolver::GetLatestModelAssetPath());
 	if (!ModelData)
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load streaming speech to animation model"));
+		UE_LOGF(LogMetaHumanPipeline, Warning, "Failed to load streaming speech to animation model");
 		return false;
 	}
 

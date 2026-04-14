@@ -738,7 +738,7 @@ bool FDatasmithC4DImporter::AddChildActor(cineware::BaseObject* Object, TSharedP
 	bool bExtracted = Imath::extractAndRemoveScalingAndShear<float>(Matrix, Scale, Shear, false);
 	if (!bExtracted)
 	{
-		UE_LOG(LogDatasmithC4DImport, Warning, TEXT("Actor %ls (%ls) has some zero scaling"), Actor->GetName(), Actor->GetLabel());
+		UE_LOGF(LogDatasmithC4DImport, Warning, "Actor %ls (%ls) has some zero scaling", Actor->GetName(), Actor->GetLabel());
 
 		// extractAndRemoveScalingAndShear may have partially written to these vectors, so we need to
 		// reset them here to make sure they're valid for code below
@@ -991,7 +991,7 @@ TSharedPtr<IDatasmithLightActorElement> FDatasmithC4DImporter::ImportLight(cinew
 	TSharedPtr<IDatasmithLightActorElement> LightActor = CreateDatasmithLightActorElement(LightTypeId, DatasmithName, DatasmithLabel);
 	if (!LightActor.IsValid())
 	{
-		UE_LOG(LogDatasmithC4DImport, Warning, TEXT("Failed to create DatasmithLightActorElement for light '%s'"), *MelangeObjectName(InC4DLightPtr));
+		UE_LOGF(LogDatasmithC4DImport, Warning, "Failed to create DatasmithLightActorElement for light '%ls'", *MelangeObjectName(InC4DLightPtr));
 		return nullptr;
 	}
 
@@ -1044,7 +1044,7 @@ TSharedPtr<IDatasmithLightActorElement> FDatasmithC4DImporter::ImportLight(cinew
 		if (IESPath.IsEmpty())
 		{
 			bUseIES = false;
-			UE_LOG(LogDatasmithC4DImport, Warning, TEXT("Could not find IES file '%s' used by light '%s'"), *IESFilename, *MelangeObjectName(InC4DLightPtr));
+			UE_LOGF(LogDatasmithC4DImport, Warning, "Could not find IES file '%ls' used by light '%ls'", *IESFilename, *MelangeObjectName(InC4DLightPtr));
 		}
 		else
 		{
@@ -1915,7 +1915,7 @@ void FDatasmithC4DImporter::ImportAnimations(TSharedPtr<IDatasmithActorElement> 
 			TSharedRef<FCraneCameraAttributes>* FoundAttributes = CraneCameraToAttributes.Find(Object);
 			if (!FoundAttributes)
 			{
-				UE_LOG(LogDatasmithC4DImport, Warning, TEXT("Trying to parse animations for crane camera '%s', but it doesn't have crane camera attributes!"), *MelangeObjectName(Object));
+				UE_LOGF(LogDatasmithC4DImport, Warning, "Trying to parse animations for crane camera '%ls', but it doesn't have crane camera attributes!", *MelangeObjectName(Object));
 				continue;
 			}
 
@@ -2019,7 +2019,7 @@ void FDatasmithC4DImporter::ImportAnimations(TSharedPtr<IDatasmithActorElement> 
 			TArray<FRichCurve>* FoundSpline = SplineCurves.Find(SplineObj);
 			if (!FoundSpline)
 			{
-				UE_LOG(LogDatasmithC4DImport, Error, TEXT("Did not find target spline object '%s' for %s's AlignToSpline animation!"), *MelangeObjectName(SplineObj), *MelangeObjectName(Object));
+				UE_LOGF(LogDatasmithC4DImport, Error, "Did not find target spline object '%ls' for %ls's AlignToSpline animation!", *MelangeObjectName(SplineObj), *MelangeObjectName(Object));
 				continue;
 			}
 
@@ -2486,7 +2486,7 @@ TSharedPtr<IDatasmithActorElement> FDatasmithC4DImporter::ImportObjectAndChildre
 	TOptional<FString> DatasmithName = MelangeObjectID(ActorObject);
 	if (!DatasmithName)
 	{
-		UE_LOG(LogDatasmithC4DImport, Error, TEXT("Could not get the ID of object \"%s\""), *MelangeObjectName(ActorObject));
+		UE_LOGF(LogDatasmithC4DImport, Error, "Could not get the ID of object \"%ls\"", *MelangeObjectName(ActorObject));
 		DatasmithName = FString(TEXT("Invalid object"));
 	}
 
@@ -2543,12 +2543,12 @@ TSharedPtr<IDatasmithActorElement> FDatasmithC4DImporter::ImportObjectAndChildre
 			if (ObjectType == Ocloner && MelangeGetInt32(ActorObject, cineware::MGCLONER_VOLUMEINSTANCES_MODE) != 0)
 			{
 				// Render/Multi-instance cloner should be ignored
-				UE_LOG(LogDatasmithC4DImport, Warning, TEXT("Render-instance or multi-instance Cloners are not supported. Actor '%s' will be ignored"), *MelangeObjectName(ActorObject));
+				UE_LOGF(LogDatasmithC4DImport, Warning, "Render-instance or multi-instance Cloners are not supported. Actor '%ls' will be ignored", *MelangeObjectName(ActorObject));
 			}
 			else if (ObjectType == Oarray && MelangeGetInt32(ActorObject, cineware::ARRAYOBJECT_RENDERINSTANCES) != 0)
 			{
 				// Render-instance arrays should be ignored
-				UE_LOG(LogDatasmithC4DImport, Warning, TEXT("Render-instance Arrays are not supported. Actor '%s' will be ignored"), *MelangeObjectName(ActorObject));
+				UE_LOGF(LogDatasmithC4DImport, Warning, "Render-instance Arrays are not supported. Actor '%ls' will be ignored", *MelangeObjectName(ActorObject));
 			}
 			else
 			{
@@ -2683,7 +2683,7 @@ TSharedPtr<IDatasmithActorElement> FDatasmithC4DImporter::ImportObjectAndChildre
 
 		if (!bSuccess)
 		{
-			UE_LOG(LogDatasmithC4DImport, Error, TEXT("Could not import the object \"%s\""), *MelangeObjectName(ActorObject));
+			UE_LOGF(LogDatasmithC4DImport, Error, "Could not import the object \"%ls\"", *MelangeObjectName(ActorObject));
 		}
 
 	}
@@ -2699,7 +2699,7 @@ TSharedPtr<IDatasmithActorElement> FDatasmithC4DImporter::ImportObjectAndChildre
 		if (!AddChildActor(ActorObject, ParentActor, NewWorldTransformMatrix, ActorElement))
 		{
 			bSuccessfullyAddedChildActor = false;
-			UE_LOG(LogDatasmithC4DImport, Error, TEXT("Could not create the actor for the object \"%s\""), *MelangeObjectName(ActorObject));
+			UE_LOGF(LogDatasmithC4DImport, Error, "Could not create the actor for the object \"%ls\"", *MelangeObjectName(ActorObject));
 		}
 	}
 
@@ -2823,7 +2823,7 @@ TSharedPtr<IDatasmithMeshElement> FDatasmithC4DImporter::ImportMesh(cineware::Po
 
 	if (UVWTagsData.Num() > MAX_STATIC_TEXCOORDS-1)
 	{
-		UE_LOG(LogDatasmithC4DImport, Error, TEXT("Mesh '%s' has %d UV channels! Only the first %d will be used"), *DatasmithLabel, MAX_STATIC_TEXCOORDS-1, UVWTagsData.Num());
+		UE_LOGF(LogDatasmithC4DImport, Error, "Mesh '%ls' has %d UV channels! Only the first %d will be used", *DatasmithLabel, MAX_STATIC_TEXCOORDS-1, UVWTagsData.Num());
 		UVWTagsData.SetNum(MAX_STATIC_TEXCOORDS-1);
 	}
 
@@ -3102,16 +3102,16 @@ bool FDatasmithC4DImporter::OpenFile(const FString& InFilename)
 
 		if (bSuccess)
 		{
-			UE_LOG(LogDatasmithC4DImport, Log, TEXT("Melange SDK successfully read the file '%s' (read %ld out of %ld bytes, version %ld)"), *InFilename, LastPos, Length, Version);
+			UE_LOGF(LogDatasmithC4DImport, Log, "Melange SDK successfully read the file '%ls' (read %ld out of %ld bytes, version %ld)", *InFilename, LastPos, Length, Version);
 		}
 		else
 		{
-			UE_LOG(LogDatasmithC4DImport, Warning, TEXT("Melange SDK did not read the entire file '%s' (read %ld out of %ld bytes, version %ld, error code: %d). Imported scene may contain errors or missing data."), *InFilename, LastPos, Length, Version, Error);
+			UE_LOGF(LogDatasmithC4DImport, Warning, "Melange SDK did not read the entire file '%ls' (read %ld out of %ld bytes, version %ld, error code: %d). Imported scene may contain errors or missing data.", *InFilename, LastPos, Length, Version, Error);
 		}
 	}
 	else
 	{
-		UE_LOG(LogDatasmithC4DImport, Error, TEXT("Cannot open file '%s'"), *InFilename);
+		UE_LOGF(LogDatasmithC4DImport, Error, "Cannot open file '%ls'", *InFilename);
 		DeleteObj(C4Dfile);
 		DeleteObj(C4dDocument);
 		return false;
@@ -3125,7 +3125,7 @@ bool FDatasmithC4DImporter::OpenFile(const FString& InFilename)
 	if (C4dDocument != nullptr && !C4dDocument->HasCaches())
 	{
 		FText ErrorMsg = FText::Format(LOCTEXT("C4DNotSavedForMelange", "The file '{0}' was not saved for Melange."), FText::FromString(C4dDocumentFilename));
-		UE_LOG(LogDatasmithC4DImport, Warning, TEXT("%s"), *ErrorMsg.ToString());
+		UE_LOGF(LogDatasmithC4DImport, Warning, "%ls", *ErrorMsg.ToString());
 
 		FNotificationInfo NotificationInfo(ErrorMsg);
 		NotificationInfo.ExpireDuration = 5.0f;
@@ -3197,14 +3197,14 @@ bool FDatasmithC4DImporter::ProcessScene()
 	MelangeFPS = static_cast<cineware::Float>(MelangeGetInt32(C4dDocument, cineware::DOCUMENT_FPS));
 	if(MelangeFPS == 0.0f)
 	{
-		UE_LOG(LogDatasmithC4DImport, Error, TEXT("DOCUMENT_FPS not found"));
+		UE_LOGF(LogDatasmithC4DImport, Error, "DOCUMENT_FPS not found");
 		return false;
 	}
 	MelangeColorProfile = MelangeGetInt32(C4dDocument, cineware::DOCUMENT_COLORPROFILE);
 	cineware::RenderData* RenderData = C4dDocument->GetActiveRenderData();
 	if (!RenderData)
 	{
-		UE_LOG(LogDatasmithC4DImport, Error, TEXT("Active Render Data not found"));
+		UE_LOGF(LogDatasmithC4DImport, Error, "Active Render Data not found");
 		return false;
 	}
 

@@ -97,7 +97,7 @@ TObjectPtr<UTextureRenderTarget2D> UFFTOceanPatchSubsystem::GetOceanNormalRT(UWo
 
 		if (NiagaraOceanSimulation == nullptr)
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UFFTOceanPatchSubsystem::GetOceanNormalRT - Ocean simulation system not loaded"));	
+			UE_LOGF(LogShallowWater, Warning, "UFFTOceanPatchSubsystem::GetOceanNormalRT - Ocean simulation system not loaded");	
 			return nullptr;
 		}
 
@@ -108,7 +108,7 @@ TObjectPtr<UTextureRenderTarget2D> UFFTOceanPatchSubsystem::GetOceanNormalRT(UWo
 		
 		if (FFTOceanSystem == nullptr)
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UFFTOceanPatchSubsystem::GetOceanNormalRT - Cannot spawn fft ocean system"));	
+			UE_LOGF(LogShallowWater, Warning, "UFFTOceanPatchSubsystem::GetOceanNormalRT - Cannot spawn fft ocean system");	
 			return nullptr;
 		}
 
@@ -121,7 +121,7 @@ TObjectPtr<UTextureRenderTarget2D> UFFTOceanPatchSubsystem::GetOceanNormalRT(UWo
 		}
 		else
 		{
-			UE_LOG(LogShallowWater, Warning, TEXT("UFFTOceanPatchSubsystem::GetOceanNormalRT - World not initialized"));	
+			UE_LOGF(LogShallowWater, Warning, "UFFTOceanPatchSubsystem::GetOceanNormalRT - World not initialized");	
 			return nullptr;
 		}
 

@@ -43,7 +43,7 @@ void USynthComponentMoto::SetRPM(float InRPM, float InTimeSec)
 		}
 		else
 		{
-			UE_LOG(LogMotoSynth, Verbose, TEXT("Moto synth SetRPM was given invalid RPM value: %f."), InRPM);
+			UE_LOGF(LogMotoSynth, Verbose, "Moto synth SetRPM was given invalid RPM value: %f.", InRPM);
 		}
 	}
 }
@@ -94,7 +94,7 @@ void USynthComponentMoto::GetRPMRange(float& OutMinRPM, float& OutMaxRPM)
 
 	if (FMath::IsNearlyEqual(OutMinRPM, OutMaxRPM))
 	{
-		UE_LOG(LogMotoSynth, Verbose, TEXT("Moto synth min and max RPMs are nearly identical. Min RPM: %f, Max RPM: %f"), OutMinRPM, OutMaxRPM);
+		UE_LOGF(LogMotoSynth, Verbose, "Moto synth min and max RPMs are nearly identical. Min RPM: %f, Max RPM: %f", OutMinRPM, OutMaxRPM);
 		OutMaxRPM = OutMinRPM + 1.0f;
 	}
 }
@@ -112,7 +112,7 @@ FMotoSynthRuntimeSettings* USynthComponentMoto::GetSettingsToUse()
 	}
 	else
 	{
-		UE_LOG(LogMotoSynth, Verbose, TEXT("Invalid moto synth preset or missing acceleration or deceleraton source."));
+		UE_LOGF(LogMotoSynth, Verbose, "Invalid moto synth preset or missing acceleration or deceleraton source.");
 	}
 
 	return Settings;
@@ -122,7 +122,7 @@ ISoundGeneratorPtr USynthComponentMoto::CreateSoundGenerator(const FSoundGenerat
 {
 	if (!FMotoSynthEngine::IsMotoSynthEngineEnabled())
 	{
-		UE_LOG(LogMotoSynth, Verbose, TEXT("Moto synth has been disabled by cvar."));
+		UE_LOGF(LogMotoSynth, Verbose, "Moto synth has been disabled by cvar.");
 		return ISoundGeneratorPtr(new FSoundGeneratorNull());
 	}
  
@@ -148,7 +148,7 @@ ISoundGeneratorPtr USynthComponentMoto::CreateSoundGenerator(const FSoundGenerat
  	}
  	else
  	{
- 		UE_LOG(LogMotoSynth, Verbose, TEXT("Can't play moto synth without a preset UMotoSynthPreset object and both acceleration source and deceleration source set."));
+ 		UE_LOGF(LogMotoSynth, Verbose, "Can't play moto synth without a preset UMotoSynthPreset object and both acceleration source and deceleration source set.");
  		return ISoundGeneratorPtr(new FSoundGeneratorNull());
  	}
 }

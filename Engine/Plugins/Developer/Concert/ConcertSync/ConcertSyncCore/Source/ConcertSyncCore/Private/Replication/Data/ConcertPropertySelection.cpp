@@ -65,7 +65,7 @@ FConcertPropertyChain::FConcertPropertyChain(const FArchiveSerializedPropertyCha
     }
     
     PathToProperty.Add(LeafProperty.GetFName());
-    UE_CLOG(!IsReplicatableProperty(LeafProperty), LogConcert, Warning, TEXT("Instantiated property chain with non replicatable property: %s"), *ToString());
+    UE_CLOGF(!IsReplicatableProperty(LeafProperty), LogConcert, Warning, "Instantiated property chain with non replicatable property: %ls", *ToString());
 }
 
 bool FConcertPropertyChain::IsChildOf(const FConcertPropertyChain& ParentToCheck) const

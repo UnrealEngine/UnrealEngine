@@ -225,7 +225,7 @@ ETmvMediaDecoderResult FApvMediaTmvDecoder::Decode(ITmvMediaDecoderAccessUnit& I
 	
 	if (OAPV_FAILED(ret))
 	{
-		UE_LOG(LogApvMedia, Error, TEXT("Failed to decode frame %d in file \"%s\": Code %d"), InAccessUnit.GetFrameId(), *InAccessUnit.GetFilename(), ret);
+		UE_LOGF(LogApvMedia, Error, "Failed to decode frame %d in file \"%ls\": Code %d", InAccessUnit.GetFrameId(), *InAccessUnit.GetFilename(), ret);
 		return ETmvMediaDecoderResult::Fail;
 	}
 

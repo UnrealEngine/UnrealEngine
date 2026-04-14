@@ -119,7 +119,7 @@ bool FJoinPartyResult::WasSuccessful() const
 void FOnlinePartyRepDataBase::LogSetPropertyFailure(const TCHAR* OwningStructTypeName, const TCHAR* PropertyName) const
 {
 	const USocialParty* OwningParty = GetOwnerParty();
-	UE_LOG(LogParty, Warning, TEXT("Failed to modify RepData property [%s::%s] in party [%s] - local member [%s] does not have authority."),
+	UE_LOGF(LogParty, Warning, "Failed to modify RepData property [%ls::%ls] in party [%ls] - local member [%ls] does not have authority.",
 		OwningStructTypeName,
 		PropertyName,
 		OwningParty ? *OwningParty->ToDebugString() : TEXT("unknown"),
@@ -131,7 +131,7 @@ void FOnlinePartyRepDataBase::LogPropertyChanged(const TCHAR* OwningStructTypeNa
 	const USocialParty* OwningParty = GetOwnerParty();
 	
 	// Only thing this lacks is the id of the party member for member rep data changes
-	UE_LOG(LogParty, VeryVerbose, TEXT("RepData property [%s::%s] changed %s in party [%s]"),
+	UE_LOGF(LogParty, VeryVerbose, "RepData property [%ls::%ls] changed %ls in party [%ls]",
 		OwningStructTypeName,
 		PropertyName,
 		bFromReplication ? TEXT("remotely") : TEXT("locally"),

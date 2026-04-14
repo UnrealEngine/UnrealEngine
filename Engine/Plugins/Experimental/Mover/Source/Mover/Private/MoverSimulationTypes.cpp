@@ -164,16 +164,16 @@ namespace UE::Mover
 					{
 						if (TagStateChangeEvent->bWasAdded)
 						{
-							UE_CLOG(OutData.InternalGameplayTags.HasTagExact(TagStateChangeEvent->Tag), LogMover, Verbose,
-								TEXT("Interpolated gameplay tag add for '%s' but tag is already present in the From snapshot - possible drift between recorded tag snapshot and event log"),
+							UE_CLOGF(OutData.InternalGameplayTags.HasTagExact(TagStateChangeEvent->Tag), LogMover, Verbose,
+								"Interpolated gameplay tag add for '%ls' but tag is already present in the From snapshot - possible drift between recorded tag snapshot and event log",
 								*TagStateChangeEvent->Tag.ToString());
 
 							OutData.InternalGameplayTags.AddTag(TagStateChangeEvent->Tag);
 						}
 						else
 						{
-							UE_CLOG(!OutData.InternalGameplayTags.HasTagExact(TagStateChangeEvent->Tag), LogMover, Verbose,
-								TEXT("Interpolated gameplay tag remove for '%s' but tag is not present in the From snapshot - possible drift between recorded tag snapshot and event log"),
+							UE_CLOGF(!OutData.InternalGameplayTags.HasTagExact(TagStateChangeEvent->Tag), LogMover, Verbose,
+								"Interpolated gameplay tag remove for '%ls' but tag is not present in the From snapshot - possible drift between recorded tag snapshot and event log",
 								*TagStateChangeEvent->Tag.ToString());
 
 							OutData.InternalGameplayTags.RemoveTag(TagStateChangeEvent->Tag);

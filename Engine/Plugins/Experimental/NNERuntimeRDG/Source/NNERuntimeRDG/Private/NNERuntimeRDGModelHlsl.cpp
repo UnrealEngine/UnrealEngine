@@ -22,7 +22,7 @@ FOperatorHlsl* OpCreate(const FOperatorDesc& OpDesc, TConstArrayView<NNE::FTenso
 
 	if (!CreateFn)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Operator registry failed to find operator: %s"), *OpDesc.GetFullName());
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Operator registry failed to find operator: %ls", *OpDesc.GetFullName());
 		return nullptr;
 	}
 
@@ -30,7 +30,7 @@ FOperatorHlsl* OpCreate(const FOperatorDesc& OpDesc, TConstArrayView<NNE::FTenso
 
 	if (!Op->Initialize(InputTensorDescs, OutputTensorDescs, AttributeMap))
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Error initializing operator: %s"), *OpDesc.GetFullName());
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Error initializing operator: %ls", *OpDesc.GetFullName());
 		delete Op;
 		return nullptr;
 	}
@@ -169,7 +169,7 @@ bool FModelInstance::Init(TConstArrayView<uint8> ModelData)
 
 		if (!Op) //Op.Shader.IsNull())
 		{
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Failed to create operator:%s"), *OperatorDesc.GetFullName());
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Failed to create operator:%ls", *OperatorDesc.GetFullName());
 
 			//Note: Need to cleanup operators
 			return false;
@@ -233,7 +233,7 @@ int FModelInstance::PrepareTensorShapesAndData()
 	
 	if (Operators.Num() == 0)
 	{
-		UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("No operators in model"));
+		UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "No operators in model");
 		return -1;
 	}
 
@@ -291,7 +291,7 @@ int FModelInstance::PrepareTensorShapesAndData()
 		{
 			//Operator could not prepare the output tensors, meaning we can't allocate
 			//output buffer before running the model. This runtime does not support this.
-			UE_LOG(LogNNERuntimeRDGHlsl, Warning, TEXT("Could not deduce tensor shapes for this model during shape inference, HLSL runtime wont support the model as it need to precompute all shapes for performance reasons."));
+			UE_LOGF(LogNNERuntimeRDGHlsl, Warning, "Could not deduce tensor shapes for this model during shape inference, HLSL runtime wont support the model as it need to precompute all shapes for performance reasons.");
 			AllTensorRDGRefs.Reset();
 			return -1;
 		}

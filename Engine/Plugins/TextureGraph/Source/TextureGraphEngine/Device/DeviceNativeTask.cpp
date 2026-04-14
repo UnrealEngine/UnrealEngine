@@ -290,17 +290,17 @@ bool DeviceNativeTask::WaitFor(int32 Seconds)
 			/// Must be higher TaskPriority than this particular task
 			check(PrevTask->IsHigherPriorityThan(*this));
 
-			UE_LOG(LogDevice, VeryVerbose, TEXT("[%u] Begin Wait::%s"), PrevTask->GetTaskId(), *PrevTask->GetName());
+			UE_LOGF(LogDevice, VeryVerbose, "[%u] Begin Wait::%ls", PrevTask->GetTaskId(), *PrevTask->GetName());
 			std::future_status Status = PrevTask->GetFuture().wait_for(std::chrono::seconds(Seconds));
 
 			if (Status == std::future_status::timeout)
 			{
 				FString WaitChain = DebugWaitChain();
-				UE_LOG(LogDevice, VeryVerbose, TEXT("[%u] Timed out wait for task::%s. Chain: %s"), PrevTask->GetTaskId(), *PrevTask->GetName(), *WaitChain);
+				UE_LOGF(LogDevice, VeryVerbose, "[%u] Timed out wait for task::%ls. Chain: %ls", PrevTask->GetTaskId(), *PrevTask->GetName(), *WaitChain);
 				return false;
 			}
 
-			UE_LOG(LogDevice, VeryVerbose, TEXT("[%u] End Wait::%s"), PrevTask->GetTaskId(), *PrevTask->GetName());
+			UE_LOGF(LogDevice, VeryVerbose, "[%u] End Wait::%ls", PrevTask->GetTaskId(), *PrevTask->GetName());
 		}
 	}
 
@@ -462,7 +462,7 @@ void DeviceNativeTask::PreExec()
 				{
 					/// Invalid condition
 					FString errorStr = FString::Printf(TEXT("Error where previous device task and this device task are on different devices and yet have the same thread id. This will cause them to block. ThreadId: %d"), thisThreadId);
-					UE_LOG(LogDevice, Error, TEXT("%s"), *errorStr);
+					UE_LOGF(LogDevice, Error, "%ls", *errorStr);
 					throw std::runtime_error(TCHAR_TO_UTF8(*errorStr));
 				}
 				else

@@ -56,7 +56,7 @@ void UChatroom::CreateOrJoinChatRoom(FUniqueNetIdRepl LocalUserId, FChatRoomId C
 				{
 					if (CurrentChatRoomId.IsEmpty())
 					{
-						UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::CreateOrJoinChatRoom] attempting to join %s"), *ChatRoomId);
+						UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::CreateOrJoinChatRoom] attempting to join %ls", *ChatRoomId);
 						CurrentChatRoomId = ChatRoomId;
 
 						FTimerManager& TM = GetTimerManager();
@@ -76,30 +76,30 @@ void UChatroom::CreateOrJoinChatRoom(FUniqueNetIdRepl LocalUserId, FChatRoomId C
 					{
 						if (ChatRoomId == CurrentChatRoomId)
 						{
-							UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::CreateOrJoinChatRoom] already joining %s"), *ChatRoomId);
+							UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::CreateOrJoinChatRoom] already joining %ls", *ChatRoomId);
 						}
 						else
 						{
-							UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::CreateOrJoinChatRoom] can't join %s already joining %s"), *ChatRoomId, *CurrentChatRoomId);
+							UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::CreateOrJoinChatRoom] can't join %ls already joining %ls", *ChatRoomId, *CurrentChatRoomId);
 							bShouldFireDelegate = true;
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::CreateOrJoinChatRoom] already joined %s"), *ChatRoomId);
+					UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::CreateOrJoinChatRoom] already joined %ls", *ChatRoomId);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::CreateOrJoinChatRoom] invalid user id"));
+			UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::CreateOrJoinChatRoom] invalid user id");
 			bShouldFireDelegate = true;
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::CreateOrJoinChatRoom] invalid chat room id"));
+		UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::CreateOrJoinChatRoom] invalid chat room id");
 		bShouldFireDelegate = true;
 	}
 
@@ -113,7 +113,7 @@ void UChatroom::OnChatRoomCreatedOrJoined(const FUniqueNetId& LocalUserId, const
 {
 	if (CurrentChatRoomId == RoomId)
 	{
-		UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::OnChatRoomCreatedOrJoined] %s joined room %s Success: %d%s"), *LocalUserId.ToString(), *RoomId, bWasSuccessful, !Error.IsEmpty() ? *FString::Printf(TEXT(" %s"), *Error) : TEXT(""));
+		UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::OnChatRoomCreatedOrJoined] %ls joined room %ls Success: %d%ls", *LocalUserId.ToString(), *RoomId, bWasSuccessful, !Error.IsEmpty() ? *FString::Printf(TEXT(" %s"), *Error) : TEXT(""));
 
 		// Don't clear if this delegate failed because of existing pending join
 		const bool bAlreadyJoining = !Error.IsEmpty() && Error.Contains(TEXT("operation pending"));
@@ -140,7 +140,7 @@ void UChatroom::OnChatRoomCreatedOrJoined(const FUniqueNetId& LocalUserId, const
 				if (NumChatRoomRetries < MaxChatRoomRetries)
 				{
 					NumChatRoomRetries++;
-					UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::OnChatRoomCreatedOrJoined] retry %d/%d"), NumChatRoomRetries, MaxChatRoomRetries);
+					UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::OnChatRoomCreatedOrJoined] retry %d/%d", NumChatRoomRetries, MaxChatRoomRetries);
 
 					FUniqueNetIdRepl StrongUserId(LocalUserId.AsShared());
 
@@ -154,7 +154,7 @@ void UChatroom::OnChatRoomCreatedOrJoined(const FUniqueNetId& LocalUserId, const
 				}
 				else
 				{
-					UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::OnChatRoomCreatedOrJoined] exceeded %d retries"), MaxChatRoomRetries);
+					UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::OnChatRoomCreatedOrJoined] exceeded %d retries", MaxChatRoomRetries);
 				}
 
 				// Clear out the chat id since we failed to join
@@ -163,12 +163,12 @@ void UChatroom::OnChatRoomCreatedOrJoined(const FUniqueNetId& LocalUserId, const
 		}
 		else
 		{
-			UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::OnChatRoomCreatedForRejoin] already attempting to join %s"), *CurrentChatRoomId);
+			UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::OnChatRoomCreatedForRejoin] already attempting to join %ls", *CurrentChatRoomId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::OnChatRoomCreatedForRejoin] other chat room detected %s, waiting for %s"), *RoomId, *CurrentChatRoomId);
+		UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::OnChatRoomCreatedForRejoin] other chat room detected %ls, waiting for %ls", *RoomId, *CurrentChatRoomId);
 	}
 }
 
@@ -176,7 +176,7 @@ void UChatroom::LeaveChatRoom(const FUniqueNetIdRepl& LocalUserId, const FOnChat
 {
 	if (!CurrentChatRoomId.IsEmpty())
 	{
-		UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::LeaveChatRoom] %s leaving chat room %s"),
+		UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::LeaveChatRoom] %ls leaving chat room %ls",
 			*LocalUserId.ToString(),
 			*CurrentChatRoomId);
 
@@ -204,14 +204,14 @@ void UChatroom::LeaveChatRoom(const FUniqueNetIdRepl& LocalUserId, const FOnChat
 		}
 		else
 		{
-			UE_LOG(LogOnlineChat, Display, TEXT("[UChatroom::LeaveChatRoom] Left chat while not logged in"));
+			UE_LOGF(LogOnlineChat, Display, "[UChatroom::LeaveChatRoom] Left chat while not logged in");
 			// Clear out the chat room to avoid ensures (logged out, not in this room anymore)
 			ChatRoomLeftInternal(ChatRoomIdCpy, CompletionDelegate);
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::LeaveChatRoom] %s no chat room to leave."), *LocalUserId.ToDebugString());
+		UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::LeaveChatRoom] %ls no chat room to leave.", *LocalUserId.ToDebugString());
 	}
 }
 
@@ -220,7 +220,7 @@ void UChatroom::OnChatRoomLeft(const FUniqueNetId& LocalUserId, const FChatRoomI
 	if (ChatRoomIdCopy == RoomId)
 	{
 		// Not much to do failure or otherwise, just print logs here
-		UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::OnChatRoomLeft] %s left chat room %s Success: %d%s"), *LocalUserId.ToDebugString(), *RoomId, bWasSuccessful, !Error.IsEmpty() ? *FString::Printf(TEXT(" %s"), *Error) : TEXT(""));
+		UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::OnChatRoomLeft] %ls left chat room %ls Success: %d%ls", *LocalUserId.ToDebugString(), *RoomId, bWasSuccessful, !Error.IsEmpty() ? *FString::Printf(TEXT(" %s"), *Error) : TEXT(""));
 
 		IOnlineChatPtr ChatInt = Online::GetChatInterface(GetWorld());
 		if (ensure(ChatInt.IsValid()))
@@ -232,7 +232,7 @@ void UChatroom::OnChatRoomLeft(const FUniqueNetId& LocalUserId, const FChatRoomI
 	}
 	else
 	{
-		UE_LOG(LogOnlineChat, Verbose, TEXT("[UChatroom::OnChatRoomLeft] other chat room detected %s, waiting for %s"), *RoomId, *ChatRoomIdCopy);
+		UE_LOGF(LogOnlineChat, Verbose, "[UChatroom::OnChatRoomLeft] other chat room detected %ls, waiting for %ls", *RoomId, *ChatRoomIdCopy);
 	}
 }
 
@@ -277,7 +277,7 @@ UWorld* UChatroom::GetWorld() const
 {
 	if (HasAnyFlags(RF_ClassDefaultObject))
 	{
-		UE_LOG(LogOnlineChat, Warning, TEXT("[UChatroom::GetWorld] Called GetWorld on the CDO"));
+		UE_LOGF(LogOnlineChat, Warning, "[UChatroom::GetWorld] Called GetWorld on the CDO");
 		return nullptr;
 	}
 	else

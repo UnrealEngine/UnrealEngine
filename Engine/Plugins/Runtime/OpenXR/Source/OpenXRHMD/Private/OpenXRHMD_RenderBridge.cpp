@@ -184,13 +184,13 @@ public:
 		XrVersion RHIVersion = XR_MAKE_VERSION(RHI->RHIGetGLMajorVersion(), RHI->RHIGetGLMinorVersion(), 0);
 		if (RHIVersion < Requirements.minApiVersionSupported) //-V547
 		{
-			UE_LOG(LogHMD, Error, TEXT("The OpenGL API version does not meet the minimum version required by the OpenXR runtime"));
+			UE_LOGF(LogHMD, Error, "The OpenGL API version does not meet the minimum version required by the OpenXR runtime");
 			return nullptr;
 		}
 
 		if (RHIVersion > Requirements.maxApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("The OpenGL API version has not been tested with the OpenXR runtime"));
+			UE_LOGF(LogHMD, Warning, "The OpenGL API version has not been tested with the OpenXR runtime");
 		}
 
 #if PLATFORM_WINDOWS
@@ -242,13 +242,13 @@ public:
 		XrVersion RHIVersion = XR_MAKE_VERSION(RHI->RHIGetGLMajorVersion(), RHI->RHIGetGLMinorVersion(), 0);
 		if (RHIVersion < Requirements.minApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Error, TEXT("The OpenGLES API version does not meet the minimum version required by the OpenXR runtime"));
+			UE_LOGF(LogHMD, Error, "The OpenGLES API version does not meet the minimum version required by the OpenXR runtime");
 			return nullptr;
 		}
 
 		if (RHIVersion > Requirements.maxApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("The OpenGLES API version has not been tested with the OpenXR runtime"));
+			UE_LOGF(LogHMD, Warning, "The OpenGLES API version has not been tested with the OpenXR runtime");
 		}
 
 		Binding.type = XR_TYPE_GRAPHICS_BINDING_OPENGL_ES_ANDROID_KHR;
@@ -307,12 +307,12 @@ public:
 		);
 		if (RHIVersion < Requirements.minApiVersionSupported) //-V547
 		{
-			UE_LOG(LogHMD, Fatal, TEXT("The Vulkan API version does not meet the minimum version required by the OpenXR runtime"));
+			UE_LOGF(LogHMD, Fatal, "The Vulkan API version does not meet the minimum version required by the OpenXR runtime");
 		}
 
 		if (RHIVersion > Requirements.maxApiVersionSupported)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("The Vulkan API version has not been tested with the OpenXR runtime"));
+			UE_LOGF(LogHMD, Warning, "The Vulkan API version has not been tested with the OpenXR runtime");
 		}
 
 		VkPhysicalDevice Gpu = nullptr;

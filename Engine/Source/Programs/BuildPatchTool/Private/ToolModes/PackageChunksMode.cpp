@@ -51,7 +51,7 @@ public:
 		LexFromString(Configuration.FeatureLevel, *FeatureLevel);
 		if (Configuration.FeatureLevel == BuildPatchServices::EFeatureLevel::Invalid)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Provided FeatureLevel is not recognised. Invalid arg: -FeatureLevel=%s"), *FeatureLevel);
+			UE_LOGF(LogBuildPatchTool, Error, "Provided FeatureLevel is not recognised. Invalid arg: -FeatureLevel=%ls", *FeatureLevel);
 			return EReturnCode::ArgumentProcessingError;
 		}
 		Configuration.ManifestFilePath = ManifestFile;
@@ -93,7 +93,7 @@ private:
 		FeatureLevel.TrimStartAndEndInline();
 		if (FeatureLevel.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("FeatureLevel was not provided, defaulting to LatestJson. Please provide the FeatureLevel commandline argument which matches the existing client support."));
+			UE_LOGF(LogBuildPatchTool, Log, "FeatureLevel was not provided, defaulting to LatestJson. Please provide the FeatureLevel commandline argument which matches the existing client support.");
 			FeatureLevel = TEXT("LatestJson");
 		}
 
@@ -101,19 +101,19 @@ private:
 		if (!(PARSE_SWITCH(ManifestFile)
 		   && PARSE_SWITCH(OutputFile)))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestFile and OutputFile are required parameters"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestFile and OutputFile are required parameters");
 			return false;
 		}
 
 		if (ManifestFile.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestFile argument can't be empty"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestFile argument can't be empty");
 			return false;
 		}
 
 		if (OutputFile.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("OutputFile argument can't be empty"));
+			UE_LOGF(LogBuildPatchTool, Error, "OutputFile argument can't be empty");
 			return false;
 		}
 
@@ -132,13 +132,13 @@ private:
 
 		if (HAS_DUP_SWITCH(PrevTagSet))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Only one PrevTagSet should be provided"));
+			UE_LOGF(LogBuildPatchTool, Error, "Only one PrevTagSet should be provided");
 			return false;
 		}
 
 		if (ManifestFile == PrevManifestFile)
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestFile and PreManifestFile should not point to the same file"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestFile and PreManifestFile should not point to the same file");
 			return false;
 		}
 
@@ -154,14 +154,14 @@ private:
 			if (!PARSE_SWITCH(MaxOutputFileSize))
 			{
 				// Failing to parse a provided MaxOutputFileSize is an error.
-				UE_LOG(LogBuildPatchTool, Error, TEXT("MaxOutputFileSize must be a valid uint64"));
+				UE_LOGF(LogBuildPatchTool, Error, "MaxOutputFileSize must be a valid uint64");
 				return false;
 			}
 
 			if (MaxOutputFileSize < 10000000)
 			{
 				// MaxOutputFileSize must be at least 10MB, otherwise fail.
-				UE_LOG(LogBuildPatchTool, Error, TEXT("MaxOutputFileSize must be at least 10000000 (10MB)"));
+				UE_LOGF(LogBuildPatchTool, Error, "MaxOutputFileSize must be at least 10000000 (10MB)");
 				return false;
 			}
 		}
@@ -199,7 +199,7 @@ private:
 		FString ParseErrorMessage;
 		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage);
 			return false;
 		}
 
@@ -212,31 +212,31 @@ private:
 
 	void LogConfig() const
 	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for PackageChunksMode------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestFile: %s"), *ManifestFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   PrevManifestFile: %s"), *PrevManifestFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ResultDataFile: %s"), *ResultDataFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   CloudDir: %s"), *CloudDir);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   MaxOutputFileSize: %llu"), MaxOutputFileSize);
+		UE_LOGF(LogBuildPatchTool, Log, "-----Configuration for PackageChunksMode------");
+		UE_LOGF(LogBuildPatchTool, Log, "   ManifestFile: %ls", *ManifestFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   PrevManifestFile: %ls", *PrevManifestFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   OutputFile: %ls", *OutputFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   ResultDataFile: %ls", *ResultDataFile);
+		UE_LOGF(LogBuildPatchTool, Log, "   CloudDir: %ls", *CloudDir);
+		UE_LOGF(LogBuildPatchTool, Log, "   MaxOutputFileSize: %llu", MaxOutputFileSize);
 		for (const TSet<FString>& TagSet : TagSetArray)
 		{
 			FString TagSetString = FString::Join(TagSet.Array(), TEXT(","));
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   With Tag set: %s"), *TagSetString);
+			UE_LOGF(LogBuildPatchTool, Log, "   With Tag set: %ls", *TagSetString);
 		}
 		FString PrevTagSetString = FString::Join(PrevTagSet.Array(), TEXT(","));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   Previous Tag set: %s"), *PrevTagSetString);
+		UE_LOGF(LogBuildPatchTool, Log, "   Previous Tag set: %ls", *PrevTagSetString);
 		if (bIgnoreManifestFileInvalidTags)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   IgnoreManifestFileInvalidTags: Enabled"));
+			UE_LOGF(LogBuildPatchTool, Log, "   IgnoreManifestFileInvalidTags: Enabled");
 		}
 		if (bIgnorePrevManifestFileInvalidTags)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   IgnorePrevManifestFileInvalidTags: Enabled"));
+			UE_LOGF(LogBuildPatchTool, Log, "   IgnorePrevManifestFileInvalidTags: Enabled");
 		}
 		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
+			UE_LOGF(LogBuildPatchTool, Log, "   AvailableSecretId: %ls", *EncryptionSecret.Key.ToString());
 		}
 	}
 

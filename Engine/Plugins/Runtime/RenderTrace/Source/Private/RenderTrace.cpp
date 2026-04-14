@@ -346,7 +346,7 @@ namespace
 			NewMeshInfo.MaterialMapIndex = MaterialMappingIndex;
 			if (OutMeshElements.Num() > 1)
 			{
-				UE_LOG(LogRenderTrace, Warning, TEXT("Found a mesh with %d elements, only handling the first one"), (int32)OutMeshElements.Num());
+				UE_LOGF(LogRenderTrace, Warning, "Found a mesh with %d elements, only handling the first one", (int32)OutMeshElements.Num());
 			}
 		}
 	}
@@ -484,12 +484,12 @@ namespace
 					}
 					else
 					{
-						UE_LOG(LogRenderTrace, Warning, TEXT("Completed a task but had an invalid material index (%d:%d)"), Result.MaterialMapIndex, Result.PhysicalMaterialIndex);
+						UE_LOGF(LogRenderTrace, Warning, "Completed a task but had an invalid material index (%d:%d)", Result.MaterialMapIndex, Result.PhysicalMaterialIndex);
 					}
 				}
 				else
 				{
-					UE_LOG(LogRenderTrace, Warning, TEXT("Completed a task but had an invalid material map index (%d:%d)"), Result.MaterialMapIndex, Result.PhysicalMaterialIndex);
+					UE_LOGF(LogRenderTrace, Warning, "Completed a task but had an invalid material map index (%d:%d)", Result.MaterialMapIndex, Result.PhysicalMaterialIndex);
 				}
 
 				Task.CompletionState.store(ECompletionState::Complete);
@@ -560,7 +560,7 @@ uint32 FRenderTraceQueue::AsyncRenderTraceComponents(TArrayView<const class UPri
 	INC_DWORD_STAT(STAT_RenderTrace_Requests);
 	if (!RayDirection.Normalize())
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("AsyncSampleComponents given invalid RayDirection"));
+		UE_LOGF(LogRenderTrace, Warning, "AsyncSampleComponents given invalid RayDirection");
 		INC_DWORD_STAT(STAT_RenderTrace_Skipped);
 		return 0;
 	}
@@ -614,7 +614,7 @@ uint32 FRenderTraceQueue::AsyncRenderTraceComponents(TArrayView<const class UPri
 	NewTask->ViewRotationMatrix = ViewMatrix;
 	NewTask->ProjectionMatrix = ProjectionMatrix;
 
-	UE_LOG(LogRenderTrace, Verbose, TEXT("AsyncSampleComponents: Queueing new task %u(%p) with %d primitives"), TaskRequestID, NewTask.Get(), PrimitiveComponents.Num());
+	UE_LOGF(LogRenderTrace, Verbose, "AsyncSampleComponents: Queueing new task %u(%p) with %d primitives", TaskRequestID, NewTask.Get(), PrimitiveComponents.Num());
 	RequestsInFlight.Add(MoveTemp(NewTask));
 	return TaskRequestID;
 }
@@ -661,7 +661,7 @@ void FRenderTraceQueue::Tick(float DeltaTime)
 #if RENDER_TRACE_LOG_TIMING
 			double TaskDurationSeconds = FPlatformTime::Seconds() - Task->StartSeconds;
 			int32 TaskDurationFrames = int32(GFrameCounter - Task->StartFrame);
-			UE_LOG(LogTemp, Log, TEXT("RenderTrace completed in %f seconds (%d frames)"), TaskDurationSeconds, TaskDurationFrames);
+			UE_LOGF(LogTemp, Log, "RenderTrace completed in %f seconds (%d frames)", TaskDurationSeconds, TaskDurationFrames);
 #endif
 
 			INC_DWORD_STAT(STAT_RenderTrace_Completed);
@@ -671,7 +671,7 @@ void FRenderTraceQueue::Tick(float DeltaTime)
 			}
 			else
 			{
-				UE_LOG(LogTemp, Warning, TEXT("RenderTrace completed with an unbound delegate"));
+				UE_LOGF(LogTemp, Warning, "RenderTrace completed with an unbound delegate");
 			}
 			return true;
 		}

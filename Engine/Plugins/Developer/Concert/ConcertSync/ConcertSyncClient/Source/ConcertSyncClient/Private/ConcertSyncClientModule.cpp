@@ -61,7 +61,7 @@ public:
 						FText ValidateError = ValidateFunc(ParsedParamValue);
 						if (!ValidateError.IsEmpty())
 						{
-							UE_LOG(LogConcert, Warning, TEXT("Invalid value for '%s' parameter. (Reason: %s). Parameter ignored."), Param, *ValidateError.ToString());
+							UE_LOGF(LogConcert, Warning, "Invalid value for '%ls' parameter. (Reason: %ls). Parameter ignored.", Param, *ValidateError.ToString());
 							return;
 						}
 					}

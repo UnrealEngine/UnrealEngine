@@ -171,12 +171,12 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronizatio
 		VBlankBasis = GetVBlankTimestamp(ViewportRHI);
 		RefreshPeriod = GetRefreshPeriod();
 
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: Refresh period:      %lf (custom=%d)"), RefreshPeriod, bUseCustomRefreshRate ? 1 : 0);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank basis:        %lf"), VBlankBasis);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank FE threshold: %lf"), VBlankFrontEdgeThreshold);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank BE threshold: %lf"), VBlankBackEdgeThreshold);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank sleep mult:   %lf"), VBlankThresholdSleepMultiplier);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank sleep:        %lf"), VBlankFrontEdgeThreshold * VBlankThresholdSleepMultiplier);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: Refresh period:      %lf (custom=%d)", RefreshPeriod, bUseCustomRefreshRate ? 1 : 0);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank basis:        %lf", VBlankBasis);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank FE threshold: %lf", VBlankFrontEdgeThreshold);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank BE threshold: %lf", VBlankBackEdgeThreshold);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank sleep mult:   %lf", VBlankThresholdSleepMultiplier);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank sleep:        %lf", VBlankFrontEdgeThreshold * VBlankThresholdSleepMultiplier);
 
 		const int32 SamplesNum = 10;
 		double Samples[SamplesNum] = { 0.f };
@@ -184,13 +184,13 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_InitializeFrameSynchronizatio
 		for (int32 SampleIdx = 0; SampleIdx < SamplesNum; ++SampleIdx)
 		{
 			Samples[SampleIdx] = GetVBlankTimestamp(ViewportRHI);
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: VBlank Sample #%2d: %lf"), SampleIdx, Samples[SampleIdx]);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: VBlank Sample #%2d: %lf", SampleIdx, Samples[SampleIdx]);
 		}
 
 		for (int32 SampleIdx = 1; SampleIdx < SamplesNum; ++SampleIdx)
 		{
 			double Diff = Samples[SampleIdx] - Samples[SampleIdx - 1];
-			UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: Frame time #%2d: %lfsec == %lffps"), SampleIdx, Diff, 1 / Diff);
+			UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: Frame time #%2d: %lfsec == %lffps", SampleIdx, Diff, 1 / Diff);
 		}
 
 		// Rise the thread priority if requested
@@ -232,7 +232,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_SkipPresentationOnClosestVBla
 	if (TimeLeftToVBlank < VBlankFrontEdgeThreshold || TimePassedAfterVBlank < VBlankBackEdgeThreshold)
 	{
 		const double SleepTime = VBlankFrontEdgeThreshold * VBlankThresholdSleepMultiplier;
-		UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("nDisplay SYNC: Skipping VBlank, sleeping for %f seconds"), SleepTime);
+		UE_LOGF(LogDisplayClusterRenderSync, Verbose, "nDisplay SYNC: Skipping VBlank, sleeping for %f seconds", SleepTime);
 		FPlatformProcess::Sleep(SleepTime);
 	}
 	SA = FPlatformTime::Seconds();
@@ -253,7 +253,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_Present(FRHIViewport* Viewpor
 	if (VBlankBasisUpdate && (B2A - VBlankBasis) > VBlankBasisUpdatePeriod)
 	{
 		VBlankBasis = GetVBlankTimestamp(ViewportRHI);
-		UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: - VBlank basis update. New timestamp: %lf"), VBlankBasis);
+		UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: - VBlank basis update. New timestamp: %lf", VBlankBasis);
 		SyncIntervalToUse = 0;
 	}
 
@@ -266,7 +266,7 @@ void FDisplayClusterRenderSyncPolicyEthernet::Step_Present(FRHIViewport* Viewpor
 
 void FDisplayClusterRenderSyncPolicyEthernet::Step_FinalizeFrameSynchronization()
 {
-	UE_LOG(LogDisplayClusterRenderSync, Verbose, TEXT("nDisplay SYNC: - %d:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf"), FrameCounter, B1B, B1A, TToB, SB, SA, B2B, B2A, PB, PA);
+	UE_LOGF(LogDisplayClusterRenderSync, Verbose, "nDisplay SYNC: - %d:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf:%lf", FrameCounter, B1B, B1A, TToB, SB, SA, B2B, B2A, PB, PA);
 
 	const bool LogDwmStats = (CVarLogDwmStats.GetValueOnRenderThread() != 0);
 	if (LogDwmStats)
@@ -309,27 +309,27 @@ void PrintDwmStats(uint32 FrameNum)
 	TimingInfo.cbSize = sizeof(DWM_TIMING_INFO);
 	::DwmGetCompositionTimingInfo(nullptr, &TimingInfo);
 
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) ----------------------- DWM START"), FrameNum);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cRefresh:               %llu"), FrameNum, TimingInfo.cRefresh);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cDXRefresh:             %u"), FrameNum, TimingInfo.cDXRefresh);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcRefreshPeriod:       %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcRefreshPeriod));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcVBlank:              %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcVBlank));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFrame:                 %llu"), FrameNum, TimingInfo.cFrame);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cDXPresent:             %u"), FrameNum, TimingInfo.cDXPresent);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cRefreshFrame:          %llu"), FrameNum, TimingInfo.cRefreshFrame);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cDXRefreshConfirmed:    %llu"), FrameNum, TimingInfo.cDXRefreshConfirmed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesLate:            %llu"), FrameNum, TimingInfo.cFramesLate);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesOutstanding:     %u"), FrameNum, TimingInfo.cFramesOutstanding);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFrameDisplayed:        %llu"), FrameNum, TimingInfo.cFrameDisplayed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cRefreshFrameDisplayed: %llu"), FrameNum, TimingInfo.cRefreshFrameDisplayed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFrameComplete:         %llu"), FrameNum, TimingInfo.cFrameComplete);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcFrameComplete:       %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFrameComplete));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramePending:          %llu"), FrameNum, TimingInfo.cFramePending);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) qpcFramePending:        %lf"), FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFramePending));
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesDisplayed:       %llu"), FrameNum, TimingInfo.cFramesDisplayed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesComplete:        %llu"), FrameNum, TimingInfo.cFramesComplete);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesPending:         %llu"), FrameNum, TimingInfo.cFramesPending);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesDropped:         %llu"), FrameNum, TimingInfo.cFramesDropped);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) cFramesMissed:          %llu"), FrameNum, TimingInfo.cFramesMissed);
-	UE_LOG(LogDisplayClusterRenderSync, Log, TEXT("nDisplay SYNC: DWM(%d) ----------------------- DWM END"), FrameNum);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) ----------------------- DWM START", FrameNum);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cRefresh:               %llu", FrameNum, TimingInfo.cRefresh);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXRefresh:             %u", FrameNum, TimingInfo.cDXRefresh);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcRefreshPeriod:       %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcRefreshPeriod));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcVBlank:              %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcVBlank));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrame:                 %llu", FrameNum, TimingInfo.cFrame);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXPresent:             %u", FrameNum, TimingInfo.cDXPresent);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cRefreshFrame:          %llu", FrameNum, TimingInfo.cRefreshFrame);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cDXRefreshConfirmed:    %llu", FrameNum, TimingInfo.cDXRefreshConfirmed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesLate:            %llu", FrameNum, TimingInfo.cFramesLate);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesOutstanding:     %u", FrameNum, TimingInfo.cFramesOutstanding);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrameDisplayed:        %llu", FrameNum, TimingInfo.cFrameDisplayed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cRefreshFrameDisplayed: %llu", FrameNum, TimingInfo.cRefreshFrameDisplayed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFrameComplete:         %llu", FrameNum, TimingInfo.cFrameComplete);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcFrameComplete:       %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFrameComplete));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramePending:          %llu", FrameNum, TimingInfo.cFramePending);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) qpcFramePending:        %lf", FrameNum, FPlatformTime::ToSeconds(TimingInfo.qpcFramePending));
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesDisplayed:       %llu", FrameNum, TimingInfo.cFramesDisplayed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesComplete:        %llu", FrameNum, TimingInfo.cFramesComplete);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesPending:         %llu", FrameNum, TimingInfo.cFramesPending);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesDropped:         %llu", FrameNum, TimingInfo.cFramesDropped);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) cFramesMissed:          %llu", FrameNum, TimingInfo.cFramesMissed);
+	UE_LOGF(LogDisplayClusterRenderSync, Log, "nDisplay SYNC: DWM(%d) ----------------------- DWM END", FrameNum);
 }

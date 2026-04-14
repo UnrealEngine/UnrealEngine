@@ -57,7 +57,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangePhysicsAssetFactory::Beg
 
 	if (!PhysicsAsset)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create PhysicsAsset asset %s"), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create PhysicsAsset asset %ls", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 	PhysicsAssetNode->SetCustomReferenceObject(FSoftObjectPath(PhysicsAsset));
@@ -89,14 +89,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangePhysicsAssetFactory::Imp
 
 	if (!PhysicsAssetObject)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not import the PhysicsAsset asset %s because the asset does not exist."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not import the PhysicsAsset asset %ls because the asset does not exist.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
 	UPhysicsAsset* PhysicsAsset = Cast<UPhysicsAsset>(PhysicsAssetObject);
 	if (!ensure(PhysicsAsset))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not cast to PhysicsAsset asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not cast to PhysicsAsset asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 

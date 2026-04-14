@@ -1617,8 +1617,8 @@ bool FAvaSequencer::FixPossessable(UAvaSequence& InSequence
 	{
 		if (!FixPossessable(InSequence, *PossessableParent, InPlaybackContext, InOutProcessedPossessables))
 		{
-			UE_LOG(LogAvaSequencer, Warning
-				, TEXT("Parent '%s' of Possessable '%s' could not be fixed.")
+			UE_LOGF(LogAvaSequencer, Warning
+				, "Parent '%ls' of Possessable '%ls' could not be fixed."
 				, *PossessableParent->GetName()
 				, *InPossessable.GetName());
 			return false;
@@ -1718,8 +1718,8 @@ void FAvaSequencer::FixBindingHierarchy()
 			// Parent Guid must be valid, as it was created in pass #1 if missing
 			if (!ParentGuid.IsValid())
 			{
-				UE_LOG(LogAvaSequencer, Error
-					, TEXT("Could not create handle to parent object %s for Possessable %s (GUID: %s)")
+				UE_LOGF(LogAvaSequencer, Error
+					, "Could not create handle to parent object %ls for Possessable %ls (GUID: %ls)"
 					, *InParentObject.GetName()
 					, *InPossessable.GetName()
 					, *InPossessable.GetGuid().ToString());

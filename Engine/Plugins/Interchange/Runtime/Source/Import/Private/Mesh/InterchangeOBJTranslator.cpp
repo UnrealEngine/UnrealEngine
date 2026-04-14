@@ -821,7 +821,7 @@ namespace ObjParserUtils
 		else
 		{
 			// Unknown keyword
-			UE_LOG(LogInterchangeObjImport, Warning, TEXT("Interchange Obj translator: Unknown keyword: %s"), *Keyword);
+			UE_LOGF(LogInterchangeObjImport, Warning, "Interchange Obj translator: Unknown keyword: %ls", *Keyword);
 		}
 
 		return true;
@@ -965,7 +965,7 @@ namespace ObjParserUtils
 				if (!FPaths::FileExists(NormalizedTexturePath))
 				{
 					Parameter.Path = FString();
-					UE_LOG(LogInterchangeObjImport, Warning, TEXT("Interchange Obj translator: Cannot find texture %s"), *NormalizedTexturePath);
+					UE_LOGF(LogInterchangeObjImport, Warning, "Interchange Obj translator: Cannot find texture %ls", *NormalizedTexturePath);
 				}
 			}
 		}
@@ -1038,7 +1038,7 @@ namespace ObjParserUtils
 		}
 		else
 		{
-			UE_LOG(LogInterchangeObjImport, Warning, TEXT("Interchange Obj translator: Unsupported material file extension: %s"), *FileToParse);
+			UE_LOGF(LogInterchangeObjImport, Warning, "Interchange Obj translator: Unsupported material file extension: %ls", *FileToParse);
 		}
 
 		// After parsing, clear the current material name

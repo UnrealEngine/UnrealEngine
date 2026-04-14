@@ -103,13 +103,13 @@ private:
 		GConfig->GetArray(TEXT("OnlineSubsystem"), TEXT("AdditionalModulesToLoad"), AdditionalModulesToLoad, GEngineIni);
 		if (!AdditionalModulesToLoad.Contains(TEXT("MSGameOSSSelector")))
 		{
-			UE_LOG(MSGameOSSSelector, Error, TEXT("OSS configuration was not modified - make sure your WindowsEngine.ini has:\n[OnlineSubsystem]\n+AdditionalModulesToLoad=MSGameOSSSelector"));
+			UE_LOGF(MSGameOSSSelector, Error, "OSS configuration was not modified - make sure your WindowsEngine.ini has:\n[OnlineSubsystem]\n+AdditionalModulesToLoad=MSGameOSSSelector");
 			return false;
 		}
 
 		// no point in switching if the game was built without GDK support
 #if !WITH_GRDK
-		UE_LOG(MSGameOSSSelector, Error, TEXT("OSS configuration was not modified - game was not built with GDK support"));
+		UE_LOGF(MSGameOSSSelector, Error, "OSS configuration was not modified - game was not built with GDK support");
 		return false;
 #else
 
@@ -125,12 +125,12 @@ private:
 		// check results
 		if ((NumPluginConfigs+NumProjectConfigs) == 0)
 		{
-			UE_LOG(MSGameOSSSelector, Error, TEXT("OSS configuration was not modified - no config files added"));
+			UE_LOGF(MSGameOSSSelector, Error, "OSS configuration was not modified - no config files added");
 			return false;
 		}
 		else
 		{
-			UE_LOG(MSGameOSSSelector, Log, TEXT("OSS configuration modified (%d config files)"), NumPluginConfigs+NumProjectConfigs);
+			UE_LOGF(MSGameOSSSelector, Log, "OSS configuration modified (%d config files)", NumPluginConfigs+NumProjectConfigs);
 			return true;
 		}
 #endif

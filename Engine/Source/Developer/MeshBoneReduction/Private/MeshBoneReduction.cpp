@@ -536,8 +536,8 @@ public:
 			}
 		}
 
-		UE_LOG(LogTemp, Display,
-			TEXT("[ReduceBoneCounts] %s: RefBones: %d | ForceKeep: %d | Removing: %d"),
+		UE_LOGF(LogTemp, Display,
+			"[ReduceBoneCounts] %ls: RefBones: %d | ForceKeep: %d | Removing: %d",
 			*SkeletalMesh->GetName(),
 			TotalRefBones,
 			ForceKeepBones.Num(),
@@ -589,8 +589,8 @@ public:
 			const int32 RemovedIndex = RefSkel.FindBoneIndex(RemovedBoneName);
 			if (RemovedIndex != INDEX_NONE && RequiredBoneSetAfter.Contains(RemovedIndex))
 			{
-				UE_LOG(LogTemp, Warning,
-					TEXT("[ReduceBoneCounts] %s: Bone '%s' could not be removed."),
+				UE_LOGF(LogTemp, Warning,
+					"[ReduceBoneCounts] %ls: Bone '%ls' could not be removed.",
 					*SkeletalMesh->GetName(),
 					*RemovedBoneName.ToString());
 			}
@@ -598,7 +598,7 @@ public:
 
 		const int32 RemovedCount = FMath::Max(0, RequiredBonesBefore - RequiredBonesAfter);
 
-		UE_LOG(LogTemp, Display, TEXT("[ReduceBoneCounts] %s: Removed %d bones (RequiredBones: %d -> %d)"),
+		UE_LOGF(LogTemp, Display, "[ReduceBoneCounts] %ls: Removed %d bones (RequiredBones: %d -> %d)",
 			*SkeletalMesh->GetName(),
 			RemovedCount,
 			RequiredBonesBefore,

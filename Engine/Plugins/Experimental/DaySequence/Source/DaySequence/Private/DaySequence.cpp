@@ -306,7 +306,7 @@ void UDaySequence::PostLoad()
 		if (!Spawnable.GetObjectTemplate())
 		{
 			InvalidSpawnables.Add(Spawnable.GetGuid());
-			UE_LOG(LogDaySequence, Warning, TEXT("Spawnable '%s' with ID '%s' does not have a valid object template"), *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
+			UE_LOGF(LogDaySequence, Warning, "Spawnable '%ls' with ID '%ls' does not have a valid object template", *Spawnable.GetName(), *Spawnable.GetGuid().ToString());
 		}
 	}
 #endif
@@ -513,7 +513,7 @@ FGuid UDaySequence::FindOrAddBinding(UObject* InObject)
 			return Annotation->ObjectBindingID;
 		}
 
-		UE_LOG(LogDaySequence, Error, TEXT("Unable to possess object '%s' since it is, or is part of a spawnable that is not in this sequence."), *InObject->GetName());
+		UE_LOGF(LogDaySequence, Error, "Unable to possess object '%ls' since it is, or is part of a spawnable that is not in this sequence.", *InObject->GetName());
 		return FGuid();
 	}
 
@@ -522,7 +522,7 @@ FGuid UDaySequence::FindOrAddBinding(UObject* InObject)
 
 	if (ParentObject && !ParentGuid.IsValid())
 	{
-		UE_LOG(LogDaySequence, Error, TEXT("Unable to possess object '%s' because it's parent could not be bound."), *InObject->GetName());
+		UE_LOGF(LogDaySequence, Error, "Unable to possess object '%ls' because it's parent could not be bound.", *InObject->GetName());
 		return FGuid();
 	}
 

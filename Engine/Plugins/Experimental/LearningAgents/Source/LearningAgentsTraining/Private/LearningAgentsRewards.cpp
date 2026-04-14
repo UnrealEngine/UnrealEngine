@@ -533,7 +533,7 @@ float ULearningAgentsRewards::MakeRewardFromVelocityAlongSpline(
 {
 	if (!SplineComponent)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeRewardFromVelocityAlongSpline: SplineComponent is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeRewardFromVelocityAlongSpline: SplineComponent is nullptr.");
 		return 0.0f;
 	}
 
@@ -541,7 +541,7 @@ float ULearningAgentsRewards::MakeRewardFromVelocityAlongSpline(
 
 	if (FiniteDiff < UE_KINDA_SMALL_NUMBER)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("MakeRewardFromVelocityAlongSpline: FiniteDifferenceDelta is too small (%6.4f). Clamping to %6.4f."), FiniteDifferenceDelta, UE_KINDA_SMALL_NUMBER);
+		UE_LOGF(LogLearning, Warning, "MakeRewardFromVelocityAlongSpline: FiniteDifferenceDelta is too small (%6.4f). Clamping to %6.4f.", FiniteDifferenceDelta, UE_KINDA_SMALL_NUMBER);
 		FiniteDiff = UE_KINDA_SMALL_NUMBER;
 	}
 

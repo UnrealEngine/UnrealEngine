@@ -62,7 +62,7 @@ bool FDMXZipper::GetData(TArray64<uint8>& OutData)
 		const bool bFileAdded = AddFileInternal(Writer, Pair.Key, Pair.Value.Key, Pair.Value.Value);
 		if (!bFileAdded)
 		{
-			UE_LOG(LogDMXZip, Error, TEXT("Cannot save Zip. File '%s' added no longer exists on disk!"), *Pair.Key);
+			UE_LOGF(LogDMXZip, Error, "Cannot save Zip. File '%ls' added no longer exists on disk!", *Pair.Key);
 			return false;
 		}
 	}
@@ -77,7 +77,7 @@ bool FDMXZipper::GetData(TArray64<uint8>& OutData)
 		TArray64<uint8> Data;
 		if (!GetFileContent(Pair.Key, Data))
 		{
-			UE_LOG(LogDMXZip, Error, TEXT("Cannot save Zip.Failed to read File '%s' from Zip when saving it."), *Pair.Key);
+			UE_LOGF(LogDMXZip, Error, "Cannot save Zip.Failed to read File '%ls' from Zip when saving it.", *Pair.Key);
 			return false;
 		}
 

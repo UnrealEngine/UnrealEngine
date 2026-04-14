@@ -233,7 +233,7 @@ int32 UInterchangeFactoryBaseNode::GetFactoryDependenciesCount() const
 //Deprecated.
 void UInterchangeFactoryBaseNode::GetFactoryDependency(const int32 Index, FString& OutDependency) const
 {
-	UE_LOG(LogInterchangeCore, Error, TEXT("GetFactoryDependency is deprecated and will not return correct value. Please use GetFactoryDependencies/HasFactoryDependency instead."));
+	UE_LOGF(LogInterchangeCore, Error, "GetFactoryDependency is deprecated and will not return correct value. Please use GetFactoryDependencies/HasFactoryDependency instead.");
 }
 
 TSet<FString> UInterchangeFactoryBaseNode::GetFactoryDependencies() const

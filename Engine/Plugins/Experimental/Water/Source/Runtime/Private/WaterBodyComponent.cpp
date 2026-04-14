@@ -1483,7 +1483,7 @@ void UWaterBodyComponent::GetNavigationData(struct FNavigationRelevantData& Data
 			UPrimitiveComponent* PrimComp = LocalCollisionComponents[CompIdx];
 			if (PrimComp == nullptr)
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("%s: skipping null collision component at index %d in %s"), ANSI_TO_TCHAR(__FUNCTION__), CompIdx, *GetFullNameSafe(this));
+				UE_LOGF(LogNavigation, Warning, "%ls: skipping null collision component at index %d in %ls", ANSI_TO_TCHAR(__FUNCTION__), CompIdx, *GetFullNameSafe(this));
 				continue;
 			}
 

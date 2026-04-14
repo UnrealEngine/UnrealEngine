@@ -415,7 +415,7 @@ bool DeleteChangelist(const FPlasticSourceControlProvider& PlasticSourceControlP
 		Parameters.Add(TEXT("delete"));
 		const FScopedTempFile ChangelistNameFile(InChangelist.GetName());
 		Parameters.Add(FString::Printf(TEXT("--namefile=\"%s\""), *ChangelistNameFile.GetFilename()));
-		UE_LOG(LogSourceControl, Verbose, TEXT("DeleteChangelist(%s)"), *InChangelist.GetName());
+		UE_LOGF(LogSourceControl, Verbose, "DeleteChangelist(%ls)", *InChangelist.GetName());
 		return PlasticSourceControlUtils::RunCommand(TEXT("changelist"), Parameters, Files, OutResults, OutErrorMessages);
 	}
 }
@@ -465,7 +465,7 @@ bool FPlasticCheckInWorker::Execute(FPlasticSourceControlCommand& InCommand)
 
 	if (Files.Num() == 0)
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("Checkin: No files provided"));
+		UE_LOGF(LogSourceControl, Warning, "Checkin: No files provided");
 		return false;
 	}
 
@@ -481,7 +481,7 @@ bool FPlasticCheckInWorker::Execute(FPlasticSourceControlCommand& InCommand)
 	}
 	if (FilesToAdd.Num() > 0)
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("CheckIn: Adding %d file(s) to source control"), FilesToAdd.Num());
+		UE_LOGF(LogSourceControl, Log, "CheckIn: Adding %d file(s) to source control", FilesToAdd.Num());
 		if (!GetProvider().IsPartialWorkspace())
 		{
 			InCommand.bCommandSuccessful = PlasticSourceControlUtils::RunCommand(TEXT("add"), TArray<FString>(), FilesToAdd, InCommand.InfoMessages, InCommand.ErrorMessages);
@@ -504,7 +504,7 @@ bool FPlasticCheckInWorker::Execute(FPlasticSourceControlCommand& InCommand)
 		InChangelist = InCommand.Changelist;
 	}
 
-	UE_LOG(LogSourceControl, Verbose, TEXT("CheckIn: %d file(s) Description: '%s'"), Files.Num(), *Description.ToString());
+	UE_LOGF(LogSourceControl, Verbose, "CheckIn: %d file(s) Description: '%ls'", Files.Num(), *Description.ToString());
 
 	// make a temp file to place our commit message in
 	const FScopedTempFile CommitMsgFile(Description);
@@ -526,7 +526,7 @@ bool FPlasticCheckInWorker::Execute(FPlasticSourceControlCommand& InCommand)
 		if (InCommand.bCommandSuccessful)
 		{
 			Operation->SetSuccessMessage(PlasticSourceControlParsers::ParseCheckInResults(InCommand.InfoMessages));
-			UE_LOG(LogSourceControl, Log, TEXT("CheckIn successful"));
+			UE_LOGF(LogSourceControl, Log, "CheckIn successful");
 		}
 
 		if (InChangelist.IsInitialized() && !InChangelist.IsDefault())
@@ -641,7 +641,7 @@ bool FPlasticMarkForAddWorker::Execute(FPlasticSourceControlCommand& InCommand)
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("MarkforAdd: No files provided"));
+		UE_LOGF(LogSourceControl, Warning, "MarkforAdd: No files provided");
 	}
 
 	return InCommand.bCommandSuccessful;
@@ -739,7 +739,7 @@ bool FPlasticRevertWorker::Execute(FPlasticSourceControlCommand& InCommand)
 		if (!State->CanRevert())
 		{
 			// Private files are not under source control, so we can't revert them
-			UE_LOG(LogSourceControl, Log, TEXT("File '%s' cannot be reverted"), *File);
+			UE_LOGF(LogSourceControl, Log, "File '%ls' cannot be reverted", *File);
 			Files.RemoveAt(i);
 			continue;
 		}
@@ -852,7 +852,7 @@ static TArray<FString> GetFilesCheckedOut(FPlasticSourceControlProvider& InSourc
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("GetFilesCheckedOut: File '%s' is not checked out and cannot be moved to another changelist"), *File);
+			UE_LOGF(LogSourceControl, Warning, "GetFilesCheckedOut: File '%ls' is not checked out and cannot be moved to another changelist", *File);
 		}
 	}
 	return MoveableFiles;
@@ -1453,7 +1453,7 @@ bool FPlasticUpdateStatusWorker::Execute(FPlasticSourceControlCommand& InCommand
 	TSharedRef<FUpdateStatus, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FUpdateStatus>(InCommand.Operation);
 
 	// Note: ShouldCheckAllFiles is never set to true (SetCheckingAllFiles)
-	UE_LOG(LogSourceControl, Log, TEXT("status of %d items (ShouldUpdateHistory=%d, ShouldGetOpenedOnly=%d, ShouldUpdateModifiedState=%d)"),
+	UE_LOGF(LogSourceControl, Log, "status of %d items (ShouldUpdateHistory=%d, ShouldGetOpenedOnly=%d, ShouldUpdateModifiedState=%d)",
 		InCommand.Files.Num(), Operation->ShouldUpdateHistory(), Operation->ShouldGetOpenedOnly(), Operation->ShouldUpdateModifiedState());
 
 	const TArray<FString> Files = GetFilesFromCommand(GetProvider(), InCommand);
@@ -1466,7 +1466,7 @@ bool FPlasticUpdateStatusWorker::Execute(FPlasticSourceControlCommand& InCommand
 		if (!InCommand.bCommandSuccessful)
 		{
 			// In case of error, execute a 'checkconnection' command to check the connection to the server.
-			UE_LOG(LogSourceControl, Warning, TEXT("Error on 'status', execute a 'checkconnection' to test the connection to the server"));
+			UE_LOGF(LogSourceControl, Warning, "Error on 'status', execute a 'checkconnection' to test the connection to the server");
 			InCommand.bConnectionDropped = !PlasticSourceControlUtils::RunCheckConnection(InCommand.WorkspaceSelector, InCommand.BranchName, InCommand.RepositoryName, InCommand.ServerUrl, InCommand.InfoMessages, InCommand.ErrorMessages);
 			return false;
 		}
@@ -1567,7 +1567,7 @@ bool FPlasticCopyWorker::Execute(FPlasticSourceControlCommand& InCommand)
 		const bool bIsMoveOperation = (Operation->CopyMethod == FCopy::ECopyMethod::Branch);
 		if (bIsMoveOperation)
 		{
-			UE_LOG(LogSourceControl, Log, TEXT("Moving %s to %s..."), *Origin, *Destination);
+			UE_LOGF(LogSourceControl, Log, "Moving %ls to %ls...", *Origin, *Destination);
 			// In case of rename, we have to undo what the Editor (created a redirector and added the dest asset), and then redo it with Unity Version Control
 			// - revert the 'cm add' that was applied to the destination by the Editor
 			{
@@ -1622,7 +1622,7 @@ bool FPlasticCopyWorker::Execute(FPlasticSourceControlCommand& InCommand)
 	}
 	else
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Copy is working for one file only: %d provided!"), InCommand.Files.Num());
+		UE_LOGF(LogSourceControl, Error, "Copy is working for one file only: %d provided!", InCommand.Files.Num());
 	}
 
 	return InCommand.bCommandSuccessful;
@@ -1706,7 +1706,7 @@ bool FPlasticResolveWorker::Execute(FPlasticSourceControlCommand& InCommand)
 		TArray<FString> OneFile;
 		OneFile.Add(State->PendingResolveInfo.BaseFile);
 
-		UE_LOG(LogSourceControl, Log, TEXT("resolve %s"), *State->PendingResolveInfo.BaseFile);
+		UE_LOGF(LogSourceControl, Log, "resolve %ls", *State->PendingResolveInfo.BaseFile);
 		// Mark the conflicted file as resolved
 		InCommand.bCommandSuccessful = PlasticSourceControlUtils::RunCommand(TEXT("merge"), Parameters, OneFile, InCommand.InfoMessages, InCommand.ErrorMessages);
 	}
@@ -1866,7 +1866,7 @@ static FPlasticSourceControlChangelist CreatePendingChangelist(FPlasticSourceCon
 		const FScopedTempFile ChangelistDescriptionFile(InDescription);
 		Parameters.Add(FString::Printf(TEXT("--descriptionfile=\"%s\""), *ChangelistDescriptionFile.GetFilename()));
 		Parameters.Add(TEXT("--persistent")); // Create a persistent changelist to stay close to Perforce behavior
-		UE_LOG(LogSourceControl, Verbose, TEXT("CreatePendingChangelist(%s):\n\"%s\""), *NewChangelist.GetName(), *InDescription);
+		UE_LOGF(LogSourceControl, Verbose, "CreatePendingChangelist(%ls):\n\"%ls\"", *NewChangelist.GetName(), *InDescription);
 		bCommandSuccessful = PlasticSourceControlUtils::RunCommand(TEXT("changelist"), Parameters, TArray<FString>(), InInfoMessages, InErrorMessages);
 	}
 	if (!bCommandSuccessful)
@@ -1895,7 +1895,7 @@ static bool EditChangelistDescription(const FPlasticSourceControlProvider& Plast
 		Parameters.Add(TEXT("description"));
 		const FScopedTempFile ChangelistDescriptionFile(InDescription);
 		Parameters.Add(FString::Printf(TEXT("--descriptionfile=\"%s\""), *ChangelistDescriptionFile.GetFilename()));
-		UE_LOG(LogSourceControl, Verbose, TEXT("EditChangelistDescription(%s\n%s)"), *InChangelist.GetName(), *InDescription);
+		UE_LOGF(LogSourceControl, Verbose, "EditChangelistDescription(%ls\n%ls)", *InChangelist.GetName(), *InDescription);
 		return PlasticSourceControlUtils::RunCommand(TEXT("changelist"), Parameters, TArray<FString>(), InInfoMessages, InErrorMessages);
 	}
 }
@@ -1916,7 +1916,7 @@ static bool MoveFilesToChangelist(const FPlasticSourceControlProvider& InSourceC
 			const FScopedTempFile ChangelistNameFile(InChangelist.GetName());
 			Parameters.Add(FString::Printf(TEXT("--namefile=\"%s\""), *ChangelistNameFile.GetFilename()));
 			Parameters.Add(TEXT("add"));
-			UE_LOG(LogSourceControl, Verbose, TEXT("MoveFilesToChangelist: %s"), *InChangelist.GetName());
+			UE_LOGF(LogSourceControl, Verbose, "MoveFilesToChangelist: %ls", *InChangelist.GetName());
 			return PlasticSourceControlUtils::RunCommand(TEXT("changelist"), Parameters, InFiles, OutResults, OutErrorMessages);
 		}
 	}
@@ -1976,7 +1976,7 @@ bool FPlasticNewChangelistWorker::Execute(class FPlasticSourceControlCommand& In
 			TArray<FString> FilesToMove = GetFilesCheckedOut(GetProvider(), InCommand.Files);
 			if (FilesToMove.Num() == 0)
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("No file can be moved."));
+				UE_LOGF(LogSourceControl, Error, "No file can be moved.");
 				InCommand.bCommandSuccessful = false;
 				return InCommand.bCommandSuccessful;
 			}
@@ -2108,7 +2108,7 @@ bool FPlasticEditChangelistWorker::Execute(class FPlasticSourceControlCommand& I
 			TArray<FString> FilesToMove = GetFilesCheckedOut(GetProvider(), FileNamesFromFileStates(ChangelistState->Files));
 			if (FilesToMove.Num() == 0)
 			{
-				UE_LOG(LogSourceControl, Error, TEXT("No file can be moved."));
+				UE_LOGF(LogSourceControl, Error, "No file can be moved.");
 				InCommand.bCommandSuccessful = false;
 				return InCommand.bCommandSuccessful;
 			}
@@ -2185,7 +2185,7 @@ bool FPlasticReopenWorker::Execute(FPlasticSourceControlCommand& InCommand)
 	TArray<FString> FilesToMove = GetFilesCheckedOut(GetProvider(), InCommand.Files);
 	if (FilesToMove.Num() == 0)
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("No file can be moved."));
+		UE_LOGF(LogSourceControl, Error, "No file can be moved.");
 		InCommand.bCommandSuccessful = false;
 		return InCommand.bCommandSuccessful;
 	}
@@ -2322,7 +2322,7 @@ bool FPlasticShelveWorker::Execute(FPlasticSourceControlCommand& InCommand)
 			if (!ChangelistState->Files.ContainsByPredicate([&FileToShelve](const FSourceControlStateRef& FileState) { return FileToShelve == FileState->GetFilename(); }))
 			{
 				FPaths::MakePathRelativeTo(FileToShelve, *FPaths::ProjectDir());
-				UE_LOG(LogSourceControl, Error, TEXT("The file /%s is not in the changelist anymore, so the shelve cannot be updated. Unshelve the corresponding change and retry."), *FileToShelve);
+				UE_LOGF(LogSourceControl, Error, "The file /%ls is not in the changelist anymore, so the shelve cannot be updated. Unshelve the corresponding change and retry.", *FileToShelve);
 				InCommand.bCommandSuccessful = false;
 			}
 		}
@@ -2362,7 +2362,7 @@ bool FPlasticShelveWorker::Execute(FPlasticSourceControlCommand& InCommand)
 			else
 			{
 				FPaths::MakePathRelativeTo(FileToShelve, *FPaths::ProjectDir());
-				UE_LOG(LogSourceControl, Warning, TEXT("The file /%s is unchanged, it cannot be shelved."), *FileToShelve);
+				UE_LOGF(LogSourceControl, Warning, "The file /%ls is unchanged, it cannot be shelved.", *FileToShelve);
 				FilesToShelve.RemoveAt(i);
 			}
 		}
@@ -2375,7 +2375,7 @@ bool FPlasticShelveWorker::Execute(FPlasticSourceControlCommand& InCommand)
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("No file to Shelve"));
+			UE_LOGF(LogSourceControl, Error, "No file to Shelve");
 			InCommand.bCommandSuccessful = false;
 		}
 		if (InCommand.bCommandSuccessful)
@@ -2483,7 +2483,7 @@ bool FPlasticUnshelveWorker::Execute(FPlasticSourceControlCommand& InCommand)
 		if (ChangelistState->Files.FindByPredicate([&File](const FSourceControlStateRef& FileState) { return FileState->GetFilename().Equals(File, ESearchCase::IgnoreCase); }))
 		{
 			FPaths::MakePathRelativeTo(File, *FPaths::ProjectDir());
-			UE_LOG(LogSourceControl, Error, TEXT("Revert /%s before unshelving the corresponding change from the shelve."), *File);
+			UE_LOGF(LogSourceControl, Error, "Revert /%ls before unshelving the corresponding change from the shelve.", *File);
 			InCommand.bCommandSuccessful = false;
 		}
 	}
@@ -2497,8 +2497,8 @@ bool FPlasticUnshelveWorker::Execute(FPlasticSourceControlCommand& InCommand)
 			if (GetProvider().GetPlasticScmVersion() < PlasticSourceControlVersions::ShelvesetApplySelection)
 			{
 				// On old version, don't unshelve the files if they are not all selected (since we couldn't apply only a selection of files from a shelve)
-				UE_LOG(LogSourceControl, Error,
-					TEXT("Unity Version Control %s cannot unshelve a selection of files from a shelve. Unshelve them all at once or update to %s or above."),
+				UE_LOGF(LogSourceControl, Error,
+					"Unity Version Control %ls cannot unshelve a selection of files from a shelve. Unshelve them all at once or update to %ls or above.",
 					*GetProvider().GetPlasticScmVersion().String,
 					*PlasticSourceControlVersions::ShelvesetApplySelection.String
 				);
@@ -2588,7 +2588,7 @@ bool FPlasticDeleteShelveWorker::Execute(FPlasticSourceControlCommand& InCommand
 				else
 				{
 					FPaths::MakePathRelativeTo(File, *FPaths::ProjectDir());
-					UE_LOG(LogSourceControl, Error, TEXT("The file /%s is not in the changelist anymore, so the shelve cannot be updated. Unshelve the corresponding change and retry."), *File);
+					UE_LOGF(LogSourceControl, Error, "The file /%ls is not in the changelist anymore, so the shelve cannot be updated. Unshelve the corresponding change and retry.", *File);
 					InCommand.bCommandSuccessful = false;
 				}
 			}
@@ -2695,7 +2695,7 @@ bool FPlasticGetChangelistDetailsWorker::Execute(FPlasticSourceControlCommand& I
 		return false;
 	}
 
-	UE_LOG(LogSourceControl, Log, TEXT("GetChangelistDetails: %d files in shelve %s"), BaseRevisions.Num(), *ShelveId);
+	UE_LOGF(LogSourceControl, Log, "GetChangelistDetails: %d files in shelve %ls", BaseRevisions.Num(), *ShelveId);
 
 	TMap<FString, FString> Record;
 
@@ -2716,7 +2716,7 @@ bool FPlasticGetChangelistDetailsWorker::Execute(FPlasticSourceControlCommand& I
 		// The p4 records is the map a revision key starts with "action" and is followed by file index
 		FString RecordActionMapKey = ReviewHelpers::FileActionKey + RecordFileIndexStr;
 
-		UE_LOG(LogSourceControl, Log, TEXT("GetChangelistDetails: %s baserevid:%d %s"), *Revision.Filename, Revision.RevisionId, *Revision.Action);
+		UE_LOGF(LogSourceControl, Log, "GetChangelistDetails: %ls baserevid:%d %ls", *Revision.Filename, Revision.RevisionId, *Revision.Action);
 
 		Record.Add({ MoveTemp(RecordFileMapKey), MoveTemp(Revision.Filename) });
 		Record.Add({ MoveTemp(RecordRevisionMapKey), LexToString(Revision.RevisionId) });
@@ -2754,12 +2754,12 @@ bool FPlasticGetFileWorker::Execute(FPlasticSourceControlCommand& InCommand)
 	if (Operation->IsShelve())
 	{
 		SourceControlRevision.ShelveId = FCString::Atoi(*Operation->GetChangelistNumber());
-		UE_LOG(LogSourceControl, Log, TEXT("GetFile(ShelveId:%d)"), SourceControlRevision.ShelveId);
+		UE_LOGF(LogSourceControl, Log, "GetFile(ShelveId:%d)", SourceControlRevision.ShelveId);
 	}
 	else
 	{
 		SourceControlRevision.RevisionId = FCString::Atoi(*Operation->GetRevisionNumber());
-		UE_LOG(LogSourceControl, Log, TEXT("GetFile(revid:%d)"), SourceControlRevision.RevisionId);
+		UE_LOGF(LogSourceControl, Log, "GetFile(revid:%d)", SourceControlRevision.RevisionId);
 	}
 
 	FString OutFilename;

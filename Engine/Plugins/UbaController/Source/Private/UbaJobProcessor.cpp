@@ -154,21 +154,21 @@ FUbaJobProcessor::FUbaJobProcessor(
 			switch (type)
 			{
 			case uba::LogEntryType_Error:
-				UE_LOG(LogUbaController, Error, TEXT("%s"), UBASTRING_TO_TCHAR(str));
+				UE_LOGF(LogUbaController, Error, "%ls", UBASTRING_TO_TCHAR(str));
 				break;
 			case uba::LogEntryType_Warning:
-				UE_LOG(LogUbaController, Warning, TEXT("%s"), UBASTRING_TO_TCHAR(str));
+				UE_LOGF(LogUbaController, Warning, "%ls", UBASTRING_TO_TCHAR(str));
 				break;
 			case uba::LogEntryType_Info:
 				if (UbaJobProcessorOptions::UbaLogVerbosity >= UbaJobProcessorOptions::UbaLogVerbosity_High)
 				{
-					UE_LOG(LogUbaController, Display, TEXT("%s"), UBASTRING_TO_TCHAR(str));
+					UE_LOGF(LogUbaController, Display, "%ls", UBASTRING_TO_TCHAR(str));
 				}
 				break;
 			default:
 				if (UbaJobProcessorOptions::UbaLogVerbosity >= UbaJobProcessorOptions::UbaLogVerbosity_Max)
 				{
-					UE_LOG(LogUbaController, Display, TEXT("%s"), UBASTRING_TO_TCHAR(str));
+					UE_LOGF(LogUbaController, Display, "%ls", UBASTRING_TO_TCHAR(str));
 				}
 				break;
 			}
@@ -361,7 +361,7 @@ void FUbaJobProcessor::RunTaskWithUba(FDistributedBuildTask* Task)
 		{
 			for (uint32 LogLineIndex = 0; const uba::tchar* LogLine = ProcessHandle_GetLogLine(&Process, LogLineIndex); ++LogLineIndex)
 			{
-				UE_LOG(LogUbaController, Display, TEXT("%s"), UBASTRING_TO_TCHAR(LogLine));
+				UE_LOGF(LogUbaController, Display, "%ls", UBASTRING_TO_TCHAR(LogLine));
 			}
 
 			if (FUbaProcessData* ProcessData = static_cast<FUbaProcessData*>(UserData)) // It can be null if custom message has already handled all of them
@@ -443,7 +443,7 @@ FString GetUbaBinariesPath();
 void FUbaJobProcessor::StartUba()
 {
 	FString TraceName = FString::Printf(TEXT("UbaController_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
-	UE_LOG(LogUbaController, Display, TEXT("Starting up UBA/Horde connection for session %s"), *TraceName);
+	UE_LOGF(LogUbaController, Display, "Starting up UBA/Horde connection for session %ls", *TraceName);
 
 	checkf(UbaServer == nullptr, TEXT("FUbaJobProcessor::StartUba() was called twice before FUbaJobProcessor::ShutDownUba()"));
 
@@ -537,12 +537,12 @@ void FUbaJobProcessor::StartUba()
 			}, UbaSessionServer);
 	}
 
-	UE_LOG(LogUbaController, Display, TEXT("Created UBA storage server: RootDir=%s"), *RootDir);
+	UE_LOGF(LogUbaController, Display, "Created UBA storage server: RootDir=%ls", *RootDir);
 }
 
 void FUbaJobProcessor::ShutDownUba()
 {
-	UE_LOG(LogUbaController, Display, TEXT("Shutting down UBA/Horde connection"));
+	UE_LOGF(LogUbaController, Display, "Shutting down UBA/Horde connection");
 
 	HordeAgentManager = nullptr;
 
@@ -654,7 +654,7 @@ uint32 FUbaJobProcessor::Run()
 			if (HeartBeatElapsedSeconds > UbaJobProcessorOptions::HeartBeatInterval)
 			{
 				// only print heartbeat log messages if currently executing tasks
-				UE_LOG(LogUbaController, Display, TEXT("Task Status -- Queued: %u submitted, %u pending -- Active: %u local, %u remote -- Completed: %u"), NumUbaQueuedJobs, ControllerModule.PendingRequestedCompilationCount.load(), NumActiveLocalJobs, NumActiveRemoteJobs, NumFinishedJobs);
+				UE_LOGF(LogUbaController, Display, "Task Status -- Queued: %u submitted, %u pending -- Active: %u local, %u remote -- Completed: %u", NumUbaQueuedJobs, ControllerModule.PendingRequestedCompilationCount.load(), NumActiveLocalJobs, NumActiveRemoteJobs, NumFinishedJobs);
 				LastHeartBeat = FPlatformTime::Seconds();
 			}
 
@@ -731,7 +731,7 @@ void FUbaJobProcessor::HandleUbaJobFinished(FDistributedBuildTask* CompileTask, 
 		{
 			ExpectedFileSizeStr << TEXT("Unknown");
 		}
-		UE_LOG(LogUbaController, Display, TEXT("Output virtual file [%s] size is not correct (task %s, exit code %d) (Expected Size : [%s], Actual Size : [%lld]); job will retry locally"), *CompileTask->CommandData.OutputFileName, *CompileTask->CommandData.Command, ExitCode, ExpectedFileSizeStr.ToString(), OutputFileData.Num());
+		UE_LOGF(LogUbaController, Display, "Output virtual file [%ls] size is not correct (task %ls, exit code %d) (Expected Size : [%ls], Actual Size : [%lld]); job will retry locally", *CompileTask->CommandData.OutputFileName, *CompileTask->CommandData.Command, ExitCode, ExpectedFileSizeStr.ToString(), OutputFileData.Num());
 
 		// Save current snapshot of UBA trace in case this failure crashes the cook later on
 		SaveSnapshotOfTrace();
@@ -779,7 +779,7 @@ void FUbaJobProcessor::SaveSnapshotOfTrace()
 {
 	if (!TraceOutputFilename.IsEmpty())
 	{
-		UE_LOG(LogUbaController, Display, TEXT("Saving snapshot of UBA trace: %s"), *TraceOutputFilename);
+		UE_LOGF(LogUbaController, Display, "Saving snapshot of UBA trace: %ls", *TraceOutputFilename);
 		SessionServer_SaveSnapshotOfTrace(UbaSessionServer);
 	}
 }

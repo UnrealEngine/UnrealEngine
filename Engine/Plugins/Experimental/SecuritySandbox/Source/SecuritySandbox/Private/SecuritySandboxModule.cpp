@@ -37,7 +37,7 @@ void FSecuritySandboxModule::RestrictSelf()
 	if (!PlatformSecuritySandbox)
 	{
 		// This should never happen.
-		UE_LOG(LogSecuritySandbox, Error, TEXT("RestrictSelf called with no PlatformSecuritySandbox instance available"));
+		UE_LOGF(LogSecuritySandbox, Error, "RestrictSelf called with no PlatformSecuritySandbox instance available");
 		checkNoEntry();
 		return;
 	}

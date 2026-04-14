@@ -577,7 +577,7 @@ UObject* UPackFactory::FactoryCreateBinary
 				{
 					if (NormalizedSourceRoot.IsEmpty())
 					{
-						UE_LOG(LogPackFactory, Error, TEXT("Skipping source entry \"%s\": no Runtime module source path available."), **EntryFilename);
+						UE_LOGF(LogPackFactory, Error, "Skipping source entry \"%ls\": no Runtime module source path available.", **EntryFilename);
 						++ErrorCount;
 						continue;
 					}
@@ -673,7 +673,7 @@ UObject* UPackFactory::FactoryCreateBinary
 				{
 					if (NormalizedSourceRoot.IsEmpty())
 					{
-						UE_LOG(LogPackFactory, Error, TEXT("Skipping source file \"%s\": no Runtime module source path available."), *FileToCopy);
+						UE_LOGF(LogPackFactory, Error, "Skipping source file \"%ls\": no Runtime module source path available.", *FileToCopy);
 						++ErrorCount;
 						continue;
 					}

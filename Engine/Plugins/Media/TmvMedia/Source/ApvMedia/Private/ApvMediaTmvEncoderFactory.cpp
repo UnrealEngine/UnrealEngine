@@ -33,7 +33,7 @@ TSharedPtr<ITmvMediaEncoder, ESPMode::ThreadSafe> FApvMediaTmvEncoderFactory::Cr
 		return MakeShared<FApvMediaTmvEncoder, ESPMode::ThreadSafe>(*ApvEncoderOptions);
 	}
 
-	UE_LOG(LogApvMedia, Error, TEXT("Unexpected encoder options (%s)."),
+	UE_LOGF(LogApvMedia, Error, "Unexpected encoder options (%ls).",
 		InOptions.GetScriptStruct() ? *InOptions.GetScriptStruct()->GetName() : TEXT("<null>"));
 	return nullptr;
 }

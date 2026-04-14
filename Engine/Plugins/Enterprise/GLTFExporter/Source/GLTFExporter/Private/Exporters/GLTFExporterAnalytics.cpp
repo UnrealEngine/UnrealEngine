@@ -89,7 +89,7 @@ void FGLTFExporterAnalytics::GetAttributesFromProperty(const FProperty* Property
 	if (Property->ArrayDim != 1)
 	{
 		// If we get this warning, it means a new export option has been added that GLTFExporterAnalytics doesn't yet know how to serialize
-		UE_LOG(LogGLTFExporter, Warning, TEXT("GLTFExporterAnalytics doesn't support attribute %s with array dimension %d"), *AttributeName, Property->ArrayDim);
+		UE_LOGF(LogGLTFExporter, Warning, "GLTFExporterAnalytics doesn't support attribute %ls with array dimension %d", *AttributeName, Property->ArrayDim);
 		return;
 	}
 
@@ -127,6 +127,6 @@ void FGLTFExporterAnalytics::GetAttributesFromProperty(const FProperty* Property
 	else
 	{
 		// If we get this warning, it means a new export option has been added that GLTFExporterAnalytics doesn't yet know how to serialize
-		UE_LOG(LogGLTFExporter, Warning, TEXT("GLTFExporterAnalytics doesn't support attribute %s with property class %s"), *AttributeName, *Property->GetClass()->GetName());
+		UE_LOGF(LogGLTFExporter, Warning, "GLTFExporterAnalytics doesn't support attribute %ls with property class %ls", *AttributeName, *Property->GetClass()->GetName());
 	}
 }

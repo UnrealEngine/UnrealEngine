@@ -18,7 +18,7 @@ namespace UE::LevelSnapshots::Foliage::Private
 			FoliageInfo = &FoliageActor->AddFoliageInfo(FoliageType).Get();
 		}
 
-		UE_CLOG(FoliageInfo == nullptr, LogLevelSnapshots, Warning, TEXT("Failed to create foliage info for foliage type %s"), *FoliageType->GetPathName());
+		UE_CLOGF(FoliageInfo == nullptr, LogLevelSnapshots, Warning, "Failed to create foliage info for foliage type %ls", *FoliageType->GetPathName());
 		return FoliageInfo; 
 	}
 

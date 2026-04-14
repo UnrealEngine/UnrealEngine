@@ -39,7 +39,7 @@ namespace DataprepGeometryOperationsTime
 			, Text( InText )
 			, LogFunc(MoveTemp(InLogFunc))
 		{
-			UE_LOG( LogDataprep, Log, TEXT("%s ..."), *Text );
+			UE_LOGF( LogDataprep, Log, "%ls ...", *Text );
 		}
 
 		~FTimeLogger()

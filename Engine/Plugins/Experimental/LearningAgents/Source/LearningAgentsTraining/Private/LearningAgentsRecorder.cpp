@@ -134,13 +134,13 @@ ULearningAgentsRecorder* ULearningAgentsRecorder::MakeRecorder(
 {
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeRecorder: InManager is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeRecorder: InManager is nullptr.");
 		return nullptr;
 	}
 
 	if (!Class)
 	{
-		UE_LOG(LogLearning, Error, TEXT("MakeRecorder: Class is nullptr."));
+		UE_LOGF(LogLearning, Error, "MakeRecorder: Class is nullptr.");
 		return nullptr;
 	}
 
@@ -168,25 +168,25 @@ void ULearningAgentsRecorder::SetupRecorder(
 {
 	if (IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup already performed!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup already performed!", *GetName());
 		return;
 	}
 
 	if (!InManager)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InManager is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InManager is nullptr.", *GetName());
 		return;
 	}
 
 	if (!InInteractor)
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: InInteractor is nullptr."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: InInteractor is nullptr.", *GetName());
 		return;
 }
 
 	if (!InInteractor->IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: %s's Setup must be run before it can be used."), *GetName(), *InInteractor->GetName());
+		UE_LOGF(LogLearning, Error, "%ls: %ls's Setup must be run before it can be used.", *GetName(), *InInteractor->GetName());
 		return;
 	}
 
@@ -241,7 +241,7 @@ void ULearningAgentsRecorder::OnAgentsRemoved_Implementation(const TArray<int32>
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -264,7 +264,7 @@ void ULearningAgentsRecorder::OnAgentsReset_Implementation(const TArray<int32>& 
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
@@ -287,32 +287,32 @@ void ULearningAgentsRecorder::AddExperience()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Trying to add experience but we aren't currently recording. Call BeginRecording before AddExperience."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Trying to add experience but we aren't currently recording. Call BeginRecording before AddExperience.", *GetName());
 		return;
 	}
 
 	if (Manager->GetAgentNum() == 0)
 	{
-		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+		UE_LOGF(LogLearning, Warning, "%ls: No agents added to Manager.", *GetName());
 	}
 
 	for (const int32 AgentId : Manager->GetAllAgentSet())
 	{
 		if (Interactor->GetObservationIteration(AgentId) == 0 || Interactor->GetActionIteration(AgentId) == 0)
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has not made observations and taken actions so experience will not be recorded for it."), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i has not made observations and taken actions so experience will not be recorded for it.", *GetName(), AgentId);
 			continue;
 		}
 
 		if (Interactor->GetObservationIteration(AgentId) != Interactor->GetActionIteration(AgentId))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have matching iteration numbers for observations and actions so experience will not be recorded for it."), *GetName(), AgentId);
+			UE_LOGF(LogLearning, Warning, "%ls: Agent with id %i does not have matching iteration numbers for observations and actions so experience will not be recorded for it.", *GetName(), AgentId);
 			continue;
 		}
 
@@ -329,13 +329,13 @@ void ULearningAgentsRecorder::EndRecording()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot end recording as we are not currently recording!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot end recording as we are not currently recording!", *GetName());
 		return;
 	}
 
@@ -364,13 +364,13 @@ void ULearningAgentsRecorder::EndRecordingAndDiscard()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (!IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot end recording as we are not currently recording!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot end recording as we are not currently recording!", *GetName());
 		return;
 	}
 
@@ -390,13 +390,13 @@ void ULearningAgentsRecorder::BeginRecording()
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return;
 	}
 
 	if (IsRecording())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Cannot begin recording as we are already Recording!"), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Cannot begin recording as we are already Recording!", *GetName());
 		return;
 	}
 
@@ -414,7 +414,7 @@ const ULearningAgentsRecording* ULearningAgentsRecorder::GetRecordingAsset() con
 {
 	if (!IsSetup())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		UE_LOGF(LogLearning, Error, "%ls: Setup not complete.", *GetName());
 		return nullptr;
 	}
 

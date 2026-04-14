@@ -271,7 +271,7 @@ protected:
 	{
 		if(!bCondition)
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Fatal: '%s' Argument '%s' has incorrect type."), *GetFactoryName().ToString(), *InArgumentName.ToString())
+			UE_LOGF(LogRigVM, Error, "Fatal: '%ls' Argument '%ls' has incorrect type.", *GetFactoryName().ToString(), *InArgumentName.ToString())
 		}
 		return bCondition;
 	}

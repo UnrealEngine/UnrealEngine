@@ -188,7 +188,7 @@ public:
 		TimeRemaining -= InResponse.ElapsedTime();
 		if (TimeRemaining <= 0.0f)
 		{
-			UE_LOG(LogAvaPlayable, Warning, TEXT("Playable Sync Event %s: Timed out"), *EventSignature);
+			UE_LOGF(LogAvaPlayable, Warning, "Playable Sync Event %ls: Timed out", *EventSignature);
 			FailedOperation(InResponse);
 		}
 	}

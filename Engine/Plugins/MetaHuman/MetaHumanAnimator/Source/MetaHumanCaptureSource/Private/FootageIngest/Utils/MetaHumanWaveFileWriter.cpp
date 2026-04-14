@@ -67,13 +67,13 @@ bool FMetaHumanWaveFileWriter::Open(const FString& InWavFilename, const int32 In
 
 	if (!FileHandle)
 	{
-		UE_LOG(LogMetaHumanWaveFileWriter, Error, TEXT("Failed to create the wave file: %s"), *InWavFilename);
+		UE_LOGF(LogMetaHumanWaveFileWriter, Error, "Failed to create the wave file: %ls", *InWavFilename);
 		return false;
 	}
 
 	if (!FileHandle->Seek(WaveFileHeaderSize))
 	{
-		UE_LOG(LogMetaHumanWaveFileWriter, Error, TEXT("Failed to access the wave file: %s"), *InWavFilename);
+		UE_LOGF(LogMetaHumanWaveFileWriter, Error, "Failed to access the wave file: %ls", *InWavFilename);
 		return false;
 	}
 	return true;
@@ -123,7 +123,7 @@ bool FMetaHumanWaveFileWriter::Append(IMediaAudioSample* InSample)
 
 	if (!FileHandle->Write(Data + BytesToSkip, Size - BytesToSkip))
 	{
-		UE_LOG(LogMetaHumanWaveFileWriter, Error, TEXT("Failed to write onto the wave file"));
+		UE_LOGF(LogMetaHumanWaveFileWriter, Error, "Failed to write onto the wave file");
 		return false;
 	}
 	TotalDataBytesWritten += Size - BytesToSkip;
@@ -135,7 +135,7 @@ bool FMetaHumanWaveFileWriter::Close()
 {
 	if (!FileHandle)
 	{
-		UE_LOG(LogMetaHumanWaveFileWriter, Error, TEXT("Failed to close the wave file"));
+		UE_LOGF(LogMetaHumanWaveFileWriter, Error, "Failed to close the wave file");
 		return false;
 	}
 

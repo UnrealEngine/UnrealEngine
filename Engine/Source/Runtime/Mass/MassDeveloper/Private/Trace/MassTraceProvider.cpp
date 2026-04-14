@@ -220,7 +220,7 @@ void FMassTraceProvider::AppendRegionBegin(const TCHAR* Name, const uint64 ID, c
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogMassTrace, Warning, TEXT("[Regions] A region begin event (%s) was encountered while a region with same name is already open."), Name)
+			UE_LOGF(LogMassTrace, Warning, "[Regions] A region begin event (%ls) was encountered while a region with same name is already open.", Name)
 		}
 	}
 	else
@@ -286,7 +286,7 @@ void FMassTraceProvider::AppendRegionEnd(const TCHAR* Name, const double Time)
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogMassTrace, Warning, TEXT("[Regions] A region end event (%s) was encountered without having seen a matching region start event first."), Name)
+			UE_LOGF(LogMassTrace, Warning, "[Regions] A region end event (%ls) was encountered without having seen a matching region start event first.", Name)
 		}
 	}
 
@@ -324,7 +324,7 @@ void FMassTraceProvider::OnAnalysisSessionEnded()
 			++NumWarnings;
 			if (NumWarnings <= MaxWarningMessages)
 			{
-				UE_LOG(LogMassTrace, Warning, TEXT("[Regions] A region begin event (%s) was never closed."), Region->Text)
+				UE_LOGF(LogMassTrace, Warning, "[Regions] A region begin event (%ls) was never closed.", Region->Text)
 			}
 		};
 	Algo::ForEach(OpenRegionsByID, PrintOpenRegionMessage);
@@ -334,17 +334,17 @@ void FMassTraceProvider::OnAnalysisSessionEnded()
 			++NumWarnings;
 			if (NumWarnings <= MaxWarningMessages)
 			{
-				UE_LOG(LogMassTrace, Warning, TEXT("[Regions] A region begin event (%s) was never closed."), Region->Text)
+				UE_LOGF(LogMassTrace, Warning, "[Regions] A region begin event (%ls) was never closed.", Region->Text)
 			}
 		});
 
 	if (NumWarnings > 0 || NumErrors > 0)
 	{
-		UE_LOG(LogMassTrace, Error, TEXT("[Regions] %u warnings; %u errors"), NumWarnings, NumErrors);
+		UE_LOGF(LogMassTrace, Error, "[Regions] %u warnings; %u errors", NumWarnings, NumErrors);
 	}
 
 	const uint64 TotalRegionCount = GetRegionCount();
-	UE_LOG(LogMassTrace, Log, TEXT("[Regions] Analysis completed (%llu regions, %d lanes)."), TotalRegionCount, Lanes.Num());
+	UE_LOGF(LogMassTrace, Log, "[Regions] Analysis completed (%llu regions, %d lanes).", TotalRegionCount, Lanes.Num());
 }
 
 int32 FMassTraceProvider::CalculateRegionDepth(const FRegion& Region) const

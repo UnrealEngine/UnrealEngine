@@ -41,7 +41,7 @@ bool AQosBeaconHost::DoesSessionMatch(const FString& SessionId) const
 
 void AQosBeaconHost::ProcessQosRequest(AQosBeaconClient* Client, const FString& SessionId)
 {
-	UE_LOG(LogBeacon, Verbose, TEXT("ProcessQosRequest %s SessionId %s from (%s)"),
+	UE_LOGF(LogBeacon, Verbose, "ProcessQosRequest %ls SessionId %ls from (%ls)",
 		Client ? *Client->GetName() : TEXT("NULL"),
 		*SessionId,
 		Client ? *Client->GetNetConnection()->LowLevelDescribe() : TEXT("NULL"));
@@ -63,8 +63,8 @@ void AQosBeaconHost::ProcessQosRequest(AQosBeaconClient* Client, const FString& 
 
 void AQosBeaconHost::DumpState() const
 {
-	UE_LOG(LogBeacon, Display, TEXT("Qos Beacon: %s"), *GetBeaconType());
-	UE_LOG(LogBeacon, Display, TEXT("Session that beacon is for: %s"), *SessionName.ToString());
-	UE_LOG(LogBeacon, Display, TEXT("Number of Qos requests: %d"), NumQosRequests);
+	UE_LOGF(LogBeacon, Display, "Qos Beacon: %ls", *GetBeaconType());
+	UE_LOGF(LogBeacon, Display, "Session that beacon is for: %ls", *SessionName.ToString());
+	UE_LOGF(LogBeacon, Display, "Number of Qos requests: %d", NumQosRequests);
 }
 

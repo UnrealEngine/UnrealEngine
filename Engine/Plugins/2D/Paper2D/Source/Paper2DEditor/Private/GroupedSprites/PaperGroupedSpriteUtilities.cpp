@@ -152,7 +152,7 @@ void FPaperGroupedSpriteUtilities::SplitSprites(const TArray<UObject*>& InObject
 		else
 		{
 			// We're in the BP editor and don't currently support splitting here!
-			UE_LOG(LogPaper2DEditor, Warning, TEXT("Splitting sprites in the Blueprint editor is not currently supported"));
+			UE_LOGF(LogPaper2DEditor, Warning, "Splitting sprites in the Blueprint editor is not currently supported");
 		}
 	}
 
@@ -226,7 +226,7 @@ void FPaperGroupedSpriteUtilities::MergeSprites(const TArray<UObject*>& InObject
 			else
 			{
 				// We're in the BP editor and don't currently support merging here!
-				UE_LOG(LogPaper2DEditor, Warning, TEXT("Merging sprites in the Blueprint editor is not currently supported"));
+				UE_LOGF(LogPaper2DEditor, Warning, "Merging sprites in the Blueprint editor is not currently supported");
 			}
 		}
 	}

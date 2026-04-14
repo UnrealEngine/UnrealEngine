@@ -523,7 +523,7 @@ void WritePackageUncompressed(FConcertPackageDataStream& PackageDataStream, FArc
 		// Copy the package data in the destination.
 		if (!ConcertUtil::Copy(DstAr, *PackageDataStream.DataAr, PackageDataStream.DataSize))
 		{
-			UE_LOG(LogConcert, Error, TEXT("Failed copy package data stream to destination."));
+			UE_LOGF(LogConcert, Error, "Failed copy package data stream to destination.");
 		}
 	}
 }
@@ -1762,7 +1762,7 @@ bool FConcertSyncSessionDatabase::Open(const FString& InSessionPath, const ESQLi
 
 	if (!Database->Open(*(InSessionPath / TEXT("Session.db")), InOpenMode))
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to open session database for '%s': %s"), *InSessionPath, *GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to open session database for '%ls': %ls", *InSessionPath, *GetLastError());
 		return false;
 	}
 
@@ -1781,7 +1781,7 @@ bool FConcertSyncSessionDatabase::Open(const FString& InSessionPath, const ESQLi
 	if (LoadedDatabaseVersion > (int32)FConcertSyncSessionDatabaseVersion::Current)
 	{
 		Close();
-		UE_LOG(LogConcert, Error, TEXT("Failed to open session database for '%s': Database is too new (version %d, expected <= %d)"), *InSessionPath, LoadedDatabaseVersion, (int32)FConcertSyncSessionDatabaseVersion::Current);
+		UE_LOGF(LogConcert, Error, "Failed to open session database for '%ls': Database is too new (version %d, expected <= %d)", *InSessionPath, LoadedDatabaseVersion, (int32)FConcertSyncSessionDatabaseVersion::Current);
 		return false;
 	}
 
@@ -1879,7 +1879,7 @@ bool FConcertSyncSessionDatabase::Close(const bool InDeleteDatabase)
 
 	if (!Database->Close())
 	{
-		UE_LOG(LogConcert, Error, TEXT("Failed to close session database for '%s': %s"), *SessionPath, *GetLastError());
+		UE_LOGF(LogConcert, Error, "Failed to close session database for '%ls': %ls", *SessionPath, *GetLastError());
 		return false;
 	}
 
@@ -3049,7 +3049,7 @@ bool HandleWritePackageResult(const FName& PackageName, const FString& InDstPack
 				DstAr->Serialize(Result.CacheData.GetData(), Result.CacheData.Num());
 				return !DstAr->IsError();
 			}
-			UE_LOG(LogConcert, Warning, TEXT("Failed to handle package write result of file '%s'."), *InDstPackageBlobPathname);
+			UE_LOGF(LogConcert, Warning, "Failed to handle package write result of file '%ls'.", *InDstPackageBlobPathname);
 			return false;
 		}
 		return true;
@@ -3120,7 +3120,7 @@ bool FConcertSyncSessionDatabase::LoadPackage(const FString& InPackageBlobFilena
 	int64 PackageBlobSize = IFileManager::Get().FileSize(*InPackageBlobFilename);
 	if (PackageBlobSize < 0) // Possible if the file doesn't exist.
 	{
-		UE_LOG(LogConcert, Warning, TEXT("Failed to read the size of database file '%s'."), *InPackageBlobFilename);
+		UE_LOGF(LogConcert, Warning, "Failed to read the size of database file '%ls'.", *InPackageBlobFilename);
 		return false;
 	}
 
@@ -3161,7 +3161,7 @@ void FConcertSyncSessionDatabase::UpdateAsynchronousTasks()
 			}
 			else
 			{
-				UE_LOG(LogConcert, Error, TEXT("Async task failed to write package %s"), *It->Value->CachedPackageName.ToString());
+				UE_LOGF(LogConcert, Error, "Async task failed to write package %ls", *It->Value->CachedPackageName.ToString());
 			}
 			It.RemoveCurrent();
 		}

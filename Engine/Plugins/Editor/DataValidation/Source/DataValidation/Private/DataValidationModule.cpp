@@ -438,11 +438,11 @@ void FDataValidationModule::OnCookStarted(UE::Cook::ICookInfo& CookInfo)
 		{
 			int32 NumEnabledValidators = 0;
 
-			UE_LOG(LogContentValidation, Display, TEXT("Enabled validators:"));
+			UE_LOGF(LogContentValidation, Display, "Enabled validators:");
 			EditorValidationSubsystem->ForEachEnabledValidator([&NumEnabledValidators](UEditorValidatorBase* Validator)
 			{
 				++NumEnabledValidators;
-				UE_LOG(LogContentValidation, Display, TEXT("\t%s"), *Validator->GetClass()->GetClassPathName().ToString());
+				UE_LOGF(LogContentValidation, Display, "\t%ls", *Validator->GetClass()->GetClassPathName().ToString());
 				return true;
 			});
 
@@ -467,10 +467,10 @@ void FDataValidationModule::OnCookFinished(UE::Cook::ICookInfo& CookInfo)
 				return One.TotalDurationSeconds > Two.TotalDurationSeconds;
 			});
 
-		UE_LOG(LogContentValidation, Display, TEXT("Validation stats: (%d external objects took %f seconds to load and %f seconds to unload)"), CookValidationStats->ExternalObjectTotalCount, CookValidationStats->ExternalObjectLoadTotalDurationSeconds, CookValidationStats->ExternalObjectUnloadTotalDurationSeconds);
+		UE_LOGF(LogContentValidation, Display, "Validation stats: (%d external objects took %f seconds to load and %f seconds to unload)", CookValidationStats->ExternalObjectTotalCount, CookValidationStats->ExternalObjectLoadTotalDurationSeconds, CookValidationStats->ExternalObjectUnloadTotalDurationSeconds);
 		for (const TTuple<FTopLevelAssetPath, FValidatorStatistics>& ValidatorStatsPair : CookValidationStats->ValidatorStats)
 		{
-			UE_LOG(LogContentValidation, Display, TEXT("\t%s validated %d assets in %f seconds"), *ValidatorStatsPair.Key.ToString(), ValidatorStatsPair.Value.AssetsValidated, ValidatorStatsPair.Value.TotalDurationSeconds);
+			UE_LOGF(LogContentValidation, Display, "\t%ls validated %d assets in %f seconds", *ValidatorStatsPair.Key.ToString(), ValidatorStatsPair.Value.AssetsValidated, ValidatorStatsPair.Value.TotalDurationSeconds);
 		}
 	}
 }

@@ -132,7 +132,7 @@ void FNiagaraDataChannelDebugUtilities::LogWrite(const FNiagaraDataChannelPublis
 			}
 		}
 		
-		UE_LOG(LogNiagara, Log, TEXT("Frame %llu, TG %s, NDC write by %s (BP[%s]/CPU[%s]/GPU[%s]): %i entries to data channel %s %s%s")
+		UE_LOGF(LogNiagara, Log, "Frame %llu, TG %ls, NDC write by %ls (BP[%ls]/CPU[%ls]/GPU[%ls]): %i entries to data channel %ls %ls%ls"
 			, GFrameCounter
 			, *TickGroupToString(TickGroup)
 			, *WriteRequest.DebugSource
@@ -151,17 +151,17 @@ void FNiagaraDataChannelDebugUtilities::DumpAllWritesToLog()
 	FNiagaraDataChannelDebugUtilities& Debugger = Get();
 	if (Debugger.FrameData.Num() == 0)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("No writes are currently stored in the log. fx.Niagara.DataChannels.FrameDataToCapture = %i"), NDCCVars::FrameDataToCapture);
+		UE_LOGF(LogNiagara, Log, "No writes are currently stored in the log. fx.Niagara.DataChannels.FrameDataToCapture = %i", NDCCVars::FrameDataToCapture);
 		return;
 	}
-	UE_LOG(LogNiagara, Log, TEXT("Current Frame is %llu, logging data from oldest to newest:"), GFrameCounter);
+	UE_LOGF(LogNiagara, Log, "Current Frame is %llu, logging data from oldest to newest:", GFrameCounter);
 	for (const FFrameDebugData& FrameData : Debugger.FrameData)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Frame %llu: %i entries"), FrameData.FrameNumber, FrameData.WriteRequests.Num());
+		UE_LOGF(LogNiagara, Log, "Frame %llu: %i entries", FrameData.FrameNumber, FrameData.WriteRequests.Num());
 		for (const FChannelWriteRequest& Request : FrameData.WriteRequests)
 		{
 			FString DataString = ToJson(Request.Data.Get());
-			UE_LOG(LogNiagara, Log, TEXT("Write by %s (BP[%s]/CPU[%s]/GPU[%s], TG %s): %i entries to data channel %s \n%s")
+			UE_LOGF(LogNiagara, Log, "Write by %ls (BP[%ls]/CPU[%ls]/GPU[%ls], TG %ls): %i entries to data channel %ls \n%ls"
 			, *Request.DebugSource
 			, Request.bVisibleToGame ? TEXT("X") : TEXT(" ")
 			, Request.bVisibleToCPUSims ? TEXT("X") : TEXT(" ")
@@ -171,7 +171,7 @@ void FNiagaraDataChannelDebugUtilities::DumpAllWritesToLog()
 			, *GetPathNameSafe(Request.Channel.Get())
 			, *DataString);
 		}
-		UE_LOG(LogNiagara, Log, TEXT("----------------------------------------------"));
+		UE_LOGF(LogNiagara, Log, "----------------------------------------------");
 	} 
 }
 

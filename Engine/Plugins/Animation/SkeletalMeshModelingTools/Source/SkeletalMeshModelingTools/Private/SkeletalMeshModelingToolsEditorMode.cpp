@@ -201,11 +201,11 @@ static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& In
 	switch(InMessageType)
 	{
 	case ELogVerbosity::Warning:
-		UE_LOG(LogSkeletalMeshModelingTools, Warning, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogSkeletalMeshModelingTools, Warning, "%ls", *InMessage.ToString());
 		break;
 	case ELogVerbosity::Error:
 		State = SNotificationItem::CS_Fail;
-		UE_LOG(LogSkeletalMeshModelingTools, Error, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogSkeletalMeshModelingTools, Error, "%ls", *InMessage.ToString());
 		break;
 	default:
 		break; // don't log anything unless a warning or error
@@ -1879,7 +1879,7 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 
 	if (!ensure(GetSkelMeshComponent()) || !ensure(GetSkelMeshComponent()->GetSkeletalMeshAsset()))
 	{
-		UE_LOG(LogSkeletalMeshModelingTools, Error, TEXT("Failed to create editing cache for Skeletal Mesh"));
+		UE_LOGF(LogSkeletalMeshModelingTools, Error, "Failed to create editing cache for Skeletal Mesh");
 		return;
 	}
 	

@@ -439,7 +439,7 @@ bool FAliasModelToCADKernelConverter::AddGeometry(const CADLibrary::FCADModelGeo
 				const bool bBRepAdded = AddBRep(DagNode, BodyNodeGeometry.BodyNode->GetSlotIndex(DagNode), BodyNodeGeometry.Reference);
 				if (!bBRepAdded)
 				{
-					UE_LOG(LogWireInterface, Warning, TEXT("Failed to add DagNode %s to StaticMesh."), *DagNode.GetName());
+					UE_LOGF(LogWireInterface, Warning, "Failed to add DagNode %ls to StaticMesh.", *DagNode.GetName());
 				}
 				bBodyAdded |= bBRepAdded;
 			});

@@ -6478,7 +6478,7 @@ void FEditorViewportClient::SetGeometryInspectionViewMode(EViewModeIndex ViewMod
 	if (bNanitesEnabled)
 	{
 		const FText WarningText(LOCTEXT("GeometryInspectionViewModesDontWorkWithNanite", "Geometry Inspection view modes only display non-Nanite geometry."));
-		UE_LOG(LogEditorModes, Warning, TEXT("%s"), *WarningText.ToString());
+		UE_LOGF(LogEditorModes, Warning, "%ls", *WarningText.ToString());
 
 		FNotificationInfo Info(WarningText);
 		Info.Image = FAppStyle::GetBrush("Icons.WarningWithColor");

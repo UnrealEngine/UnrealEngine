@@ -26,16 +26,16 @@ TSharedPtr<IDisplayClusterProjectionPolicy, ESPMode::ThreadSafe> FDisplayCluster
 	check(InConfigurationProjectionPolicy != nullptr);
 	if (!VIOSOLibrary.IsValid() || !VIOSOLibrary->IsInitialized())
 	{
-		UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("VIOSO API not initialized: cannot instantiate projection policy <%s> id='%s'"), *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
+		UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "VIOSO API not initialized: cannot instantiate projection policy <%ls> id='%ls'", *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
 		return nullptr;
 	}
 
 #if PLATFORM_WINDOWS
-	UE_LOG(LogDisplayClusterProjectionVIOSO, Verbose, TEXT("Instantiating projection policy <%s> id='%s'"), *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
+	UE_LOGF(LogDisplayClusterProjectionVIOSO, Verbose, "Instantiating projection policy <%ls> id='%ls'", *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
 
 	return  MakeShared<FDisplayClusterProjectionVIOSOPolicy, ESPMode::ThreadSafe>(ProjectionPolicyId, InConfigurationProjectionPolicy, VIOSOLibrary.ToSharedRef());
 #else
-	UE_LOG(LogDisplayClusterProjectionVIOSO, Error, TEXT("VIOSO does not support the current platform: cannot instantiate projection policy <%s> id='%s'"), *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
+	UE_LOGF(LogDisplayClusterProjectionVIOSO, Error, "VIOSO does not support the current platform: cannot instantiate projection policy <%ls> id='%ls'", *InConfigurationProjectionPolicy->Type, *ProjectionPolicyId);
 	return nullptr;
 #endif
 }

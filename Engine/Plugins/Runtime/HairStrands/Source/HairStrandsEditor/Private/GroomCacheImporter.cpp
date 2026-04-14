@@ -150,7 +150,7 @@ TArray<UGroomCache*> FGroomCacheImporter::ImportGroomCache(const FString& Source
 				if (GroupCount != GroupPlatformData.Num())
 				{
 					bSuccess = false;
-					UE_LOG(LogGroomCacheImporter, Warning, TEXT("GroomCache does not have the same number of groups as the static groom (%d instead of %d). Aborting GroomCache import."),
+					UE_LOGF(LogGroomCacheImporter, Warning, "GroomCache does not have the same number of groups as the static groom (%d instead of %d). Aborting GroomCache import.",
 						GroupCount, GroupPlatformData.Num());
 					break;
 				}

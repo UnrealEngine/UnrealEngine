@@ -1153,14 +1153,14 @@ public:
 		// Check the permutation vectors. This should prevent a crash when no shader permutation is found.
 		if (!IcvfxShaderPermutation::ShouldCompileCommonPSPermutation(RenderPassData.PSPermutationVector))
 		{
-			UE_LOG(LogDisplayClusterShaders, Warning, TEXT("Invalid permutation vector %d for shader FIcvfxWarpPS"), RenderPassData.PSPermutationVector.ToDimensionValueId());
+			UE_LOGF(LogDisplayClusterShaders, Warning, "Invalid permutation vector %d for shader FIcvfxWarpPS", RenderPassData.PSPermutationVector.ToDimensionValueId());
 
 			return false;
 		}
 
 		if (!IcvfxShaderPermutation::ShouldCompileCommonVSPermutation(RenderPassData.VSPermutationVector))
 		{
-			UE_LOG(LogDisplayClusterShaders, Warning, TEXT("Invalid permutation vector %d for shader FIcvfxWarpVS"), RenderPassData.VSPermutationVector.ToDimensionValueId());
+			UE_LOGF(LogDisplayClusterShaders, Warning, "Invalid permutation vector %d for shader FIcvfxWarpVS", RenderPassData.VSPermutationVector.ToDimensionValueId());
 
 			return false;
 		}
@@ -1172,7 +1172,7 @@ public:
 
 		if (!VertexShader.IsValid() || !PixelShader.IsValid())
 		{
-			UE_LOG(LogDisplayClusterShaders, Warning, TEXT("ICVFX shaders are not initialized properly."));
+			UE_LOGF(LogDisplayClusterShaders, Warning, "ICVFX shaders are not initialized properly.");
 
 			return false;
 		}

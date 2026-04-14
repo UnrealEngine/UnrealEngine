@@ -2246,7 +2246,7 @@ int32 USkeletalMeshComponent::ForEachBodyBelow(FName BoneName, bool bIncludeSelf
 			// GetBodyIndicesBelow does not take into account the actual Bodies we've created.
 			if (!Bodies.IsValidIndex(BodyIdx))
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("%hs: assumed we had BodyIdx %d but we only have %d Bodies"), __FUNCTION__, BodyIdx, Bodies.Num());
+				UE_LOGF(LogSkeletalMesh, Warning, "%s: assumed we had BodyIdx %d but we only have %d Bodies", __FUNCTION__, BodyIdx, Bodies.Num());
 				break;
 			}
 

@@ -220,7 +220,7 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 	{
 		if (CVarElectraAndroidUseGpuOutputPath.GetValueOnAnyThread() == 0)
 		{
-			UE_LOG(LogElectraSamples, Log, TEXT("Selecting CPU path because GPU path is disabled via Electra.AndroidUseGpuOutputPath = 0"));
+			UE_LOGF(LogElectraSamples, Log, "Selecting CPU path because GPU path is disabled via Electra.AndroidUseGpuOutputPath = 0");
 		}
 		else
 		{
@@ -237,13 +237,13 @@ FElectraTextureSampleSupport::FElectraTextureSampleSupport()
 			else
 			{
 				bUseGpuOutputPath = true;
-				UE_LOG(LogElectraSamples, Log, TEXT("Selecting GPU path because it is enabled via Electra.AndroidUseGpuOutputPath = 1"));
+				UE_LOGF(LogElectraSamples, Log, "Selecting GPU path because it is enabled via Electra.AndroidUseGpuOutputPath = 1");
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogElectraSamples, Log, TEXT("Selecting CPU path because we are on OES"));
+		UE_LOGF(LogElectraSamples, Log, "Selecting CPU path because we are on OES");
 	}
 
 	JNIEnv* JEnv = FAndroidApplication::GetJavaEnv();
@@ -632,7 +632,7 @@ FTextureRHIRef FElectraTextureSample::InitializeTextureOES(AHardwareBuffer* Hard
 			EGLClientBuffer NativeClientBuffer = EglGetNativeClientBufferANDROID(HardwareBuffer);
 			if (NativeClientBuffer == nullptr)
 			{
-				UE_LOG(LogElectraSamples, Warning, TEXT("Could not get native client buffer!"));
+				UE_LOGF(LogElectraSamples, Warning, "Could not get native client buffer!");
 				return;
 			}
 
@@ -647,7 +647,7 @@ FTextureRHIRef FElectraTextureSample::InitializeTextureOES(AHardwareBuffer* Hard
 			EGLImageKHR EglImage = EglCreateImageKHR(eglGetCurrentDisplay(), EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, NativeClientBuffer, nullptr);
 			if (EglImage == 0)
 			{
-				UE_LOG(LogElectraSamples, Warning, TEXT("Could not create EGLimage from native client buffer! B=0x%x E=0x%x"), NativeClientBuffer, eglGetError());
+				UE_LOGF(LogElectraSamples, Warning, "Could not create EGLimage from native client buffer! B=0x%x E=0x%x", NativeClientBuffer, eglGetError());
 				return;
 			}
 

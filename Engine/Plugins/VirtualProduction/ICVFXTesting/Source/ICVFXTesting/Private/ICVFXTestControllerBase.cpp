@@ -66,7 +66,7 @@ void UICVFXTestControllerBase::OnInit()
 	FParse::Value(FCommandLine::Get(), TEXT("ICVFXTest.DisplayClusterUAssetPath"), DisplayClusterUObjectPath);
 
 	DisplayClusterUObjectPath.RightChopInline(1);
-	UE_LOG(LogTemp, Error, TEXT("Test jere-1: %s"), *DisplayClusterUObjectPath);
+	UE_LOGF(LogTemp, Error, "Test jere-1: %ls", *DisplayClusterUObjectPath);
 
 	MemReportTimerDelegate.BindUObject(this, &ThisClass::OnMemReportTimerExpired);
 
@@ -80,7 +80,7 @@ void UICVFXTestControllerBase::OnTick(float TimeDelta)
 {
 	if ((NextWarnStuckTime > 0) && (GetTimeInCurrentState() >= NextWarnStuckTime))
 	{
-		UE_LOG(LogICVFXTest, Display, TEXT("Have been in same state for %.02f mins"), GetTimeInCurrentState() / 60.0f);
+		UE_LOGF(LogICVFXTest, Display, "Have been in same state for %.02f mins", GetTimeInCurrentState() / 60.0f);
 		NextWarnStuckTime += WarnStuckTime;
 	}
 }
@@ -103,7 +103,7 @@ void UICVFXTestControllerBase::EndICVFXTest(const int32 ExitCode/*=0*/)
 {
 	UnbindAllDelegates();
 
-	UE_LOG(LogICVFXTest, Display, TEXT("%s: test completed, requesting exit..."), ANSI_TO_TCHAR(__func__));
+	UE_LOGF(LogICVFXTest, Display, "%ls: test completed, requesting exit...", ANSI_TO_TCHAR(__func__));
 	EndTest(ExitCode);
 }
 
@@ -134,7 +134,7 @@ uint32 UICVFXTestControllerBase::GetRunsRemaining() const
 uint32 UICVFXTestControllerBase::MarkRunComplete()
 {
 	++RunCount;
-	UE_LOG(LogICVFXTest, Display, TEXT("%s: run complete (%u/%u)..."), ANSI_TO_TCHAR(__func__), GetRunCount(), GetMaxRunCount());
+	UE_LOGF(LogICVFXTest, Display, "%ls: run complete (%u/%u)...", ANSI_TO_TCHAR(__func__), GetRunCount(), GetMaxRunCount());
 	return RunCount;
 }
 
@@ -158,7 +158,7 @@ void UICVFXTestControllerBase::ConsoleCommand(const TCHAR* Cmd)
 	if (APlayerController* Controller = GetFirstPlayerController())
 	{
 		Controller->ConsoleCommand(Cmd);
-		UE_LOG(LogICVFXTest, Display, TEXT("Issued console command: '%s'"), Cmd);
+		UE_LOGF(LogICVFXTest, Display, "Issued console command: '%ls'", Cmd);
 	}
 }
 
@@ -176,17 +176,17 @@ void UICVFXTestControllerBase::SetMemReportTimer(const TOptional<float> Interval
 		const float AdjustedInterval = Interval.IsSet() ? Interval.GetValue() : ICVFXTest::CVarMemReportInterval->GetFloat();
 		if (AdjustedInterval > 0.0f)
 		{
-			UE_LOG(LogICVFXTest, Display, TEXT("%s: interval is set to %f seconds..."), ANSI_TO_TCHAR(__func__), AdjustedInterval);
+			UE_LOGF(LogICVFXTest, Display, "%ls: interval is set to %f seconds...", ANSI_TO_TCHAR(__func__), AdjustedInterval);
 			TimerManager.SetTimer(MemReportTimerHandle, MemReportTimerDelegate, AdjustedInterval, true);
 		}
 		else if (MemReportTimerHandle.IsValid())
 		{
-			UE_LOG(LogICVFXTest, Display, TEXT("%s: interval is set to 0, pausing timer..."), ANSI_TO_TCHAR(__func__));
+			UE_LOGF(LogICVFXTest, Display, "%ls: interval is set to 0, pausing timer...", ANSI_TO_TCHAR(__func__));
 			TimerManager.PauseTimer(MemReportTimerHandle);
 		}
 		else
 		{
-			UE_LOG(LogICVFXTest, Warning, TEXT("%s: interval is set to 0 and no timer is set, skipping..."), ANSI_TO_TCHAR(__func__));
+			UE_LOGF(LogICVFXTest, Warning, "%ls: interval is set to 0 and no timer is set, skipping...", ANSI_TO_TCHAR(__func__));
 		}
 	}
 }
@@ -198,7 +198,7 @@ void UICVFXTestControllerBase::ClearMemReportTimer()
 		if (MemReportTimerHandle.IsValid())
 		{
 			World->GetTimerManager().ClearTimer(MemReportTimerHandle);
-			UE_LOG(LogICVFXTest, Display, TEXT("%s: cleared..."), ANSI_TO_TCHAR(__func__));
+			UE_LOGF(LogICVFXTest, Display, "%ls: cleared...", ANSI_TO_TCHAR(__func__));
 		}
 	}
 }
@@ -226,27 +226,27 @@ bool UICVFXTestControllerBase::TryStartingVideoCapture()
 			{
 				if (RecordingState == EVideoRecordingState::Starting || RecordingState == EVideoRecordingState::Recording)
 				{
-					UE_LOG(LogICVFXTest, Log, TEXT("AutoTest %s: starting video recording %s..."), ANSI_TO_TCHAR(__func__), *VideoFilename);
+					UE_LOGF(LogICVFXTest, Log, "AutoTest %ls: starting video recording %ls...", ANSI_TO_TCHAR(__func__), *VideoFilename);
 					return true;
 				}
 				else
 				{
-					UE_LOG(LogICVFXTest, Warning, TEXT("AutoTest %s: failed to start video recording %s."), ANSI_TO_TCHAR(__func__), *VideoFilename);
+					UE_LOGF(LogICVFXTest, Warning, "AutoTest %ls: failed to start video recording %ls.", ANSI_TO_TCHAR(__func__), *VideoFilename);
 				}
 			}
 			else
 			{
-				UE_LOG(LogICVFXTest, Warning, TEXT("AutoTest %s: video recording could not be enabled."), ANSI_TO_TCHAR(__func__));
+				UE_LOGF(LogICVFXTest, Warning, "AutoTest %ls: video recording could not be enabled.", ANSI_TO_TCHAR(__func__));
 			}
 		}
 		else
 		{
-			UE_LOG(LogICVFXTest, Warning, TEXT("AutoTest %s: could not start a new recording, may be already recording."), ANSI_TO_TCHAR(__func__));
+			UE_LOGF(LogICVFXTest, Warning, "AutoTest %ls: could not start a new recording, may be already recording.", ANSI_TO_TCHAR(__func__));
 		}
 	}
 	else
 	{
-		UE_LOG(LogICVFXTest, Warning, TEXT("AutoTest %s: video recording system is null."), ANSI_TO_TCHAR(__func__));
+		UE_LOGF(LogICVFXTest, Warning, "AutoTest %ls: video recording system is null.", ANSI_TO_TCHAR(__func__));
 	}
 
 	return false;
@@ -262,14 +262,14 @@ bool UICVFXTestControllerBase::TryFinalizingVideoCapture(const bool bStopAutoCon
 
 			if (VideoRecordingSystem->GetRecordingState() == EVideoRecordingState::Finalizing)
 			{
-				UE_LOG(LogICVFXTest, Log, TEXT("AutoTest %s: finalizing recording..."), ANSI_TO_TCHAR(__func__));
+				UE_LOGF(LogICVFXTest, Log, "AutoTest %ls: finalizing recording...", ANSI_TO_TCHAR(__func__));
 				return true;
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogICVFXTest, Warning, TEXT("AutoTest %s: video recording system is null."), ANSI_TO_TCHAR(__func__));
+		UE_LOGF(LogICVFXTest, Warning, "AutoTest %ls: video recording system is null.", ANSI_TO_TCHAR(__func__));
 	}
 
 	return false;
@@ -296,7 +296,7 @@ void UICVFXTestControllerBase::TryEarlyExec(UWorld* const World)
 			const FString& DeferredCmd = DeferredCmds[DeferredCmdIndex];
 			if (CmdsToExecEarly.ContainsByPredicate([&DeferredCmd](const FString& CmdToFind) { return DeferredCmd.StartsWith(CmdToFind); }))
 			{
-				UE_LOG(LogICVFXTest, Display, TEXT("%s: executing '%s' early."), ANSI_TO_TCHAR(__func__), *DeferredCmd);
+				UE_LOGF(LogICVFXTest, Display, "%ls: executing '%ls' early.", ANSI_TO_TCHAR(__func__), *DeferredCmd);
 				GEngine->Exec(World, *DeferredCmd);
 				ExecutedIndices.Push(DeferredCmdIndex);
 			}

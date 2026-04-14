@@ -183,7 +183,7 @@ bool UE::Text3D::Utilities::Font::GetFontStyle(const UFont* InFont, EText3DFontS
 
 	return true;
 #else
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it")
 	return false;
 #endif
 }
@@ -229,7 +229,7 @@ bool UE::Text3D::Utilities::Font::GetFontStyle(const FText3DFontFamily& InFontFa
 
 	return true;
 #else
-	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"))
+	UE_LOGF(LogText3D, Warning, "FreeType is not available, cannot proceed without it")
 	return false;
 #endif
 }

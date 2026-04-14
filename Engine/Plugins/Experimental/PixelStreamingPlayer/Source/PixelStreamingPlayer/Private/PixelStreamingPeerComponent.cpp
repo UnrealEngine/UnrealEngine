@@ -38,7 +38,7 @@ void UPixelStreamingPeerComponent::SetConfig(const FPixelStreamingRTCConfigWrapp
 	}
 	else
 	{
-		UE_LOG(LogPixelStreamingPlayer, Error, TEXT("SetConfig Failed."));
+		UE_LOGF(LogPixelStreamingPlayer, Error, "SetConfig Failed.");
 	}
 }
 
@@ -49,7 +49,7 @@ FPixelStreamingSessionDescriptionWrapper UPixelStreamingPeerComponent::CreateOff
 		FPixelStreamingSessionDescriptionWrapper Wrapper;
 		FEvent*									 TaskEvent = FPlatformProcess::GetSynchEventFromPool();
 		const auto								 OnGeneralFailure = [&TaskEvent](const FString& ErrorMsg) {
-			  UE_LOG(LogPixelStreamingPlayer, Error, TEXT("CreateOffer Failed: %s"), *ErrorMsg);
+			  UE_LOGF(LogPixelStreamingPlayer, Error, "CreateOffer Failed: %ls", *ErrorMsg);
 			  TaskEvent->Trigger();
 		};
 		AsyncTask(ENamedThreads::AnyNormalThreadNormalTask, [this, &TaskEvent, &Wrapper, &OnGeneralFailure]() {
@@ -67,14 +67,14 @@ FPixelStreamingSessionDescriptionWrapper UPixelStreamingPeerComponent::CreateOff
 
 		if (Wrapper.SDP == nullptr)
 		{
-			UE_LOG(LogPixelStreamingPlayer, Error, TEXT("CreateOffer Failed: Timeout"));
+			UE_LOGF(LogPixelStreamingPlayer, Error, "CreateOffer Failed: Timeout");
 		}
 
 		return Wrapper;
 	}
 	else
 	{
-		UE_LOG(LogPixelStreamingPlayer, Error, TEXT("Failed to create offer. Call SetConfig first."));
+		UE_LOGF(LogPixelStreamingPlayer, Error, "Failed to create offer. Call SetConfig first.");
 		return {};
 	}
 }
@@ -86,7 +86,7 @@ FPixelStreamingSessionDescriptionWrapper UPixelStreamingPeerComponent::CreateAns
 		FPixelStreamingSessionDescriptionWrapper Wrapper;
 		FEvent*									 TaskEvent = FPlatformProcess::GetSynchEventFromPool();
 		const auto								 OnGeneralFailure = [&TaskEvent](const FString& ErrorMsg) {
-			  UE_LOG(LogPixelStreamingPlayer, Error, TEXT("CreateAnswer Failed: %s"), *ErrorMsg);
+			  UE_LOGF(LogPixelStreamingPlayer, Error, "CreateAnswer Failed: %ls", *ErrorMsg);
 			  TaskEvent->Trigger();
 		};
 		AsyncTask(ENamedThreads::AnyNormalThreadNormalTask, [this, &TaskEvent, &Sdp, &Wrapper, &OnGeneralFailure]() {
@@ -110,14 +110,14 @@ FPixelStreamingSessionDescriptionWrapper UPixelStreamingPeerComponent::CreateAns
 
 		if (Wrapper.SDP == nullptr)
 		{
-			UE_LOG(LogPixelStreamingPlayer, Error, TEXT("CreateAnswer Failed: Timeout"));
+			UE_LOGF(LogPixelStreamingPlayer, Error, "CreateAnswer Failed: Timeout");
 		}
 
 		return Wrapper;
 	}
 	else
 	{
-		UE_LOG(LogPixelStreamingPlayer, Error, TEXT("Failed to create answer. Call SetConfig first."));
+		UE_LOGF(LogPixelStreamingPlayer, Error, "Failed to create answer. Call SetConfig first.");
 		return {};
 	}
 }
@@ -128,7 +128,7 @@ void UPixelStreamingPeerComponent::ReceiveAnswer(const FString& Answer)
 	{
 		FEvent*	   TaskEvent = FPlatformProcess::GetSynchEventFromPool();
 		const auto OnGeneralFailure = [&TaskEvent](const FString& ErrorMsg) {
-			UE_LOG(LogPixelStreamingPlayer, Error, TEXT("ReceiveAnswer Failed: %s"), *ErrorMsg);
+			UE_LOGF(LogPixelStreamingPlayer, Error, "ReceiveAnswer Failed: %ls", *ErrorMsg);
 			TaskEvent->Trigger();
 		};
 		AsyncTask(ENamedThreads::AnyNormalThreadNormalTask, [this, &TaskEvent, &Answer, &OnGeneralFailure]() {
@@ -145,7 +145,7 @@ void UPixelStreamingPeerComponent::ReceiveAnswer(const FString& Answer)
 	}
 	else
 	{
-		UE_LOG(LogPixelStreamingPlayer, Error, TEXT("Failed to receive answer. Call SetConfig first."));
+		UE_LOGF(LogPixelStreamingPlayer, Error, "Failed to receive answer. Call SetConfig first.");
 	}
 }
 

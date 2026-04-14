@@ -46,7 +46,7 @@ bool UMoviePipelineAvidDNxOutput::Initialize_EncodeThread(MovieRenderPipeline::I
 	FAvidWriter* CodecWriter = static_cast<FAvidWriter*>(InWriter);
 	if(!CodecWriter->Writer->Initialize())
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to initialize Avid DNxHD/Avid DNxHR Writer."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to initialize Avid DNxHD/Avid DNxHR Writer.");
 		return false;
 	}
 	return true;

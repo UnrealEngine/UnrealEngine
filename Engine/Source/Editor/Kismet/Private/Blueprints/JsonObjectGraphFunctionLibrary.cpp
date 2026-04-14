@@ -79,7 +79,7 @@ void SnapshotClasses(const TArray<FString>& Args)
 {
 	if (Args.Num() == 0)
 	{
-		UE_LOG(LogEngine, Display, TEXT("%s"), SnapshotClassesHelp);
+		UE_LOGF(LogEngine, Display, "%ls", SnapshotClassesHelp);
 		return;
 	}
 

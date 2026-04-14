@@ -58,7 +58,7 @@ void FConcertCloudFileSharingService::SetPath(const FString& InPath)
 
 	if (!PathIsValid())
 	{
-		UE_LOG(LogConcert, Display, TEXT("ConcertCloudFileSharingService - Unable to set path to %s. File sharing will be disabled."), *Path);
+		UE_LOGF(LogConcert, Display, "ConcertCloudFileSharingService - Unable to set path to %ls. File sharing will be disabled.", *Path);
 	}
 }
 
@@ -91,7 +91,7 @@ bool FConcertCloudFileSharingService::Publish(const FString& Pathname, FString& 
 	// The file share must be enabled to allow for publishing.
 	if (!IsEnabled())
 	{
-		UE_LOG(LogConcert, Error, TEXT("ConcertCloudFileSharingService - Publishing %s is not allowed because sharing."), *Pathname);
+		UE_LOGF(LogConcert, Error, "ConcertCloudFileSharingService - Publishing %ls is not allowed because sharing.", *Pathname);
 		return false;
 	}
 
@@ -127,7 +127,7 @@ bool FConcertCloudFileSharingService::Publish(const FString& Pathname, FString& 
 	}
 		
 	// Create a unique name for the file.
-	UE_LOG(LogConcert, Display, TEXT("ConcertCloudFileSharingService - Publishing %s to %s."), *Pathname, *OutFileId);
+	UE_LOGF(LogConcert, Display, "ConcertCloudFileSharingService - Publishing %ls to %ls.", *Pathname, *OutFileId);
 	return IFileManager::Get().Copy(*OutFileId, *Pathname) == COPY_OK;
 }
 
@@ -136,7 +136,7 @@ bool FConcertCloudFileSharingService::Publish(FArchive& SrcAr, int64 Size, FStri
 	// The file share must be enabled tollow for publishing.
 	if (!IsEnabled())
 	{
-		UE_LOG(LogConcert, Error, TEXT("ConcertCloudFileSharingService - Publishing archive is not allowed because sharing is not enabled."));
+		UE_LOGF(LogConcert, Error, "ConcertCloudFileSharingService - Publishing archive is not allowed because sharing is not enabled.");
 		return false;
 	}
 
@@ -147,7 +147,7 @@ bool FConcertCloudFileSharingService::Publish(FArchive& SrcAr, int64 Size, FStri
 	{
 		ConcertUtil::Copy(*SharedFileWriter, SrcAr, Size);
 		OutFileId = FPaths::ConvertRelativePathToFull(SharedFilePathname);
-		UE_LOG(LogConcert, Display, TEXT("ConcertCloudFileSharingService - Publishing Archive to %s."), *OutFileId);
+		UE_LOGF(LogConcert, Display, "ConcertCloudFileSharingService - Publishing Archive to %ls.", *OutFileId);
 		return true;
 	}
 	return false;
@@ -158,7 +158,7 @@ TSharedPtr<FArchive> FConcertCloudFileSharingService::CreateReader(const FString
 	FString FullInFileId = FPaths::ConvertRelativePathToFull(InFileId);
 	if (FPaths::IsUnderDirectory(FullInFileId, SharedRootPathname) && IFileManager::Get().FileExists(*FullInFileId))
 	{
-		UE_LOG(LogConcert, Verbose, TEXT("ConcertCloudFileSharingService - Creating reader for %s."), *FullInFileId);
+		UE_LOGF(LogConcert, Verbose, "ConcertCloudFileSharingService - Creating reader for %ls.", *FullInFileId);
 		return MakeShareable(IFileManager::Get().CreateFileReader(*FullInFileId));
 	}
 

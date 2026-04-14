@@ -194,7 +194,7 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 				const FString SanitizedLabel = PCGComputeHelpers::SanitizePinLabelForHLSL(PinProps.Label);
 				PinProps.Label = FName(SanitizedLabel);
 
-				UE_LOG(LogPCG, Warning, TEXT("Pin label '%s' contained invalid HLSL characters and was sanitized to '%s'."), *OriginalLabel, *SanitizedLabel);
+				UE_LOGF(LogPCG, Warning, "Pin label '%ls' contained invalid HLSL characters and was sanitized to '%ls'.", *OriginalLabel, *SanitizedLabel);
 			}
 		};
 

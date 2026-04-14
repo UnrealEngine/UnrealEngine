@@ -119,7 +119,7 @@ public:
 				if (ElementIterator)
 				{
 					DebugLine.Appendf(TEXT("[%s | %d]"), *ElementIterator.Key().ToString(), ElementIterator.Value());
-					//UE_LOG(LogTemp, Log, TEXT("%s : [%s | %d]"), *DebugName, *ElementIterator.Key(), ElementIterator.Value());
+					//UE_LOGF(LogTemp, Log, "%ls : [%ls | %d]", *DebugName, *ElementIterator.Key(), ElementIterator.Value());
 					++ElementIterator;
 				}
 			}

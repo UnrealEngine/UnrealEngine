@@ -22,7 +22,7 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 			FStateTreeReadOnlyExecutionContext PrevStateTreeContext(ContextActor, PrevTree, StateTreeInstanceData);
 			if (PrevStateTreeContext.GetStateTreeRunStatus() == EStateTreeRunStatus::Running && PrevTree != StateTree)
 			{
-				UE_LOG(LogGameplayInteractions, Error, TEXT("Trying to activate interaction with different root State Tree while the previous tree is still running!"));
+				UE_LOGF(LogGameplayInteractions, Error, "Trying to activate interaction with different root State Tree while the previous tree is still running!");
 				return false;
 			}
 		}
@@ -32,7 +32,7 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 	
 	if (!IsValid())
 	{
-		UE_LOG(LogGameplayInteractions, Error, TEXT("Failed to activate interaction. Context is not properly setup."));
+		UE_LOGF(LogGameplayInteractions, Error, "Failed to activate interaction. Context is not properly setup.");
 		return false;
 	}
 	
@@ -47,7 +47,7 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 
 	if (CurrentlyRunningExecContext)
 	{
-		UE_LOG(LogGameplayInteractions, Error, TEXT("Reentrant call to %hs is not allowed!"), __FUNCTION__);
+		UE_LOGF(LogGameplayInteractions, Error, "Reentrant call to %s is not allowed!", __FUNCTION__);
 		return false;
 	}
 
@@ -114,7 +114,7 @@ bool FGameplayInteractionContext::Tick(const float DeltaTime)
 
 	if (CurrentlyRunningExecContext)
 	{
-		UE_LOG(LogGameplayInteractions, Error, TEXT("Reentrant call to %hs is not allowed!"), __FUNCTION__);
+		UE_LOGF(LogGameplayInteractions, Error, "Reentrant call to %s is not allowed!", __FUNCTION__);
 		return false;
 	}
 

@@ -187,14 +187,14 @@ void FRemoteHeap::CreateInstance(FRemoteExecutor* Executor, FRemoteServerId Loca
 		bCallbacksRegistered = true;
 	}
 
-	UE_LOG(LogRemoteHeap, Display, TEXT("FRemoteHeap Initialized: BaseAddress %llx"), LocalServerHeapBaseAddress);
+	UE_LOGF(LogRemoteHeap, Display, "FRemoteHeap Initialized: BaseAddress %llx", LocalServerHeapBaseAddress);
 #endif
 }
 
 void FRemoteHeap::BeginRequest()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("BeginRequest: request %s %s"),
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "BeginRequest: request %ls %ls",
 		*ActiveRequest->RequestId.ToString(),
 		*ActiveRequest->Priority.ToString());
 #endif
@@ -217,14 +217,14 @@ void FRemoteHeap::ForwardIndividualRequests(FRemoteServerId DestinationServer, c
 				RemoteHeapRequestLineReadDelegate.ExecuteIfBound(LineRequest.Address, DestinationServer, LineRequest.RequestPriority, LineRequest.DestinationServerId);
 			}
 
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("Forwarding request for line %llx to server %s for %s"),
+			UE_LOGF(LogRemoteHeap, VeryVerbose, "Forwarding request for line %llx to server %ls for %ls",
 				LineRequest.Address,
 				*DestinationServer.ToString(),
 				*LineRequest.DestinationServerId.ToString());
 		}
 		else
 		{
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("Dropping request-to-itself for line %llx to server %s"),
+			UE_LOGF(LogRemoteHeap, VeryVerbose, "Dropping request-to-itself for line %llx to server %ls",
 				LineRequest.Address,
 				*DestinationServer.ToString());
 		}
@@ -240,7 +240,7 @@ void FRemoteHeap::NotifyIndividualRequestsDeallocated(const TArray<FRemoteHeapOu
 
 		RemoteHeapNotifyLineDeallocatedDelegate.ExecuteIfBound(LineRequest.Address, LineRequest.DestinationServerId);
 
-		UE_LOG(LogRemoteHeap, Verbose, TEXT("Line %llx deallocated: notifying requesting server %s"),
+		UE_LOGF(LogRemoteHeap, Verbose, "Line %llx deallocated: notifying requesting server %ls",
 			LineRequest.Address,
 			*LineRequest.DestinationServerId.ToString());
 	}
@@ -291,7 +291,7 @@ FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessExclusiveLineRequest(
 
 			if (bLineLocked)
 			{
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem line %llx locked: remote exclusive request %s is lower priority than local request %s"),
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem line %llx locked: remote exclusive request %ls is lower priority than local request %ls",
 					HighestPriorityRequest.Address,
 					*HighestPriorityRequest.RequestPriority.ToString(),
 					*LocalRequest->Priority.ToString());
@@ -339,7 +339,7 @@ FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessExclusiveLineRequest(
 #if WITH_DEV_AUTOMATION_TESTS
 		FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_ExclusiveRequest_FromExclusive);
 #endif
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem evicting line %llx (v%llu) for exclusive request from %s, forwarded to %d children"),
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem evicting line %llx (v%llu) for exclusive request from %ls, forwarded to %d children",
 			LineEntry.Address,
 			LineEntry.LineVersion,
 			*HighestPriorityRequest.DestinationServerId.ToString(),
@@ -417,7 +417,7 @@ FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessExclusiveLineRequest(
 		RemoteHeapExclusiveAckDelegate.ExecuteIfBound(HighestPriorityRequest.DestinationServerId,
 			LineEntry.Address, LineEntry.LineVersion, ForwardedServers);
 
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem evicting line %llx (v%llu) for exclusive request from %s, forwarded to %d children"),
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem evicting line %llx (v%llu) for exclusive request from %ls, forwarded to %d children",
 			LineEntry.Address,
 			LineEntry.LineVersion,
 			*HighestPriorityRequest.DestinationServerId.ToString(),
@@ -480,7 +480,7 @@ FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessSharedLineRequest(
 			{
 				bLineLocked = true;
 
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem line %llx locked: remote read request %s is lower priority than local write work %s"),
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem line %llx locked: remote read request %ls is lower priority than local write work %ls",
 					HighestPriorityRequest.Address,
 					*HighestPriorityRequest.RequestPriority.ToString(),
 					*ExistingRequest->Priority.ToString());
@@ -497,7 +497,7 @@ FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessSharedLineRequest(
 		return ELineRequestAction::Advance;
 	}
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem sending copy of line %llx to %s %s"),
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem sending copy of line %llx to %ls %ls",
 		HighestPriorityRequest.Address,
 		*HighestPriorityRequest.DestinationServerId.ToString(),
 		*HighestPriorityRequest.RequestPriority.ToString());
@@ -554,7 +554,7 @@ void FRemoteHeap::TickSubsystem()
 	{
 		FRemoteHeapOutgoingLineRequests& LineRequests = OutgoingLineRequests[Index];
 
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem processing (%d) requests for line %llx"),
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem processing (%d) requests for line %llx",
 			LineRequests.IndividualRequests.Num(),
 			LineRequests.Address);
 
@@ -670,7 +670,7 @@ void FRemoteHeap::TickRequest()
 #if WITH_DEV_AUTOMATION_TESTS
 				FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_AlreadySatisfied);
 #endif
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: line %llx already satisfied"), Address);
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "TickRequest: line %llx already satisfied", Address);
 				continue;
 			}
 		}
@@ -741,7 +741,7 @@ void FRemoteHeap::TickRequest()
 #if WITH_DEV_AUTOMATION_TESTS
 					FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_BoostExclusiveRequest);
 #endif
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: boosting exclusive request for %llx to %s"),
+					UE_LOGF(LogRemoteHeap, VeryVerbose, "TickRequest: boosting exclusive request for %llx to %ls",
 						Address, *HighestRequestPriority.ToString());
 
 					WriteRequest->RequestPriority = HighestRequestPriority;
@@ -784,7 +784,7 @@ void FRemoteHeap::TickRequest()
 					}
 				}
 
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: requesting exclusive for %llx from %s at %s"),
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "TickRequest: requesting exclusive for %llx from %ls at %ls",
 					Address, *ExpectedOwnerServerId.ToString(), *HighestRequestPriority.ToString());
 
 				WriteRequest = &PendingLineRequests.Emplace_GetRef();
@@ -850,7 +850,7 @@ void FRemoteHeap::TickRequest()
 #if WITH_DEV_AUTOMATION_TESTS
 					FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_BoostReadRequest);
 #endif
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: boosting read request for %llx to %s"),
+					UE_LOGF(LogRemoteHeap, VeryVerbose, "TickRequest: boosting read request for %llx to %ls",
 						Address, *HighestRequestPriority.ToString());
 
 					ReadRequest->RequestPriority = HighestRequestPriority;
@@ -885,7 +885,7 @@ void FRemoteHeap::TickRequest()
 #if WITH_DEV_AUTOMATION_TESTS
 					FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_NewReadRequest);
 #endif
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: requesting read for %llx from %s at %s"),
+					UE_LOGF(LogRemoteHeap, VeryVerbose, "TickRequest: requesting read for %llx from %ls at %ls",
 						Address, *ExpectedOwnerServerId.ToString(), *HighestRequestPriority.ToString());
 
 					ReadRequest = &PendingLineRequests.Emplace_GetRef();
@@ -972,20 +972,20 @@ void FRemoteHeap::OnLineReceived(uint64 Address, const TArray<uint8>& Data,
 	FRemoteServerId SenderServerId, uint64 AllocationBase, uint64 AllocationSize)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnLineReceived: %llx (v%llu) from LastMutator %s"), Address, LineVersion, *InLastMutatorServerId.ToString());
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "OnLineReceived: %llx (v%llu) from LastMutator %ls", Address, LineVersion, *InLastMutatorServerId.ToString());
 
 	SRemoteHeapLineEntry* LineEntry = FindHeapLine(Address);
 
 	if (LineEntry != nullptr)
 	{
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnLineReceived: %llx : found existing line entry"), Address);
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "OnLineReceived: %llx : found existing line entry", Address);
 	}
 	else
 	{
 		LineEntry = &HeapLines.Emplace_GetRef();
 		LineEntry->State = ERemoteHeapLineState::Shared;
 		LineEntry->Address = Address;
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnLineReceived: %llx : created new line entry"), Address);
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "OnLineReceived: %llx : created new line entry", Address);
 	}
 
 	ensure(Data.Num() == RemoteHeapLineSize);
@@ -1117,7 +1117,7 @@ static void AddOutgoingLineRequest(TArray<FRemoteHeapOutgoingLineRequests>& Outg
 void FRemoteHeap::OnReadLineRequested(uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("OnReadLineRequested: %llx %s %s"), Address, *Priority.ToString(), *Destination.ToString());
+	UE_LOGF(LogRemoteHeap, Verbose, "OnReadLineRequested: %llx %ls %ls", Address, *Priority.ToString(), *Destination.ToString());
 
 	AddOutgoingLineRequest(OutgoingLineRequests, Address, Priority, Destination, ERemoteHeapLineState::Shared, true);
 #endif
@@ -1126,7 +1126,7 @@ void FRemoteHeap::OnReadLineRequested(uint64 Address, FRemoteWorkPriority Priori
 void FRemoteHeap::OnExclusiveRequested(uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination, bool bNeedsData)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("OnExclusiveRequested: %llx %s %s bNeedsData=%d"), Address, *Priority.ToString(), *Destination.ToString(), bNeedsData);
+	UE_LOGF(LogRemoteHeap, Verbose, "OnExclusiveRequested: %llx %ls %ls bNeedsData=%d", Address, *Priority.ToString(), *Destination.ToString(), bNeedsData);
 
 	AddOutgoingLineRequest(OutgoingLineRequests, Address, Priority, Destination, ERemoteHeapLineState::Exclusive, bNeedsData);
 #endif
@@ -1144,7 +1144,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 		{
 			ForwardedStrings.Add(Server.ToString());
 		}
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: %llx from %s, forwarded %d servers [%s]"),
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "OnExclusiveAck: %llx from %ls, forwarded %d servers [%ls]",
 			Address, *AckingServer.ToString(), ForwardedServers.Num(), *FString::Join(ForwardedStrings, TEXT(", ")));
 	}
 
@@ -1184,7 +1184,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 
 			RemoteHeapExclusiveAckDelegate.ExecuteIfBound(ForwardServerId, Address, LineVersion, CombinedForwarded);
 
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: forwarding abandoned ack for %llx (v%llu) to %s"),
+			UE_LOGF(LogRemoteHeap, VeryVerbose, "OnExclusiveAck: forwarding abandoned ack for %llx (v%llu) to %ls",
 				Address, LineVersion, *ForwardServerId.ToString());
 		}
 	}
@@ -1196,7 +1196,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 #if WITH_DEV_AUTOMATION_TESTS
 			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnExclusiveAck_NewerVersion);
 #endif
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: %llx newer version reset (v%llu -> v%llu) from %s"),
+			UE_LOGF(LogRemoteHeap, VeryVerbose, "OnExclusiveAck: %llx newer version reset (v%llu -> v%llu) from %ls",
 				Address, MatchingRequest->AckVersion, LineVersion, *AckingServer.ToString());
 
 			MatchingRequest->NeededAcks.Reset();
@@ -1223,7 +1223,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 			// version be bumped, so it should not be possible to see an old ack version
 			check(false); 
 
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: ignoring stale ack for %llx (v%llu < v%llu)"),
+			UE_LOGF(LogRemoteHeap, VeryVerbose, "OnExclusiveAck: ignoring stale ack for %llx (v%llu < v%llu)",
 				Address, LineVersion, MatchingRequest->AckVersion);
 		}
 
@@ -1239,7 +1239,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 				ReceivedStrings.Add(Server.ToString());
 			}
 
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: %llx NeededAcks=[%s] ReceivedAcks=[%s]"),
+			UE_LOGF(LogRemoteHeap, VeryVerbose, "OnExclusiveAck: %llx NeededAcks=[%ls] ReceivedAcks=[%ls]",
 				Address, *FString::Join(NeededStrings, TEXT(", ")), *FString::Join(ReceivedStrings, TEXT(", ")));
 		}
 
@@ -1263,7 +1263,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 
 			PendingLineRequests.RemoveAtSwap(MatchingIndex, EAllowShrinking::No);
 
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: line %llx promoted to Exclusive"), Address);
+			UE_LOGF(LogRemoteHeap, VeryVerbose, "OnExclusiveAck: line %llx promoted to Exclusive", Address);
 		}
 	}
 #endif
@@ -1272,7 +1272,7 @@ void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
 void FRemoteHeap::OnLineDeallocated(uint64 Address)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("OnLineDeallocated: %llx"), Address);
+	UE_LOGF(LogRemoteHeap, Verbose, "OnLineDeallocated: %llx", Address);
 #if WITH_DEV_AUTOMATION_TESTS
 	FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnLineDeallocated);
 #endif
@@ -1312,7 +1312,7 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 	uint64 LineAddressCursor = StartAddress & RemoteHeapLineMask;
 	FRemoteServerId OwnerServerId = RemoteHeapGetOwnerServerId(StartAddress); 
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly StartAddress: %llx Size %llu | Owner %s | bWillWriteHint %d"), StartAddress, Size, *OwnerServerId.ToString(), bWillWriteHint);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "ExtractHeapRangeReadonly StartAddress: %llx Size %llu | Owner %ls | bWillWriteHint %d", StartAddress, Size, *OwnerServerId.ToString(), bWillWriteHint);
 
 	uint8* DstCursor = (uint8*)DstData;
 	uint64 DstAddressCursor = StartAddress;
@@ -1334,7 +1334,7 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 		{
 			if (HeapLine.Address == LineAddressCursor)
 			{
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly: line %llx found in mutable section"), LineAddressCursor);
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in mutable section", LineAddressCursor);
 					
 				// found the data in the mutable section
 				FMemory::Memcpy(DstCursor, &HeapLine.Data[(uint32)LineOffset], SizeToCopy);
@@ -1352,7 +1352,7 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 				if (HeapLine->State == ERemoteHeapLineState::Exclusive ||
 					HeapLine->State == ERemoteHeapLineState::Shared)
 				{
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly: line %llx found in readonly section"), LineAddressCursor);
+					UE_LOGF(LogRemoteHeap, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in readonly section", LineAddressCursor);
 					FMemory::Memcpy(DstCursor, &HeapLine->Data[(uint32)LineOffset], SizeToCopy);
 
 					bFound = true;
@@ -1414,7 +1414,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 	uint64 LineAddressCursor = StartAddress & RemoteHeapLineMask;
 	FRemoteServerId OwnerServerId = RemoteHeapGetOwnerServerId(StartAddress);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable StartAddress: %llx Size %llu | Owner %s"), StartAddress, Size, *OwnerServerId.ToString());
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "InsertHeapRangeMutable StartAddress: %llx Size %llu | Owner %ls", StartAddress, Size, *OwnerServerId.ToString());
 
 	const uint8* SrcCursor = (const uint8*)SrcData;
 	uint64 SrcAddressCursor = StartAddress;
@@ -1438,7 +1438,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 			{
 				// found the data in the mutable section
 
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable: line %llx found in mutable section"), LineAddressCursor);
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "InsertHeapRangeMutable: line %llx found in mutable section", LineAddressCursor);
 				FMemory::Memcpy(&MutableHeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
 
 				bFound = true;
@@ -1453,7 +1453,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 			{
 				if (HeapLine->State == ERemoteHeapLineState::Exclusive)
 				{
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable: line %llx found in readonly section, moving to mutable"), LineAddressCursor);
+					UE_LOGF(LogRemoteHeap, VeryVerbose, "InsertHeapRangeMutable: line %llx found in readonly section, moving to mutable", LineAddressCursor);
 
 					// make a copy of the cached line into the mutable section
 					SRemoteHeapLineData& MutableHeapLine = ActiveRequest->LocalMutatedLines.Emplace_GetRef(*HeapLine);
@@ -1497,14 +1497,14 @@ uint8 FRemoteHeap::RemoteHeapRead1(uint64 Addr, bool bWillWriteHint)
 	uint8 Result = 0;
 	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead1: %llx %02x"), Addr, (uint32)Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead1: %llx %02x", Addr, (uint32)Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite1(uint64 Addr, uint8 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite1: %llx %02x"), Addr, (uint32)Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite1: %llx %02x", Addr, (uint32)Value);
 }
 
 uint16 FRemoteHeap::RemoteHeapRead2(uint64 Addr, bool bWillWriteHint)
@@ -1512,14 +1512,14 @@ uint16 FRemoteHeap::RemoteHeapRead2(uint64 Addr, bool bWillWriteHint)
 	uint16 Result = 0;
 	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead2: %llx %04x"), Addr, Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead2: %llx %04x", Addr, Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite2(uint64 Addr, uint16 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite2: %llx %04x"), Addr, Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite2: %llx %04x", Addr, Value);
 }
 
 uint32 FRemoteHeap::RemoteHeapRead4(uint64 Addr, bool bWillWriteHint)
@@ -1527,14 +1527,14 @@ uint32 FRemoteHeap::RemoteHeapRead4(uint64 Addr, bool bWillWriteHint)
 	uint32 Result = 0;
 	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead4: %llx %08x"), Addr, Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead4: %llx %08x", Addr, Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite4(uint64 Addr, uint32 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite4: %llx %08x"), Addr, Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite4: %llx %08x", Addr, Value);
 }
 
 uint64 FRemoteHeap::RemoteHeapRead8(uint64 Addr, bool bWillWriteHint)
@@ -1542,26 +1542,26 @@ uint64 FRemoteHeap::RemoteHeapRead8(uint64 Addr, bool bWillWriteHint)
 	uint64 Result = 0;
 	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead8: %llx %016llx"), Addr, Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead8: %llx %016llx", Addr, Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite8(uint64 Addr, uint64 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite8: %llx %016llx"), Addr, Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite8: %llx %016llx", Addr, Value);
 }
 
 void FRemoteHeap::RemoteHeapRead(void* DestPointer, uint64 Size, uint64 SourceAddress, bool bWillWriteHint)
 {
 	ExtractHeapRangeReadonly(SourceAddress, Size, DestPointer, bWillWriteHint);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead: %llx (size %llu)"), SourceAddress, Size);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead: %llx (size %llu)", SourceAddress, Size);
 }
 
 void FRemoteHeap::RemoteHeapWrite(uint64 DestAddress, uint64 Size, const void* SourcePointer)
 {
 	InsertHeapRangeMutable(DestAddress, Size, SourcePointer);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite: %llx (size %llu)"), DestAddress, Size);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite: %llx (size %llu)", DestAddress, Size);
 }
 
 void* FRemoteHeap::RemoteHeapAllocate(uint64 Size)
@@ -1608,7 +1608,7 @@ void* FRemoteHeap::RemoteHeapAllocate(uint64 Size)
 		LineAddressCursor += RemoteHeapLineSize;
 	}
 
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("RemoteHeapAllocate: %llx (size %llu)"), Result, Size);
+	UE_LOGF(LogRemoteHeap, Verbose, "RemoteHeapAllocate: %llx (size %llu)", Result, Size);
 
 #endif
 
@@ -1637,7 +1637,7 @@ void FRemoteHeap::RemoteHeapDeallocate(void* Ptr)
 		// completes the deallocation.
 		UE_AUTORTFM_ONCOMMIT(this, Address, OwnerServer)
 		{
-			UE_LOG(LogRemoteHeap, Verbose, TEXT("RemoteHeapDeallocate (remote %s): %llx"), *OwnerServer.ToString(), Address);
+			UE_LOGF(LogRemoteHeap, Verbose, "RemoteHeapDeallocate (remote %ls): %llx", *OwnerServer.ToString(), Address);
 			RemoteHeapDeallocateDelegate.ExecuteIfBound(Address, OwnerServer);
 		};
 		return;
@@ -1685,7 +1685,7 @@ void FRemoteHeap::RemoteHeapDeallocate(void* Ptr)
 
 	UE_AUTORTFM_ONCOMMIT(this, Ptr, Address, AllocBase, AllocSize)
 	{
-		UE_LOG(LogRemoteHeap, Verbose, TEXT("RemoteHeapDeallocate (local): %llx"), Address);
+		UE_LOGF(LogRemoteHeap, Verbose, "RemoteHeapDeallocate (local): %llx", Address);
 		if (AllocatorOverride)
 		{
 			AllocatorOverride->Deallocate(AllocatorOverride->Context, (void*)Ptr);

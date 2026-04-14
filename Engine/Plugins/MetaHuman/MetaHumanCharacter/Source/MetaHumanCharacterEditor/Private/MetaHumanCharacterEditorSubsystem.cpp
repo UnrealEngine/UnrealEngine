@@ -132,11 +132,11 @@ namespace UE::MetaHuman
 	{
 		if (InState == SNotificationItem::ECompletionState::CS_Fail)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *InMessage.ToString());
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Display, TEXT("%s"), *InMessage.ToString());
+			UE_LOGF(LogMetaHumanCharacterEditor, Display, "%ls", *InMessage.ToString());
 		}
 
 		FNotificationInfo Info{ InMessage };
@@ -180,7 +180,7 @@ namespace UE::MetaHuman
 		// Ensure index does not exceed variant count
 		if (InTextureHFIndex >= InFaceState.GetNumHighFrequencyVariants())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Number of character Identity variants %i less than input texture index %i, max variant will be used"), InFaceState.GetNumHighFrequencyVariants(), InTextureHFIndex);
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Number of character Identity variants %i less than input texture index %i, max variant will be used", InFaceState.GetNumHighFrequencyVariants(), InTextureHFIndex);
 			return InFaceState.GetNumHighFrequencyVariants() - 1;
 		}
 
@@ -229,7 +229,7 @@ namespace UE::MetaHuman
 			}
 			else
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Number of character identity eyelashes variants does not match input eyelahses Type, None will be used"));
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Number of character identity eyelashes variants does not match input eyelahses Type, None will be used");
 			}
 		}
 		return VariantIndex;
@@ -1052,7 +1052,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create editing state for %s"), *InCharacter->GetFullName());
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create editing state for %ls", *InCharacter->GetFullName());
 	}
 
 	if (!InCharacter->HasSynthesizedTextures())
@@ -5193,7 +5193,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 
 	if (ErrorCode != EImportErrorCode::Success)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset");
 		return ErrorCode;
 	}
 
@@ -5218,7 +5218,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 					if (BoneIndex == INDEX_NONE)
 					{
 						FString BoneName = FString(ANSI_TO_TCHAR(DNAReader->getJointName(JointIndex).data()));
-						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %s not found in template mesh."), *BoneName);
+						UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %ls not found in template mesh.", *BoneName);
 						return EImportErrorCode::InvalidInputBones;
 					}
 					ComponentJointTranslations[JointIndex] = TemplateMeshComponentJointTranslations[BoneIndex];
@@ -5387,7 +5387,7 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data."));
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Unable to update body DNA. Body skeletal mesh does not contain DNA Asset User Data.");
 		}
 	}
 	else
@@ -6254,7 +6254,7 @@ bool UMetaHumanCharacterEditorSubsystem::FitStateToTargetVertices(TNotNull<UMeta
 {
 	if (!InTargetVertices.Find(EHeadFitToTargetMeshes::Head))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset");
 		return false;
 	}
 	else
@@ -6430,7 +6430,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 			const TMap<EIdentityPartMeshes, TArray<FVector>> ConformalVertices = FacePart->GetConformalVerticesWorldPos(EIdentityPoseType::Neutral);
 			if (!ConformalVertices.Find(EIdentityPartMeshes::Head))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset"));
+				UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain a conformed head mesh in order to be imported into MetaHumanCharacter asset");
 				return EImportErrorCode::NoHeadMeshPresent;
 			}
 			else
@@ -6453,7 +6453,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 				{
 					if (!ConformalVertices.Find(EIdentityPartMeshes::LeftEye) || !ConformalVertices.Find(EIdentityPartMeshes::RightEye))
 					{
-						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain conformed eye meshes in order to be imported into MetaHumanCharacter asset with the eye meshes option selected"));
+						UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain conformed eye meshes in order to be imported into MetaHumanCharacter asset with the eye meshes option selected");
 						return EImportErrorCode::NoEyeMeshesPresent;
 					}
 					else
@@ -6467,7 +6467,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 				{
 					if (!ConformalVertices.Find(EIdentityPartMeshes::Teeth))
 					{
-						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected identity must contain conformed teeth mesh in order to be imported into MetaHumanCharacter asset with the eye meshes option selected"));
+						UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected identity must contain conformed teeth mesh in order to be imported into MetaHumanCharacter asset with the eye meshes option selected");
 						return EImportErrorCode::NoTeethMeshPresent;
 					}
 					else
@@ -6498,7 +6498,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Identity has not been conformed."));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Identity has not been conformed.");
 			return	EImportErrorCode::IdentityNotConformed;
 		}
 	}
@@ -6532,7 +6532,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHum
 
 	if (ErrorCode != EImportErrorCode::Success)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset");
 		return ErrorCode;
 	}
 
@@ -6563,7 +6563,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	// Apply face state
 	if (!CharacterData->FaceState->Deserialize(InPresetCharacter->GetFaceStateData()))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize face state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls: Failed to deserialize face state stored in Preset Character asset", *InPresetCharacter->GetFullName());
 		return;
 	}
 	FMetaHumanCharacterIdentity::FSettings FaceStateSetings = CharacterData->FaceState->GetSettings();
@@ -6578,7 +6578,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 	// Apply body state
 	if (!CharacterData->BodyState->Deserialize(InPresetCharacter->GetBodyStateData()))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to deserialize body state stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls: Failed to deserialize body state stored in Preset Character asset", *InPresetCharacter->GetFullName());
 		return;
 	}
 	CommitBodyState(InMetaHumanCharacter, CharacterData->BodyState);
@@ -6590,7 +6590,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromBuffer(&BodyDNABuffer);
 		if (!BodyDNAReader.IsValid())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s: Failed to read body DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls: Failed to read body DNA stored in Preset Character asset", *InPresetCharacter->GetFullName());
 			return;
 		}
 		// Set the DNA in skeletal mesh AssetUserData
@@ -6612,7 +6612,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
 		if (!FaceDNAReader.IsValid())
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("%s: Failed to read face DNA stored in Preset Character asset"), *InPresetCharacter->GetFullName());
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "%ls: Failed to read face DNA stored in Preset Character asset", *InPresetCharacter->GetFullName());
 		}
 		else
 		{
@@ -6708,7 +6708,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		}
 		if (!TargetInstance->TryRemoveSlotSelection(ExistingSelection.Selection))
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Could not remove slot selection %s from the character mutable instance."), *ExistingSelection.Selection.SlotName.ToString());
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Could not remove slot selection %ls from the character mutable instance.", *ExistingSelection.Selection.SlotName.ToString());
 		}
 	}
 	TNotNull<const UMetaHumanCollection*> SourceCollection = InPresetCharacter->GetInternalCollection();
@@ -6745,7 +6745,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 
 			if ((!TargetCollection->TryAddItem(CopyItem)))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to copy wardobe item %s from a preset."), *CopyItem.DisplayName.ToString());
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Failed to copy wardobe item %ls from a preset.", *CopyItem.DisplayName.ToString());
 			}
 		}
 	}
@@ -6758,7 +6758,7 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		{
 			if (!TargetInstance->TryAddSlotSelection(SourceSelectionData.Selection))
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to copy wardrobe %s selection from a preset."), *SourceSelectionData.Selection.SlotName.ToString());
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Failed to copy wardrobe %ls selection from a preset.", *SourceSelectionData.Selection.SlotName.ToString());
 			}
 		}
 	}
@@ -6796,7 +6796,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	TSharedPtr<IDNAReader> ArchetypeDnaReader = UMetaHumanIdentityFace::GetPluginArchetypeDNAReader();
 	if (!ArchetypeDnaReader)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get archetype DNA reader");
 		return EImportErrorCode::GeneralError;
 	}
 
@@ -6848,7 +6848,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create DNA to skel mesh map");
 			return EImportErrorCode::GeneralError;
 		}
 		
@@ -6920,7 +6920,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get data for conforming as Template Mesh is invalid");
 		return EImportErrorCode::InvalidInputData;
 	}
 #endif
@@ -7031,7 +7031,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 #if WITH_EDITOR
 	if (!IsValid(InSkelMesh))
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Input body skeletal mesh template not provided."));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Input body skeletal mesh template not provided.");
 		return EImportErrorCode::GeneralError;
 	}
 	TArray<int32> RLJointToUEBoneIndices;
@@ -7049,7 +7049,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(
 		if (BoneIndex == INDEX_NONE)
 		{
 			FString BoneName = ArchetypeDnaReader->GetJointName(JointIndex);
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %s not found in template mesh."), *BoneName);
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %ls not found in template mesh.", *BoneName);
 			return EImportErrorCode::InvalidInputBones;
 		}
 		OutJointWorldTranslations[JointIndex] = TemplateMeshComponentJointTranslations[BoneIndex];
@@ -7070,7 +7070,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	if (!IsValid(InMetaHumanCharacter) || !IsValid(InBodyTemplateMesh))
 	{
 		
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Metahuman character or body template not provided."));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Metahuman character or body template not provided.");
 		return EImportErrorCode::GeneralError;
 	}
 	TSharedPtr<IDNAReader> BodyDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetDNAReader();
@@ -7078,7 +7078,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	TSharedPtr<IDNAReader> HeadDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetDNAReader();
 	if (!BodyDnaReader || !CombinedDnaReader)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get archetype DNA reader");
 		return EImportErrorCode::GeneralError;
 	}
 	const int32 Template2MHLODIndex = 0;
@@ -7108,7 +7108,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create DNA to skel mesh map");
 			return EImportErrorCode::GeneralError;
 		}
 	}
@@ -7146,7 +7146,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to get data for conforming as Template Mesh is invalid");
 		return EImportErrorCode::InvalidInputData;
 	}
 
@@ -7181,7 +7181,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UM
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create DNA to skel mesh map");
 			return EImportErrorCode::GeneralError;
 		}
 	} else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InHeadTemplateMesh))
@@ -7407,7 +7407,7 @@ TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(TN
 	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
 	if (!CharacterDataPtr)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("GetPresetKeyPoints: Character data not found"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Warning, "GetPresetKeyPoints: Character data not found");
 		return PresetKeyPoints;
 	}
 

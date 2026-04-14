@@ -49,7 +49,7 @@ void UPCGSkinnedMeshInstanceDataPackerBase::PackCustomDataFromAttributes(const F
 {
 	if (!Metadata)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid metadata"));
+		UE_LOGF(LogPCG, Error, "Invalid metadata");
 		return;
 	}
 

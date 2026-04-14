@@ -24,7 +24,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogNNEDenoiserShaders, Warning, TEXT("Shaders directory not added. Failed to find NNEDenoiser plugin"));
+			UE_LOGF(LogNNEDenoiserShaders, Warning, "Shaders directory not added. Failed to find NNEDenoiser plugin");
 		}
 	}
 

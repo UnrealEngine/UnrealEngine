@@ -41,8 +41,8 @@ namespace UE::ConcertSharedSlate::DefaultProperties
 		// Warn the user of unmatched properties so they can de-clutter their settings of useless entries
 		for (const TArray<FName>& Path : Paths)
 		{
-			UE_LOG(LogConcert, Warning,
-				TEXT("Path %s was unmatched. Fix your settings for class %s."),
+			UE_LOGF(LogConcert, Warning,
+				"Path %ls was unmatched. Fix your settings for class %ls.",
 				*FString::JoinBy(Path, TEXT("."), [](const FName& Name){ return Name.ToString(); }),
 				*Class.GetName()
 				);

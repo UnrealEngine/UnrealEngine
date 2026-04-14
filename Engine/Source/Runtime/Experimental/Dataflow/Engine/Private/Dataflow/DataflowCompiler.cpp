@@ -155,7 +155,7 @@ namespace UE::Dataflow
 						NodeList.Append(Node->GetName().ToString());
 						NodeList.Append(", ");
 					}
-					UE_LOG(LogDataflowCompiler, Verbose, TEXT("%s - [%p] - nodes:[%s]"), Message, this, *NodeList);
+					UE_LOGF(LogDataflowCompiler, Verbose, "%ls - [%p] - nodes:[%ls]", Message, this, *NodeList);
 				}
 			}
 
@@ -254,7 +254,7 @@ namespace UE::Dataflow
 	{
 		static FGuid NoGuid;
 
-		UE_LOG(LogDataflowCompiler, Verbose, TEXT("Dataflow Compiler - START"));
+		UE_LOGF(LogDataflowCompiler, Verbose, "Dataflow Compiler - START");
 
 		const double StartCompilationTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 
@@ -262,7 +262,7 @@ namespace UE::Dataflow
 		TStrongObjectPtr<const UDataflow> DataflowObject = Params.DataflowObjectToCompile.Pin();
 		if (DataflowObject)
 		{
-			UE_LOG(LogDataflowCompiler, Verbose, TEXT("Dataflow Compiler - Asset [%s]"), *DataflowObject->GetFName().ToString());
+			UE_LOGF(LogDataflowCompiler, Verbose, "Dataflow Compiler - Asset [%ls]", *DataflowObject->GetFName().ToString());
 
 			TArray<FConstNodeRef> NodesInGraph;
 
@@ -286,7 +286,7 @@ namespace UE::Dataflow
 		const double EndCompilationTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 		Results.CompilationTimeMs = (EndCompilationTimeMs - StartCompilationTimeMs);
 
-		UE_LOG(LogDataflowCompiler, Verbose, TEXT("Dataflow Compiler - END - time=%.3fms"), (float)Results.CompilationTimeMs);
+		UE_LOGF(LogDataflowCompiler, Verbose, "Dataflow Compiler - END - time=%.3fms", (float)Results.CompilationTimeMs);
 
 		return Results.Succedded();
 	}

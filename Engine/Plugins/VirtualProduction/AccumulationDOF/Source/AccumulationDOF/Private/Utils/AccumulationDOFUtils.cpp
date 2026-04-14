@@ -189,7 +189,7 @@ int32 OverrideLUTSizeIfNeeded(bool bShouldOverride)
 	if (CurrentLUTSize < 64)
 	{
 		CVarLUTSize->Set(64, ECVF_SetByCode);
-		UE_LOG(LogAccumulationDOFUtils, Verbose, TEXT("Overriding r.LUT.Size from %d to 64 to reduce banding"), CurrentLUTSize);
+		UE_LOGF(LogAccumulationDOFUtils, Verbose, "Overriding r.LUT.Size from %d to 64 to reduce banding", CurrentLUTSize);
 		return CurrentLUTSize;
 	}
 
@@ -208,7 +208,7 @@ void RestoreLUTSize(int32 PreviousSize)
 	if (CVarLUTSize)
 	{
 		CVarLUTSize->Set(PreviousSize, ECVF_SetByCode);
-		UE_LOG(LogAccumulationDOFUtils, Verbose, TEXT("Restored r.LUT.Size to %d"), PreviousSize);
+		UE_LOGF(LogAccumulationDOFUtils, Verbose, "Restored r.LUT.Size to %d", PreviousSize);
 	}
 }
 

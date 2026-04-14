@@ -359,7 +359,7 @@ void FTedsSettingsManager::AddSettingsContainer(const FName& ContainerName)
 	ICoreProvider* DataStorage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 	check(DataStorage);
 
-	UE_LOG(LogTedsSettings, Verbose, TEXT("Add Settings Container : '%s'"), *ContainerName.ToString());
+	UE_LOGF(LogTedsSettings, Verbose, "Add Settings Container : '%ls'", *ContainerName.ToString());
 
 	ISettingsContainerPtr ContainerPtr = SettingsModule.GetContainer(ContainerName);
 
@@ -388,7 +388,7 @@ void FTedsSettingsManager::AddSettingsContainer(const FName& ContainerName)
 	// OnCategoryModified is called at the same time as OnSectionRemoved so we only bind to OnCategoryModified for add / update / remove
 	ContainerPtr->OnCategoryModified().AddSPLambda(this, [this, ContainerPtr, ContainerRow](const FName& ModifiedCategoryName)
 		{
-			UE_LOG(LogTedsSettings, Verbose, TEXT("Settings Category modified : '%s->%s'"), *ContainerPtr->GetName().ToString(), *ModifiedCategoryName.ToString());
+			UE_LOGF(LogTedsSettings, Verbose, "Settings Category modified : '%ls->%ls'", *ContainerPtr->GetName().ToString(), *ModifiedCategoryName.ToString());
 
 			ISettingsCategoryPtr CategoryPtr = ContainerPtr->GetCategory(ModifiedCategoryName);
 
@@ -418,7 +418,7 @@ void FTedsSettingsManager::RemoveSettings()
 
 	for (FName ContainerName : ContainerNames)
 	{
-		UE_LOG(LogTedsSettings, Verbose, TEXT("Remove Settings Container : '%s'"), *ContainerName.ToString());
+		UE_LOGF(LogTedsSettings, Verbose, "Remove Settings Container : '%ls'", *ContainerName.ToString());
 
 		ISettingsContainerPtr ContainerPtr = SettingsModule.GetContainer(ContainerName);
 
@@ -472,7 +472,7 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 	const FName ContainerName = ContainerNameColumn->Name;
 	const FName CategoryName = SettingsCategory->GetName();
 
-	UE_LOG(LogTedsSettings, Verbose, TEXT("Update Settings Category: '%s->%s'"), *ContainerName.ToString(), *CategoryName.ToString());
+	UE_LOGF(LogTedsSettings, Verbose, "Update Settings Category: '%ls->%ls'", *ContainerName.ToString(), *CategoryName.ToString());
 
 	FMapKey CategoryIndexKey = GenerateCategoryIndexKey(ContainerName, CategoryName);
 
@@ -543,7 +543,7 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 			RowHandle OldSectionRow = DataStorage->LookupMappedRow(Settings::MappingDomain, SectionIndexKey);
 			if (OldSectionRow != InvalidRowHandle)
 			{
-				UE_LOG(LogTedsSettings, Verbose, TEXT("Settings Section : '%s' is already in data storage"), *SectionName.ToString());
+				UE_LOGF(LogTedsSettings, Verbose, "Settings Section : '%ls' is already in data storage", *SectionName.ToString());
 			}
 
 			RowHandle NewSectionRow = DataStorageCompatibility->AddCompatibleObject(SettingsObjectPtr);
@@ -612,8 +612,8 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 			// Add the FSettingsSectionTag last so that any FObserver::OnAdd<FSettingsSectionTag>() can read the other columns.
 			DataStorage->AddColumn<FSettingsSectionTag>(NewSectionRow);
 
-			UE_CLOG(OldSectionRow == InvalidRowHandle, LogTedsSettings, Verbose, TEXT("Added Settings Section : '%s'"), *SectionName.ToString());
-			UE_CLOG(OldSectionRow != InvalidRowHandle, LogTedsSettings, Verbose, TEXT("Updated Settings Section : '%s'"), *SectionName.ToString());
+			UE_CLOGF(OldSectionRow == InvalidRowHandle, LogTedsSettings, Verbose, "Added Settings Section : '%ls'", *SectionName.ToString());
+			UE_CLOGF(OldSectionRow != InvalidRowHandle, LogTedsSettings, Verbose, "Updated Settings Section : '%ls'", *SectionName.ToString());
 		}
 	}
 
@@ -652,7 +652,7 @@ void FTedsSettingsManager::UpdateSettingsCategory(TSharedPtr<ISettingsCategory> 
 			DataStorage->RemoveRow(OldSectionRow);
 		}
 
-		UE_LOG(LogTedsSettings, Verbose, TEXT("Removed Settings Section : '%s'"), *OldSectionName.ToString());
+		UE_LOGF(LogTedsSettings, Verbose, "Removed Settings Section : '%ls'", *OldSectionName.ToString());
 	}
 }
 
@@ -676,7 +676,7 @@ void FTedsSettingsManager::RegisterSettings(ISettingsModule& SettingsModule, UDe
 	const FName CategoryName = Settings->GetCategoryName();
 	const FName SectionName = Settings->GetSectionName();
 
-	UE_LOG(LogTedsSettings, Verbose, TEXT("Register Settings '%s->%s->%s' with the ISettingsModule"),
+	UE_LOGF(LogTedsSettings, Verbose, "Register Settings '%ls->%ls->%ls' with the ISettingsModule",
 		*ContainerName.ToString(), *CategoryName.ToString(), *SectionName.ToString());
 
 	if (CustomWidget.IsValid())
@@ -734,7 +734,7 @@ void FTedsSettingsManager::RegisterSettingsForModule(FName ModuleName)
 
 	if (!SettingsObjects.IsEmpty())
 	{
-		UE_LOG(LogTedsSettings, Verbose, TEXT("Register Settings from module : '%s'"), *ModuleName.ToString());
+		UE_LOGF(LogTedsSettings, Verbose, "Register Settings from module : '%ls'", *ModuleName.ToString());
 
 		ISettingsModule& SettingsModule = FModuleManager::GetModuleChecked<ISettingsModule>("Settings");
 
@@ -789,7 +789,7 @@ void FTedsSettingsManager::UnregisterSettingsForModule(FName ModuleName)
 
 	if (!ContainerNames.IsEmpty())
 	{
-		UE_LOG(LogTedsSettings, Verbose, TEXT("Unregister Settings from module : '%s'"), *ModuleName.ToString());
+		UE_LOGF(LogTedsSettings, Verbose, "Unregister Settings from module : '%ls'", *ModuleName.ToString());
 
 		ISettingsModule& SettingsModule = FModuleManager::GetModuleChecked<ISettingsModule>("Settings");
 

@@ -29,7 +29,7 @@ FName FStormSyncAvaSyncProvider::GetName() const
 
 void FStormSyncAvaSyncProvider::SyncToAll(const TArray<FName>& InPackageNames)
 {
-	UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::SyncToAll InPackageNames: %d"), InPackageNames.Num());
+	UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::SyncToAll InPackageNames: %d", InPackageNames.Num());
 
 	const FStormSyncPackageDescriptor PackageDescriptor;
 	IStormSyncTransportClientModule::Get().SynchronizePackages(PackageDescriptor, InPackageNames);
@@ -37,14 +37,14 @@ void FStormSyncAvaSyncProvider::SyncToAll(const TArray<FName>& InPackageNames)
 
 void FStormSyncAvaSyncProvider::PushToRemote(const FString& InRemoteName, const TArray<FName>& InPackageNames, const FOnAvaMediaSyncResponse& DoneDelegate)
 {
-	UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::PushToRemote InRemoteName: %s, InPackageNames: %d"), *InRemoteName, InPackageNames.Num());
+	UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::PushToRemote InRemoteName: %ls, InPackageNames: %d", *InRemoteName, InPackageNames.Num());
 	
 	FText ErrorText;
 	FMessageAddress MessageAddress;
 	// Get address from either client or server user data, depending on local client / server state
 	if (!GetAddressFromUserData(InRemoteName, UE::StormSync::AvaBridgeCommon::StormSyncClientAddressKey, MessageAddress, &ErrorText))
 	{
-		UE_LOG(LogStormSyncAvaBridge, Error, TEXT("FStormSyncAvaSyncProvider::PushToRemote - %s"), *ErrorText.ToString());
+		UE_LOGF(LogStormSyncAvaBridge, Error, "FStormSyncAvaSyncProvider::PushToRemote - %ls", *ErrorText.ToString());
 		DoneDelegate.ExecuteIfBound(CreateErrorResponse(ErrorText));
 		return;
 	}
@@ -57,7 +57,7 @@ void FStormSyncAvaSyncProvider::PushToRemote(const FString& InRemoteName, const 
 			return;
 		}
 		
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::PushToRemote - Response: %s"), *Response->ToString());
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::PushToRemote - Response: %ls", *Response->ToString());
 
 		if (DoneDelegate.IsBound())
 		{
@@ -72,14 +72,14 @@ void FStormSyncAvaSyncProvider::PushToRemote(const FString& InRemoteName, const 
 
 void FStormSyncAvaSyncProvider::PullFromRemote(const FString& InRemoteName, const TArray<FName>& InPackageNames, const FOnAvaMediaSyncResponse& DoneDelegate)
 {
-	UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::PullFromRemote InRemoteName: %s, InPackageNames: %d"), *InRemoteName, InPackageNames.Num());
+	UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::PullFromRemote InRemoteName: %ls, InPackageNames: %d", *InRemoteName, InPackageNames.Num());
 
 	FText ErrorText;
 	FMessageAddress MessageAddress;
 	// Get address from either client or server user data, depending on local client / server state
 	if (!GetAddressFromUserData(InRemoteName, UE::StormSync::AvaBridgeCommon::StormSyncClientAddressKey, MessageAddress, &ErrorText))
 	{
-		UE_LOG(LogStormSyncAvaBridge, Error, TEXT("FStormSyncAvaSyncProvider::PullFromRemote - %s"), *ErrorText.ToString());
+		UE_LOGF(LogStormSyncAvaBridge, Error, "FStormSyncAvaSyncProvider::PullFromRemote - %ls", *ErrorText.ToString());
 		DoneDelegate.ExecuteIfBound(CreateErrorResponse(ErrorText));
 		return;
 	}
@@ -92,7 +92,7 @@ void FStormSyncAvaSyncProvider::PullFromRemote(const FString& InRemoteName, cons
 			return;
 		}
 		
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::PullFromRemote - Response: %s"), *Response->ToString());
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::PullFromRemote - Response: %ls", *Response->ToString());
 
 		if (DoneDelegate.IsBound())
 		{
@@ -107,11 +107,11 @@ void FStormSyncAvaSyncProvider::PullFromRemote(const FString& InRemoteName, cons
 
 void FStormSyncAvaSyncProvider::CompareWithRemote(const FString& InRemoteName, const TArray<FName>& InPackageNames, const FOnAvaMediaSyncCompareResponse& DoneDelegate)
 {
-	UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::CompareWithRemote InRemoteName: %s, InPackageNames: %d"), *InRemoteName, InPackageNames.Num());
+	UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::CompareWithRemote InRemoteName: %ls, InPackageNames: %d", *InRemoteName, InPackageNames.Num());
 
 	const bool bIsClient = IsPlaybackClient();
 	const bool bIsServer = IsPlaybackServer();
-	UE_LOG(LogStormSyncAvaBridge, Display, TEXT("\t bIsClient: %s, bIsServer: %s"), bIsClient ? TEXT("true") : TEXT("false"), bIsServer ? TEXT("true") : TEXT("false"));
+	UE_LOGF(LogStormSyncAvaBridge, Display, "\t bIsClient: %ls, bIsServer: %ls", bIsClient ? TEXT("true") : TEXT("false"), bIsServer ? TEXT("true") : TEXT("false"));
 
 	// Sanity check on input params
 	if (InRemoteName.IsEmpty())
@@ -131,7 +131,7 @@ void FStormSyncAvaSyncProvider::CompareWithRemote(const FString& InRemoteName, c
 	// Get address from either client or server user data, depending on local client / server state
 	if (!GetAddressFromUserData(InRemoteName, UE::StormSync::AvaBridgeCommon::StormSyncClientAddressKey, MessageAddress, &ErrorText))
 	{
-		UE_LOG(LogStormSyncAvaBridge, Error, TEXT("FStormSyncAvaSyncProvider::CompareWithRemote - %s"), *ErrorText.ToString());
+		UE_LOGF(LogStormSyncAvaBridge, Error, "FStormSyncAvaSyncProvider::CompareWithRemote - %ls", *ErrorText.ToString());
 		DoneDelegate.ExecuteIfBound(CreateErrorResponse(ErrorText));
 		return;
 	}
@@ -147,11 +147,11 @@ FOnAvaMediaSyncPackageModified& FStormSyncAvaSyncProvider::GetOnAvaSyncPackageMo
 
 void FStormSyncAvaSyncProvider::CompareWith(const FMessageAddress& InRemoteAddress, const TArray<FName>& InPackageNames, const FOnAvaMediaSyncCompareResponse& DoneDelegate)
 {
-	UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::CompareWith InPackageNames: %d (Remote Address: %s)"), InPackageNames.Num(), *InRemoteAddress.ToString());
+	UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::CompareWith InPackageNames: %d (Remote Address: %ls)", InPackageNames.Num(), *InRemoteAddress.ToString());
 
 	for (const FName& PackageName : InPackageNames)
 	{
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("\t PackageNames: %s"), *PackageName.ToString());
+		UE_LOGF(LogStormSyncAvaBridge, Display, "\t PackageNames: %ls", *PackageName.ToString());
 	}
 
 	IStormSyncTransportClientModule::Get().RequestPackagesStatus(InRemoteAddress, InPackageNames, FOnStormSyncRequestStatusComplete::CreateLambda([DoneDelegate](const TSharedPtr<FStormSyncTransportStatusResponse>& Response)
@@ -162,7 +162,7 @@ void FStormSyncAvaSyncProvider::CompareWith(const FMessageAddress& InRemoteAddre
 			return;
 		}
 
-		UE_LOG(LogStormSyncAvaBridge, Display, TEXT("FStormSyncAvaSyncProvider::CompareWith - Response: %s"), *Response->ToString());
+		UE_LOGF(LogStormSyncAvaBridge, Display, "FStormSyncAvaSyncProvider::CompareWith - Response: %ls", *Response->ToString());
 
 		if (DoneDelegate.IsBound())
 		{
@@ -185,9 +185,9 @@ bool FStormSyncAvaSyncProvider::GetAddressFromUserData(const FString& InRemoteNa
 	const bool bIsClient = IsPlaybackClient();
 	const bool bIsServer = IsPlaybackServer();
 
-	UE_LOG(LogStormSyncAvaBridge, 
+	UE_LOGF(LogStormSyncAvaBridge, 
 		Display,
-		TEXT("FStormSyncAvaSyncProvider::GetAddressFromUserData InRemoteName: %s, bIsClient: %s, bIsServer: %s"),
+		"FStormSyncAvaSyncProvider::GetAddressFromUserData InRemoteName: %ls, bIsClient: %ls, bIsServer: %ls",
 		*InRemoteName,
 		bIsClient ? TEXT("true") : TEXT("false"),
 		bIsServer ? TEXT("true") : TEXT("false")

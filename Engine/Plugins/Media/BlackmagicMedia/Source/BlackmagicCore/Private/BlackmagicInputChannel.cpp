@@ -102,7 +102,7 @@ namespace BlackmagicDesign
 						DisplayModeName = InvalidName;
 					}
 
-					UE_LOG(LogBlackmagicCore, Display,TEXT("The video input format changed on the device '%d'. The new display mode is '%S'"), InputChannel->ChannelInfo.DeviceIndex, DisplayModeName.c_str());
+					UE_LOGF(LogBlackmagicCore, Display,"The video input format changed on the device '%d'. The new display mode is '%s'", InputChannel->ChannelInfo.DeviceIndex, DisplayModeName.c_str());
 					bProcessFormatChanged = true;
 				}
 			}
@@ -118,15 +118,15 @@ namespace BlackmagicDesign
 					//Color space did change to something not supported / expected
 					if (bHasProcessedVideoInput)
 					{
-						UE_LOG(LogBlackmagicCore, Display,TEXT("The color space have changed on the device '%d'. Only YUV is supported."), InputChannel->ChannelInfo.DeviceIndex);
+						UE_LOGF(LogBlackmagicCore, Display,"The color space have changed on the device '%d'. Only YUV is supported.", InputChannel->ChannelInfo.DeviceIndex);
 
 						if (InDetectedSignalFlags == bmdDetectedVideoInputYCbCr422)
 						{
-							UE_LOG(LogBlackmagicCore, Display,TEXT("VideoInputYCbCr422"));
+							UE_LOGF(LogBlackmagicCore, Display,"VideoInputYCbCr422");
 						}
 						if (InDetectedSignalFlags == bmdDetectedVideoInputRGB444)
 						{
-							UE_LOG(LogBlackmagicCore, Display,TEXT("VideoInputRGB444"));
+							UE_LOGF(LogBlackmagicCore, Display,"VideoInputRGB444");
 						}
 					}
 				}
@@ -144,7 +144,7 @@ namespace BlackmagicDesign
 				if (NewFieldDominance != InputChannel->ChannelOptions.FormatInfo.FieldDominance
 					&& (NewFieldDominance == EFieldDominance::ProgressiveSegmentedFrame && InputChannel->ChannelOptions.FormatInfo.FieldDominance != EFieldDominance::Progressive))
 				{
-					UE_LOG(LogBlackmagicCore, Display,TEXT("The FieldDominance have changed on the device '%d'."), InputChannel->ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Display,"The FieldDominance have changed on the device '%d'.", InputChannel->ChannelInfo.DeviceIndex);
 					bProcessFormatChanged = true;
 				}
 			}
@@ -354,7 +354,7 @@ namespace BlackmagicDesign
 				}
 				else
 				{
-					UE_LOG(LogBlackmagicCore, Warning,TEXT("Video frame has arrived faster than expected on device '%d'"), InputChannel->ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Warning,"Video frame has arrived faster than expected on device '%d'", InputChannel->ChannelInfo.DeviceIndex);
 				}
 			}
 
@@ -380,7 +380,7 @@ namespace BlackmagicDesign
 					}
 					else if (IsHDRLoggingOK())
 					{
-						UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR EOTF for device '%d'."),
+						UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR EOTF for device '%d'.",
 							InputChannel->ChannelInfo.DeviceIndex);
 					}
 
@@ -403,7 +403,7 @@ namespace BlackmagicDesign
 					}
 					else if (IsHDRLoggingOK())
 					{
-						UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR colourspace for device '%d'."),
+						UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR colourspace for device '%d'.",
 							InputChannel->ChannelInfo.DeviceIndex);
 					}
 
@@ -449,40 +449,40 @@ namespace BlackmagicDesign
 					switch (MetaDataID)
 					{
 						case bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedX:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR display primaries red X."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR display primaries red X.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRDisplayPrimariesRedY:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR display primaries red Y."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR display primaries red Y.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenX:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR display primaries green X."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR display primaries green X.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRDisplayPrimariesGreenY:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR display primaries green Y."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR display primaries green Y.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueX:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR display primaries blue X."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR display primaries blue X.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRDisplayPrimariesBlueY:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR display primaries blue Y."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR display primaries blue Y.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRWhitePointX:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR white point X."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR white point X.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRWhitePointY:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR white point Y."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR white point Y.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRMaxDisplayMasteringLuminance:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR maximum mastering luminance."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR maximum mastering luminance.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRMinDisplayMasteringLuminance:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR minimum mastering luminance."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR minimum mastering luminance.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRMaximumContentLightLevel:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR maximum content light level."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR maximum content light level.");
 							break;
 						case bmdDeckLinkFrameMetadataHDRMaximumFrameAverageLightLevel:
-							UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not get meta data HDR maximum frame average light level."));
+							UE_LOGF(LogBlackmagicCore, Warning,"Could not get meta data HDR maximum frame average light level.");
 							break;
 					}
 				}
@@ -590,7 +590,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkAttributes->GetFlag(BMDDeckLinkSupportsInputFormatDetection, &bSupportsInputFormatDetection);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Couldn't get the attribute flags for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Couldn't get the attribute flags for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -617,7 +617,7 @@ namespace BlackmagicDesign
 			NotificationCallback = new FInputChannelNotificationCallback(this, DeckLinkInput, DeckLinkStatus);
 			if (NotificationCallback == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not create notification callback object for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not create notification callback object for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -625,7 +625,7 @@ namespace BlackmagicDesign
 			Result = DeckLinkInput->SetCallback(NotificationCallback);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not set callback for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not set callback for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -647,7 +647,7 @@ namespace BlackmagicDesign
 			DeckLink = Helpers::GetDeviceForIndex(ChannelInfo.DeviceIndex);
 			if (DeckLink == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not find the device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not find the device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -662,7 +662,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLink->QueryInterface(IID_IDeckLinkProfileAttributes, (void**)&DeckLinkAttributes);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkAttributes interface for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkAttributes interface for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -670,7 +670,7 @@ namespace BlackmagicDesign
 			Result = DeckLink->QueryInterface(IID_IDeckLinkInput, (void**)&DeckLinkInput);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkInput interface for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkInput interface for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -678,7 +678,7 @@ namespace BlackmagicDesign
 			Result = DeckLink->QueryInterface(IID_IDeckLinkConfiguration, (void**)&DeckLinkConfiguration);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkConfiguration interface for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkConfiguration interface for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -686,7 +686,7 @@ namespace BlackmagicDesign
 			Result = DeckLink->QueryInterface(IID_IDeckLinkStatus, (void**)&DeckLinkStatus);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not obtain the IDeckLinkStatus interface for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not obtain the IDeckLinkStatus interface for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -699,7 +699,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkInput->DoesSupportVideoMode(bmdVideoConnectionUnspecified, DisplayMode, PixelFormat, bmdNoVideoInputConversion, bmdSupportedVideoModeDefault, nullptr, &bSupported);
 			if (Result != S_OK) 
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not check if the video mode is supported on device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not check if the video mode is supported on device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -707,13 +707,13 @@ namespace BlackmagicDesign
 			Result = DeckLinkInput->GetDisplayMode(DisplayMode, (IDeckLinkDisplayMode**)&DeckLinkDisplayMode);
 			if (Result != S_OK || DeckLinkDisplayMode == nullptr)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not get the display mode on device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not get the display mode on device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
 			if (!bSupported)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("The desired video mode '%S' is not supported on device '%d'."), BlackmagicPlatform::GetName(DeckLinkDisplayMode.Get()).c_str(), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"The desired video mode '%s' is not supported on device '%d'.", BlackmagicPlatform::GetName(DeckLinkDisplayMode.Get()).c_str(), ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -723,7 +723,7 @@ namespace BlackmagicDesign
 			Result = DeckLinkDisplayMode->GetFrameRate(&Denominator, &Numerator);
 			if (Result != S_OK || Denominator == 0)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not get a valid frame rate for input on device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not get a valid frame rate for input on device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -745,14 +745,14 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkStatus->GetInt(bmdDeckLinkStatusBusy, &BusyStatus);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Couldn't get the Busy status for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Couldn't get the Busy status for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 			//Verify if we're already opened as input
 			if ((BusyStatus & bmdDeviceCaptureBusy) != 0)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Device %d can't be used because it's already being used as an input."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Device %d can't be used because it's already being used as an input.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -760,13 +760,13 @@ namespace BlackmagicDesign
 			Result = DeckLinkAttributes->GetInt(BMDDeckLinkDuplex, &DuplexStatus);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Couldn't get the DuplexMode status for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Couldn't get the DuplexMode status for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 			if (DuplexStatus == ENUM(BMDDuplexMode)::bmdDuplexInactive)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Device %d is inactive."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Device %d is inactive.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
@@ -775,7 +775,7 @@ namespace BlackmagicDesign
 			{
 				if ((BusyStatus & bmdDevicePlaybackBusy) != 0)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Device %d can't be used because it's already being used as an output and it can't do input at the same time."), ChannelInfo.DeviceIndex);
+					UE_LOGF(LogBlackmagicCore, Error,"Device %d can't be used because it's already being used as an output and it can't do input at the same time.", ChannelInfo.DeviceIndex);
 					return false;
 				}
 			}
@@ -790,7 +790,7 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkInput->EnableAudioInput(bmdDefaultAudioSampleRate, DefaultAudioSampleType, ChannelOptions.NumberOfAudioChannel);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not enable the audio input on device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not enable the audio input on device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -807,7 +807,7 @@ namespace BlackmagicDesign
 ;
 			if (Result != S_OK || !bSupported)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("The device '%d' doesn't have a dedicated LTC input - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"The device '%d' doesn't have a dedicated LTC input - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -830,14 +830,14 @@ namespace BlackmagicDesign
 			HRESULT Result = DeckLinkInput->EnableVideoInput(DisplayMode, PixelFormat, VideoInputFlags);
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not enable video input for device '%d'."), ChannelInfo.DeviceIndex);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not enable video input for device '%d'.", ChannelInfo.DeviceIndex);
 				return false;
 			}
 
 			Result = DeckLinkInput->FlushStreams();
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not flush the streams video for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not flush the streams video for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 
@@ -845,7 +845,7 @@ namespace BlackmagicDesign
 			Result = DeckLinkInput->StartStreams();
 			if (Result != S_OK)
 			{
-				UE_LOG(LogBlackmagicCore, Error,TEXT("Could not start the streams video for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+				UE_LOGF(LogBlackmagicCore, Error,"Could not start the streams video for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 				return false;
 			}
 			bStreamStarted = true;
@@ -892,7 +892,7 @@ namespace BlackmagicDesign
 
 					if ((BusyStatus & bmdDeviceCaptureBusy) != 0)
 					{
-						UE_LOG(LogBlackmagicCore, Warning,TEXT("Could not stop capture activity on device '%d' while closing it."), ChannelInfo.DeviceIndex);
+						UE_LOGF(LogBlackmagicCore, Warning,"Could not stop capture activity on device '%d' while closing it.", ChannelInfo.DeviceIndex);
 					}
 					DeckLinkStatus->Release();
 				}
@@ -953,7 +953,7 @@ namespace BlackmagicDesign
 				HRESULT Result = DeckLinkInput->PauseStreams();
 				if (Result != S_OK)
 				{
-					UE_LOG(LogBlackmagicCore, Error,TEXT("Could not pause the the streams video for device '%d' - result = %08x."), ChannelInfo.DeviceIndex, Result);
+					UE_LOGF(LogBlackmagicCore, Error,"Could not pause the the streams video for device '%d' - result = %08x.", ChannelInfo.DeviceIndex, Result);
 					return false;
 				}
 			}
@@ -976,7 +976,7 @@ namespace BlackmagicDesign
 				{
 					if (!Helpers::EPixelFormatToBMDPixelFormat(InListener.Option.PixelFormat, PixelFormat))
 					{
-						UE_LOG(LogBlackmagicCore, Error,TEXT("Could not find the pixel format '%d'."), (int32_t)InListener.Option.PixelFormat);
+						UE_LOGF(LogBlackmagicCore, Error,"Could not find the pixel format '%d'.", (int32_t)InListener.Option.PixelFormat);
 						bResult = false;
 					}
 

@@ -36,7 +36,7 @@ bool FChaosVDCollisionChannelsInfoDataProcessor::ProcessRawData(const TArray<uin
 			{
 				if (!ProcessPendingCollisionChannelData(PendingCollisionChannelDataToProcess))
 				{
-					UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Failed to process deferred collision channel data."), __func__);
+					UE_LOGF(LogChaosVDEditor, Warning, "[%s] Failed to process deferred collision channel data.", __func__);
 					ProviderSharedPtr->TypesFailedToSerialize.Add(FString(CompatibleType));
 				}
 
@@ -50,7 +50,7 @@ bool FChaosVDCollisionChannelsInfoDataProcessor::ProcessRawData(const TArray<uin
 		PendingCollisionChannelDataToProcess = InData;
 		ProviderSharedPtr->DataProcessedSoFarCounter--;
 		
-		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Deferring loading collision channel data to the next frame, because the archive header is not loaded yet."), __func__);
+		UE_LOGF(LogChaosVDEditor, Warning, "[%s] Deferring loading collision channel data to the next frame, because the archive header is not loaded yet.", __func__);
 
 		return true;
 	}
@@ -79,11 +79,11 @@ bool FChaosVDCollisionChannelsInfoDataProcessor::ProcessPendingCollisionChannelD
 			EChaosVDRecordingAttributes RecordingAttributes = RecordingInstancePtr->GetAttributes();
 			if (EnumHasAnyFlags(RecordingAttributes, EChaosVDRecordingAttributes::Merged))
 			{
-				UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Multiple Collision data channel in multi file mode is not supported yet. \n The collision channel data from the last loaded recording will be used. This is used for to decode collision channels ids into names, \n so as long the recordings are from the same build, this warning should not cause issues."), __func__);
+				UE_LOGF(LogChaosVDEditor, Warning, "[%s] Multiple Collision data channel in multi file mode is not supported yet. \n The collision channel data from the last loaded recording will be used. This is used for to decode collision channels ids into names, \n so as long the recordings are from the same build, this warning should not cause issues.", __func__);
 			}
 			else
 			{
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Collision channel data already loaded. This should not happen. Was the collision data serialized twice?"), __func__);
+				UE_LOGF(LogChaosVDEditor, Error, "[%s] Collision channel data already loaded. This should not happen. Was the collision data serialized twice?", __func__);
 			}
 			
 		}

@@ -18,7 +18,7 @@ namespace UE::Text3D::Geometry
 		}
 		else
 		{
-			UE_LOG(LogText3D, Warning, TEXT("Constructed glyph handle does not point to a valid entry! No ref counting will occur. Glyph Index: %d, Font Face Hash: %u, Glyph Mesh Hash: %u. Font Face: %s")
+			UE_LOGF(LogText3D, Warning, "Constructed glyph handle does not point to a valid entry! No ref counting will occur. Glyph Index: %d, Font Face Hash: %u, Glyph Mesh Hash: %u. Font Face: %ls"
 				, GlyphIndex
 				, FontFaceHash
 				, GlyphMeshHash

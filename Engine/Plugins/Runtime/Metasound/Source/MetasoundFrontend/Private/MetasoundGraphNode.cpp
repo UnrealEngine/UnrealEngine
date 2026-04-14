@@ -79,7 +79,7 @@ namespace Metasound::Frontend
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Could not set default input. Could not find input vertex %s on node %s of node class %s"), *InVertexName.ToString(), *GetInstanceName().ToString(), *GetMetadata().ClassName.ToString());
+			UE_LOGF(LogMetaSound, Error, "Could not set default input. Could not find input vertex %ls on node %ls of node class %ls", *InVertexName.ToString(), *GetInstanceName().ToString(), *GetMetadata().ClassName.ToString());
 		}
 	}
 

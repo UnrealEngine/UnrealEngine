@@ -33,7 +33,7 @@ void FInterchangePipelineSettingsCacheHandler::OnAssetRemoved(const FAssetData& 
 	const FString PathHashString = FString::Printf(TEXT("%u"), PipelinePathHash);
 	if (GConfig->EmptySectionsMatchingString(*PathHashString, UInterchangePipelineBase::GetDefaultConfigFileName()))
 	{
-		UE_LOG(LogInterchangeEditor, Log, TEXT("Cached pipeline settings are removed for %s"), *RemovedAsset.AssetName.ToString());
+		UE_LOGF(LogInterchangeEditor, Log, "Cached pipeline settings are removed for %ls", *RemovedAsset.AssetName.ToString());
 		constexpr bool bRemoveFromCache = false;
 		GConfig->Flush(bRemoveFromCache, UInterchangePipelineBase::GetDefaultConfigFileName());
 	}

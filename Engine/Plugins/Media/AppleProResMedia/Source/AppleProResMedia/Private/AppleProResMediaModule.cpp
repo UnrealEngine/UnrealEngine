@@ -49,7 +49,7 @@ public:
 		TSharedPtr<IPlugin> ThisPlugin = IPluginManager::Get().FindPlugin(TEXT("AppleProResMedia"));
 		if (!ThisPlugin)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to find the plugin folder for \"%s\". Plug-in will not be fully functional."), *ProResDllName);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to find the plugin folder for \"%ls\". Plug-in will not be fully functional.", *ProResDllName);
 			return false;
 		}
 
@@ -58,7 +58,7 @@ public:
 		
 		if (!FPaths::FileExists(ProResDllFullPath))
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to find required library \"%s\". Plug-in will not be fully functional."), *ProResDllFullPath);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to find required library \"%ls\". Plug-in will not be fully functional.", *ProResDllFullPath);
 			return false;
 		}
 
@@ -68,7 +68,7 @@ public:
 		
 		if (ProResToolboxLibHandle == nullptr)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to load required library \"%s\". Plug-in will not be fully functional."), *ProResDllFullPath);
+			UE_LOGF(LogAppleProResMedia, Error, "Failed to load required library \"%ls\". Plug-in will not be fully functional.", *ProResDllFullPath);
 			return false;
 		}
 #endif

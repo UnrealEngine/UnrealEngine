@@ -1376,7 +1376,7 @@ void UTexturePatchModifier::SetUnscaledCoverage(const FVector2D Coverage)
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetUnscaledCoverage: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetUnscaledCoverage: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1404,7 +1404,7 @@ void UTexturePatchModifier::SetApplyComponentZScale(const bool bInApplyComponent
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetApplyComponentZScale: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetApplyComponentZScale: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1437,7 +1437,7 @@ void UTexturePatchModifier::SetHeightChannel(MeshPartition::UTexturePatchHeightE
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetHeightChannel: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetHeightChannel: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1470,7 +1470,7 @@ void UTexturePatchModifier::SetAdaptiveTessellationMode(const MeshPartition::ETe
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetAdaptiveTessellationMode: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetAdaptiveTessellationMode: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1554,7 +1554,7 @@ void UTexturePatchEntry::SetTextureAsset(UTexture2D* InTextureAsset)
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetTextureAsset: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetTextureAsset: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1587,7 +1587,7 @@ void UTexturePatchEntry::SetTextureChannelIndex(const int32 InTextureChannelInde
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetTextureChannelIndex: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetTextureChannelIndex: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1620,7 +1620,7 @@ void UTexturePatchEntry::SetAlphaBlendingMode(const ETexturePatchAlphaMode InTex
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetAlphaBlendingMode: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetAlphaBlendingMode: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1653,7 +1653,7 @@ void UTexturePatchEntry::SetTexturePatchBlendMode(const MeshPartition::ETextureP
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetTexturePatchBlendMode: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetTexturePatchBlendMode: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1686,7 +1686,7 @@ void UTexturePatchEntry::SetUseValueCurve(const bool bInUseValueCurve)
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetUseValueCurve: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetUseValueCurve: Failed to find property, operation aborted");
 			return;
 		}
 
@@ -1719,7 +1719,7 @@ void UTexturePatchEntry::SetValueCurve(UCurveFloat* InValueCurve)
 
 		if (!Property)
 		{
-			UE_LOG(LogMegaMeshEditor, Error, TEXT("SetValueCurve: Failed to find property, operation aborted"));
+			UE_LOGF(LogMegaMeshEditor, Error, "SetValueCurve: Failed to find property, operation aborted");
 			return;
 		}
 

@@ -71,7 +71,7 @@ void NotifyImportFailed(FString Path, FText Message)
 		Message);
 
 	// Write to log.
-	UE_LOG(LogComposureEditor, Warning, TEXT("%s"), *FormattedMessage.ToString());
+	UE_LOGF(LogComposureEditor, Warning, "%ls", *FormattedMessage.ToString());
 
 	// Show toast.
 	FNotificationInfo Info(FormattedMessage);

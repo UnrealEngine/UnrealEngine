@@ -74,7 +74,7 @@ namespace BuildPatchServices
 		{
 			if (PreReq.Path.IsEmpty())
 			{
-				UE_LOG(LogPrerequisites, Log, TEXT("Skipping prerequisites as manifest does not have prerequisites specified."));
+				UE_LOGF(LogPrerequisites, Log, "Skipping prerequisites as manifest does not have prerequisites specified.");
 				continue;
 			}
 
@@ -99,7 +99,7 @@ namespace BuildPatchServices
 				const TSet<FString> MissingPrereqs = PreReq.IdSet.Difference(InstalledPrereqs);
 				if (MissingPrereqs.Num() == 0)
 				{
-					UE_LOG(LogPrerequisites, Log, TEXT("Skipping already installed prerequisites installer"));
+					UE_LOGF(LogPrerequisites, Log, "Skipping already installed prerequisites installer");
 					continue;
 				}
 			}
@@ -127,7 +127,7 @@ namespace BuildPatchServices
 			// If we found no prerequisite above, then we have nothing to run and this is an error in the shipped build.
 			if (!bUsingInstallRoot && !bUsingStageRoot)
 			{
-				UE_LOG(LogPrerequisites, Error, TEXT("Could not find prerequisites file %s on disk."), *PrereqPath);
+				UE_LOGF(LogPrerequisites, Error, "Could not find prerequisites file %ls on disk.", *PrereqPath);
 				InstallerError->SetError(EBuildPatchInstallError::PrerequisiteError, PrerequisiteErrorPrefixes::NotFoundCode);
 				bInstallSuccessful = false;
 				continue;
@@ -138,7 +138,7 @@ namespace BuildPatchServices
 				.Replace(LogDirectoryVariable, *LogDirWithSlash)
 				.Replace(QuoteVariable, Quote);
 
-			UE_LOG(LogPrerequisites, Log, TEXT("Running prerequisites installer %s %s"), *PrereqPath, *PrereqCommandline);
+			UE_LOGF(LogPrerequisites, Log, "Running prerequisites installer %ls %ls", *PrereqPath, *PrereqCommandline);
 
 			// Prerequisites have to be ran elevated otherwise a background run of the prereq which asks for elevation itself
 			// on some OSs will result in a minimised or un-focused request.
@@ -147,7 +147,7 @@ namespace BuildPatchServices
 			if (!bPrereqInstallSuccessful)
 			{
 				ReturnCode = Platform->GetLastError();
-				UE_LOG(LogPrerequisites, Error, TEXT("Failed to start the prerequisites install process %u"), ReturnCode);
+				UE_LOGF(LogPrerequisites, Error, "Failed to start the prerequisites install process %u", ReturnCode);
 				InstallerAnalytics->RecordPrereqInstallationError(PreReq.AppName, PreReq.VersionString, PrereqPath, PrereqCommandline, ReturnCode, TEXT("Failed to start installer"));
 				InstallerError->SetError(EBuildPatchInstallError::PrerequisiteError, *FString::Printf(TEXT("%s%u"), PrerequisiteErrorPrefixes::ExecuteCode, ReturnCode));
 			}
@@ -175,11 +175,11 @@ namespace BuildPatchServices
 
 					if (bSuspectedSuccess)
 					{
-						UE_LOG(LogPrerequisites, Log, TEXT("Prerequisites executable returned with code %u. This was interpreted as a successful run."), ReturnCode);
+						UE_LOGF(LogPrerequisites, Log, "Prerequisites executable returned with code %u. This was interpreted as a successful run.", ReturnCode);
 					}
 					else
 					{
-						UE_LOG(LogPrerequisites, Error, TEXT("Prerequisites executable failed with code %u"), ReturnCode);
+						UE_LOGF(LogPrerequisites, Error, "Prerequisites executable failed with code %u", ReturnCode);
 						InstallerAnalytics->RecordPrereqInstallationError(PreReq.AppName, PreReq.VersionString, PrereqPath, PrereqCommandline, ReturnCode, TEXT("Failed to install"));
 						bPrereqInstallSuccessful = false;
 						InstallerError->SetError(EBuildPatchInstallError::PrerequisiteError, *FString::Printf(TEXT("%s%u"), PrerequisiteErrorPrefixes::ReturnCode, ReturnCode));
@@ -189,7 +189,7 @@ namespace BuildPatchServices
 
 			if (bPrereqInstallSuccessful)
 			{
-				UE_LOG(LogPrerequisites, Log, TEXT("Prerequisite installation successful"));
+				UE_LOGF(LogPrerequisites, Log, "Prerequisite installation successful");
 				InstalledPrereqs.Append(PreReq.IdSet);
 				MachineConfig->SaveInstalledPrereqIds(InstalledPrereqs);
 			}

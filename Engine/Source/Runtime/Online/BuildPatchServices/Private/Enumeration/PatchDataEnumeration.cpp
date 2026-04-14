@@ -139,7 +139,7 @@ namespace BuildPatchServices
 		}
 		else
 		{
-			UE_LOG(LogDataEnumeration, Error, TEXT("Failed to open the file %s"), *Configuration.InputFile);
+			UE_LOGF(LogDataEnumeration, Error, "Failed to open the file %ls", *Configuration.InputFile);
 		}
 		return bSuccess;
 	}
@@ -215,7 +215,7 @@ namespace BuildPatchServices
 		}
 		else
 		{
-			UE_LOG(LogDataEnumeration, Error, TEXT("Failed to extract a manifest data from archive"));
+			UE_LOGF(LogDataEnumeration, Error, "Failed to extract a manifest data from archive");
 		}
 		return bSuccess;
 	}
@@ -259,7 +259,7 @@ namespace BuildPatchServices
 		}
 		else
 		{
-			UE_LOG(LogDataEnumeration, Error, TEXT("Archive serialization failed because of internal error"));
+			UE_LOGF(LogDataEnumeration, Error, "Archive serialization failed because of internal error");
 		}
 		return bSuccess;
 	}

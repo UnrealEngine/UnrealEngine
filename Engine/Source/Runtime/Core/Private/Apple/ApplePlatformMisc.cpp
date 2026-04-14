@@ -444,7 +444,7 @@ namespace UE::FApplePlatformMisc
 		nw_path_t MyPath = UE::FApplePlatformMisc::CachedNetworkPath;
 		if (MyPath == nullptr)
 		{
-			UE_LOG(LogInit, Warning, TEXT("Network path currently NOT set"));
+			UE_LOGF(LogInit, Warning, "Network path currently NOT set");
 			return ENetworkConnectionType::Unknown;
 		}
 		
@@ -453,7 +453,7 @@ namespace UE::FApplePlatformMisc
 		{
 			if (PathStatus == nw_path_status_invalid)
 			{
-				UE_LOG(LogInit, Warning, TEXT("Network path is invalid"));
+				UE_LOGF(LogInit, Warning, "Network path is invalid");
 				return ENetworkConnectionType::None;
 			}
 			
@@ -464,7 +464,7 @@ namespace UE::FApplePlatformMisc
 			nw_path_enumerate_interfaces(MyPath, (nw_path_enumerate_interfaces_block_t) ^ (nw_interface_t Interface)
 			{
 				const char* Name = nw_interface_get_name(Interface);
-				// UE_LOG(LogIOS, Log, TEXT("NW path monitor available interface: %s"), *FString(Name));
+				// UE_LOGF(LogIOS, Log, "NW path monitor available interface: %ls", *FString(Name));
 				HasAnInterface = true;
 				return false;
 			});
@@ -547,7 +547,7 @@ void FApplePlatformMisc::PlatformInit()
 	UE::FApplePlatformMisc::PathMonitor = nw_path_monitor_create();
 	if (UE::FApplePlatformMisc::PathMonitor == nullptr)
 	{
-		UE_LOG(LogApplePlatformMisc, Warning, TEXT("Failed to create nw_path_monitor for network monitoring"));
+		UE_LOGF(LogApplePlatformMisc, Warning, "Failed to create nw_path_monitor for network monitoring");
 	}
 	else
 	{
@@ -558,7 +558,7 @@ void FApplePlatformMisc::PlatformInit()
 				bool bIsConstrained = nw_path_is_constrained(InPath);
 				bool bIsExpensive   = nw_path_is_expensive(InPath);
 
-				UE_LOG(LogApplePlatformMisc, Log, TEXT("Network path changed (IsConstrained=%d, IsExpensive=%d)"), bIsConstrained, bIsExpensive);
+				UE_LOGF(LogApplePlatformMisc, Log, "Network path changed (IsConstrained=%d, IsExpensive=%d)", bIsConstrained, bIsExpensive);
 
 				// cache the path we get
 				if (UE::FApplePlatformMisc::CachedNetworkPath != nullptr)

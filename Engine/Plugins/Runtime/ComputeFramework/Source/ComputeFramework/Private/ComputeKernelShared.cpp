@@ -61,7 +61,7 @@ bool FComputeKernelResource::ShouldCache(EShaderPlatform InPlatform, const FShad
 
 void FComputeKernelResource::NotifyCompilationFinished(FString const& ResultMessage)
 {
-	UE_LOG(LogComputeFramework, Log, TEXT("%s"), *ResultMessage);
+	UE_LOGF(LogComputeFramework, Log, "%ls", *ResultMessage);
 	FComputeKernelCompileMessage Message;
 	Message.Type = FComputeKernelCompileMessage::EMessageType::Info;
 	Message.Text = ResultMessage;
@@ -94,7 +94,7 @@ void FComputeKernelResource::RemoveOutstandingCompileId(const int32 InOldOutstan
 {
 	if (0 <= OutstandingCompileShaderMapIds.Remove(InOldOutstandingCompileShaderMapId))
 	{
-		UE_LOG(LogComputeFramework, Verbose, TEXT("RemoveOutstandingCompileId %p %d"), this, InOldOutstandingCompileShaderMapId);
+		UE_LOGF(LogComputeFramework, Verbose, "RemoveOutstandingCompileId %p %d", this, InOldOutstandingCompileShaderMapId);
 	}
 }
 
@@ -154,7 +154,7 @@ void FComputeKernelResource::GetShaderMapId(EShaderPlatform InPlatform, const IT
 #else
 		if (TargetPlatform != nullptr)
 		{
-			UE_LOG(LogComputeFramework, Error, TEXT("FComputeKernelResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own."));
+			UE_LOGF(LogComputeFramework, Error, "FComputeKernelResource::GetShaderMapId: TargetPlatform is not null, but a cooked executable cannot target platforms other than its own.");
 		}
 		OutId.LayoutParams.InitializeForCurrent();
 #endif
@@ -189,7 +189,7 @@ void FComputeKernelResource::SerializeShaderMap(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogComputeFramework, Fatal, TEXT("This platform requires cooked packages, and shaders were not cooked into this kernel %s."), *GetFriendlyName());
+		UE_LOGF(LogComputeFramework, Fatal, "This platform requires cooked packages, and shaders were not cooked into this kernel %ls.", *GetFriendlyName());
 	}
 
 	if (bCooked)
@@ -348,7 +348,7 @@ bool FComputeKernelResource::CacheShaders(const FComputeKernelShaderMapId& InSha
 				FComputeKernelShaderMap::LoadFromDerivedDataCache(this, InShaderMapId, InPlatform, GameThreadShaderMap);
 				if (GameThreadShaderMap == nullptr || !GameThreadShaderMap->IsValid())
 				{
-					UE_LOG(LogComputeFramework, Log, TEXT("Loading shader for kernel %s from DDC failed. Shader needs recompile."), *GetFriendlyName());
+					UE_LOGF(LogComputeFramework, Log, "Loading shader for kernel %ls from DDC failed. Shader needs recompile.", *GetFriendlyName());
 				}
 #endif // WITH_EDITOR
 			}
@@ -364,7 +364,7 @@ bool FComputeKernelResource::CacheShaders(const FComputeKernelShaderMapId& InSha
 	if (GameThreadShaderMap && GameThreadShaderMap->TryToAddToExistingCompilationTask(this))
 	{
 		OutstandingCompileShaderMapIds.AddUnique(GameThreadShaderMap->GetCompilingId());
-		UE_LOG(LogComputeFramework, Verbose, TEXT("CacheShaders AddUniqueExisting %p %d"), this, GameThreadShaderMap->GetCompilingId());
+		UE_LOGF(LogComputeFramework, Verbose, "CacheShaders AddUniqueExisting %p %d", this, GameThreadShaderMap->GetCompilingId());
 
 		GameThreadShaderMap = nullptr;
 		bSucceeded = true;
@@ -375,13 +375,13 @@ bool FComputeKernelResource::CacheShaders(const FComputeKernelShaderMapId& InSha
 	{
 		if (bContainsInlineShaders || FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogComputeFramework, Log, TEXT("Can't compile %s with cooked content!"), *GetFriendlyName());
+			UE_LOGF(LogComputeFramework, Log, "Can't compile %ls with cooked content!", *GetFriendlyName());
 			GameThreadShaderMap = nullptr;
 		}
 		else
 		{
 #if WITH_EDITOR
-			UE_LOG(LogComputeFramework, Log, TEXT("%s cached shader map for kernel %s, compiling."), GameThreadShaderMap ? TEXT("Incomplete") : TEXT("Missing"), *GetFriendlyName());
+			UE_LOGF(LogComputeFramework, Log, "%ls cached shader map for kernel %ls, compiling.", GameThreadShaderMap ? TEXT("Incomplete") : TEXT("Missing"), *GetFriendlyName());
 
 			// If there's no cached shader map for this kernel compile a new one.
 			// This is just kicking off the compile, GameThreadShaderMap will not be complete yet
@@ -430,7 +430,7 @@ void FComputeKernelResource::FinishCompilation()
 	{
 		for (int32 i = 0; i < ShaderMapIdsToFinish.Num(); i++)
 		{
-			UE_LOG(LogComputeFramework, Verbose, TEXT("FinishCompilation()[%d] %s id %d!"), i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
+			UE_LOGF(LogComputeFramework, Verbose, "FinishCompilation()[%d] %ls id %d!", i, *GetFriendlyName(), ShaderMapIdsToFinish[i]);
 		}
 	
 		// Block until the shader maps that we will save have finished being compiled
@@ -509,7 +509,7 @@ bool FComputeKernelResource::BeginCompileShaderMap(const FComputeKernelShaderMap
 	}
 	else
 	{
-		UE_LOG(LogComputeFramework, Verbose, TEXT("BeginCompileShaderMap AddUnique %p %d"), this, NewShaderMap->GetCompilingId());
+		UE_LOGF(LogComputeFramework, Verbose, "BeginCompileShaderMap AddUnique %p %d", this, NewShaderMap->GetCompilingId());
 		OutstandingCompileShaderMapIds.AddUnique(NewShaderMap->GetCompilingId());
 		
 		// Async compile, use nullptr to detect it if used

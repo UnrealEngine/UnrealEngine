@@ -1750,7 +1750,7 @@ void SAssetTableTreeView::RefreshAssets()
 		return;
 	}
 
-	UE_LOG(LogInsights, Log, TEXT("[AssetTree] Build asset table..."));
+	UE_LOGF(LogInsights, Log, "[AssetTree] Build asset table...");
 
 	UE::Insights::FStopwatch Stopwatch;
 	Stopwatch.Start();
@@ -1863,7 +1863,7 @@ void SAssetTableTreeView::RefreshAssets()
 					int32* RowIndex = AssetToIndexMap.Find(*SourceAssetData);
 					if (RowIndex == nullptr)
 					{
-						UE_LOG(LogInsights, Warning, TEXT("Failed to find asset %s in package %s, source asset index %d."), *SourceAssetData->AssetName.ToString(), *SourceAssetData->PackageName.ToString(), SourceAssetIndex);
+						UE_LOGF(LogInsights, Warning, "Failed to find asset %ls in package %ls, source asset index %d.", *SourceAssetData->AssetName.ToString(), *SourceAssetData->PackageName.ToString(), SourceAssetIndex);
 					}
 
 					if (ensure(RowIndex != nullptr))
@@ -2047,7 +2047,7 @@ void SAssetTableTreeView::RefreshAssets()
 						int64 TotalSizeOfPluginInMetadata = PluginEntry.ExclusiveSizes[UE::Cook::EPluginSizeTypes::Installed];
 						if (*SizePtr != TotalSizeOfPluginInMetadata)
 						{
-							UE_LOG(LogInsights, Warning, TEXT("Plugin %s found with mismatched ucookmetadata and internal asset size calculation. Metadata size: %lld Calculated size: %lld"),
+							UE_LOGF(LogInsights, Warning, "Plugin %ls found with mismatched ucookmetadata and internal asset size calculation. Metadata size: %lld Calculated size: %lld",
 								StoredPluginName, PluginInfo.Size, *SizePtr);
 						}
 						TotalMismatch += FMath::Abs(*SizePtr - TotalSizeOfPluginInMetadata);
@@ -2075,7 +2075,7 @@ void SAssetTableTreeView::RefreshAssets()
 
 			if (TotalMismatch != 0)
 			{
-				UE_LOG(LogInsights, Warning, TEXT("Total Size of Plugins from Metadata: %lld // Total Discrepancy (vs calculated size from assets): %lld"), TotalSize, TotalMismatch);
+				UE_LOGF(LogInsights, Warning, "Total Size of Plugins from Metadata: %lld // Total Discrepancy (vs calculated size from assets): %lld", TotalSize, TotalMismatch);
 			}
 
 			for (uint16 RootPluginIndex : PluginHierarchy.RootPlugins)
@@ -2083,7 +2083,7 @@ void SAssetTableTreeView::RefreshAssets()
 				const UE::Cook::FCookMetadataPluginEntry& PluginEntry = PluginHierarchy.PluginsEnabledAtCook[RootPluginIndex];
 				const TCHAR* StoredPluginName = AssetTable->StoreStr(PluginEntry.Name);
 				FAssetTablePluginInfo& PluginInfo = AssetTable->GetOrCreatePluginInfo(StoredPluginName);
-				UE_LOG(LogInsights, Display, TEXT("Found root plugin %s"), StoredPluginName);
+				UE_LOGF(LogInsights, Display, "Found root plugin %ls", StoredPluginName);
 				PluginInfo.bIsRootPlugin = true;
 			}
 
@@ -2092,7 +2092,7 @@ void SAssetTableTreeView::RefreshAssets()
 	}
 	else
 	{
-		UE_LOG(LogInsights, Warning, TEXT("CookMetadata not available, deriving plugin dependencies and sizes from loaded asset registry instead."));
+		UE_LOGF(LogInsights, Warning, "CookMetadata not available, deriving plugin dependencies and sizes from loaded asset registry instead.");
 		// Setup plugin infos and dependencies. This will eventually be replaced by data from the asset registry
 		for (TPair<FString, int64>& PluginEntry : PluginToSizeMap)
 		{
@@ -2121,7 +2121,7 @@ void SAssetTableTreeView::RefreshAssets()
 			}
 			else
 			{
-				UE_LOG(LogInsights, Warning, TEXT("Could not find plugin %s in plugin manager."), PluginInfo.PluginName);
+				UE_LOGF(LogInsights, Warning, "Could not find plugin %ls in plugin manager.", PluginInfo.PluginName);
 			}
 		}
 	}
@@ -2131,7 +2131,7 @@ void SAssetTableTreeView::RefreshAssets()
 		const FAssetTablePluginInfo& PluginInfo = AssetTable->GetPluginInfoByIndex(PluginIndex);
 		if (!PluginInfo.IsRootPlugin() && PluginInfo.GetNumReferencers() == 0 && PluginInfo.GetSize() > 0)
 		{
-			UE_LOG(LogInsights, Warning, TEXT("Found orphaned plugin %s"), PluginInfo.GetName());
+			UE_LOGF(LogInsights, Warning, "Found orphaned plugin %ls", PluginInfo.GetName());
 		}
 	}
 
@@ -2144,11 +2144,11 @@ void SAssetTableTreeView::RefreshAssets()
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(LogInsights, Log, TEXT("[AssetTree] Asset table rebuilt in %.4fs (%d visible + %d hidden = %d assets)"),
+	UE_LOGF(LogInsights, Log, "[AssetTree] Asset table rebuilt in %.4fs (%d visible + %d hidden = %d assets)",
 		TotalTime, AssetTable->GetVisibleAssetCount(), AssetTable->GetHiddenAssetCount(), AssetTable->GetTotalAssetCount());
 
 	const FAssetTableStringStore& StringStore = AssetTable->GetStringStore();
-	UE_LOG(LogInsights, Log, TEXT("[AssetTree] String store: %d strings (%lld bytes) --> %d strings (%lld bytes | %lld bytes) %.0f%%"),
+	UE_LOGF(LogInsights, Log, "[AssetTree] String store: %d strings (%lld bytes) --> %d strings (%lld bytes | %lld bytes) %.0f%%",
 		StringStore.GetNumInputStrings(), StringStore.GetTotalInputStringSize(),
 		StringStore.GetNumStrings(), StringStore.GetTotalStringSize(), StringStore.GetAllocatedSize(),
 		(double)StringStore.GetAllocatedSize() * 100.0 / (double)StringStore.GetTotalInputStringSize());
@@ -2190,7 +2190,7 @@ void SAssetTableTreeView::DumpDifferencesBetweenDiscoveredDataAndLoadedMetadata(
 			int32* IndexInMetadata = PluginNameToIndexInHierarchyMetadata.Find(DiscoveredDependencies.Key);
 			if (IndexInMetadata == nullptr)
 			{
-				UE_LOG(LogInsights, Warning, TEXT("Unable to find plugin %s, known from asset traversal, in cook metadata."), DiscoveredDependencies.Key);
+				UE_LOGF(LogInsights, Warning, "Unable to find plugin %ls, known from asset traversal, in cook metadata.", DiscoveredDependencies.Key);
 			}
 			else
 			{
@@ -2218,7 +2218,7 @@ void SAssetTableTreeView::DumpDifferencesBetweenDiscoveredDataAndLoadedMetadata(
 					}
 					else
 					{
-						UE_LOG(LogInsights, Warning, TEXT("Unable to find plugin %s, known from asset traversal, in cook metadata."), DiscoveredDependency);
+						UE_LOGF(LogInsights, Warning, "Unable to find plugin %ls, known from asset traversal, in cook metadata.", DiscoveredDependency);
 					}
 				}
 
@@ -2232,7 +2232,7 @@ void SAssetTableTreeView::DumpDifferencesBetweenDiscoveredDataAndLoadedMetadata(
 			const FAssetTablePluginInfo& PluginInfoInTable = AssetTable->GetPluginInfoByIndex(PluginIndex);
 			if (IndexInMetadata == nullptr)
 			{
-				UE_LOG(LogInsights, Warning, TEXT("Unable to find plugin %s in metadata."), PluginInfoInTable.GetName());
+				UE_LOGF(LogInsights, Warning, "Unable to find plugin %ls in metadata.", PluginInfoInTable.GetName());
 			}
 			else
 			{
@@ -2250,26 +2250,26 @@ void SAssetTableTreeView::DumpDifferencesBetweenDiscoveredDataAndLoadedMetadata(
 				}
 				else
 				{
-					UE_LOG(LogInsights, Warning, TEXT("Unable to find plugin %s, known from metadata, in asset traversal data"), PluginInfoInTable.GetName());
+					UE_LOGF(LogInsights, Warning, "Unable to find plugin %ls, known from metadata, in asset traversal data", PluginInfoInTable.GetName());
 				}
 			}
 		}
 
 		if (DependenciesInAssetsNotMetadata.Num() > 0)
 		{
-			UE_LOG(LogInsights, Warning, TEXT("Dependencies in assets but not in cook metadata:"));
+			UE_LOGF(LogInsights, Warning, "Dependencies in assets but not in cook metadata:");
 			for (const TPair<FString, FString>& Edge : DependenciesInAssetsNotMetadata)
 			{
-				UE_LOG(LogInsights, Warning, TEXT("%s-->%s"), *Edge.Key, *Edge.Value);
+				UE_LOGF(LogInsights, Warning, "%ls-->%ls", *Edge.Key, *Edge.Value);
 			}
 		}
 
 		if (DependenciesInMetadataNotAssets.Num() > 0)
 		{
-			UE_LOG(LogInsights, Warning, TEXT("Dependencies in cook metadata but not in assets:"));
+			UE_LOGF(LogInsights, Warning, "Dependencies in cook metadata but not in assets:");
 			for (const TPair<FString, FString>& Edge : DependenciesInMetadataNotAssets)
 			{
-				UE_LOG(LogInsights, Warning, TEXT("%s-->%s"), *Edge.Key, *Edge.Value);
+				UE_LOGF(LogInsights, Warning, "%ls-->%ls", *Edge.Key, *Edge.Value);
 			}
 		}
 	}
@@ -2310,7 +2310,7 @@ void SAssetTableTreeView::RebuildTree(bool bResync)
 
 	if (VisibleAssetCount > 0)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[AssetTree] Creating %d asset nodes (previously: %d nodes)..."), VisibleAssetCount, PreviousNodeCount);
+		UE_LOGF(LogInsights, Log, "[AssetTree] Creating %d asset nodes (previously: %d nodes)...", VisibleAssetCount, PreviousNodeCount);
 
 		TableRowNodes.Reserve(VisibleAssetCount);
 
@@ -2327,12 +2327,12 @@ void SAssetTableTreeView::RebuildTree(bool bResync)
 	}
 	else
 	{
-		UE_LOG(LogInsights, Log, TEXT("[AssetTree] Resetting tree (previously: %d nodes)..."), PreviousNodeCount);
+		UE_LOGF(LogInsights, Log, "[AssetTree] Resetting tree (previously: %d nodes)...", PreviousNodeCount);
 	}
 
 	SyncStopwatch.Stop();
 
-	UE_LOG(LogInsights, Log, TEXT("[AssetTree] Update tree..."));
+	UE_LOGF(LogInsights, Log, "[AssetTree] Update tree...");
 	UpdateTree();
 	TreeView->RebuildList();
 	TreeView->ClearSelection();
@@ -2341,7 +2341,7 @@ void SAssetTableTreeView::RebuildTree(bool bResync)
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-	UE_LOG(LogInsights, Log, TEXT("[AssetTree] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d asset nodes"),
+	UE_LOGF(LogInsights, Log, "[AssetTree] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d asset nodes",
 		TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num());
 }
 

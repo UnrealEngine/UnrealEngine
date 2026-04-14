@@ -38,7 +38,7 @@ namespace UE::ConsoleVariablesEditor::ModuleUtils::Private
 		const bool bRunningInPIE =  GEditor && GEditor->IsPlaySessionInProgress();
 		if (bRunningInPIE && !bHaveWarnedAboutPIE)
 		{
-			UE_LOG(LogConsoleVariablesEditor, Display, TEXT("Play In Editor is about to start or has started; Multi-User Cvar sync is suspended during PIE."));
+			UE_LOGF(LogConsoleVariablesEditor, Display, "Play In Editor is about to start or has started; Multi-User Cvar sync is suspended during PIE.");
 			bHaveWarnedAboutPIE = bRunningInPIE;
 		}
 		return bRunningInPIE;

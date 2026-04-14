@@ -76,37 +76,37 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 
 	if (!IsRayTracingEnabled())
 	{
-		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Ray tracing is not enabled."));
+		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Ray tracing is not enabled.");
 		return;
 	}
 
 	if (!GRHISupportsInlineRayTracing)
 	{
-		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Inline ray tracing is not supported."));
+		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Inline ray tracing is not supported.");
 		return;
 	}
 
 	if (!IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform)))
 	{
-		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Bindless rendering is not enabled for platform '%s'."), *LexToString(GMaxRHIShaderPlatform));
+		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Bindless rendering is not enabled for platform '%ls'.", *LexToString(GMaxRHIShaderPlatform));
 		return;
 	}
 
 	if (!InParams.Scene)
 	{
-		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Invalid scene."));
+		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Invalid scene.");
 		return;
 	}
 
 	if (!InParams.View)
 	{
-		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Invalid view."));
+		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Invalid view.");
 		return;
 	}
 
 	if (!InParams.View->GetInlineRayTracingBindingDataBuffer())
 	{
-		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Inline ray tracing binding data buffer is not available."));
+		UE_LOGF(LogPCGCompute, Error, "Failed to submit inline raytrace shader. Inline ray tracing binding data buffer is not available.");
 		return;
 	}
 

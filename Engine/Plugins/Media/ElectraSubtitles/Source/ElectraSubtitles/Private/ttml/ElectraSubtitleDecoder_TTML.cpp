@@ -236,13 +236,13 @@ void FElectraSubtitleDecoderTTML::AddStreamedSubtitleData(const TArray<uint8>& I
 			else
 			{
 				LastErrorMsg = Parser->GetLastErrorMessage();
-				UE_LOG(LogElectraSubtitles, Error, TEXT("TTML error: %s"), *LastErrorMsg);
+				UE_LOGF(LogElectraSubtitles, Error, "TTML error: %ls", *LastErrorMsg);
 			}
 		}
 		else
 		{
 			LastErrorMsg = Parser->GetLastErrorMessage();
-			UE_LOG(LogElectraSubtitles, Error, TEXT("%s"), *LastErrorMsg);
+			UE_LOGF(LogElectraSubtitles, Error, "%ls", *LastErrorMsg);
 		}
 	}
 }
@@ -369,7 +369,7 @@ void FElectraSubtitleDecoderTTML::UpdatePlaybackPosition(Electra::FTimeValue InA
 				}
 				Out->SetDuration(Duration);
 				ParsedSubtitleDelegate.Broadcast(Out);
-				//UE_LOG(LogElectraSubtitles, Log, TEXT("[%.3f-%.3f] @%.3f: %.3f-%.3f: %s"), Active.AbsoluteTimeRange.Start.GetAsSeconds(), Active.AbsoluteTimeRange.End.GetAsSeconds(), InAbsolutePosition.GetAsSeconds(), FirstActiveTime.GetAsSeconds(), (FirstActiveTime+Duration).GetAsSeconds(), *Text);
+				//UE_LOGF(LogElectraSubtitles, Log, "[%.3f-%.3f] @%.3f: %.3f-%.3f: %ls", Active.AbsoluteTimeRange.Start.GetAsSeconds(), Active.AbsoluteTimeRange.End.GetAsSeconds(), InAbsolutePosition.GetAsSeconds(), FirstActiveTime.GetAsSeconds(), (FirstActiveTime+Duration).GetAsSeconds(), *Text);
 
 				// Check if we need to send an empty subtitle.
 				if (DocumentType == EDocumentType::STPP && bSendEmptySubtitleDuringGaps && Active.AbsoluteTimeRange.End > LastActiveTime)
@@ -383,7 +383,7 @@ void FElectraSubtitleDecoderTTML::UpdatePlaybackPosition(Electra::FTimeValue InA
 					}
 					Out->SetDuration(Duration);
 					ParsedSubtitleDelegate.Broadcast(Out);
-					//UE_LOG(LogElectraSubtitles, Log, TEXT("[%.3f-%.3f] @%.3f: %.3f-%.3f:"), Active.AbsoluteTimeRange.Start.GetAsSeconds(), Active.AbsoluteTimeRange.End.GetAsSeconds(), InAbsolutePosition.GetAsSeconds(), LastActiveTime.GetAsSeconds(), (LastActiveTime+Duration).GetAsSeconds());
+					//UE_LOGF(LogElectraSubtitles, Log, "[%.3f-%.3f] @%.3f: %.3f-%.3f:", Active.AbsoluteTimeRange.Start.GetAsSeconds(), Active.AbsoluteTimeRange.End.GetAsSeconds(), InAbsolutePosition.GetAsSeconds(), LastActiveTime.GetAsSeconds(), (LastActiveTime+Duration).GetAsSeconds());
 				}
 			}
 		}

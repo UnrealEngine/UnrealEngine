@@ -359,7 +359,7 @@ void FAnimationBudgetAllocator::QueueSortedComponentIndices(float InDeltaSeconds
 				if (!InComponentData.bReducedWork && InComponentData.Component->OnReduceWork().IsBound())
 				{
 #if WITH_TICK_DEBUG
-					UE_LOG(LogTemp, Warning, TEXT("Force-decreasing offscreen component work (mesh %s) (actor %llx)"), InComponentData.Component->SkeletalMesh ? *InComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)InComponentData.Component->GetOwner());
+					UE_LOGF(LogTemp, Warning, "Force-decreasing offscreen component work (mesh %ls) (actor %llx)", InComponentData.Component->SkeletalMesh ? *InComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)InComponentData.Component->GetOwner());
 #endif
 					InComponentData.Component->OnReduceWork().Execute(InComponentData.Component, true);
 					InComponentData.bReducedWork = true;
@@ -693,7 +693,7 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 				if(ComponentData.bReducedWork && ComponentData.Component->OnReduceWork().IsBound())
 				{
 #if WITH_TICK_DEBUG
-					UE_LOG(LogTemp, Warning, TEXT("Force-increasing component work (mesh %s) (actor %llx)"), ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
+					UE_LOGF(LogTemp, Warning, "Force-increasing component work (mesh %ls) (actor %llx)", ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
 #endif
 					ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, false);
 					ComponentData.bReducedWork = false;
@@ -733,7 +733,7 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 						if(ComponentData.bReducedWork && !bReducedWorkDueToOffscreen && ComponentData.Component->OnReduceWork().IsBound())
 						{
 #if WITH_TICK_DEBUG
-							UE_LOG(LogTemp, Warning, TEXT("Increasing component work (mesh %s) (actor %llx)"), ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
+							UE_LOGF(LogTemp, Warning, "Increasing component work (mesh %ls) (actor %llx)", ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
 #endif
 							ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, false);
 							ComponentData.bReducedWork = false;
@@ -758,7 +758,7 @@ int32 FAnimationBudgetAllocator::CalculateWorkDistributionAndQueue(float InDelta
 						if(bAllowReducedWork && !ComponentData.bReducedWork && ComponentData.Component->OnReduceWork().IsBound())
 						{
 #if WITH_TICK_DEBUG
-							UE_LOG(LogTemp, Warning, TEXT("Reducing component work (mesh %s) (actor %llx)"), ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
+							UE_LOGF(LogTemp, Warning, "Reducing component work (mesh %ls) (actor %llx)", ComponentData.Component->SkeletalMesh ? *ComponentData.Component->SkeletalMesh->GetName() : TEXT("null"), (uint64)ComponentData.Component->GetOwner());
 #endif
 							ComponentData.Component->OnReduceWork().Execute(ComponentData.Component, true);
 							ComponentData.bReducedWork = true;

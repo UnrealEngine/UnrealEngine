@@ -484,7 +484,7 @@ bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
 
 			if (!bNonSpatialCellFinishedStreaming)
 			{
-				UE_LOG(LogPCG, Verbose, TEXT("Holding back tick of Runtime Gen Scheduler because the world is not yet loaded."));
+				UE_LOGF(LogPCG, Verbose, "Holding back tick of Runtime Gen Scheduler because the world is not yet loaded.");
 				return false;
 			}
 		}
@@ -515,7 +515,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 		double Priority = FMath::Clamp(PolicyPriority, 0.0, 1.0);
 		if (PolicyPriority != Priority)
 		{
-			UE_LOG(LogPCG, Warning, TEXT("Priority from runtime generation policy (%lf) outside [0.0, 1.0] range, clamped."), PolicyPriority);
+			UE_LOGF(LogPCG, Warning, "Priority from runtime generation policy (%lf) outside [0.0, 1.0] range, clamped.", PolicyPriority);
 		}
 
 		// Generate largest grid to smallest (and unbounded is larger than any grid).
@@ -570,7 +570,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 		if (!bIsLoaded)
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("Holding back generation of cell at (%.2f, %.2f, %.2f), grid size %f, due to world not loaded."), InLocation.X, InLocation.Y, InLocation.Z, InGridSize);
+			UE_LOGF(LogPCG, Verbose, "Holding back generation of cell at (%.2f, %.2f, %.2f), grid size %f, due to world not loaded.", InLocation.X, InLocation.Y, InLocation.Z, InGridSize);
 		}
 
 		return bIsLoaded;
@@ -740,7 +740,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 						if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y)))
 						{
-							UE_LOG(LogPCG, VeryVerbose, TEXT("Partitioned original component '%s' rejected as world is not fully loaded."), *OriginalExecutionState.GetDebugName());
+							UE_LOGF(LogPCG, VeryVerbose, "Partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 							continue;
 						}
 					}
@@ -822,7 +822,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 										if (!bStreamingComplete)
 										{
-											UE_LOG(LogPCG, VeryVerbose, TEXT("Cell %u (%d, %d, %d) rejected as world is not fully loaded."),
+											UE_LOGF(LogPCG, VeryVerbose, "Cell %u (%d, %d, %d) rejected as world is not fully loaded.",
 												GridSize, GridCoords.X, GridCoords.Y, GridCoords.Z);
 										}
 									}
@@ -836,7 +836,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 										if (!bStreamingComplete)
 										{
-											UE_LOG(LogPCG, VeryVerbose, TEXT("Cell %u (%d, %d, %d) rejected as parent on grid size %u is not fully loaded."),
+											UE_LOGF(LogPCG, VeryVerbose, "Cell %u (%d, %d, %d) rejected as parent on grid size %u is not fully loaded.",
 												GridSize, GridCoords.X, GridCoords.Y, GridCoords.Z, ParentGridSize);
 										}
 									}
@@ -918,7 +918,7 @@ void FPCGRuntimeGenScheduler::TickQueueSourcesForGeneration(
 
 				if (!IsWorldStreamingComplete(StreamingLocation, FMath::Max(StreamingSize.X, StreamingSize.Y)))
 				{
-					UE_LOG(LogPCG, VeryVerbose, TEXT("Non-partitioned original component '%s' rejected as world is not fully loaded."), *OriginalExecutionState.GetDebugName());
+					UE_LOGF(LogPCG, VeryVerbose, "Non-partitioned original component '%ls' rejected as world is not fully loaded.", *OriginalExecutionState.GetDebugName());
 					continue;
 				}
 			}
@@ -1127,7 +1127,7 @@ void FPCGRuntimeGenScheduler::TickCleanup(const TSet<IPCGGenSourceBase*>& InGenS
 
 		if (FPlatformTime::Seconds() >= InEndTime)
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("FPCGRuntimeGenScheduler: Time budget exceeded, aborted after cleaning up %d / %d components"), (CleanupIndex + 1), NumSourcesToClean);
+			UE_LOGF(LogPCG, Verbose, "FPCGRuntimeGenScheduler: Time budget exceeded, aborted after cleaning up %d / %d components", (CleanupIndex + 1), NumSourcesToClean);
 			break;
 		}
 	}
@@ -1208,7 +1208,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 		IPCGGraphExecutionSource* OriginalSource = Key.GetOriginalSource();
 		if (!OriginalSource)
 		{
-			UE_LOG(LogPCG, Verbose, TEXT("TickScheduleGeneration: Invalid original component in an InOutSourcesToGenerate entry, generation will be skipped."));
+			UE_LOGF(LogPCG, Verbose, "TickScheduleGeneration: Invalid original component in an InOutSourcesToGenerate entry, generation will be skipped.");
 			continue;
 		}
 
@@ -1221,7 +1221,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 			{
 				if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 				{
-					UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] GENERATE: '%s' (priority %lf)"), *OriginalExecutionState.GetDebugName(), Priority);
+					UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] GENERATE: '%ls' (priority %lf)", *OriginalExecutionState.GetDebugName(), Priority);
 				}
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
@@ -1264,7 +1264,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 
 							if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 							{
-								UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] UNPOOL PARTITION ACTOR: '%s' (priority %lf, %d remaining out of %d)"),
+								UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] UNPOOL PARTITION ACTOR: '%ls' (priority %lf, %d remaining out of %d)",
 									*APCGPartitionActor::GetPCGPartitionActorName(GridDescriptor, GridCoords),
 									Priority,
 									PartitionActorPool.Num(),
@@ -1275,7 +1275,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 						{
 							if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 							{
-								UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] CREATE PARTITION ACTOR: '%s' (priority %lf)"),
+								UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] CREATE PARTITION ACTOR: '%ls' (priority %lf)",
 									*APCGPartitionActor::GetPCGPartitionActorName(GridDescriptor, GridCoords),
 									Priority);
 							}
@@ -1324,7 +1324,7 @@ void FPCGRuntimeGenScheduler::TickScheduleGeneration(TMap<FGridGenerationKey, do
 			{
 				if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 				{
-					UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] GENERATE: '%s' (priority %lf)"), *LocalSource->GetExecutionState().GetDebugName(), Priority);
+					UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] GENERATE: '%ls' (priority %lf)", *LocalSource->GetExecutionState().GetDebugName(), Priority);
 				}
 
 				// Higen graphs may have data links from original execution source to local execution sources. The original execution source will be given a higher priority than local
@@ -1538,7 +1538,7 @@ void FPCGRuntimeGenScheduler::TickCVars(const APCGWorldActor* InPCGWorldActor)
 	
 	if (bTreatEditorViewportAsGenSource != bTreatEditorViewportAsGenSourcePreviousFrame && Context.World && Context.World->IsEditorWorld())
 	{
-		UE_LOG(LogPCG, Verbose, TEXT("Flushed change detection status after bTreatEditorViewportAsGenerationSource value change."));
+		UE_LOGF(LogPCG, Verbose, "Flushed change detection status after bTreatEditorViewportAsGenerationSource value change.");
 		ChangeDetector.FlushCachedState();
 	}
 
@@ -1800,7 +1800,7 @@ void FPCGRuntimeGenScheduler::OnNetworkReplayScrub(UWorld* InWorld)
 
 	bSuspendedForReplayScrub = true;
 
-	UE_LOG(LogPCG, Verbose, TEXT("RuntimeGen scheduler suspended for network replay scrub."));
+	UE_LOGF(LogPCG, Verbose, "RuntimeGen scheduler suspended for network replay scrub.");
 
 	// During a network replay scrub, all partition actors will be destroyed. Walk the proper unregistration
 	// path for every runtime-gen execution source so that the scheduler's internal state is fully cleaned up.
@@ -1823,7 +1823,7 @@ void FPCGRuntimeGenScheduler::OnNetworkReplayScrubComplete(UWorld* InWorld)
 	{
 		bSuspendedForReplayScrub = false;
 	
-		UE_LOG(LogPCG, Verbose, TEXT("RuntimeGen scheduler resumed after network replay scrub."));
+		UE_LOGF(LogPCG, Verbose, "RuntimeGen scheduler resumed after network replay scrub.");
 	}
 }
 
@@ -1837,7 +1837,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalSource(APCGPartitionActor* InPartition
 		{
 			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] CLEANUP: '%s'"), *ExecutionState.GetDebugName());
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] CLEANUP: '%ls'", *ExecutionState.GetDebugName());
 			}
 
 #if PCG_RGS_ONSCREENDEBUGMESSAGES
@@ -1881,7 +1881,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalSource(APCGPartitionActor* InPartition
 		{
 			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] RETURNING PARTITION ACTOR TO POOL: '%s' (%d remaining out of %d)"), *InPartitionActor->GetActorNameOrLabel(), PartitionActorPool.Num() + 1, PartitionActorPoolSize);
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] RETURNING PARTITION ACTOR TO POOL: '%ls' (%d remaining out of %d)", *InPartitionActor->GetActorNameOrLabel(), PartitionActorPool.Num() + 1, PartitionActorPoolSize);
 			}
 
 #if WITH_EDITOR
@@ -1893,7 +1893,7 @@ void FPCGRuntimeGenScheduler::CleanupLocalSource(APCGPartitionActor* InPartition
 		{
 			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] DESTROY PARTITION ACTOR: '%s'"), *InPartitionActor->GetActorNameOrLabel());
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] DESTROY PARTITION ACTOR: '%ls'", *InPartitionActor->GetActorNameOrLabel());
 			}
 
 			Context.World->DestroyActor(InPartitionActor);
@@ -1914,7 +1914,7 @@ void FPCGRuntimeGenScheduler::CleanupSource(const FGridGenerationKey& Generation
 
 	if (!InGeneratedSource)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Runtime generated component could not be recovered on grid %d at (%d, %d, %d). It has been lost or destroyed."), GridDescriptor.GetGridSize(), GridCoords.X, GridCoords.Y, GridCoords.Z);
+		UE_LOGF(LogPCG, Warning, "Runtime generated component could not be recovered on grid %d at (%d, %d, %d). It has been lost or destroyed.", GridDescriptor.GetGridSize(), GridCoords.X, GridCoords.Y, GridCoords.Z);
 
 		// If the GeneratedSource has been lost for some reason, get the PA directly from the TrackingManager.
 		PartitionActor = TrackingManager->GetPartitionActor(GridDescriptor, GridCoords);
@@ -1927,7 +1927,7 @@ void FPCGRuntimeGenScheduler::CleanupSource(const FGridGenerationKey& Generation
 		{
 			if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] CLEANUP: '%s'"), *InGeneratedSource->GetExecutionState().GetDebugName());
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] CLEANUP: '%ls'", *InGeneratedSource->GetExecutionState().GetDebugName());
 			}
 
 			// If an OC tries to clean up but it's been generated via RG execution source instead, make sure to clean that up properly.
@@ -2089,7 +2089,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 		{
 			if (bLoggingEnabled)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] SHALLOW REFRESH LOCAL COMPONENT: '%s'"), *ExecutionState.GetDebugName());
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] SHALLOW REFRESH LOCAL COMPONENT: '%ls'", *ExecutionState.GetDebugName());
 			}
 
 			GeneratedSourcesToRemove.Emplace({ ExecutionState.GetGenerationGridSize(), ExecutionState.GetGenerationGridCoords(), OriginalSource, InExecutionSource });
@@ -2116,7 +2116,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 
 						if (bLoggingEnabled)
 						{
-							UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] SHALLOW REFRESH LOCAL COMPONENT: '%s'"), *LocalExecutionState.GetDebugName());
+							UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] SHALLOW REFRESH LOCAL COMPONENT: '%ls'", *LocalExecutionState.GetDebugName());
 						}
 
 						IPCGGraphExecutionState::FCleanupParams CleanupParams;
@@ -2138,7 +2138,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 
 			if (bLoggingEnabled)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] SHALLOW REFRESH COMPONENT: '%s' PARTITIONED: %d"),
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] SHALLOW REFRESH COMPONENT: '%ls' PARTITIONED: %d",
 					*OriginalExecutionState.GetDebugName(),
 					OriginalExecutionState.IsPartitioned() ? 1 : 0);
 			}
@@ -2167,7 +2167,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 			{
 				if (bLoggingEnabled)
 				{
-					UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] DEEP REFRESH LOCAL COMPONENT: '%s'"), *LocalExecutionState.GetDebugName());
+					UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] DEEP REFRESH LOCAL COMPONENT: '%ls'", *LocalExecutionState.GetDebugName());
 				}
 
 				CleanupSource(LocalSourceKey, LocalSource);
@@ -2200,7 +2200,7 @@ void FPCGRuntimeGenScheduler::RefreshExecutionSource(IPCGGraphExecutionSource* I
 				{
 					if (bLoggingEnabled)
 					{
-						UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] DEEP REFRESH COMPONENT: '%s' PARTITIONED: %d"),
+						UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] DEEP REFRESH COMPONENT: '%ls' PARTITIONED: %d",
 							*OriginalExecutionState.GetDebugName(),
 							OriginalExecutionState.IsPartitioned() ? 1 : 0);
 					}
@@ -2255,7 +2255,7 @@ APCGPartitionActor* FPCGRuntimeGenScheduler::GetPartitionActorFromPool(const FPC
 
 	if (!Context.World)
 	{
-		UE_LOG(LogPCG, Error, TEXT("[GetPartitionActorFromPool] World is null."));
+		UE_LOGF(LogPCG, Error, "[GetPartitionActorFromPool] World is null.");
 		return nullptr;
 	}
 
@@ -2273,7 +2273,7 @@ APCGPartitionActor* FPCGRuntimeGenScheduler::GetPartitionActorFromPool(const FPC
 
 		if (PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnableDebugging.GetValueOnAnyThread())
 		{
-			UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] INCREASING TRANSIENT PARTITION ACTOR POOL SIZE BY (%d)"), CurrentPoolSize);
+			UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] INCREASING TRANSIENT PARTITION ACTOR POOL SIZE BY (%d)", CurrentPoolSize);
 		}
 
 		// If pooling was enabled late, the editor world RuntimeGenScheduler will not have created the initial pool, so we should create it now.
@@ -2291,7 +2291,7 @@ APCGPartitionActor* FPCGRuntimeGenScheduler::GetPartitionActorFromPool(const FPC
 	const FVector CellCenter(FVector(GridCoords.X + 0.5, GridCoords.Y + 0.5, GridCoords.Z + 0.5) * GridDescriptor.GetGridSize());
 	if (!PartitionActor->Teleport(CellCenter))
 	{
-		UE_LOG(LogPCG, Error, TEXT("[RUNTIMEGEN] Could not set the location of RuntimeGen partition actor '%s'."), *PartitionActor->GetActorNameOrLabel());
+		UE_LOGF(LogPCG, Error, "[RUNTIMEGEN] Could not set the location of RuntimeGen partition actor '%ls'.", *PartitionActor->GetActorNameOrLabel());
 	}
 
 #if WITH_EDITOR
@@ -2437,11 +2437,11 @@ void FPCGRuntimeGenScheduler::RefreshContext()
 		{
 			if (Context.bAnyRuntimeGenSourcesExist)
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] THERE ARE NOW RUNTIME EXECUTION SOURCES IN THE LEVEL. SCHEDULER WILL BEGIN TICKING."));
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] THERE ARE NOW RUNTIME EXECUTION SOURCES IN THE LEVEL. SCHEDULER WILL BEGIN TICKING.");
 			}
 			else
 			{
-				UE_LOG(LogPCG, Warning, TEXT("[RUNTIMEGEN] THERE ARE NO MORE RUNTIME EXECUTION SOURCES. SCHEDULER WILL ONLY TICK TO CLEANUP."));
+				UE_LOGF(LogPCG, Warning, "[RUNTIMEGEN] THERE ARE NO MORE RUNTIME EXECUTION SOURCES. SCHEDULER WILL ONLY TICK TO CLEANUP.");
 			}
 		}
 	}

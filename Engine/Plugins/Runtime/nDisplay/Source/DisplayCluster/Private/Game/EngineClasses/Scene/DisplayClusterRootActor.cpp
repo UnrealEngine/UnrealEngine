@@ -1193,7 +1193,7 @@ void ADisplayClusterRootActor::Tick(float DeltaSeconds)
 			const bool bIsInstancedStereoRequested = (InstancedStereoCVar->GetValueOnGameThread() != 0);
 			if (bIsInstancedStereoRequested)
 			{
-				UE_LOG(LogDisplayClusterGame, Error, TEXT("Instanced stereo was requested. nDisplay doesn't support instanced stereo so far."));
+				UE_LOGF(LogDisplayClusterGame, Error, "Instanced stereo was requested. nDisplay doesn't support instanced stereo so far.");
 				GEngine->AddOnScreenDebugMessage(-1, 0.f, FColor::Red, TEXT("nDisplay doesn't support instanced stereo"));
 			}
 		}
@@ -1471,7 +1471,7 @@ UDisplayClusterDisplayDeviceBaseComponent* ADisplayClusterRootActor::GetDefaultD
 
 		if (!DefaultDisplayDeviceComponent)
 		{
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("Invalid default display device. Using internal nDisplay default device."));
+			UE_LOGF(LogDisplayClusterGame, Warning, "Invalid default display device. Using internal nDisplay default device.");
 		}
 	}
 
@@ -1556,13 +1556,13 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterGame, Warning, TEXT("RootActor's ConfigData was null"));
+		UE_LOGF(LogDisplayClusterGame, Warning, "RootActor's ConfigData was null");
 		return false;
 	}
 
 	if (!ConfigData->Cluster)
 	{
-		UE_LOG(LogDisplayClusterGame, Warning, TEXT("ConfigData's Cluster was null"));
+		UE_LOGF(LogDisplayClusterGame, Warning, "ConfigData's Cluster was null");
 		return false;
 	}
 
@@ -1588,7 +1588,7 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 		if (!Node)
 		{
-			UE_LOG(LogDisplayClusterGame, Warning, TEXT("NodeId '%s' not found in ConfigData"), *NodeId);
+			UE_LOGF(LogDisplayClusterGame, Warning, "NodeId '%ls' not found in ConfigData", *NodeId);
 			return false;
 		}
 
@@ -1617,7 +1617,7 @@ bool ADisplayClusterRootActor::SetFreezeOuterViewports(bool bEnable)
 
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterGame, Warning, TEXT("ADisplayClusterRootActor::SetFreezeOuterViewports failed because ConfigData was null"));
+		UE_LOGF(LogDisplayClusterGame, Warning, "ADisplayClusterRootActor::SetFreezeOuterViewports failed because ConfigData was null");
 		return false;
 	}
 

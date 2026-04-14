@@ -151,7 +151,7 @@ public:
 		TSharedPtr<IEditableSkeleton> EditableSkeleton = EditableSkeletonPtr.Pin();
 		if (!EditableSkeleton || !EditableSkeleton->IsSkeletonValid())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Skeleton tree builder - skeleton is invalid"));
+			UE_LOGF(LogAnimation, Warning, "Skeleton tree builder - skeleton is invalid");
 			return;
 		}
 

@@ -40,18 +40,18 @@ TSharedPtr<IAvaObjectHandle> UAvaObjectHandleSubsystem::MakeHandleDirect(const F
 			{
 				if (InTag.IsNone())
 				{
-					UE_LOG(LogAvaMask, Warning, TEXT("Object Handle for '%s' was created but invalid."), *InInstance.ToString())
+					UE_LOGF(LogAvaMask, Warning, "Object Handle for '%ls' was created but invalid.", *InInstance.ToString())
 				}
 				else
 				{
-					UE_LOG(LogAvaMask, Warning, TEXT("Object Handle for '%s' (with tag '%s') was created but invalid."), *InInstance.ToString(), *InTag.ToString())
+					UE_LOGF(LogAvaMask, Warning, "Object Handle for '%ls' (with tag '%ls') was created but invalid.", *InInstance.ToString(), *InTag.ToString())
 				}
 			}
 			return Handle;
 		}
 	}
 
-	UE_LOG(LogAvaMask, Verbose, TEXT("No ObjectHandle found for '%s'"), *InInstance.ToString());
+	UE_LOGF(LogAvaMask, Verbose, "No ObjectHandle found for '%ls'", *InInstance.ToString());
 	return nullptr;
 }
 

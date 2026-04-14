@@ -294,7 +294,7 @@ public:
 
 		if ((PendingWorks.Num() > 0) || (PendingWorkLists.Num() > 0) || (PendingMigrationWorks.Num() > 0))
 		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork BEGIN with %d work items, %d migration items and %d work lists"), PendingWorks.Num(), PendingMigrationWorks.Num(), PendingWorkLists.Num());
+			UE_LOGF(LogRemoteExec, VeryVerbose, "ExecutePendingWork BEGIN with %d work items, %d migration items and %d work lists", PendingWorks.Num(), PendingMigrationWorks.Num(), PendingWorkLists.Num());
 		}
 
 		auto EnqueueFirstWorkFromList = [this](int32 WorkListIndex) -> void
@@ -361,7 +361,7 @@ public:
 
 				if (bPrintStall)
 				{
-					UE_LOG(LogRemoteExec, Verbose, TEXT("ExecutePendingWork[LocalIter %d] Waiting on handling remote multi server commit %s %s"),
+					UE_LOGF(LogRemoteExec, Verbose, "ExecutePendingWork[LocalIter %d] Waiting on handling remote multi server commit %ls %ls",
 						LocalIterationNumber,
 						*ActiveRemoteMultiServerCommitServerId.ToString(),
 						*ActiveRemoteMultiServerCommitRequestId.ToString());
@@ -557,9 +557,9 @@ private:
 								constexpr uint32 MaxExecutionAttemptsBeforeLivelockWarning = 500;
 								if ((ExecutionAttempts >= MaxExecutionAttemptsBeforeLivelockWarning) && (ExecutionAttempts % MaxExecutionAttemptsBeforeLivelockWarning) == 0)
 								{
-									UE_LOG(LogRemoteExec, Display, TEXT("vvv Transaction Aborted %u Times. Dumping Callstack. vvv"), ExecutionAttempts);
+									UE_LOGF(LogRemoteExec, Display, "vvv Transaction Aborted %u Times. Dumping Callstack. vvv", ExecutionAttempts);
 									FDebug::DumpStackTraceToLog(ELogVerbosity::Display);
-									UE_LOG(LogRemoteExec, Display, TEXT("^^^ Transaction Aborted %u Times ^^^"), ExecutionAttempts);
+									UE_LOGF(LogRemoteExec, Display, "^^^ Transaction Aborted %u Times ^^^", ExecutionAttempts);
 								}
 							};
 
@@ -1019,7 +1019,7 @@ void TransactionRequiresMultiServerCommit(FStringView Description)
 		GRemoteExecutor->ExecutingWork->bRequiresMultiServerCommit = true;
 		GRemoteExecutor->ExecutingWork->RequiresMultiServerCommitReason = Description;
 
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("TransactionRequiresMultiServerCommit ACTIVATED because: %s"), *GRemoteExecutor->ExecutingWork->RequiresMultiServerCommitReason);
+		UE_LOGF(LogRemoteExec, VeryVerbose, "TransactionRequiresMultiServerCommit ACTIVATED because: %ls", *GRemoteExecutor->ExecutingWork->RequiresMultiServerCommitReason);
 	}
 }
 
@@ -1033,7 +1033,7 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 		if (GRemoteExecutor->bActiveRemoteMultiServerCommitReady)
 		{
 			// we already told the remote server that we are READY, so we are locked in for a moment until we finish
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s DENYING because we are already READY with remote multi-server commit %s %s"),
+			UE_LOGF(LogRemoteExec, VeryVerbose, "BeginRemoteMultiServerCommit %ls from %ls %ls DENYING because we are already READY with remote multi-server commit %ls %ls",
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
@@ -1042,7 +1042,7 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 		}
 		else if (IsHigherPriority(RequestPriority, GRemoteExecutor->ActiveRemoteMultiServerCommitPriority))
 		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s ACCEPTING because our remote multi-server commit %s is lower priority %s"),
+			UE_LOGF(LogRemoteExec, VeryVerbose, "BeginRemoteMultiServerCommit %ls from %ls %ls ACCEPTING because our remote multi-server commit %ls is lower priority %ls",
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
@@ -1053,7 +1053,7 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 		}
 		else
 		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s DENYING because we are servicing higher priority remote multi-server commit %s %s"),
+			UE_LOGF(LogRemoteExec, VeryVerbose, "BeginRemoteMultiServerCommit %ls from %ls %ls DENYING because we are servicing higher priority remote multi-server commit %ls %ls",
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
@@ -1067,7 +1067,7 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 		check(GRemoteExecutor->ExecutingWork);
 		if (IsHigherPriority(RequestPriority, GRemoteExecutor->ExecutingWork->Priority))
 		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s ACCEPTING because our local multi-server commit %s is lower priority %s"),
+			UE_LOGF(LogRemoteExec, VeryVerbose, "BeginRemoteMultiServerCommit %ls from %ls %ls ACCEPTING because our local multi-server commit %ls is lower priority %ls",
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
@@ -1079,7 +1079,7 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 		}
 		else
 		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s from %s %s DENYING because we are locally in multi-server commit %s %s"),
+			UE_LOGF(LogRemoteExec, VeryVerbose, "BeginRemoteMultiServerCommit %ls from %ls %ls DENYING because we are locally in multi-server commit %ls %ls",
 				*RequestId.ToString(),
 				*ServerId.ToString(),
 				*RequestPriority.ToString(),
@@ -1091,7 +1091,7 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 	{
 		// we aren't currently in a local multi-server commit, and we aren't
 		// servicing a remote multi-server commit, so accept this
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("BeginRemoteMultiServerCommit %s %s from %s ACCEPTED"),
+		UE_LOGF(LogRemoteExec, VeryVerbose, "BeginRemoteMultiServerCommit %ls %ls from %ls ACCEPTED",
 			*RequestId.ToString(),
 			*RequestPriority.ToString(),
 			*ServerId.ToString());
@@ -1137,7 +1137,7 @@ void BeginRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 
 void EndRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId RequestId)
 {
-	UE_LOG(LogRemoteExec, VeryVerbose, TEXT("EndRemoteMultiServerCommit : %s %s"), *ServerId.ToString(), *RequestId.ToString());
+	UE_LOGF(LogRemoteExec, VeryVerbose, "EndRemoteMultiServerCommit : %ls %ls", *ServerId.ToString(), *RequestId.ToString());
 
 	check(GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId);
 	check(GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId);
@@ -1159,7 +1159,7 @@ void AbandonRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransaction
 	if ((GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId) &&
 		GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId)
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbandonRemoteMultiServerCommit : %s %s"), *ServerId.ToString(), *RequestId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "AbandonRemoteMultiServerCommit : %ls %ls", *ServerId.ToString(), *RequestId.ToString());
 
 		GRemoteExecutor->ActiveRemoteMultiServerCommitServerId = FRemoteServerId{};
 		GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId = FRemoteTransactionId::Invalid();
@@ -1169,7 +1169,7 @@ void AbandonRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransaction
 	}
 	else
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbandonRemoteMultiServerCommit : %s %s IGNORING"), *ServerId.ToString(), *RequestId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "AbandonRemoteMultiServerCommit : %ls %ls IGNORING", *ServerId.ToString(), *RequestId.ToString());
 	}
 }
 
@@ -1180,7 +1180,7 @@ void EnqueueRemoteMultiServerCommitAction(FRemoteServerId ServerId, FRemoteTrans
 	if ((GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId) &&
 		GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId)
 	{
-		UE_LOG(LogRemoteExec, Verbose, TEXT("EnqueueRemoteMultiServerCommitAction Enqueueing action from %s request %s"), *ServerId.ToString(), *RequestId.ToString());
+		UE_LOGF(LogRemoteExec, Verbose, "EnqueueRemoteMultiServerCommitAction Enqueueing action from %ls request %ls", *ServerId.ToString(), *RequestId.ToString());
 
 		GRemoteExecutor->ActiveRemoteMultiServerCommitDeferredActions.Add(MoveTemp(Action));
 	}
@@ -1188,7 +1188,7 @@ void EnqueueRemoteMultiServerCommitAction(FRemoteServerId ServerId, FRemoteTrans
 	{
 		// else we've received this message for a different multi-server commit that we no longer have active, so just abandon
 		// since they would have been told previously that we were aborting it
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("EnqueueRemoteMultiServerCommitAction : IGNORING action from %s request %s"), *ServerId.ToString(), *RequestId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "EnqueueRemoteMultiServerCommitAction : IGNORING action from %ls request %ls", *ServerId.ToString(), *RequestId.ToString());
 	}
 #endif
 }
@@ -1197,12 +1197,12 @@ void ReadyMultiServerCommitResponse(FRemoteServerId ServerId, FRemoteTransaction
 {
 	if (GRemoteExecutor->MultiServerCommitRequestId == RequestId)
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ReadyMultiServerCommitResponse got ready server: %s"), *ServerId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "ReadyMultiServerCommitResponse got ready server: %ls", *ServerId.ToString());
 		GRemoteExecutor->MultiServerCommitReadyServers.Add(ServerId);
 	}
 	else
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ReadyMultiServerCommitResponse ignoring %s because we are working on %s"), *RequestId.ToString(), *GRemoteExecutor->MultiServerCommitRequestId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "ReadyMultiServerCommitResponse ignoring %ls because we are working on %ls", *RequestId.ToString(), *GRemoteExecutor->MultiServerCommitRequestId.ToString());
 	}
 }
 
@@ -1210,13 +1210,13 @@ void AbortMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId Reque
 {
 	if (GRemoteExecutor->MultiServerCommitRequestId == RequestId)
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbortMultiServerCommit got valid: %s"), *RequestId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "AbortMultiServerCommit got valid: %ls", *RequestId.ToString());
 		GRemoteExecutor->bMultiServerCommitRequiresAbort = true;
 		GRemoteExecutor->MultiServerCommitReadyServers.Add(ServerId);
 	}
 	else
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("AbortMultiServerCommit ignoring %s because we are working on %s"), *RequestId.ToString(), *GRemoteExecutor->MultiServerCommitRequestId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "AbortMultiServerCommit ignoring %ls because we are working on %ls", *RequestId.ToString(), *GRemoteExecutor->MultiServerCommitRequestId.ToString());
 	}
 }
 
@@ -1225,7 +1225,7 @@ void ReadyRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 	if ((GRemoteExecutor->ActiveRemoteMultiServerCommitServerId == ServerId) &&
 		(GRemoteExecutor->ActiveRemoteMultiServerCommitRequestId == RequestId))
 	{
-		UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ReadyRemoteMultiServerCommit %s from %s"), *RequestId.ToString(), *ServerId.ToString());
+		UE_LOGF(LogRemoteExec, VeryVerbose, "ReadyRemoteMultiServerCommit %ls from %ls", *RequestId.ToString(), *ServerId.ToString());
 
 		check(!GRemoteExecutor->bActiveRemoteMultiServerCommitReady);
 		GRemoteExecutor->bActiveRemoteMultiServerCommitReady = true;

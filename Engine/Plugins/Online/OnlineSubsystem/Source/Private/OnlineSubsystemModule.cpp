@@ -60,7 +60,7 @@ static IModuleInterface* LoadSubsystemModule(const FString& SubsystemName, const
 
 		if (!ModuleManager.IsModuleLoaded(ModuleName))
 		{
-			UE_CLOG(bPostStartupModule, LogOnline, Warning, TEXT("%hs attempting to load module \"%s\" after FOnlineSubsystemModule::StartupModule. This can result in shutdown issues due to the loaded module unloading before OSS itself. Please add the module to the [OnlineSubsystem] AdditionalModulesToLoad config array to fix."), __FUNCTION__, *ModuleName.ToString());
+			UE_CLOGF(bPostStartupModule, LogOnline, Warning, "%s attempting to load module \"%ls\" after FOnlineSubsystemModule::StartupModule. This can result in shutdown issues due to the loaded module unloading before OSS itself. Please add the module to the [OnlineSubsystem] AdditionalModulesToLoad config array to fix.", __FUNCTION__, *ModuleName.ToString());
 			// Attempt to load the module
 			ModuleManager.LoadModule(ModuleName);
 		}
@@ -142,7 +142,7 @@ void FOnlineSubsystemModule::ProcessConfigDefinedSubsystems()
 
 	for (TPair<FString, FString>& ServicePair : ServicePairs)
 	{
-		UE_LOG(LogOnline, Verbose, TEXT("ConfigDefinedPlatformServices: Associating OnlineSubsystem %s with identifier %s"), *ServicePair.Value, *ServicePair.Key);
+		UE_LOGF(LogOnline, Verbose, "ConfigDefinedPlatformServices: Associating OnlineSubsystem %ls with identifier %ls", *ServicePair.Value, *ServicePair.Key);
 		ConfigDefinedSubsystems.Add(MoveTemp(ServicePair.Key), FName(*ServicePair.Value));
 	}
 }
@@ -156,7 +156,7 @@ void FOnlineSubsystemModule::ProcessConfigDefinedModuleRedirects()
 
 	for (TPair<FString, FString>& RedirectPair : RedirectPairs)
 	{
-		UE_LOG(LogOnline, Verbose, TEXT("ProcessConfigDefinedModuleRedirects: Associating module %s with OnlineSubsystem %s"), *RedirectPair.Value, *RedirectPair.Key);
+		UE_LOGF(LogOnline, Verbose, "ProcessConfigDefinedModuleRedirects: Associating module %ls with OnlineSubsystem %ls", *RedirectPair.Value, *RedirectPair.Key);
 		ModuleRedirects.Emplace(MoveTemp(RedirectPair.Key), FName(*RedirectPair.Value));
 	}
 }

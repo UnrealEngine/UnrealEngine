@@ -105,18 +105,18 @@ void ScheduleDumpBuffer(FRDGBuilder& GraphBuilder, FRDGBufferRef Buffer, const F
 
 		if (FileData.IsEmpty())
 		{
-			UE_LOG(LogNNEDenoiser, Warning, TEXT("No data written for: %s (empty readback)"), *Name);
+			UE_LOGF(LogNNEDenoiser, Warning, "No data written for: %ls (empty readback)", *Name);
 			return;
 		}
 
 		FString Filename = (!FilePathLocal.IsEmpty() ? FilePathLocal : FPaths::ProjectSavedDir()) / Name + TEXT(".bin");
 		if (FFileHelper::SaveArrayToFile(FileData, *Filename))
 		{
-			UE_LOG(LogNNEDenoiser, Log, TEXT("Dumped buffer '%s' to %s (%d bytes)"), *Name, *Filename, FileData.Num());
+			UE_LOGF(LogNNEDenoiser, Log, "Dumped buffer '%ls' to %ls (%d bytes)", *Name, *Filename, FileData.Num());
 		}
 		else
 		{
-			UE_LOG(LogNNEDenoiser, Error, TEXT("Failed to write dump for '%s' to %s"), *Name, *Filename);
+			UE_LOGF(LogNNEDenoiser, Error, "Failed to write dump for '%ls' to %ls", *Name, *Filename);
 		}
 	});
 }

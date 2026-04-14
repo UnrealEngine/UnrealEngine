@@ -54,7 +54,7 @@ void FPlasticSourceControlProvider::Init(bool bForceConnection)
 		if (Plugin.IsValid())
 		{
 			PluginVersion = Plugin->GetDescriptor().VersionName;
-			UE_LOG(LogSourceControl, Log, TEXT("Unity Version Control (formerly Plastic SCM) plugin %s"), *PluginVersion);
+			UE_LOGF(LogSourceControl, Log, "Unity Version Control (formerly Plastic SCM) plugin %ls", *PluginVersion);
 		}
 
 		CheckPlasticAvailability();
@@ -331,7 +331,7 @@ ECommandResult::Type FPlasticSourceControlProvider::GetState(const TArray<FStrin
 
 	if (InStateCacheUsage == EStateCacheUsage::ForceUpdate)
 	{
-		UE_LOG(LogSourceControl, Log, TEXT("GetState: ForceUpdate"));
+		UE_LOGF(LogSourceControl, Log, "GetState: ForceUpdate");
 		Execute(ISourceControlOperation::Create<FUpdateStatus>(), AbsoluteFiles);
 	}
 
@@ -419,7 +419,7 @@ void FPlasticSourceControlProvider::UnregisterSourceControlStateChanged_Handle(F
 {
 	if (!bWorkspaceFound && !(InOperation->GetName() == "Connect") && !(InOperation->GetName() == "MakeWorkspace"))
 	{
-		UE_LOG(LogSourceControl, Warning, TEXT("'%s': only Connect operation allowed without a workspace"), *InOperation->GetName().ToString());
+		UE_LOGF(LogSourceControl, Warning, "'%ls': only Connect operation allowed without a workspace", *InOperation->GetName().ToString());
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 		return ECommandResult::Failed;
 	}
@@ -453,14 +453,14 @@ void FPlasticSourceControlProvider::UnregisterSourceControlStateChanged_Handle(F
 	{
 		Command->bAutoDelete = false;
 
-		UE_LOG(LogSourceControl, Log, TEXT("ExecuteSynchronousCommand: %s"), *InOperation->GetName().ToString());
+		UE_LOGF(LogSourceControl, Log, "ExecuteSynchronousCommand: %ls", *InOperation->GetName().ToString());
 		return ExecuteSynchronousCommand(*Command, InOperation->GetInProgressString());
 	}
 	else
 	{
 		Command->bAutoDelete = true;
 
-		UE_LOG(LogSourceControl, Log, TEXT("IssueAsynchronousCommand: %s"), *InOperation->GetName().ToString());
+		UE_LOGF(LogSourceControl, Log, "IssueAsynchronousCommand: %ls", *InOperation->GetName().ToString());
 		return IssueCommand(*Command);
 	}
 }
@@ -666,15 +666,15 @@ void FPlasticSourceControlProvider::Tick()
 
 			if (Command.Files.Num() > 1)
 			{
-				UE_LOG(LogSourceControl, Log, TEXT("%s of %d items processed in %.3lfs"), *Command.Operation->GetName().ToString(), Command.Files.Num(), (FPlatformTime::Seconds() - Command.StartTimestamp));
+				UE_LOGF(LogSourceControl, Log, "%ls of %d items processed in %.3lfs", *Command.Operation->GetName().ToString(), Command.Files.Num(), (FPlatformTime::Seconds() - Command.StartTimestamp));
 			}
 			else if (Command.Files.Num() == 1)
 			{
-				UE_LOG(LogSourceControl, Log, TEXT("%s of %s processed in %.3lfs"), *Command.Operation->GetName().ToString(), *Command.Files[0], (FPlatformTime::Seconds() - Command.StartTimestamp));
+				UE_LOGF(LogSourceControl, Log, "%ls of %ls processed in %.3lfs", *Command.Operation->GetName().ToString(), *Command.Files[0], (FPlatformTime::Seconds() - Command.StartTimestamp));
 			}
 			else
 			{
-				UE_LOG(LogSourceControl, Log, TEXT("%s processed in %.3lfs"), *Command.Operation->GetName().ToString(), (FPlatformTime::Seconds() - Command.StartTimestamp));
+				UE_LOGF(LogSourceControl, Log, "%ls processed in %.3lfs", *Command.Operation->GetName().ToString(), (FPlatformTime::Seconds() - Command.StartTimestamp));
 			}
 
 			// run the completion delegate callback if we have one bound
@@ -771,7 +771,7 @@ ECommandResult::Type FPlasticSourceControlProvider::ExecuteSynchronousCommand(FP
 		}
 		else
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Command '%s' Failed!"), *InCommand.Operation->GetName().ToString());
+			UE_LOGF(LogSourceControl, Error, "Command '%ls' Failed!", *InCommand.Operation->GetName().ToString());
 		}
 	}
 

@@ -225,7 +225,7 @@ void FAppleMouseController::SetEnabled(bool bInEnabled)
 		return;
 	}
 
-	UE_LOG(LogAppleController, Verbose, TEXT("[%hs] %s"), __func__, bInEnabled ? TEXT("Enabling") : TEXT("Disabling"));
+	UE_LOGF(LogAppleController, Verbose, "[%s] %ls", __func__, bInEnabled ? TEXT("Enabling") : TEXT("Disabling"));
 
 	bEnabled = bInEnabled;
 

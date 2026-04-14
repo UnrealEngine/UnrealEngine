@@ -390,7 +390,7 @@ FSoftObjectPath FAvaSceneRigEditorModule::CreateSceneRigAssetWithDialog() const
 
 	if (!IsValid(NewSceneRigAsset) || !IsValid(NewSceneRigAsset->PersistentLevel))
 	{
-		UE_LOG(AvaSceneRigEditorLog, Warning, TEXT("Failed to create new Scene Rig asset!"));
+		UE_LOGF(AvaSceneRigEditorLog, Warning, "Failed to create new Scene Rig asset!");
 		return FSoftObjectPath();
 	}
 

@@ -31,7 +31,7 @@ static FString GetWorkerExecutablePath()
 #endif
 		if (!FPaths::FileExists(Path))
 		{
-			UE_LOG(LogDatasmithDispatcher, Warning, TEXT("CADWorker executable not found. Expected location: %s"), *FPaths::ConvertRelativePathToFull(ProcessorPath));
+			UE_LOGF(LogDatasmithDispatcher, Warning, "CADWorker executable not found. Expected location: %ls", *FPaths::ConvertRelativePathToFull(ProcessorPath));
 		}
 		return Path;
 	}();
@@ -83,7 +83,7 @@ void FDatasmithWorkerHandler::StartWorkerProcess()
 		CommandToProcess += TEXT(" -CacheDir \"") + CachePath + TEXT('"');
 		CommandToProcess += TEXT(" -CacheVersion ") + FString::FromInt(FCADToolsModule::GetCacheVersion());
 		CommandToProcess += TEXT(" -EnginePluginsDir \"") + FPaths::EngineDir() + TEXT('"');
-		UE_LOG(LogDatasmithDispatcher, Verbose, TEXT("CommandToProcess: %s"), *CommandToProcess);
+		UE_LOGF(LogDatasmithDispatcher, Verbose, "CommandToProcess: %ls", *CommandToProcess);
 
 		WorkerHandle = FPlatformProcess::CreateProc(*ProcessorPath, *CommandToProcess, true, false, false, &WorkerProcessId, 0, nullptr, nullptr);
 	}
@@ -99,13 +99,13 @@ void FDatasmithWorkerHandler::ValidateConnection()
 {
 	if (!NetworkInterface.IsValid())
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("NetworkInterface lost"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "NetworkInterface lost");
 		WorkerState = EWorkerState::Closing;
 		ErrorState = EWorkerErrorState::ConnectionLost;
 	}
 	else if (WorkerHandle.IsValid() && !FPlatformProcess::IsProcRunning(WorkerHandle))
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("Worker lost"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "Worker lost");
 		WorkerState = EWorkerState::Closing;
 		ErrorState = EWorkerErrorState::WorkerProcess_Lost;
 	}
@@ -116,7 +116,7 @@ void FDatasmithWorkerHandler::Run()
 	WorkerState = EWorkerState::Uninitialized;
 	RunInternal();
 	WorkerState = EWorkerState::Terminated;
-	UE_CLOG(ErrorState != EWorkerErrorState::Ok, LogDatasmithDispatcher, Warning, TEXT("Handler ended with error: %s"), EWorkerErrorStateAsString(ErrorState));
+	UE_CLOGF(ErrorState != EWorkerErrorState::Ok, LogDatasmithDispatcher, Warning, "Handler ended with error: %ls", EWorkerErrorStateAsString(ErrorState));
 }
 
 void FDatasmithWorkerHandler::RunInternal()
@@ -156,7 +156,7 @@ void FDatasmithWorkerHandler::RunInternal()
 
 				if (CommandIO.SendCommand(ImportParametersCommand, Config::SendCommandTimeout_s))
 				{
-					UE_LOG(LogDatasmithDispatcher, Verbose, TEXT("Import Parameters sent"));
+					UE_LOGF(LogDatasmithDispatcher, Verbose, "Import Parameters sent");
 				}
 
 				WorkerState = EWorkerState::Idle;
@@ -171,12 +171,12 @@ void FDatasmithWorkerHandler::RunInternal()
 
 				if (CurrentTask.IsSet())
 				{
-					UE_LOG(LogDatasmithDispatcher, Log, TEXT("   - Next task: %s"), *CurrentTask->FileDescription.GetFileName());
+					UE_LOGF(LogDatasmithDispatcher, Log, "   - Next task: %ls", *CurrentTask->FileDescription.GetFileName());
 					FRunTaskCommand NewTask(CurrentTask.GetValue());
 
 					if (CommandIO.SendCommand(NewTask, Config::SendCommandTimeout_s))
 					{
-						UE_LOG(LogDatasmithDispatcher, Verbose, TEXT("New task command sent"));
+						UE_LOGF(LogDatasmithDispatcher, Verbose, "New task command sent");
 						WorkerState = EWorkerState::Processing;
 					}
 					else
@@ -184,14 +184,14 @@ void FDatasmithWorkerHandler::RunInternal()
 						// Signal that the Task was not processed
 						Dispatcher.SetTaskState(CurrentTask->Index, ETaskState::UnTreated);
 
-						UE_LOG(LogDatasmithDispatcher, Error, TEXT("New task command issue"));
+						UE_LOGF(LogDatasmithDispatcher, Error, "New task command issue");
 						WorkerState = EWorkerState::Closing;
 						ErrorState = EWorkerErrorState::ConnectionLost_SendFailed;
 					}
 				}
 				else if (bShouldTerminate)
 				{
-					UE_LOG(LogDatasmithDispatcher, Verbose, TEXT("Exit loop gracefully"));
+					UE_LOGF(LogDatasmithDispatcher, Verbose, "Exit loop gracefully");
 					WorkerState = EWorkerState::Closing;
 				}
 				else
@@ -347,12 +347,12 @@ void FDatasmithWorkerHandler::ProcessCommand(FCompletedTaskCommand& CompletedTas
 			}
 			Dispatcher.AddTask(ExternalReferenceFile, DefaultMesher);
 		}
-		UE_LOG(LogDatasmithDispatcher, Log, TEXT("   - Task completed: %s"), *CurrentTask->FileDescription.GetFileName());
+		UE_LOGF(LogDatasmithDispatcher, Log, "   - Task completed: %ls", *CurrentTask->FileDescription.GetFileName());
 	}
 	else if (CompletedTaskCommand.ProcessResult == ETaskState::ProcessFailed && DefaultMesher == EMesher::CADKernel)
 	{
-		UE_LOG(LogDatasmithDispatcher, Log, TEXT("   - Task failed with CADKernel: %s"), *CurrentTask->FileDescription.GetFileName());
-		UE_LOG(LogDatasmithDispatcher, Log, TEXT("      => Add task to process with Techsoft"));
+		UE_LOGF(LogDatasmithDispatcher, Log, "   - Task failed with CADKernel: %ls", *CurrentTask->FileDescription.GetFileName());
+		UE_LOGF(LogDatasmithDispatcher, Log, "      => Add task to process with Techsoft");
 		Dispatcher.AddTask(CurrentTask->FileDescription, EMesher::TechSoft);
 	}
 

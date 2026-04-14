@@ -17,7 +17,7 @@ void UUAFSharedVariableNode::PostLoad()
 	}
 	else if (!CachedGuid.IsValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("%s had an invalid variable cached GUID value for %s in %s"),
+		UE_LOGF(LogAnimation, Warning, "%ls had an invalid variable cached GUID value for %ls in %ls",
 			*GetPathName(), 
 			*GetVariableName().ToString(),
 			Type == EAnimNextSharedVariablesType::Asset ? (Asset ? *Asset->GetPathName() : TEXT("None"))
@@ -85,7 +85,7 @@ void UUAFSharedVariableNode::PostLoad()
 							else
 							{
 								// node cannot be resolved
-								UE_LOG(LogAnimation, Warning, TEXT("Unable to find public variable with expected name: %s, type: %s and GUID %s in %s, SharedVariableNode will be invalidated"), *ExpectedVariableName.ToString(), *FAnimNextParamType::FromRigVMTemplateArgument(ExpectedVariableType).ToString(), *CachedGuid.ToString(EGuidFormats::Short), *SharedVariablesAsset->GetPathName());
+								UE_LOGF(LogAnimation, Warning, "Unable to find public variable with expected name: %ls, type: %ls and GUID %ls in %ls, SharedVariableNode will be invalidated", *ExpectedVariableName.ToString(), *FAnimNextParamType::FromRigVMTemplateArgument(ExpectedVariableType).ToString(), *CachedGuid.ToString(EGuidFormats::Short), *SharedVariablesAsset->GetPathName());
 
 								if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
 								{
@@ -96,7 +96,7 @@ void UUAFSharedVariableNode::PostLoad()
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Unable to load Asset for %s when trying to resolve SharedVariable node source"), *GetPathName());
+						UE_LOGF(LogAnimation, Warning, "Unable to load Asset for %ls when trying to resolve SharedVariable node source", *GetPathName());
 
 						if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
 						{
@@ -140,7 +140,7 @@ void UUAFSharedVariableNode::PostLoad()
 						else
 						{
 							// node cannot be resolved
-							UE_LOG(LogAnimation, Warning, TEXT("Unable to find struct FProperty with expected name: %s, type: %s in %s, SharedVariableNode will be invalidated"), *ExpectedVariableName.ToString(), *ExpectedVariableType.ToString(), *SharedVariablesStruct->GetPathName());
+							UE_LOGF(LogAnimation, Warning, "Unable to find struct FProperty with expected name: %ls, type: %ls in %ls, SharedVariableNode will be invalidated", *ExpectedVariableName.ToString(), *ExpectedVariableType.ToString(), *SharedVariablesStruct->GetPathName());
 
 							if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
 							{
@@ -150,7 +150,7 @@ void UUAFSharedVariableNode::PostLoad()
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Unable to find Struct for %s when trying to resolve SharedVariable node source"), *GetPathName());
+						UE_LOGF(LogAnimation, Warning, "Unable to find Struct for %ls when trying to resolve SharedVariable node source", *GetPathName());
 						
 						if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
 						{
@@ -183,7 +183,7 @@ void UUAFSharedVariableNode::PostLoad()
 						else
 						{
 							// node cannot be resolved
-							UE_LOG(LogAnimation, Warning, TEXT("Unable to find struct FProperty with expected name: %s, type: %s in %s, SharedVariableNode will be invalidated"), *ExpectedVariableName.ToString(), *ExpectedVariableType.ToString(), *RigVMAsset.GetObject()->GetPathName());
+							UE_LOGF(LogAnimation, Warning, "Unable to find struct FProperty with expected name: %ls, type: %ls in %ls, SharedVariableNode will be invalidated", *ExpectedVariableName.ToString(), *ExpectedVariableType.ToString(), *RigVMAsset.GetObject()->GetPathName());
 
 							if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
 							{
@@ -193,7 +193,7 @@ void UUAFSharedVariableNode::PostLoad()
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Unable to find RigVMAsset for %s when trying to resolve SharedVariable node source"), *GetPathName());
+						UE_LOGF(LogAnimation, Warning, "Unable to find RigVMAsset for %ls when trying to resolve SharedVariable node source", *GetPathName());
 						
 						if (UAnimNextControllerBase* AnimNextController = Cast<UAnimNextControllerBase>(OuterHost->GetController(OuterGraph)))
 						{
@@ -236,12 +236,12 @@ void UUAFSharedVariableNode::UpdateCachedVariableGUID()
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Asset %s does not contain variable %s"), *GetPathName(), *Asset->GetPathName(), *GetVariableName().ToString());
+					UE_LOGF(LogAnimation, Warning, "Unable to generate GUID for %ls as Asset %ls does not contain variable %ls", *GetPathName(), *Asset->GetPathName(), *GetVariableName().ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Asset is invalid"), *GetPathName());
+				UE_LOGF(LogAnimation, Warning, "Unable to generate GUID for %ls as Asset is invalid", *GetPathName());
 			}
 		}
 		break;
@@ -255,12 +255,12 @@ void UUAFSharedVariableNode::UpdateCachedVariableGUID()
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Struct %s does not contain variable %s"), *GetPathName(), *Struct->GetPathName(), *GetVariableName().ToString());
+					UE_LOGF(LogAnimation, Warning, "Unable to generate GUID for %ls as Struct %ls does not contain variable %ls", *GetPathName(), *Struct->GetPathName(), *GetVariableName().ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as Struct is invalid"), *GetPathName());
+				UE_LOGF(LogAnimation, Warning, "Unable to generate GUID for %ls as Struct is invalid", *GetPathName());
 			}
 		}
 		break;
@@ -274,12 +274,12 @@ void UUAFSharedVariableNode::UpdateCachedVariableGUID()
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as RigVMAsset %s does not contain variable %s"), *GetPathName(), RigVMAsset.GetObject() ? *RigVMAsset.GetObject()->GetPathName() : TEXT("Invalid Asset Object"), *GetVariableName().ToString());
+					UE_LOGF(LogAnimation, Warning, "Unable to generate GUID for %ls as RigVMAsset %ls does not contain variable %ls", *GetPathName(), RigVMAsset.GetObject() ? *RigVMAsset.GetObject()->GetPathName() : TEXT("Invalid Asset Object"), *GetVariableName().ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Unable to generate GUID for %s as RigVMAsset is invalid"), *GetPathName());
+				UE_LOGF(LogAnimation, Warning, "Unable to generate GUID for %ls as RigVMAsset is invalid", *GetPathName());
 			}
 		}
 	break;

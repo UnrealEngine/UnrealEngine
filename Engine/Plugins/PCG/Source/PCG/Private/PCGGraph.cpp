@@ -584,7 +584,7 @@ void UPCGGraph::PostLoad()
 	{
 		if (!Nodes[i])
 		{
-			UE_LOG(LogPCG, Error, TEXT("Graph %s has a node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed."), *GetPathName());
+			UE_LOGF(LogPCG, Error, "Graph %ls has a node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed.", *GetPathName());
 			bHasInvalidNode = true;
 			Nodes.RemoveAtSwap(i);
 		}
@@ -599,7 +599,7 @@ void UPCGGraph::PostLoad()
 	{
 		if (!ExtraEditorNodes[i])
 		{
-			UE_LOG(LogPCG, Error, TEXT("Graph %s has an extra non-PCG node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed."), *GetPathName());
+			UE_LOGF(LogPCG, Error, "Graph %ls has an extra non-PCG node that doesn't exist anymore. Check if you are missing a plugin or if you saved an asset with an old settings that was removed/renamed.", *GetPathName());
 			ExtraEditorNodes.RemoveAtSwap(i);
 		}
 		else
@@ -1383,7 +1383,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 {
 	if (!From || !To)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid edge nodes"));
+		UE_LOGF(LogPCG, Error, "Invalid edge nodes");
 		return false;
 	}
 
@@ -1391,7 +1391,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 
 	if (!FromPin)
 	{
-		UE_LOG(LogPCG, Error, TEXT("From node %s does not have the %s label"), *From->GetName(), *FromPinLabel.ToString());
+		UE_LOGF(LogPCG, Error, "From node %ls does not have the %ls label", *From->GetName(), *FromPinLabel.ToString());
 		return false;
 	}
 
@@ -1399,7 +1399,7 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 
 	if (!ToPin)
 	{
-		UE_LOG(LogPCG, Error, TEXT("To node %s does not have the %s label"), *To->GetName(), *ToPinLabel.ToString());
+		UE_LOGF(LogPCG, Error, "To node %ls does not have the %ls label", *To->GetName(), *ToPinLabel.ToString());
 		return false;
 	}
 
@@ -1583,7 +1583,7 @@ bool UPCGGraph::RemoveEdge(UPCGNode* From, const FName& FromLabel, UPCGNode* To,
 {
 	if (!From || !To)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid from/to node in RemoveEdge"));
+		UE_LOGF(LogPCG, Error, "Invalid from/to node in RemoveEdge");
 		return false;
 	}
 
@@ -1976,7 +1976,7 @@ bool UPCGGraph::PrimeGraphCompilationCache()
 	FPCGStackContext StackContext;
 	GraphCompiler->GetCompiledTasks(this, PCGHiGenGrid::UninitializedGridSize(), StackContext, /*bIsTopGraph=*/true);
 
-	UE_LOG(LogPCG, Verbose, TEXT("UPCGGraph::PrimeGraphCompilationCache '%s' %u"), *this->GetName(), PCGHiGenGrid::UninitializedGridSize());
+	UE_LOGF(LogPCG, Verbose, "UPCGGraph::PrimeGraphCompilationCache '%ls' %u", *this->GetName(), PCGHiGenGrid::UninitializedGridSize());
 
 	return true;
 }
@@ -1993,7 +1993,7 @@ bool UPCGGraph::Recompile()
 
 	const bool bChanged = GraphCompiler->Recompile(this, PCGHiGenGrid::UninitializedGridSize(), /*bIsTopGraph=*/true);
 
-	UE_LOG(LogPCG, Verbose, TEXT("UPCGGraph::Recompile '%s' grid: %u changed: %d"), *this->GetName(), PCGHiGenGrid::UninitializedGridSize(), bChanged ? 1 : 0);
+	UE_LOGF(LogPCG, Verbose, "UPCGGraph::Recompile '%ls' grid: %u changed: %d", *this->GetName(), PCGHiGenGrid::UninitializedGridSize(), bChanged ? 1 : 0);
 
 	return bChanged;
 }
@@ -2477,14 +2477,14 @@ void UPCGGraph::FixInvalidEdges()
 				// Remove trivially invalid edges.
 				if (!ensure(OtherPin && OtherPin->Node))
 				{
-					UE_LOG(LogPCG, Error, TEXT("Removed edge to a missing pin or pin that has no node, from graph '%s'."), *GetFName().ToString());
+					UE_LOGF(LogPCG, Error, "Removed edge to a missing pin or pin that has no node, from graph '%ls'.", *GetFName().ToString());
 
 					Pin->Edges.RemoveAt(i);
 				}
 				else if (!ConnectedNode || (GetInputNode() != ConnectedNode && GetOutputNode() != ConnectedNode && !Nodes.Contains(ConnectedNode)))
 				{
 					// Remove edges to nodes that are not present in the graph.
-					UE_LOG(LogPCG, Error, TEXT("Removed edge to a node '%s' that is not registered in graph '%s'."),
+					UE_LOGF(LogPCG, Error, "Removed edge to a node '%ls' that is not registered in graph '%ls'.",
 						ConnectedNode ? *ConnectedNode->GetFName().ToString() : TEXT("NULL"),
 						*GetFName().ToString());
 
@@ -2873,7 +2873,7 @@ void UPCGGraphInstance::PostEditChangeChainProperty(FPropertyChangedChainEvent& 
 		// If the new graph hierarchy has this graph in it, return to the previous value.
 		if (Graph && !CanGraphInterfaceBeSet(Graph))
 		{
-			UE_LOG(LogPCG, Error, TEXT("Attempting to assign %s would cause infinite recursion in the graph instance hierarchy, this is not allowed."), *Graph->GetPathName());
+			UE_LOGF(LogPCG, Error, "Attempting to assign %ls would cause infinite recursion in the graph instance hierarchy, this is not allowed.", *Graph->GetPathName());
 			Graph = PreGraphCache.Get();
 		}
 
@@ -3015,7 +3015,7 @@ void UPCGGraphInstance::SetGraph(UPCGGraphInterface* InGraph)
 {
 	if (InGraph && !CanGraphInterfaceBeSet(InGraph))
 	{
-		UE_LOG(LogPCG, Error, TEXT("Attempting to assign %s would cause infinite recursion in the graph instance hierarchy, this is not allowed."), *InGraph->GetPathName());
+		UE_LOGF(LogPCG, Error, "Attempting to assign %ls would cause infinite recursion in the graph instance hierarchy, this is not allowed.", *InGraph->GetPathName());
 		return;
 	}
 

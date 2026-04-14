@@ -62,21 +62,21 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 	// Base initialization
 	if (!FDisplayClusterClusterNodeCtrlBase::Initialize())
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't initialize base controller internals"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't initialize base controller internals", *GetControllerName());
 		return false;
 	}
 
 	// Initialize servers
 	if (!InitializeServers())
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't initialize node servers"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't initialize node servers", *GetControllerName());
 		return false;
 	}
 
 	// Initialize clients
 	if (!InitializeClients())
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't initialize node clients"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't initialize node clients", *GetControllerName());
 		return false;
 	}
 
@@ -84,7 +84,7 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 	const IPDisplayClusterConfigManager* const ConfigMgr = GDisplayCluster->GetPrivateConfigMgr();
 	if (!ConfigMgr)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't get configuration manager"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't get configuration manager", *GetControllerName());
 		return false;
 	}
 
@@ -92,7 +92,7 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 	const UDisplayClusterConfigurationData* const ConfigData = ConfigMgr->GetConfig();
 	if (!ConfigData)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't get configuration data"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't get configuration data", *GetControllerName());
 		return false;
 	}
 
@@ -100,7 +100,7 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 	const FString NodeId = GetNodeId();
 	if (NodeId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Invalid cluster node ID"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Invalid cluster node ID", *GetControllerName());
 		return false;
 	}
 
@@ -108,14 +108,14 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 	const UDisplayClusterConfigurationClusterNode* const ConfigNode = ConfigData->GetNode(NodeId);
 	if (!ConfigNode)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't obtain any configuration for node '%s'"), *GetControllerName(), *NodeId);
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't obtain any configuration for node '%ls'", *GetControllerName(), *NodeId);
 		return false;
 	}
 
 	// Start internal servers (all nodes)
 	if (!StartServersInternal(ConfigData, ConfigNode))
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - An error occurred while starting internal servers"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - An error occurred while starting internal servers", *GetControllerName());
 		return false;
 	}
 
@@ -125,7 +125,7 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 	{
 		if (!StartServersExternal(ConfigData, ConfigNode))
 		{
-			UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - An error occurred while starting external servers"), *GetControllerName());
+			UE_LOGF(LogDisplayClusterCluster, Error, "%ls - An error occurred while starting external servers", *GetControllerName());
 			return false;
 		}
 	}
@@ -134,7 +134,7 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 	const bool bClientsStarted = StartClients();
 	if (!bClientsStarted)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - An error occurred during clients start"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - An error occurred during clients start", *GetControllerName());
 		return false;
 	}
 
@@ -156,7 +156,7 @@ bool FDisplayClusterClusterNodeCtrlMain::Initialize()
 		}
 	}
 
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - In-cluster connections have been established"), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - In-cluster connections have been established", *GetControllerName());
 
 	// Subscribe
 	SubscribeToEvents();
@@ -192,7 +192,7 @@ int32 FDisplayClusterClusterNodeCtrlMain::InitializeGeneralPurposeBarrierClients
 	// Associate this new set with the ID
 	GPBClients.Emplace(NewClientSetId, MoveTemp(NewSet));
 
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Allocated GPB clients set '%d'"), *GetControllerName(), NewClientSetId);
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Allocated GPB clients set '%d'", *GetControllerName(), NewClientSetId);
 
 	// And return associated ID
 	return NewClientSetId;
@@ -203,7 +203,7 @@ void FDisplayClusterClusterNodeCtrlMain::ReleaseGeneralPurposeBarrierClients(int
 	if (ClientSetId != INDEX_NONE)
 	{
 		FScopeLock Lock(&GPBClientsCS);
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Releasing GPB clients set '%d'"), *GetControllerName(), ClientSetId);
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Releasing GPB clients set '%d'", *GetControllerName(), ClientSetId);
 		GPBClients.Remove(ClientSetId);
 	}
 }
@@ -219,7 +219,7 @@ bool FDisplayClusterClusterNodeCtrlMain::DropClusterNode(const FString& NodeId)
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - Service '%s' is not running, couldn't find the server"), *GetControllerName(), *ServiceName.ToString());
+			UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - Service '%ls' is not running, couldn't find the server", *GetControllerName(), *ServiceName.ToString());
 		}
 	}
 
@@ -506,12 +506,12 @@ EDisplayClusterCommResult FDisplayClusterClusterNodeCtrlMain::RequestNodeDrop(co
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing local servers..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing local servers...", *GetControllerName());
 
 	// CS - ClusterSync
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::ClusterSyncServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterClusterSyncService>(ServerName));
 		check(InternalServiceNames.Contains(ServerName));
 	}
@@ -519,7 +519,7 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 	// RS - RenderSync
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::RenderSyncServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterRenderSyncService>(ServerName));
 		check(InternalServiceNames.Contains(ServerName));
 	}
@@ -527,7 +527,7 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 	// GB - GenericBarrier
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::GenericBarrierServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterGenericBarrierService>(ServerName));
 		check(InternalServiceNames.Contains(ServerName));
 	}
@@ -535,7 +535,7 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 	// CEJ - JSON events
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::JsonEventsServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterClusterEventsJsonService>(ServerName));
 		check(InternalServiceNames.Contains(ServerName));
 	}
@@ -543,7 +543,7 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 	// CEB - Binary events
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::BinaryEventsServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterClusterEventsBinaryService>(ServerName));
 		check(InternalServiceNames.Contains(ServerName));
 	}
@@ -551,7 +551,7 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 	// IC - InternalComm
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::InternalCommServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterInternalCommService>(ServerName));
 		check(InternalServiceNames.Contains(ServerName));
 	}
@@ -559,14 +559,14 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 	// CEJ_Ext - External JSON events
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::JsonEventsExternalServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterClusterEventsJsonService>(ServerName));
 	}
 
 	// CEB_Ext - External Binary events
 	{
 		const FName& ServerName = UE::nDisplay::Network::Configuration::BinaryEventsExternalServerName;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing %s..."), *GetControllerName(), *ServerName.ToString());
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing %ls...", *GetControllerName(), *ServerName.ToString());
 		RegisterLocalService(ServerName, MakeShared<FDisplayClusterClusterEventsBinaryService>(ServerName));
 	}
 
@@ -575,7 +575,7 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeServers()
 
 bool FDisplayClusterClusterNodeCtrlMain::StartServersInternal(const UDisplayClusterConfigurationData* const InConfigData, const UDisplayClusterConfigurationClusterNode* const InConfigNode)
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Starting internal servers..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Starting internal servers...", *GetControllerName());
 
 	// Connection validation lambda. Only cluster nodes allowed to connect.
 	auto IsConnectionAllowedFunc = [](const FDisplayClusterSessionInfo& SessionInfo)
@@ -607,7 +607,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartServersInternal(const UDisplayClus
 		}
 		else
 		{
-			UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - Couldn't find server '%s'"), *GetControllerName(), *ServiceName.ToString());
+			UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - Couldn't find server '%ls'", *GetControllerName(), *ServiceName.ToString());
 			bAllInternalServersStarted = false;
 		}
 	}
@@ -623,7 +623,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartServersInternal(const UDisplayClus
 	const bool bConnectionListenerStarted = TcpListener->StartListening(InConfigNode->Host, RequestedPortNum);
 	if (!bConnectionListenerStarted)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Internal TCP listener was not able to start at [%s:%u]"), *GetControllerName(), *InConfigNode->Host, RequestedPortNum);
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Internal TCP listener was not able to start at [%ls:%u]", *GetControllerName(), *InConfigNode->Host, RequestedPortNum);
 	}
 
 	return bConnectionListenerStarted;
@@ -644,7 +644,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartServersExternal()
 
 bool FDisplayClusterClusterNodeCtrlMain::StartServersExternal(const UDisplayClusterConfigurationData* const InConfigData, const UDisplayClusterConfigurationClusterNode* const InConfigNode)
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Starting external servers..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Starting external servers...", *GetControllerName());
 
 	bool bAllExternalServersStarted = true;
 
@@ -652,7 +652,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartServersExternal(const UDisplayClus
 	if (TSharedPtr<FDisplayClusterService> Service = GetService(UE::nDisplay::Network::Configuration::JsonEventsExternalServerName).Pin())
 	{
 		const uint16 PortNum = InConfigData->Cluster->PrimaryNode.Ports.ClusterEventsJson;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Public JSON events server starting at [%s:%u]"), *GetControllerName(), *InConfigNode->Host, PortNum);
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Public JSON events server starting at [%ls:%u]", *GetControllerName(), *InConfigNode->Host, PortNum);
 		bAllExternalServersStarted &= StartServerWithLogs(Service, *InConfigNode->Host, PortNum);
 	}
 
@@ -660,7 +660,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartServersExternal(const UDisplayClus
 	if (TSharedPtr<FDisplayClusterService> Service = GetService(UE::nDisplay::Network::Configuration::BinaryEventsExternalServerName).Pin())
 	{
 		const uint16 PortNum = InConfigData->Cluster->PrimaryNode.Ports.ClusterEventsBinary;
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Public binary events server starting at [%s:%u]"), *GetControllerName(), *InConfigNode->Host, PortNum);
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Public binary events server starting at [%ls:%u]", *GetControllerName(), *InConfigNode->Host, PortNum);
 		bAllExternalServersStarted &= StartServerWithLogs(Service, *InConfigNode->Host, PortNum);
 	}
 
@@ -691,14 +691,14 @@ void FDisplayClusterClusterNodeCtrlMain::RunBackgroundServersExternalStartTask()
 
 						// Delay before next attempt
 						constexpr int32 RetryDelay = 5;
-						UE_LOG(LogDisplayClusterCluster, Warning, TEXT("%s - (Delayed re-start) Couldn't start external servers. Retry in %d seconds."), *GetControllerName(), RetryDelay);
+						UE_LOGF(LogDisplayClusterCluster, Warning, "%ls - (Delayed re-start) Couldn't start external servers. Retry in %d seconds.", *GetControllerName(), RetryDelay);
 
 						FPlatformProcess::SleepNoStats(RetryDelay);
 					}
 					else
 					{
 						// Leave the cycle, and stop finish this task
-						UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - (Delayed re-start) External servers started."), *GetControllerName());
+						UE_LOGF(LogDisplayClusterCluster, Log, "%ls - (Delayed re-start) External servers started.", *GetControllerName());
 						break;
 					}
 				}
@@ -714,7 +714,7 @@ void FDisplayClusterClusterNodeCtrlMain::StopServers()
 
 void FDisplayClusterClusterNodeCtrlMain::StopServersInternal()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Stopping internal servers..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Stopping internal servers...", *GetControllerName());
 
 	// Stop listening for incoming connections
 	TcpListener->StopListening(true);
@@ -724,7 +724,7 @@ void FDisplayClusterClusterNodeCtrlMain::StopServersInternal()
 
 void FDisplayClusterClusterNodeCtrlMain::StopServersExternal()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Stopping external servers..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Stopping external servers...", *GetControllerName());
 
 	StopServersImpl(ExternalServiceNames);
 }
@@ -744,13 +744,13 @@ void FDisplayClusterClusterNodeCtrlMain::StopServersImpl(const TSet<FName>& Serv
 
 bool FDisplayClusterClusterNodeCtrlMain::InitializeClients()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Initializing internal clients..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Initializing internal clients...", *GetControllerName());
 
 	// Cluster manager
 	const IPDisplayClusterClusterManager* const ClusterMgr = GDisplayCluster->GetPrivateClusterMgr();
 	if (!ClusterMgr)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't access cluster manager"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't access cluster manager", *GetControllerName());
 		return false;
 	}
 
@@ -759,7 +759,7 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeClients()
 	ClusterMgr->GetNodeIds(NodeIds);
 	if (NodeIds.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - No cluster nodes found"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - No cluster nodes found", *GetControllerName());
 		return false;
 	}
 
@@ -805,13 +805,13 @@ bool FDisplayClusterClusterNodeCtrlMain::InitializeClients()
 
 bool FDisplayClusterClusterNodeCtrlMain::StartClients()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Starting internal clients..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Starting internal clients...", *GetControllerName());
 
 	// Config manager
 	const IPDisplayClusterConfigManager* const ConfigMgr = GDisplayCluster->GetPrivateConfigMgr();
 	if (!ConfigMgr)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't get configuration manager"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't get configuration manager", *GetControllerName());
 		return false;
 	}
 
@@ -819,7 +819,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClients()
 	const UDisplayClusterConfigurationData* const ConfigData = ConfigMgr->GetConfig();
 	if (!ConfigData || !ConfigData->Cluster)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't get configuration data"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't get configuration data", *GetControllerName());
 		return false;
 	}
 
@@ -827,14 +827,14 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClients()
 	// will then provide us with all the necessary information on how to connect to other nodes
 	if (!StartClientsConnectPrimary(ConfigData))
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't connect to the primary node"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't connect to the primary node", *GetControllerName());
 		return false;
 	}
 
 	// Now connect to the remaining nodes
 	if (!StartClientsConnectRemaining(ConfigData))
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't connect to the remaining nodes"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't connect to the remaining nodes", *GetControllerName());
 		return false;
 	}
 
@@ -853,7 +853,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClientsConnectPrimary(const UDispl
 	TSharedRef<FNodeClientSet>* PrimaryNodeClients = Clients.Find(*InfoPrimaryNode.Id);
 	if (!PrimaryNodeClients)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't find a set of '%s' P-node clients"), *GetControllerName(), *InfoPrimaryNode.Id);
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't find a set of '%ls' P-node clients", *GetControllerName(), *InfoPrimaryNode.Id);
 		return false;
 	}
 
@@ -861,7 +861,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClientsConnectPrimary(const UDispl
 	UDisplayClusterConfigurationClusterNode* CfgPrimaryNode = InConfigData->GetNode(InfoPrimaryNode.Id);
 	if (!IsValid(CfgPrimaryNode))
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't find a configuration data of '%s' P-node"), *GetControllerName(), *InfoPrimaryNode.Id);
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't find a configuration data of '%ls' P-node", *GetControllerName(), *InfoPrimaryNode.Id);
 		return false;
 	}
 
@@ -894,7 +894,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClientsConnectRemaining(const UDis
 	TSharedRef<FNodeClientSet>* FoundPrimaryClnSet = Clients.Find(PrimaryNodeId);
 	if (!FoundPrimaryClnSet)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't obtain '%s' P-node client set"), *GetControllerName(), *InConfigData->Cluster->PrimaryNode.Id);
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't obtain '%ls' P-node client set", *GetControllerName(), *InConfigData->Cluster->PrimaryNode.Id);
 		return false;
 	}
 
@@ -909,18 +909,18 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClientsConnectRemaining(const UDis
 	const EDisplayClusterCommResult CommResult = (*FoundPrimaryClnSet)->InternalCommClient->GatherServicesHostingInfo(ThisNodeInfo, HostingInfo);
 	if (CommResult != EDisplayClusterCommResult::Ok)
 	{
-		UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't gather any service hosting info"), *GetControllerName());
+		UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't gather any service hosting info", *GetControllerName());
 		return false;
 	}
 
 	// Log connection information
 	{
-		UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Exported connection info: port_cs=%u, port_eb=%u, port_ej=%u"),
+		UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Exported connection info: port_cs=%u, port_eb=%u, port_ej=%u",
 			*GetControllerName(), ThisNodeInfo.ClusterSyncPort, ThisNodeInfo.BinaryEventsPort, ThisNodeInfo.JsonEventsPort);
 
 		for (const TPair<FName, IDisplayClusterProtocolInternalComm::FNodeServicesHostingInfo>& NodeInfo : HostingInfo.ClusterHostingInfo)
 		{
-			UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Imported connection info: node=%s port_cs=%u, port_eb=%u, port_ej=%u"),
+			UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Imported connection info: node=%ls port_cs=%u, port_eb=%u, port_ej=%u",
 				*GetControllerName(), *NodeInfo.Key.ToString(), NodeInfo.Value.ClusterSyncPort, NodeInfo.Value.BinaryEventsPort, NodeInfo.Value.JsonEventsPort);
 		}
 	}
@@ -942,7 +942,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClientsConnectRemaining(const UDis
 		IDisplayClusterProtocolInternalComm::FNodeServicesHostingInfo* NodeServices = HostingInfo.ClusterHostingInfo.Find(NodeClients.Key);
 		if (!NodeServices)
 		{
-			UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - The cluster hosting information doesn't contain node '%s'"), *GetControllerName(), *NodeClients.Key.ToString());
+			UE_LOGF(LogDisplayClusterCluster, Error, "%ls - The cluster hosting information doesn't contain node '%ls'", *GetControllerName(), *NodeClients.Key.ToString());
 			return false;
 		}
 
@@ -953,7 +953,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClientsConnectRemaining(const UDis
 		const UDisplayClusterConfigurationClusterNode* const ConnectingToNodeConfig = InConfigData->GetNode(ConnectingToNodeId);
 		if (!ConnectingToNodeConfig)
 		{
-			UE_LOG(LogDisplayClusterCluster, Error, TEXT("%s - Couldn't obtain configuration data for node '%s'"), *GetControllerName(), *ConnectingToNodeId);
+			UE_LOGF(LogDisplayClusterCluster, Error, "%ls - Couldn't obtain configuration data for node '%ls'", *GetControllerName(), *ConnectingToNodeId);
 			return false;
 		}
 
@@ -976,7 +976,7 @@ bool FDisplayClusterClusterNodeCtrlMain::StartClientsConnectRemaining(const UDis
 
 void FDisplayClusterClusterNodeCtrlMain::StopClients()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Stopping internal clients..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Stopping internal clients...", *GetControllerName());
 
 	FScopeLock Lock(&ClientsCS);
 
@@ -1032,7 +1032,7 @@ void FDisplayClusterClusterNodeCtrlMain::FillThisNodeHostingInfo(FNodeServicesHo
 
 void FDisplayClusterClusterNodeCtrlMain::ShutdownImpl()
 {
-	UE_LOG(LogDisplayClusterCluster, Log, TEXT("%s - Shutting down..."), *GetControllerName());
+	UE_LOGF(LogDisplayClusterCluster, Log, "%ls - Shutting down...", *GetControllerName());
 
 	bIsTerminating = true;
 
@@ -1129,7 +1129,7 @@ bool FDisplayClusterClusterNodeCtrlMain::FNodeGeneralPurposeBarrierClientSet::In
 					const UDisplayClusterConfigurationClusterNode* const NodeCfg = ConfigData->GetNode(NodeId);
 					if (!IsValid(NodeCfg))
 					{
-						UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Couldn't initialize GPB client for node '%s'. No corresponding config data found."), *NodeId);
+						UE_LOGF(LogDisplayClusterCluster, Warning, "Couldn't initialize GPB client for node '%ls'. No corresponding config data found.", *NodeId);
 						return false;
 					}
 
@@ -1141,14 +1141,14 @@ bool FDisplayClusterClusterNodeCtrlMain::FNodeGeneralPurposeBarrierClientSet::In
 					const IDisplayClusterProtocolInternalComm::FNodeServicesHostingInfo* NodeInfo = InHostingInfo.ClusterHostingInfo.Find(*NodeId);
 					if (!NodeInfo)
 					{
-						UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Couldn't initialize GPB client for node '%s'. No corresponding config data found."), *NodeId);
+						UE_LOGF(LogDisplayClusterCluster, Warning, "Couldn't initialize GPB client for node '%ls'. No corresponding config data found.", *NodeId);
 						return false;
 					}
 
 					// Establish connection
 					if (!NewClient->Connect(NodeCfg->Host, NodeInfo->ClusterSyncPort))
 					{
-						UE_LOG(LogDisplayClusterCluster, Warning, TEXT("Couldn't establish connection for GPB client '%s'."), *NewClient->GetName());
+						UE_LOGF(LogDisplayClusterCluster, Warning, "Couldn't establish connection for GPB client '%ls'.", *NewClient->GetName());
 						ClusterMgr->DropNode(NodeId, IPDisplayClusterClusterManager::ENodeDropReason::Failed);
 						continue;
 					}

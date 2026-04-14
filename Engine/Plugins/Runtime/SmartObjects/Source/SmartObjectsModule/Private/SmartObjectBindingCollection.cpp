@@ -142,7 +142,7 @@ FPropertyBindingBinding* FSmartObjectBindingCollection::AddBindingInternal(const
 	}
 	else
 	{
-		UE_LOG(LogPropertyBindingUtils, Verbose, TEXT("%hs %d bindings"), __FUNCTION__, PropertyBindings.Num()+1);
+		UE_LOGF(LogPropertyBindingUtils, Verbose, "%s %d bindings", __FUNCTION__, PropertyBindings.Num()+1);
 	}
 	return &PropertyBindings.Emplace_GetRef(InSourcePath, InTargetPath);
 }

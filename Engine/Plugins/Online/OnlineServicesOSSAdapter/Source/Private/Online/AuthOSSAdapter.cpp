@@ -128,7 +128,7 @@ void FAccountInfoRegistryOSSAdapter::Unregister(FAccountId AccountId)
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[FAccountInfoRegistryOSSAdapter::Unregister] Failed to find account [%s]."), *ToLogString(AccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[FAccountInfoRegistryOSSAdapter::Unregister] Failed to find account [%ls].", *ToLogString(AccountId));
 	}
 }
 
@@ -227,7 +227,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthOSSAdapter::Login(FAuthLogin::Params&& Par
 					// Sanity check UserId
 					if (!UserId.IsValid())
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::Login][%s] Failure: Userid was invalid."), *GetSubsystem().GetSubsystemName().ToString());
+						UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::Login][%ls] Failure: Userid was invalid.", *GetSubsystem().GetSubsystemName().ToString());
 						Op->SetError(Errors::Unknown());
 					}
 					else
@@ -240,7 +240,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthOSSAdapter::Login(FAuthLogin::Params&& Par
 				}
 				else
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::Login][%s] Failure: Failed to login to OSSv1 identity interface. Error %s"), *GetSubsystem().GetSubsystemName().ToString(), *Error);
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::Login][%ls] Failure: Failed to login to OSSv1 identity interface. Error %ls", *GetSubsystem().GetSubsystemName().ToString(), *Error);
 					FOnlineError V2Error = Errors::Unknown(); // TODO: V1 to V2 error conversion/error from string conversion
 					Op->SetError(MoveTemp(V2Error));
 				}
@@ -281,7 +281,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthOSSAdapter::Login(FAuthLogin::Params&& Par
 			{
 				if (!bWasSuccessful)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::Login][%s] Failed to logout account [%s]."), *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
+					UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::Login][%ls] Failed to logout account [%ls].", *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
 				}
 				Promise.EmplaceValue();
 			});
@@ -300,7 +300,7 @@ TOnlineAsyncOpHandle<FAuthLogin> FAuthOSSAdapter::Login(FAuthLogin::Params&& Par
 		AccountInfoOSSAdapter->LoginStatus = ELoginStatus::LoggedIn;
 		AccountInfoRegistryOSSAdapter.Register(AccountInfoOSSAdapter);
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FAuthOSSAdapter::Login][%s] Successfully logged in as [%s]"), *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
+		UE_LOGF(LogOnlineServices, Log, "[FAuthOSSAdapter::Login][%ls] Successfully logged in as [%ls]", *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
 		OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoOSSAdapter, AccountInfoOSSAdapter->LoginStatus });
 
 		InAsyncOp.SetResult(FAuthLogin::Result{ AccountInfoOSSAdapter });
@@ -341,7 +341,7 @@ TOnlineAsyncOpHandle<FAuthLogout> FAuthOSSAdapter::Logout(FAuthLogout::Params&& 
 		{
 			if (!bWasSuccessful)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::Logout][%s] Failed to logout account [%s]."), *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
+				UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::Logout][%ls] Failed to logout account [%ls].", *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
 			}
 			Promise.EmplaceValue();
 		});
@@ -354,7 +354,7 @@ TOnlineAsyncOpHandle<FAuthLogout> FAuthOSSAdapter::Logout(FAuthLogout::Params&& 
 	{
 		const TSharedRef<FAccountInfoOSSAdapter>& AccountInfoOSSAdapter = GetOpDataChecked<TSharedRef<FAccountInfoOSSAdapter>>(InAsyncOp, UE_ONLINE_AUTH_OSS_ADAPTER_KEY_NAME_ACCOUNT_INFO);
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FAuthOSSAdapter::Logout][%s] Successfully logged out [%s]"), *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
+		UE_LOGF(LogOnlineServices, Log, "[FAuthOSSAdapter::Logout][%ls] Successfully logged out [%ls]", *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId));
 		AccountInfoOSSAdapter->LoginStatus = ELoginStatus::NotLoggedIn;
 		OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoOSSAdapter, AccountInfoOSSAdapter->LoginStatus });
 		AccountInfoRegistryOSSAdapter.Unregister(AccountInfoOSSAdapter->AccountId);
@@ -470,7 +470,7 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthOSSAdapter::QueryExternal
 							}
 							else
 							{
-								UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::QueryExternalAuthToken][%s] Failed: Token string not found."), *GetSubsystem().GetSubsystemName().ToString());
+								UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::QueryExternalAuthToken][%ls] Failed: Token string not found.", *GetSubsystem().GetSubsystemName().ToString());
 								Op->SetError(Errors::Unknown());
 								Promise.EmplaceValue();
 							}
@@ -484,7 +484,7 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthOSSAdapter::QueryExternal
 							}
 							else
 							{
-								UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::QueryExternalAuthToken][%s] Failed: Token binary data not found."), *GetSubsystem().GetSubsystemName().ToString());
+								UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::QueryExternalAuthToken][%ls] Failed: Token binary data not found.", *GetSubsystem().GetSubsystemName().ToString());
 								Op->SetError(Errors::Unknown());
 								Promise.EmplaceValue();
 							}
@@ -498,7 +498,7 @@ TOnlineAsyncOpHandle<FAuthQueryExternalAuthToken> FAuthOSSAdapter::QueryExternal
 					}
 					else
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::QueryExternalAuthToken][%s] GetLinkedAccountAuthToken failed."), *GetSubsystem().GetSubsystemName().ToString());
+						UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::QueryExternalAuthToken][%ls] GetLinkedAccountAuthToken failed.", *GetSubsystem().GetSubsystemName().ToString());
 						Op->SetError(Errors::Unknown());
 						Promise.EmplaceValue();
 					}
@@ -624,7 +624,7 @@ TOnlineAsyncOpHandle<FAuthHandleLoginStatusChangedImpl> FAuthOSSAdapter::HandleL
 		// Don't send duplicate notification during login
 		if (AccountInfoOSSAdapter->LoginStatus == Params.NewLoginStatus)
 		{
-			UE_LOG(LogOnlineServices, Log, TEXT("[FAuthOSSAdapter::HandleLoginStatusChangedImplOp][%s] Login status has not changed. Ignoring event. [%s] Current Status: %s"),
+			UE_LOGF(LogOnlineServices, Log, "[FAuthOSSAdapter::HandleLoginStatusChangedImplOp][%ls] Login status has not changed. Ignoring event. [%ls] Current Status: %ls",
 				*GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId), *ToLogString(Params.NewLoginStatus));
 			InAsyncOp.SetResult(FAuthHandleLoginStatusChangedImpl::Result{});
 			return;
@@ -639,7 +639,7 @@ TOnlineAsyncOpHandle<FAuthHandleLoginStatusChangedImpl> FAuthOSSAdapter::HandleL
 		const FAuthHandleLoginStatusChangedImpl::Params& Params = InAsyncOp.GetParams();
 		const TSharedRef<FAccountInfoOSSAdapter>& AccountInfoOSSAdapter = GetOpDataChecked<TSharedRef<FAccountInfoOSSAdapter>>(InAsyncOp, UE_ONLINE_AUTH_OSS_ADAPTER_KEY_NAME_ACCOUNT_INFO);
 
-		UE_LOG(LogOnlineServices, Log, TEXT("[FAuthOSSAdapter::HandleLoginStatusChangedImplOp][%s] Login status changed for account [%s]: %s => %s."),
+		UE_LOGF(LogOnlineServices, Log, "[FAuthOSSAdapter::HandleLoginStatusChangedImplOp][%ls] Login status changed for account [%ls]: %ls => %ls.",
 			*GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter->AccountId), *ToLogString(AccountInfoOSSAdapter->LoginStatus), *ToLogString(Params.NewLoginStatus));
 		AccountInfoOSSAdapter->LoginStatus = Params.NewLoginStatus;
 		OnAuthLoginStatusChangedEvent.Broadcast(FAuthLoginStatusChanged{ AccountInfoOSSAdapter, AccountInfoOSSAdapter->LoginStatus });
@@ -670,7 +670,7 @@ bool FAuthOSSAdapter::PopulateAttributes(FAccountInfoOSSAdapter& AccountInfoOSSA
 		}
 	}
 
-	UE_LOG(LogOnlineServices, Warning, TEXT("[FAuthOSSAdapter::Login][%s] Failure: Failed to find UserOnlineAccount for account %s"), *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter.AccountId));
+	UE_LOGF(LogOnlineServices, Warning, "[FAuthOSSAdapter::Login][%ls] Failure: Failed to find UserOnlineAccount for account %ls", *GetSubsystem().GetSubsystemName().ToString(), *ToLogString(AccountInfoOSSAdapter.AccountId));
 
 	return false;
 }

@@ -145,7 +145,7 @@ void UE::PSDImporterEditor::FPSDLayerCustomization::CustomizeHeader(TSharedRef<I
 			}
 			else
 			{
-				UE_LOG(LogPSDImporterEditor, Warning, TEXT("ThumbnailMaterial could not be loaded from path: '%s'"), *ThumbnailMaterialPath.ToString());
+				UE_LOGF(LogPSDImporterEditor, Warning, "ThumbnailMaterial could not be loaded from path: '%ls'", *ThumbnailMaterialPath.ToString());
 			}
 		}
 

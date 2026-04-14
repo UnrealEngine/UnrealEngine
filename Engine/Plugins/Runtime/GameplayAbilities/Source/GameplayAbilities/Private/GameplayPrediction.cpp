@@ -470,7 +470,7 @@ FScopedPredictionWindow::FScopedPredictionWindow(UAbilitySystemComponent* InAbil
 					{
 						if (PassedInKey.Current == BaseKey || PassedInKey.Base == BaseKey)
 						{
-							UE_LOG(LogPredictionKey, Verbose, TEXT("Sent key %s with %s to confirm BaseKey %d"), *PassedInKey.ToString(), *Function->GetName(), BaseKey);
+							UE_LOGF(LogPredictionKey, Verbose, "Sent key %ls with %ls to confirm BaseKey %d", *PassedInKey.ToString(), *Function->GetName(), BaseKey);
 							DebugBaseKeyOfChain.Reset();
 							break;
 						}
@@ -495,10 +495,10 @@ FScopedPredictionWindow::~FScopedPredictionWindow()
 				const bool bIsBound = BoundDelegates->RejectedDelegates.Num() > 0 || BoundDelegates->CaughtUpDelegates.Num() > 0;
 
 				// If you get this log, you can set a breakpoint here and inspect the Delegates to see what it's bound to and therefore what code is at fault (the binding code, or the code that never sends the key to the server). 
-				UE_CLOG(bIsBound, LogPredictionKey, Warning, TEXT("No key based off PredictionKey %d was communicated to the server during ScopedPredictionWindow. The PredictionKey has bound callbacks that can never be called (leak)."), BaseKey);
+				UE_CLOGF(bIsBound, LogPredictionKey, Warning, "No key based off PredictionKey %d was communicated to the server during ScopedPredictionWindow. The PredictionKey has bound callbacks that can never be called (leak).", BaseKey);
 
 				// If you get this log, you can check the call stack to see where this FScopedPredictionWindow originated from, and why it would be creating an entry in the FPredictionKeyDelegates without any bindings to it.
-				UE_CLOG(!bIsBound, LogPredictionKey, Warning, TEXT("No key based off PredictionKey %d was communicated to the server during ScopedPredictionWindow. The PredictionKey is not bound, but has leaked an entry in FPredictionKeyDelegates."), BaseKey);
+				UE_CLOGF(!bIsBound, LogPredictionKey, Warning, "No key based off PredictionKey %d was communicated to the server during ScopedPredictionWindow. The PredictionKey is not bound, but has leaked an entry in FPredictionKeyDelegates.", BaseKey);
 			}
 		}
 		
@@ -523,13 +523,13 @@ FScopedPredictionWindow::~FScopedPredictionWindow()
 				const bool bAllowAckServerInitiatedKey = UE::AbilitySystem::Private::CVarReplicateServerKeysAsAcknowledgedValue > 0;
 				if (!bServerInitiatedKey || bAllowAckServerInitiatedKey)
 				{
-					UE_CLOG(bServerInitiatedKey, LogAbilitySystem, Warning, TEXT("Replicating Server Initiated PredictionKey %s (this may stomp a client key leaving it unack'd). See CVarReplicateServerKeysAsAcknowledged"), *OwnerPtr->ScopedPredictionKey.ToString());
+					UE_CLOGF(bServerInitiatedKey, LogAbilitySystem, Warning, "Replicating Server Initiated PredictionKey %ls (this may stomp a client key leaving it unack'd). See CVarReplicateServerKeysAsAcknowledged", *OwnerPtr->ScopedPredictionKey.ToString());
 					UE_VLOG_UELOG(OwnerPtr->GetOwnerActor(), LogPredictionKey, Verbose, TEXT("Server: ReplicatePredictionKey %s"), *OwnerPtr->ScopedPredictionKey.ToString());
 					OwnerPtr->ReplicatedPredictionKeyMap.ReplicatePredictionKey(OwnerPtr->ScopedPredictionKey);
 				}
 				else
 				{
-					UE_LOG(LogAbilitySystem, Verbose, TEXT("Server: NOT replicating PredictionKey %s due to being server initiated. See CVarReplicateServerKeysAsAcknowledged."), *OwnerPtr->ScopedPredictionKey.ToString());
+					UE_LOGF(LogAbilitySystem, Verbose, "Server: NOT replicating PredictionKey %ls due to being server initiated. See CVarReplicateServerKeysAsAcknowledged.", *OwnerPtr->ScopedPredictionKey.ToString());
 				}
 			}
 		}
@@ -557,7 +557,7 @@ FScopedDiscardPredictions::FScopedDiscardPredictions(UAbilitySystemComponent* Ab
 		else
 		{
 			// Warn here because we're using a behavior that explicitly says Accept or Reject this key, and we could be using a CVar that doesn't behave as the user expects (hopefully this will be removed when fix the behavior and remove this CVar).
-			UE_CLOG(!GIsAutomationTesting && (UE::AbilitySystem::Private::CVarDependentChainBehaviorValue != 3), LogPredictionKey, Warning, TEXT("%hs using EGasPredictionKeyResult = %d (which is != EGasPredicitonKeyResult::SilentlyDrop) with CVarDependentChainBehavior not set to proper value."), __func__, static_cast<int>(HowToHandlePredictions));
+			UE_CLOGF(!GIsAutomationTesting && (UE::AbilitySystem::Private::CVarDependentChainBehaviorValue != 3), LogPredictionKey, Warning, "%s using EGasPredictionKeyResult = %d (which is != EGasPredicitonKeyResult::SilentlyDrop) with CVarDependentChainBehavior not set to proper value.", __func__, static_cast<int>(HowToHandlePredictions));
 			AbilitySystemComponent->ScopedPredictionKey.GenerateDependentPredictionKey();
 			BaseKeyToAck = AbilitySystemComponent->ScopedPredictionKey;
 		}
@@ -573,17 +573,17 @@ FScopedDiscardPredictions::~FScopedDiscardPredictions()
 		{
 			if (PredictionKeyChainResult == EGasPredictionKeyResult::Accept)
 			{
-				UE_LOG(LogPredictionKey, Verbose, TEXT("%hs Accepting chain ending with %s"), __func__, *BaseKeyToAck.ToString());
+				UE_LOGF(LogPredictionKey, Verbose, "%s Accepting chain ending with %ls", __func__, *BaseKeyToAck.ToString());
 				FPredictionKeyDelegates::CatchUpTo(BaseKeyToAck.Current);
 			}
 			else if (PredictionKeyChainResult == EGasPredictionKeyResult::Reject)
 			{
-				UE_LOG(LogPredictionKey, Verbose, TEXT("%hs Rejecting chain starting with %s"), __func__, *BaseKeyToAck.ToString());
+				UE_LOGF(LogPredictionKey, Verbose, "%s Rejecting chain starting with %ls", __func__, *BaseKeyToAck.ToString());
 				FPredictionKeyDelegates::Reject(BaseKeyToAck.Current);
 			}
 			else
 			{
-				UE_LOG(LogPredictionKey, Error, TEXT("%hs had a valid BaseKeyToAck (%s) but we were configured to Drop the Key (it should have been invalid)"), __func__, *BaseKeyToAck.ToString());
+				UE_LOGF(LogPredictionKey, Error, "%s had a valid BaseKeyToAck (%ls) but we were configured to Drop the Key (it should have been invalid)", __func__, *BaseKeyToAck.ToString());
 			}
 		}
 	}
@@ -599,14 +599,14 @@ void FReplicatedPredictionKeyItem::OnRep(const FReplicatedPredictionKeyMap& InAr
 	ABILITY_LOG(Verbose, TEXT("FReplicatedPredictionKeyItem::OnRep %s"), *PredictionKey.ToString());
 	if (!UE_LOG_ACTIVE(LogAbilitySystem, Verbose))
 	{
-		UE_LOG(LogPredictionKey, Verbose, TEXT("FReplicatedPredictionKeyItem::OnRep %s"), *PredictionKey.ToString());
+		UE_LOGF(LogPredictionKey, Verbose, "FReplicatedPredictionKeyItem::OnRep %ls", *PredictionKey.ToString());
 	}
 
 	// We should only run catch-up logic to locally predicted keys.  Otherwise, there will eventually be a case where the server
 	// initiates a key that matches a local value.  Then we catch-up to a local value, even though the server was not specifically acknowledging it.
 	if (PredictionKey.bIsServerInitiated)
 	{
-		UE_LOG(LogPredictionKey, Warning, TEXT("FReplicatedPredictionKeyItem::OnRep received Server Initiated Key %s (which likely stomped a local key due to keymap hash collisions). This shouldn't happen if CVarReplicateServerKeysAsAcknowledged is 0."), *PredictionKey.ToString());
+		UE_LOGF(LogPredictionKey, Warning, "FReplicatedPredictionKeyItem::OnRep received Server Initiated Key %ls (which likely stomped a local key due to keymap hash collisions). This shouldn't happen if CVarReplicateServerKeysAsAcknowledged is 0.", *PredictionKey.ToString());
 		return;
 	}
 
@@ -662,7 +662,7 @@ void FReplicatedPredictionKeyItem::OnRep(const FReplicatedPredictionKeyMap& InAr
 
 			// We don't want to be creating these FPredictionKeys that aren't sent to the server.  We should warn the user that they need to accept/reject them based on their own logic.
 			const FPredictionKey& ExistingKeyInSlot = InArray.PredictionKeys[KeyIndex].PredictionKey;
-			UE_LOG(LogPredictionKey, Warning, TEXT("UnAck'd PredictionKey %d in DelegateMap while OnRep %s. This indicates keychains are created w/o being sent to & ack'd by the server. Last ack'd key in that slot was %s."), Key, *PredictionKey.ToString(), *ExistingKeyInSlot.ToString());
+			UE_LOGF(LogPredictionKey, Warning, "UnAck'd PredictionKey %d in DelegateMap while OnRep %ls. This indicates keychains are created w/o being sent to & ack'd by the server. Last ack'd key in that slot was %ls.", Key, *PredictionKey.ToString(), *ExistingKeyInSlot.ToString());
 			
 			if (CVarStaleKeyBehaviorValue == 0)
 			{

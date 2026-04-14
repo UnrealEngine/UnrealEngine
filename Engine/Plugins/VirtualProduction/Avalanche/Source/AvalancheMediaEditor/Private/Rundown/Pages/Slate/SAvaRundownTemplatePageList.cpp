@@ -421,7 +421,7 @@ public:
 
 	virtual void Serialize(const TCHAR* InText, ELogVerbosity::Type InVerbosity, const class FName& InCategory) override
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("%s: %s"), ContextName, InText);
+		UE_LOGF(LogAvaRundown, Error, "%ls: %ls", ContextName, InText);
 	}
 };
 

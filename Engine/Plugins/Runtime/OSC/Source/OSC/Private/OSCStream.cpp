@@ -51,7 +51,7 @@ namespace UE::OSC
 		uint8 Temp;
 		if (Read(&Temp, 1) > 0)
 		{
-			UE_CLOG(Temp > 0x7F, LogOSC, Warning, TEXT("Non-ANSI character '%u' written to OSCStream"), Temp);
+			UE_CLOGF(Temp > 0x7F, LogOSC, Warning, "Non-ANSI character '%u' written to OSCStream", Temp);
 			return (TCHAR)Temp;
 		}
 
@@ -61,7 +61,7 @@ namespace UE::OSC
 	void FStream::WriteChar(TCHAR Char)
 	{
 		const uint32 Temp = FChar::ToUnsigned(Char);
-		UE_CLOG(Temp > 0x7F, LogOSC, Warning, TEXT("Non-ANSI character '%u' written to OSCStream"), Temp);
+		UE_CLOGF(Temp > 0x7F, LogOSC, Warning, "Non-ANSI character '%u' written to OSCStream", Temp);
 		const uint8 Temp8 = (uint8)Temp;
 		Write(&Temp8, 1);
 	}
@@ -148,7 +148,7 @@ namespace UE::OSC
 
 		if (HasReachedEnd() && Data.Last() != '\0')
 		{
-			UE_LOG(LogOSC, Error, TEXT("Invalid string when reading OSCStream: Null terminator '\0' not found"));
+			UE_LOGF(LogOSC, Error, "Invalid string when reading OSCStream: Null terminator '\0' not found");
 			return FString();
 		}
 

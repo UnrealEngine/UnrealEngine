@@ -16,13 +16,13 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 {
 	if (!InParams.MediaStream)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
 	if (!InParams.Source)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Source Object in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Source Object in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -30,7 +30,7 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 
 	if (!MediaPlaylist)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Playlist in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Playlist in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -50,7 +50,7 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 
 	if (!InParams.bCanOpenSource)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Cannot create new player at the moment in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Cannot create new player at the moment in FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -58,7 +58,7 @@ UMediaPlayer* FMediaStreamMediaPlaylistHandler::CreateOrUpdatePlayer(const FMedi
 
 	if (!MediaPlayer->OpenPlaylist(MediaPlaylist))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Unable to create player for Media Playlist in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Unable to create player for Media Playlist in FMediaStreamMediaSourceHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 

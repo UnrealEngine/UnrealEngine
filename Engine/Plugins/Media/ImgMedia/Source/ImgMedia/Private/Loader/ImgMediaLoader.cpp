@@ -58,7 +58,7 @@ namespace ImgMediaLoader
 		if (InOutSequenceDim != InNewDim)
 		{
 			// This means that image sequence has inconsistent dimension and user needs to be made aware.
-			UE_LOG(LogImgMedia, Warning, TEXT("Image sequence has inconsistent dimensions. The original sequence dimension (%dx%d) is changed to the new dimension (%dx%d)."),
+			UE_LOGF(LogImgMedia, Warning, "Image sequence has inconsistent dimensions. The original sequence dimension (%dx%d) is changed to the new dimension (%dx%d).",
 				InOutSequenceDim.X, InOutSequenceDim.Y, InNewDim.X, InNewDim.Y);
 
 			InOutSequenceDim = InNewDim;
@@ -206,13 +206,13 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	QueuedSampleFetch.LastTimeStamp.SetTimeAndIndexValue(FTimespan::Zero(), 0);
 	QueuedSampleFetch.LastDuration = FTimespan::Zero();
 
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Created"), this);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Created", this);
 }
 
 
 FImgMediaLoader::~FImgMediaLoader()
 {
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Destroyed"), this);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Destroyed", this);
 
 	// clean up work item pool
 	for (auto Work : WorkPool)
@@ -276,7 +276,7 @@ const FString& FImgMediaLoader::GetImagePath(int32 FrameNumber, int32 MipLevel) 
 	if ((MipLevel < 0) || (MipLevel >= ImagePaths.Num() ||
 		(FrameNumber < 0) || (FrameNumber >= ImagePaths[MipLevel].Num())))
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("Loader %p: GetImagePath has wrong parameters, FrameNumber:%d MipLevel:%d."),
+		UE_LOGF(LogImgMedia, Error, "Loader %p: GetImagePath has wrong parameters, FrameNumber:%d MipLevel:%d.",
 			this, FrameNumber, MipLevel);
 		static FString EmptyString(TEXT(""));
 		return EmptyString;
@@ -678,7 +678,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 	{
 		UE_CALL_ONCE([ImagePath = GetImagePath(0, 0)]
 			{
-				UE_LOG(LogImgMedia, Display, TEXT("No upscaling for sequence without mips: %s"), *ImagePath);
+				UE_LOGF(LogImgMedia, Display, "No upscaling for sequence without mips: %ls", *ImagePath);
 			});
 	}
 
@@ -702,7 +702,7 @@ IQueuedWork* FImgMediaLoader::GetWork()
 void FImgMediaLoader::Initialize(const FString& SequencePath, const FFrameRate& FrameRateOverride,
 	bool Loop, bool bIsSequencerEnvironment)
 {
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Initializing with %s (FrameRateOverride = %s, Loop = %i)"),
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Initializing with %ls (FrameRateOverride = %ls, Loop = %i)",
 		this,
 		*SequencePath,
 		*FrameRateOverride.ToPrettyText().ToString(),
@@ -737,11 +737,11 @@ bool FImgMediaLoader::RequestFrame(int32 FrameNumber, float PlayRate, bool Loop)
 		// Make sure we call the reader even if we do no update - just in case it does anything
 		Reader->OnTick();
 
-		UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Skipping frame %i for time %s last %d"), this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")), LastRequestedFrame);
+		UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Skipping frame %i for time %ls last %d", this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")), LastRequestedFrame);
 		return false;
 	}
 
-	UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Requesting frame %i for time %s"), this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")));
+	UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Requesting frame %i for time %ls", this, FrameNumber, *FrameNumberToTime(FrameNumber).ToString(TEXT("%h:%m:%s.%t")));
 
 	Update(FrameNumber, PlayRate, Loop);
 	LastRequestedFrame = FrameNumber;
@@ -764,7 +764,7 @@ void FImgMediaLoader::HandleGlobalCacheFrameEviction()
 			RetryCount++;
 			if (RetryCount > 1)
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("Reloading frames. The global cache may be too small."));
+				UE_LOGF(LogImgMedia, Error, "Reloading frames. The global cache may be too small.");
 				LastRequestedFrame = INDEX_NONE;
 				RetryCount = 0;
 			}
@@ -806,7 +806,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	FindFiles(SequencePath, FoundPaths);
 	if (FoundPaths.Num() == 0)
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("The directory %s does not contain any image files"), *SequencePath);
+		UE_LOGF(LogImgMedia, Error, "The directory %ls does not contain any image files", *SequencePath);
 		return false;
 	}
 	ImagePaths.Emplace(FoundPaths);
@@ -828,7 +828,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		// Differentiate between Uncompressed exr and the rest.
 		Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0], LayerName);
 #else
-		UE_LOG(LogImgMedia, Error, TEXT("EXR image sequences are currently supported on macOS and Windows only"));
+		UE_LOGF(LogImgMedia, Error, "EXR image sequences are currently supported on macOS and Windows only");
 		return false;
 #endif
 	}
@@ -847,7 +847,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	
 	if (Reader.IsValid() == false)
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("Reader is not valid for file %s."), *ImagePaths[0][0]);
+		UE_LOGF(LogImgMedia, Error, "Reader is not valid for file %ls.", *ImagePaths[0][0]);
 		return false;
 	}
 
@@ -883,20 +883,20 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		}
 		else if (!Reader->GetFrameInfo(ImagePaths[0][0], FirstFrameInfo))
 		{
-			UE_LOG(LogImgMedia, Error, TEXT("Failed to get frame information from first image in %s"), *SequencePath);
+			UE_LOGF(LogImgMedia, Error, "Failed to get frame information from first image in %ls", *SequencePath);
 			return false;
 		}
 	}
 	
 	if (FirstFrameInfo.UncompressedSize == 0)
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("The first image in sequence %s does not have a valid frame size"), *SequencePath);
+		UE_LOGF(LogImgMedia, Error, "The first image in sequence %ls does not have a valid frame size", *SequencePath);
 		return false;
 	}
 
 	if (FirstFrameInfo.Dim.GetMin() <= 0)
 	{
-		UE_LOG(LogImgMedia, Error, TEXT("The first image in sequence %s does not have a valid dimension"), *SequencePath);
+		UE_LOGF(LogImgMedia, Error, "The first image in sequence %ls does not have a valid dimension", *SequencePath);
 		return false;
 	}
 
@@ -1034,7 +1034,7 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 	TArray<FString> FoundFiles;
 	IFileManager::Get().FindFiles(FoundFiles, *SequencePath, TEXT("*"));
 
-	UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Found %i image files in %s"), this, FoundFiles.Num(), *SequencePath);
+	UE_LOGF(LogImgMedia, Verbose, "Loader %p: Found %i image files in %ls", this, FoundFiles.Num(), *SequencePath);
 
 	// Same list of extensions as FGenericImgMediaReader::GetFrameInfoFromImage() with the addition of exr & dds
 	TSet<FString> SupportedImageFileExtensions = { TEXT("exr"), TEXT("jpg"), TEXT("jpeg"), TEXT("png"), TEXT("bmp"), TEXT("dds") };
@@ -1089,9 +1089,8 @@ void FImgMediaLoader::FindFiles(const FString& SequencePath, TArray<FString>& Ou
 				}
 				else
 				{
-					UE_LOG(LogImgMedia, Warning,
-						TEXT("Loader %p, sequence \"%s\": Ignoring large frame gap (%d frames) from frame %d to %d.")
-						TEXT(" If this is expected, adjust cvar \"ImgMedia.MaxFrameSequenceGap\" (current: %d) accordingly."),
+					UE_LOGF(LogImgMedia, Warning,
+						"Loader %p, sequence \"%ls\": Ignoring large frame gap (%d frames) from frame %d to %d." " If this is expected, adjust cvar \"ImgMedia.MaxFrameSequenceGap\" (current: %d) accordingly.",
 						this, *SequencePath, SequenceGap, LastIndex, ThisIndex, MaxSequenceGap);
 				}
 			}
@@ -1169,7 +1168,7 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 			// Make sure we have the same number of mip files over all levels.
 			if (MipFiles.Num() != GetNumImages())
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("Loader %p: Found %d images, expected %d, for %s"),
+				UE_LOGF(LogImgMedia, Error, "Loader %p: Found %d images, expected %d, for %ls",
 					this, MipFiles.Num(), GetNumImages(), *MipDir);
 				break;
 			}
@@ -1177,7 +1176,7 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 			// Make sure we don't have too many levels.
 			if (ImagePaths.Num() >= MAX_MIPMAP_LEVELS)
 			{
-				UE_LOG(LogImgMedia, Error, TEXT("Loader %p: Found too many mipmap levels (max:%d) for %s"),
+				UE_LOGF(LogImgMedia, Error, "Loader %p: Found too many mipmap levels (max:%d) for %ls",
 					this, MAX_MIPMAP_LEVELS, *MipDir);
 				break;
 			}
@@ -1189,7 +1188,7 @@ void FImgMediaLoader::FindMips(const FString& SequencePath)
 
 	if (ImagePaths.Num() > 1)
 	{
-		UE_CALL_ONCE([&] { UE_LOG(LogImgMedia, Warning, TEXT("Loading mips from separate folders will be deprecated soon (%s). Please prefer using TMV, EXR or DDS with mip levels."), *SequencePath) });
+		UE_CALL_ONCE([&] { UE_LOGF(LogImgMedia, Warning, "Loading mips from separate folders will be deprecated soon (%ls). Please prefer using TMV, EXR or DDS with mip levels.", *SequencePath) });
 	}
 }
 
@@ -1342,7 +1341,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 
 		if (!FramesToLoad.Contains(FrameNumber))
 		{
-			UE_LOG(LogImgMedia, Verbose, TEXT("Loader %p: Removed Frame %i"), this, FrameNumber);
+			UE_LOGF(LogImgMedia, Verbose, "Loader %p: Removed Frame %i", this, FrameNumber);
 			QueuedFrameNumbers.RemoveAtSwap(Idx);
 			Reader->CancelFrame(FrameNumber);
 
@@ -1387,7 +1386,7 @@ void FImgMediaLoader::Update(int32 PlayHeadFrame, float PlayRate, bool Loop)
 
 			if (NeedFrame)
 			{
-				UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Invalidating frame %i at playhead %i due to missing mips or tiles."), this, FrameNumber, PlayHeadFrame);
+				UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Invalidating frame %i at playhead %i due to missing mips or tiles.", this, FrameNumber, PlayHeadFrame);
 			}
 		}
 
@@ -1509,7 +1508,7 @@ void FImgMediaLoader::AddFrameToCache(int32 FrameNumber, const TSharedPtr<FImgMe
 {
 	if (Frame.IsValid())
 	{
-		UE_LOG(LogImgMedia, VeryVerbose, TEXT("Loader %p: Loaded frame %i"), this, FrameNumber);
+		UE_LOGF(LogImgMedia, VeryVerbose, "Loader %p: Loaded frame %i", this, FrameNumber);
 		if (UseGlobalCache)
 		{
 			const TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe>* ExistingFrame;

@@ -23,7 +23,7 @@ void FUserContextsManagerXbl::CreateGDKContext(FGDKUserHandle GDKUser)
 	HRESULT Result = XUserGetId(GDKUser, &XUID);
 	if (Result != S_OK)
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Failed with error %s"), __FUNCTION__, *Errors::InvalidParams().GetLogString());
+		UE_LOGF(LogOnlineServices, Error, "[%s]: Failed with error %ls", __FUNCTION__, *Errors::InvalidParams().GetLogString());
 		return;
 	}
 	FScopeLock ScopeLock(&GDKContextsLock);
@@ -42,7 +42,7 @@ void FUserContextsManagerXbl::CreateGDKContext(FGDKUserHandle GDKUser)
 			// register for device presence updates. Things like online/offline status, playing on xbox/pc
 			auto DevicePresenceChangedHandler = [](void* Context, uint64_t XUID, XblPresenceDeviceType deviceType, bool IsUserLoggedOnDevice)
 				{
-					UE_LOG(LogOnlineServices,Verbose, TEXT("Received DevicePresenceChanged Event Player:%d DeviceType:%d IsUserLoggedIn:%d"), XUID, deviceType, IsUserLoggedOnDevice);
+					UE_LOGF(LogOnlineServices,Verbose, "Received DevicePresenceChanged Event Player:%d DeviceType:%d IsUserLoggedIn:%d", XUID, deviceType, IsUserLoggedOnDevice);
 
 					FOnlineServicesXbl* Service = reinterpret_cast<FOnlineServicesXbl*>(Context);
 					
@@ -60,7 +60,7 @@ void FUserContextsManagerXbl::CreateGDKContext(FGDKUserHandle GDKUser)
 			//register for title Presence, things like rich presence
 			auto TitlePresenceChangedHandler = [](void* Context, uint64 XUID, uint32 InTitleId, XblPresenceTitleState InTitleState)
 				{
-					UE_LOG(LogOnlineServices, Verbose, TEXT("Received TitlePresenceChanged Event Player: %d TitleId: %u TitleState:%d"), XUID, InTitleId, InTitleState);
+					UE_LOGF(LogOnlineServices, Verbose, "Received TitlePresenceChanged Event Player: %d TitleId: %u TitleState:%d", XUID, InTitleId, InTitleState);
 
 					FOnlineServicesXbl* Service = reinterpret_cast<FOnlineServicesXbl*>(Context);
 
@@ -135,12 +135,12 @@ void FUserContextsManagerXbl::CreateGDKContext(FGDKUserHandle GDKUser)
 		else
 		{
 			FOnlineError Error = Errors::FromHRESULT(Result);
-			UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Context creation failed %s"), __FUNCTION__, *Error.GetLogString());
+			UE_LOGF(LogOnlineServices, Error, "[%s]: Context creation failed %ls", __FUNCTION__, *Error.GetLogString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Failed to create context %s"), __FUNCTION__, *Errors::InvalidUser().GetLogString());
+		UE_LOGF(LogOnlineServices, Error, "[%s]: Failed to create context %ls", __FUNCTION__, *Errors::InvalidUser().GetLogString());
 	}
 }
 
@@ -151,7 +151,7 @@ void FUserContextsManagerXbl::DeleteGDKContext(FGDKUserHandle GDKUser)
 	uint64_t XUID;
 	if (FAILED(XUserGetId(GDKUser, &XUID)))
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Error %s"), __FUNCTION__, *Errors::InvalidUser().GetLogString());
+		UE_LOGF(LogOnlineServices, Error, "[%s]: Error %ls", __FUNCTION__, *Errors::InvalidUser().GetLogString());
 		return;
 	}
 
@@ -194,7 +194,7 @@ FGDKContextHandle FUserContextsManagerXbl::GetGDKContext(FPlatformUserId UserId)
 	FGDKUserHandle UserHandle = IGDKRuntimeModule::Get().GetUserHandleByPlatformId(UserId);
 	if (!UserHandle)
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: There is no GDKContext for the user id"), __FUNCTION__);
+		UE_LOGF(LogOnlineServices, Error, "[%s]: There is no GDKContext for the user id", __FUNCTION__);
 		return FGDKContextHandle();
 	}
 	return GetGDKContext(UserHandle);
@@ -210,7 +210,7 @@ FGDKContextHandle FUserContextsManagerXbl::GetGDKContext(uint64 XUID)
 		check(GDKContextInfoPtr->Handle.IsValid());
 		return GDKContextInfoPtr->Handle;
 	}
-	UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: There is no GDKContext for user this XUID - maybe user has already signed out"), __FUNCTION__);
+	UE_LOGF(LogOnlineServices, Warning, "[%s]: There is no GDKContext for user this XUID - maybe user has already signed out", __FUNCTION__);
 
 	return FGDKContextHandle();
 }
@@ -220,7 +220,7 @@ FGDKContextHandle FUserContextsManagerXbl::GetGDKContext(FGDKUserHandle GDKUser)
 {
 	if (!GDKUser.IsValid())
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: Falied to get GDKContexthandle Error %s"), __FUNCTION__, *Errors::InvalidParams().GetLogString());
+		UE_LOGF(LogOnlineServices, Error, "[%s]: Falied to get GDKContexthandle Error %ls", __FUNCTION__, *Errors::InvalidParams().GetLogString());
 		return FGDKContextHandle();
 	}
 
@@ -228,7 +228,7 @@ FGDKContextHandle FUserContextsManagerXbl::GetGDKContext(FGDKUserHandle GDKUser)
 	HRESULT Result = XUserGetId(GDKUser, &UserId);
 	if (Result != S_OK)
 	{
-		UE_LOG(LogOnlineServices, Error, TEXT("[%hs]: There is no GDKContext for user XUID"), __FUNCTION__ );
+		UE_LOGF(LogOnlineServices, Error, "[%s]: There is no GDKContext for user XUID", __FUNCTION__ );
 		return FGDKContextHandle();
 	}
 

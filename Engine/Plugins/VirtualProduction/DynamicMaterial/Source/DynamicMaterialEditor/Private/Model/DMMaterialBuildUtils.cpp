@@ -95,7 +95,7 @@ UMaterialExpression* FDMMaterialBuildUtils::CreateExpressionParameter(TSubclassO
 				// Error - fall back to hidden group
 				if (!BuildState.GetPreviewObject())
 				{
-					UE_LOG(LogDynamicMaterialEditor, Error, TEXT("Missing property for group type."));
+					UE_LOGF(LogDynamicMaterialEditor, Error, "Missing property for group type.");
 				}
 
 				// Fall through

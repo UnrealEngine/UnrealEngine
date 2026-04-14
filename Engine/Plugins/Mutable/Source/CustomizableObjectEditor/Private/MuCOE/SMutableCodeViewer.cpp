@@ -1394,8 +1394,8 @@ void SMutableCodeViewer::GenerateElement(const int32& InStateIndex, UE::Mutable:
 		}
 		else
 		{
-			UE_LOG(LogMutable, Error, TEXT("An already processed operation is being re-processed in order to generate a tree row. "
-							"ParentAddress : %u , ChildAddress : %u , ChildIndex : %u "), ParentAddress, ChildAddress, ChildIndex);
+			UE_LOGF(LogMutable, Error, "An already processed operation is being re-processed in order to generate a tree row. "
+							"ParentAddress : %u , ChildAddress : %u , ChildIndex : %u ", ParentAddress, ChildAddress, ChildIndex);
 		}
 	};
 	

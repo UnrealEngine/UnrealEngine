@@ -171,12 +171,12 @@ public:
 				*Property->GetName(), *Property->GetCPPType());
 			if ((static_cast<uint8>(Flags) & static_cast<uint8>(EVisitorStackElementFlags::RequireAllProperties)) == 0)
 			{
-				UE_LOG(LogJson, Warning, TEXT("%s"), *Message);
+				UE_LOGF(LogJson, Warning, "%ls", *Message);
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogJson, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogJson, Error, "%ls", *Message);
 				return false;
 			}
 		}

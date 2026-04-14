@@ -176,12 +176,12 @@ void FPixWinPluginModule::StartupModule()
 
 		FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FPixWinPluginModule::OnPostEngineInit);
 
-		UE_LOG(PixWinPlugin, Log, TEXT("PIX capture plugin is ready!"));
+		UE_LOGF(PixWinPlugin, Log, "PIX capture plugin is ready!");
 	}
 	else
 #endif
 	{
-		UE_LOG(PixWinPlugin, Log, TEXT("PIX capture plugin failed to initialize! Check that the process is launched from PIX."));
+		UE_LOGF(PixWinPlugin, Log, "PIX capture plugin failed to initialize! Check that the process is launched from PIX.");
 	}
 }
 
@@ -205,7 +205,7 @@ void FPixWinPluginModule::ShutdownModule()
 
 TSharedPtr<IInputDevice> FPixWinPluginModule::CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-	UE_LOG(PixWinPlugin, Log, TEXT("Creating dummy input device (for intercepting engine ticks)"));
+	UE_LOGF(PixWinPlugin, Log, "Creating dummy input device (for intercepting engine ticks)");
 	return MakeShared<Impl::FPixDummyInputDevice>(this);
 }
 
@@ -344,7 +344,7 @@ void FPixWinPluginModule::DoFrameCaptureCurrentViewport(FViewport* InViewport, u
 void FPixWinPluginModule::BeginFrameCapture(void* HWnd, const FString& DestFileName)
 {
 #if PIX_PLUGIN_ENABLED
-	UE_LOG(PixWinPlugin, Log, TEXT("Capturing a frame in PIX"));
+	UE_LOGF(PixWinPlugin, Log, "Capturing a frame in PIX");
 
 	Impl::FPixGraphicsAnalysisInterface* Pix = PixGraphicsAnalysisInterface;
 	HWND WindowHandle = HWnd ? (HWND)HWnd : GetActiveWindow();

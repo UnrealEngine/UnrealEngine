@@ -20,7 +20,7 @@
 FDisplayClusterGenericBarrierAPI::FDisplayClusterGenericBarrierAPI()
 {
 	ClientSetId = GDisplayCluster->GetPrivateClusterMgr()->GetNodeController()->InitializeGeneralPurposeBarrierClients();
-	UE_LOG(LogDisplayClusterBarrierGP, Log, TEXT("GP barrier client '%d' instantiated"), ClientSetId)
+	UE_LOGF(LogDisplayClusterBarrierGP, Log, "GP barrier client '%d' instantiated", ClientSetId)
 }
 
 FDisplayClusterGenericBarrierAPI::~FDisplayClusterGenericBarrierAPI()
@@ -28,7 +28,7 @@ FDisplayClusterGenericBarrierAPI::~FDisplayClusterGenericBarrierAPI()
 	if (IDisplayCluster::IsAvailable())
 	{
 		GDisplayCluster->GetPrivateClusterMgr()->GetNodeController()->ReleaseGeneralPurposeBarrierClients(ClientSetId);
-		UE_LOG(LogDisplayClusterBarrierGP, Log, TEXT("GP barrier client '%d' released"), ClientSetId)
+		UE_LOGF(LogDisplayClusterBarrierGP, Log, "GP barrier client '%d' released", ClientSetId)
 	}
 }
 

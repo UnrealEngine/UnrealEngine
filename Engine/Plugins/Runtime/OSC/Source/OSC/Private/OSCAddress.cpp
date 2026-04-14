@@ -78,8 +78,8 @@ bool FOSCAddress::PushContainers(TArray<FString> NewContainers)
 	{
 		if (Container.Contains(UE::OSC::PathSeparator))
 		{
-			UE_LOG(LogOSC, Warning, TEXT("Failed to push containers on OSCAddress. "
-				"Cannot contain OSC path separator '%s'."), *UE::OSC::PathSeparator);
+			UE_LOGF(LogOSC, Warning, "Failed to push containers on OSCAddress. "
+				"Cannot contain OSC path separator '%ls'.", *UE::OSC::PathSeparator);
 			return false;
 		}
 	}
@@ -215,15 +215,15 @@ bool FOSCAddress::SetMethod(FString NewMethod)
 {
 	if (NewMethod.IsEmpty())
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Failed to set OSCAddress method. "
-			"'InMethod' cannot be empty string."));
+		UE_LOGF(LogOSC, Warning, "Failed to set OSCAddress method. "
+			"'InMethod' cannot be empty string.");
 		return false;
 	}
 
 	if (NewMethod.Contains(UE::OSC::PathSeparator))
 	{
-		UE_LOG(LogOSC, Warning, TEXT("Failed to set OSCAddress method. "
-			"Cannot contain OSC path separator '%s'."), *UE::OSC::PathSeparator);
+		UE_LOGF(LogOSC, Warning, "Failed to set OSCAddress method. "
+			"Cannot contain OSC path separator '%ls'.", *UE::OSC::PathSeparator);
 		return false;
 	}
 

@@ -26,7 +26,7 @@ FMediaStreamSource FMediaStreamFileSchemeHandler::CreateSource(UObject* InOuter,
 
 	if (!IsValid(InOuter))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamFileSchemeHandler::CreateSource"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamFileSchemeHandler::CreateSource");
 		return Source;
 	}
 
@@ -49,7 +49,7 @@ UMediaPlayer* FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer(const FMediaSt
 {
 	if (!IsValid(InParams.MediaStream))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Stream in FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer"));
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Stream in FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer");
 		return nullptr;
 	}
 
@@ -69,7 +69,7 @@ UMediaPlayer* FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer(const FMediaSt
 
 	if (!IsValid(MediaSource))
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Path in FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer [%s]"), *MediaObject->GetClass()->GetName());
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Path in FMediaStreamFileSchemeHandler::CreateOrUpdatePlayer [%ls]", *MediaObject->GetClass()->GetName());
 		return nullptr;
 	}
 
@@ -120,7 +120,7 @@ UMediaSource* FMediaStreamFileSchemeHandler::CreateMediaSource(UObject* InOuter,
 
 	if (!MediaSource)
 	{
-		UE_LOG(LogMediaStream, Error, TEXT("Invalid Media Path in FMediaStreamFileSchemeHandler::CreateMediaSource [%s]"), *FilePath);
+		UE_LOGF(LogMediaStream, Error, "Invalid Media Path in FMediaStreamFileSchemeHandler::CreateMediaSource [%ls]", *FilePath);
 		return nullptr;
 	}
 

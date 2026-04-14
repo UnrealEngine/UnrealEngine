@@ -200,7 +200,7 @@ void FLiveLinkSubject::Update()
 				//Compute the evaluation time using all offsets (user offset + clock offset + smooth offset)
 				const double ReadTime = Time.CurrentTime - CachedSettings.BufferSettings.EngineTimeOffset - CachedSettings.BufferSettings.EngineTimeClockOffset - CachedSettings.BufferSettings.SmoothEngineTimeOffset;
 
-				UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' Read Time: %lf    User Offset: %.4lf    Clock Offset: %.4lf    Smooth Offset: %.4lf")
+				UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' Read Time: %lf    User Offset: %.4lf    Clock Offset: %.4lf    Smooth Offset: %.4lf"
 					, *SubjectKey.SubjectName.ToString()
 					, ReadTime
 					, CachedSettings.BufferSettings.EngineTimeOffset
@@ -226,7 +226,7 @@ void FLiveLinkSubject::Update()
 		{
 			//Extra verbose logging about snapshot just created
 			const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Rate);
-			UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' created snapshot with frame ID %d - Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), FrameSnapshot.FrameData.GetBaseData()->FrameId, *FrameTC.ToString(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffset(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
+			UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' created snapshot with frame ID %d - Timecode:[%ls.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f", *SubjectKey.SubjectName.ToString(), FrameSnapshot.FrameData.GetBaseData()->FrameId, *FrameTC.ToString(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffset(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 		}
 	}
 
@@ -483,9 +483,9 @@ void FLiveLinkSubject::AddFrameData(FLiveLinkFrameDataStruct&& InFrameData)
 		{
 			if (BaseData->FrameId == INDEX_NONE)
 			{
-				UE_LOG(LogLiveLink, 
+				UE_LOGF(LogLiveLink, 
 					Error, 
-					TEXT("FLiveLinkSubject::AddFrameData: Subject '%s': FrameId was unexpectedly not set at this point in the pipeline, skipping it."), 
+					"FLiveLinkSubject::AddFrameData: Subject '%ls': FrameId was unexpectedly not set at this point in the pipeline, skipping it.", 
 					*SubjectKey.SubjectName.ToString()
 				);
 
@@ -898,7 +898,7 @@ bool FLiveLinkSubject::GetFrameAtWorldTime_Interpolated(const double InSeconds, 
 	FLiveLinkInterpolationInfo InterpolationInfo;
 	FrameInterpolationProcessor->Interpolate(InSeconds, StaticData, FrameData, OutFrame, InterpolationInfo);
 
-	UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' interpolating between frames %d and %d")
+	UE_LOGF(LogLiveLink, Verbose, "Subject '%ls' interpolating between frames %d and %d"
 		, *SubjectKey.SubjectName.ToString()
 		, InterpolationInfo.FrameIndexA
 		, InterpolationInfo.FrameIndexB);
@@ -1284,7 +1284,7 @@ void FLiveLinkSubject::CacheSettings(ULiveLinkSourceSettings* SourceSetting, ULi
 						}
 						else
 						{
-							UE_LOG(LogLiveLink, Warning, TEXT("Remapper is not compatible with this static data."));
+							UE_LOGF(LogLiveLink, Warning, "Remapper is not compatible with this static data.");
 						}
 					}
 					else

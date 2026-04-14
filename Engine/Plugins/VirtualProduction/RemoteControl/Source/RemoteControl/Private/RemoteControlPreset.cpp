@@ -1068,7 +1068,7 @@ TWeakPtr<FRemoteControlProperty> URemoteControlPreset::ExposeProperty(UObject* O
 	
 	if (!IRemoteControlModule::Get().CanBeAccessedRemotely(Object))
     {
-    	UE_LOG(LogRemoteControl, Warning, TEXT("Object %s cannot be accessed remotely. Check project settings."), *Object->GetName());
+    	UE_LOGF(LogRemoteControl, Warning, "Object %ls cannot be accessed remotely. Check project settings.", *Object->GetName());
 		return nullptr;
     }
 
@@ -1143,7 +1143,7 @@ TWeakPtr<FRemoteControlFunction> URemoteControlPreset::ExposeFunction(UObject* O
 
 	if (!IRemoteControlModule::Get().CanBeAccessedRemotely(Object))
 	{
-		UE_LOG(LogRemoteControl, Warning, TEXT("Object %s cannot be accessed remotely. Check project settings."), *Object->GetName());
+		UE_LOGF(LogRemoteControl, Warning, "Object %ls cannot be accessed remotely. Check project settings.", *Object->GetName());
 		return nullptr;
 	}
 
@@ -2209,7 +2209,7 @@ void URemoteControlPreset::OnObjectPropertyChanged(UObject* Object, struct FProp
 			{
 				if (TSharedPtr<FRemoteControlProperty> Property = Registry->GetExposedEntity<FRemoteControlProperty>(PropertyId))
 				{
-					UE_LOG(LogRemoteControl, VeryVerbose, TEXT("(%s) Change detected on %s::%s"), *GetName(), *Object->GetName(), *Event.Property->GetName());
+					UE_LOGF(LogRemoteControl, VeryVerbose, "(%ls) Change detected on %ls::%ls", *GetName(), *Object->GetName(), *Event.Property->GetName());
 					PerFrameModifiedProperties.Add(Property->GetId());
 					Property->OnObjectPropertyChanged(Object, Event);
 					Iter.RemoveCurrent();
@@ -2451,7 +2451,7 @@ void URemoteControlPreset::OnObjectTransacted(UObject* InObject, const FTransact
 			//If property was modified, no need to continue looking at other bindings
 			if (bPropertyModified)
 			{
-				UE_LOG(LogRemoteControl, VeryVerbose, TEXT("(%s) Exposed property '%s'::'%s' change detected during transaction of %s"), *GetName(), *BoundObject->GetName(), *Property->FieldName.ToString(), *InObject->GetName());
+				UE_LOGF(LogRemoteControl, VeryVerbose, "(%ls) Exposed property '%ls'::'%ls' change detected during transaction of %ls", *GetName(), *BoundObject->GetName(), *Property->FieldName.ToString(), *InObject->GetName());
 				break;
 			}
 		}

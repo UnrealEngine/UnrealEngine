@@ -817,7 +817,7 @@ void FNiagaraVariableAttributeBindingCustomization::ChangeSource(FName InVarName
 
 void FNiagaraVariableAttributeBindingCustomization::ResetToDefault()
 {
-	UE_LOG(LogNiagaraEditor, Warning, TEXT("Reset to default!"));
+	UE_LOGF(LogNiagaraEditor, Warning, "Reset to default!");
 }
 
 EVisibility FNiagaraVariableAttributeBindingCustomization::IsResetToDefaultsVisible() const
@@ -905,7 +905,7 @@ void FNiagaraVariableAttributeBindingCustomization::CustomizeHeader(TSharedRef<I
 
 				if(EmitterHandleGuid.IsValid() == false)
 				{
-					UE_LOG(LogNiagaraEditor, Warning, TEXT("EmitterHandleViewModel was not valid. This shouldn't happen and implies some mismatch in emitter names."));
+					UE_LOGF(LogNiagaraEditor, Warning, "EmitterHandleViewModel was not valid. This shouldn't happen and implies some mismatch in emitter names.");
 				}
 			}
 			

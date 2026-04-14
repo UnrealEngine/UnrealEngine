@@ -151,7 +151,7 @@ void UAbilitySystemCheatManagerExtension::AbilityGrant(const FString& AssetSearc
 	UAbilitySystemComponent* ASC = PC ? AbilitySystemGlobals.GetAbilitySystemComponentFromActor(PC->GetPawn()) : nullptr;
 	if (!ASC)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("%s did not have AbilitySystemComponent"), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "%ls did not have AbilitySystemComponent", *GetNameSafe(PC));
 		return;
 	}
 
@@ -165,10 +165,10 @@ void UAbilitySystemCheatManagerExtension::AbilityGrant(const FString& AssetSearc
 	TSubclassOf<UGameplayAbility> ActivateAbilityClass = UE::AbilitySystem::Private::FuzzyFindClass<UGameplayAbility>(AssetSearchString);
 	if (!ActivateAbilityClass)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Could not find a valid Gameplay Ability based on Search String '%s'"), *AssetSearchString);
+		UE_LOGF(LogConsoleResponse, Log, "Could not find a valid Gameplay Ability based on Search String '%ls'", *AssetSearchString);
 		if (PC->GetWorld()->IsPlayInEditor())
 		{
-			UE_LOG(LogConsoleResponse, Log, TEXT("Reminder: If it's a non-native class, make sure it's loaded in the Editor."));
+			UE_LOGF(LogConsoleResponse, Log, "Reminder: If it's a non-native class, make sure it's loaded in the Editor.");
 		}
 
 		return;
@@ -177,7 +177,7 @@ void UAbilitySystemCheatManagerExtension::AbilityGrant(const FString& AssetSearc
 	// Check if it's already granted
 	if (const FGameplayAbilitySpec* ExistingSpec = ASC->FindAbilitySpecFromClass(ActivateAbilityClass))
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Existing Ability Spec '%s' on Player '%s' (It is already granted)."), *GetNameSafe(*ActivateAbilityClass), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "Existing Ability Spec '%ls' on Player '%ls' (It is already granted).", *GetNameSafe(*ActivateAbilityClass), *GetNameSafe(PC));
 		return;
 	}
 
@@ -187,7 +187,7 @@ void UAbilitySystemCheatManagerExtension::AbilityGrant(const FString& AssetSearc
 		const FString ServerCommand = FString::Printf(TEXT("%hs %s"), __func__, *AssetSearchString);
 		PC->ServerExec(ServerCommand);
 
-		UE_LOG(LogConsoleResponse, Log, TEXT("Sent Command 'ServerExec %s' from Player '%s' to Server because only the authority can grant abilities."), *ServerCommand, *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "Sent Command 'ServerExec %ls' from Player '%ls' to Server because only the authority can grant abilities.", *ServerCommand, *GetNameSafe(PC));
 		return;
 	}
 
@@ -196,11 +196,11 @@ void UAbilitySystemCheatManagerExtension::AbilityGrant(const FString& AssetSearc
 	FGameplayAbilitySpecHandle SpecHandle = ASC->GiveAbility(AbilitySpec);
 	if (SpecHandle.IsValid())
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Successfully Granted '%s' on Player '%s'."), *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "Successfully Granted '%ls' on Player '%ls'.", *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Failed to Grant '%s' on Player '%s'."), *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "Failed to Grant '%ls' on Player '%ls'.", *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
 	}
 }
 
@@ -210,7 +210,7 @@ void UAbilitySystemCheatManagerExtension::AbilityListGranted() const
 	UAbilitySystemComponent* ASC = PC ? UAbilitySystemGlobals::Get().GetAbilitySystemComponentFromActor(PC->GetPawn()) : nullptr;
 	if (!ASC)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("%s did not have AbilitySystemComponent"), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "%ls did not have AbilitySystemComponent", *GetNameSafe(PC));
 		return;
 	}
 
@@ -220,12 +220,12 @@ void UAbilitySystemCheatManagerExtension::AbilityListGranted() const
 	const UEnum* SecurityEnumPtr = FindObject<UEnum>(nullptr, TEXT("/Script/GameplayAbilities.EGameplayAbilityNetSecurityPolicy"), EFindObjectFlags::ExactClass);
 	check(SecurityEnumPtr && TEXT("Couldn't locate EGameplayAbilityNetSecurityPolicy enum!"));
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Granted abilities to %s (ASC: '%s'):"), *PC->GetName(), *ASC->GetFullName());
+	UE_LOGF(LogConsoleResponse, Log, "Granted abilities to %ls (ASC: '%ls'):", *PC->GetName(), *ASC->GetFullName());
 
 	for (FGameplayAbilitySpec& Activatable : ASC->GetActivatableAbilities())
 	{
 		const TCHAR* ActiveText = Activatable.IsActive() ? TEXT("**ACTIVE**") : TEXT("");
-		UE_LOG(LogConsoleResponse, Log, TEXT("   %s (%s - %s) %s"), *Activatable.Ability->GetName(), *ExecutionEnumPtr->GetDisplayNameTextByIndex(Activatable.Ability->GetNetExecutionPolicy()).ToString(), *SecurityEnumPtr->GetDisplayNameTextByIndex(Activatable.Ability->GetNetSecurityPolicy()).ToString(), ActiveText);
+		UE_LOGF(LogConsoleResponse, Log, "   %ls (%ls - %ls) %ls", *Activatable.Ability->GetName(), *ExecutionEnumPtr->GetDisplayNameTextByIndex(Activatable.Ability->GetNetExecutionPolicy()).ToString(), *SecurityEnumPtr->GetDisplayNameTextByIndex(Activatable.Ability->GetNetSecurityPolicy()).ToString(), ActiveText);
 	}
 }
 
@@ -237,7 +237,7 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 	UAbilitySystemComponent* ASC = PC ? AbilitySystemGlobals.GetAbilitySystemComponentFromActor(PC->GetPawn()) : nullptr;
 	if (!ASC)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("%s did not have AbilitySystemComponent"), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "%ls did not have AbilitySystemComponent", *GetNameSafe(PC));
 		return;
 	}
 
@@ -265,16 +265,16 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 				bool bSuccess = ASC->TryActivateAbilitiesByTag(GameplayTagContainer);
 				if (bSuccess)
 				{
-					UE_LOG(LogConsoleResponse, Log, TEXT("Requested Tag '%s' successfully executed one of: %s."), *SearchName.ToString(), *MatchingAbilitiesString);
+					UE_LOGF(LogConsoleResponse, Log, "Requested Tag '%ls' successfully executed one of: %ls.", *SearchName.ToString(), *MatchingAbilitiesString);
 				}
 				else
 				{
-					UE_LOG(LogConsoleResponse, Log, TEXT("Requested Tag '%s' was expected to execute one of: %s. But it failed to do so due to tag requirements."), *SearchName.ToString(), *MatchingAbilitiesString);
+					UE_LOGF(LogConsoleResponse, Log, "Requested Tag '%ls' was expected to execute one of: %ls. But it failed to do so due to tag requirements.", *SearchName.ToString(), *MatchingAbilitiesString);
 				}
 			}
 			else
 			{
-				UE_LOG(LogConsoleResponse, Log, TEXT("Requested Tag '%s' matched no given Gameplay Abilities to %s."), *SearchName.ToString(), *GetNameSafe(PC));
+				UE_LOGF(LogConsoleResponse, Log, "Requested Tag '%ls' matched no given Gameplay Abilities to %ls.", *SearchName.ToString(), *GetNameSafe(PC));
 			}
 
 			return;
@@ -285,7 +285,7 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 	TSubclassOf<UGameplayAbility> ActivateAbilityClass = UE::AbilitySystem::Private::FuzzyFindClass<UGameplayAbility>(PartialName);
 	if (!ActivateAbilityClass)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Could not find a valid Gameplay Ability based on Search String '%s'"), *PartialName);
+		UE_LOGF(LogConsoleResponse, Log, "Could not find a valid Gameplay Ability based on Search String '%ls'", *PartialName);
 		return;
 	}
 
@@ -301,7 +301,7 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 		const bool bMustActivateLocally = (NetExecutionPolicy == EGameplayAbilityNetExecutionPolicy::LocalOnly || NetExecutionPolicy == EGameplayAbilityNetExecutionPolicy::LocalPredicted);
 		if (!ExistingSpec && bMustActivateLocally)
 		{
-			UE_LOG(LogConsoleResponse, Log, TEXT("Cannot Activate '%s' on '%s' as the ability is not granted.  Since its NetExecutionPolicy must activate locally, you must first grant it (use the AbilityGrant command)."), *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
+			UE_LOGF(LogConsoleResponse, Log, "Cannot Activate '%ls' on '%ls' as the ability is not granted.  Since its NetExecutionPolicy must activate locally, you must first grant it (use the AbilityGrant command).", *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
 			return;
 		}
 
@@ -311,7 +311,7 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 			const FString ServerCommand = FString::Printf(TEXT("%hs %s"), __func__, *PartialName);
 			PC->ServerExec(ServerCommand);
 
-			UE_LOG(LogConsoleResponse, Log, TEXT("Sent Command '%s' from Player '%s' to Server (Reason: Net Execution Policy)."), *ServerCommand, *GetNameSafe(PC));
+			UE_LOGF(LogConsoleResponse, Log, "Sent Command '%ls' from Player '%ls' to Server (Reason: Net Execution Policy).", *ServerCommand, *GetNameSafe(PC));
 			return;
 		}
 	}
@@ -328,11 +328,11 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 #if !NO_LOGGING
 		if (bSuccess)
 		{
-			UE_LOG(LogConsoleResponse, Log, TEXT("Successfully Activated previously Granted Ability '%s' on Player '%s'."), *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
+			UE_LOGF(LogConsoleResponse, Log, "Successfully Activated previously Granted Ability '%ls' on Player '%ls'.", *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
 		}
 		else
 		{
-			UE_LOG(LogConsoleResponse, Log, TEXT("Failed to Activate previously Granted Ability '%s' on Player '%s'. Logs:"), *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
+			UE_LOGF(LogConsoleResponse, Log, "Failed to Activate previously Granted Ability '%ls' on Player '%ls'. Logs:", *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
 
 			TArray<FScopedCanActivateAbilityLogGatherer::FLogEntry> CapturedLogs = LogGatherer.GetCapturedLogs();
 			for (const FScopedCanActivateAbilityLogGatherer::FLogEntry& LogEntry : CapturedLogs)
@@ -350,11 +350,11 @@ void UAbilitySystemCheatManagerExtension::AbilityActivate(const FString& Partial
 #if !NO_LOGGING
 	if (SpecHandle.IsValid())
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Successfully Granted, then Activated '%s' on Player '%s'."), *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "Successfully Granted, then Activated '%ls' on Player '%ls'.", *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Failed to Grant & Activate '%s' on Player '%s'. Logs:"), *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "Failed to Grant & Activate '%ls' on Player '%ls'. Logs:", *GetNameSafe(ActivateAbilityClass.Get()), *GetNameSafe(PC));
 
 		TArray<FScopedCanActivateAbilityLogGatherer::FLogEntry> CapturedLogs = LogGatherer.GetCapturedLogs();
 		for (const FScopedCanActivateAbilityLogGatherer::FLogEntry& LogEntry : CapturedLogs)
@@ -371,7 +371,7 @@ void UAbilitySystemCheatManagerExtension::AbilityCancel(const FString& PartialNa
 	UAbilitySystemComponent* ASC = PC ? UAbilitySystemGlobals::Get().GetAbilitySystemComponentFromActor(PC->GetPawn()) : nullptr;
 	if (!ASC)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("PlayerController %s did not have an AbilitySystemComponent"), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "PlayerController %ls did not have an AbilitySystemComponent", *GetNameSafe(PC));
 		return;
 	}
 
@@ -395,7 +395,7 @@ void UAbilitySystemCheatManagerExtension::AbilityCancel(const FString& PartialNa
 				{
 					if (Instance)
 					{
-						UE_LOG(LogConsoleResponse, Log, TEXT("%s (%s): Cancelling (instanced) %s"), *PC->GetName(), *ASC->GetName(), *Instance->GetName());
+						UE_LOGF(LogConsoleResponse, Log, "%ls (%ls): Cancelling (instanced) %ls", *PC->GetName(), *ASC->GetName(), *Instance->GetName());
 						Instance->CancelAbility(GASpec.Handle, ASC->AbilityActorInfo.Get(), Instance->GetCurrentActivationInfoRef(), true);
 						bFound = true;
 					}
@@ -403,7 +403,7 @@ void UAbilitySystemCheatManagerExtension::AbilityCancel(const FString& PartialNa
 			}
 			else
 			{
-				UE_LOG(LogConsoleResponse, Log, TEXT("%s (%s): Cancelling (non-instanced) %s"), *PC->GetName(), *ASC->GetName(), *GASpec.Ability->GetName());
+				UE_LOGF(LogConsoleResponse, Log, "%ls (%ls): Cancelling (non-instanced) %ls", *PC->GetName(), *ASC->GetName(), *GASpec.Ability->GetName());
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				GASpec.Ability->CancelAbility(GASpec.Handle, ASC->AbilityActorInfo.Get(), GASpec.ActivationInfo, true);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -414,7 +414,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (!bFound)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Found no Active Gameplay Abilities on %s (%s) that matched '%s'"), *PC->GetName(), *ASC->GetName(), *SearchString);
+		UE_LOGF(LogConsoleResponse, Log, "Found no Active Gameplay Abilities on %ls (%ls) that matched '%ls'", *PC->GetName(), *ASC->GetName(), *SearchString);
 	}
 }
 
@@ -424,11 +424,11 @@ void UAbilitySystemCheatManagerExtension::EffectListActive() const
 	UAbilitySystemComponent* ASC = PC ? UAbilitySystemGlobals::Get().GetAbilitySystemComponentFromActor(PC->GetPawn()) : nullptr;
 	if (!ASC)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("PlayerController %s did not have an AbilitySystemComponent"), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "PlayerController %ls did not have an AbilitySystemComponent", *GetNameSafe(PC));
 		return;
 	}
 
-	UE_LOG(LogConsoleResponse, Log, TEXT("Active Gameplay Effects on %s (%s):"), *PC->GetName(), *ASC->GetName());
+	UE_LOGF(LogConsoleResponse, Log, "Active Gameplay Effects on %ls (%ls):", *PC->GetName(), *ASC->GetName());
 
 	const FActiveGameplayEffectsContainer& ActiveGEContainer = ASC->GetActiveGameplayEffects();
 	for (const FActiveGameplayEffectHandle& ActiveGEHandle : ActiveGEContainer.GetAllActiveEffectHandles())
@@ -438,7 +438,7 @@ void UAbilitySystemCheatManagerExtension::EffectListActive() const
 			const UGameplayEffect* GESpecDef = ActiveGE->Spec.Def;
 			const FString ActiveState = ActiveGE->bIsInhibited ? FString(TEXT("Inhibited")) : FString::Printf(TEXT("Active (Stack: %d)"), ActiveGE->Spec.GetStackCount());
 
-			UE_LOG(LogConsoleResponse, Log, TEXT(" [%u] %s: %s"), GetTypeHash(ActiveGEHandle), *GetNameSafe(GESpecDef), *ActiveState);
+			UE_LOGF(LogConsoleResponse, Log, " [%u] %ls: %ls", GetTypeHash(ActiveGEHandle), *GetNameSafe(GESpecDef), *ActiveState);
 		}
 	}
 }
@@ -449,7 +449,7 @@ void UAbilitySystemCheatManagerExtension::EffectApply(const FString& PartialName
 	UAbilitySystemComponent* ASC = PC ? UAbilitySystemGlobals::Get().GetAbilitySystemComponentFromActor(PC->GetPawn()) : nullptr;
 	if (!ASC)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("PlayerController %s did not have an AbilitySystemComponent"), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "PlayerController %ls did not have an AbilitySystemComponent", *GetNameSafe(PC));
 		return;
 	}
 
@@ -457,7 +457,7 @@ void UAbilitySystemCheatManagerExtension::EffectApply(const FString& PartialName
 	TSubclassOf<UGameplayEffect> GameplayEffectClass = UE::AbilitySystem::Private::FuzzyFindClass<UGameplayEffect>(PartialName);
 	if (!GameplayEffectClass)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Could not find a valid Gameplay Effect based on Search String '%s'"), *PartialName);
+		UE_LOGF(LogConsoleResponse, Log, "Could not find a valid Gameplay Effect based on Search String '%ls'", *PartialName);
 		return;
 	}
 
@@ -473,15 +473,15 @@ void UAbilitySystemCheatManagerExtension::EffectApply(const FString& PartialName
 	FActiveGameplayEffectHandle ActiveGEHandle = ASC->ApplyGameplayEffectSpecToSelf(GESpec, FakePredictionKey);
 	if (ActiveGEHandle.IsValid())
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Successfully Applied (Non-Instant) Gameplay Effect '%s' on Player '%s'."), *GameplayEffectClass->GetName(), *PC->GetName());
+		UE_LOGF(LogConsoleResponse, Log, "Successfully Applied (Non-Instant) Gameplay Effect '%ls' on Player '%ls'.", *GameplayEffectClass->GetName(), *PC->GetName());
 	}
 	else if (ActiveGEHandle.WasSuccessfullyApplied())
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Executed (Instant) Gameplay Effect '%s' on Player '%s'."), *GameplayEffectClass->GetName(), *PC->GetName());
+		UE_LOGF(LogConsoleResponse, Log, "Executed (Instant) Gameplay Effect '%ls' on Player '%ls'.", *GameplayEffectClass->GetName(), *PC->GetName());
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Failed to Apply Gameplay Effect '%s' on Player '%s'."), *GameplayEffectClass->GetName(), *PC->GetName());
+		UE_LOGF(LogConsoleResponse, Log, "Failed to Apply Gameplay Effect '%ls' on Player '%ls'.", *GameplayEffectClass->GetName(), *PC->GetName());
 	}
 }
 
@@ -493,7 +493,7 @@ void UAbilitySystemCheatManagerExtension::EffectRemove(const FString& NameOrHand
 	UAbilitySystemComponent* ASC = PC ? AbilitySystemGlobals.GetAbilitySystemComponentFromActor(PC->GetPawn()) : nullptr;
 	if (!ASC)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("PlayerController %s did not have an AbilitySystemComponent"), *GetNameSafe(PC));
+		UE_LOGF(LogConsoleResponse, Log, "PlayerController %ls did not have an AbilitySystemComponent", *GetNameSafe(PC));
 		return;
 	}
 
@@ -519,7 +519,7 @@ void UAbilitySystemCheatManagerExtension::EffectRemove(const FString& NameOrHand
 			const bool bMatch = (SearchHandleValue > 0) ? (ActiveGEHandleValue == SearchHandleValue) : GESpecDef->GetName().Contains(NameOrHandle);
 			if (bMatch)
 			{
-				UE_LOG(LogConsoleResponse, Log, TEXT("Removing Active GE Handle %u (%s)"), ActiveGEHandleValue, *GESpecDef->GetName());
+				UE_LOGF(LogConsoleResponse, Log, "Removing Active GE Handle %u (%ls)", ActiveGEHandleValue, *GESpecDef->GetName());
 				ASC->RemoveActiveGameplayEffect(ActiveGEHandle);
 				bAnyMatch = true;
 			}
@@ -528,7 +528,7 @@ void UAbilitySystemCheatManagerExtension::EffectRemove(const FString& NameOrHand
 
 	if (!bAnyMatch)
 	{
-		UE_LOG(LogConsoleResponse, Log, TEXT("Found no Active Gameplay Effects on %s (%s) that matched '%s'"), *PC->GetName(), *ASC->GetName(), *NameOrHandle);
+		UE_LOGF(LogConsoleResponse, Log, "Found no Active Gameplay Effects on %ls (%ls) that matched '%ls'", *PC->GetName(), *ASC->GetName(), *NameOrHandle);
 	}
 }
 
@@ -664,7 +664,7 @@ FAutoConsoleCommand DebugAbilitySystemEffectRemoveCommand(TEXT("AbilitySystem.Ef
 				const bool bArgIsHandle = Args.ContainsByPredicate([](const FString& Value) { return FCString::Atoi64(*Value) > 0; });
 				if (bArgIsHandle)
 				{
-					UE_LOG(LogConsoleResponse, Log, TEXT("Error: Search by Handle Value is not permitted with -server (because ActiveGE Handles are not replicated to the same handle value)"));
+					UE_LOGF(LogConsoleResponse, Log, "Error: Search by Handle Value is not permitted with -server (because ActiveGE Handles are not replicated to the same handle value)");
 					return;
 				}
 			}

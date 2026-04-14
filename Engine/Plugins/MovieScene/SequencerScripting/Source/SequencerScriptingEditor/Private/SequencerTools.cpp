@@ -52,7 +52,7 @@ namespace SequencerToolsPrivate
 	{
 		if (!Condition.IsBound() || !Callback.IsSet() || !World)
 		{
-			UE_LOG(LogSequencerTools, Error, TEXT("WaitUntil() - One of the parameters is invalid."));
+			UE_LOGF(LogSequencerTools, Error, "WaitUntil() - One of the parameters is invalid.");
 			return;
 		}
 
@@ -107,7 +107,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		if (!LevelSequenceCapture->LevelSequenceAsset.IsValid())
 		{
-			// UE_LOG(LogSequencerTools, Warning, TEXT("No Level Sequence Asset specified in UAutomatedLevelSequenceCapture."));
+			// UE_LOGF(LogSequencerTools, Warning, "No Level Sequence Asset specified in UAutomatedLevelSequenceCapture.");
 			FFrame::KismetExecutionMessage(TEXT("No Level Sequence Asset specified in UAutomatedLevelSequenceCapture."), ELogVerbosity::Error);
 			return false;
 		}
@@ -433,7 +433,7 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* W
 			}
 			else
 			{
-				UE_LOG(LogSequencerTools, Warning, TEXT("USequencerToolsFunctionLibrary::ExportAnimSequence: No skel mesh found in Sequencer"));
+				UE_LOGF(LogSequencerTools, Warning, "USequencerToolsFunctionLibrary::ExportAnimSequence: No skel mesh found in Sequencer");
 				bResult = false;
 			}
 
@@ -442,7 +442,7 @@ bool USequencerToolsFunctionLibrary::ExportAnimSequenceWaitForDelegate(UWorld* W
 		}
 		else
 		{
-			UE_LOG(LogSequencerTools, Warning, TEXT("USequencerToolsFunctionLibrary::ExportAnimSequence: One or more of the completion lambda's captured parameters are invalid."));
+			UE_LOGF(LogSequencerTools, Warning, "USequencerToolsFunctionLibrary::ExportAnimSequence: One or more of the completion lambda's captured parameters are invalid.");
 			bResult = false;
 		}
 

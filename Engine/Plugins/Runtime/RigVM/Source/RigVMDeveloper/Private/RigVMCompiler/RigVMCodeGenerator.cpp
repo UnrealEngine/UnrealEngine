@@ -18,14 +18,13 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 	{
 		auto PrintHelp = []()
 		{
-			UE_LOG(LogRigVMDeveloper, Warning, TEXT("Valid Arguments:\n"
+			UE_LOGF(LogRigVMDeveloper, Warning, "Valid Arguments:\n"
 				"asset=pathname - the asset to parse\n"
 				"language=CPlusPlus - the language to generate (CPlusPlus or Verse)\n"
 				"module=MyModule - the module name to use for the exports\n"
 				"output=MyFolder - the [optional] folder to export the files to\n"
 				"json=PathToMyJson - the [optional] filepath to save the json file to\n"
-				"write=0 - the [optional] settings to enable writing out the files."
-			));
+				"write=0 - the [optional] settings to enable writing out the files.");
 		};
 		
 		if (Args.Num() < 1)
@@ -74,7 +73,7 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 				Settings.OutputFolder = Arg.Mid(7); // remove output= from the start.
 				if (!FPaths::DirectoryExists(Settings.OutputFolder))
 				{
-					UE_LOG(LogRigVMDeveloper, Warning, TEXT("Output Folder '%s' does not exist"), *Settings.OutputFolder);
+					UE_LOGF(LogRigVMDeveloper, Warning, "Output Folder '%ls' does not exist", *Settings.OutputFolder);
 					return;
 				}
 			}
@@ -105,7 +104,7 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 		FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(AssetPathName));
 		if (!AssetData.IsValid())
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("The AssetData '%s' could not be found in the Asset Registry."), *AssetPathName);
+			UE_LOGF(LogRigVMDeveloper, Error, "The AssetData '%ls' could not be found in the Asset Registry.", *AssetPathName);
 			return;
 		}
 
@@ -126,7 +125,7 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 		}
 		if (!EditorAsset)
 		{
-			UE_LOG(LogRigVMDeveloper, Error, TEXT("The Asset '%s' is not a RigVM editor asset."), *AssetPathName);
+			UE_LOGF(LogRigVMDeveloper, Error, "The Asset '%ls' is not a RigVM editor asset.", *AssetPathName);
 			return;
 		}
 
@@ -143,7 +142,7 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 			const std::string path(StringCast<ANSICHAR>(*Settings.JsonFilePath).Get());
 			std::ofstream json_output_file(path);
 			json_output_file << Converter->GetJson().dump(4);
-			UE_LOG(LogRigVMDeveloper, Display, TEXT("Json data -> '%s'"), *Settings.JsonFilePath)
+			UE_LOGF(LogRigVMDeveloper, Display, "Json data -> '%ls'", *Settings.JsonFilePath)
 		}
 			
 		TArray<TSharedPtr<FRigVMCodeOutput>> Outputs = FRigVMCodeGenerator(Language).GenerateAll(Converter);
@@ -156,15 +155,15 @@ FAutoConsoleCommand FCmdRigVMGenerateCode
 			
 			if (!Output->Content.IsSet())
 			{
-				UE_LOG(LogRigVMDeveloper, Error, TEXT("Template '%s' failed to generate (%s)."), *Output->Name, *Output->ErrorMessage)
+				UE_LOGF(LogRigVMDeveloper, Error, "Template '%ls' failed to generate (%ls).", *Output->Name, *Output->ErrorMessage)
 			}
 			else if (Output->bSaved.Get(false))
 			{
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("Template '%s' -> '%s'"), *Output->Name, *Output->FilePath)
+				UE_LOGF(LogRigVMDeveloper, Display, "Template '%ls' -> '%ls'", *Output->Name, *Output->FilePath)
 			}
 			else
 			{
-				UE_LOG(LogRigVMDeveloper, Display, TEXT("Template '%s' -> '%s'\n\n%s"), *Output->Name, *Output->FilePath, *Output->Content.GetValue())
+				UE_LOGF(LogRigVMDeveloper, Display, "Template '%ls' -> '%ls'\n\n%ls", *Output->Name, *Output->FilePath, *Output->Content.GetValue())
 			}
 		}
 	})
@@ -226,7 +225,7 @@ TSharedPtr<FRigVMCodeOutput> FRigVMCodeGenerator::Generate(const TSharedPtr<FRig
 	TSharedPtr<FRigVMCodeTemplate> CodeTemplate = GetTemplate(InTemplateName);
 	if (!CodeTemplate)
 	{
-		UE_LOG(LogRigVMDeveloper, Error, TEXT("The Code Template '%s' cannot be found."), *InTemplateName);
+		UE_LOGF(LogRigVMDeveloper, Error, "The Code Template '%ls' cannot be found.", *InTemplateName);
 		return nullptr;
 	}
 	return Generate(InConverter, CodeTemplate);
@@ -249,7 +248,7 @@ TArray<TSharedPtr<FRigVMCodeOutput>> FRigVMCodeGenerator::GenerateAll(const TSha
 	for (const TSharedPtr<FRigVMCodeTemplate>& CodeTemplate : CodeTemplates)
 	{
 		const FString Message = FString::Printf(TEXT("Generating code for template '%s'..."), *CodeTemplate->Name);
-		UE_LOG(LogRigVMDeveloper, Display, TEXT("%s"), *Message);
+		UE_LOGF(LogRigVMDeveloper, Display, "%ls", *Message);
 		SlowTask.EnterProgressFrame(0.f, FText::FromString(Message));
 		Outputs.Add(Generate(InConverter, CodeTemplate));
 		SlowTask.EnterProgressFrame(1.f);

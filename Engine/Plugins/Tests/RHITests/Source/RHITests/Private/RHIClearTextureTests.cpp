@@ -364,7 +364,7 @@ struct FTestContext
 			check(CurrentTaskClearSuccess <= TextureNumClears[GlobalTextureIndex]);
 			if (CurrentTaskClearSuccess == TextureNumClears[GlobalTextureIndex] && GLogTestPassed)
 			{
- 				UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. Test_ClearTexture \"%s (%d clears)\""),
+ 				UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. Test_ClearTexture \"%ls (%d clears)\"",
  					*GetTextureName(RHITextureCreateDescs[GlobalTextureIndex]), TextureNumClears[GlobalTextureIndex]);
 			}
 		}
@@ -1429,7 +1429,7 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 	if (!bTestDrawAtlasing)
 	{
-		UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Test_ClearTexture\" 2D atlasing failed, aborting"));
+		UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Test_ClearTexture\" 2D atlasing failed, aborting");
 		return false;
 	}
 
@@ -1601,7 +1601,7 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 			{
 				const FTestStageFailure& TestStageFailure = TestContext.TestStageFailures[TextureIndex];
 				const FString FailReason = FString::Printf(TEXT("Stage %d, Mip %d, Slice %d"), TestStageFailure.TestStage, TestStageFailure.MipIndex, TestStageFailure.SliceIndex);
-				UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Test_ClearTexture for %s. %s (%d/%d clear tests)\""), 
+				UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Test_ClearTexture for %ls. %ls (%d/%d clear tests)\"", 
 					*GetTextureName(TestContext.RHITextureCreateDescs[TextureIndex]), *FailReason, TextureNumSuccess, TextureNumClears);
 			}
 		}
@@ -1609,11 +1609,11 @@ bool FRHIClearTextureTests::Test_ClearTexture(FRHICommandListImmediate& RHICmdLi
 
 		if (bResult)
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Display, TEXT("Test passed. \"Test_ClearTexture (%d/%d clear tests)\""), NumClearsSuccess, NumClearsDone);
+			UE_LOGF(LogRHIUnitTestCommandlet, Display, "Test passed. \"Test_ClearTexture (%d/%d clear tests)\"", NumClearsSuccess, NumClearsDone);
 		}
 		else
 		{
-			UE_LOG(LogRHIUnitTestCommandlet, Error, TEXT("Test failed. \"Test_ClearTexture (%d/%d clear tests)\""), NumClearsSuccess, NumClearsDone);
+			UE_LOGF(LogRHIUnitTestCommandlet, Error, "Test failed. \"Test_ClearTexture (%d/%d clear tests)\"", NumClearsSuccess, NumClearsDone);
 		}
 
 		if (GBreakOnTestEnd)

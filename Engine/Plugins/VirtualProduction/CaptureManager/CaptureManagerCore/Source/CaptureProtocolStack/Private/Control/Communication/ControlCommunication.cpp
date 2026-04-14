@@ -67,7 +67,7 @@ void FControlCommunication::SendMessage(FControlPacket InMessage)
 	}
 	else
 	{
-		UE_LOG(LogCPSControlCommunication, Error, TEXT("Message is not scheduled for sending due to busy senders queue"));
+		UE_LOGF(LogCPSControlCommunication, Error, "Message is not scheduled for sending due to busy senders queue");
 	}
 }
 
@@ -106,7 +106,7 @@ void FControlCommunication::SendPacket(FControlPacket InPacket)
 	if (SerializeResult.HasError())
 	{
 		FCaptureProtocolError Error = SerializeResult.StealError();
-		UE_LOG(LogCPSControlCommunication, Error, TEXT("Failed to serialize message to tcp writer: '%s' code: %d"), *Error.GetMessage(), Error.GetCode());
+		UE_LOGF(LogCPSControlCommunication, Error, "Failed to serialize message to tcp writer: '%ls' code: %d", *Error.GetMessage(), Error.GetCode());
 		return;
 	}
 }
@@ -190,7 +190,7 @@ uint32 FControlCommunication::FCommunicationRunnable::Run()
 
 void FControlCommunication::FCommunicationRunnable::Stop()
 {
-	UE_LOG(LogCPSControlCommunication, Verbose, TEXT("Stopping FCommunicationRunnable"))
+	UE_LOGF(LogCPSControlCommunication, Verbose, "Stopping FCommunicationRunnable")
 	bIsRunning = false;
 }
 
@@ -206,11 +206,11 @@ void FControlCommunication::FCommunicationRunnable::HandleError(const FCapturePr
 	case FTcpClient::DisconnectedError:
 	case FTcpClient::NoPendingDataError:
 	case FTcpClient::ReadError:
-		UE_LOG(LogCPSControlCommunication, Verbose, TEXT("Unrecoverable FTcpClient error occurred when receiving control packet header: '%s' Code: %d."), *Error.GetMessage(), Error.GetCode())
+		UE_LOGF(LogCPSControlCommunication, Verbose, "Unrecoverable FTcpClient error occurred when receiving control packet header: '%ls' Code: %d.", *Error.GetMessage(), Error.GetCode())
 		Stop();
 		break;
 	default:
-		UE_LOG(LogCPSControlCommunication, Verbose, TEXT("Unhandled FTcpClient error occurred when receiving control packet header: '%s' Code: %d"), *Error.GetMessage(), Error.GetCode())
+		UE_LOGF(LogCPSControlCommunication, Verbose, "Unhandled FTcpClient error occurred when receiving control packet header: '%ls' Code: %d", *Error.GetMessage(), Error.GetCode())
 		break;
 	}
 }

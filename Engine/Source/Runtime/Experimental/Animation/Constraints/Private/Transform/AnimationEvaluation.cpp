@@ -214,7 +214,7 @@ void FAnimationEvaluator::BindDelegates()
 		
 		if (bLogNewEvaluation)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[%p] FAnimationEvaluator register finalize bone from %s"), this, *GetComponentName(RawSkeletalMeshComponent));
+			UE_LOGF(LogTemp, Warning, "[%p] FAnimationEvaluator register finalize bone from %ls", this, *GetComponentName(RawSkeletalMeshComponent));
 		}
 	}
 }
@@ -229,7 +229,7 @@ void FAnimationEvaluator::UnbindDelegates()
 			RawSkeletalMeshComponent->UnregisterOnBoneTransformsFinalizedDelegate(OnBoneTransformsFinalizedHandle);
 			if (bLogNewEvaluation)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("[%p]  FAnimationEvaluator unregister finalize bone from %s"), this, *GetComponentName(RawSkeletalMeshComponent));
+				UE_LOGF(LogTemp, Warning, "[%p]  FAnimationEvaluator unregister finalize bone from %ls", this, *GetComponentName(RawSkeletalMeshComponent));
 			}
 		}
 		OnBoneTransformsFinalizedHandle.Reset();
@@ -387,7 +387,7 @@ void FAnimationEvaluator::EvaluateAnimation()
 		{
 			if (bLogNewEvaluation)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("EvaluateTask %s"), *PostEvaluationTask.Guid.ToString() );
+				UE_LOGF(LogTemp, Warning, "EvaluateTask %ls", *PostEvaluationTask.Guid.ToString() );
 			}
 			PostEvaluationTask.PostEvaluationFunction();
 		}
@@ -467,7 +467,7 @@ void FAnimationEvaluationCache::MarkForEvaluation(const USkeletalMeshComponent* 
 			{
 				if (bLogNewEvaluation)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("Marked %s's evaluator for evaluation."), *GetComponentName(InSkeletalMeshComponent));
+					UE_LOGF(LogTemp, Warning, "Marked %ls's evaluator for evaluation.", *GetComponentName(InSkeletalMeshComponent));
 				}
 				constexpr bool bDoNotRefreshBones = false;
 				AnimationEvaluator->Update(bDoNotRefreshBones);
@@ -499,7 +499,7 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 		{
 			if (bLogNewEvaluation)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Update %s's evaluator for evaluation."), *GetComponentName(InSkeletalMeshComponent));
+				UE_LOGF(LogTemp, Warning, "Update %ls's evaluator for evaluation.", *GetComponentName(InSkeletalMeshComponent));
 			}
 			AnimationEvaluator->Update(bRefreshBones);
 		}
@@ -511,7 +511,7 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 
 	if (bLogNewEvaluation)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Create new evaluator for %s."), *GetComponentName(InSkeletalMeshComponent));
+		UE_LOGF(LogTemp, Warning, "Create new evaluator for %ls.", *GetComponentName(InSkeletalMeshComponent));
 	}
 	
 	return *NewEvaluator.Get();
@@ -542,7 +542,7 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 		{
 			if (bLogNewEvaluation)
 			{
-				UE_LOG(LogTemp, Warning, TEXT("Update %s's evaluator for evaluation."), *GetComponentName(InSkeletalMeshComponent));
+				UE_LOGF(LogTemp, Warning, "Update %ls's evaluator for evaluation.", *GetComponentName(InSkeletalMeshComponent));
 			}
 			AnimationEvaluator->Update(bRefreshBones);
 		}
@@ -559,7 +559,7 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 
 	if (bLogNewEvaluation)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Create new evaluator for %s."), *GetComponentName(InSkeletalMeshComponent));
+		UE_LOGF(LogTemp, Warning, "Create new evaluator for %ls.", *GetComponentName(InSkeletalMeshComponent));
 	}
 	
 	return *NewEvaluator.Get();

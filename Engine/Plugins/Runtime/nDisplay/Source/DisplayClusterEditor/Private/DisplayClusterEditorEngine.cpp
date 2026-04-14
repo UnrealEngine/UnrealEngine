@@ -17,13 +17,13 @@
 
 void UDisplayClusterEditorEngine::Init(IEngineLoop* InEngineLoop)
 {
-	UE_LOG(LogDisplayClusterEditorEngine, VeryVerbose, TEXT("UDisplayClusterEditorEngine::Init"));
+	UE_LOGF(LogDisplayClusterEditorEngine, VeryVerbose, "UDisplayClusterEditorEngine::Init");
 
 	// Initialize DisplayCluster module for editor mode
 	DisplayClusterModule = static_cast<IPDisplayCluster*>(&IDisplayCluster::Get());
 	if (!DisplayClusterModule)
 	{
-		UE_LOG(LogDisplayClusterEditorEngine, Error, TEXT("Couldn't initialize DisplayCluster module"));
+		UE_LOGF(LogDisplayClusterEditorEngine, Error, "Couldn't initialize DisplayCluster module");
 		return;
 	}
 
@@ -31,11 +31,11 @@ void UDisplayClusterEditorEngine::Init(IEngineLoop* InEngineLoop)
 	const bool bResult = DisplayClusterModule->Init(EDisplayClusterOperationMode::Editor);
 	if (!bResult)
 	{
-		UE_LOG(LogDisplayClusterEditorEngine, Error, TEXT("An error occured during DisplayCluster initialization"));
+		UE_LOGF(LogDisplayClusterEditorEngine, Error, "An error occured during DisplayCluster initialization");
 		return;
 	}
 
-	UE_LOG(LogDisplayClusterEditorEngine, Log, TEXT("DisplayCluster module has been initialized"));
+	UE_LOGF(LogDisplayClusterEditorEngine, Log, "DisplayCluster module has been initialized");
 
 	// Subscribe to PIE events
 	BeginPIEDelegate = FEditorDelegates::BeginPIE.AddUObject(this, &UDisplayClusterEditorEngine::OnBeginPIE);
@@ -46,7 +46,7 @@ void UDisplayClusterEditorEngine::Init(IEngineLoop* InEngineLoop)
 
 void UDisplayClusterEditorEngine::PreExit()
 {
-	UE_LOG(LogDisplayClusterEditorEngine, VeryVerbose, TEXT("UDisplayClusterEditorEngine::PreExit"));
+	UE_LOGF(LogDisplayClusterEditorEngine, VeryVerbose, "UDisplayClusterEditorEngine::PreExit");
 
 	Super::PreExit();
 }
@@ -62,7 +62,7 @@ ADisplayClusterRootActor* UDisplayClusterEditorEngine::FindDisplayClusterRootAct
 				ADisplayClusterRootActor* RootActor = Cast<ADisplayClusterRootActor>(Actor);
 				if (RootActor)
 				{
-					UE_LOG(LogDisplayClusterEditorEngine, Log, TEXT("Found root actor - %s"), *RootActor->GetName());
+					UE_LOGF(LogDisplayClusterEditorEngine, Log, "Found root actor - %ls", *RootActor->GetName());
 					return RootActor;
 				}
 			}
@@ -74,7 +74,7 @@ ADisplayClusterRootActor* UDisplayClusterEditorEngine::FindDisplayClusterRootAct
 
 void UDisplayClusterEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InRequestParams)
 {
-	UE_LOG(LogDisplayClusterEditorEngine, VeryVerbose, TEXT("UDisplayClusterEditorEngine::StartPlayInEditorSession"));
+	UE_LOGF(LogDisplayClusterEditorEngine, VeryVerbose, "UDisplayClusterEditorEngine::StartPlayInEditorSession");
 
 	// Reset session frame counter
 	SessionFrameCounter = 0;
@@ -122,12 +122,12 @@ void UDisplayClusterEditorEngine::StartPlayInEditorSession(FRequestPlaySessionPa
 				else
 				{
 					DisplayClusterModule->EndSession();
-					UE_LOG(LogDisplayClusterEditorEngine, Error, TEXT("An error occurred during DisplayCluster session start"));
+					UE_LOGF(LogDisplayClusterEditorEngine, Error, "An error occurred during DisplayCluster session start");
 				}
 			}
 			else
 			{
-				UE_LOG(LogDisplayClusterEditorEngine, Error, TEXT("Couldn't load config data"));
+				UE_LOGF(LogDisplayClusterEditorEngine, Error, "Couldn't load config data");
 			}
 		}
 	}
@@ -193,14 +193,14 @@ void UDisplayClusterEditorEngine::Tick(float DeltaSeconds, bool bIdleMode)
 
 void UDisplayClusterEditorEngine::OnBeginPIE(const bool bSimulate)
 {
-	UE_LOG(LogDisplayClusterEditorEngine, VeryVerbose, TEXT("UDisplayClusterEditorEngine::OnBeginPIE"));
+	UE_LOGF(LogDisplayClusterEditorEngine, VeryVerbose, "UDisplayClusterEditorEngine::OnBeginPIE");
 
 	bIsActivePIE = true;
 }
 
 void UDisplayClusterEditorEngine::OnEndPIE(const bool bSimulate)
 {
-	UE_LOG(LogDisplayClusterEditorEngine, VeryVerbose, TEXT("UDisplayClusterEditorEngine::OnEndPIE"));
+	UE_LOGF(LogDisplayClusterEditorEngine, VeryVerbose, "UDisplayClusterEditorEngine::OnEndPIE");
 
 	if (bIsNDisplayPIE)
 	{

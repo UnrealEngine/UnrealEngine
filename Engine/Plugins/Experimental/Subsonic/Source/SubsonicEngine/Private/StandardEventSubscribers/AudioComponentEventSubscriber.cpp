@@ -183,9 +183,9 @@ namespace UE::Subsonic
 					{
 						if (USoundBase* Sound = Component->GetSound(); Sound && !Sound->IsOneShot())
 						{
-							UE_LOG(LogSubsonic, Warning,
-								TEXT("Stopping released global sound with name '%s': "
-									"Sound is not one shot and continued play would result in leaked playback."),
+							UE_LOGF(LogSubsonic, Warning,
+								"Stopping released global sound with name '%ls': "
+									"Sound is not one shot and continued play would result in leaked playback.",
 								*Name.ToString())
 							Component->Stop();
 						}
@@ -230,9 +230,9 @@ namespace UE::Subsonic
 						{
 							if (USoundBase* Sound = Component->GetSound(); Sound && !Sound->IsOneShot())
 							{
-								UE_LOG(LogSubsonic, Warning,
-									TEXT("Stopping released sound with handle '%s': "
-										"Sound is not one shot and continued play would result in leaked playback."),
+								UE_LOGF(LogSubsonic, Warning,
+									"Stopping released sound with handle '%ls': "
+										"Sound is not one shot and continued play would result in leaked playback.",
 									*InKey.ToString())
 								Component->Stop();
 							}

@@ -345,7 +345,7 @@ int32 UMotionWarpingComponent::AddModifier(URootMotionModifier* Modifier)
 {
 	if (ensureAlways(Modifier))
 	{
-		UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: RootMotionModifier added. NetMode: %d WorldTime: %f Char: %s Animation: %s [%f %f] [%f %f] Loc: %s Rot: %s"),
+		UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: RootMotionModifier added. NetMode: %d WorldTime: %f Char: %ls Animation: %ls [%f %f] [%f %f] Loc: %ls Rot: %ls",
 			GetWorld()->GetNetMode(), GetWorld()->GetTimeSeconds(), *GetNameSafe(GetOwner()), *GetNameSafe(Modifier->Animation.Get()), Modifier->StartTime, Modifier->EndTime, Modifier->PreviousPosition, Modifier->CurrentPosition,
 			*GetOwner()->GetActorLocation().ToString(), *GetOwner()->GetActorRotation().ToCompactString());
 
@@ -453,7 +453,7 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 			{
 				if(MotionWarpingNotify->RootMotionModifier == nullptr)
 				{
-					UE_LOG(LogMotionWarping, Warning, TEXT("MotionWarpingComponent::Update. A motion warping window in %s doesn't have a valid root motion modifier!"), *GetNameSafe(Animation));
+					UE_LOGF(LogMotionWarping, Warning, "MotionWarpingComponent::Update. A motion warping window in %ls doesn't have a valid root motion modifier!", *GetNameSafe(Animation));
 					continue;
 				}
 
@@ -490,7 +490,7 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 								{
 									if (MotionWarpingNotify->RootMotionModifier == nullptr)
 									{
-										UE_LOG(LogMotionWarping, Warning, TEXT("MotionWarpingComponent::Update. A motion warping window in %s doesn't have a valid root motion modifier!"), *GetNameSafe(AnimReference));
+										UE_LOGF(LogMotionWarping, Warning, "MotionWarpingComponent::Update. A motion warping window in %ls doesn't have a valid root motion modifier!", *GetNameSafe(AnimReference));
 										continue;
 									}
 
@@ -532,7 +532,7 @@ void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContex
 		{
 			if (Modifier->GetState() == ERootMotionModifierState::MarkedForRemoval)
 			{
-				UE_LOG(LogMotionWarping, Verbose, TEXT("MotionWarping: RootMotionModifier removed. NetMode: %d WorldTime: %f Char: %s Animation: %s [%f %f] [%f %f] Loc: %s Rot: %s"),
+				UE_LOGF(LogMotionWarping, Verbose, "MotionWarping: RootMotionModifier removed. NetMode: %d WorldTime: %f Char: %ls Animation: %ls [%f %f] [%f %f] Loc: %ls Rot: %ls",
 					GetWorld()->GetNetMode(), GetWorld()->GetTimeSeconds(), *GetNameSafe(GetOwner()), *GetNameSafe(Modifier->Animation.Get()), Modifier->StartTime, Modifier->EndTime, Modifier->PreviousPosition, Modifier->CurrentPosition,
 					*GetOwner()->GetActorLocation().ToString(), *GetOwner()->GetActorRotation().ToCompactString());
 
@@ -766,7 +766,7 @@ void UMotionWarpingComponent::AddSwitchOffCondition(FName WarpTargetName, UMotio
 	}
 	else
 	{
-		UE_LOG(LogMotionWarping, Error, TEXT("Trying to add invalid switch off condition"))
+		UE_LOGF(LogMotionWarping, Error, "Trying to add invalid switch off condition")
 	}
 }
 
@@ -872,7 +872,7 @@ void UMotionWarpingComponent::AddOrUpdateWarpTargetFromComponent(FName WarpTarge
 {
 	if (Component == nullptr)
 	{
-		UE_LOG(LogMotionWarping, Warning, TEXT("AddOrUpdateWarpTargetFromComponent has failed!. Reason: Invalid Component"));
+		UE_LOGF(LogMotionWarping, Warning, "AddOrUpdateWarpTargetFromComponent has failed!. Reason: Invalid Component");
 		return;
 	}
 

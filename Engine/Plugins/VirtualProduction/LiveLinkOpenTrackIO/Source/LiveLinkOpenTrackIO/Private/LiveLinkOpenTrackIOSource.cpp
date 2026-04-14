@@ -50,7 +50,7 @@ TOptional<FIPv4Endpoint> ParseEndpoint(const FString& InEndpointString)
 		// Detect 169.254.x.x addresses.
 		if (Endpoint.Address.A == 169 && Endpoint.Address.B == 254)
 		{
-			UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Detected IPv4 address in the form of 169.254.x.x. This is a link assigned address and may prevent you from reaching external endpoints. "));
+			UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "Detected IPv4 address in the form of 169.254.x.x. This is a link assigned address and may prevent you from reaching external endpoints. ");
 		}
 
 		return Endpoint;
@@ -68,11 +68,11 @@ void DoJoinMulticastGroup(const TSharedRef<FInternetAddr>& MulticastAddr, const 
 	const bool bJoinedGroup = MulticastSocket->JoinMulticastGroup(*MulticastAddr, *IpAddr);
 	if (bJoinedGroup)
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("Added local interface '%s' to multicast group '%s'"), *IpAddr->ToString(false), *MulticastAddr->ToString(true));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Display, "Added local interface '%ls' to multicast group '%ls'", *IpAddr->ToString(false), *MulticastAddr->ToString(true));
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Failed to join multicast group '%s' on detected local interface '%s'"), *MulticastAddr->ToString(true), *IpAddr->ToString(false));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "Failed to join multicast group '%ls' on detected local interface '%ls'", *MulticastAddr->ToString(true), *IpAddr->ToString(false));
 	}
 }
 
@@ -342,7 +342,7 @@ void FLiveLinkOpenTrackIOSource::InitializeSettings(ULiveLinkSourceSettings* Set
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Invalid source settings."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Error, "Invalid source settings.");
 	}
 }
 
@@ -391,7 +391,7 @@ void FLiveLinkOpenTrackIOSource::HandleInboundData(const TSharedPtr<FArrayReader
 	}
 	else
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("Failed to handle inbound data."));
+		UE_LOGF(LogLiveLinkOpenTrackIO, Display, "Failed to handle inbound data.");
 	}
 }
 
@@ -459,7 +459,7 @@ void FLiveLinkOpenTrackIOSource::PushDataToLiveLink_AnyThread(const FLiveLinkOpe
 
 	if (!Cache->IsPacketInSequence(Header.SequenceNumber, InData.Timing.SampleRate.GetFrameRate()))
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("Received packet for %s is out of sequence. Discarding %d."), *InData.SourceId, Header.SequenceNumber);
+		UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "Received packet for %ls is out of sequence. Discarding %d.", *InData.SourceId, Header.SequenceNumber);
 		return;
 	}
 
@@ -603,7 +603,7 @@ bool FLiveLinkOpenTrackIOSource::OpenMulticastSocket()
 
 	if (!MulticastSocket)
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Warning, TEXT("StartTransport failed to create multicast socket on %s, joined to %s"), *UnicastEndpoint.ToString(), *MulticastEndpoint.ToString());
+		UE_LOGF(LogLiveLinkOpenTrackIO, Warning, "StartTransport failed to create multicast socket on %ls, joined to %ls", *UnicastEndpoint.ToString(), *MulticastEndpoint.ToString());
 		return false;
 	}
 
@@ -635,13 +635,13 @@ bool FLiveLinkOpenTrackIOSource::OpenUnicastSocket()
 
 	if (!UnicastSocket)
 	{
-		UE_LOG(LogLiveLinkOpenTrackIO, Error, TEXT("Failed to create OpenTrackIO socket on %s"), *UnicastEndpoint.ToString());
+		UE_LOGF(LogLiveLinkOpenTrackIO, Error, "Failed to create OpenTrackIO socket on %ls", *UnicastEndpoint.ToString());
 		return false;
 	}
 
 	const int32 PortNo = UnicastSocket->GetPortNo();
 	FString IpPortStr = FString::Format(TEXT("{0}:{1}"), { UnicastEndpoint.Address.ToString(), PortNo });
-	UE_LOG(LogLiveLinkOpenTrackIO, Display, TEXT("OpenTrackIO unicast socket socket bound to '%s'."), *IpPortStr);
+	UE_LOGF(LogLiveLinkOpenTrackIO, Display, "OpenTrackIO unicast socket socket bound to '%ls'.", *IpPortStr);
 
 	// Create receiver for socket above
 

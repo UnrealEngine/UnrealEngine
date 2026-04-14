@@ -38,7 +38,7 @@ FOXRVisionOSActionSet::~FOXRVisionOSActionSet()
 {
 	if (bCreateFailed)
 	{
-		UE_LOG(LogOXRVisionOS, Warning, TEXT("Destructing FOXRVisionOSActionSet because session create failed."));
+		UE_LOGF(LogOXRVisionOS, Warning, "Destructing FOXRVisionOSActionSet because session create failed.");
 	}
 }
 

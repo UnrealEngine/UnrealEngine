@@ -79,7 +79,7 @@ bool UMLDeformerGeomCacheTrainingModel::SampleNextFrame()
 	Sampler->SetVertexDeltaSpace(EVertexDeltaSpace::PreSkinning);
 	Sampler->Sample(CurFrameToSample);
 	MaskIndexPerSample.Add(GetMaskIndexForAnimIndex(SampleAnimIndex));
-	UE_LOG(LogMLDeformer, Verbose, TEXT("Sampling frame %d of anim %d"), CurFrameToSample, SampleAnimIndex);
+	UE_LOGF(LogMLDeformer, Verbose, "Sampling frame %d of anim %d", CurFrameToSample, SampleAnimIndex);
 
 	// Copy sampled values.
 	SampleDeltas = Sampler->GetVertexDeltas();
@@ -137,16 +137,16 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 	// Make sure the archives are valid.
 	if (!InputsArchive)
 	{
-		UE_LOG(LogMLDeformer, Error,
-		       TEXT("UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers() - Failed to create inputs buffer file %s"),
+		UE_LOGF(LogMLDeformer, Error,
+		       "UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers() - Failed to create inputs buffer file %ls",
 		       *InputsFilePath);
 		return false;
 	}
 	
 	if (!OutputArchive)
 	{
-		UE_LOG(LogMLDeformer, Error,
-		       TEXT("UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers() - Failed to create output buffer file %s"),
+		UE_LOGF(LogMLDeformer, Error,
+		       "UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers() - Failed to create output buffer file %ls",
 		       *OutputsFilePath);
 		return false;
 	}
@@ -170,13 +170,13 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 		InputsArchive->Serialize(SampleBoneRotations.GetData(), SampleBoneRotations.Num() * sizeof(float));
 		if (InputsArchive->IsError() || InputsArchive->IsCriticalError())
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to write sampled input data!"));
+			UE_LOGF(LogMLDeformer, Error, "Failed to write sampled input data!");
 			return false;
 		}
 		InputsArchive->Serialize(SampleCurveValues.GetData(), SampleCurveValues.Num() * sizeof(float));
 		if (InputsArchive->IsError() || InputsArchive->IsCriticalError())
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to write sampled input data!"));
+			UE_LOGF(LogMLDeformer, Error, "Failed to write sampled input data!");
 			return false;
 		}
 
@@ -184,7 +184,7 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 		OutputArchive->Serialize(SampleDeltas.GetData(), SampleDeltas.Num() * sizeof(float));
 		if (OutputArchive->IsError() || OutputArchive->IsCriticalError())
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to write sampled output data!"));
+			UE_LOGF(LogMLDeformer, Error, "Failed to write sampled output data!");
 			return false;
 		}
 
@@ -205,7 +205,7 @@ bool UMLDeformerGeomCacheTrainingModel::GenerateBasicInputsAndOutputBuffers(cons
 		Task.EnterProgressFrame(1.0f, ProgressText);
 	}
 
-	UE_LOG(LogMLDeformer, Display, TEXT("Sampling finished in %.0f seconds"), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogMLDeformer, Display, "Sampling finished in %.0f seconds", FPlatformTime::Seconds() - StartTime);
 	return true;
 }
 

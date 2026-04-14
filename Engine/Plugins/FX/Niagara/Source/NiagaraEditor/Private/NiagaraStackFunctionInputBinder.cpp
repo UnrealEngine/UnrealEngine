@@ -237,7 +237,7 @@ TArray<uint8> FNiagaraStackFunctionInputBinder::GetData() const
 		RefreshGraphPins();
 		if (!OverridePin || OverridePin->LinkedTo.Num() == 0)
 		{
-			UE_LOG(LogNiagaraEditor, Warning, TEXT("FNiagaraStackFunctionInputBinder - OverridePin is no longer valid because the function was overriden"));
+			UE_LOGF(LogNiagaraEditor, Warning, "FNiagaraStackFunctionInputBinder - OverridePin is no longer valid because the function was overriden");
 		}
 	}
 

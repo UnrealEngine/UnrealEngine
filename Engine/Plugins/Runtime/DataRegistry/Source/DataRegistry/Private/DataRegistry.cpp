@@ -534,7 +534,7 @@ void UDataRegistry::EditorRefreshRegistry()
 
 	if (RegistryType == FDataRegistryType::CustomContextType.GetName())
 	{
-		UE_LOG(LogDataRegistry, Error, TEXT("Invalid registry type name %s, subsystem not registered!"), *RegistryType.ToString());
+		UE_LOGF(LogDataRegistry, Error, "Invalid registry type name %ls, subsystem not registered!", *RegistryType.ToString());
 		return;
 	}
 
@@ -583,7 +583,7 @@ void UDataRegistry::EditorRefreshRegistry()
 	}
 	else
 	{
-		UE_LOG(LogDataRegistry, Error, TEXT("Cannot validate DataRegistry %s, subsystem not registered!"), *GetPathName());
+		UE_LOGF(LogDataRegistry, Error, "Cannot validate DataRegistry %ls, subsystem not registered!", *GetPathName());
 	}
 }
 
@@ -818,7 +818,7 @@ void UDataRegistry::GetItemNames(TArray<FName>& ItemNames) const
 	const FDataRegistryCacheGetResult Result = GetAllCachedItems(CachedItemMap, ItemTypeStruct);
 	if (!Result.WasFound())
 	{
-		UE_LOG(LogDataRegistry, Warning, TEXT("[%hs] No Registry Data found  Registry:%s"), __FUNCTION__, *GetPathName());
+		UE_LOGF(LogDataRegistry, Warning, "[%s] No Registry Data found  Registry:%ls", __FUNCTION__, *GetPathName());
 		return;
 	}
 
@@ -972,7 +972,7 @@ void UDataRegistry::RefreshRuntimeSources()
 			if (OldSource->IsTransientSource())
 			{
 				// Transient sources should have already been removed during RefreshRuntimeSources
-				UE_LOG(LogDataRegistry, Warning, TEXT("RefreshRuntimeSources found orphaned transient source %s for registry %s!"), *OldSource->GetPathName(), *RegistryType.ToString());
+				UE_LOGF(LogDataRegistry, Warning, "RefreshRuntimeSources found orphaned transient source %ls for registry %ls!", *OldSource->GetPathName(), *RegistryType.ToString());
 			}
 		}
 	}
@@ -1199,17 +1199,17 @@ void UDataRegistry::HandleAcquireResult(const FDataRegistrySourceAcquireRequest&
 			}
 			else
 			{
-				UE_LOG(LogDataRegistry, Error, TEXT("HandleAcquireResult called for %s for wrong source %s!"), *Request.Lookup.ToString(), *GetNameSafe(Source));
+				UE_LOGF(LogDataRegistry, Error, "HandleAcquireResult called for %ls for wrong source %ls!", *Request.Lookup.ToString(), *GetNameSafe(Source));
 			}
 		}
 		else
 		{
-			UE_LOG(LogDataRegistry, Error, TEXT("HandleAcquireResult called for %s in invalid state %d!"), *Request.Lookup.ToString(), int(FoundCache->AcquireStatus));
+			UE_LOGF(LogDataRegistry, Error, "HandleAcquireResult called for %ls in invalid state %d!", *Request.Lookup.ToString(), int(FoundCache->AcquireStatus));
 		}
 	}
 	else 
 	{
-		UE_LOG(LogDataRegistry, Error, TEXT("HandleAcquireResult called for %s with invalid cache!"), *Request.Lookup.ToString());
+		UE_LOGF(LogDataRegistry, Error, "HandleAcquireResult called for %ls with invalid cache!", *Request.Lookup.ToString());
 	}
 	
 }

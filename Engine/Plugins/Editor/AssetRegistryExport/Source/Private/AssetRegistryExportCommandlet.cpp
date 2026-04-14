@@ -44,28 +44,28 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 	if (bHaveOutput == false ||
 		FParse::Value(*CmdLineParams, TEXT("Input="), AssetRegistryFileName) == false)
 	{
-		UE_LOG(LogAssetRegistryExport, Display, TEXT(""));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("Asset Registry Exporter"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT(""));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("Converts a given asset registry to a sqlite/csv database. Each AssetClass gets its own"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("table with the corresponding tags for the class as columns. Assets are added to their"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("class's table, as well as a global Assets table."));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT(""));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("If the CompressedSize DB columns for all assets are NULL then the registry didn't have metadata "));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("written back (ProjectsSettings/Packaging/WriteBackMetadataToAssetRegistry)"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT(""));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("Parameters:"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT(""));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("    -Output=<path/to/file>              Output Sqlite DB file (Required Or CSV)"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("    -CSV=<path>                         Directory for CSV output files (Required Or Sqlite) MAKES A TON OF FILES."));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("    -Input=<path/to/file>               Input Asset Registry file (Required)"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("    -ListDependencies=typea,typeb       Comma separated list of primary asset types to output dependency"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("                                        information. Requires asset registry metadata and to be running as"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("                                        a commandlet for the project that generated the asset registry."));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("    -IncludeSharedWithDependencies      When listing dependencies, this will also add shared dependencies"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("                                        to a \"shared\" root."));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("    -FilterToClass=<classname>          Only add the table for the given class (and global assets)"));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("                                        Example: -FilterToClass=\"/Script/Engine.Texture2D\""));
+		UE_LOGF(LogAssetRegistryExport, Display, "");
+		UE_LOGF(LogAssetRegistryExport, Display, "Asset Registry Exporter");
+		UE_LOGF(LogAssetRegistryExport, Display, "");
+		UE_LOGF(LogAssetRegistryExport, Display, "Converts a given asset registry to a sqlite/csv database. Each AssetClass gets its own");
+		UE_LOGF(LogAssetRegistryExport, Display, "table with the corresponding tags for the class as columns. Assets are added to their");
+		UE_LOGF(LogAssetRegistryExport, Display, "class's table, as well as a global Assets table.");
+		UE_LOGF(LogAssetRegistryExport, Display, "");
+		UE_LOGF(LogAssetRegistryExport, Display, "If the CompressedSize DB columns for all assets are NULL then the registry didn't have metadata ");
+		UE_LOGF(LogAssetRegistryExport, Display, "written back (ProjectsSettings/Packaging/WriteBackMetadataToAssetRegistry)");
+		UE_LOGF(LogAssetRegistryExport, Display, "");
+		UE_LOGF(LogAssetRegistryExport, Display, "Parameters:");
+		UE_LOGF(LogAssetRegistryExport, Display, "");
+		UE_LOGF(LogAssetRegistryExport, Display, "    -Output=<path/to/file>              Output Sqlite DB file (Required Or CSV)");
+		UE_LOGF(LogAssetRegistryExport, Display, "    -CSV=<path>                         Directory for CSV output files (Required Or Sqlite) MAKES A TON OF FILES.");
+		UE_LOGF(LogAssetRegistryExport, Display, "    -Input=<path/to/file>               Input Asset Registry file (Required)");
+		UE_LOGF(LogAssetRegistryExport, Display, "    -ListDependencies=typea,typeb       Comma separated list of primary asset types to output dependency");
+		UE_LOGF(LogAssetRegistryExport, Display, "                                        information. Requires asset registry metadata and to be running as");
+		UE_LOGF(LogAssetRegistryExport, Display, "                                        a commandlet for the project that generated the asset registry.");
+		UE_LOGF(LogAssetRegistryExport, Display, "    -IncludeSharedWithDependencies      When listing dependencies, this will also add shared dependencies");
+		UE_LOGF(LogAssetRegistryExport, Display, "                                        to a \"shared\" root.");
+		UE_LOGF(LogAssetRegistryExport, Display, "    -FilterToClass=<classname>          Only add the table for the given class (and global assets)");
+		UE_LOGF(LogAssetRegistryExport, Display, "                                        Example: -FilterToClass=\"/Script/Engine.Texture2D\"");
 		return 1;
 	}
 
@@ -78,15 +78,15 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 		// We get a mountain of errors if we append to a database.
 		if (!IFileManager::Get().Delete(*OutputDatabaseName, false))
 		{
-			UE_LOG(LogAssetRegistryExport, Error, TEXT("Failed to delete sqlite database before opening %s"), *OutputDatabaseName);
+			UE_LOGF(LogAssetRegistryExport, Error, "Failed to delete sqlite database before opening %ls", *OutputDatabaseName);
 			return 1;
 		}
 		if (OutputDatabase.Open(*OutputDatabaseName) == false)
 		{
-			UE_LOG(LogAssetRegistryExport, Error, TEXT("Failed to open sqlite database %s"), *OutputDatabaseName);
+			UE_LOGF(LogAssetRegistryExport, Error, "Failed to open sqlite database %ls", *OutputDatabaseName);
 			return 1;
 		}
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("Creating Sqlite DB: %s"), *OutputDatabaseName);
+		UE_LOGF(LogAssetRegistryExport, Display, "Creating Sqlite DB: %ls", *OutputDatabaseName);
 	}
 	else
 	{
@@ -116,17 +116,17 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 			FAssetRegistrySerializationOptions Options(UE::AssetRegistry::ESerializationTarget::ForDevelopment);
 			if (AssetRegistry.Serialize(SerializedAssetData, Options) == false)
 			{
-				UE_LOG(LogAssetRegistryExport, Error, TEXT("Failed to serialize asset registry %s"), *AssetRegistryFileName);
+				UE_LOGF(LogAssetRegistryExport, Error, "Failed to serialize asset registry %ls", *AssetRegistryFileName);
 				return 1;
 			}
 		}
 		else
 		{
-			UE_LOG(LogAssetRegistryExport, Error, TEXT("Failed to read asset registry %s"), *AssetRegistryFileName);
+			UE_LOGF(LogAssetRegistryExport, Error, "Failed to read asset registry %ls", *AssetRegistryFileName);
 			return 1;
 		}
 	}
-	UE_LOG(LogAssetRegistryExport, Display, TEXT("Opened asset registry: %s"), *AssetRegistryFileName);
+	UE_LOGF(LogAssetRegistryExport, Display, "Opened asset registry: %ls", *AssetRegistryFileName);
 
 	if (DependencyListAssetTypeNames.Num())
 	{
@@ -137,7 +137,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 		AssetRegistry.GetReferencers(FAssetIdentifier(*CheckForProjectName), CheckDeps);
 		if (CheckDeps.Num() == 0)
 		{
-			UE_LOG(LogAssetRegistryExport, Error, TEXT("Can't list dependencies without running as a commandlet for the same project that generated the DevelopmentAssetRegistry"));
+			UE_LOGF(LogAssetRegistryExport, Error, "Can't list dependencies without running as a commandlet for the same project that generated the DevelopmentAssetRegistry");
 			return 1;
 		}
 	}
@@ -163,7 +163,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 	FParse::Value(*CmdLineParams, TEXT("FilterToClass="), FilterToClass);
 	if (FilterToClass.Len())
 	{
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("Got option: FilterToClass=%s"), *FilterToClass);
+		UE_LOGF(LogAssetRegistryExport, Display, "Got option: FilterToClass=%ls", *FilterToClass);
 	}
 
 	struct FClassInfo
@@ -292,7 +292,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 			});
 
 		
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("ListDependencies matching PrimaryAssets discovered %s"), *NumberString(PrimaryAssets.Num()));
+		UE_LOGF(LogAssetRegistryExport, Display, "ListDependencies matching PrimaryAssets discovered %ls", *NumberString(PrimaryAssets.Num()));
 
 		// Track all assets with size specified so we can know who isn't assigned.
 		TSet<const FAssetData*> RemainingAssetsWithSize;
@@ -465,7 +465,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 								if (AccountedFor.Contains(UseAsClassData))
 								{
-									UE_LOG(LogAssetRegistryExport, Warning, TEXT("Already seen %s in %s, we are %s"), *PackageDependency.ToString(), *AccountedFor[UseAsClassData].ToString(), *Pair.Key.ToString());
+									UE_LOGF(LogAssetRegistryExport, Warning, "Already seen %ls in %ls, we are %ls", *PackageDependency.ToString(), *AccountedFor[UseAsClassData].ToString(), *Pair.Key.ToString());
 								}
 								AccountedFor.Add(UseAsClassData, Pair.Key);
 
@@ -503,7 +503,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 							if (AccountedFor.Contains(UseAsClassData))
 							{
-								UE_LOG(LogAssetRegistryExport, Warning, TEXT("Already seen %s in %s, we are %s"), *Package.Key.ToString(), *AccountedFor[UseAsClassData].ToString(), *Package.Key.ToString());
+								UE_LOGF(LogAssetRegistryExport, Warning, "Already seen %ls in %ls, we are %ls", *Package.Key.ToString(), *AccountedFor[UseAsClassData].ToString(), *Package.Key.ToString());
 							}
 							AccountedFor.Add(UseAsClassData, Package.Key);
 
@@ -546,7 +546,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 							if (AccountedFor.Contains(UseAsClassData))
 							{
-								UE_LOG(LogAssetRegistryExport, Warning, TEXT("Already seen %s in %s, we are %s"), *Package.Key.ToString(), *AccountedFor[UseAsClassData].ToString(), *Package.Key.ToString());
+								UE_LOGF(LogAssetRegistryExport, Warning, "Already seen %ls in %ls, we are %ls", *Package.Key.ToString(), *AccountedFor[UseAsClassData].ToString(), *Package.Key.ToString());
 							}
 							AccountedFor.Add(UseAsClassData, Package.Key);
 
@@ -624,7 +624,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 			}
 		}
 
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("TotalUnique: %s, Shared: %s Unassigned: %s, Total %s, Orphaned (%s assets) %s"),
+		UE_LOGF(LogAssetRegistryExport, Display, "TotalUnique: %ls, Shared: %ls Unassigned: %ls, Total %ls, Orphaned (%ls assets) %ls",
 			*NumberString(TotalSizesOfUniqueDependencies),
 			*NumberString(SharedSize),
 			*NumberString(UnassignedSize), 
@@ -634,7 +634,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 		if (RemainingAssetsWithSize.Num())
 		{
-			UE_LOG(LogAssetRegistryExport, Display, TEXT("%s orphaned assets found - this is due to differences in assigning the \"most important\" asset in a package between UnrealPak and here."), *NumberString(RemainingAssetsWithSize.Num()));
+			UE_LOGF(LogAssetRegistryExport, Display, "%ls orphaned assets found - this is due to differences in assigning the \"most important\" asset in a package between UnrealPak and here.", *NumberString(RemainingAssetsWithSize.Num()));
 		}
 		for (const FAssetData* LD : RemainingAssetsWithSize)
 		{
@@ -643,7 +643,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 			{
 				const FAssetPackageData* PackageData = AllPackages[LD->PackageName];
 
-				UE_LOG(LogAssetRegistryExport, Warning, TEXT("...Orphaned: %s (%s bytes, in packagemap: %s"), *LD->PackageName.ToString(), *NumberString(value), *LexToString(AllPackages.Contains(LD->PackageName)));
+				UE_LOGF(LogAssetRegistryExport, Warning, "...Orphaned: %ls (%ls bytes, in packagemap: %ls", *LD->PackageName.ToString(), *NumberString(value), *LexToString(AllPackages.Contains(LD->PackageName)));
 
 				TArray<const FAssetData*> PackageAssets = AssetRegistry.CopyAssetsByPackageName(LD->PackageName);
 				for (const FAssetData* AD : PackageAssets)
@@ -651,12 +651,12 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 					uint64 blah = 0;
 					AD->GetTagValue(UE::AssetRegistry::Stage_ChunkCompressedSizeFName, blah);
 
-					UE_LOG(LogAssetRegistryExport, Warning, TEXT("......Package has %s %d"), *AD->AssetName.ToString(), blah);
+					UE_LOGF(LogAssetRegistryExport, Warning, "......Package has %ls %d", *AD->AssetName.ToString(), blah);
 
 				}
 
 				const FAssetData* MostImportant = UE::AssetRegistry::GetMostImportantAsset(PackageAssets, UE::AssetRegistry::EGetMostImportantAssetFlags::IgnoreSkipClasses);
-				UE_LOG(LogAssetRegistryExport, Warning, TEXT("......MostImportant: %s"), MostImportant ? *MostImportant->AssetName.ToString() : TEXT("null"));
+				UE_LOGF(LogAssetRegistryExport, Warning, "......MostImportant: %ls", MostImportant ? *MostImportant->AssetName.ToString() : TEXT("null"));
 			}
 		}
 	} // end if dependency list is requested.
@@ -706,14 +706,14 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 			if (OutputDatabase.Execute(*CreateTable) == false)
 			{
-				UE_LOG(LogAssetRegistryExport, Error, TEXT("Table Create Error: %s"), *OutputDatabase.GetLastError());
+				UE_LOGF(LogAssetRegistryExport, Error, "Table Create Error: %ls", *OutputDatabase.GetLastError());
 				OutputDatabase.Close();
 				return 1;
 			}
 
 			if (Class.InsertStatement.Create(OutputDatabase, *InsertStatement) == false)
 			{
-				UE_LOG(LogAssetRegistryExport, Error, TEXT("Insert Statement Create Error: %s"), *OutputDatabase.GetLastError());
+				UE_LOGF(LogAssetRegistryExport, Error, "Insert Statement Create Error: %ls", *OutputDatabase.GetLastError());
 				OutputDatabase.Close();
 				return 1;
 			}
@@ -737,7 +737,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 		// Create catchall table and insert statements
 		if (OutputDatabase.Execute(TEXT("CREATE TABLE IF NOT EXISTS Assets(Id INTEGER PRIMARY KEY, Name, Class, Path TEXT UNIQUE, Stage_ChunkCompressedSize INTEGER, Stage_ChunkSize INTEGER, Stage_ChunkOptionalSize INTEGER, Stage_ChunkStreamingSize INTEGER);")) == false)
 		{
-			UE_LOG(LogAssetRegistryExport, Error, TEXT("Error: %s"), *OutputDatabase.GetLastError());
+			UE_LOGF(LogAssetRegistryExport, Error, "Error: %ls", *OutputDatabase.GetLastError());
 			OutputDatabase.Close();
 			return 1;
 		}
@@ -745,7 +745,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 		GlobalInsertStatement.Emplace(OutputDatabase, TEXT("INSERT INTO Assets(Name, Class, Path, Stage_ChunkCompressedSize, Stage_ChunkSize, Stage_ChunkOptionalSize, Stage_ChunkStreamingSize) Values(?1, ?2, ?3, ?4, ?5, ?6, ?7);"));
 		if (GlobalInsertStatement.GetPtrOrNull()->IsValid() == false)
 		{
-			UE_LOG(LogAssetRegistryExport, Error, TEXT("Error: %s"), *OutputDatabase.GetLastError());
+			UE_LOGF(LogAssetRegistryExport, Error, "Error: %ls", *OutputDatabase.GetLastError());
 			OutputDatabase.Close();
 			return 1;
 		}
@@ -754,7 +754,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 		CommitTransactionStatement.Emplace(OutputDatabase, TEXT("COMMIT TRANSACTION;"));
 	}
 
-	UE_LOG(LogAssetRegistryExport, Display, TEXT("Adding %d assets to the database..."), AssetCount);
+	UE_LOGF(LogAssetRegistryExport, Display, "Adding %d assets to the database...", AssetCount);
 
 	double StartTime = FPlatformTime::Seconds();
 
@@ -871,7 +871,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 				if (GlobalInsertStatement.GetPtrOrNull()->Execute() == false)
 				{
-					UE_LOG(LogAssetRegistryExport, Error, TEXT("Insertion Error: %s"), *OutputDatabase.GetLastError());
+					UE_LOGF(LogAssetRegistryExport, Error, "Insertion Error: %ls", *OutputDatabase.GetLastError());
 				}
 			}
 		
@@ -896,7 +896,7 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 				if (Class.InsertStatement.Execute() == false)
 				{
-					UE_LOG(LogAssetRegistryExport, Error, TEXT("Class Insert Error: %s"), *OutputDatabase.GetLastError());
+					UE_LOGF(LogAssetRegistryExport, Error, "Class Insert Error: %ls", *OutputDatabase.GetLastError());
 				}
 			}
 
@@ -934,12 +934,12 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 	double EndTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogAssetRegistryExport, Display, TEXT("Done in %f seconds per 1000 assets, total of %f seconds."), (EndTime - StartTime) / (AssetCount / 1000.0), EndTime - StartTime);
+	UE_LOGF(LogAssetRegistryExport, Display, "Done in %f seconds per 1000 assets, total of %f seconds.", (EndTime - StartTime) / (AssetCount / 1000.0), EndTime - StartTime);
 
 	if (bGotCompressedSize == false)
 	{
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("Asset registry didn't have size metadata written back, CompressedSize DB column will be NULL."));
-		UE_LOG(LogAssetRegistryExport, Display, TEXT("Metadata can be written back via ProjectSettings/Packaging/WriteBackMetadataToAssetRegistry"));
+		UE_LOGF(LogAssetRegistryExport, Display, "Asset registry didn't have size metadata written back, CompressedSize DB column will be NULL.");
+		UE_LOGF(LogAssetRegistryExport, Display, "Metadata can be written back via ProjectSettings/Packaging/WriteBackMetadataToAssetRegistry");
 	}
 
 	if (bCSV == false)
@@ -958,11 +958,11 @@ int32 UAssetRegistryExportCommandlet::Main(const FString& CmdLineParams)
 
 		if (OutputDatabase.Close() == false)
 		{
-			UE_LOG(LogAssetRegistryExport, Error, TEXT("Close Error: %s"), *OutputDatabase.GetLastError());
+			UE_LOGF(LogAssetRegistryExport, Error, "Close Error: %ls", *OutputDatabase.GetLastError());
 		}
 	}
 
-	UE_LOG(LogAssetRegistryExport, Display, TEXT("Done."));
+	UE_LOGF(LogAssetRegistryExport, Display, "Done.");
 	return 0;
 }
 

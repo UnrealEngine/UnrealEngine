@@ -571,7 +571,7 @@ private:
 		
 		if (!bRemovedAllSources && bWaitForSourceRemoval)
 		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not remove all existing sources in time. Sources may still be getting cleaned up."));
+			UE_LOGF(LogLiveLinkHub, Warning, "Could not remove all existing sources in time. Sources may still be getting cleaned up.");
 		}
 		
 		TSharedPtr<FLiveLinkHubSession> CurrentSessionPtr;

@@ -151,7 +151,7 @@ UMaterialInstanceConstant* UAvaMaskMaterialInstanceConstantFactory::CreateMIC(
 	if (const FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(OutputPath));
 		AssetData.IsValid())
 	{
-		UE_LOG(LogAvaMask, Warning, TEXT("Failed to load MIC at path '%s' but the asset itself exists."), *OutputPath);
+		UE_LOGF(LogAvaMask, Warning, "Failed to load MIC at path '%ls' but the asset itself exists.", *OutputPath);
 		return nullptr;
 	}
 #endif
@@ -187,7 +187,7 @@ UMaterialInstanceConstant* UAvaMaskMaterialInstanceConstantFactory::CreateMIC(
 		return MIC;
 	}
 #else
-	UE_LOG(LogAvaMask, Warning, TEXT("Can't create a MaterialInstanceConstant at runtime, ensure this is done at edit time first."))
+	UE_LOGF(LogAvaMask, Warning, "Can't create a MaterialInstanceConstant at runtime, ensure this is done at edit time first.")
 	return nullptr;
 #endif
 }

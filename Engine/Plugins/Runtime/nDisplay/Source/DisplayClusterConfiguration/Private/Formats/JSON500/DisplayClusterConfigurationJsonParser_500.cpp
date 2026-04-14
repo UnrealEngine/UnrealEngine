@@ -26,16 +26,16 @@ namespace JSON500
 		// Load json text to the string object
 		if (!FFileHelper::LoadFileToString(JsonText, *FilePath))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't read file: %s"), *FilePath);
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't read file: %ls", *FilePath);
 			return nullptr;
 		}
 
-		UE_LOG(LogDisplayClusterConfiguration, Log, TEXT("nDisplay json configuration: %s"), *JsonText);
+		UE_LOGF(LogDisplayClusterConfiguration, Log, "nDisplay json configuration: %ls", *JsonText);
 
 		// Parse the string object
 		if (!FJsonObjectConverter::JsonObjectStringToUStruct<FDisplayClusterConfigurationJsonContainer_500>(JsonText, &JsonData, 0, 0))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't deserialize json file: %s"), *FilePath);
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't deserialize json file: %ls", *FilePath);
 			return nullptr;
 		}
 
@@ -58,11 +58,11 @@ namespace JSON500
 		// Save json string to a file
 		if (!FFileHelper::SaveStringToFile(JsonTextOut, *FilePath))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't save data to file: %s"), *FilePath);
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't save data to file: %ls", *FilePath);
 			return false;
 		}
 
-		UE_LOG(LogDisplayClusterConfiguration, Log, TEXT("Configuration data has been successfully saved to file: %s"), *FilePath);
+		UE_LOGF(LogDisplayClusterConfiguration, Log, "Configuration data has been successfully saved to file: %ls", *FilePath);
 
 		return true;
 	}
@@ -72,14 +72,14 @@ namespace JSON500
 		// Convert nDisplay internal types to json types
 		if (!ConvertDataToExternalTypes(ConfigData))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't convert data to json data types"));
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't convert data to json data types");
 			return false;
 		}
 
 		// Serialize json types to json string
 		if (!FJsonObjectConverter::UStructToJsonObjectString<FDisplayClusterConfigurationJsonContainer_500>(JsonData, OutString))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("Couldn't serialize data to json"));
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "Couldn't serialize data to json");
 			return false;
 		}
 
@@ -299,7 +299,7 @@ namespace JSON500
 	{
 		if (!(Config && Config->Scene && Config->Cluster))
 		{
-			UE_LOG(LogDisplayClusterConfiguration, Error, TEXT("nullptr detected in the configuration data"));
+			UE_LOGF(LogDisplayClusterConfiguration, Error, "nullptr detected in the configuration data");
 			return false;
 		}
 

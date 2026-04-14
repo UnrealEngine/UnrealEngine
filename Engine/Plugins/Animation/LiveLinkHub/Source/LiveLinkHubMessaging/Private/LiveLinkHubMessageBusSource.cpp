@@ -82,7 +82,7 @@ void FLiveLinkHubMessageBusSource::PostInitializeMessageEndpoint(const TSharedPt
 
 void FLiveLinkHubMessageBusSource::SendConnectMessage()
 {
-	UE_LOG(LogLiveLinkHubMessaging, Verbose, TEXT("LiveLinkHubMessageBusSource (%s): Sending connect message to %s"), *GetAddress().ToString(), *GetConnectionAddress().ToString());
+	UE_LOGF(LogLiveLinkHubMessaging, Verbose, "LiveLinkHubMessageBusSource (%ls): Sending connect message to %ls", *GetAddress().ToString(), *GetConnectionAddress().ToString());
 
 	FLiveLinkHubConnectMessage* ConnectMessage = FMessageEndpoint::MakeMessage<FLiveLinkHubConnectMessage>();
 	ConnectMessage->ClientInfo = ControlChannel->CreateLiveLinkClientInfo();

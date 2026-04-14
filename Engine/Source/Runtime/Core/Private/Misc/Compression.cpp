@@ -103,7 +103,7 @@ static bool appCompressMemoryZLIB(void* CompressedBuffer, int64& CompressedSize,
 		if (!IntFitsIn<uLongf>(CompressedSize) ||
 			!IntFitsIn<uLong>(UncompressedSize))
 		{
-			UE_LOG(LogCompression, Error, TEXT("Requested a ZLIB compression that doesn't fit in uLong bits"));
+			UE_LOGF(LogCompression, Error, "Requested a ZLIB compression that doesn't fit in uLong bits");
 			return false;
 		}
 		uLongf ZCompressedSize = (uLongf)CompressedSize;
@@ -120,7 +120,7 @@ static bool appCompressMemoryZLIB(void* CompressedBuffer, int64& CompressedSize,
 		if (!IntFitsIn<decltype(stream.avail_out)>(CompressedSize) ||
 			!IntFitsIn<decltype(stream.avail_in)>(UncompressedSize))
 		{
-			UE_LOG(LogCompression, Error, TEXT("Requested a ZLIB compression that doesn't fit in uInt bits"));
+			UE_LOGF(LogCompression, Error, "Requested a ZLIB compression that doesn't fit in uInt bits");
 			return false;
 		}
 
@@ -167,7 +167,7 @@ static bool appCompressMemoryGZIP(void* CompressedBuffer, int64& CompressedSize,
 	if (!IntFitsIn<decltype(gzipstream.avail_in)>(UncompressedSize) ||
 		!IntFitsIn<decltype(gzipstream.avail_out)>(CompressedSize))
 	{
-		UE_LOG(LogCompression, Error, TEXT("Requested a ZLIB compression that doesn't fit in uInt bits"));
+		UE_LOGF(LogCompression, Error, "Requested a ZLIB compression that doesn't fit in uInt bits");
 		return false;
 	}
 
@@ -188,7 +188,7 @@ static bool appCompressMemoryGZIP(void* CompressedBuffer, int64& CompressedSize,
 	);
 	if (InitError != Z_OK)
 	{
-		UE_LOG(LogCompression, Error, TEXT("Failed to init ZLIB - error code %d"), InitError);
+		UE_LOGF(LogCompression, Error, "Failed to init ZLIB - error code %d", InitError);
 		return false;
 	}
 	ON_SCOPE_EXIT
@@ -196,7 +196,7 @@ static bool appCompressMemoryGZIP(void* CompressedBuffer, int64& CompressedSize,
 		int EndError = deflateEnd(&gzipstream);
 		if (EndError != Z_OK)
 		{
-			UE_LOG(LogCompression, Warning, TEXT("Failed to shut down ZLIB - error code %d"), EndError);
+			UE_LOGF(LogCompression, Warning, "Failed to shut down ZLIB - error code %d", EndError);
 		}
 	};
 
@@ -260,7 +260,7 @@ static bool appUncompressMemoryGZIP(void* UncompressedBuffer, int64 Uncompressed
 	if (!IntFitsIn<decltype(z_stream::avail_in)>(UncompressedSize) ||
 		!IntFitsIn<decltype(z_stream::avail_out)>(CompressedSize))
 	{
-		UE_LOG(LogCompression, Error, TEXT("GZIP compression: can't fit in unsigned long: 0x%llx or 0x%llx"), UncompressedSize, CompressedSize);
+		UE_LOGF(LogCompression, Error, "GZIP compression: can't fit in unsigned long: 0x%llx or 0x%llx", UncompressedSize, CompressedSize);
 		return false;
 	}
 
@@ -296,9 +296,9 @@ static bool appUncompressMemoryGZIP(void* UncompressedBuffer, int64 Uncompressed
 	}
 
 	// These warnings will be compiled out in shipping.
-	UE_CLOG(Result == Z_MEM_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryGZIP failed: Error: Z_MEM_ERROR, not enough memory!"));
-	UE_CLOG(Result == Z_BUF_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryGZIP failed: Error: Z_BUF_ERROR, not enough room in the output buffer!"));
-	UE_CLOG(Result == Z_DATA_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryGZIP failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete!"));
+	UE_CLOGF(Result == Z_MEM_ERROR, LogCompression, Warning, "appUncompressMemoryGZIP failed: Error: Z_MEM_ERROR, not enough memory!");
+	UE_CLOGF(Result == Z_BUF_ERROR, LogCompression, Warning, "appUncompressMemoryGZIP failed: Error: Z_BUF_ERROR, not enough room in the output buffer!");
+	UE_CLOGF(Result == Z_DATA_ERROR, LogCompression, Warning, "appUncompressMemoryGZIP failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete!");
 
 	bool bOperationSucceeded = (Result == Z_OK);
 
@@ -329,7 +329,7 @@ static bool appUncompressMemoryZLIB( void* UncompressedBuffer, int64 Uncompresse
 	if (!IntFitsIn<decltype(z_stream::avail_in)>(UncompressedSize) ||
 		!IntFitsIn<decltype(z_stream::avail_out)>(CompressedSize))
 	{
-		UE_LOG(LogCompression, Error, TEXT("ZLIB compression: can't fit in unsigned long: 0x%llx or 0x%llx"), UncompressedSize, CompressedSize);
+		UE_LOGF(LogCompression, Error, "ZLIB compression: can't fit in unsigned long: 0x%llx or 0x%llx", UncompressedSize, CompressedSize);
 		return false;
 	}
 
@@ -370,9 +370,9 @@ static bool appUncompressMemoryZLIB( void* UncompressedBuffer, int64 Uncompresse
 	}
 
 	// These warnings will be compiled out in shipping.
-	UE_CLOG(Result == Z_MEM_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryZLIB failed: Error: Z_MEM_ERROR, not enough memory! (%s)"), UTF8_TO_TCHAR(stream.msg));
-	UE_CLOG(Result == Z_BUF_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryZLIB failed: Error: Z_BUF_ERROR, not enough room in the output buffer! (%s)"), UTF8_TO_TCHAR(stream.msg));
-	UE_CLOG(Result == Z_DATA_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryZLIB failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete! (%s)"), UTF8_TO_TCHAR(stream.msg));
+	UE_CLOGF(Result == Z_MEM_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_MEM_ERROR, not enough memory! (%ls)", UTF8_TO_TCHAR(stream.msg));
+	UE_CLOGF(Result == Z_BUF_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_BUF_ERROR, not enough room in the output buffer! (%ls)", UTF8_TO_TCHAR(stream.msg));
+	UE_CLOGF(Result == Z_DATA_ERROR, LogCompression, Warning, "appUncompressMemoryZLIB failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete! (%ls)", UTF8_TO_TCHAR(stream.msg));
 
 	bool bOperationSucceeded = (Result == Z_OK);
 
@@ -398,7 +398,7 @@ static bool appUncompressMemoryStreamZLIB(void* UncompressedBuffer, int64 Uncomp
 	if (!IntFitsIn<decltype(z_stream::avail_in)>(ChunkSize) ||
 		!IntFitsIn<decltype(z_stream::avail_out)>(UncompressedSize))
 	{
-		UE_LOG(LogCompression, Error, TEXT("ZLIB compression: can't fit in unsigned long: 0x%llx or 0x%llx"), UncompressedSize, ChunkSize);
+		UE_LOGF(LogCompression, Error, "ZLIB compression: can't fit in unsigned long: 0x%llx or 0x%llx", UncompressedSize, ChunkSize);
 		return false;
 	}
 
@@ -430,7 +430,7 @@ static bool appUncompressMemoryStreamZLIB(void* UncompressedBuffer, int64 Uncomp
 
 			if (!IntFitsIn<decltype(z_stream::avail_in)>(ChunkSize))
 			{
-				UE_LOG(LogCompression, Error, TEXT("ZLIB compression: can't fit in unsigned long: 0x%llx"), ChunkSize);
+				UE_LOGF(LogCompression, Error, "ZLIB compression: can't fit in unsigned long: 0x%llx", ChunkSize);
 				return false;
 			}
 
@@ -448,9 +448,9 @@ static bool appUncompressMemoryStreamZLIB(void* UncompressedBuffer, int64 Uncomp
 	}
 
 	// These warnings will be compiled out in shipping.
-	UE_CLOG(Result == Z_MEM_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryStreamZLIB failed: Error: Z_MEM_ERROR, not enough memory!"));
-	UE_CLOG(Result == Z_BUF_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryStreamZLIB failed: Error: Z_BUF_ERROR, not enough room in the output buffer!"));
-	UE_CLOG(Result == Z_DATA_ERROR, LogCompression, Warning, TEXT("appUncompressMemoryStreamZLIB failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete!"));
+	UE_CLOGF(Result == Z_MEM_ERROR, LogCompression, Warning, "appUncompressMemoryStreamZLIB failed: Error: Z_MEM_ERROR, not enough memory!");
+	UE_CLOGF(Result == Z_BUF_ERROR, LogCompression, Warning, "appUncompressMemoryStreamZLIB failed: Error: Z_BUF_ERROR, not enough room in the output buffer!");
+	UE_CLOGF(Result == Z_DATA_ERROR, LogCompression, Warning, "appUncompressMemoryStreamZLIB failed: Error: Z_DATA_ERROR, input data was corrupted or incomplete!");
 
 	bool bOperationSucceeded = (Result == Z_OK);
 
@@ -530,11 +530,11 @@ ICompressionFormat* FCompression::GetCompressionFormat(FName FormatName, bool bE
 		{
 			if (bErrorOnFailure)
 			{
-				UE_LOG(LogCompression, Error, TEXT("FCompression::GetCompressionFormat - Unable to find a module or plugin for compression format %s"), *FormatName.ToString());
+				UE_LOGF(LogCompression, Error, "FCompression::GetCompressionFormat - Unable to find a module or plugin for compression format %ls", *FormatName.ToString());
 			}
 			else
 			{
-				UE_LOG(LogCompression, Display, TEXT("FCompression::GetCompressionFormat - Unable to find a module or plugin for compression format %s"), *FormatName.ToString());
+				UE_LOGF(LogCompression, Display, "FCompression::GetCompressionFormat - Unable to find a module or plugin for compression format %ls", *FormatName.ToString());
 			}
 			return nullptr;
 		}
@@ -568,7 +568,7 @@ bool FCompression::GetMaximumCompressedSize(FName FormatName, int64& OutMaxCompr
 	if (UncompressedSize < 0)
 	{
 		OutMaxCompressedSize = -1;
-		UE_LOG(LogCompression, Error, TEXT("Negative value passed to GetMaximumCompressedSize (0x%llx)"), UncompressedSize);
+		UE_LOGF(LogCompression, Error, "Negative value passed to GetMaximumCompressedSize (0x%llx)", UncompressedSize);
 		return false;
 	}
 
@@ -602,7 +602,7 @@ bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeReq
 	check(UncompressedSize >= 0);
 	if (UncompressedSize < 0)
 	{
-		UE_LOG(LogCompression, Error, TEXT("Negative value passed to CompressMemoryBound (0x%llx)"), UncompressedSize);
+		UE_LOGF(LogCompression, Error, "Negative value passed to CompressMemoryBound (0x%llx)", UncompressedSize);
 		return false;
 	}
 
@@ -615,7 +615,7 @@ bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeReq
 	{
 		if (!IntFitsIn<uLong>(UncompressedSize))
 		{
-			UE_LOG(LogCompression, Error, TEXT("Zlib doesn't support >32 bit sizes (0x%llx)"), UncompressedSize);
+			UE_LOGF(LogCompression, Error, "Zlib doesn't support >32 bit sizes (0x%llx)", UncompressedSize);
 			return false;
 		}
 
@@ -630,7 +630,7 @@ bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeReq
 			OutBufferSizeRequired = UncompressedSize + ((UncompressedSize + 7) >> 3) + ((UncompressedSize + 63) >> 6) + 5 + 6;
 			if (OutBufferSizeRequired < 0)
 			{
-				UE_LOG(LogCompression, Error, TEXT("Zlib CompressMemoryBound calculated negative value 0x%llx -> 0x%llx"), UncompressedSize, OutBufferSizeRequired);
+				UE_LOGF(LogCompression, Error, "Zlib CompressMemoryBound calculated negative value 0x%llx -> 0x%llx", UncompressedSize, OutBufferSizeRequired);
 				return false;
 			}
 		}
@@ -640,14 +640,14 @@ bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeReq
 	{
 		if (!IntFitsIn<int32>(UncompressedSize))
 		{
-			UE_LOG(LogCompression, Error, TEXT("Gzip doesn't support >32 bit sizes (0x%llx)"), UncompressedSize);
+			UE_LOGF(LogCompression, Error, "Gzip doesn't support >32 bit sizes (0x%llx)", UncompressedSize);
 			return false;
 		}
 
 		OutBufferSizeRequired = appCompressMemoryBoundGZIP((int32)UncompressedSize);
 		if (OutBufferSizeRequired < 0)
 		{
-			UE_LOG(LogCompression, Error, TEXT("Gzip CompressMemoryBound calculated negative value 0x%llx -> 0x%llx"), UncompressedSize, OutBufferSizeRequired);
+			UE_LOGF(LogCompression, Error, "Gzip CompressMemoryBound calculated negative value 0x%llx -> 0x%llx", UncompressedSize, OutBufferSizeRequired);
 			return false;
 		}
 		return true;
@@ -656,13 +656,13 @@ bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeReq
 	{
 		if (UncompressedSize > LZ4_MAX_INPUT_SIZE)
 		{
-			UE_LOG(LogCompression, Error, TEXT("LZ4 doesn't support >32 bit sizes (0x%llx) max is 0x%x"), UncompressedSize, LZ4_MAX_INPUT_SIZE);
+			UE_LOGF(LogCompression, Error, "LZ4 doesn't support >32 bit sizes (0x%llx) max is 0x%x", UncompressedSize, LZ4_MAX_INPUT_SIZE);
 			return false;
 		}
 		OutBufferSizeRequired = LZ4_compressBound((int)UncompressedSize);
 		if (OutBufferSizeRequired < 0)
 		{
-			UE_LOG(LogCompression, Error, TEXT("LZ4 CompressMemoryBound calculated negative value 0x%llx -> 0x%llx"), UncompressedSize, OutBufferSizeRequired);
+			UE_LOGF(LogCompression, Error, "LZ4 CompressMemoryBound calculated negative value 0x%llx -> 0x%llx", UncompressedSize, OutBufferSizeRequired);
 			return false;
 		}
 		return true;
@@ -676,13 +676,13 @@ bool FCompression::CompressMemoryBound(FName FormatName, int64& OutBufferSizeReq
 
 	if (!Format->GetCompressedBufferSize(OutBufferSizeRequired, UncompressedSize, CompressionData))
 	{
-		UE_LOG(LogCompression, Error, TEXT("GetCompressedBufferSize for format %s failed to return compression bound: check bits needed? (0x%llx)"), *FormatName.ToString(), UncompressedSize);
+		UE_LOGF(LogCompression, Error, "GetCompressedBufferSize for format %ls failed to return compression bound: check bits needed? (0x%llx)", *FormatName.ToString(), UncompressedSize);
 		return false;
 	}
 
 	if (OutBufferSizeRequired < 0)
 	{
-		UE_LOG(LogCompression, Error, TEXT("%s CompressMemoryBound calculated negative value 0x%llx -> 0x%llx"), *FormatName.ToString(), UncompressedSize, OutBufferSizeRequired);
+		UE_LOGF(LogCompression, Error, "%ls CompressMemoryBound calculated negative value 0x%llx -> 0x%llx", *FormatName.ToString(), UncompressedSize, OutBufferSizeRequired);
 		return false;
 	}
 
@@ -697,7 +697,7 @@ int32 FCompression::CompressMemoryBound(FName FormatName, int32 UncompressedSize
 	if (!bSucceeded ||
 		!IntFitsIn<int32>(BufferSizeNeeded))
 	{
-		UE_LOG(LogCompression, Fatal, TEXT("CompressMemoryBound failed, check sizes/format (%d, %s)"), UncompressedSize, *FormatName.ToString());
+		UE_LOGF(LogCompression, Fatal, "CompressMemoryBound failed, check sizes/format (%d, %ls)", UncompressedSize, *FormatName.ToString());
 		return -1;
 	}
 
@@ -715,7 +715,7 @@ bool FCompression::CompressMemoryIfWorthDecompressing(FName FormatName, int32 Mi
 	if (!bSucceeded ||
 		!IntFitsIn<int32>(CompressedSize64))
 	{
-		UE_LOG(LogCompression, Fatal, TEXT("CompressMemoryIfWorthDecompressing failed, check sizes/format (%d, %s)"), UncompressedSize, *FormatName.ToString());
+		UE_LOGF(LogCompression, Fatal, "CompressMemoryIfWorthDecompressing failed, check sizes/format (%d, %ls)", UncompressedSize, *FormatName.ToString());
 		return false;
 	}
 
@@ -730,7 +730,7 @@ bool FCompression::CompressMemoryIfWorthDecompressing(FName FormatName, bool& bO
 	if (UncompressedSize < -1 ||
 		CompressedSize < -1)
 	{
-		UE_LOG(LogCompression, Error, TEXT("Negative value passed to CompressMemoryIfWorthDecompressing (0x%llx / 0x%llx)"), UncompressedSize, CompressedSize);
+		UE_LOGF(LogCompression, Error, "Negative value passed to CompressMemoryIfWorthDecompressing (0x%llx / 0x%llx)", UncompressedSize, CompressedSize);
 		return false;
 	}
 
@@ -819,7 +819,7 @@ bool FCompression::CompressMemory(FName FormatName, void* CompressedBuffer, int3
 	};
 	if (!IntFitsIn<int32>(CompressedSize64))
 	{
-		UE_LOG(LogCompression, Error, TEXT("Compressing 32 bit memory size ended up a 64 bit size! %d -> %lld"), UncompressedSize, CompressedSize64);
+		UE_LOGF(LogCompression, Error, "Compressing 32 bit memory size ended up a 64 bit size! %d -> %lld", UncompressedSize, CompressedSize64);
 		return false;
 	}
 	CompressedSize = (int32)CompressedSize64;
@@ -848,7 +848,7 @@ bool FCompression::CompressMemory(FName FormatName, void* CompressedBuffer, int6
 		// hardcoded lz4
 		if (UncompressedSize > LZ4_MAX_INPUT_SIZE)
 		{
-			UE_LOG(LogCompression, Error, TEXT("LZ4 can't compress larger than 0x%x (passed 0x%llx)"), LZ4_MAX_INPUT_SIZE, UncompressedSize);
+			UE_LOGF(LogCompression, Error, "LZ4 can't compress larger than 0x%x (passed 0x%llx)", LZ4_MAX_INPUT_SIZE, UncompressedSize);
 			return false;
 		}
 
@@ -937,7 +937,7 @@ bool FCompression::UncompressMemory(FName FormatName, void* UncompressedBuffer, 
 		if (!IntFitsIn<int>(UncompressedSize) ||
 			!IntFitsIn<int>(CompressedSize))
 		{
-			UE_LOG(LogCompression, Error, TEXT("LZ4 can't fit in int: 0x%llx or 0x%llx"), CompressedSize, UncompressedSize);
+			UE_LOGF(LogCompression, Error, "LZ4 can't fit in int: 0x%llx or 0x%llx", CompressedSize, UncompressedSize);
 			return false;
 		}
 

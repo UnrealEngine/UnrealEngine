@@ -20,7 +20,7 @@ void UMirrorModifier::OnApply_Implementation(UAnimSequence* Animation)
 {
 	if (Animation == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MirrorModifier failed. Reason: Invalid Animation"));
+		UE_LOGF(LogAnimation, Error, "MirrorModifier failed. Reason: Invalid Animation");
 		return;
 	}
 
@@ -29,13 +29,13 @@ void UMirrorModifier::OnApply_Implementation(UAnimSequence* Animation)
 
 	if (Model == nullptr)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MirrorModifier failed. Reason: Invalid Data Model. Animation: %s"), *GetNameSafe(Animation));
+		UE_LOGF(LogAnimation, Error, "MirrorModifier failed. Reason: Invalid Data Model. Animation: %ls", *GetNameSafe(Animation));
 		return;
 	}
 
 	if (!MirrorDataTable)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("MirrorModifier failed. Reason: Invalid Mirror Data table"));
+		UE_LOGF(LogAnimation, Error, "MirrorModifier failed. Reason: Invalid Mirror Data table");
 		return;
 	}
 

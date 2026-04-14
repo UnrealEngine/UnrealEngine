@@ -93,7 +93,7 @@ bool FOpenXRActionPoseManager::FilterSpaceHistory(const TArray<FOpenXRLocateSpac
 
 	if (BaseRefSpaceType != XR_REFERENCE_SPACE_TYPE_STAGE)
 	{
-		UE_LOG(LogXRScribePoseManager, Warning, TEXT("Unable to process space history with non-stage base space"));
+		UE_LOGF(LogXRScribePoseManager, Warning, "Unable to process space history with non-stage base space");
 		return false;
 	}
 
@@ -175,7 +175,7 @@ void FOpenXRActionPoseManager::ProcessCapturedReferenceSpaceHistory(const TArray
 
 	if (RefSpaceType != XR_REFERENCE_SPACE_TYPE_VIEW)
 	{
-		UE_LOG(LogXRScribePoseManager, Warning, TEXT("Unable to process space history for non-view reference spaces"));
+		UE_LOGF(LogXRScribePoseManager, Warning, "Unable to process space history for non-view reference spaces");
 		return;
 	}
 
@@ -256,7 +256,7 @@ void FOpenXRActionPoseManager::CalculateCapturedTimeRange()
 				NumActive++;
 			}
 		}
-		UE_LOG(LogXRScribePoseManager, Verbose, TEXT("Bool action %p - active count: %d / %d"), ActionStateHistory.Key, NumActive, ActionStateHistory.Value.Num());
+		UE_LOGF(LogXRScribePoseManager, Verbose, "Bool action %p - active count: %d / %d", ActionStateHistory.Key, NumActive, ActionStateHistory.Value.Num());
 	}
 	for (const auto& ActionStateHistory : CapturedRawFloatActionStates)
 	{
@@ -270,7 +270,7 @@ void FOpenXRActionPoseManager::CalculateCapturedTimeRange()
 				NumActive++;
 			}
 		}
-		UE_LOG(LogXRScribePoseManager, Verbose, TEXT("Float action %p - active count: %d / %d"), ActionStateHistory.Key, NumActive, ActionStateHistory.Value.Num());
+		UE_LOGF(LogXRScribePoseManager, Verbose, "Float action %p - active count: %d / %d", ActionStateHistory.Key, NumActive, ActionStateHistory.Value.Num());
 	}
 	for (const auto& ActionStateHistory : CapturedRawVectorActionStates)
 	{
@@ -284,7 +284,7 @@ void FOpenXRActionPoseManager::CalculateCapturedTimeRange()
 				NumActive++;
 			}
 		}
-		UE_LOG(LogXRScribePoseManager, Verbose, TEXT("Vector2F action %p - active count: %d / %d"), ActionStateHistory.Key, NumActive, ActionStateHistory.Value.Num());
+		UE_LOGF(LogXRScribePoseManager, Verbose, "Vector2F action %p - active count: %d / %d", ActionStateHistory.Key, NumActive, ActionStateHistory.Value.Num());
 	}
 
 	CapturedRangeStart = FMath::Min(EarliestActionTime, WaitFrameStart);
@@ -326,7 +326,7 @@ void FOpenXRActionPoseManager::ProcessCapturedHistories()
 		}
 		else
 		{
-			UE_LOG(LogXRScribePoseManager, Warning, TEXT("Unable to process space history for captured space: %p"), reinterpret_cast<const void*>(CapturedLocatedSpace));
+			UE_LOGF(LogXRScribePoseManager, Warning, "Unable to process space history for captured space: %p", reinterpret_cast<const void*>(CapturedLocatedSpace));
 		}
 	}
 
@@ -710,7 +710,7 @@ bool FOpenXRActionPoseManager::ValidateSubpath(const TSet<FName>& ValidSubpaths,
 		else
 		{
 			bSubpathValid = false;
-			UE_LOG(LogXRScribePoseManager, Warning, TEXT("Unknown emulated path (%d) to check against action subpaths"), ActionSubPath);
+			UE_LOGF(LogXRScribePoseManager, Warning, "Unknown emulated path (%d) to check against action subpaths", ActionSubPath);
 		}
 	}
 	return bSubpathValid;

@@ -357,8 +357,8 @@ void FEaseCurveTool::ApplyQuickEaseToSequencerKeySelections(const EEaseCurveTool
 	FEaseCurveTangents Tangents;
 	if (!FEaseCurveTangents::FromString(ToolSettings->GetQuickEaseTangents(), Tangents))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Ease curve tool failed to apply quick ease tangents: "
-			"Could not parse configured quick ease tangent string."));
+		UE_LOGF(LogTemp, Warning, "Ease curve tool failed to apply quick ease tangents: "
+			"Could not parse configured quick ease tangent string.");
 		return;
 	}
 

@@ -168,7 +168,7 @@ void FMassEntityConfig::GetCombinedTraitsInternal(TArray<UMassEntityTraitBase*>&
 
 		if (Index != INDEX_NONE)
 		{
-			UE_LOG(LogMassSpawner, Warning, TEXT("%s: Overriding %s trait with another instance")
+			UE_LOGF(LogMassSpawner, Warning, "%ls: Overriding %ls trait with another instance"
 				, *GetNameSafe(ConfigOwner), *Trait->GetName());
 			if (BuildContext)
 			{

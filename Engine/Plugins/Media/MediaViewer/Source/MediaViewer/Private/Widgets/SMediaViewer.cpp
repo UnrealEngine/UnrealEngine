@@ -1444,7 +1444,7 @@ void SMediaViewer::OpenBookmark(int32 InIndex)
 {
 	LoadBookmark(InIndex);
 
-	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i loaded."), InIndex + 1);
+	UE_LOGF(LogMediaViewer, Log, "Bookmark %i loaded.", InIndex + 1);
 
 	const FText MessageFormat = LOCTEXT("BookmarkIndexLoaded", "[Media Viewer] Bookmark {0} loaded.");
 
@@ -1464,7 +1464,7 @@ void SMediaViewer::SaveBookmark(int32 InIndex)
 {
 	SaveBookmark(InIndex, /* Save config */ true);
 
-	UE_LOG(LogMediaViewer, Log, TEXT("Bookmark %i saved."), InIndex + 1);
+	UE_LOGF(LogMediaViewer, Log, "Bookmark %i saved.", InIndex + 1);
 
 	const FText MessageFormat = LOCTEXT("BookmarkIndexSaved", "[Media Viewer] Bookmark {0} saved.");
 

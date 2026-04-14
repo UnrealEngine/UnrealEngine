@@ -41,7 +41,7 @@ namespace
 		
 		if (RequiredBytes > DestBufferSize)
 		{
-			UE_LOG(LogOpenCVHelper, Error, TEXT("SafeCopyMatToBuffer: Destination buffer too small. Required: %llu bytes, Available: %llu bytes"), 
+			UE_LOGF(LogOpenCVHelper, Error, "SafeCopyMatToBuffer: Destination buffer too small. Required: %llu bytes, Available: %llu bytes", 
 				static_cast<uint64>(RequiredBytes), static_cast<uint64>(DestBufferSize));
 			return false;
 		}
@@ -457,7 +457,7 @@ bool FOpenCVHelper::IdentifyArucoMarkers(TArray<FColor>& Image, FIntPoint ImageS
 	const int32 RequiredPixels = ImageSize.X * ImageSize.Y;
 	if (Image.Num() < RequiredPixels)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyArucoMarkers: Image buffer too small. Expected %d pixels, got %d"), 
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyArucoMarkers: Image buffer too small. Expected %d pixels, got %d", 
 			RequiredPixels, Image.Num());
 		return false;
 	}
@@ -606,7 +606,7 @@ bool FOpenCVHelper::IdentifyCheckerboard(TArray<FColor>& Image, FIntPoint ImageS
 	const int32 RequiredPixels = ImageSize.X * ImageSize.Y;
 	if (Image.Num() < RequiredPixels)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCheckerboard: Image buffer too small. Expected %d pixels, got %d"), 
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCheckerboard: Image buffer too small. Expected %d pixels, got %d", 
 			RequiredPixels, Image.Num());
 		return false;
 	}
@@ -746,7 +746,7 @@ bool FOpenCVHelper::SolvePnP(const TArray<FVector>& ObjectPoints, const TArray<F
 	constexpr int32 MinimumPoints = 6;
 	if (NumPoints < MinimumPoints)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("SolvePnP requires a minimum of 6 3D/2D point correspondences, but only %d were provided"), NumPoints);
+		UE_LOGF(LogOpenCVHelper, Error, "SolvePnP requires a minimum of 6 3D/2D point correspondences, but only %d were provided", NumPoints);
 		return false;
 	}
 
@@ -1045,7 +1045,7 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 #if WITH_OPENCV
 	if (Image.IsEmpty())
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCharucoCorners: Image is empty"));
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Image is empty");
 		return false;
 	}
 
@@ -1053,7 +1053,7 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 	const int32 RequiredPixels = ImageSize.X * ImageSize.Y;
 	if (Image.Num() < RequiredPixels)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCharucoCorners: Image buffer too small. Expected %d pixels, got %d"), 
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Image buffer too small. Expected %d pixels, got %d", 
 			RequiredPixels, Image.Num());
 		return false;
 	}
@@ -1061,21 +1061,21 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 	// Validate board configuration parameters
 	if (BoardConfig.SquaresX <= 0 || BoardConfig.SquaresY <= 0)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCharucoCorners: Invalid board dimensions (%d x %d squares). Must be positive."), 
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Invalid board dimensions (%d x %d squares). Must be positive.", 
 			BoardConfig.SquaresX, BoardConfig.SquaresY);
 		return false;
 	}
 
 	if (BoardConfig.SquareSize <= 0.0f || BoardConfig.MarkerSize <= 0.0f)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCharucoCorners: Invalid sizes (SquareSize: %f, MarkerSize: %f). Must be positive."), 
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Invalid sizes (SquareSize: %f, MarkerSize: %f). Must be positive.", 
 			BoardConfig.SquareSize, BoardConfig.MarkerSize);
 		return false;
 	}
 
 	if (BoardConfig.MarkerSize >= BoardConfig.SquareSize)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCharucoCorners: MarkerSize (%f) must be smaller than SquareSize (%f)."), 
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: MarkerSize (%f) must be smaller than SquareSize (%f).", 
 			BoardConfig.MarkerSize, BoardConfig.SquareSize);
 		return false;
 	}
@@ -1086,7 +1086,7 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 
 	if (Dictionary == nullptr)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCharucoCorners: Invalid ArUco dictionary"));
+		UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: Invalid ArUco dictionary");
 		return false;
 	}
 
@@ -1126,7 +1126,7 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 
 		ProcessingImage = GrayImage(ROIRect);
 		
-		UE_LOG(LogOpenCVHelper, Verbose, TEXT("IdentifyCharucoCorners: Using ROI (%d,%d) to (%d,%d), size %dx%d"), 
+		UE_LOGF(LogOpenCVHelper, Verbose, "IdentifyCharucoCorners: Using ROI (%d,%d) to (%d,%d), size %dx%d", 
 			ROILeft, ROITop, ROIRight, ROIBottom, ProcessingImage.cols, ProcessingImage.rows);
 	}
 
@@ -1142,7 +1142,7 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 
 	if (MarkerIds.empty())
 	{
-		UE_LOG(LogOpenCVHelper, Warning, TEXT("IdentifyCharucoCorners: No ArUco markers detected"));
+		UE_LOGF(LogOpenCVHelper, Warning, "IdentifyCharucoCorners: No ArUco markers detected");
 		return false;
 	}
 
@@ -1180,7 +1180,7 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 	// If no Charuco corners found, return false
 	if (CharucoIds.empty())
 	{
-		UE_LOG(LogOpenCVHelper, Warning, TEXT("IdentifyCharucoCorners: No Charuco corners detected"));
+		UE_LOGF(LogOpenCVHelper, Warning, "IdentifyCharucoCorners: No Charuco corners detected");
 		return false;
 	}
 
@@ -1197,12 +1197,12 @@ bool FOpenCVHelper::IdentifyCharucoCorners(TArray<FColor>& Image, FIntPoint Imag
 		OutCorners.CornerIds.Add(CharucoIds[CornerIdx]);
 	}
 
-	UE_LOG(LogOpenCVHelper, Verbose, TEXT("IdentifyCharucoCorners: Detected %d Charuco corners and %d ArUco markers"), 
+	UE_LOGF(LogOpenCVHelper, Verbose, "IdentifyCharucoCorners: Detected %d Charuco corners and %d ArUco markers", 
 		OutCorners.Corners.Num(), OutCorners.Markers.Num());
 
 	return true;
 #else
-	UE_LOG(LogOpenCVHelper, Error, TEXT("IdentifyCharucoCorners: OpenCV not available"));
+	UE_LOGF(LogOpenCVHelper, Error, "IdentifyCharucoCorners: OpenCV not available");
 	return false;
 #endif
 }
@@ -1214,20 +1214,20 @@ bool FOpenCVHelper::DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2
 
 	if (!DebugTexture)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: Invalid texture (null)"));
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Invalid texture (null)");
 		return false;
 	}
 
 	FTexturePlatformData* PlatData = DebugTexture->GetPlatformData();
 	if (!PlatData || PlatData->Mips.Num() == 0)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: Missing platform data or mips"));
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Missing platform data or mips");
 		return false;
 	}
 
 	if (PlatData->PixelFormat != PF_B8G8R8A8)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: Unsupported PixelFormat. Expected PF_B8G8R8A8, got %d"), (int32)PlatData->PixelFormat);
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Unsupported PixelFormat. Expected PF_B8G8R8A8, got %d", (int32)PlatData->PixelFormat);
 		return false;
 	}
 
@@ -1236,7 +1236,7 @@ bool FOpenCVHelper::DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2
 
 	if (Width <= 0 || Height <= 0)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: Invalid texture size %dx%d"), Width, Height);
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Invalid texture size %dx%d", Width, Height);
 		return false;
 	}
 
@@ -1253,7 +1253,7 @@ bool FOpenCVHelper::DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2
 
 	if (!TextureData)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: Failed to lock texture bulk data"));
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: Failed to lock texture bulk data");
 		return false;
 	}
 
@@ -1264,7 +1264,7 @@ bool FOpenCVHelper::DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2
 
 	if (BulkSize < ExpectedSize)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: BulkData too small. Expected >= %llu, got %llu"),
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: BulkData too small. Expected >= %llu, got %llu",
 			(unsigned long long)ExpectedSize, (unsigned long long)BulkSize);
 
 		Mip.BulkData.Unlock();
@@ -1292,7 +1292,7 @@ bool FOpenCVHelper::DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2
 
 	if (bHasCharuco && (Corners.Corners.Num() != Corners.CornerIds.Num()))
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: corners/ids size mismatch (%d vs %d)"),
+		UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: corners/ids size mismatch (%d vs %d)",
 			Corners.Corners.Num(), Corners.CornerIds.Num());
 
 		Mip.BulkData.Unlock();
@@ -1374,7 +1374,7 @@ bool FOpenCVHelper::DrawCharucoCorners(const FCharucoCorners& Corners, UTexture2
 
 #else
 
-	UE_LOG(LogOpenCVHelper, Error, TEXT("DrawCharucoCorners: OpenCV not available (WITH_OPENCV=0)"));
+	UE_LOGF(LogOpenCVHelper, Error, "DrawCharucoCorners: OpenCV not available (WITH_OPENCV=0)");
 	return false;
 
 #endif
@@ -1388,35 +1388,35 @@ UTexture2D* FOpenCVHelper::GenerateCharucoBoard(const FCharucoBoardConfig& Board
 	// Validate input parameters
 	if (ImageSize.X <= 0 || ImageSize.Y <= 0)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: Invalid image dimensions (%d x %d). Must be positive."), 
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid image dimensions (%d x %d). Must be positive.", 
 			ImageSize.X, ImageSize.Y);
 		return nullptr;
 	}
 
 	if (BoardConfig.SquaresX <= 0 || BoardConfig.SquaresY <= 0)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: Invalid board dimensions (%d x %d squares). Must be positive."), 
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid board dimensions (%d x %d squares). Must be positive.", 
 			BoardConfig.SquaresX, BoardConfig.SquaresY);
 		return nullptr;
 	}
 
 	if (BoardConfig.SquareSize <= 0.0f || BoardConfig.MarkerSize <= 0.0f)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: Invalid sizes (SquareSize: %f, MarkerSize: %f). Must be positive."), 
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid sizes (SquareSize: %f, MarkerSize: %f). Must be positive.", 
 			BoardConfig.SquareSize, BoardConfig.MarkerSize);
 		return nullptr;
 	}
 
 	if (BoardConfig.MarkerSize >= BoardConfig.SquareSize)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: MarkerSize (%f) must be smaller than SquareSize (%f)."), 
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: MarkerSize (%f) must be smaller than SquareSize (%f).", 
 			BoardConfig.MarkerSize, BoardConfig.SquareSize);
 		return nullptr;
 	}
 
 	if (MarginSize < 0)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: MarginSize (%d) cannot be negative."), MarginSize);
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: MarginSize (%d) cannot be negative.", MarginSize);
 		return nullptr;
 	}
 
@@ -1426,7 +1426,7 @@ UTexture2D* FOpenCVHelper::GenerateCharucoBoard(const FCharucoBoardConfig& Board
 
 	if (Dictionary == nullptr)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: Invalid ArUco dictionary"));
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Invalid ArUco dictionary");
 		return nullptr;
 	}
 
@@ -1456,7 +1456,7 @@ UTexture2D* FOpenCVHelper::GenerateCharucoBoard(const FCharucoBoardConfig& Board
 
 	if (!NewTexture)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: Failed to create texture"));
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Failed to create texture");
 		return nullptr;
 	}
 
@@ -1476,7 +1476,7 @@ UTexture2D* FOpenCVHelper::GenerateCharucoBoard(const FCharucoBoardConfig& Board
 
 	if (!TextureData)
 	{
-		UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: Failed to lock texture bulk data"));
+		UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: Failed to lock texture bulk data");
 
 		NewTexture->MarkAsGarbage();
 		return nullptr;
@@ -1493,12 +1493,12 @@ UTexture2D* FOpenCVHelper::GenerateCharucoBoard(const FCharucoBoardConfig& Board
 	
 	NewTexture->UpdateResource();
 
-	UE_LOG(LogOpenCVHelper, Log, TEXT("GenerateCharucoBoard: Generated %dx%d Charuco board with %dx%d squares"), 
+	UE_LOGF(LogOpenCVHelper, Log, "GenerateCharucoBoard: Generated %dx%d Charuco board with %dx%d squares", 
 		ImageSize.X, ImageSize.Y, BoardConfig.SquaresX, BoardConfig.SquaresY);
 
 	return NewTexture;
 #else
-	UE_LOG(LogOpenCVHelper, Error, TEXT("GenerateCharucoBoard: OpenCV not available"));
+	UE_LOGF(LogOpenCVHelper, Error, "GenerateCharucoBoard: OpenCV not available");
 	return nullptr;
 #endif
 }

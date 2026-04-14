@@ -41,7 +41,7 @@ void UTG_Expression_MaterialFunction::PostEditChangeProperty(FPropertyChangedEve
 	// First catch if Material changes
 	if (PropertyChangedEvent.GetPropertyName() == FName(TEXT("MaterialFunction")) && !(PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified))
 	{
-		UE_LOG(LogTextureGraph, VeryVerbose, TEXT("Material Function Expression PostEditChangeProperty."));
+		UE_LOGF(LogTextureGraph, VeryVerbose, "Material Function Expression PostEditChangeProperty.");
 		SetMaterialFunctionInternal(MaterialFunction);
 	}
 
@@ -226,11 +226,11 @@ void SaveRuntimeMaterialAsAsset(UMaterial* InMaterial, const FString& FileName =
 
 	if (!bSucceeded)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Package '%s' wasn't saved!"), *PackageFileName);
+		UE_LOGF(LogTemp, Error, "Package '%ls' wasn't saved!", *PackageFileName);
 	}
 	else
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Package '%s' was successfully saved"), *PackageFileName);
+		UE_LOGF(LogTemp, Warning, "Package '%ls' was successfully saved", *PackageFileName);
 	}
 }
 
@@ -270,7 +270,7 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 	TArray<struct FFunctionExpressionInput> FunctionInputs;
 	TArray<struct FFunctionExpressionOutput> FunctionOutputs;
 	MaterialFunction->GetInputsAndOutputs(FunctionInputs, FunctionOutputs);
-	UE_LOG(LogTextureGraph, Log, TEXT("Function <%s>\n"), *MaterialFunction->GetName());
+	UE_LOGF(LogTextureGraph, Log, "Function <%ls>\n", *MaterialFunction->GetName());
 
 	// For all the inputs of the function, create a matching material parameter that can be exposed as an input pin of the texture graph 
 	for (int i = 0; i < FunctionInputs.Num(); ++i)
@@ -366,11 +366,11 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 
 			if (SupportedInput)
 			{
-				UE_LOG(LogTextureGraph, Log, TEXT("    Input <%s> type <%s>"), *InputName.ToString(), *TypeName);
+				UE_LOGF(LogTextureGraph, Log, "    Input <%ls> type <%ls>", *InputName.ToString(), *TypeName);
 			}
 			else
 			{
-				UE_LOG(LogTextureGraph, Log, TEXT("    Input <%s> type <%s> #### NOT SUPPORTED ####\n"), *InputName.ToString(), *TypeName);
+				UE_LOGF(LogTextureGraph, Log, "    Input <%ls> type <%ls> #### NOT SUPPORTED ####\n", *InputName.ToString(), *TypeName);
 			}
 		}
 	}
@@ -434,7 +434,7 @@ UMaterialInterface* UTG_Expression_MaterialFunction::CreateMaterialReference()
 				TypeName = TEXT("MCT_Unknown");
 			}
 
-			UE_LOG(LogTextureGraph, Log, TEXT("    Output <%s> type <%s>\n"), *Name.ToString(), *TypeName);
+			UE_LOGF(LogTextureGraph, Log, "    Output <%ls> type <%ls>\n", *Name.ToString(), *TypeName);
 		}
 	}
 

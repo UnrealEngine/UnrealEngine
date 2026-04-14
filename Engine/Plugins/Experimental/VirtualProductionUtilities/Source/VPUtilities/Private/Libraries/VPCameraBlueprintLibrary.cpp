@@ -30,13 +30,13 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnDollyTrackFromPoints(UObject* W
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnDollyTrackFromPoints - Unable to get world"));
+		UE_LOGF(LogVPUtilities, Warning, "UVPCameraBlueprintLibrary::SpawnDollyTrackFromPoints - Unable to get world");
 		return nullptr;
 	}
 
 	if (Points.Num() <= 1)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnDollyTrackFromPoints - Too few points"));
+		UE_LOGF(LogVPUtilities, Warning, "UVPCameraBlueprintLibrary::SpawnDollyTrackFromPoints - Too few points");
 		return nullptr;
 	}
 
@@ -142,13 +142,13 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints(UObject* Wo
 	UWorld* World = WorldContextObject ? WorldContextObject->GetWorld() : nullptr;
 	if (World == nullptr)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Unable to get world"));
+		UE_LOGF(LogVPUtilities, Warning, "UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Unable to get world");
 		return CameraRig;
 	}
 
 	if (Points.Num() <= 1)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Too few points"));
+		UE_LOGF(LogVPUtilities, Warning, "UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Too few points");
 		return CameraRig;
 	}
 
@@ -160,7 +160,7 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints(UObject* Wo
 
 	if (LocalCameraRig == nullptr)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Failed to spawn camera rig"));
+		UE_LOGF(LogVPUtilities, Warning, "UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Failed to spawn camera rig");
 		return CameraRig;
 	}
 
@@ -169,7 +169,7 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints(UObject* Wo
 	USplineComponent* SplineComponent = CameraRig->GetRailSplineComponent();
 	if (SplineComponent == nullptr)
 	{
-		UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Failed to get Spline"));
+		UE_LOGF(LogVPUtilities, Warning, "UVPCameraBlueprintLibrary::SpawnCameraRigFromPoints - Failed to get Spline");
 		return CameraRig;
 	}
 
@@ -240,7 +240,7 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnCameraRigFromSelectedActors(UOb
 	}
 #endif
 
-	UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnCameraRigFromSelectedActors - Only callable from editor"));
+	UE_LOGF(LogVPUtilities, Warning, "UVPCameraBlueprintLibrary::SpawnCameraRigFromSelectedActors - Only callable from editor");
 	return nullptr;
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

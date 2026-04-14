@@ -22,7 +22,7 @@ CSV_DEFINE_CATEGORY_MODULE(AUDIOGAMEPLAY_API, AudioGameplay, true);
 
 void FAudioGameplayModule::StartupModule()
 {
-	UE_LOG(AudioGameplayLog, Log, TEXT("%s"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(AudioGameplayLog, Log, "%ls", ANSI_TO_TCHAR(__FUNCTION__));
 }
 
 void FAudioGameplayModule::ShutdownModule()

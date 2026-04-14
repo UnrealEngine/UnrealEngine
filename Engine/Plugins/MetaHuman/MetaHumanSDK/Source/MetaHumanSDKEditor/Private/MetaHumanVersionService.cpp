@@ -116,7 +116,7 @@ namespace UE::MetaHuman
 					{
 						if (!bSucceeded || !HttpResponse.IsValid())
 						{
-							UE_LOG(LogMetaHumanVersionService, Warning, TEXT("%s: No response"), *RequestName);
+							UE_LOGF(LogMetaHumanVersionService, Warning, "%ls: No response", *RequestName);
 							return;
 						}
 
@@ -124,7 +124,7 @@ namespace UE::MetaHuman
 						TSharedPtr<FJsonValue> Data;
 						if (!EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ResponseStr), Data))
 						{
-							UE_LOG(LogMetaHumanVersionService, Warning, TEXT("%s"), *FString::Format(TEXT("{0}: Invalid response. code={1} response={2}"), {RequestName, HttpResponse->GetResponseCode(), ResponseStr}));
+							UE_LOGF(LogMetaHumanVersionService, Warning, "%ls", *FString::Format(TEXT("{0}: Invalid response. code={1} response={2}"), {RequestName, HttpResponse->GetResponseCode(), ResponseStr}));
 							return;
 						}
 

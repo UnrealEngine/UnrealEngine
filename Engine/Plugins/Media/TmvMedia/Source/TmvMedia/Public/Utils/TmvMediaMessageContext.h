@@ -51,7 +51,7 @@ public:
  */
 #define UE_TMV_MEDIA_MESSAGE_LOG(MessageContext, LogCategory, Verbosity, SectionString, MessageText) \
 	{ \
-		UE_LOG(LogCategory, Verbosity, TEXT("%s: %s."), SectionString, *MessageText.ToString()); \
+		UE_LOGF(LogCategory, Verbosity, "%ls: %ls.", SectionString, *MessageText.ToString()); \
 		if (MessageContext) \
 		{ \
 			MessageContext->Add(MoveTemp(MessageText)); \

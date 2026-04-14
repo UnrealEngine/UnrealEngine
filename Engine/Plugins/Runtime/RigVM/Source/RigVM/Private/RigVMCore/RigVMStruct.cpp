@@ -142,10 +142,10 @@ FRigVMStructUpgradeInfo FRigVMStructUpgradeInfo::MakeFromStructToFactory(UScript
 				}
 				else
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogRigVM,
 						Error, 
-						TEXT("Cannot upgrade node using '%s' to dispatch '%s' - type for argument '%s' cannot be determined.\nYou may need to provide the InArgumentNameMap."),
+						"Cannot upgrade node using '%ls' to dispatch '%ls' - type for argument '%ls' cannot be determined.\nYou may need to provide the InArgumentNameMap.",
 						*InRigVMStruct->GetName(),
 						*InFactoryStruct->GetName(),
 						*Info.Name.ToString()
@@ -349,7 +349,7 @@ float FRigVMStruct::GetRatioFromIndex(int32 InIndex, int32 InCount)
 
 bool FRigVMStruct::IsForLoop() const
 {
-	UE_LOG(LogRigVM, Warning, TEXT("FRigVMStruct::IsForLoop is deprecated. Please call FRigVMStruct::IsControlFlowNode instead."));
+	UE_LOGF(LogRigVM, Warning, "FRigVMStruct::IsForLoop is deprecated. Please call FRigVMStruct::IsControlFlowNode instead.");
 	
 	if(IsControlFlowNode())
 	{
@@ -627,32 +627,32 @@ ERigVMPinDirection FRigVMStruct::GetPinDirectionFromProperty(FProperty* InProper
 		if (bIsIO)
 		{
 			// IO already implies mutability; ExternalVariable is redundant and confusing.
-			UE_LOG(LogRigVM, Warning,
-				TEXT("Property '%s' has ExternalVariable meta combined with IO — IO already implies mutability. Treating as Hidden."),
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta combined with IO — IO already implies mutability. Treating as Hidden.",
 				*InProperty->GetName());
 			return ERigVMPinDirection::Hidden;
 		}
 		if (bIsOutput)
 		{
 			// Output (or Input+Output) is incompatible with ExternalVariable.
-			UE_LOG(LogRigVM, Warning,
-				TEXT("Property '%s' has ExternalVariable meta combined with Output — ExternalVariable is not compatible with Output. Treating as Hidden."),
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta combined with Output — ExternalVariable is not compatible with Output. Treating as Hidden.",
 				*InProperty->GetName());
 			return ERigVMPinDirection::Hidden;
 		}
 		if (!bIsInput)
 		{
 			// ExternalVariable requires Input — standalone ExternalVariable is invalid.
-			UE_LOG(LogRigVM, Warning,
-				TEXT("Property '%s' has ExternalVariable meta without Input — ExternalVariable requires Input. Treating as Hidden."),
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta without Input — ExternalVariable requires Input. Treating as Hidden.",
 				*InProperty->GetName());
 			return ERigVMPinDirection::Hidden;
 		}
 		if (InProperty->HasMetaData(ConstantMetaName))
 		{
 			// Constant forces immutability, which contradicts ExternalVariable's mutable-reference purpose.
-			UE_LOG(LogRigVM, Warning,
-				TEXT("Property '%s' has ExternalVariable meta combined with Constant — these are contradictory. Treating as Hidden."),
+			UE_LOGF(LogRigVM, Warning,
+				"Property '%ls' has ExternalVariable meta combined with Constant — these are contradictory. Treating as Hidden.",
 				*InProperty->GetName());
 			return ERigVMPinDirection::Hidden;
 		}
@@ -883,7 +883,7 @@ public:
 	{
 		if(Verbosity == ELogVerbosity::Error)
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("Error when applying upgrade data from %s to %s, property %s: %s"),
+			UE_LOGF(LogRigVM, Warning, "Error when applying upgrade data from %ls to %ls, property %ls: %ls",
 				*OldStruct->GetStructCPPName(),
 				*NewStruct->GetStructCPPName(),
 				*PropertyName.ToString(),
@@ -892,7 +892,7 @@ public:
 		}
 		else if(Verbosity == ELogVerbosity::Warning)
 		{
-			UE_LOG(LogRigVM, Warning, TEXT("Warning when applying upgrade data from %s to %s, property %s: %s"),
+			UE_LOGF(LogRigVM, Warning, "Warning when applying upgrade data from %ls to %ls, property %ls: %ls",
 				*OldStruct->GetStructCPPName(),
 				*NewStruct->GetStructCPPName(),
 				*PropertyName.ToString(),

@@ -278,7 +278,7 @@ FIntPoint FViewportWidgetOverlay_PostProcessBase::CalculateWidgetDrawSize(UWorld
 			return OutSize.IntPoint();
 		}
 		
-		UE_LOG(LogViewportWidgetOverlay, Warning, TEXT("CalculateWidgetDrawSize failed for game world."));
+		UE_LOGF(LogViewportWidgetOverlay, Warning, "CalculateWidgetDrawSize failed for game world.");
 		return FIntPoint::ZeroValue;
 	}
 
@@ -287,7 +287,7 @@ FIntPoint FViewportWidgetOverlay_PostProcessBase::CalculateWidgetDrawSize(UWorld
 	{
 		return SharedActiveViewport->GetSize();
 	}
-	UE_LOG(LogViewportWidgetOverlay, Warning, TEXT("CalculateWidgetDrawSize failed for editor world."));
+	UE_LOGF(LogViewportWidgetOverlay, Warning, "CalculateWidgetDrawSize failed for editor world.");
 #endif
 	
 	return FIntPoint::ZeroValue;
@@ -311,7 +311,7 @@ void FViewportWidgetOverlay_PostProcessBase::RegisterHitTesterWithViewport(UWorl
 	{
 		if (EngineViewportWidget->GetCustomHitTestPath())
 		{
-			UE_LOG(LogViewportWidgetOverlay, Warning, TEXT("Can't register a hit tester for FullScreenUserWidget. There is already one defined."));
+			UE_LOGF(LogViewportWidgetOverlay, Warning, "Can't register a hit tester for FullScreenUserWidget. There is already one defined.");
 		}
 		else
 		{

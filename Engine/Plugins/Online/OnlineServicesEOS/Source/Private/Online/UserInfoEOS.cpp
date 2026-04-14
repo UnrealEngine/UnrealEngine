@@ -74,7 +74,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoEOS::QueryUserInfo(FQueryUserInfo:
 			{
 				if (CallbackInfo->ResultCode != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("EOS_UserInfo_QueryUserInfo failed with result=[%s]"), *LexToString(CallbackInfo->ResultCode));
+					UE_LOGF(LogOnlineServices, Warning, "EOS_UserInfo_QueryUserInfo failed with result=[%ls]", *LexToString(CallbackInfo->ResultCode));
 					Op.SetError(Errors::FromEOSResult(CallbackInfo->ResultCode));
 				}
 			});
@@ -107,7 +107,7 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoEOS::QueryUserInfo(FQueryUserInfo:
 
 					if (CallbackInfo->ResultCode != EOS_EResult::EOS_Success)
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Connect_QueryExternalAccountMappings failed with result=[%s]"), *LexToString(CallbackInfo->ResultCode));
+						UE_LOGF(LogOnlineServices, Warning, "EOS_Connect_QueryExternalAccountMappings failed with result=[%ls]", *LexToString(CallbackInfo->ResultCode));
 						Op.SetError(Errors::FromEOSResult(CallbackInfo->ResultCode));
 					}
 				});
@@ -164,7 +164,7 @@ TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Par
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, VeryVerbose, TEXT("FGetUserInfo::Params::DisplayNamePlatform platform type unknown. Epic will be used as default."));
+				UE_LOGF(LogOnlineServices, VeryVerbose, "FGetUserInfo::Params::DisplayNamePlatform platform type unknown. Epic will be used as default.");
 			}
 		}
 		
@@ -196,7 +196,7 @@ TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Par
 
 	if(EosResult != EOS_EResult::EOS_Success)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("EOS_UserInfo_CopyBestDisplayName failed with result=[%s]"), *LexToString(EosResult));
+		UE_LOGF(LogOnlineServices, Warning, "EOS_UserInfo_CopyBestDisplayName failed with result=[%ls]", *LexToString(EosResult));
 		return TOnlineResult<FGetUserInfo>(Errors::FromEOSResult(EosResult));
 	}
 

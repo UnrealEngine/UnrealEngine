@@ -27,18 +27,18 @@ int32 UDataValidationCommandlet::Main(const FString& FullCommandLine)
 	// This commandlet won't work properly when use outside of an editor executable
 	check(GEditor);
 
-	UE_LOG(LogDataValidation, Log, TEXT("--------------------------------------------------------------------------------------------"));
-	UE_LOG(LogDataValidation, Log, TEXT("Running %s Commandlet"), *GetClass()->GetName());
+	UE_LOGF(LogDataValidation, Log, "--------------------------------------------------------------------------------------------");
+	UE_LOGF(LogDataValidation, Log, "Running %ls Commandlet", *GetClass()->GetName());
 
 	// validate data
 	if (!ValidateDataImpl(FullCommandLine))
 	{
-		UE_LOG(LogDataValidation, Warning, TEXT("Errors occurred while validating data"));
+		UE_LOGF(LogDataValidation, Warning, "Errors occurred while validating data");
 		return 2; // return something other than 1 for error since the engine will return 1 if any other system (possibly unrelated) logged errors during execution.
 	}
 
-	UE_LOG(LogDataValidation, Log, TEXT("Successfully finished running %s Commandlet"), *GetClass()->GetName());
-	UE_LOG(LogDataValidation, Log, TEXT("--------------------------------------------------------------------------------------------"));
+	UE_LOGF(LogDataValidation, Log, "Successfully finished running %ls Commandlet", *GetClass()->GetName());
+	UE_LOGF(LogDataValidation, Log, "--------------------------------------------------------------------------------------------");
 	return 0;
 }
 
@@ -56,12 +56,12 @@ bool UDataValidationCommandlet::ValidateData(const FString& FullCommandLine)
 		UClass* ConfiguredClass = FindObject<UClass>(nullptr, *EditorValidationSubsystem->GetDataValidationCommandletClassName());
 		if (ConfiguredClass == nullptr)
 		{
-			UE_LOG(LogDataValidation, Error, TEXT("Unable to load Data Validation Commandlet Class: %s"), *EditorValidationSubsystem->GetDataValidationCommandletClassName());
+			UE_LOGF(LogDataValidation, Error, "Unable to load Data Validation Commandlet Class: %ls", *EditorValidationSubsystem->GetDataValidationCommandletClassName());
 			return false;
 		}
 		else if (!ConfiguredClass->IsChildOf(UDataValidationCommandlet::StaticClass()))
 		{
-			UE_LOG(LogDataValidation, Error, TEXT("Data Validation Commandlet Class Name is not a UDataValidationCommandlet class: %s"), *EditorValidationSubsystem->GetDataValidationCommandletClassName());
+			UE_LOGF(LogDataValidation, Error, "Data Validation Commandlet Class Name is not a UDataValidationCommandlet class: %ls", *EditorValidationSubsystem->GetDataValidationCommandletClassName());
 			return false;
 		}
 		else
@@ -77,7 +77,7 @@ bool UDataValidationCommandlet::ValidateData(const FString& FullCommandLine)
 	}
 	else
 	{
-		UE_LOG(LogDataValidation, Error, TEXT("Data Validation Commandlet can be instanciated. The UClass might be abstract. Commandlet Class Name: %s"), *EditorValidationSubsystem->GetDataValidationCommandletClassName());
+		UE_LOGF(LogDataValidation, Error, "Data Validation Commandlet can be instanciated. The UClass might be abstract. Commandlet Class Name: %ls", *EditorValidationSubsystem->GetDataValidationCommandletClassName());
 		return false;
 	}
 }
@@ -163,7 +163,7 @@ bool UDataValidationCommandlet::GetAssetsToValidate(IAssetRegistry& AssetRegistr
 			}
 			else
 			{
-				UE_LOG(LogDataValidation, Error, TEXT("Unable to resolve class path name given short name: \"%s\""), *AssetTypeFilterString);
+				UE_LOGF(LogDataValidation, Error, "Unable to resolve class path name given short name: \"%ls\"", *AssetTypeFilterString);
 				return false;
 			}
 		}

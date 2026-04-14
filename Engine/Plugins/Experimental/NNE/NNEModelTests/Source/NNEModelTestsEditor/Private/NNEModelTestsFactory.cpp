@@ -88,13 +88,13 @@ UObject* UNNEModelTestsFactory::FactoryCreateFile(UClass* InClass, UObject* InPa
 
 				if (FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(ObjectName); AssetData.IsValid())
 				{
-					UE_LOG(LogNNEModelTestsFactory, Log, TEXT("Found already imported %s"), *Task->Filename);
+					UE_LOGF(LogNNEModelTestsFactory, Log, "Found already imported %ls", *Task->Filename);
 
 					ObjectPtr = AssetData.GetAsset();
 				}
 				else
 				{
-					UE_LOG(LogNNEModelTestsFactory, Error, TEXT("Failed to import %s"), *Task->Filename);
+					UE_LOGF(LogNNEModelTestsFactory, Error, "Failed to import %ls", *Task->Filename);
 					return nullptr;
 				}
 			}
@@ -104,7 +104,7 @@ UObject* UNNEModelTestsFactory::FactoryCreateFile(UClass* InClass, UObject* InPa
 				UNNEModelData* ModelData = Cast<UNNEModelData>(ObjectPtr);
 				if (!ModelData)
 				{
-					UE_LOG(LogNNEModelTestsFactory, Error, TEXT("Expected %s to be UNNEModelData"), *Task->Filename);
+					UE_LOGF(LogNNEModelTestsFactory, Error, "Expected %ls to be UNNEModelData", *Task->Filename);
 					return nullptr;
 				}
 
@@ -121,7 +121,7 @@ UObject* UNNEModelTestsFactory::FactoryCreateFile(UClass* InClass, UObject* InPa
 			}
 			else
 			{
-				UE_LOG(LogNNEModelTestsFactory, Error, TEXT("Failed to load %s"), *Task->Filename);
+				UE_LOGF(LogNNEModelTestsFactory, Error, "Failed to load %ls", *Task->Filename);
 				return nullptr;
 			}
 		}

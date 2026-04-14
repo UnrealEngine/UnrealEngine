@@ -102,7 +102,7 @@ bool SaveMetaData(
 	
 	const FString AbsFileName = InSandboxDirectory / GetMetadataFileName();
 	const bool bSuccess =  FFileHelper::SaveStringToFile(JSONPayload, *AbsFileName);
-	UE_CLOG(!bSuccess, LogFileSandbox, Error, TEXT("Failed to write sandbox metadata file %s"), *AbsFileName);
+	UE_CLOGF(!bSuccess, LogFileSandbox, Error, "Failed to write sandbox metadata file %ls", *AbsFileName);
 	return bSuccess;
 }
 	
@@ -113,7 +113,7 @@ TOptional<FFileSandboxCore_SandboxMetaData> LoadMetaData(const FString& InSandbo
 	if (FFileHelper::LoadFileToString(JSONPayload, *AbsFileName))
 	{
 		const TOptional<FFileSandboxCore_SandboxMetaData> Result = LoadMetaDataFromFileContent(JSONPayload);
-		UE_CLOG(!Result.IsSet(), LogFileSandbox, Error, TEXT("Failed to parse sandbox metadata file %s"), *AbsFileName);
+		UE_CLOGF(!Result.IsSet(), LogFileSandbox, Error, "Failed to parse sandbox metadata file %ls", *AbsFileName);
 		return Result;
 	}
 	return {};

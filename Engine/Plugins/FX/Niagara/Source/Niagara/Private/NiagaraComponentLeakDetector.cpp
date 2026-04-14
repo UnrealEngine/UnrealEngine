@@ -79,7 +79,7 @@ namespace NiagaraComponentLeakDetectorPrivate
 
 	void AddLeakWarning(UWorld* World, FName MessageKey, const FString& Message)
 	{
-		UE_LOG(LogNiagaraLeakDetector, Warning, TEXT("%s"), *Message);
+		UE_LOGF(LogNiagaraLeakDetector, Warning, "%ls", *Message);
 #if WITH_NIAGARA_DEBUGGER
 		if (FNiagaraWorldManager* WorldManager = FNiagaraWorldManager::Get(World))
 		{

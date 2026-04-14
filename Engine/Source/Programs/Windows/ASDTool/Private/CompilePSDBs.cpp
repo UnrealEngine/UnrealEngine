@@ -137,7 +137,7 @@ static void DiscoverPlugins(const FString& PluginDir, TArray<FCompilerPlugin>& O
 		}
 		else
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("Skipping DLL with unexpected path structure: %s"), *DllPath);
+			UE_LOGF(LogASDTool, Warning, "Skipping DLL with unexpected path structure: %ls", *DllPath);
 		}
 	}
 }
@@ -199,7 +199,7 @@ static bool EnumeratePlugin(const FString& CompilerExe, FCompilerPlugin& Plugin)
 	int32 ExitCode = RunProcess(CompilerExe, FString::Printf(TEXT("list --plugin \"%s\""), *Plugin.DllPath), Output);
 	if (ExitCode != 0)
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("Failed to enumerate plugin '%s' (exit code %d)"), *Plugin.DllPath, ExitCode);
+		UE_LOGF(LogASDTool, Warning, "Failed to enumerate plugin '%ls' (exit code %d)", *Plugin.DllPath, ExitCode);
 		return false;
 	}
 	return ParseListOutput(Output, Plugin.Families);
@@ -212,7 +212,7 @@ static bool EnumerateLocalAdapters(const FString& CompilerExe, TArray<FLocalAdap
 	int32 ExitCode = RunProcess(CompilerExe, TEXT("list --adapters"), Output);
 	if (ExitCode != 0)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to enumerate local adapters (exit code %d)"), ExitCode);
+		UE_LOGF(LogASDTool, Error, "Failed to enumerate local adapters (exit code %d)", ExitCode);
 		return false;
 	}
 
@@ -256,18 +256,18 @@ static int32 DiscoverAndEnumeratePlugins(
 	DiscoverPlugins(Args.PluginDir, OutPlugins);
 	if (OutPlugins.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("No compiler plugin DLLs found in '%s'"), *Args.PluginDir);
+		UE_LOGF(LogASDTool, Error, "No compiler plugin DLLs found in '%ls'", *Args.PluginDir);
 		return 1;
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("Found %d plugin DLL(s). Enumerating adapter families..."), OutPlugins.Num());
+	UE_LOGF(LogASDTool, Display, "Found %d plugin DLL(s). Enumerating adapter families...", OutPlugins.Num());
 
 	OutTotalFamilies = 0;
 	for (FCompilerPlugin& Plugin : OutPlugins)
 	{
 		if (EnumeratePlugin(Args.CompilerExe, Plugin))
 		{
-			UE_LOG(LogASDTool, Display, TEXT("  %s/%s: %d adapter families"),
+			UE_LOGF(LogASDTool, Display, "  %ls/%ls: %d adapter families",
 				   *Plugin.IHVName, *Plugin.CompilerVersion, Plugin.Families.Num());
 			for (const FAdapterFamily& Family : Plugin.Families)
 			{
@@ -276,17 +276,17 @@ static int32 DiscoverAndEnumeratePlugins(
 				{
 					ABIStr += (ABIStr.IsEmpty() ? TEXT("") : TEXT(", ")) + FString::Printf(TEXT("%llu"), ABI);
 				}
-				UE_LOG(LogASDTool, Display, TEXT("    %-40s  ABI: {%s}  Compiler: %s"), *Family.Name, *ABIStr, *Family.CompilerVersion);
+				UE_LOGF(LogASDTool, Display, "    %-40ls  ABI: {%ls}  Compiler: %ls", *Family.Name, *ABIStr, *Family.CompilerVersion);
 			}
 			OutTotalFamilies += Plugin.Families.Num();
 		}
 		else
 		{
-			UE_LOG(LogASDTool, Warning, TEXT("  %s/%s: enumeration failed, skipping"), *Plugin.IHVName, *Plugin.CompilerVersion);
+			UE_LOGF(LogASDTool, Warning, "  %ls/%ls: enumeration failed, skipping", *Plugin.IHVName, *Plugin.CompilerVersion);
 		}
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("Total: %d plugins, %d adapter families"), OutPlugins.Num(), OutTotalFamilies);
+	UE_LOGF(LogASDTool, Display, "Total: %d plugins, %d adapter families", OutPlugins.Num(), OutTotalFamilies);
 	return 0;
 }
 
@@ -294,14 +294,14 @@ static int32 FilterLocalAdapters(const FCompilePSDBsArgs& Args, TArray<FLocalAda
 {
 	if (!EnumerateLocalAdapters(Args.CompilerExe, OutAdapters))
 	{
-		UE_LOG(LogASDTool, Error, TEXT("Failed to enumerate local adapters for -LocalAdapter filter"));
+		UE_LOGF(LogASDTool, Error, "Failed to enumerate local adapters for -LocalAdapter filter");
 		return 1;
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("Local adapter filter -- compiling only for:"));
+	UE_LOGF(LogASDTool, Display, "Local adapter filter -- compiling only for:");
 	for (const FLocalAdapterInfo& Adapter : OutAdapters)
 	{
-		UE_LOG(LogASDTool, Display, TEXT("  %s (ABI range: %llu - %llu)"),
+		UE_LOGF(LogASDTool, Display, "  %ls (ABI range: %llu - %llu)",
 			   *Adapter.FamilyName, Adapter.MinABIVersion, Adapter.MaxABIVersion);
 	}
 	return 0;
@@ -327,7 +327,7 @@ static bool CompileSODB(const FString& CompilerExe, const FCompileWorkItem& Item
 	int32 ExitCode = RunProcess(CompilerExe, Args, Output, true);
 	if (ExitCode != 0)
 	{
-		UE_LOG(LogASDTool, Error, TEXT("  FAILED [%s, ABI %llu, %s] exit code %d"),
+		UE_LOGF(LogASDTool, Error, "  FAILED [%ls, ABI %llu, %ls] exit code %d",
 			   *Item.Family->Name, Item.ABIVersion, *Item.SODBName, ExitCode);
 		return false;
 	}
@@ -339,12 +339,12 @@ static void CompileWithExe(
 	const TArray<FCompileWorkItem>& CompileItems,
 	FCompilePSDBsStats& OutStats)
 {
-	UE_LOG(LogASDTool, Display, TEXT("=== Compiling PSDBs (EXE) ==="));
+	UE_LOGF(LogASDTool, Display, "=== Compiling PSDBs (EXE) ===");
 
 	for (int32 i = 0; i < CompileItems.Num(); ++i)
 	{
 		const FCompileWorkItem& Item = CompileItems[i];
-		UE_LOG(LogASDTool, Display, TEXT("[%d/%d] %s | ABI %llu | %s"),
+		UE_LOGF(LogASDTool, Display, "[%d/%d] %ls | ABI %llu | %ls",
 			   i + 1, CompileItems.Num(), *Item.Family->Name, Item.ABIVersion, *Item.SODBName);
 
 		if (CompileSODB(Args.CompilerExe, Item, Args.AppName, Args.ExeFilename, Args.EngineName))
@@ -396,14 +396,14 @@ struct FThreadCompilerContext
 		DllCopyPath = TempDir / TEXT("D3D12StateObjectCompiler.dll");
 		if (IFileManager::Get().Copy(*DllCopyPath, *OriginalDllPath) != COPY_OK)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to copy D3D12StateObjectCompiler.dll to: %s"), *DllCopyPath);
+			UE_LOGF(LogASDTool, Error, "Failed to copy D3D12StateObjectCompiler.dll to: %ls", *DllCopyPath);
 			return false;
 		}
 
 		CompilerModule = LoadLibrary(*DllCopyPath);
 		if (!CompilerModule)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to load DLL copy from: %s"), *DllCopyPath);
+			UE_LOGF(LogASDTool, Error, "Failed to load DLL copy from: %ls", *DllCopyPath);
 			return false;
 		}
 
@@ -411,7 +411,7 @@ struct FThreadCompilerContext
 			reinterpret_cast<void*>(GetProcAddress(CompilerModule, "D3D12CompilerCreateFactory")));
 		if (!CreateFactoryFunc)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("D3D12CompilerCreateFactory not found in DLL: %s"), *DllCopyPath);
+			UE_LOGF(LogASDTool, Error, "D3D12CompilerCreateFactory not found in DLL: %ls", *DllCopyPath);
 			return false;
 		}
 		return true;
@@ -428,7 +428,7 @@ struct FThreadCompilerContext
 		HRESULT hr = CreateFactoryFunc(*PluginDllPath, IID_PPV_ARGS(&Factory));
 		if (FAILED(hr) || !Factory)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("D3D12CompilerCreateFactory failed for '%s': 0x%08X"), *PluginDllPath, hr);
+			UE_LOGF(LogASDTool, Error, "D3D12CompilerCreateFactory failed for '%ls': 0x%08X", *PluginDllPath, hr);
 			return nullptr;
 		}
 		CachedFactories.Add(PluginDllPath, Factory);
@@ -464,7 +464,7 @@ struct FThreadCompilerContext
 
 		if (AdapterFamilyIndex == UINT_MAX)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Adapter family '%s' not found in plugin '%s'"), *FamilyName, *PluginDllPath);
+			UE_LOGF(LogASDTool, Error, "Adapter family '%ls' not found in plugin '%ls'", *FamilyName, *PluginDllPath);
 			return nullptr;
 		}
 
@@ -479,7 +479,7 @@ struct FThreadCompilerContext
 		HRESULT hr = Factory->CreateCompilerCacheSession(&DbPath, 1, &Target, &AppDesc, IID_PPV_ARGS(&OutSession));
 		if (FAILED(hr) || !OutSession)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("CreateCompilerCacheSession failed: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "CreateCompilerCacheSession failed: 0x%08X", hr);
 			return nullptr;
 		}
 
@@ -487,7 +487,7 @@ struct FThreadCompilerContext
 		hr = Factory->CreateCompiler(OutSession, IID_PPV_ARGS(&Compiler));
 		if (FAILED(hr) || !Compiler)
 		{
-			UE_LOG(LogASDTool, Error, TEXT("CreateCompiler failed: 0x%08X"), hr);
+			UE_LOGF(LogASDTool, Error, "CreateCompiler failed: 0x%08X", hr);
 			OutSession->Release(); OutSession = nullptr;
 			return nullptr;
 		}
@@ -559,7 +559,7 @@ static void CompileOnThread(
 		// For now, graphics entries from the direct SQLite path will be skipped (logged below).
 		if (Entry.bIsGraphics && Entry.StreamData.IsEmpty())
 		{
-			UE_LOG(LogASDTool, Verbose, TEXT("  Skipping graphics entry -- direct-write compile path not yet implemented (key size: %d)"), Entry.Key.Num());
+			UE_LOGF(LogASDTool, Verbose, "  Skipping graphics entry -- direct-write compile path not yet implemented (key size: %d)", Entry.Key.Num());
 			++FailedCount;
 			continue;
 		}
@@ -614,7 +614,7 @@ static void CompileOnThread(
 			int32 Count = ++CompiledCount;
 			if (Count % 500 == 0)
 			{
-				UE_LOG(LogASDTool, Display, TEXT("    Progress: %d / %d compiled"), Count, SODBEntries.Num());
+				UE_LOGF(LogASDTool, Display, "    Progress: %d / %d compiled", Count, SODBEntries.Num());
 			}
 		}
 		else
@@ -641,7 +641,7 @@ static bool CompileDirectCOM(
 	const FString OriginalDllPath = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.dll"));
 	if (OriginalDllPath.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("D3D12StateObjectCompiler.dll not found in AgilitySDK directories."));
+		UE_LOGF(LogASDTool, Error, "D3D12StateObjectCompiler.dll not found in AgilitySDK directories.");
 		return false;
 	}
 
@@ -654,7 +654,7 @@ static bool CompileDirectCOM(
 		IFileManager::Get().DeleteDirectory(*TempBaseDir, false, true);
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("  Compiling %d PSOs across %d threads (per-thread DLL instances)..."),
+	UE_LOGF(LogASDTool, Display, "  Compiling %d PSOs across %d threads (per-thread DLL instances)...",
 		SODBEntries.Num(), NumThreads);
 
 	TArray<TUniquePtr<FThreadCompilerContext>> Contexts;
@@ -670,7 +670,7 @@ static bool CompileDirectCOM(
 		TUniquePtr<FThreadCompilerContext> Ctx = MakeUnique<FThreadCompilerContext>();
 		if (!Ctx->Initialize(OriginalDllPath, ThreadTempDir))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to initialize thread compiler context %d -- aborting."), i);
+			UE_LOGF(LogASDTool, Error, "Failed to initialize thread compiler context %d -- aborting.", i);
 			return false;
 		}
 		Contexts.Add(MoveTemp(Ctx));
@@ -712,7 +712,7 @@ static bool CompileDirectCOM(
 	const int32  NumFailed   = (int32)FailedCount;
 	const double AvgMs       = (NumCompiled > 0) ? FPlatformTime::ToSeconds64((int64)TotalCompileCycles) / NumCompiled * 1000.0 : 0.0;
 
-	UE_LOG(LogASDTool, Display, TEXT("  COM compile done: %d compiled, %d failed, %.1f s | %d threads | avg %.1f ms/PSO"),
+	UE_LOGF(LogASDTool, Display, "  COM compile done: %d compiled, %d failed, %.1f s | %d threads | avg %.1f ms/PSO",
 		NumCompiled, NumFailed, ElapsedSeconds, NumThreads, AvgMs);
 
 	TArray<FString> ExistingPSDBPaths;
@@ -733,7 +733,7 @@ static bool CompileDirectCOM(
 	}
 	else
 	{
-		UE_LOG(LogASDTool, Warning, TEXT("  Merge failed -- per-thread PSDBs preserved in: %s"), *TempBaseDir);
+		UE_LOGF(LogASDTool, Warning, "  Merge failed -- per-thread PSDBs preserved in: %ls", *TempBaseDir);
 	}
 
 	return bMergeSuccess;
@@ -745,7 +745,7 @@ static void CompileWithCOM(
 	const TArray<FCompileWorkItem>& CompileItems,
 	FCompilePSDBsStats& OutStats)
 {
-	UE_LOG(LogASDTool, Display, TEXT("=== Compiling PSDBs (COM) ==="));
+	UE_LOGF(LogASDTool, Display, "=== Compiling PSDBs (COM) ===");
 
 	// Pre-load all SODB entries once -- shared across all work items for the same SODB
 	TMap<FString, TArray<FSODBEntry>> SODBEntryCache;
@@ -754,7 +754,7 @@ static void CompileWithCOM(
 		TArray<FSODBEntry>& Entries = SODBEntryCache.Add(SODBFile);
 		if (!ReadSODBEntries(SODBFile, Entries))
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Failed to read SODB entries from: %s"), *SODBFile);
+			UE_LOGF(LogASDTool, Error, "Failed to read SODB entries from: %ls", *SODBFile);
 			++OutStats.PSDBsFailed;
 		}
 	}
@@ -762,13 +762,13 @@ static void CompileWithCOM(
 	for (int32 i = 0; i < CompileItems.Num(); ++i)
 	{
 		const FCompileWorkItem& Item = CompileItems[i];
-		UE_LOG(LogASDTool, Display, TEXT("[%d/%d] %s | ABI %llu | %s"),
+		UE_LOGF(LogASDTool, Display, "[%d/%d] %ls | ABI %llu | %ls",
 			   i + 1, CompileItems.Num(), *Item.Family->Name, Item.ABIVersion, *Item.SODBName);
 
 		const TArray<FSODBEntry>* CachedEntries = SODBEntryCache.Find(Item.SODBPath);
 		if (!CachedEntries || CachedEntries->IsEmpty())
 		{
-			UE_LOG(LogASDTool, Error, TEXT("  No SODB entries available for: %s"), *Item.SODBName);
+			UE_LOGF(LogASDTool, Error, "  No SODB entries available for: %ls", *Item.SODBName);
 			++OutStats.PSDBsFailed;
 			continue;
 		}
@@ -791,27 +791,27 @@ static void CompileWithCOM(
 
 static void PrintUsage()
 {
-	UE_LOG(LogASDTool, Display, TEXT("CompilePSDBs: compile State Object Databases (.sodb) into Precompiled Shader Databases (.psdb)"));
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("Required flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -SODBPath=<file_or_dir>   Path to a single .sodb file or directory of .sodb files"));
-	UE_LOG(LogASDTool, Display, TEXT("    -OutputDir=<dir>          Root output directory for .psdb files"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Name=<string>            Application name"));
-	UE_LOG(LogASDTool, Display, TEXT("    -ExeFilename=<string>     Application exe filename"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Engine=<string>          Engine name"));
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("Optional flags:"));
-	UE_LOG(LogASDTool, Display, TEXT("    -PluginDir=<dir>          Compiler plugins directory (default: Engine/Binaries/ThirdParty/D3D12CompilerPlugins)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -CompilerExe=<path>       Path to D3D12StateObjectCompiler.exe (default: auto-detect)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -LocalAdapter             Only compile for adapter families matching installed GPU(s). Mutually exclusive with -AdapterFamily/-ABI."));
-	UE_LOG(LogASDTool, Display, TEXT("    -ListOnly                 Enumerate plugins and families without compiling"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Clean                    Delete entire output directory before compiling"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Compress                 Kraken compress output PSDBs (.psdb.oodle)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -UseCompilerExe           Use D3D12StateObjectCompiler.exe instead of direct COM compilation"));
-	UE_LOG(LogASDTool, Display, TEXT("    -Threads=<n>              Number of compiler threads for COM path (default: all hardware cores)"));
-	UE_LOG(LogASDTool, Display, TEXT("    -AdapterFamily=<name>     Only compile for this adapter family (e.g. AMD_NAVI48:gfx1201). Mutually exclusive with -LocalAdapter."));
-	UE_LOG(LogASDTool, Display, TEXT("    -ABI=<uint64>              ABI version to use with -AdapterFamily (omit to use DLL-reported ABI). Mutually exclusive with -LocalAdapter."));
-	UE_LOG(LogASDTool, Display, TEXT("    -Help                     Print this help message"));
+	UE_LOGF(LogASDTool, Display, "CompilePSDBs: compile State Object Databases (.sodb) into Precompiled Shader Databases (.psdb)");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Required flags:");
+	UE_LOGF(LogASDTool, Display, "    -SODBPath=<file_or_dir>   Path to a single .sodb file or directory of .sodb files");
+	UE_LOGF(LogASDTool, Display, "    -OutputDir=<dir>          Root output directory for .psdb files");
+	UE_LOGF(LogASDTool, Display, "    -Name=<string>            Application name");
+	UE_LOGF(LogASDTool, Display, "    -ExeFilename=<string>     Application exe filename");
+	UE_LOGF(LogASDTool, Display, "    -Engine=<string>          Engine name");
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "Optional flags:");
+	UE_LOGF(LogASDTool, Display, "    -PluginDir=<dir>          Compiler plugins directory (default: Engine/Binaries/ThirdParty/D3D12CompilerPlugins)");
+	UE_LOGF(LogASDTool, Display, "    -CompilerExe=<path>       Path to D3D12StateObjectCompiler.exe (default: auto-detect)");
+	UE_LOGF(LogASDTool, Display, "    -LocalAdapter             Only compile for adapter families matching installed GPU(s). Mutually exclusive with -AdapterFamily/-ABI.");
+	UE_LOGF(LogASDTool, Display, "    -ListOnly                 Enumerate plugins and families without compiling");
+	UE_LOGF(LogASDTool, Display, "    -Clean                    Delete entire output directory before compiling");
+	UE_LOGF(LogASDTool, Display, "    -Compress                 Kraken compress output PSDBs (.psdb.oodle)");
+	UE_LOGF(LogASDTool, Display, "    -UseCompilerExe           Use D3D12StateObjectCompiler.exe instead of direct COM compilation");
+	UE_LOGF(LogASDTool, Display, "    -Threads=<n>              Number of compiler threads for COM path (default: all hardware cores)");
+	UE_LOGF(LogASDTool, Display, "    -AdapterFamily=<name>     Only compile for this adapter family (e.g. AMD_NAVI48:gfx1201). Mutually exclusive with -LocalAdapter.");
+	UE_LOGF(LogASDTool, Display, "    -ABI=<uint64>              ABI version to use with -AdapterFamily (omit to use DLL-reported ABI). Mutually exclusive with -LocalAdapter.");
+	UE_LOGF(LogASDTool, Display, "    -Help                     Print this help message");
 }
 
 static bool ParseCompilePSDBsArgs(FCompilePSDBsArgs& OutArgs)
@@ -839,7 +839,7 @@ static bool ParseCompilePSDBsArgs(FCompilePSDBsArgs& OutArgs)
 
 	if (OutArgs.bLocalAdapter && !OutArgs.AdapterFamily.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("-LocalAdapter and -AdapterFamily are mutually exclusive"));
+		UE_LOGF(LogASDTool, Error, "-LocalAdapter and -AdapterFamily are mutually exclusive");
 		return false;
 	}
 
@@ -856,23 +856,23 @@ static bool ParseCompilePSDBsArgs(FCompilePSDBsArgs& OutArgs)
 		OutArgs.CompilerExe = FindAgilitySDKFile(TEXT("D3D12StateObjectCompiler.exe"));
 		if (OutArgs.CompilerExe.IsEmpty())
 		{
-			UE_LOG(LogASDTool, Error, TEXT("D3D12StateObjectCompiler.exe not found. Use -CompilerExe= to specify path."));
+			UE_LOGF(LogASDTool, Error, "D3D12StateObjectCompiler.exe not found. Use -CompilerExe= to specify path.");
 			return false;
 		}
 	}
-	UE_LOG(LogASDTool, Display, TEXT("Compiler exe: %s"), *OutArgs.CompilerExe);
-	UE_LOG(LogASDTool, Display, TEXT("Compile path: %s"), OutArgs.bUseCompilerExe ? TEXT("EXE") : TEXT("COM (direct)"));
+	UE_LOGF(LogASDTool, Display, "Compiler exe: %ls", *OutArgs.CompilerExe);
+	UE_LOGF(LogASDTool, Display, "Compile path: %ls", OutArgs.bUseCompilerExe ? TEXT("EXE") : TEXT("COM (direct)"));
 
 	if (OutArgs.PluginDir.IsEmpty())
 	{
 		OutArgs.PluginDir = FindDefaultCompilerPluginDir();
 		if (OutArgs.PluginDir.IsEmpty())
 		{
-			UE_LOG(LogASDTool, Error, TEXT("Plugin directory not found. Use -PluginDir= to specify path."));
+			UE_LOGF(LogASDTool, Error, "Plugin directory not found. Use -PluginDir= to specify path.");
 			return false;
 		}
 	}
-	UE_LOG(LogASDTool, Display, TEXT("Plugin dir:   %s"), *OutArgs.PluginDir);
+	UE_LOGF(LogASDTool, Display, "Plugin dir:   %ls", *OutArgs.PluginDir);
 
 	if (!OutArgs.bListOnly)
 	{
@@ -883,23 +883,23 @@ static bool ParseCompilePSDBsArgs(FCompilePSDBsArgs& OutArgs)
 			PrintUsage();
 			if (OutArgs.SODBPath.IsEmpty())
 			{
-				UE_LOG(LogASDTool, Error, TEXT("Missing -SODBPath"));
+				UE_LOGF(LogASDTool, Error, "Missing -SODBPath");
 			}
 			if (OutArgs.OutputDir.IsEmpty())
 			{
-				UE_LOG(LogASDTool, Error, TEXT("Missing -OutputDir"));
+				UE_LOGF(LogASDTool, Error, "Missing -OutputDir");
 			}
 			if (OutArgs.AppName.IsEmpty())
 			{
-				UE_LOG(LogASDTool, Error, TEXT("Missing -Name"));
+				UE_LOGF(LogASDTool, Error, "Missing -Name");
 			}
 			if (OutArgs.ExeFilename.IsEmpty())
 			{
-				UE_LOG(LogASDTool, Error, TEXT("Missing -ExeFilename"));
+				UE_LOGF(LogASDTool, Error, "Missing -ExeFilename");
 			}
 			if (OutArgs.EngineName.IsEmpty())
 			{
-				UE_LOG(LogASDTool, Error, TEXT("Missing -Engine"));
+				UE_LOGF(LogASDTool, Error, "Missing -Engine");
 			}
 			return false;
 		}
@@ -927,17 +927,17 @@ static int32 CollectSODBFiles(const FCompilePSDBsArgs& Args, TArray<FString>& Ou
 	}
 	else
 	{
-		UE_LOG(LogASDTool, Error, TEXT("SODBPath '%s' is not a valid file or directory"), *Args.SODBPath);
+		UE_LOGF(LogASDTool, Error, "SODBPath '%ls' is not a valid file or directory", *Args.SODBPath);
 		return 1;
 	}
 
 	if (OutSODBFiles.IsEmpty())
 	{
-		UE_LOG(LogASDTool, Error, TEXT("No .sodb files found at '%s'"), *Args.SODBPath);
+		UE_LOGF(LogASDTool, Error, "No .sodb files found at '%ls'", *Args.SODBPath);
 		return 1;
 	}
 
-	UE_LOG(LogASDTool, Display, TEXT("Found %d SODB file(s)"), OutSODBFiles.Num());
+	UE_LOGF(LogASDTool, Display, "Found %d SODB file(s)", OutSODBFiles.Num());
 	return 0;
 }
 
@@ -945,7 +945,7 @@ static void PrepareOutputDirectory(const FCompilePSDBsArgs& Args)
 {
 	if (Args.bClean && FPaths::DirectoryExists(Args.OutputDir))
 	{
-		UE_LOG(LogASDTool, Display, TEXT("Cleaning output directory: %s"), *Args.OutputDir);
+		UE_LOGF(LogASDTool, Display, "Cleaning output directory: %ls", *Args.OutputDir);
 		IFileManager::Get().DeleteDirectory(*Args.OutputDir, false, true);
 	}
 	IFileManager::Get().MakeDirectory(*Args.OutputDir, true);
@@ -1033,7 +1033,7 @@ static void BuildCompileWorkItems(
 
 static void CompressAllPSDBs(const FCompilePSDBsArgs& Args, FCompilePSDBsStats& OutStats)
 {
-	UE_LOG(LogASDTool, Display, TEXT("=== Compressing PSDBs with Kraken ==="));
+	UE_LOGF(LogASDTool, Display, "=== Compressing PSDBs with Kraken ===");
 
 	TArray<FString> PSDBFiles;
 	IFileManager::Get().FindFilesRecursive(PSDBFiles, *Args.OutputDir, TEXT("*.psdb"), true, false);
@@ -1058,17 +1058,17 @@ static void PrintStats(
 	const TArray<FString>& SODBFiles,
 	const FCompilePSDBsStats& Stats)
 {
-	UE_LOG(LogASDTool, Display, TEXT(""));
-	UE_LOG(LogASDTool, Display, TEXT("=== CompilePSDBs Summary ==="));
-	UE_LOG(LogASDTool, Display, TEXT("  Plugins:          %d  (%d adapter families)"), Plugins.Num(), TotalFamilies);
-	UE_LOG(LogASDTool, Display, TEXT("  SODB files:       %d"), SODBFiles.Num());
-	UE_LOG(LogASDTool, Display, TEXT("  PSDBs compiled:   %d  (%d failed)"), Stats.PSDBsCompiled, Stats.PSDBsFailed);
+	UE_LOGF(LogASDTool, Display, "");
+	UE_LOGF(LogASDTool, Display, "=== CompilePSDBs Summary ===");
+	UE_LOGF(LogASDTool, Display, "  Plugins:          %d  (%d adapter families)", Plugins.Num(), TotalFamilies);
+	UE_LOGF(LogASDTool, Display, "  SODB files:       %d", SODBFiles.Num());
+	UE_LOGF(LogASDTool, Display, "  PSDBs compiled:   %d  (%d failed)", Stats.PSDBsCompiled, Stats.PSDBsFailed);
 	if (Args.bCompress)
 	{
-		UE_LOG(LogASDTool, Display, TEXT("  PSDBs compressed: %d  (%d failed)"), Stats.PSDBsCompressed, Stats.CompressFailed);
+		UE_LOGF(LogASDTool, Display, "  PSDBs compressed: %d  (%d failed)", Stats.PSDBsCompressed, Stats.CompressFailed);
 	}
-	UE_LOG(LogASDTool, Display, TEXT("  Total time:       %.1f s"), Stats.ElapsedSeconds);
-	UE_LOG(LogASDTool, Display, TEXT("  Output:           %s"), *Args.OutputDir);
+	UE_LOGF(LogASDTool, Display, "  Total time:       %.1f s", Stats.ElapsedSeconds);
+	UE_LOGF(LogASDTool, Display, "  Output:           %ls", *Args.OutputDir);
 }
 
 //--------------------------------------------------------------------------------------------------

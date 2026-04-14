@@ -443,7 +443,7 @@ void FVirtualTextureSystem::ListPhysicalPoolsFromConsole()
 			const uint32 TotalSizeInBytes = PhysicalSpace.GetSizeInBytes();
 			const uint32 NumTiles = PhysicalSpace.GetNumTiles();
 
-			UE_LOG(LogVirtualTexturing, Display, TEXT("PhysicalPool: [%i] %s (%ix%i):"), i, *PhysicalSpace.GetFormatString(), Desc.TileSize, Desc.TileSize);
+			UE_LOGF(LogVirtualTexturing, Display, "PhysicalPool: [%i] %ls (%ix%i):", i, *PhysicalSpace.GetFormatString(), Desc.TileSize, Desc.TileSize);
 			
 			const uint32 AllocatedTiles = PagePool.GetNumAllocatedPages();
 			const uint32 AllocatedMemoryInBytes = AllocatedTiles * (TotalSizeInBytes / NumTiles);
@@ -453,12 +453,12 @@ void FVirtualTextureSystem::ListPhysicalPoolsFromConsole()
 			const uint32 LockedMemoryInBytes = LockedTiles * (TotalSizeInBytes / NumTiles);
 			const float LockedMemory = (float)LockedMemoryInBytes / 1024.0f / 1024.0f;
 
-			UE_LOG(LogVirtualTexturing, Display, TEXT("  SizeInMegabyte= %f"), (float)TotalSizeInBytes / 1024.0f / 1024.0f);
-			UE_LOG(LogVirtualTexturing, Display, TEXT("  Dimensions= %ix%i"), PhysicalSpace.GetTextureSize(), PhysicalSpace.GetTextureSize());
-			UE_LOG(LogVirtualTexturing, Display, TEXT("  Tiles= %i"), NumTiles);
-			UE_LOG(LogVirtualTexturing, Display, TEXT("  Tiles Allocated= %i (%fMB)"), AllocatedTiles, AllocatedMemory);
-			UE_LOG(LogVirtualTexturing, Display, TEXT("  Tiles Locked= %i (%fMB)"), LockedTiles, LockedMemory);
-			UE_LOG(LogVirtualTexturing, Display, TEXT("  Tiles Mapped= %i"), PagePool.GetNumMappedPages());
+			UE_LOGF(LogVirtualTexturing, Display, "  SizeInMegabyte= %f", (float)TotalSizeInBytes / 1024.0f / 1024.0f);
+			UE_LOGF(LogVirtualTexturing, Display, "  Dimensions= %ix%i", PhysicalSpace.GetTextureSize(), PhysicalSpace.GetTextureSize());
+			UE_LOGF(LogVirtualTexturing, Display, "  Tiles= %i", NumTiles);
+			UE_LOGF(LogVirtualTexturing, Display, "  Tiles Allocated= %i (%fMB)", AllocatedTiles, AllocatedMemory);
+			UE_LOGF(LogVirtualTexturing, Display, "  Tiles Locked= %i (%fMB)", LockedTiles, LockedMemory);
+			UE_LOGF(LogVirtualTexturing, Display, "  Tiles Mapped= %i", PagePool.GetNumMappedPages());
 
 			TotalPhysicalMemory += TotalSizeInBytes;
 			TotalLockedMemory += LockedMemoryInBytes;
@@ -492,9 +492,9 @@ void FVirtualTextureSystem::ListPhysicalPoolsFromConsole()
 		default: checkNoEntry(); break;
 		}
 
-		UE_LOG(LogVirtualTexturing, Display, TEXT("Pool: [%i] %s (%ix%i) x %i:"), ID, FormatName, PhysicalTileSize, PhysicalTileSize, Desc.NumPageTableLayers);
-		UE_LOG(LogVirtualTexturing, Display, TEXT("  PageTableSize= %ix%i"), PageTableWidth, PageTableHeight);
-		UE_LOG(LogVirtualTexturing, Display, TEXT("  Allocations= %i, %i%% (%fMB)"),
+		UE_LOGF(LogVirtualTexturing, Display, "Pool: [%i] %ls (%ix%i) x %i:", ID, FormatName, PhysicalTileSize, PhysicalTileSize, Desc.NumPageTableLayers);
+		UE_LOGF(LogVirtualTexturing, Display, "  PageTableSize= %ix%i", PageTableWidth, PageTableHeight);
+		UE_LOGF(LogVirtualTexturing, Display, "  Allocations= %i, %i%% (%fMB)",
 			Allocator.GetNumAllocations(),
 			(int)(AllocatedRatio * 100.0),
 			(float)(AllocatedRatio * TotalSizeInBytes / 1024.0 / 1024.0));
@@ -502,9 +502,9 @@ void FVirtualTextureSystem::ListPhysicalPoolsFromConsole()
 		TotalPageTableMemory += TotalSizeInBytes;
 	}
 
-	UE_LOG(LogVirtualTexturing, Display, TEXT("TotalPageTableMemory: %fMB"), (double)TotalPageTableMemory / 1024.0 / 1024.0);
-	UE_LOG(LogVirtualTexturing, Display, TEXT("TotalPhysicalMemory: %fMB"), (double)TotalPhysicalMemory / 1024.0 / 1024.0);
-	UE_LOG(LogVirtualTexturing, Display, TEXT("TotalLockedMemory: %fMB"), (double)TotalLockedMemory / 1024.0 / 1024.0);
+	UE_LOGF(LogVirtualTexturing, Display, "TotalPageTableMemory: %fMB", (double)TotalPageTableMemory / 1024.0 / 1024.0);
+	UE_LOGF(LogVirtualTexturing, Display, "TotalPhysicalMemory: %fMB", (double)TotalPhysicalMemory / 1024.0 / 1024.0);
+	UE_LOGF(LogVirtualTexturing, Display, "TotalLockedMemory: %fMB", (double)TotalLockedMemory / 1024.0 / 1024.0);
 }
 
 void FVirtualTextureSystem::DumpPoolUsageFromConsole()
@@ -517,7 +517,7 @@ void FVirtualTextureSystem::DumpPoolUsageFromConsole()
 			const FVTPhysicalSpaceDescription& Desc = PhysicalSpace.GetDescription();
 			const FTexturePagePool& PagePool = PhysicalSpace.GetPagePool();
 
-			UE_LOG(LogVirtualTexturing, Display, TEXT("PhysicalPool: [%i] %s (%ix%i):"), i, *PhysicalSpace.GetFormatString(), Desc.TileSize, Desc.TileSize);
+			UE_LOGF(LogVirtualTexturing, Display, "PhysicalPool: [%i] %ls (%ix%i):", i, *PhysicalSpace.GetFormatString(), Desc.TileSize, Desc.TileSize);
 
 			TMap<uint32, FUintVector2> ProducerCountMap;
 			PagePool.CollectProducerCounts(ProducerCountMap);
@@ -544,7 +544,7 @@ void FVirtualTextureSystem::DumpPoolUsageFromConsole()
 				FVirtualTextureProducer* Producer = Producers.FindProducer(FVirtualTextureProducerHandle(PackedProducerHandle));
 				if (Producer != nullptr)
 				{
-					UE_LOG(LogVirtualTexturing, Display, TEXT("   %s %d (%d)"), *Producer->GetName().ToString(), Count, LockedCount);
+					UE_LOGF(LogVirtualTexturing, Display, "   %ls %d (%d)", *Producer->GetName().ToString(), Count, LockedCount);
 				}
 			}
 		}
@@ -835,7 +835,7 @@ FVirtualTextureSpace* FVirtualTextureSystem::AcquireSpace(FRHICommandListBase& R
 		// This should be unlikely/impossible since adaptive virtual textures test with a TryAlloc() before really allocating.
 		// If you do hit this somehow, try reducing r.VT.AVT.MaxPageResidency to fix.
 		// We allocate a new space to avoid crashing, but warn the user that things won't work well from this point on.
-		UE_LOG(LogVirtualTexturing, Warning, TEXT("Failed to allocate in requested Virtual Texture Space %d. Expect to see visual corruption."), InForceSpaceID);
+		UE_LOGF(LogVirtualTexturing, Warning, "Failed to allocate in requested Virtual Texture Space %d. Expect to see visual corruption.", InForceSpaceID);
 	}
 
 	// Find an empty space slot.
@@ -894,7 +894,7 @@ FVirtualTextureSpace* FVirtualTextureSystem::AcquireSpace(FRHICommandListBase& R
 	{
 		// We still create a new space but warn the user.
 		// If you hit this warning: To reduce the number of spaces created, try using r.VT.PageTableMode=0 or modifying RVTs to not use private spaces.
-		UE_LOG(LogVirtualTexturing, Warning, TEXT("Allocating a Virtual Texture space with ID %d. Feedback will not work for this space. A dump of the current pool state follows."), FreeSpaceIndex);
+		UE_LOGF(LogVirtualTexturing, Warning, "Allocating a Virtual Texture space with ID %d. Feedback will not work for this space. A dump of the current pool state follows.", FreeSpaceIndex);
 		ListPhysicalPoolsFromConsole();
 	}
 
@@ -1652,7 +1652,7 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 		const FAllocatedVirtualTexture* RESTRICT AllocatedVT = Space->GetAllocator().Find(vAddress);
 		if (!AllocatedVT)
 		{
-			UE_LOG(LogVirtualTexturing, Verbose, TEXT("Space %i, vAddr %i@%i is not allocated to any AllocatedVT but was still requested."), ID, vAddress, vLevel);
+			UE_LOGF(LogVirtualTexturing, Verbose, "Space %i, vAddr %i@%i is not allocated to any AllocatedVT but was still requested.", ID, vAddress, vLevel);
 			continue;
 		}
 
@@ -2326,7 +2326,7 @@ void FVirtualTextureSystem::SubmitRequests(FRHICommandList& RHICmdList, ERHIFeat
 			{
 				bTileInvalid = true;
 				NumPagesInvalid++;
-				UE_LOG(LogVirtualTexturing, Verbose, TEXT("vAddr %i@%i is not a valid request for AllocatedVT but is still requested."), TileToLoad.Local_vAddress, TileToLoad.Local_vLevel);
+				UE_LOGF(LogVirtualTexturing, Verbose, "vAddr %i@%i is not a valid request for AllocatedVT but is still requested.", TileToLoad.Local_vAddress, TileToLoad.Local_vLevel);
 			}
 			else if (RequestPageResult.Status == EVTRequestPageStatus::Saturated)
 			{

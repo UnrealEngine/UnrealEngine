@@ -53,7 +53,7 @@ UChaosMoverBackendComponent::UChaosMoverBackendComponent()
 			if (MyActor->GetPhysicsReplicationMode() != EPhysicsReplicationMode::Resimulation)
 			{
 				MyActor->SetPhysicsReplicationMode(EPhysicsReplicationMode::Resimulation);
-				UE_LOG(LogChaosMover, Log, TEXT("ChaosMoverBackend: Setting Physics Replication Mode to Resimulation for %s or movement will not replicate correctly"), *GetNameSafe(MyActor));
+				UE_LOGF(LogChaosMover, Log, "ChaosMoverBackend: Setting Physics Replication Mode to Resimulation for %ls or movement will not replicate correctly", *GetNameSafe(MyActor));
 			}
 		}
 	}
@@ -391,7 +391,7 @@ void UChaosMoverBackendComponent::BeginPlay()
 		{
 			if (!UpdatedPrimitiveComp->IsSimulatingPhysics())
 			{
-				UE_LOG(LogChaosMover, Warning, TEXT("ChaosMoverBackend: Updated primitive component '%s' on actor '%s' does not have Simulate Physics enabled. ChaosMover requires updating the primitive component through physics, so 'Simulate Physics' must be enabled on the updated primitive component."), *GetNameSafe(UpdatedPrimitiveComp), *GetNameSafe(GetOwner()));
+				UE_LOGF(LogChaosMover, Warning, "ChaosMoverBackend: Updated primitive component '%ls' on actor '%ls' does not have Simulate Physics enabled. ChaosMover requires updating the primitive component through physics, so 'Simulate Physics' must be enabled on the updated primitive component.", *GetNameSafe(UpdatedPrimitiveComp), *GetNameSafe(GetOwner()));
 			}
 		}
 
@@ -850,7 +850,7 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 
 		if (!Chaos::FVec3::IsNearlyEqual(Chaos::FVec3(TransformSyncState.GetLocation_WorldSpace()), Particle->GetX(), UE_KINDA_SMALL_NUMBER))
 		{
-			UE_LOG(LogChaosMover, Warning, TEXT("SyncState location (%s) differs from particle location (%s)"), *TransformSyncState.GetLocation_WorldSpace().ToString(), *Particle->GetX().ToString());
+			UE_LOGF(LogChaosMover, Warning, "SyncState location (%ls) differs from particle location (%ls)", *TransformSyncState.GetLocation_WorldSpace().ToString(), *Particle->GetX().ToString());
 		}
 	}
 

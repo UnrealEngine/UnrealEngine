@@ -1313,7 +1313,7 @@ namespace Generator
 
 		if (Expression->FunctionInputs.Num() < Inputs.Num())
 		{
-			UE_LOG(LogMDLImporter, Warning, TEXT("Function <%s> received too many inputs - expected %d, but got %d!\n"), *(Function->GetName()), Expression->FunctionInputs.Num(), Inputs.Num());
+			UE_LOGF(LogMDLImporter, Warning, "Function <%ls> received too many inputs - expected %d, but got %d!\n", *(Function->GetName()), Expression->FunctionInputs.Num(), Inputs.Num());
 		}
 		else
 		{

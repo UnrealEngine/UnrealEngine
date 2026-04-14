@@ -87,7 +87,7 @@ public:
 		if (!CaptureManager->startCapture(CaptureDescriptor,&Error))
 		{
 			FString ErrorString((CFStringRef)Error->localizedDescription());
-			UE_LOG(XcodeGPUDebuggerPlugin, Warning, TEXT("Failed to start capture (%s)"), *ErrorString);
+			UE_LOGF(XcodeGPUDebuggerPlugin, Warning, "Failed to start capture (%ls)", *ErrorString);
 		}
 	}
 
@@ -158,7 +158,7 @@ private:
 
 TSharedPtr<class IInputDevice> FXcodeGPUDebuggerPluginModule::CreateInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
-	UE_LOG(XcodeGPUDebuggerPlugin, Log, TEXT("Creating dummy input device (for intercepting engine ticks)"));
+	UE_LOGF(XcodeGPUDebuggerPlugin, Log, "Creating dummy input device (for intercepting engine ticks)");
 	FXcodeGPUDebuggerDummyInputDevice* InputDev = new FXcodeGPUDebuggerDummyInputDevice(this);
 	return MakeShareable((IInputDevice*)InputDev);
 }
@@ -178,7 +178,7 @@ void FXcodeGPUDebuggerPluginModule::StartupModule()
 	// Do not load the plugin if UE4 is headless.
 	if (GUsingNullRHI)
 	{
-		UE_LOG(XcodeGPUDebuggerPlugin, Display, TEXT("Xcode GPU Debugger plugin will not be loaded (headless UE4 instance)."));
+		UE_LOGF(XcodeGPUDebuggerPlugin, Display, "Xcode GPU Debugger plugin will not be loaded (headless UE4 instance).");
 		return;
 	}
 
@@ -205,13 +205,13 @@ void FXcodeGPUDebuggerPluginModule::StartupModule()
 	EditorExtensions = new FXcodeGPUDebuggerPluginEditorExtension(this);
 #endif // WITH_EDITOR
 
-	UE_LOG(XcodeGPUDebuggerPlugin, Log, TEXT("Xcode GPU Debugger plugin is ready!"));
+	UE_LOGF(XcodeGPUDebuggerPlugin, Log, "Xcode GPU Debugger plugin is ready!");
 #endif // !UE_BUILD_SHIPPING
 }
 
 void FXcodeGPUDebuggerPluginModule::BeginFrameCapture(const FString& InCaptureFileName)
 {
-	UE_LOG(XcodeGPUDebuggerPlugin, Log, TEXT("Capturing the frame and running Xcode (to file '%s.gputrace')"), *InCaptureFileName);
+	UE_LOGF(XcodeGPUDebuggerPlugin, Log, "Capturing the frame and running Xcode (to file '%ls.gputrace')", *InCaptureFileName);
 
 	ENQUEUE_RENDER_COMMAND(StartXcodeGPUDebuggerCapture)(
 		[InCaptureFileName](FRHICommandListImmediate& RHICmdList)
@@ -377,7 +377,7 @@ void FXcodeGPUDebuggerPluginModule::BeginCapture(FRHICommandListImmediate* InRHI
 		if (!CaptureManager->startCapture(CaptureDescriptor, &Error))
 		{
 			FString ErrorString((CFStringRef)Error->localizedDescription());
-			UE_LOG(XcodeGPUDebuggerPlugin, Warning, TEXT("Failed to start capture (%s)"), *ErrorString);
+			UE_LOGF(XcodeGPUDebuggerPlugin, Warning, "Failed to start capture (%ls)", *ErrorString);
 		}
 	});
 }

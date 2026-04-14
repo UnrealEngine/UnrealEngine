@@ -101,7 +101,7 @@ void FBindableActionPropertyCustomization::CustomizeHeader(TSharedRef<IPropertyH
 		
 	];
 	
-	UE_LOG(LogTemp,Display,TEXT("Header: %s"),*PropertyHandle->GetProperty()->GetName());
+	UE_LOGF(LogTemp,Display,"Header: %ls",*PropertyHandle->GetProperty()->GetName());
 	
 }
 

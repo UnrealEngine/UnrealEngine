@@ -114,7 +114,7 @@ void TextureHelper::InitStockTextures()
 
 	check(IsInGameThread());
 
-	UE_LOG(LogTemp, Log, TEXT("Init stock textures ..."));
+	UE_LOGF(LogTemp, Log, "Init stock textures ...");
 
 	/// If we've already go the stuff, then we don't need to worry about it
 	if (GBlack)
@@ -152,7 +152,7 @@ void TextureHelper::InitStockTextures()
 
 	cti::when_all(Promises.begin(), Promises.end()).apply(cti::transforms::wait());
 
-	UE_LOG(LogTemp, Log, TEXT("Stock textures init complete!"));
+	UE_LOGF(LogTemp, Log, "Stock textures init complete!");
 #endif 
 }
 
@@ -529,7 +529,7 @@ FString TextureHelper::GetChannelsTextFromItemsPerPoint(const int32 InItemsPerPo
 
 void TextureHelper::ClearRT(FRHICommandList& RHI, UTextureRenderTarget2D* RenderTarget, FLinearColor Color /* = FLinearColor::Transparent */)
 {
-	UE_LOG(LogTexture, VeryVerbose, TEXT("Clear RT: %s"), *RenderTarget->GetName());
+	UE_LOGF(LogTexture, VeryVerbose, "Clear RT: %ls", *RenderTarget->GetName());
 
 	FTextureRenderTarget2DResource* RTRes = (FTextureRenderTarget2DResource*)RenderTarget->GetRenderTargetResource();
 
@@ -1160,7 +1160,7 @@ RawBufferPtr TextureHelper::CombineRaw_Tiles(const RawBufferPtrTiles& Tiles, CHa
 			int32 DstOffset = ColIndex * DstPitch * Tile->Height() + RowIndex * TilePitch;
 			uint8* DstBase = Data + DstOffset;
 
-			//UE_LOG(LogData, Log, TEXT("Combining slice: [%d, %d] - [Tile Base: 0x%x] => %d "), xi, yi, srcBase, dstOffset);
+			//UE_LOGF(LogData, Log, "Combining slice: [%d, %d] - [Tile Base: 0x%x] => %d ", xi, yi, srcBase, dstOffset);
 
 			for (size_t TileRow = 0; TileRow < Tile->Height(); TileRow++)
 				memcpy(DstBase + (TileRow * DstPitch), SrcBase + (TileRow * TilePitch), TilePitch);
@@ -1235,12 +1235,12 @@ AsyncBool TextureHelper::ExportRaw(RawBufferPtr RawObj, const FString& CompleteP
 
 		if (CompletePath.IsEmpty())
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Provide path is empty!"));
+			UE_LOGF(LogTexture, Warning, "Provide path is empty!");
 			Promise.set_value(false);
 		}
 		else if (!PathError.IsEmpty())
 		{
-			UE_LOG(LogTexture, Warning, TEXT("Invalid file path provided: %s"), *(PathError.ToString()));
+			UE_LOGF(LogTexture, Warning, "Invalid file path provided: %ls", *(PathError.ToString()));
 			Promise.set_value(false);
 		}
 

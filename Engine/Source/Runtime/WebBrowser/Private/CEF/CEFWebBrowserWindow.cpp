@@ -577,7 +577,7 @@ FCEFWebBrowserWindow::~FCEFWebBrowserWindow()
 	WebBrowserHandler->OnConsoleMessage().Unbind();
 	if (IsValid())
 	{
-		UE_LOG(LogWebBrowser, Log, TEXT("Closing browser during destruction, this may cause a later crash."));
+		UE_LOGF(LogWebBrowser, Log, "Closing browser during destruction, this may cause a later crash.");
 		CloseBrowser(true, false);
 	}
 
@@ -585,7 +585,7 @@ FCEFWebBrowserWindow::~FCEFWebBrowserWindow()
 
 	BufferedVideo.Reset();
 
-	UE_LOG(LogWebBrowser, Log, TEXT("Deleting browser for Url=%s."), *CurrentUrl);
+	UE_LOGF(LogWebBrowser, Log, "Deleting browser for Url=%ls.", *CurrentUrl);
 }
 
 void FCEFWebBrowserWindow::LoadURL(FString NewURL)
@@ -1186,7 +1186,7 @@ void FCEFWebBrowserWindow::PopulateCefKeyEvent(const FKeyEvent& InKeyEvent, CefK
 #endif
 
 	OutKeyEvent.modifiers = GetCefKeyboardModifiers(InKeyEvent);
-	//UE_LOG(LogWebBrowser, Log, TEXT("Modifiers: %i %i %i") , OutKeyEvent.unmodified_character, OutKeyEvent.windows_key_code, OutKeyEvent.modifiers);
+	//UE_LOGF(LogWebBrowser, Log, "Modifiers: %i %i %i" , OutKeyEvent.unmodified_character, OutKeyEvent.windows_key_code, OutKeyEvent.modifiers);
 
 }
 
@@ -1447,7 +1447,7 @@ bool FCEFWebBrowserWindow::OnFileDialog(CefDialogHandler::FileDialogMode Mode, c
 		CefRefPtr<CefFileDialogCallback> Callback)
 {
 	// This would prevent a file dialog from opening.
-	UE_LOG(LogWebBrowser, Error, TEXT("FileDialogs are prevented."));
+	UE_LOGF(LogWebBrowser, Error, "FileDialogs are prevented.");
 	return true;
 }
 
@@ -1838,7 +1838,7 @@ void FCEFWebBrowserWindow::CloseBrowser(bool bForce, bool bBlockTillClosed)
 			{
 				if (FPlatformTime::Seconds() - StartWaitAppTime > CloseWaitTimeout )
 				{
-					UE_LOG(LogWebBrowser, Error, TEXT("CloseBrowser - took more than %0.2f second to close. Abandoning wait..."), CloseWaitTimeout);
+					UE_LOGF(LogWebBrowser, Error, "CloseBrowser - took more than %0.2f second to close. Abandoning wait...", CloseWaitTimeout);
 					break; // don't spin forever
 				}
 				FPlatformProcess::Sleep(0.01);
@@ -2022,11 +2022,11 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 
 		if (!bHasCorrectNativeCefBuffer)
 		{
-			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d,%d %dx%d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), Width, Height, DirtyRect.Min.X, DirtyRect.Min.Y, DirtyRect.Width(), DirtyRect.Height());
+			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d,%d %dx%d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), Width, Height, DirtyRect.Min.X, DirtyRect.Min.Y, DirtyRect.Width(), DirtyRect.Height());
 		}
 		else if (!bWasCorrectNativeCefBuffer)
 		{
-			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d,%d %dx%d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), Width, Height, DirtyRect.Min.X, DirtyRect.Min.Y, DirtyRect.Width(), DirtyRect.Height());
+			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d,%d %dx%d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), Width, Height, DirtyRect.Min.X, DirtyRect.Min.Y, DirtyRect.Width(), DirtyRect.Height());
 		}
 
 		if (CapturedCefFrame.IsValid())
@@ -2034,7 +2034,7 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 			// Capture the frame to be used during resizing (even if it's not the right size)
 			if (!CapturedCefFrame->SetBufferAsB8G8R8A8(Buffer, Width, Height, bHasCorrectNativeCefBuffer))
 			{
-				UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnPaint: Detected corrupted CEF frame!"));
+				UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnPaint: Detected corrupted CEF frame!");
 				// force a CEF resize even if we were below the threshold, as CEF considers those "good" frames and will stop sending more until requested
 				NumFramesSinceViewportResize = MIN_FRAMES_FOR_CEF_RESIZE;
 				return;
@@ -2046,7 +2046,7 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 	bool bNeedsRedraw = false;
 	if (bUsingAcceleratedPaint)
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("Accelerated CEF rendering selected but OnPaint called. Disabling accelerated rendering for this browser window."));
+		UE_LOGF(LogWebBrowser, Error, "Accelerated CEF rendering selected but OnPaint called. Disabling accelerated rendering for this browser window.");
 		bUsingAcceleratedPaint = false;
 		if (UpdatableTextures[Type] != nullptr)
 		{
@@ -2127,7 +2127,7 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 	bool bNeedsRedraw = false;
 	if (!bUsingAcceleratedPaint)
 	{
-		UE_LOG(LogWebBrowser, Error, TEXT("Accelerated CEF rendering NOT selected but OnAcceleratedPaint called. Enabling accelerated rendering for this browser window."));
+		UE_LOGF(LogWebBrowser, Error, "Accelerated CEF rendering NOT selected but OnAcceleratedPaint called. Enabling accelerated rendering for this browser window.");
 		bUsingAcceleratedPaint = true;
 		if (UpdatableTextures[Type] != nullptr)
 		{
@@ -2165,11 +2165,11 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 		bHasCorrectNativeCefBuffer = (DirtyRect == ViewportRect);
 		if (!bHasCorrectNativeCefBuffer)
 		{
-			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size still wrong after %zu frames: %dx%d -> %dx%d (%d, %d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
 		}
 		else if (!bWasCorrectNativeCefBuffer)
 		{
-			UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d, %d)"), NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
+			UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::OnAcceleratedPaint: Frame size OK again after %zu frames: %dx%d -> %dx%d (%d, %d)", NumFramesSinceViewportResize, ViewportRect.Width(), ViewportRect.Height(), DirtyRect.Width(), DirtyRect.Height(), DirtyRect.Min.X, DirtyRect.Min.Y);
 		}
 
 		// During resizing, CEF occasionally sends textures with black bars either above/below or left/right and distorted content in between, we want to ignore these textures.
@@ -2942,7 +2942,7 @@ bool FCEFWebBrowserWindow::IsCefResizeNeeded() const
 {
 	if (!bHasCorrectNativeCefBuffer && NumFramesSinceViewportResize >= MIN_FRAMES_FOR_CEF_RESIZE)
 	{
-		UE_LOG(LogWebBrowser, Verbose, TEXT("FCEFWebBrowserWindow::IsCefResizeNeeded: Forcing CEF resize"));
+		UE_LOGF(LogWebBrowser, Verbose, "FCEFWebBrowserWindow::IsCefResizeNeeded: Forcing CEF resize");
 		return true;
 	}
 	return false;
@@ -2972,18 +2972,18 @@ bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browse
 {
 	if (IsClosing())
 	{
-		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message for a browser window in closing state, ignoring."));
+		UE_LOGF(LogWebBrowser, Warning, "Received a process message for a browser window in closing state, ignoring.");
 		return false;
 	}
 	if (!IsValid())
 	{
-		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message for a browser window in invalid state, ignoring."));
+		UE_LOGF(LogWebBrowser, Warning, "Received a process message for a browser window in invalid state, ignoring.");
 		return false;
 	}
 #if CEF_VERSION_MAJOR >= 128
 	if (!Browser || !Browser->IsValid())
 	{
-		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message with an invalid browser state, ignoring."));
+		UE_LOGF(LogWebBrowser, Warning, "Received a process message with an invalid browser state, ignoring.");
 		return false;
 	}
 #endif

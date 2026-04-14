@@ -797,7 +797,7 @@ int32 FStateTreeReadOnlyExecutionContext::GetStateChangeCount() const
 void FStateTreeReadOnlyExecutionContext::DebugPrintInternalLayout()
 {
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogStateTree, ELogVerbosity::Log);
-	UE_LOG(LogStateTree, Log, TEXT("%s"), *RootStateTree.DebugInternalLayoutAsString());
+	UE_LOGF(LogStateTree, Log, "%ls", *RootStateTree.DebugInternalLayoutAsString());
 }
 #endif // WITH_STATETREE_DEBUG
 

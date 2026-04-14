@@ -34,7 +34,7 @@ TScriptInterface<IMusicEnvironmentClockSource> UMusicClockSourceManager::FindClo
 		{
 			if (NumberOfMatches > 1)
 			{ 
-				UE_LOG(LogMusicEnvironment, Warning, TEXT("FindClock found %d clocks that match the tag '%s'. Returning clock tagged '%s'."), NumberOfMatches, *Tag.ToString(), *MatchingTag.ToString());
+				UE_LOGF(LogMusicEnvironment, Warning, "FindClock found %d clocks that match the tag '%ls'. Returning clock tagged '%ls'.", NumberOfMatches, *Tag.ToString(), *MatchingTag.ToString());
 			}
 			return MatchingClock.ToScriptInterface();
 		}
@@ -60,7 +60,7 @@ void UMusicClockSourceManager::AddTaggedClock(const FGameplayTag& Tag, UObject* 
 	{
 		if (WeakInterfacePtr != TaggedClocks[Tag])
 		{
-			UE_LOG(LogMusicEnvironment, Warning, TEXT("The MusicClockSourceManager is already tracking a clock tagged '%s'. It will be replaced by this new request."), *Tag.ToString());
+			UE_LOGF(LogMusicEnvironment, Warning, "The MusicClockSourceManager is already tracking a clock tagged '%ls'. It will be replaced by this new request.", *Tag.ToString());
 			TaggedClocks[Tag] = WeakInterfacePtr;
 		}
 	}

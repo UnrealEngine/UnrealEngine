@@ -151,7 +151,7 @@ void FChaosVDSceneStreaming::Reset()
 	constexpr double TimeoutSeconds = 10.0;
 	if (!ensure(CurrentProcessingTaskHandle.Wait(FTimespan::FromSeconds(TimeoutSeconds))))
 	{
-		UE_LOG(LogChaosVDEditor, Error, TEXT("Failed to cancel pending operations processing queue after [%f]"), TimeoutSeconds)
+		UE_LOGF(LogChaosVDEditor, Error, "Failed to cancel pending operations processing queue after [%f]", TimeoutSeconds)
 	}
 
 	{

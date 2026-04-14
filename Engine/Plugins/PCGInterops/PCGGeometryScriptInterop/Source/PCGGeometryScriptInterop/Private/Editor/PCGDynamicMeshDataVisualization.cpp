@@ -46,7 +46,7 @@ FPCGSetupSceneFunc FPCGDynamicMeshDataVisualization::GetViewportSetupFunc(const 
 
 		if (!WeakData.IsValid())
 		{
-			UE_LOG(LogPCG, Error, TEXT("Failed to setup data viewport, the data was lost or invalid."));
+			UE_LOGF(LogPCG, Error, "Failed to setup data viewport, the data was lost or invalid.");
 			return;
 		}
 

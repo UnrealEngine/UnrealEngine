@@ -202,7 +202,7 @@ public:
 		if (!IsOfType<T>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on GetValues");
 			return;
 		}
 
@@ -225,7 +225,7 @@ public:
 		if (!IsOfType<T>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on GetValues");
 			return;
 		}
 
@@ -255,7 +255,7 @@ public:
 		if (!IsOfType<TArray<T>>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on GetValues");
 			return;
 		}
 
@@ -285,7 +285,7 @@ public:
 		if (!IsOfType<TSet<T>>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on GetValues");
 			return;
 		}
 
@@ -315,7 +315,7 @@ public:
 		if (!IsOfType<TMap<KeyType, ValueType>>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on GetValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on GetValues");
 			return;
 		}
 
@@ -511,7 +511,7 @@ protected:
 		if (!IsOfType<T>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on AddValues");
 			return {};
 		}
 
@@ -556,7 +556,7 @@ protected:
 		if (!IsOfType<TArray<T>>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on AddValues");
 			return {};
 		}
 
@@ -580,7 +580,7 @@ protected:
 		if (!IsOfType<TSet<T>>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on AddValues");
 			return {};
 		}
 
@@ -610,7 +610,7 @@ protected:
 		if (!IsOfType<TMap<KeyType, ValueType>>())
 		{
 			// @todo_pcg Better logging
-			UE_LOG(LogPCG, Error, TEXT("Type mismatch on AddValues"));
+			UE_LOGF(LogPCG, Error, "Type mismatch on AddValues");
 			return {};
 		}
 

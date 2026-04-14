@@ -30,7 +30,7 @@ namespace PCGMetadataElementCommon
 
 		if (!OutAttribute)
 		{
-			UE_LOG(LogPCG, Error, TEXT("Failed to create output attribute"));
+			UE_LOGF(LogPCG, Error, "Failed to create output attribute");
 			return;
 		}
 

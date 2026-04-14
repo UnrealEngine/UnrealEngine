@@ -103,12 +103,12 @@ TOnlineAsyncOpHandle<FSendPlayerReport> FPlayerReportsEOSGS::SendPlayerReport(FS
 		{
 			if (Data->ResultCode != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Reports_SendPlayerBehaviorReport result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "EOS_Reports_SendPlayerBehaviorReport result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetError(Errors::FromEOSResult(Data->ResultCode));
 			}
 			else
 			{
-				UE_LOG(LogOnlineServices, Verbose, TEXT("EOS_Reports_SendPlayerBehaviorReport result=[%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Verbose, "EOS_Reports_SendPlayerBehaviorReport result=[%ls]", *LexToString(Data->ResultCode));
 				InAsyncOp.SetResult({});
 			}
 		}).Enqueue(GetSerialQueue());

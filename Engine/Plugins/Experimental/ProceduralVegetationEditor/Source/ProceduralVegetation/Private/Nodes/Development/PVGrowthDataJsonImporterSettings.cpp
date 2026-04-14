@@ -68,7 +68,7 @@ bool FPVGrowthDataJsonImporterElement::ExecuteInternal(FPCGContext* InContext) c
 	bool bSuccess = PV::JSON::LoadGrowthDataJsonToCollection(Collection, Settings->GrowthDataFile.FilePath, ErrorMessage);
 	if (!bSuccess)
 	{
-		UE_LOG(LogProceduralVegetation, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogProceduralVegetation, Error, "%ls", *ErrorMessage);
 		PCGLog::InputOutput::LogInvalidInputDataError(InContext);
 		return true;
 	}

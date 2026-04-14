@@ -45,7 +45,7 @@ public:
 			Serializer.BeginIndexingObject(View, TEXT("$self"));
 			FIndexerUtilities::IterateIndexableProperties(View, [&Serializer](const FProperty* Property, const FString& Value) {
 				Serializer.IndexProperty(Property, Value);
-				UE_LOG(LogTemp, Warning, TEXT("--%s [Serialized]"), *Property->GetName());
+				UE_LOGF(LogTemp, Warning, "--%ls [Serialized]", *Property->GetName());
 				});
 			Serializer.EndIndexingObject();
 		}

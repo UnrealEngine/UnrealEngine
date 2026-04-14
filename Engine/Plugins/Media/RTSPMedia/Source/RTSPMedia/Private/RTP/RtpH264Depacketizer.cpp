@@ -8,7 +8,7 @@ void FRtpH264Depacketizer::ProcessRtpPayload(TArray<uint8> InRtpPayload, uint16 
 {
 	if (InRtpPayload.IsEmpty())
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("H264 depacketizer was provided with an empty payload"));
+		UE_LOGF(LogRtspMedia, Warning, "H264 depacketizer was provided with an empty payload");
 		ResetFragmentBuffer();
 		return;
 	}
@@ -18,7 +18,7 @@ void FRtpH264Depacketizer::ProcessRtpPayload(TArray<uint8> InRtpPayload, uint16 
 		const uint16 ExpectedSequenceNumber = LastSequenceNumber + 1;
 		if (InSequenceNumber != ExpectedSequenceNumber)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("H264 depacketizer expected sequence number %d but got %d"), ExpectedSequenceNumber, InSequenceNumber);
+			UE_LOGF(LogRtspMedia, Warning, "H264 depacketizer expected sequence number %d but got %d", ExpectedSequenceNumber, InSequenceNumber);
 			// Drop any partial fragments we might have at this point.
 			ResetFragmentBuffer();
 		}
@@ -54,7 +54,7 @@ void FRtpH264Depacketizer::ProcessRtpPayload(TArray<uint8> InRtpPayload, uint16 
 	}
 	else
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("H264 depacketizer encountered unknown NAL unit type: %d"), PacketizationType);
+		UE_LOGF(LogRtspMedia, Warning, "H264 depacketizer encountered unknown NAL unit type: %d", PacketizationType);
 
 		// Only reset if we're expecting another fragment.
 		// It could be a NalType that we don't support. e.g. STAP-B, MTAP, FU-B.
@@ -92,14 +92,14 @@ TArrayView<const uint8> FRtpH264Depacketizer::StripAnnexBStartCodes(TArrayView<c
 	// 4 byte start code
 	if (Size >= 4 && Data[0] == 0x00 && Data[1] == 0x00 && Data[2] == 0x00 && Data[3] == 0x01)
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("Stripping 4 byte Annex B start code from non-compliant NAL unit"));
+		UE_LOGF(LogRtspMedia, VeryVerbose, "Stripping 4 byte Annex B start code from non-compliant NAL unit");
 		return TArrayView<const uint8>(Data + 4, Size - 4);
 	}
 
 	// 3 byte start code
 	if (Size >= 3 && Data[0] == 0x00 && Data[1] == 0x00 && Data[2] == 0x01)
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("Stripping 3 byte Annex B start code from non-compliant NAL unit"));
+		UE_LOGF(LogRtspMedia, VeryVerbose, "Stripping 3 byte Annex B start code from non-compliant NAL unit");
 		return TArrayView<const uint8>(Data + 3, Size - 3);
 	}
 
@@ -127,13 +127,13 @@ void FRtpH264Depacketizer::HandleAggregate(TArrayView<const uint8> InPayload, ui
 
 		if (NalSize == 0)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Detected NAL size of zero within aggregate packet"));
+			UE_LOGF(LogRtspMedia, Warning, "Detected NAL size of zero within aggregate packet");
 			continue;
 		}
 
 		if (Offset + NalSize > DataSize)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("H264 depacketizer encountered malformed aggregate payload"));
+			UE_LOGF(LogRtspMedia, Warning, "H264 depacketizer encountered malformed aggregate payload");
 			break;
 		}
 
@@ -157,7 +157,7 @@ void FRtpH264Depacketizer::HandleFragment(TArrayView<const uint8> InPayload, uin
 
 	if (DataSize < 2)
 	{
-		UE_LOG(LogRtspMedia, Warning, TEXT("H264 depacketizer encountered fragment payload containing less than 2 bytes"));
+		UE_LOGF(LogRtspMedia, Warning, "H264 depacketizer encountered fragment payload containing less than 2 bytes");
 		return;
 	}
 
@@ -197,7 +197,7 @@ void FRtpH264Depacketizer::HandleFragment(TArrayView<const uint8> InPayload, uin
 		// Check if we're about to exceed our max fragment buffer size
 		if (static_cast<int64>(FragmentBuffer.Num()) + static_cast<int64>(FragmentData.Num()) > MaxFragmentBufferSize)
 		{
-			UE_LOG(LogRtspMedia, Warning, TEXT("Max fragment buffer size (%lld) exceeded. Dropping fragmented NAL unit."), MaxFragmentBufferSize);
+			UE_LOGF(LogRtspMedia, Warning, "Max fragment buffer size (%lld) exceeded. Dropping fragmented NAL unit.", MaxFragmentBufferSize);
 			ResetFragmentBuffer();
 			return;
 		}
@@ -225,7 +225,7 @@ void FRtpH264Depacketizer::EmitNalUnit(TArrayView<const uint8> InNalUnit, uint32
 	
 	if (InNalUnit.IsEmpty())
 	{
-		UE_LOG(LogRtspMedia, VeryVerbose, TEXT("Non-compliant NAL unit is empty after stripping annex B start codes"));
+		UE_LOGF(LogRtspMedia, VeryVerbose, "Non-compliant NAL unit is empty after stripping annex B start codes");
 		return;
 	}
 

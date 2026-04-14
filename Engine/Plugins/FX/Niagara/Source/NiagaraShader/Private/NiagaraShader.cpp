@@ -377,7 +377,7 @@ void FNiagaraShaderType::BeginCompileShader(
 	
 	FShaderCompilerEnvironment& ShaderEnvironment = NewJob->Input.Environment;
 
-	UE_LOG(LogShaders, Verbose, TEXT("			%s"), GetName());
+	UE_LOGF(LogShaders, Verbose, "			%ls", GetName());
 	COOK_STAT(NiagaraShaderCookStats::ShadersCompiled++);
 
 	//update script shader stats
@@ -618,7 +618,7 @@ void FNiagaraShaderMap::Compile(
 {
 	if (FPlatformProperties::RequiresCookedData())
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Trying to compile Niagara shader %s at run-time, which is not supported on consoles!"), *Script->GetFriendlyName() );
+		UE_LOGF(LogShaders, Fatal, "Trying to compile Niagara shader %ls at run-time, which is not supported on consoles!", *Script->GetFriendlyName() );
 	}
 	else
 	{
@@ -686,7 +686,7 @@ void FNiagaraShaderMap::Compile(
 				}
 				else if (ShaderType)
 				{
-					UE_LOG(LogShaders, Display, TEXT("Skipping compilation of %s as it isn't supported on this target type."), *Script->SourceName);
+					UE_LOGF(LogShaders, Display, "Skipping compilation of %ls as it isn't supported on this target type.", *Script->SourceName);
 					Script->RemoveOutstandingCompileId(CompilingId);
 					// Can't call NotifyCompilationFinished() when post-loading. 
 					// This normally happens when compiled in-sync for which the callback is not required.
@@ -699,7 +699,7 @@ void FNiagaraShaderMap::Compile(
   
 			if (!CorrespondingScripts)
 			{
-				UE_LOG(LogShaders, Log, TEXT("		%u Shaders"), NumShaders);
+				UE_LOGF(LogShaders, Log, "		%u Shaders", NumShaders);
 			}
 
 			// Register this shader map in the global script->shadermap map
@@ -867,7 +867,7 @@ bool FNiagaraShaderMap::TryToAddToExistingCompilationTask(FNiagaraShaderScript* 
 	{
 		CorrespondingScripts->AddUnique(Script);
 
-		UE_LOG(LogShaders, Log, TEXT("TryToAddToExistingCompilationTask %p %d"), Script, GetCompilingId());
+		UE_LOGF(LogShaders, Log, "TryToAddToExistingCompilationTask %p %d", Script, GetCompilingId());
 
 		return true;
 	}
@@ -886,7 +886,7 @@ bool FNiagaraShaderMap::IsNiagaraShaderComplete(const FNiagaraShaderScript* Scri
 			{
 				if (!bSilent)
 				{
-					UE_LOG(LogShaders, Warning, TEXT("Incomplete shader %s, missing FNiagaraShader %s."), *Script->GetFriendlyName(), ShaderType->GetName());
+					UE_LOGF(LogShaders, Warning, "Incomplete shader %ls, missing FNiagaraShader %ls.", *Script->GetFriendlyName(), ShaderType->GetName());
 				}
 				return false;
 			}

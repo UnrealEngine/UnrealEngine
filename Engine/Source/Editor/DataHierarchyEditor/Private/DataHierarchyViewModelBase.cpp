@@ -1566,7 +1566,7 @@ FHierarchyElementViewModel::FResultWithUserFeedback FHierarchyRootViewModel::Can
 	}
 	else
 	{
-		UE_LOG(LogDataHierarchyEditor, Warning, TEXT("HierarchyViewModel (%s) has a null section view model"), *ToString());
+		UE_LOGF(LogDataHierarchyEditor, Warning, "HierarchyViewModel (%ls) has a null section view model", *ToString());
 	}
 
 	return Results;

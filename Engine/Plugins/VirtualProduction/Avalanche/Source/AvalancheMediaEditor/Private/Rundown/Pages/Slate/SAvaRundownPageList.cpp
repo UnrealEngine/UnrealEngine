@@ -491,7 +491,7 @@ void SAvaRundownPageList::CopySelectedPages()
 	UAvaRundown* Rundown = GetRundown();
 	if (!IsValid(Rundown))
 	{
-		UE_LOG(LogAvaRundown, Error, TEXT("Can't copy from invalid rundown."));
+		UE_LOGF(LogAvaRundown, Error, "Can't copy from invalid rundown.");
 		return;
 	}
 
@@ -807,8 +807,8 @@ void SAvaRundownPageList::ExportSelectedPagesToExternalFile(const TCHAR* InType)
 				FText ErrorMessage;
 				if (!SaveRundownToJson(NewRundown.Get(), *ExportFilename, ErrorMessage))
 				{
-					UE_LOG(LogAvaRundown, Error,
-						TEXT("Failed to export rundown \"%s\" to file \"%s\". Reason: %s"),
+					UE_LOGF(LogAvaRundown, Error,
+						"Failed to export rundown \"%ls\" to file \"%ls\". Reason: %ls",
 						*NewRundown->GetFullName(), *ExportFilename, *ErrorMessage.ToString());
 				}
 			}
@@ -823,7 +823,7 @@ void SAvaRundownPageList::ExportSelectedPagesToExternalFile(const TCHAR* InType)
 		}
 		else
 		{
-			UE_LOG(LogAvaRundown, Error, TEXT("Export Pages to external file doesn't support type \"%s\"."), InType);
+			UE_LOGF(LogAvaRundown, Error, "Export Pages to external file doesn't support type \"%ls\".", InType);
 		}
 	}
 }
@@ -940,8 +940,8 @@ namespace UE::AvaPageList::Private
 			{
 				if (bInLogInfo)
 				{
-					UE_LOG(LogAvaRundown, Display,
-						TEXT("Level Asset \"%s\" is not an Motion Design Scene (Asset Tag not found)."),
+					UE_LOGF(LogAvaRundown, Display,
+						"Level Asset \"%ls\" is not an Motion Design Scene (Asset Tag not found).",
 						*InAssetData.GetSoftObjectPath().ToString());
 				}
 				return false;
@@ -951,8 +951,8 @@ namespace UE::AvaPageList::Private
 			{
 				if (bInLogInfo)
 				{
-					UE_LOG(LogAvaRundown, Display,
-						TEXT("Level Asset \"%s\" is an Motion Design Scene but not enabled."),
+					UE_LOGF(LogAvaRundown, Display,
+						"Level Asset \"%ls\" is an Motion Design Scene but not enabled.",
 						*InAssetData.GetSoftObjectPath().ToString());
 				}
 				return false;						

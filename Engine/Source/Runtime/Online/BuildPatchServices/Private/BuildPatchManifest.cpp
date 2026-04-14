@@ -1586,7 +1586,7 @@ bool FBuildPatchAppManifest::EncryptData(const FGuid& InEncryptionSecretId, cons
 		}
 		else
 		{
-			UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::EncryptData: encryption cipher failed. %s"), *InEncryptionSecretId.ToString());
+			UE_LOGF(LogBuildPatchManifest, Error, "FBuildPatchAppManifest::EncryptData: encryption cipher failed. %ls", *InEncryptionSecretId.ToString());
 			bIsManifestEncrypted = false;
 			EncryptedData = FEncryptedData();
 			EncryptionAuthTag.Reset();
@@ -1598,7 +1598,7 @@ bool FBuildPatchAppManifest::EncryptData(const FGuid& InEncryptionSecretId, cons
 	}
 	else
 	{
-		UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::EncryptData: SerialiseSensitiveFields failed. %s"), *InEncryptionSecretId.ToString());
+		UE_LOGF(LogBuildPatchManifest, Error, "FBuildPatchAppManifest::EncryptData: SerialiseSensitiveFields failed. %ls", *InEncryptionSecretId.ToString());
 	}
 	return bIsManifestEncrypted;
 }
@@ -1644,17 +1644,17 @@ bool FBuildPatchAppManifest::DecryptData(const TMap<FGuid, TArray<uint8>>& Avail
 				}
 				else
 				{
-					UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::DecryptData: SerialiseSensitiveFields failed. %s"), *EncryptionSecretId.ToString());
+					UE_LOGF(LogBuildPatchManifest, Error, "FBuildPatchAppManifest::DecryptData: SerialiseSensitiveFields failed. %ls", *EncryptionSecretId.ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::DecryptData: decryption cipher failed. %s"), *EncryptionSecretId.ToString());
+				UE_LOGF(LogBuildPatchManifest, Error, "FBuildPatchAppManifest::DecryptData: decryption cipher failed. %ls", *EncryptionSecretId.ToString());
 			}
 		}
 		else
 		{
-			UE_LOG(LogBuildPatchManifest, Error, TEXT("FBuildPatchAppManifest::DecryptData: encryption key missing. %s"), *EncryptionSecretId.ToString());
+			UE_LOGF(LogBuildPatchManifest, Error, "FBuildPatchAppManifest::DecryptData: encryption key missing. %ls", *EncryptionSecretId.ToString());
 		}
 	}
 	return false;

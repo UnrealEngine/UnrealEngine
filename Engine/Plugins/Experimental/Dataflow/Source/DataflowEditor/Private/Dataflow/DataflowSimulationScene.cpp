@@ -704,7 +704,7 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 		}
 		if (!GeometryCachable)
 		{
-			UE_LOG(LogDataflowSimulationGeometryCache, Error, TEXT("No GeometryCachable Component in the Preview Actor"));
+			UE_LOGF(LogDataflowSimulationGeometryCache, Error, "No GeometryCachable Component in the Preview Actor");
 			return;
 		}
 		for (int32 Frame = 0; Frame < NumFrames; ++Frame)
@@ -725,7 +725,7 @@ void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 			TOptional<TArray<int32>> OptionalMap = GeometryCachable->GetMeshImportVertexMap(*EmbeddedSkeletalMesh);
 			if (!OptionalMap)
 			{
-				UE_LOG(LogDataflowSimulationGeometryCache, Error, TEXT("Failed to get MeshImportVertexMap for the skeletal mesh. See the log for more info."));
+				UE_LOGF(LogDataflowSimulationGeometryCache, Error, "Failed to get MeshImportVertexMap for the skeletal mesh. See the log for more info.");
 				return;
 			}
 			const TArray<int32>& Map = OptionalMap.GetValue();

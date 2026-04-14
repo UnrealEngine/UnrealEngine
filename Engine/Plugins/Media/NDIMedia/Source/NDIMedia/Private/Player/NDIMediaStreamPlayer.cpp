@@ -152,7 +152,7 @@ bool FNDIMediaStreamPlayer::Open(const FString& InUrl, const IMediaOptions* InOp
 	
 	if (!Receiver)
 	{
-		UE_LOG(LogNDIMedia, Error, TEXT("Failed to acquire NDI receiver."));
+		UE_LOGF(LogNDIMedia, Error, "Failed to acquire NDI receiver.");
 		return false;
 	}
 	

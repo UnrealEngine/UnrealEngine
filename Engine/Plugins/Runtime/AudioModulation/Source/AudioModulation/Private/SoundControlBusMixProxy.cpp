@@ -63,9 +63,9 @@ namespace AudioModulation
 			}
 			else
 			{
-				UE_LOG(LogAudioModulation, VeryVerbose,
-					TEXT("USoundControlBusMix '%s' has stage with no bus specified. "
-						"Mix instance initialized with stage ignored."),
+				UE_LOGF(LogAudioModulation, VeryVerbose,
+					"USoundControlBusMix '%ls' has stage with no bus specified. "
+						"Mix instance initialized with stage ignored.",
 					*InBusMix.GetFullName());
 			}
 		}
@@ -188,7 +188,7 @@ namespace AudioModulation
 			}
 			else
 			{
-				UE_LOG(LogAudioModulation, Warning, TEXT("Bus '%s' Not currently applied to Bus Mix '%s'. Please ensure that all your Mix Profiles have the same Control Buses."), *NewStage.Address, *BusMixName);
+				UE_LOGF(LogAudioModulation, Warning, "Bus '%ls' Not currently applied to Bus Mix '%ls'. Please ensure that all your Mix Profiles have the same Control Buses.", *NewStage.Address, *BusMixName);
 			}
 		}
 	}
@@ -233,7 +233,7 @@ namespace AudioModulation
 			TimeRemaining -= InElapsed;
 			if (TimeRemaining <= 0.0)
 			{
-				UE_LOG(LogAudioModulation, Display, TEXT("Automatically deactivating mix after %.3f seconds"), FMath::Max(Duration, 0));
+				UE_LOGF(LogAudioModulation, Display, "Automatically deactivating mix after %.3f seconds", FMath::Max(Duration, 0));
 				SetStopping();
 			}
 		}

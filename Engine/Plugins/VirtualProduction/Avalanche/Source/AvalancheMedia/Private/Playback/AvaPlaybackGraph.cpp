@@ -679,8 +679,8 @@ void UAvaPlaybackGraph::ExecutePendingAnimationCommands()
 	{
 		if (AnimCommand.HasTimedOut(CurrentTime))
 		{
-			UE_LOG(LogAvaPlayback, Warning,
-				TEXT("%s Animation command for asset \"%s\" on channel \"%s\" timed out and is discarded."),
+			UE_LOGF(LogAvaPlayback, Warning,
+				"%ls Animation command for asset \"%ls\" on channel \"%ls\" timed out and is discarded.",
 				*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *AnimCommand.SourcePath.ToString(), *AnimCommand.ChannelName);
 			continue;
 		}
@@ -721,8 +721,8 @@ void UAvaPlaybackGraph::ExecutePendingRemoteControlCommands()
 	{
 		if (RemoteControlCommand.HasTimedOut(CurrentTime))
 		{
-			UE_LOG(LogAvaPlayback, Warning,
-				TEXT("%s Remote Control command for asset \"%s\" on channel \"%s\" timed out and is discarded."),
+			UE_LOGF(LogAvaPlayback, Warning,
+				"%ls Remote Control command for asset \"%ls\" on channel \"%ls\" timed out and is discarded.",
 				*UE::AvaPlayback::Utils::GetBriefFrameInfo(), *RemoteControlCommand.SourcePath.ToString(), *RemoteControlCommand.ChannelName);
 			continue;
 		}
@@ -1012,8 +1012,8 @@ bool FAvaPlaybackGraphBuilder::ConnectToRoot(const FString& InChannelName, UAvaP
 	}
 	else
 	{
-		UE_LOG(LogAvaPlayback, Error
-			, TEXT("Using index %d for channel \"%s\" is invalid. Root node has %d children. The node \"%s\" could not be added.")
+		UE_LOGF(LogAvaPlayback, Error
+			, "Using index %d for channel \"%ls\" is invalid. Root node has %d children. The node \"%ls\" could not be added."
 			, ConnectionPinIndex, *InChannelName, NewRootChildNodes.Num(), *InNodeToConnect->GetNodeDisplayNameText().ToString());
 	}
 	return false;	
@@ -1030,8 +1030,8 @@ int32 FAvaPlaybackGraphBuilder::GetPinIndexForChannel(const FString& InChannelNa
 		// For the default channel key, we expect it to not have a broadcast channel, so we don't give the warning.
 		if (InChannelName != UE::AvaMedia::Playback::DefaultPreviewChannelName.ToString())
 		{
-			UE_LOG(LogAvaPlayback, Warning
-				, TEXT("No channel with name (%s) was found. Connecting player node to first channel available")
+			UE_LOGF(LogAvaPlayback, Warning
+				, "No channel with name (%ls) was found. Connecting player node to first channel available"
 				, *InChannelName);
 		}
 		ConnectionPinIndex = 0;

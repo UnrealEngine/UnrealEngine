@@ -116,7 +116,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 					}
 
 					// otherwise warn that we are somehow getting unknown compiled sections, and remove it
-					UE_LOG(LogMegaMeshEditor, Warning, TEXT("Encountered unknown compiled section, removing it: %.6s (%p %s)"), *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
+					UE_LOGF(LogMegaMeshEditor, Warning, "Encountered unknown compiled section, removing it: %.6ls (%p %ls)", *CompiledSection->GetActorGuid().ToString(), Actor.Get(), *Actor->GetActorNameOrLabel());
 					if (MeshPartitionUpdater)
 					{
 						MeshPartitionUpdater->RemovedUnknown++;
@@ -204,7 +204,7 @@ void URuntimeCellTransformer::Transform(ULevel* InLevel)
 				else
 				{
 					// if not stripped, warn that they are out of date, but continue to use the out-of-date compiled section
-					UE_LOG(LogMegaMeshEditor, Warning, TEXT("Mesh Partition '%s' has an out-of-date compiled section '%s' - which may show an old appearance."),
+					UE_LOGF(LogMegaMeshEditor, Warning, "Mesh Partition '%ls' has an out-of-date compiled section '%ls' - which may show an old appearance.",
 						*CompiledSection->GetBuildInfo().MegaMeshPath.ToString(),
 						*CompiledSection->GetActorNameOrLabel());
 					return false;

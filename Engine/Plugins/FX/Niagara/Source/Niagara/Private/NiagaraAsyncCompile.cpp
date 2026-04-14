@@ -76,7 +76,7 @@ TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> FNiagaraLazyPrec
 	}
 	if (SystemPrecompiledData.IsValid() == false)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("Failed to precompile %s.  This is due to unexpected invalid or broken data.  Additional details should be in the log."), *System->GetPathName());
+		UE_LOGF(LogNiagara, Error, "Failed to precompile %ls.  This is due to unexpected invalid or broken data.  Additional details should be in the log.", *System->GetPathName());
 		return nullptr;
 	}
 
@@ -87,7 +87,7 @@ TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe> FNiagaraLazyPrec
 	TSharedPtr<FNiagaraCompileRequestDataBase, ESPMode::ThreadSafe>* EmitterPrecompileData = EmitterMapping.Find(ForScript);
 	if (EmitterPrecompileData == nullptr)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Failed to precompile %s. This is probably because the system was modified between the original compile request and now."), *System->GetPathName());
+		UE_LOGF(LogNiagara, Log, "Failed to precompile %ls. This is probably because the system was modified between the original compile request and now.", *System->GetPathName());
 		return nullptr;
 	}
 	return *EmitterPrecompileData;
@@ -285,7 +285,7 @@ void FNiagaraAsyncCompileTask::MoveToState(ENiagaraCompilationState NewState)
 		check(CurrentState == ENiagaraCompilationState::CheckDDC || CurrentState == ENiagaraCompilationState::PutToDDC);
 	}
 
-	UE_LOG(LogNiagara, Verbose, TEXT("Changing state %i -> %i for for %s!"), int(CurrentState), int(NewState), *AssetPath);
+	UE_LOGF(LogNiagara, Verbose, "Changing state %i -> %i for for %ls!", int(CurrentState), int(NewState), *AssetPath);
 	CurrentState = NewState;
 }
 
@@ -297,33 +297,33 @@ bool FNiagaraAsyncCompileTask::IsDone() const
 void LogVMID(const FNiagaraVMExecutableDataId& ID, FString Name)
 {
 	// some debug logging to find out why the ddc key changed
-	UE_LOG(LogNiagara, Display, TEXT("FNiagaraVMExecutableDataId %s:"), *Name);
-	UE_LOG(LogNiagara, Display, TEXT("  ScriptUsageType: %i"), int(ID.ScriptUsageType));
-	UE_LOG(LogNiagara, Display, TEXT("  ScriptUsageTypeID: %s"), *ID.ScriptUsageTypeID.ToString());
-	UE_LOG(LogNiagara, Display, TEXT("  CompilerVersionID: %s"), *ID.CompilerVersionID.ToString());
-	UE_LOG(LogNiagara, Display, TEXT("  BaseScriptCompileHash: %s"), *ID.BaseScriptCompileHash.ToString());
-	UE_LOG(LogNiagara, Display, TEXT("  bUsesRapidIterationParams: %i"), ID.bUsesRapidIterationParams);
-	UE_LOG(LogNiagara, Display, TEXT("  AdditionalDefines:"));
+	UE_LOGF(LogNiagara, Display, "FNiagaraVMExecutableDataId %ls:", *Name);
+	UE_LOGF(LogNiagara, Display, "  ScriptUsageType: %i", int(ID.ScriptUsageType));
+	UE_LOGF(LogNiagara, Display, "  ScriptUsageTypeID: %ls", *ID.ScriptUsageTypeID.ToString());
+	UE_LOGF(LogNiagara, Display, "  CompilerVersionID: %ls", *ID.CompilerVersionID.ToString());
+	UE_LOGF(LogNiagara, Display, "  BaseScriptCompileHash: %ls", *ID.BaseScriptCompileHash.ToString());
+	UE_LOGF(LogNiagara, Display, "  bUsesRapidIterationParams: %i", ID.bUsesRapidIterationParams);
+	UE_LOGF(LogNiagara, Display, "  AdditionalDefines:");
 	for (int32 Idx = 0; Idx < ID.AdditionalDefines.Num(); Idx++)
 	{
-		UE_LOG(LogNiagara, Display, TEXT("     %s"), *ID.AdditionalDefines[Idx]);
+		UE_LOGF(LogNiagara, Display, "     %ls", *ID.AdditionalDefines[Idx]);
 	}
-	UE_LOG(LogNiagara, Display, TEXT("  AdditionalVariables:"));
+	UE_LOGF(LogNiagara, Display, "  AdditionalVariables:");
 	for (int32 Idx = 0; Idx < ID.AdditionalVariables.Num(); Idx++)
 	{
-		UE_LOG(LogNiagara, Display, TEXT("     %s / %s"), *ID.AdditionalVariables[Idx].GetName().ToString(), *ID.AdditionalVariables[Idx].GetType().GetName());
+		UE_LOGF(LogNiagara, Display, "     %ls / %ls", *ID.AdditionalVariables[Idx].GetName().ToString(), *ID.AdditionalVariables[Idx].GetType().GetName());
 	}
-	UE_LOG(LogNiagara, Display, TEXT("  ReferencedCompileHashes:"));
+	UE_LOGF(LogNiagara, Display, "  ReferencedCompileHashes:");
 	for (int32 HashIndex = 0; HashIndex < ID.ReferencedCompileHashes.Num(); HashIndex++)
 	{
-		UE_LOG(LogNiagara, Display, TEXT("     %s"), *ID.ReferencedCompileHashes[HashIndex].ToString());
+		UE_LOGF(LogNiagara, Display, "     %ls", *ID.ReferencedCompileHashes[HashIndex].ToString());
 	}
 }
 
 void FNiagaraAsyncCompileTask::PrecompileData()
 {
 	SCOPE_CYCLE_COUNTER(STAT_Niagara_System_Precompile);
-	UE_LOG(LogNiagara, Verbose, TEXT("Getting precompile data for %s!"), *AssetPath);
+	UE_LOGF(LogNiagara, Verbose, "Getting precompile data for %ls!", *AssetPath);
 
 	// we do one more check here to see if the source data has been changed out from under us, if it has then we abort the compilation attempt
 	if (!CompilationIdMatchesRequest())
@@ -335,7 +335,7 @@ void FNiagaraAsyncCompileTask::PrecompileData()
 	// destructive changes (like emitters being deleted) can disrupt the precompile so we need to validate that we can continue.
 	if (!PrecompileReference->IsValidForPrecompile())
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("Unable to proceed with compilation due to changes to asset %s.  Aborting."), *AssetPath);
+		UE_LOGF(LogNiagara, Warning, "Unable to proceed with compilation due to changes to asset %ls.  Aborting.", *AssetPath);
 		AbortTask();
 		return;
 	}
@@ -383,24 +383,24 @@ void FNiagaraAsyncCompileTask::PrecompileData()
 
 void FNiagaraAsyncCompileTask::StartCompileJob()
 {
-	UE_LOG(LogNiagara, Verbose, TEXT("Starting compilation for %s!"), *AssetPath);
+	UE_LOGF(LogNiagara, Verbose, "Starting compilation for %ls!", *AssetPath);
 	
 	// Fire off the compile job
 	if (ScriptPair.CompiledScript->RequestExternallyManagedAsyncCompile(ComputedPrecompileData, ComputedPrecompileDuplicateData, ScriptPair.CompileId, ScriptPair.PendingJobID))
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Designated compilation ID %i for compilation of %s!"), ScriptPair.PendingJobID, *AssetPath);
+		UE_LOGF(LogNiagara, Verbose, "Designated compilation ID %i for compilation of %ls!", ScriptPair.PendingJobID, *AssetPath);
 		bUsedShaderCompilerWorker = true;
 	}
 	else
 	{
-		UE_LOG(LogNiagara, Warning, TEXT("For some reason we are reporting that %s is in sync even though AreScriptAndSourceSynchronized returned false!"), *ScriptPair.CompiledScript->GetPathName())
+		UE_LOGF(LogNiagara, Warning, "For some reason we are reporting that %ls is in sync even though AreScriptAndSourceSynchronized returned false!", *ScriptPair.CompiledScript->GetPathName())
 		AbortTask();
 	}
 }
 
 bool FNiagaraAsyncCompileTask::AwaitResult()
 {
-	UE_LOG(LogNiagara, Verbose, TEXT("Waiting on compilation to finish for %s!"), *AssetPath);
+	UE_LOGF(LogNiagara, Verbose, "Waiting on compilation to finish for %ls!", *AssetPath);
 
 	INiagaraModule& NiagaraModule = FModuleManager::Get().LoadModuleChecked<INiagaraModule>(TEXT("Niagara"));
 
@@ -462,7 +462,7 @@ void FNiagaraAsyncCompileTask::ProcessNonCompilableScript()
 void FNiagaraAsyncCompileTask::ProcessResult()
 {
 	check(ExeData);
-	UE_LOG(LogNiagara, Verbose, TEXT("Processing compilation results for %s!"), *AssetPath);
+	UE_LOGF(LogNiagara, Verbose, "Processing compilation results for %ls!", *AssetPath);
 
 	// convert results to be saved in the ddc
 	ScriptPair.CompileResults = ExeData;
@@ -470,7 +470,7 @@ void FNiagaraAsyncCompileTask::ProcessResult()
 	ScriptPair.CompileTime = float(FPlatformTime::Seconds() - StartCompileTime);
 	ExeData->BakedRapidIterationParameters = BakedRapidIterationParameters;
 	ScriptPair.CompiledScript->ExecToBinaryData(ScriptPair.CompiledScript, DDCOutData, *ExeData);
-	UE_LOG(LogNiagara, Verbose, TEXT("Got %i bytes in ddc data for %s"), DDCOutData.Num(), *AssetPath);
+	UE_LOGF(LogNiagara, Verbose, "Got %i bytes in ddc data for %ls", DDCOutData.Num(), *AssetPath);
 }
 
 void FNiagaraAsyncCompileTask::WaitAndResolveResult()
@@ -508,11 +508,11 @@ void FNiagaraAsyncCompileTask::CheckDDCResult()
 				ScriptPair.bResultsReady = true;
 				bResultsFromDDC = true;
 				MoveToState(ENiagaraCompilationState::Finished);
-				UE_LOG(LogNiagara, Verbose, TEXT("Compilation data for %s could be pulled from the ddc."), *AssetPath);
+				UE_LOGF(LogNiagara, Verbose, "Compilation data for %ls could be pulled from the ddc.", *AssetPath);
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Warning, TEXT("Unable to create exec data from ddc data for script %s, going to recompile it from scratch. DDC might be corrupted or there is a problem with script serialization."), *AssetPath);
+				UE_LOGF(LogNiagara, Warning, "Unable to create exec data from ddc data for script %ls, going to recompile it from scratch. DDC might be corrupted or there is a problem with script serialization.", *AssetPath);
 				ExeData.Reset();
 				MoveToState(ENiagaraCompilationState::Precompile);
 			}
@@ -520,15 +520,15 @@ void FNiagaraAsyncCompileTask::CheckDDCResult()
 		else
 		{
 			MoveToState(ENiagaraCompilationState::Precompile);
-			UE_LOG(LogNiagara, Verbose, TEXT("No compilation data for %s found in the ddc."), *AssetPath);
+			UE_LOGF(LogNiagara, Verbose, "No compilation data for %ls found in the ddc.", *AssetPath);
 		}
 		CompileMetrics.DDCFetchTime = (float) (FPlatformTime::Seconds() - StartTaskTime);
-		UE_LOG(LogNiagara, VeryVerbose, TEXT("Compile task for %s took %f seconds to fetch data from ddc."), *AssetPath, CompileMetrics.DDCFetchTime);
+		UE_LOGF(LogNiagara, VeryVerbose, "Compile task for %ls took %f seconds to fetch data from ddc.", *AssetPath, CompileMetrics.DDCFetchTime);
 	}
 	else if ((FPlatformTime::Seconds() - StartTaskTime) > GNiagaraCompileDDCWaitTimeout)
 	{
 		MoveToState(ENiagaraCompilationState::Precompile);
-		UE_LOG(LogNiagara, Log, TEXT("DDC timed out after %i seconds, starting compilation for %s."), (int)GNiagaraCompileDDCWaitTimeout, *AssetPath);
+		UE_LOGF(LogNiagara, Log, "DDC timed out after %i seconds, starting compilation for %ls.", (int)GNiagaraCompileDDCWaitTimeout, *AssetPath);
 	}
 }
 
@@ -536,7 +536,7 @@ void FNiagaraAsyncCompileTask::PutToDDC()
 {
 	if (DDCOutData.Num() > 0)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Writing data for %s to the ddc"), *AssetPath);
+		UE_LOGF(LogNiagara, Verbose, "Writing data for %ls to the ddc", *AssetPath);
 		GetDerivedDataCache()->Put(*DDCKey, DDCOutData, *AssetPath, true);
 
 		if (AlternateDDCKey.IsSet())
@@ -568,7 +568,7 @@ bool FNiagaraAsyncCompileTask::CompilationIdMatchesRequest() const
 	{
 		if (LogNiagara.GetVerbosity() >= ELogVerbosity::Verbose)
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Compile ID for %s changed during the compilation task."), *AssetPath);
+			UE_LOGF(LogNiagara, Warning, "Compile ID for %ls changed during the compilation task.", *AssetPath);
 			FNiagaraVMExecutableDataId OldID = ScriptPair.CompileId;
 			LogVMID(ScriptPair.CompileId, "RequestedID");
 			LogVMID(ScriptPair.CompiledScript->GetComputedVMCompilationId(), "CurrentID");
@@ -655,7 +655,7 @@ bool FNiagaraActiveCompilationDefault::ValidateConsistentResults(const FNiagaraQ
 			}
 			else
 			{
-				UE_LOG(LogNiagara, Log, TEXT("Failed to generate consistent results for System spawn and update scripts for system %s."), *Options.System->GetFullName());
+				UE_LOGF(LogNiagara, Log, "Failed to generate consistent results for System spawn and update scripts for system %ls.", *Options.System->GetFullName());
 			}
 
 			return false;
@@ -1129,7 +1129,7 @@ bool FNiagaraActiveCompilationDefault::Launch(const FNiagaraCompilationOptions& 
 					CompileTask.bCheckDDCEnabled = !bEvaluateParametersPending;
 
 					// fire off all the ddc tasks, which will trigger the compilation if the data is not in the ddc
-					UE_LOG(LogNiagara, Verbose, TEXT("Scheduling async get task for %s"), *CompileTask.AssetPath);
+					UE_LOGF(LogNiagara, Verbose, "Scheduling async get task for %ls", *CompileTask.AssetPath);
 					CompileTask.TaskHandle = GetDerivedDataCacheRef().GetAsynchronous(*CompileTask.DDCKey, CompileTask.AssetPath);
 				}
 			}
@@ -1158,12 +1158,12 @@ void FNiagaraActiveCompilationDefault::ReportResults(const FNiagaraQueryCompilat
 
 	if (bHasCompiledJobs)
 	{
-		UE_LOG(LogNiagara, Log, TEXT("Compiling System %s took %f sec (time since issued), %f sec (combined shader worker time)."),
+		UE_LOGF(LogNiagara, Log, "Compiling System %ls took %f sec (time since issued), %f sec (combined shader worker time).",
 			*Options.System->GetFullName(), ElapsedWallTime, CombinedCompileTime);
 	}
 	else if (bAllScriptsSynchronized == false)
 	{
-		UE_LOG(LogNiagara, Verbose, TEXT("Retrieving %s from DDC took %f sec."), *Options.System->GetFullName(), ElapsedWallTime);
+		UE_LOGF(LogNiagara, Verbose, "Retrieving %ls from DDC took %f sec.", *Options.System->GetFullName(), ElapsedWallTime);
 	}
 
 	if (Options.bGenerateTimingsFile)

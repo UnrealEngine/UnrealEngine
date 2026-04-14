@@ -296,7 +296,7 @@ FNiagaraEmptyUAVPool::FEmptyUAV::~FEmptyUAV()
 
 FNiagaraEmptyUAVPool::FEmptyUAVPool::~FEmptyUAVPool()
 {
-	UE_CLOG(NextFreeIndex != 0, LogNiagara, Warning, TEXT("EmptyUAVPool is potentially in use during destruction."));
+	UE_CLOGF(NextFreeIndex != 0, LogNiagara, Warning, "EmptyUAVPool is potentially in use during destruction.");
 	DEC_DWORD_STAT_BY(STAT_NiagaraEmptyUAVPool, UAVs.Num());
 }
 

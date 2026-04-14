@@ -396,8 +396,8 @@ namespace UE::ToolsetRegistry
 					// Permissive: only log warning if not found, don't error
 					if (!AssetData.IsValid())
 					{
-						UE_LOG(LogToolsetRegistry, Warning,
-							   TEXT("Soft reference path '%s' not found in Asset Registry for property '%s'"),
+						UE_LOGF(LogToolsetRegistry, Warning,
+							   "Soft reference path '%ls' not found in Asset Registry for property '%ls'",
 							   *RefPath, *Property->GetName());
 					}
 				}

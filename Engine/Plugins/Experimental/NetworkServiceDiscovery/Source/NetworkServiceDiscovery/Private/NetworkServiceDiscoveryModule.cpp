@@ -21,7 +21,7 @@ DEFINE_LOG_CATEGORY(LogNetworkServiceDiscovery);
 void FNetworkServiceDiscoveryModule::StartupModule()
 {
 	PlatformImpl = CreatePlatformImpl();
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("NetworkServiceDiscovery module started."));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "NetworkServiceDiscovery module started.");
 }
 
 void FNetworkServiceDiscoveryModule::ShutdownModule()
@@ -32,30 +32,30 @@ void FNetworkServiceDiscoveryModule::ShutdownModule()
 		PlatformImpl->StopDiscovery();
 		PlatformImpl.Reset();
 	}
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("NetworkServiceDiscovery module shut down."));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "NetworkServiceDiscovery module shut down.");
 }
 
 TUniquePtr<INetworkServiceDiscoveryPlatform> FNetworkServiceDiscoveryModule::CreatePlatformImpl()
 {
 #if PLATFORM_IOS || PLATFORM_MAC
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Using Apple (NSNetService) implementation."));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Using Apple (NSNetService) implementation.");
 	return MakeUnique<FNetworkServiceDiscoveryApple>();
 #elif PLATFORM_ANDROID
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Using Android (NsdManager) implementation."));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "Using Android (NsdManager) implementation.");
 	return MakeUnique<FNetworkServiceDiscoveryAndroid>();
 #elif WITH_WINDOWS_DNSSD
 	if (FNetworkServiceDiscoveryWindows::LoadDnsApi())
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("Using Windows (native DNS-SD) implementation."));
+		UE_LOGF(LogNetworkServiceDiscovery, Log, "Using Windows (native DNS-SD) implementation.");
 		return MakeUnique<FNetworkServiceDiscoveryWindows>();
 	}
 	else
 	{
-		UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Windows DNS-SD APIs not available, falling back to Null implementation."));
+		UE_LOGF(LogNetworkServiceDiscovery, Warning, "Windows DNS-SD APIs not available, falling back to Null implementation.");
 		return MakeUnique<FNetworkServiceDiscoveryNull>();
 	}
 #else
-	UE_LOG(LogNetworkServiceDiscovery, Warning, TEXT("Using Null implementation - mDNS not supported on this platform."));
+	UE_LOGF(LogNetworkServiceDiscovery, Warning, "Using Null implementation - mDNS not supported on this platform.");
 	return MakeUnique<FNetworkServiceDiscoveryNull>();
 #endif
 }
@@ -65,14 +65,14 @@ TUniquePtr<INetworkServiceDiscoveryPlatform> FNetworkServiceDiscoveryModule::Cre
 bool FNetworkServiceDiscoveryModule::RegisterService(const FString& ServiceName, const FString& ServiceType, int32 Port, const TMap<FString, FString>& TxtRecord)
 {
 	check(PlatformImpl);
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("RegisterService: Name='%s' Type='%s' Port=%d"), *ServiceName, *ServiceType, Port);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "RegisterService: Name='%ls' Type='%ls' Port=%d", *ServiceName, *ServiceType, Port);
 	return PlatformImpl->RegisterService(ServiceName, ServiceType, Port, TxtRecord);
 }
 
 void FNetworkServiceDiscoveryModule::UnregisterService(const FString& ServiceName)
 {
 	check(PlatformImpl);
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("UnregisterService: Name='%s'"), ServiceName.IsEmpty() ? TEXT("(all)") : *ServiceName);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "UnregisterService: Name='%ls'", ServiceName.IsEmpty() ? TEXT("(all)") : *ServiceName);
 	PlatformImpl->UnregisterService(ServiceName);
 }
 
@@ -87,14 +87,14 @@ bool FNetworkServiceDiscoveryModule::IsServiceRegistered(const FString& ServiceN
 bool FNetworkServiceDiscoveryModule::StartDiscovery(const FString& ServiceType)
 {
 	check(PlatformImpl);
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("StartDiscovery: Type='%s'"), *ServiceType);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "StartDiscovery: Type='%ls'", *ServiceType);
 	return PlatformImpl->StartDiscovery(ServiceType);
 }
 
 void FNetworkServiceDiscoveryModule::StopDiscovery()
 {
 	check(PlatformImpl);
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("StopDiscovery"));
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "StopDiscovery");
 	PlatformImpl->StopDiscovery();
 }
 
@@ -107,7 +107,7 @@ bool FNetworkServiceDiscoveryModule::IsDiscovering() const
 void FNetworkServiceDiscoveryModule::ResolveService(const FNetworkServiceInfo& Service)
 {
 	check(PlatformImpl);
-	UE_LOG(LogNetworkServiceDiscovery, Log, TEXT("ResolveService: Name='%s'"), *Service.ServiceName);
+	UE_LOGF(LogNetworkServiceDiscovery, Log, "ResolveService: Name='%ls'", *Service.ServiceName);
 	PlatformImpl->ResolveService(Service);
 }
 

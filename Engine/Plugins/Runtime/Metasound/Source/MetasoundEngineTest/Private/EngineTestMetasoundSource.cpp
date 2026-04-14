@@ -343,7 +343,7 @@ bool FMetaSoundSourceBuilderAuditionLatentCommand::Update()
 			return true;
 		}
 
-		UE_LOG(LogMetaSound, Error, TEXT("Latent test audition call resulted in generation of a new MetaSound class instead of re-using the existing class name"));
+		UE_LOGF(LogMetaSound, Error, "Latent test audition call resulted in generation of a new MetaSound class instead of re-using the existing class name");
 	}
 	return false;
 }
@@ -747,7 +747,7 @@ bool FAudioMetasoundSourceBuilderAddRemovePagedVariableNodes::RunTest(const FStr
 #if WITH_EDITORONLY_DATA
 		if (PageSettings.IsEmpty())
 		{
-			UE_LOG(LogMetaSound, Display, TEXT("Skipping MetaSound Page Variable Tests: Project has no project-specific page settings implemented"));
+			UE_LOGF(LogMetaSound, Display, "Skipping MetaSound Page Variable Tests: Project has no project-specific page settings implemented");
 		}
 		else
 		{
@@ -823,7 +823,7 @@ bool FAudioMetasoundSourceBuilderAddRemovePagedVariableNodes::RunTest(const FStr
 		}
 
 #else // !WITH_EDITORONLY_DATA
-		UE_LOG(LogMetaSound, Display, TEXT("Skipping MetaSound Page Variable Tests: Test is running with editor data not loaded"));
+		UE_LOGF(LogMetaSound, Display, "Skipping MetaSound Page Variable Tests: Test is running with editor data not loaded");
 #endif // !WITH_EDITORONLY_DATA
 	}
 

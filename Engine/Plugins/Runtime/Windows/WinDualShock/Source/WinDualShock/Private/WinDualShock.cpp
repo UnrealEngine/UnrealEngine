@@ -375,7 +375,7 @@ public:
 			static bool bWarningShown = false;
 			if (!bWarningShown)
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("This version of libscepad doesn't provide a registry container query API, no audio will be setup."));
+				UE_LOGF(LogWinDualShock, Warning, "This version of libscepad doesn't provide a registry container query API, no audio will be setup.");
 				bWarningShown = true;
 			}
 			return;
@@ -384,7 +384,7 @@ public:
 		HKEY hRegKey;
 		if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, FTCHARToWChar(*RegPath).Get(), 0, KEY_QUERY_VALUE, &hRegKey) != ERROR_SUCCESS)
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Could not query registry."));
+			UE_LOGF(LogWinDualShock, Warning, "Could not query registry.");
 			return;
 		}
 
@@ -425,12 +425,12 @@ public:
 
 		if (OutputDeviceId.IsEmpty() || InputDeviceId.IsEmpty())
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Couldn't locate device id for user=%d"), DeviceKey.UserIndex);
+			UE_LOGF(LogWinDualShock, Warning, "Couldn't locate device id for user=%d", DeviceKey.UserIndex);
 		}
 
 		if (!AudioDevice.Initialize(OutputDeviceId, ControllerType))
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Could not initialize audio for user=%d"), DeviceKey.UserIndex);
+			UE_LOGF(LogWinDualShock, Warning, "Could not initialize audio for user=%d", DeviceKey.UserIndex);
 			return;
 		}
 
@@ -487,7 +487,7 @@ protected:
 			hr = XAudio2Create(&Context, 0, XAUDIO2_DEFAULT_PROCESSOR);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not create XAudio2 instance hr:%x"), hr);
+				UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 instance hr:%x", hr);
 				Shutdown();
 				return false;
 			}
@@ -504,7 +504,7 @@ protected:
 			);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not create XAudio2 mastering voice hr:%x"), hr);
+				UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 mastering voice hr:%x", hr);
 				Shutdown();
 				return false;
 			}
@@ -512,7 +512,7 @@ protected:
 			hr = Context->StartEngine();
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not start XAudio2 engine hr:%x"), hr);
+				UE_LOGF(LogWinDualShock, Warning, "Could not start XAudio2 engine hr:%x", hr);
 				Shutdown();
 				return false;
 			}
@@ -532,7 +532,7 @@ protected:
 				&OutputVoiceCallback);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogWinDualShock, Warning, TEXT("Could not create XAudio2 source voice hr:%x"), hr);
+				UE_LOGF(LogWinDualShock, Warning, "Could not create XAudio2 source voice hr:%x", hr);
 				Shutdown();
 				return false;
 			}
@@ -564,7 +564,7 @@ protected:
 			{
 				if (!FreeLibrary(XAudio2Dll))
 				{
-					UE_LOG(LogAudioMixer, Warning, TEXT("FXAudio2Device failed to free XAudio2 Dll"));
+					UE_LOGF(LogAudioMixer, Warning, "FXAudio2Device failed to free XAudio2 Dll");
 				}
 
 				XAudio2Dll = nullptr;
@@ -585,7 +585,7 @@ protected:
 			hr = SourceVoice->SubmitSourceBuffer(&XAudio2Buffer);
 			if (FAILED(hr))
 			{
-				UE_LOG(LogAudioMixer, Warning, TEXT("SubmitSourceBuffer failed %x"), hr);
+				UE_LOGF(LogAudioMixer, Warning, "SubmitSourceBuffer failed %x", hr);
 			}
 		}
 
@@ -706,7 +706,7 @@ public:
 		FExternalWinDualShockEndpoint<PortType>* Endpoint = new FExternalWinDualShockEndpoint<PortType>(Device);
 		if (!Endpoint->IsEndpointAllowed())
 		{
-			UE_LOG(LogWinDualShock, Warning, TEXT("Only one instance of %s endpoint submit is allowed.  Additional instances ignored."), *GetEndpointTypeName().ToString());
+			UE_LOGF(LogWinDualShock, Warning, "Only one instance of %ls endpoint submit is allowed.  Additional instances ignored.", *GetEndpointTypeName().ToString());
 		}
 		return TUniquePtr<IAudioEndpoint>(Endpoint);
 	}

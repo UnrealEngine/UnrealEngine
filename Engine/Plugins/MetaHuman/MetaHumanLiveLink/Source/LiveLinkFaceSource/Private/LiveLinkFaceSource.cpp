@@ -42,7 +42,7 @@ FLiveLinkFaceSource::~FLiveLinkFaceSource()
 	FEngineAnalytics::OnShutdownEngineAnalytics.Remove(AnalyticsShutdownHandler);
 #endif
 
-	UE_LOG(LogLiveLinkFaceSource, Verbose, TEXT("Destroying Source"))
+	UE_LOGF(LogLiveLinkFaceSource, Verbose, "Destroying Source")
 	Stop();
 }
 
@@ -127,7 +127,7 @@ void FLiveLinkFaceSource::Connect(const ULiveLinkFaceSourceSettings* InSettings)
 	
 	CustomSubjectName = InSettings->GetSubjectName();
 	
-	UE_LOG(LogLiveLinkFaceSource, Display, TEXT("Connecting to Host %s Port: %d"), *Host, Port)
+	UE_LOGF(LogLiveLinkFaceSource, Display, "Connecting to Host %ls Port: %d", *Host, Port)
 
 	FLiveLinkFaceControl::FOnSelectRemoteSubject OnSelectRemoteSubjectDelegate = FLiveLinkFaceControl::FOnSelectRemoteSubject::CreateSP(this, &FLiveLinkFaceSource::OnSelectRemoteSubject);
 	FLiveLinkFaceControl::FOnStreamingStarted OnStreamingStartedDelegate = FLiveLinkFaceControl::FOnStreamingStarted::CreateSP(this, &FLiveLinkFaceSource::OnStreamingStarted);
@@ -147,7 +147,7 @@ void FLiveLinkFaceSource::Connect(const ULiveLinkFaceSourceSettings* InSettings)
 
 void FLiveLinkFaceSource::Stop()
 {
-	UE_LOG(LogLiveLinkFaceSource, Verbose, TEXT("Stopping"));
+	UE_LOGF(LogLiveLinkFaceSource, Verbose, "Stopping");
 
 	SendAnalytics();
 
@@ -191,7 +191,7 @@ bool FLiveLinkFaceSource::InitUdpReceiver()
 	
 	if (!Socket)
 	{
-		UE_LOG(LogLiveLinkFaceSource, Error, TEXT("Failed to create UDP socket"));
+		UE_LOGF(LogLiveLinkFaceSource, Error, "Failed to create UDP socket");
 		return false;
 	}
 
@@ -208,20 +208,20 @@ bool FLiveLinkFaceSource::InitUdpReceiver()
 
 void FLiveLinkFaceSource::OnDataReceived(const FArrayReaderPtr& InPayload, const FIPv4Endpoint& InEndpoint)
 {
-	UE_LOG(LogLiveLinkFaceSource, VeryVerbose, TEXT("Read %lld bytes from %s"), InPayload->TotalSize(), *InEndpoint.ToString());
+	UE_LOGF(LogLiveLinkFaceSource, VeryVerbose, "Read %lld bytes from %ls", InPayload->TotalSize(), *InEndpoint.ToString());
 
 	FLiveLinkFacePacket Packet;
 	const bool bReadResult = Packet.Read(InPayload);
 
 	if (bReadResult == false)
 	{
-		UE_LOG(LogLiveLinkFaceSource, Error, TEXT("Error reading payload"));
+		UE_LOGF(LogLiveLinkFaceSource, Error, "Error reading payload");
 		return;
 	}
 
 	if (Status != Connected)
 	{
-		UE_LOG(LogLiveLinkFaceSource, Verbose, TEXT("Received valid data but the source is not yet in a connected state"));
+		UE_LOGF(LogLiveLinkFaceSource, Verbose, "Received valid data but the source is not yet in a connected state");
 		return;
 	}
 	
@@ -286,7 +286,7 @@ void FLiveLinkFaceSource::OnStreamingStarted(const FLiveLinkFaceControl::FRemote
 	{
 		const FLiveLinkSubjectKey& LiveLinkSubjectKey = FLiveLinkSubjectKey(SourceGuid, *InRemoteSubject.Name);
 	
-		UE_LOG(LogLiveLinkFaceSource, Verbose, TEXT("Streaming started for subject '%s' with %d control values."), *LiveLinkSubjectKey.SubjectName.ToString(), InRemoteSubject.PropertyNames.Num())
+		UE_LOGF(LogLiveLinkFaceSource, Verbose, "Streaming started for subject '%ls' with %d control values.", *LiveLinkSubjectKey.SubjectName.ToString(), InRemoteSubject.PropertyNames.Num())
 
 		// Check if this Live Link subject already exists with this key which may be the case when loading a pre-set
 		const bool bLiveLinkSubjectExists = GetSubjects().ContainsByPredicate([LiveLinkSubjectKey](const FLiveLinkSubjectKey& ExistingKey)
@@ -316,7 +316,7 @@ void FLiveLinkFaceSource::OnStreamingStarted(const FLiveLinkFaceControl::FRemote
 
 			if (!LiveLinkClient->CreateSubject(Preset))
 			{
-				UE_LOG(LogLiveLinkFaceSource, Warning, TEXT("Failed to create subject"))
+				UE_LOGF(LogLiveLinkFaceSource, Warning, "Failed to create subject")
 			}
 		}
 		else
@@ -334,13 +334,13 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 
 	if (!RemoteSubject.IsValid())
 	{
-		UE_LOG(LogLiveLinkFaceSource, Warning, TEXT("Received packet but no remote subject is set"));
+		UE_LOGF(LogLiveLinkFaceSource, Warning, "Received packet but no remote subject is set");
 		return;
 	}
 
 	if (RemoteSubject->Id != InPacket.GetSubjectId())
 	{
-		UE_LOG(LogLiveLinkFaceSource, Warning, TEXT("Received packet for unknown subject id: %s"), *SubjectId);
+		UE_LOGF(LogLiveLinkFaceSource, Warning, "Received packet for unknown subject id: %ls", *SubjectId);
 		return;
 	}
 
@@ -354,7 +354,7 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	
 	if (ControlValueCount != ExpectedControlValueCount)
 	{
-		UE_LOG(LogLiveLinkFaceSource, Warning, TEXT("Received an unexpected number of control values for subject '%s'. Received %d Expected %d"), *SubjectName, ControlValueCount, ExpectedControlValueCount);
+		UE_LOGF(LogLiveLinkFaceSource, Warning, "Received an unexpected number of control values for subject '%ls'. Received %d Expected %d", *SubjectName, ControlValueCount, ExpectedControlValueCount);
 		Control->RestartConnection();
 		return;
 	}
@@ -364,7 +364,7 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	const FLiveLinkStaticDataStruct* SubjectStaticData = LiveLinkClient->GetSubjectStaticData_AnyThread(LiveLinkSubjectKey);
 	if (SubjectStaticData == nullptr || !SubjectStaticData->IsValid())
 	{
-		UE_LOG(LogLiveLinkFaceSource, Verbose, TEXT("Packet received for subject '%s' but static data has not yet been set."), *SubjectName);
+		UE_LOGF(LogLiveLinkFaceSource, Verbose, "Packet received for subject '%ls' but static data has not yet been set.", *SubjectName);
 		return;
 	}
 	
@@ -380,7 +380,7 @@ void FLiveLinkFaceSource::ProcessPacket(const FLiveLinkFacePacket& InPacket)
 	constexpr int32 HeadPoseValueCount = FLiveLinkFacePacket::HeadPoseValueCount;
 	if (HeadPose.Num() != HeadPoseValueCount)
 	{
-		UE_LOG(LogLiveLinkFaceSource, Error, TEXT("Expected %d head pose values in packet but received %d."), HeadPoseValueCount, HeadPose.Num())
+		UE_LOGF(LogLiveLinkFaceSource, Error, "Expected %d head pose values in packet but received %d.", HeadPoseValueCount, HeadPose.Num())
 		return;
 	}
 	
@@ -513,7 +513,7 @@ void FLiveLinkFaceSource::SendAnalytics()
 #if 0
 		for (const FAnalyticsEventAttribute& Attr : AnalyticsEvents)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[%s] [%s]"), *Attr.GetName(), *Attr.GetValue());
+			UE_LOGF(LogTemp, Warning, "[%ls] [%ls]", *Attr.GetName(), *Attr.GetValue());
 		}
 #else
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.MetaHumanLiveLinkPlugin.ProcessInfo"), AnalyticsEvents);

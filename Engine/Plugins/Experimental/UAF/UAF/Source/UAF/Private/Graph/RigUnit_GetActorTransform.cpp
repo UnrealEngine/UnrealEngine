@@ -24,21 +24,21 @@ void FAnimNextActorTransformComponent::OnBindToInstance()
 			UUAFComponent* Component = WeakAnimNextComponent.Get();
 			if(Component == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorTransformComponent: UAF Component is invalid."));
+				UE_LOGF(LogAnimation, Warning, "FAnimNextActorTransformComponent: UAF Component is invalid.");
 				return;
 			}
 
 			AActor* Owner = Component->GetOwner();
 			if(Owner == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorTransformComponent: Owner of %s is invalid."), *Component->GetName());
+				UE_LOGF(LogAnimation, Warning, "FAnimNextActorTransformComponent: Owner of %ls is invalid.", *Component->GetName());
 				return;
 			}
 
 			USceneComponent* SceneComponent = Owner->GetRootComponent();
 			if(SceneComponent == nullptr)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextActorTransformComponent: %s does not have a valid RootComponent"), *Owner->GetName());
+				UE_LOGF(LogAnimation, Warning, "FAnimNextActorTransformComponent: %ls does not have a valid RootComponent", *Owner->GetName());
 				return;
 			}
 

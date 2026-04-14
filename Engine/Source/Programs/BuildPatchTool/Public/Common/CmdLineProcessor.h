@@ -28,7 +28,7 @@ bool TClass::ProcessCommandLine() \
 	bParamExists = ParseSwitch(TEXT(#Switch "="), Config.Switch, Switches); \
 	if (!bParamExists) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
 		bSuccess = false; \
 	}
 
@@ -38,13 +38,13 @@ bool TClass::ProcessCommandLine() \
 		bParamExists = ParsePairs(TEXT(#Key "="), TEXT(#Val "="), Switches, Config.Map, ParseErrorMessage); \
 		if (!ParseErrorMessage.IsEmpty()) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage); \
 			bParamExists = true; \
 			bSuccess = false; \
 		} \
 		if (!bParamExists) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("Paired {0} and {1} are required for {2} mode."), { TEXT(#Key), TEXT(#Val), MODE_NAME })); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("Paired {0} and {1} are required for {2} mode."), { TEXT(#Key), TEXT(#Val), MODE_NAME })); \
 			bSuccess = false; \
 		} \
 	}
@@ -55,7 +55,7 @@ bool TClass::ProcessCommandLine() \
 		bParamExists = ParsePairs(TEXT(#Key "="), TEXT(#Val "="), Switches, Config.Map, ParseErrorMessage); \
 		if (!ParseErrorMessage.IsEmpty()) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *ParseErrorMessage); \
 			bParamExists = true; \
 			bSuccess = false; \
 		} \
@@ -65,12 +65,12 @@ bool TClass::ProcessCommandLine() \
 	bParamExists = ParseSwitch(TEXT(#Switch "="), Config.VarName, Switches); \
 	if (!bParamExists) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
 		bSuccess = false; \
 	} \
 	else if (FCmdLineProcessor::IsEmpty(Config.VarName)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
 		bSuccess = false; \
 	}
 
@@ -80,7 +80,7 @@ bool TClass::ProcessCommandLine() \
 	bParamExists = ParseSwitch(TEXT(#Switch "="), Config.Switch, Switches); \
 	if (!bParamExists) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
 		bSuccess = false; \
 	} \
 	else \
@@ -88,13 +88,13 @@ bool TClass::ProcessCommandLine() \
 		Config.Switch.TrimStartAndEndInline(); \
 		if (FCmdLineProcessor::IsEmpty(Config.Switch)) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
 			bSuccess = false; \
 		} \
 		NormalizeUriFile(Config.Switch); \
 		if (Config.Switch.EndsWith(TEXT("/"))) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should be a path to a file, not a directory."), { TEXT(#Switch) })); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should be a path to a file, not a directory."), { TEXT(#Switch) })); \
 			bSuccess = false; \
 		} \
 	}
@@ -103,7 +103,7 @@ bool TClass::ProcessCommandLine() \
 	BPT_ARG_REQUIRED_FILENAME(Switch) \
 	if (bParamExists && !FPaths::FileExists(Config.Switch)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} does not exist. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} does not exist. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
 		bSuccess = false; \
 	}
 
@@ -113,7 +113,7 @@ bool TClass::ProcessCommandLine() \
 	{ \
 		if (Config.Switch.EndsWith(TEXT("/"))) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should be a path to a file, not a directory."), { TEXT(#Switch) })); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should be a path to a file, not a directory."), { TEXT(#Switch) })); \
 			bSuccess = false; \
 		} \
 		else \
@@ -126,7 +126,7 @@ bool TClass::ProcessCommandLine() \
 	BPT_ARG_OPTIONAL_FILENAME(Switch) \
 	if (bParamExists && !FPaths::FileExists(Config.Switch)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} does not exist. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} does not exist. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
 		bSuccess = false; \
 	}
 
@@ -134,7 +134,7 @@ bool TClass::ProcessCommandLine() \
 	bParamExists = ParseSwitch(TEXT(#Switch "="), Config.Switch, Switches); \
 	if (!bParamExists) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
 		bSuccess = false; \
 	} \
 	else \
@@ -142,7 +142,7 @@ bool TClass::ProcessCommandLine() \
 		Config.Switch.TrimStartAndEndInline(); \
 		if (FCmdLineProcessor::IsEmpty(Config.Switch)) \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
 			bSuccess = false; \
 		} \
 		else \
@@ -156,12 +156,12 @@ bool TClass::ProcessCommandLine() \
 	BPT_ARG_REQUIRED_PATH(Switch) \
 	if (bParamExists && !FPaths::DirectoryExists(Config.Switch)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} does not exist. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} does not exist. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
 		bSuccess = false; \
 	} \
 	if (bParamExists && IsEmptyDirectory(Config.Switch)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} must not be an empty directory or a directory tree containing only empty files/directories. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} must not be an empty directory or a directory tree containing only empty files/directories. [{1}]"), { TEXT(#Switch), *Config.Switch })); \
 		bSuccess = false; \
 	}
 
@@ -169,24 +169,24 @@ bool TClass::ProcessCommandLine() \
 	bParamExists = ParseSwitch(TEXT(#Switch "="), Config.Switch, Switches); \
 	if (!bParamExists) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
 		bSuccess = false; \
 	} \
 	else if (FCmdLineProcessor::IsEmpty(Config.Switch)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should not be provided empty."), { TEXT(#Switch) })); \
 		bSuccess = false; \
 	} \
 	else if (FCmdLineProcessor::ExceedsSize(Config.Switch, MaxSize)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should not exceed length {1}."), { TEXT(#Switch), MaxSize })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should not exceed length {1}."), { TEXT(#Switch), MaxSize })); \
 		bSuccess = false; \
 	}
 	
 #define BPT_ARG_UNEXPECTED_SWITCH(Switch) \
 	if (Switches.Contains(TEXT(#Switch))) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} should not be used with {1} mode."), { TEXT(#Switch), MODE_NAME })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} should not be used with {1} mode."), { TEXT(#Switch), MODE_NAME })); \
 		bSuccess = false; \
 	}
 
@@ -200,7 +200,7 @@ bool TClass::ProcessCommandLine() \
 	bParamExists = ParseSwitch(TEXT(#Switch "="), Config.Switch, Switches); \
 	if (bParamExists && FCmdLineProcessor::IsEmpty(Config.Switch)) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("Optional arg {0} should not be provided empty. Remove if not needed."), { TEXT(#Switch) })); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("Optional arg {0} should not be provided empty. Remove if not needed."), { TEXT(#Switch) })); \
 		bSuccess = false; \
 	}
 
@@ -213,7 +213,7 @@ bool TClass::ProcessCommandLine() \
 			Config.Switch = FMath::Clamp<TInt>(Requested, Min, Max); \
 			if (Requested != Config.Switch) \
 			{ \
-				UE_LOG(LogBuildPatchTool, Warning, TEXT("%s"), *FString::Format(TEXT("Requested -{0}={1} is outside of allowed range {2} >= n >= {3}. Please update your arg to be within range. Continuing with {4}."), { TEXT(#Switch), Requested, Max, Min, Config.Switch })); \
+				UE_LOGF(LogBuildPatchTool, Warning, "%ls", *FString::Format(TEXT("Requested -{0}={1} is outside of allowed range {2} >= n >= {3}. Please update your arg to be within range. Continuing with {4}."), { TEXT(#Switch), Requested, Max, Min, Config.Switch })); \
 			} \
 		} \
 	}
@@ -238,7 +238,7 @@ bool TClass::ProcessCommandLine() \
 			LexFromString(FeatureLevel, *FeatureLevelString); \
 			if (BuildPatchServices::EFeatureLevel::Invalid == FeatureLevel) \
 			{ \
-				UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} FeatureLevel was provided, but {0} is not a recognized value."), { *FeatureLevelString })); \
+				UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} FeatureLevel was provided, but {0} is not a recognized value."), { *FeatureLevelString })); \
 				bSuccess = false; \
 			} \
 			else \
@@ -260,12 +260,12 @@ bool TClass::ProcessCommandLine() \
 			LexFromString(FeatureLevel, *FeatureLevelString); \
 			if (FCmdLineProcessor::IsEmpty(FeatureLevelString)) \
 			{ \
-				UE_LOG(LogBuildPatchTool, Error, TEXT("FeatureLevel should not be provided empty.")); \
+				UE_LOGF(LogBuildPatchTool, Error, "FeatureLevel should not be provided empty."); \
 				bSuccess = false; \
 			} \
 			else if (BuildPatchServices::EFeatureLevel::Invalid == FeatureLevel) \
 			{ \
-				UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("{0} FeatureLevel was provided, but {0} is not a recognized value."), { *FeatureLevelString })); \
+				UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("{0} FeatureLevel was provided, but {0} is not a recognized value."), { *FeatureLevelString })); \
 				bSuccess = false; \
 			} \
 			else \
@@ -275,7 +275,7 @@ bool TClass::ProcessCommandLine() \
 		} \
 		else \
 		{ \
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *FString::Format(TEXT("FeatureLevel is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
+			UE_LOGF(LogBuildPatchTool, Error, "%ls", *FString::Format(TEXT("FeatureLevel is required for {1} mode."), { TEXT(#Switch), MODE_NAME })); \
 			bSuccess = false; \
 		} \
 	}
@@ -286,7 +286,7 @@ bool TClass::ProcessCommandLine() \
 #define BPT_COMMANDLINE_FAIL_IF_TCHAR(Condition, ErrorStr) \
 	if (Condition) \
 	{ \
-		UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), ErrorStr); \
+		UE_LOGF(LogBuildPatchTool, Error, "%ls", ErrorStr); \
 		bSuccess = false; \
 	}
 #define BPT_COMMANDLINE_FAIL_IF(Condition, ErrorStr) \

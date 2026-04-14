@@ -107,7 +107,7 @@ bool FDMXProtocolArtNet::RegisterInputPort(const FDMXInputPortSharedRef& InputPo
 
 	if (!Receiver.IsValid())
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Could not create Art-Net receiver for input port %s"), *InputPort->GetPortName());
+		UE_LOGF(LogDMXProtocol, Warning, "Could not create Art-Net receiver for input port %ls", *InputPort->GetPortName());
 		
 		return false;
 	}
@@ -182,7 +182,7 @@ TArray<TSharedPtr<IDMXSender>> FDMXProtocolArtNet::RegisterOutputPort(const FDMX
 	}
 	else
 	{
-		UE_LOG(LogDMXProtocol, Error, TEXT("Cannot create DMX Protocol Art-Net Sender. The communication type specified is not supported."));
+		UE_LOGF(LogDMXProtocol, Error, "Cannot create DMX Protocol Art-Net Sender. The communication type specified is not supported.");
 	}
 
 	if (NewSenders.Num() > 0)
@@ -191,7 +191,7 @@ TArray<TSharedPtr<IDMXSender>> FDMXProtocolArtNet::RegisterOutputPort(const FDMX
 	}
 	else
 	{
-		UE_LOG(LogDMXProtocol, Warning, TEXT("Could not create Art-Net sender for output port %s"), *OutputPort->GetPortName());
+		UE_LOGF(LogDMXProtocol, Warning, "Could not create Art-Net sender for output port %ls", *OutputPort->GetPortName());
 	}
 
 	for (const TSharedPtr<IDMXSender>& Sender : NewSenders)

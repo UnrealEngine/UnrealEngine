@@ -31,7 +31,7 @@ void FConnectivityXbl::OnNetworkConnectionStatusChanged(ENetworkConnectionStatus
 {
 	EOnlineServicesConnectionStatus OldConnectionStatus = ConnectionStatus;
 	ConnectionStatus = NewConnectionState == ENetworkConnectionStatus::Connected ? EOnlineServicesConnectionStatus::Connected : EOnlineServicesConnectionStatus::NotConnected;
-	UE_LOG(LogOnlineServices, Log, TEXT("[%hs]: %s"), __FUNCTION__, LexToString(ConnectionStatus));
+	UE_LOGF(LogOnlineServices, Log, "[%s]: %ls", __FUNCTION__, LexToString(ConnectionStatus));
 
 	if(ConnectionStatus == OldConnectionStatus)
 	{

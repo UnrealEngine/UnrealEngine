@@ -160,7 +160,7 @@ bool SaveOutputToGroundTruth(const FString& GroundTruthDirectory, FMoviePipeline
 		FString RelativePath = *FilePath;
 		if (!FPaths::MakePathRelativeTo(/*Out*/ RelativePath, *OriginalRootOutputDirectory))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Could not generate ground truth, unable to generate relative paths."));
+			UE_LOGF(LogTemp, Error, "Could not generate ground truth, unable to generate relative paths.");
 			return false;
 		}
 
@@ -168,7 +168,7 @@ bool SaveOutputToGroundTruth(const FString& GroundTruthDirectory, FMoviePipeline
 		FString AbsoluteNewPath = FPaths::ConvertRelativePathToFull(NewPath);
 		if (IFileManager::Get().Copy(*AbsoluteNewPath, GetData(*FilePath)) != ECopyResult::COPY_OK)
 		{
-			UE_LOG(LogTemp, Error, TEXT("Could not generate ground truth, unable to copy existing image to Automation directory."));
+			UE_LOGF(LogTemp, Error, "Could not generate ground truth, unable to copy existing image to Automation directory.");
 			return false;
 		}
 
@@ -176,7 +176,7 @@ bool SaveOutputToGroundTruth(const FString& GroundTruthDirectory, FMoviePipeline
 		FString RelativeToAutomationDir = NewPath;
 		if (!FPaths::MakePathRelativeTo(/*InOut*/ RelativeToAutomationDir, *GroundTruthDirectory))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Could not generate ground truth, unable to generate relative paths."));
+			UE_LOGF(LogTemp, Error, "Could not generate ground truth, unable to generate relative paths.");
 			return false;
 		}
 
@@ -233,13 +233,13 @@ void AMoviePipelineFunctionalTestBase::CompareRenderOutputToGroundTruth(FMoviePi
 	if (GroundTruthFilenames.Num() == 0)
 	{
 		FString IdealReportDirectory = ScreenshotManager->GetIdealApprovedFolderForImage(MetaData);
-		UE_LOG(LogTemp, Error, TEXT("Failed to find a GroundTruth file at %s, generating one now. Rerun the test after verifying them!"), *IdealReportDirectory);
+		UE_LOGF(LogTemp, Error, "Failed to find a GroundTruth file at %ls, generating one now. Rerun the test after verifying them!", *IdealReportDirectory);
 		SaveOutputToGroundTruth(IdealReportDirectory, InOutputData);
 		FinishTest(EFunctionalTestResult::Failed, TEXT("Generated ground truth, run test again after verifying the ground truth is correct."));
 		return;
 	}
 	FString GroundTruthFilename = GroundTruthFilenames[0];
-	UE_LOG(LogTemp, Log, TEXT("GroundTruth file located at %s"), *GroundTruthFilename);
+	UE_LOGF(LogTemp, Log, "GroundTruth file located at %ls", *GroundTruthFilename);
 	FString ReportDirectory = FPaths::GetPath(GroundTruthFilename);
 
 	// The ground truth file exists, so we can load it and turn it back into a FMoviePipelineOutputData struct.
@@ -295,7 +295,7 @@ void AMoviePipelineFunctionalTestBase::CompareRenderOutputToGroundTruth(FMoviePi
 		}
 	}
 
-	UE_LOG(LogTemp, Display, TEXT("All image sequences from %s are similar to the Ground Truth."), *MetaData.ScreenShotName);
+	UE_LOGF(LogTemp, Display, "All image sequences from %ls are similar to the Ground Truth.", *MetaData.ScreenShotName);
 
 	FinishTest(EFunctionalTestResult::Succeeded, TEXT(""));
 }

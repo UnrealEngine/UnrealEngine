@@ -122,7 +122,7 @@ UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* S
 	// Now, make sure that the supplied path is actually valid.
 	if (!FPackageName::IsValidPath(CreatePath))
 	{
-		UE_LOG(LogTemp, Error, TEXT("Could not create Cine Assembly asset because the path '%s' is not valid"), *Path);
+		UE_LOGF(LogTemp, Error, "Could not create Cine Assembly asset because the path '%ls' is not valid", *Path);
 		return nullptr;
 	}
 

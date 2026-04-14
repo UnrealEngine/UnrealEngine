@@ -71,7 +71,7 @@ UObject * UDataprepAssetFactory::FactoryCreateNew(UClass* InClass, UObject* InPa
 	}
 	else
 	{
-		UE_LOG( LogDataprepCore, Warning, TEXT("no Dataprep content consumers found") );
+		UE_LOGF( LogDataprepCore, Warning, "no Dataprep content consumers found" );
 	}
 
 	DataprepAsset->CreateParameterization();
@@ -103,7 +103,7 @@ UObject* UDataprepAssetInstanceFactory::FactoryCreateNew(UClass* InClass, UObjec
 		{
 			if (!Parent->GetConsumer())
 			{
-				UE_LOG( LogDataprepCore, Warning, TEXT("no Dataprep content consumers found") );
+				UE_LOGF( LogDataprepCore, Warning, "no Dataprep content consumers found" );
 			}
 
 			if(DataprepAssetInstance->SetParent(Parent, /* bNotifyChanges = */ false))

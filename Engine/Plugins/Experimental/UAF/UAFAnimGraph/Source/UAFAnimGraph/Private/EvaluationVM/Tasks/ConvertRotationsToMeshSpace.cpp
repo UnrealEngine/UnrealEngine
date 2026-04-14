@@ -32,7 +32,7 @@ void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::UAF::FEvaluationVM& V
 			if (Collection == nullptr || !Collection->IsValid())
 			{
 				// No pose to convert, we are done
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextConvertRotationsToMeshSpaceTask::Execute: Failed to fully execute - No pose data to convert."));
+				UE_LOGF(LogAnimation, Warning, "FAnimNextConvertRotationsToMeshSpaceTask::Execute: Failed to fully execute - No pose data to convert.");
 				break;
 			}
 
@@ -52,7 +52,7 @@ void FAnimNextConvertRotationsToMeshSpaceTask::Execute(UE::UAF::FEvaluationVM& V
 			if (!Keyframe || !Keyframe->IsValid())
 			{
 				// No pose to convert
-				UE_LOG(LogAnimation, Warning, TEXT("FAnimNextConvertRotationsToMeshSpaceTask::Execute: Failed to fully execute - No pose data to convert."));
+				UE_LOGF(LogAnimation, Warning, "FAnimNextConvertRotationsToMeshSpaceTask::Execute: Failed to fully execute - No pose data to convert.");
 				return;
 			}
 

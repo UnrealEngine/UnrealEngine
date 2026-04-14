@@ -65,13 +65,13 @@ TOptional<FTakeThumbnailData::FRawImage> FVideoDeviceThumbnailExtractor::Extract
 			else
 			{
 				FText ErrorText = TextureSampleResult.StealError();
-				UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Couldn't obtain the thumbnail from the video %s : %s"), *InCurrentFile, *ErrorText.ToString());
+				UE_LOGF(LogVideoLiveLinkDevice, Warning, "Couldn't obtain the thumbnail from the video %ls : %ls", *InCurrentFile, *ErrorText.ToString());
 			}
 		}
 		else
 		{
 			FText ErrorText = VideoReaderResult.StealError();
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Couldn't open video file %s : %s"), *InCurrentFile, *ErrorText.ToString());
+			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Couldn't open video file %ls : %ls", *InCurrentFile, *ErrorText.ToString());
 		}
 	}
 	
@@ -165,7 +165,7 @@ TArray<FColor> FVideoDeviceThumbnailExtractor::ConvertThumbnailFromSample(const 
 			break;
 		default:
 		{
-			UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Unsupported image format"));
+			UE_LOGF(LogVideoLiveLinkDevice, Warning, "Unsupported image format");
 		}
 	}
 
@@ -191,7 +191,7 @@ TArray<FColor> FVideoDeviceThumbnailExtractor::ObtainThumbnailFromThirdPartyEnco
 	constexpr int32 NumChannels = 3;
 	if (ThumbnailNumBytes % NumChannels != 0)
 	{
-		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Thumbnail raw data is malformed and the byte count is not a multiple of %d. Num bytes is %d"), NumChannels, ThumbnailNumBytes);
+		UE_LOGF(LogVideoLiveLinkDevice, Warning, "Thumbnail raw data is malformed and the byte count is not a multiple of %d. Num bytes is %d", NumChannels, ThumbnailNumBytes);
 		return TArray<FColor>();
 	}
 

@@ -81,7 +81,7 @@ void FGPULightmass::GameThreadDestroy()
 {
 	check(IsInGameThread());
 
-	UE_LOG(LogGPULightmass, Log, TEXT("Total lighting time: %s"), *FPlatformTime::PrettyTime(FPlatformTime::Seconds() - StartTime));
+	UE_LOGF(LogGPULightmass, Log, "Total lighting time: %ls", *FPlatformTime::PrettyTime(FPlatformTime::Seconds() - StartTime));
 
 	RemoveGameThreadEventHooks();
 	RemoveLightBuildNotification();
@@ -308,7 +308,7 @@ void FGPULightmass::OnMaterialInvalidated(FMaterialRenderProxy* Material)
 		if (RenderState.CachedRayTracingScene.IsValid())
 		{
 			RenderState.CachedRayTracingScene.Reset();
-			UE_LOG(LogGPULightmass, Log, TEXT("Cached ray tracing scene is invalidated due to material changes"));
+			UE_LOGF(LogGPULightmass, Log, "Cached ray tracing scene is invalidated due to material changes");
 		}
 	});
 }

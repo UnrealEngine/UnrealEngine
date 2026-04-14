@@ -92,7 +92,7 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 	const IInterchangeMeshPayloadInterface* MeshTranslatorPayloadInterface = Cast<IInterchangeMeshPayloadInterface>(Arguments.Translator);
 	if (!MeshTranslatorPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import static mesh. The translator does not implement IInterchangeMeshPayloadInterface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import static mesh. The translator does not implement IInterchangeMeshPayloadInterface.");
 		return;
 	}
 
@@ -121,7 +121,7 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 		const UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(Arguments.NodeContainer->GetNode(LodUniqueId));
 		if (!LodDataNode)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid LOD when importing StaticMesh asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Invalid LOD when importing StaticMesh asset %ls.", *Arguments.AssetName);
 			continue;
 		}
 
@@ -138,14 +138,14 @@ void UInterchangeStaticMeshFactory::CreatePayloadTasks(const FImportAssetObjectP
 					
 					if (!ensure(MeshNode))
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid LOD mesh reference when importing StaticMesh asset %s."), *Arguments.AssetName);
+						UE_LOGF(LogInterchangeImport, Warning, "Invalid LOD mesh reference when importing StaticMesh asset %ls.", *Arguments.AssetName);
 						continue;
 					}
 
 					TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = MeshNode->GetPayLoadKey();
 					if (!ensure(OptionalPayLoadKey.IsSet()))
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("Empty LOD mesh reference payload when importing StaticMesh asset %s."), *Arguments.AssetName);
+						UE_LOGF(LogInterchangeImport, Warning, "Empty LOD mesh reference payload when importing StaticMesh asset %ls.", *Arguments.AssetName);
 						continue;
 					}
 
@@ -265,7 +265,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Begin
 	{
 		if (!Arguments.ReimportObject)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create StaticMesh asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Could not create StaticMesh asset %ls.", *Arguments.AssetName);
 		}
 		return ImportAssetResult;
 	}
@@ -308,14 +308,14 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 
 	if (!StaticMeshObject)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not import the StaticMesh asset %s because the asset does not exist."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not import the StaticMesh asset %ls because the asset does not exist.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
 	UStaticMesh* StaticMesh = Cast<UStaticMesh>(StaticMeshObject);
 	if (!ensure(StaticMesh))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not cast to StaticMesh asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not cast to StaticMesh asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -328,7 +328,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 	if (LodCount != LodDataUniqueIds.Num())
 	{
 		const int32 LodCountDiff = LodDataUniqueIds.Num() - MAX_STATIC_MESH_LODS;
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Reached the maximum number of LODs for a Static Mesh (%d) - discarding %d LOD meshes."), MAX_STATIC_MESH_LODS, LodCountDiff);
+		UE_LOGF(LogInterchangeImport, Warning, "Reached the maximum number of LODs for a Static Mesh (%d) - discarding %d LOD meshes.", MAX_STATIC_MESH_LODS, LodCountDiff);
 	}
 	ensure(LodDataUniqueIds.Num() >= LodCount);
 
@@ -368,7 +368,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 	{
 		if (!PayloadsPerLodIndex.Contains(LodIndex))
 		{
-			UE_LOG(LogInterchangeImport, Error, TEXT("LOD %d do not have any valid payload to create a mesh when importing StaticMesh asset %s."), LodIndex, *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Error, "LOD %d do not have any valid payload to create a mesh when importing StaticMesh asset %ls.", LodIndex, *Arguments.AssetName);
 			continue;
 		}
 
@@ -376,7 +376,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 		const UInterchangeStaticMeshLodDataNode* LodDataNode = Cast<UInterchangeStaticMeshLodDataNode>(Arguments.NodeContainer->GetNode(LodUniqueId));
 		if (!LodDataNode)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid LOD when importing StaticMesh asset %s."), *Arguments.AssetName);
+			UE_LOGF(LogInterchangeImport, Warning, "Invalid LOD when importing StaticMesh asset %ls.", *Arguments.AssetName);
 			continue;
 		}
 
@@ -403,7 +403,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::Impor
 			const TOptional<UE::Interchange::FMeshPayloadData>& LodMeshPayload = KeyAndPayload.Value.PayloadData;
 			if (!LodMeshPayload.IsSet())
 			{
-				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid static mesh payload key for StaticMesh asset %s."), *Arguments.AssetName);
+				UE_LOGF(LogInterchangeImport, Warning, "Invalid static mesh payload key for StaticMesh asset %ls.", *Arguments.AssetName);
 				continue;
 			}
 
@@ -581,7 +581,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 	UStaticMesh* StaticMesh = Cast<UStaticMesh>(ExistingAsset);
 	if (!ensure(StaticMesh))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Could not create StaticMesh asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Error, "Could not create StaticMesh asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 

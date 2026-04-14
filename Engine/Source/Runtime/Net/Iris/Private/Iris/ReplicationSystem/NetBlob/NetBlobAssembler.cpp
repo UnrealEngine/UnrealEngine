@@ -28,7 +28,7 @@ void FNetBlobAssembler::AddPartialNetBlob(FNetSerializationContext& Context, FNe
 
 	if (!ensureMsgf(PartialNetBlobHandlerConfig != nullptr, TEXT("NetBlobAssembler requires a PartialNetBlobHandlerConfig")))
 	{
-		UE_LOG(LogIris, Error, TEXT("NetBlobAssembler - Requires a PartialNetBlobHandlerConfig"));
+		UE_LOGF(LogIris, Error, "NetBlobAssembler - Requires a PartialNetBlobHandlerConfig");
 		Context.SetError(GNetError_InvalidValue);
 		return;
 	}
@@ -79,7 +79,7 @@ void FNetBlobAssembler::AddPartialNetBlob(FNetSerializationContext& Context, FNe
 		{
 			bIsBrokenSequence = true;
 			Context.SetError(GNetError_InvalidValue);
-			UE_LOG(LogIris, Error, TEXT("NetBlobAssembler - Expected partCount with first part"));
+			UE_LOGF(LogIris, Error, "NetBlobAssembler - Expected partCount with first part");
 			ensure(false);
 			return;
 		}
@@ -88,7 +88,7 @@ void FNetBlobAssembler::AddPartialNetBlob(FNetSerializationContext& Context, FNe
 		{
 			bIsBrokenSequence = true;
 			Context.SetError(GNetError_InvalidValue);
-			UE_LOG(LogIris, Error, TEXT("NetBlobAssembler - Received invalid PartCount %u configured MaxPartCount %u"), PartCount, PartialNetBlobHandlerConfig->GetMaxPartCount());
+			UE_LOGF(LogIris, Error, "NetBlobAssembler - Received invalid PartCount %u configured MaxPartCount %u", PartCount, PartialNetBlobHandlerConfig->GetMaxPartCount());
 			ensure(false);
 			return;
 		}
@@ -99,7 +99,7 @@ void FNetBlobAssembler::AddPartialNetBlob(FNetSerializationContext& Context, FNe
 		{
 			bIsBrokenSequence = true;
 			Context.SetError(GNetError_InvalidValue);
-			UE_LOG(LogIris, Error, TEXT("NetBlobAssembler - Received invalid PayloadBitCount %u configured MaxPartBitCount %u"), PayloadBitCount, PartialNetBlobHandlerConfig->GetMaxPartBitCount());
+			UE_LOGF(LogIris, Error, "NetBlobAssembler - Received invalid PayloadBitCount %u configured MaxPartBitCount %u", PayloadBitCount, PartialNetBlobHandlerConfig->GetMaxPartBitCount());
 			ensure(false);
 			return;
 		}
@@ -135,7 +135,7 @@ void FNetBlobAssembler::AddPartialNetBlob(FNetSerializationContext& Context, FNe
 		{
 			bIsBrokenSequence = true;
 			Context.SetError(GNetError_InvalidValue);
-			UE_LOG(LogIris, Error, TEXT("NetBlobAssembler - Received invalid PayloadBitCount %u"), PayloadBitCount);
+			UE_LOGF(LogIris, Error, "NetBlobAssembler - Received invalid PayloadBitCount %u", PayloadBitCount);
 			ensure(false);
 			return;
 		}

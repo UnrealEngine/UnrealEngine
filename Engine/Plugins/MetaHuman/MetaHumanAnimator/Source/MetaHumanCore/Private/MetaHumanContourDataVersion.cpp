@@ -40,7 +40,7 @@ FString FMetaHumanContourDataVersion::GetContourDataVersionString()
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCore, Error, TEXT("Unable to retrieve a version from curves_config.json. The config does not contain the version filed"));
+			UE_LOGF(LogMetaHumanCore, Error, "Unable to retrieve a version from curves_config.json. The config does not contain the version filed");
 		}
 	}
 

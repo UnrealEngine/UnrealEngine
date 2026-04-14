@@ -199,7 +199,7 @@ namespace UE::AvaMask::Internal
 
 		if (!ParentAsset)
 		{
-			UE_LOG(LogAvaMask, Warning, TEXT("Asset based parent material could not be found for '%s', returning nullptr."), *InMaterialInstance->GetName());
+			UE_LOGF(LogAvaMask, Warning, "Asset based parent material could not be found for '%ls', returning nullptr.", *InMaterialInstance->GetName());
 			return nullptr;
 		}
 

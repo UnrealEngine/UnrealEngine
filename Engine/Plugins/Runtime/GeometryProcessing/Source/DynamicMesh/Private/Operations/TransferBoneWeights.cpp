@@ -85,7 +85,7 @@ namespace TransferBoneWeightsLocals
 					}
 					else 
 					{	
-						UE_LOG(LogGeometry, Error, TEXT("FTransferBoneWeights: Bone name %s does not exist in the target mesh."), *BoneName.ToString());
+						UE_LOGF(LogGeometry, Error, "FTransferBoneWeights: Bone name %ls does not exist in the target mesh.", *BoneName.ToString());
 					}
 				}
 			}

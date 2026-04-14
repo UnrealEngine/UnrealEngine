@@ -21,7 +21,7 @@ void FNiagaraSystemInstanceController::Initialize(UWorld& World, UNiagaraSystem&
 	OverrideParameters = InOverrideParameters;
 
 	FNiagaraSystemInstance::AllocateSystemInstance(SystemInstance, World, System, OverrideParameters, AttachComponent, TickBehavior, bPooled);
-	//UE_LOG(LogNiagara, Log, TEXT("Create System: %p | %s\n"), SystemInstance.Get(), *GetAsset()->GetFullName());
+	//UE_LOGF(LogNiagara, Log, "Create System: %p | %ls\n", SystemInstance.Get(), *GetAsset()->GetFullName());
 	SystemInstance->SetRandomSeedOffset(RandomSeedOffset);
 	SystemInstance->SetWarmupSettings(InWarmupTickCount, InWarmupTickDelta);
 	SystemInstance->Init(bForceSolo);
@@ -279,7 +279,7 @@ void FNiagaraSystemInstanceController::DebugDump(bool bFullDump)
 	if (SystemInstance.IsValid())
 	{
 		const UEnum* ExecutionStateEnum = StaticEnum<ENiagaraExecutionState>();
-		UE_LOG(LogNiagara, Log, TEXT("\tSystem ExecutionState(%s) RequestedExecutionState(%s)"), *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetActualExecutionState()), *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetRequestedExecutionState()));
+		UE_LOGF(LogNiagara, Log, "\tSystem ExecutionState(%ls) RequestedExecutionState(%ls)", *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetActualExecutionState()), *ExecutionStateEnum->GetNameStringByIndex((int32)SystemInstance->GetRequestedExecutionState()));
 
 		if (!SystemInstance->IsComplete())
 		{
@@ -287,16 +287,16 @@ void FNiagaraSystemInstanceController::DebugDump(bool bFullDump)
 			{
 				if ( Emitter->GetEmitter() != nullptr )
 				{
-					UE_LOG(LogNiagara, Log, TEXT("\tEmitter '%s' ExecutionState(%s) NumParticles(%d)"), *Emitter->GetEmitterHandle().GetUniqueInstanceName(), *ExecutionStateEnum->GetNameStringByIndex((int32)Emitter->GetExecutionState()), Emitter->GetNumParticles());
+					UE_LOGF(LogNiagara, Log, "\tEmitter '%ls' ExecutionState(%ls) NumParticles(%d)", *Emitter->GetEmitterHandle().GetUniqueInstanceName(), *ExecutionStateEnum->GetNameStringByIndex((int32)Emitter->GetExecutionState()), Emitter->GetNumParticles());
 				}
 			}
 		}
 
 		if (bFullDump)
 		{
-			UE_LOG(LogNiagara, Log, TEXT("=========================== Begin Full Dump ==========================="));
+			UE_LOGF(LogNiagara, Log, "=========================== Begin Full Dump ===========================");
 			SystemInstance->Dump();
-			UE_LOG(LogNiagara, Log, TEXT("=========================== End Full Dump ==========================="));
+			UE_LOGF(LogNiagara, Log, "=========================== End Full Dump ===========================");
 		}
 	}
 }
@@ -368,7 +368,7 @@ void FNiagaraSystemInstanceController::UpdateEmitterMaterials()
 							}
 
 							// Create a new MID
-							//UE_LOG(LogNiagara, Log, TEXT("Create Dynamic Material for component %s"), *GetPathName());
+							//UE_LOGF(LogNiagara, Log, "Create Dynamic Material for component %ls", *GetPathName());
 							ExistingMaterial = UMaterialInstanceDynamic::Create(ExistingMaterial, nullptr);
 							FMaterialOverride Override;
 							Override.Material = ExistingMaterial;

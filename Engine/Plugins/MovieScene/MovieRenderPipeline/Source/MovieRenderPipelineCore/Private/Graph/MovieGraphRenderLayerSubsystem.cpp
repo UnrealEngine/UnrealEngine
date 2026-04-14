@@ -527,7 +527,7 @@ void UMovieGraphRenderPropertyModifier::ValidateProjectSettings() const
 			}
 		);
 #else
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled, otherwise holdout modifiers will not work properly."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Both \"Alpha Output\" and \"Support Primitive Alpha Holdout\" project settings must be enabled, otherwise holdout modifiers will not work properly.");
 #endif
 	}
 }
@@ -1962,7 +1962,7 @@ void UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate(const TArray<AAct
 {
 	if (bOnlyMatchComponents)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Tag Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Evaluate() called on the Component Tag Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead.");
 	}
 	
 	TSet<UActorComponent*> UnusedComponentSet;
@@ -2144,7 +2144,7 @@ void UMovieGraphConditionGroupQuery_ComponentType::Evaluate(const TArray<AActor*
 {
 	if (bOnlyMatchComponents)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Type condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Evaluate() called on the Component Type condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead.");
 	}
 	
 	TSet<UActorComponent*> UnusedComponentSet;
@@ -2353,7 +2353,7 @@ void UMovieGraphConditionGroupQuery_ComponentName::Evaluate(
 {
 	if (bOnlyMatchComponents)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Evaluate() called on the Component Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead.");
 	}
 
 	TSet<UActorComponent*> UnusedComponentSet;
@@ -2720,7 +2720,7 @@ void UMovieGraphConditionGroupQuery_Sublevel::Evaluate(const TArray<AActor*>& In
 			const UMovieGraphCollection* ParentCollection = GetTypedOuter<UMovieGraphCollection>();
 			const FString CollectionName = ParentCollection ? ParentCollection->GetCollectionName() : TEXT("<unknown>");
 			
-			UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Sublevel query in collection '%s' is excluding level (%s) because it is not loaded."), *CollectionName, *World.ToString())
+			UE_LOGF(LogMovieRenderPipeline, Warning, "Sublevel query in collection '%ls' is excluding level (%ls) because it is not loaded.", *CollectionName, *World.ToString())
 			continue;
 		}
 
@@ -3688,7 +3688,7 @@ UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery(co
 {
 	if (!Queries.IsValidIndex(QueryIndex))
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid query index provided to DuplicateQuery()."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid query index provided to DuplicateQuery().");
 		return nullptr;
 	}
 	
@@ -3704,7 +3704,7 @@ UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery(co
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Failed to duplicate condition group query."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Failed to duplicate condition group query.");
 	}
 
 	return DuplicateQuery;
@@ -4024,7 +4024,7 @@ bool UMovieGraphRenderLayerSubsystem::AddRenderLayer(UMovieGraphRenderLayer* Ren
 {
 	if (!RenderLayer)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Invalid render layer provided to AddRenderLayer()."));
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Invalid render layer provided to AddRenderLayer().");
 		return false;
 	}
 	
@@ -4035,7 +4035,7 @@ bool UMovieGraphRenderLayerSubsystem::AddRenderLayer(UMovieGraphRenderLayer* Ren
 
 	if (bRenderLayerExists)
 	{
-		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Render layer '%s' already exists in the render layer subsystem; it will not be added again."), *RenderLayer->GetRenderLayerName().ToString());
+		UE_LOGF(LogMovieRenderPipeline, Warning, "Render layer '%ls' already exists in the render layer subsystem; it will not be added again.", *RenderLayer->GetRenderLayerName().ToString());
 		return false;
 	}
 

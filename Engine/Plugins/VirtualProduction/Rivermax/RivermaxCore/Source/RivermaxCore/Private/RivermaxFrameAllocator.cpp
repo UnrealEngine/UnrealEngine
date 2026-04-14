@@ -40,7 +40,7 @@ namespace UE::RivermaxCore::Private
 		CUresult Status = CudaModule.DriverAPI()->cuDeviceGet(&CudaDevice, GPUIndex);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't allocate GPUMemory. Failed to get a Cuda device for GPU %d. Status: %d"), GPUIndex, Status);
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to get a Cuda device for GPU %d. Status: %d", GPUIndex, Status);
 			return false;
 		}
 
@@ -56,7 +56,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemGetAllocationGranularity(&Granularity, &AllocationProperties, CU_MEM_ALLOC_GRANULARITY_RECOMMENDED);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't allocate GPUMemory. Failed to get allocation granularity. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to get allocation granularity. Status: %d", Status);
 			return false;
 		}
 
@@ -73,7 +73,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemAddressReserve(&CudaBaseAddress, TotalCudaAllocSize, Granularity, InitialAddress, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't allocate GPUMemory. Failed to reserve memory for %d bytes. Status: %d"), TotalCudaAllocSize, Status);
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to reserve memory for %d bytes. Status: %d", TotalCudaAllocSize, Status);
 			return false;
 		}
 
@@ -82,7 +82,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemCreate(&Handle, TotalCudaAllocSize, &AllocationProperties, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't allocate GPUMemory. Failed to create memory on device. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to create memory on device. Status: %d", Status);
 			return false;
 		}
 
@@ -91,7 +91,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemMap(CudaBaseAddress, TotalCudaAllocSize, Offset, Handle, Flags);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't allocate GPUMemory. Failed to map memory. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to map memory. Status: %d", Status);
 			// Need to release handle no matter what
 			bExit = true;
 		}
@@ -103,7 +103,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemRelease(Handle);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't allocate GPUMemory. Failed to release handle. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't allocate GPUMemory. Failed to release handle. Status: %d", Status);
 			return false;
 		}
 
@@ -121,7 +121,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuMemSetAccess(CudaBaseAddress, TotalCudaAllocSize, &MemoryAccessDescription, Count);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize output to use GPUDirect. Failed to configure memory access. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. Failed to configure memory access. Status: %d", Status);
 			return false;
 		}
 
@@ -129,7 +129,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuStreamCreate(&CudaStream, CU_STREAM_NON_BLOCKING);
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize output to use GPUDirect. Failed to create its stream. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. Failed to create its stream. Status: %d", Status);
 			return false;
 		}
 
@@ -138,7 +138,7 @@ namespace UE::RivermaxCore::Private
 		Status = CudaModule.DriverAPI()->cuCtxSynchronize();
 		if (Status != CUDA_SUCCESS)
 		{
-			UE_LOG(LogRivermax, Warning, TEXT("Can't initialize output to use GPUDirect. Failed to synchronize context. Status: %d"), Status);
+			UE_LOGF(LogRivermax, Warning, "Can't initialize output to use GPUDirect. Failed to synchronize context. Status: %d", Status);
 			return false;
 		}
 
@@ -178,19 +178,19 @@ namespace UE::RivermaxCore::Private
 			CUresult Status = CudaModule.DriverAPI()->cuMemUnmap(BaseAddress, CudaAllocatedMemory);
 			if (Status != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to unmap cuda memory. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to unmap cuda memory. Status: %d", Status);
 			}
 
 			Status = CudaModule.DriverAPI()->cuMemAddressFree(BaseAddress, CudaAllocatedMemory);
 			if (Status != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to free cuda memory. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to free cuda memory. Status: %d", Status);
 			}
 
 			Status = CudaModule.DriverAPI()->cuStreamDestroy(reinterpret_cast<CUstream>(GPUStream));
 			if (Status != CUDA_SUCCESS)
 			{
-				UE_LOG(LogRivermax, Warning, TEXT("Failed to destroy cuda stream. Status: %d"), Status);
+				UE_LOGF(LogRivermax, Warning, "Failed to destroy cuda stream. Status: %d", Status);
 			}
 			GPUStream = nullptr;
 			AllocatedFrameCount = 0;
@@ -230,7 +230,7 @@ namespace UE::RivermaxCore::Private
 				SourceMemory = GetMappedAddress(Args.RHISourceMemory);
 				if (SourceMemory == nullptr)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to find a mapped memory address for captured buffer. Stopping capture."));
+					UE_LOGF(LogRivermax, Error, "Failed to find a mapped memory address for captured buffer. Stopping capture.");
 					return false;
 				}
 			}
@@ -239,7 +239,7 @@ namespace UE::RivermaxCore::Private
 			const CUdeviceptr BaseCudaPointer = reinterpret_cast<CUdeviceptr>(CudaAllocatedMemoryBaseAddress);
 			if(DestinationCudaPointer < BaseCudaPointer || DestinationCudaPointer >= (BaseCudaPointer + CudaAllocatedMemory))
 			{
-				UE_LOG(LogRivermax, Error, TEXT("Trying to copy data outside of allocated buffer."));
+				UE_LOGF(LogRivermax, Error, "Trying to copy data outside of allocated buffer.");
 				return false;
 			}
 
@@ -249,7 +249,7 @@ namespace UE::RivermaxCore::Private
 				Result = CudaModule.DriverAPI()->cuMemcpyDtoDAsync(DestinationCudaPointer, CudaMemoryPointer, Args.SizeToCopy, reinterpret_cast<CUstream>(GPUStream));
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to copy captured buffer to cuda memory. Stopping capture. Error: %d"), Result);
+					UE_LOGF(LogRivermax, Error, "Failed to copy captured buffer to cuda memory. Stopping capture. Error: %d", Result);
 					return false;
 				}
 			}
@@ -310,13 +310,13 @@ namespace UE::RivermaxCore::Private
 				HRESULT QueryResult;
 				if ((QueryResult = NativeD3D12Resource->GetDevice(IID_PPV_ARGS(OwnerDevice.GetInitReference()))) != S_OK)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to get D3D12 device for captured buffer ressource: %d)"), QueryResult);
+					UE_LOGF(LogRivermax, Error, "Failed to get D3D12 device for captured buffer ressource: %d)", QueryResult);
 					return nullptr;
 				}
 
 				if ((QueryResult = OwnerDevice->CreateSharedHandle(NativeD3D12Resource, NULL, GENERIC_ALL, NULL, &D3D12BufferHandle)) != S_OK)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to create shared handle for captured buffer ressource: %d"), QueryResult);
+					UE_LOGF(LogRivermax, Error, "Failed to create shared handle for captured buffer ressource: %d", QueryResult);
 					return nullptr;
 				}
 
@@ -339,7 +339,7 @@ namespace UE::RivermaxCore::Private
 
 				if (Result != CUDA_SUCCESS)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to import shared buffer. Error: %d"), Result);
+					UE_LOGF(LogRivermax, Error, "Failed to import shared buffer. Error: %d", Result);
 					return nullptr;
 				}
 			}
@@ -354,7 +354,7 @@ namespace UE::RivermaxCore::Private
 				const CUresult Result = FCUDAModule::CUDA().cuExternalMemoryGetMappedBuffer(&NewMemory, MappedExternalMemory, &BufferDescription);
 				if (Result != CUDA_SUCCESS || NewMemory == 0)
 				{
-					UE_LOG(LogRivermax, Error, TEXT("Failed to get shared buffer mapped memory. Error: %d"), Result);
+					UE_LOGF(LogRivermax, Error, "Failed to get shared buffer mapped memory. Error: %d", Result);
 					return nullptr;
 				}
 

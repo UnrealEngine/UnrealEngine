@@ -23,16 +23,16 @@
 // 	  const FName HeadBoneName = TEXT("head");
 // 	  if (!UMetaHumanPerformanceExportUtils::GetBoneGlobalTransform(MetaHumanSkeleton, HeadBoneName, HeadBoneInitialTransform))
 // 	  {
-// 		  UE_LOG(LogTemp, Warning, TEXT("Failed to find bone"));
+// 		  UE_LOGF(LogTemp, Warning, "Failed to find bone");
 // 	  }
 // }
 // else
 // {
-// 	  UE_LOG(LogTemp, Warning, TEXT("Failed to load a MetaHuman plugin skeleton"));
+// 	  UE_LOGF(LogTemp, Warning, "Failed to load a MetaHuman plugin skeleton");
 // }
 // 
-// UE_LOG(LogTemp, Warning, TEXT("%s"), *HeadBoneInitialTransform.GetRotation().ToString());
-// UE_LOG(LogTemp, Warning, TEXT("%s"), *HeadBoneInitialTransform.GetLocation().ToString());
+// UE_LOGF(LogTemp, Warning, "%ls", *HeadBoneInitialTransform.GetRotation().ToString());
+// UE_LOGF(LogTemp, Warning, "%ls", *HeadBoneInitialTransform.GetLocation().ToString());
 
 static FVector HeadBonePosition = FVector(0.000469, 0.133260, 143.358240);
 static FQuat HeadBoneRotation = FQuat(0.000000211, 0.707103276, 0.000000083, -0.707110286);

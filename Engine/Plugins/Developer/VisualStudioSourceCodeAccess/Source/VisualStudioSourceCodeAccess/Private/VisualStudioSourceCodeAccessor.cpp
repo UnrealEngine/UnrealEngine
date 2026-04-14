@@ -71,7 +71,7 @@ public:
 	FCoInitializeScope()
 	{
 		bInitialized = FWindowsPlatformMisc::CoInitialize();
-		UE_CLOG(!bInitialized, LogVSAccessor, Error, TEXT("ERROR - Could not initialize COM library!"));
+		UE_CLOGF(!bInitialized, LogVSAccessor, Error, "ERROR - Could not initialize COM library!");
 	}
 
 	~FCoInitializeScope()
@@ -267,23 +267,23 @@ TArray<FString> RetrieveOpenedVisualStudioSolutionsViaDTE(const TArray<FVisualSt
 								}
 								else
 								{
-									UE_LOG(LogVSAccessor, Log, TEXT("Visual Studio is open but could not be queried - it may still be initializing or blocked by a modal operation"));
+									UE_LOGF(LogVSAccessor, Log, "Visual Studio is open but could not be queried - it may still be initializing or blocked by a modal operation");
 								}
 							}
 							else
 							{
-								UE_LOG(LogVSAccessor, Warning, TEXT("Could not get DTE interface from returned Visual Studio instance"));
+								UE_LOGF(LogVSAccessor, Warning, "Could not get DTE interface from returned Visual Studio instance");
 							}
 						}
 						else
 						{
-							UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't get Visual Studio COM object"));
+							UE_LOGF(LogVSAccessor, Warning, "Couldn't get Visual Studio COM object");
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't get display name"));
+					UE_LOGF(LogVSAccessor, Warning, "Couldn't get display name");
 				}
 				BindContext->Release();
 				CurrentMoniker->Release();
@@ -292,13 +292,13 @@ TArray<FString> RetrieveOpenedVisualStudioSolutionsViaDTE(const TArray<FVisualSt
 		}
 		else
 		{
-			UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't enumerate ROT table"));
+			UE_LOGF(LogVSAccessor, Warning, "Couldn't enumerate ROT table");
 		}
 		RunningObjectTable->Release();
 	}
 	else
 	{
-		UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't get ROT table"));
+		UE_LOGF(LogVSAccessor, Warning, "Couldn't get ROT table");
 	}
 
 	return OpenedSolutions;
@@ -354,26 +354,26 @@ EAccessVisualStudioResult AccessVisualStudioViaDTE(TComPtr<EnvDTE::_DTE>& OutDTE
 								}
 								else
 								{
-									UE_LOG(LogVSAccessor, Log, TEXT("Visual Studio is open but could not be queried - it may still be initializing or blocked by a modal operation"));
+									UE_LOGF(LogVSAccessor, Log, "Visual Studio is open but could not be queried - it may still be initializing or blocked by a modal operation");
 									AccessResult = EAccessVisualStudioResult::VSInstanceIsBlocked;
 								}
 							}
 							else
 							{
-								UE_LOG(LogVSAccessor, Warning, TEXT("Could not get DTE interface from returned Visual Studio instance"));
+								UE_LOGF(LogVSAccessor, Warning, "Could not get DTE interface from returned Visual Studio instance");
 								AccessResult = EAccessVisualStudioResult::VSInstanceIsBlocked;
 							}
 						}
 						else
 						{
-							UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't get Visual Studio COM object"));
+							UE_LOGF(LogVSAccessor, Warning, "Couldn't get Visual Studio COM object");
 							AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't get display name"));
+					UE_LOGF(LogVSAccessor, Warning, "Couldn't get display name");
 					AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 				}
 				BindContext->Release();
@@ -383,14 +383,14 @@ EAccessVisualStudioResult AccessVisualStudioViaDTE(TComPtr<EnvDTE::_DTE>& OutDTE
 		}
 		else
 		{
-			UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't enumerate ROT table"));
+			UE_LOGF(LogVSAccessor, Warning, "Couldn't enumerate ROT table");
 			AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 		}
 		RunningObjectTable->Release();
 	}
 	else
 	{
-		UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't get ROT table"));
+		UE_LOGF(LogVSAccessor, Warning, "Couldn't get ROT table");
 		AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 	}
 
@@ -423,7 +423,7 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioSolutionViaDTE()
 			}
 			else
 			{
-				UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't set focus on Visual Studio."));
+				UE_LOGF(LogVSAccessor, Warning, "Couldn't set focus on Visual Studio.");
 			}
 		}
 		break;
@@ -454,7 +454,7 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaDTE(const 
 	FCoInitializeScope CoInitialze;
 	if (!CoInitialze.IsValid())
 	{
-		UE_LOG(LogVSAccessor, Error, TEXT( "ERROR - Could not initialize COM library!" ));
+		UE_LOGF(LogVSAccessor, Error, "ERROR - Could not initialize COM library!");
 		return false;
 	}
 	
@@ -524,7 +524,7 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaDTE(const 
 								{
 									if (RetryCount == 0)
 									{
-										UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't goto line number '%i' in '%s'."), Request.LineNumber, *Request.FullPath);
+										UE_LOGF(LogVSAccessor, Warning, "Couldn't goto line number '%i' in '%ls'.", Request.LineNumber, *Request.FullPath);
 									}
 									else
 									{
@@ -538,13 +538,13 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaDTE(const 
 							{
 								if (!SUCCEEDED(Selection->GotoLine(Request.LineNumber, VARIANT_TRUE)))
 								{
-									UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't goto column number '%i' of line '%i' in '%s'."), Request.ColumnNumber, Request.LineNumber, *Request.FullPath);
+									UE_LOGF(LogVSAccessor, Warning, "Couldn't goto column number '%i' of line '%i' in '%ls'.", Request.ColumnNumber, Request.LineNumber, *Request.FullPath);
 								}
 							}
 						}
 						else
 						{
-							UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't open file '%s'."), *Request.FullPath);
+							UE_LOGF(LogVSAccessor, Warning, "Couldn't open file '%ls'.", *Request.FullPath);
 						}
 					}
 
@@ -552,13 +552,13 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaDTE(const 
 				}
 				else
 				{
-					UE_LOG(LogVSAccessor, Log, TEXT("Couldn't get item operations. Visual Studio may still be initializing."));
+					UE_LOGF(LogVSAccessor, Log, "Couldn't get item operations. Visual Studio may still be initializing.");
 					bDefer = true;
 				}
 			}
 			else
 			{
-				UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't set focus on Visual Studio."));
+				UE_LOGF(LogVSAccessor, Warning, "Couldn't set focus on Visual Studio.");
 			}
 		}
 		break;
@@ -626,7 +626,7 @@ bool FVisualStudioSourceCodeAccessor::OpenVisualStudioFilesInternalViaDTE(const 
 		}
 		else if ( !bSuccess )
 		{
-			UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access Visual Studio"));
+			UE_LOGF(LogVSAccessor, Warning, "Couldn't access Visual Studio");
 		}
 	}
 
@@ -657,12 +657,12 @@ bool FVisualStudioSourceCodeAccessor::SaveAllOpenDocuments() const
 		}
 		else
 		{
-			UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't save all documents"));
+			UE_LOGF(LogVSAccessor, Warning, "Couldn't save all documents");
 		}
 	}
 	else
 	{
-		UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access Visual Studio"));
+		UE_LOGF(LogVSAccessor, Warning, "Couldn't access Visual Studio");
 	}
 
 	return bSuccess;
@@ -858,20 +858,20 @@ TArray<FString> RetrieveOpenedVisualStudioSolutionsViaProcess(const TArray<FVisu
 							}
 							else
 							{
-								UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access module information"));
+								UE_LOGF(LogVSAccessor, Warning, "Couldn't access module information");
 							}
 						}
 					}
 					else
 					{
-						UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access module table"));
+						UE_LOGF(LogVSAccessor, Warning, "Couldn't access module table");
 					}
 
 					::CloseHandle(hModuleSnap);
 				}
 				else
 				{
-					UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access module table"));
+					UE_LOGF(LogVSAccessor, Warning, "Couldn't access module table");
 				}
 			}
 		}
@@ -880,7 +880,7 @@ TArray<FString> RetrieveOpenedVisualStudioSolutionsViaProcess(const TArray<FVisu
 	}
 	else
 	{
-		UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access process table"));
+		UE_LOGF(LogVSAccessor, Warning, "Couldn't access process table");
 	}
 
 	return OpenedSolutions;
@@ -933,14 +933,14 @@ EAccessVisualStudioResult AccessVisualStudioViaProcess(::DWORD& OutProcessID, FS
 							}
 							else
 							{
-								UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access module information"));
+								UE_LOGF(LogVSAccessor, Warning, "Couldn't access module information");
 								AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 							}
 						}
 					}
 					else
 					{
-						UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access module table"));
+						UE_LOGF(LogVSAccessor, Warning, "Couldn't access module table");
 						AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 					}
 
@@ -948,7 +948,7 @@ EAccessVisualStudioResult AccessVisualStudioViaProcess(::DWORD& OutProcessID, FS
 				}
 				else
 				{
-					UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access module table"));
+					UE_LOGF(LogVSAccessor, Warning, "Couldn't access module table");
 					AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 				}
 			}
@@ -958,7 +958,7 @@ EAccessVisualStudioResult AccessVisualStudioViaProcess(::DWORD& OutProcessID, FS
 	}
 	else
 	{
-		UE_LOG(LogVSAccessor, Warning, TEXT("Couldn't access process table"));
+		UE_LOGF(LogVSAccessor, Warning, "Couldn't access process table");
 		AccessResult = EAccessVisualStudioResult::VSInstanceUnknown;
 	}
 
@@ -1311,7 +1311,7 @@ bool FVisualStudioSourceCodeAccessor::AddSourceFiles(const TArray<FString>& Abso
 			// Failed to find the module for this source file?
 			if (!LastSourceFilesModule)
 			{
-				UE_LOG(LogVSAccessor, Warning, TEXT("Cannot add source file '%s' as it doesn't belong to a known module"), *SourceFile);
+				UE_LOGF(LogVSAccessor, Warning, "Cannot add source file '%ls' as it doesn't belong to a known module", *SourceFile);
 				bSuccess = false;
 			}
 		}
@@ -1410,26 +1410,26 @@ bool FVisualStudioSourceCodeAccessor::AddSourceFiles(const TArray<FString>& Abso
 					}
 					else
 					{
-						UE_LOG(LogVSAccessor, Warning, TEXT("Cannot add source files as we failed to get the parent items container for the '%s' item"), *ModuleBuildFilePath);
+						UE_LOGF(LogVSAccessor, Warning, "Cannot add source files as we failed to get the parent items container for the '%ls' item", *ModuleBuildFilePath);
 						bSuccess = false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogVSAccessor, Warning, TEXT("Cannot add source files as we failed to find '%s' in the solution"), *ModuleBuildFilePath);
+					UE_LOGF(LogVSAccessor, Warning, "Cannot add source files as we failed to find '%ls' in the solution", *ModuleBuildFilePath);
 					bSuccess = false;
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogVSAccessor, Warning, TEXT("Cannot add source files as Visual Studio failed to return a solution when queried"));
+			UE_LOGF(LogVSAccessor, Warning, "Cannot add source files as Visual Studio failed to return a solution when queried");
 			bSuccess = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogVSAccessor, Verbose, TEXT("Cannot add source files as Visual Studio is either not open or not responding"));
+		UE_LOGF(LogVSAccessor, Verbose, "Cannot add source files as Visual Studio is either not open or not responding");
 		bSuccess = false;
 	}
 #endif
@@ -1527,7 +1527,7 @@ void FVisualStudioSourceCodeAccessor::AddVisualStudioVersionUsingVisualStudioSet
 	HRESULT Result = CoCreateInstance(__uuidof(SetupConfiguration), nullptr, CLSCTX_ALL, __uuidof(ISetupConfiguration2), (LPVOID*)&Query);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVSAccessor, Display, TEXT("Unable to create Visual Studio setup instance: %08x"), Result);
+		UE_LOGF(LogVSAccessor, Display, "Unable to create Visual Studio setup instance: %08x", Result);
 		return;
 	}
 
@@ -1536,7 +1536,7 @@ void FVisualStudioSourceCodeAccessor::AddVisualStudioVersionUsingVisualStudioSet
 	Result = Query->EnumAllInstances(&EnumSetupInstances);
 	if (FAILED(Result))
 	{
-		UE_LOG(LogVSAccessor, Warning, TEXT("Unable to query Visual Studio setup instances: %08x"), Result);
+		UE_LOGF(LogVSAccessor, Warning, "Unable to query Visual Studio setup instances: %08x", Result);
 		return;
 	}
 

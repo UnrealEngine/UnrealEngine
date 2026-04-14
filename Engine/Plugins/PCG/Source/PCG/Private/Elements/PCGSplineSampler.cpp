@@ -1466,7 +1466,7 @@ void UPCGSplineSamplerSettings::ApplyDeprecation(UPCGNode* InOutNode)
 	
 	if (DataVersion < FPCGCustomVersion::SplineSamplerBoundedByDefault)
 	{
-		UE_LOG(LogPCG, Log, TEXT("Spline Sampler node migrated from an older version. Defaulting to 'Unbounded' to match previous behavior."));
+		UE_LOGF(LogPCG, Log, "Spline Sampler node migrated from an older version. Defaulting to 'Unbounded' to match previous behavior.");
 		SamplerParams.bUnbounded = true;
 	}
 	

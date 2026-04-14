@@ -155,7 +155,7 @@ void FPhysicsAssetDataflowState::DebugLog() const
 			continue;
 		}
 
-		UE_LOG(LogTemp, Warning, TEXT("Body: %s"), *Setup->GetName());
+		UE_LOGF(LogTemp, Warning, "Body: %ls", *Setup->GetName());
 	}
 
 	for(const UPhysicsConstraintTemplate* Constraint : Constraints)
@@ -165,7 +165,7 @@ void FPhysicsAssetDataflowState::DebugLog() const
 			continue;
 		}
 
-		UE_LOG(LogTemp, Warning, TEXT("Constraint: %s"), *Constraint->GetName());
+		UE_LOGF(LogTemp, Warning, "Constraint: %ls", *Constraint->GetName());
 	}
 }
 

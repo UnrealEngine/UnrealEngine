@@ -420,8 +420,8 @@ namespace BuildPatchServices
 
 		if (!bTagsAreValid)
 		{
-			UE_LOG(LogPackageChunkData, Error, TEXT("The provided tags were invalid for the %s: %s"), *BuildType, *FString::Join(UnknownManifestTags, TEXT(",")));
-			UE_LOG(LogPackageChunkData, Error, TEXT("Valid tags for the %s are: %s"), *BuildType, *FString::Join(ValidTagSet.Array(), TEXT(",")));
+			UE_LOGF(LogPackageChunkData, Error, "The provided tags were invalid for the %ls: %ls", *BuildType, *FString::Join(UnknownManifestTags, TEXT(",")));
+			UE_LOGF(LogPackageChunkData, Error, "Valid tags for the %ls are: %ls", *BuildType, *FString::Join(ValidTagSet.Array(), TEXT(",")));
 		}
 
 		return bTagsAreValid;

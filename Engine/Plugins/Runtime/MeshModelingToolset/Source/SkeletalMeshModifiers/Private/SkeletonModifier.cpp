@@ -82,7 +82,7 @@ namespace USkeletonModifierLocals
 				// If parents are not named the same, fail.
 				if( ReferenceSkeleton.GetBoneName(ParentSkeletonBoneIndex) != InRefSkeleton.GetBoneName(ParentOtherBoneIndex) )
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("%s : Hierarchy does not match %s - %s."), *ReferenceSkeleton.GetBoneName(SkeletonBoneIndex).ToString(), *ReferenceSkeleton.GetBoneName(ParentSkeletonBoneIndex).ToString(), *InRefSkeleton.GetBoneName(ParentOtherBoneIndex).ToString());
+					UE_LOGF(LogAnimation, Warning, "%ls : Hierarchy does not match %ls - %ls.", *ReferenceSkeleton.GetBoneName(SkeletonBoneIndex).ToString(), *ReferenceSkeleton.GetBoneName(ParentSkeletonBoneIndex).ToString(), *InRefSkeleton.GetBoneName(ParentOtherBoneIndex).ToString());
 					return false;
 				}
 
@@ -114,7 +114,7 @@ namespace USkeletonModifierLocals
 					// follow the parent chain to verify the chain is same
 					if(bDoParentChainCheck && !DoesParentChainMatch(SkeletonBoneIndex, InRefSkeleton))
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("%s : Hierarchy does not match."), *OtherBoneName.ToString());
+						UE_LOGF(LogAnimation, Warning, "%ls : Hierarchy does not match.", *OtherBoneName.ToString());
 						return false;
 					}
 				}
@@ -147,14 +147,14 @@ namespace USkeletonModifierLocals
 					// still no match, return false, no parent to look for
 					if( SkeletonBoneIndex == INDEX_NONE )
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("%s : Missing joint on skeleton. Make sure to assign to the skeleton."), *OtherBoneName.ToString());
+						UE_LOGF(LogAnimation, Warning, "%ls : Missing joint on skeleton. Make sure to assign to the skeleton.", *OtherBoneName.ToString());
 						return false;
 					}
 
 					// second follow the parent chain to verify the chain is same
 					if (bDoParentChainCheck && !DoesParentChainMatch(SkeletonBoneIndex, InRefSkeleton))
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("%s : Hierarchy does not match."), *OtherBoneName.ToString());
+						UE_LOGF(LogAnimation, Warning, "%ls : Hierarchy does not match.", *OtherBoneName.ToString());
 						return false;
 					}
 				}
@@ -385,21 +385,21 @@ bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 	// validate supplied skeletal mesh exists
 	if (!InSkeletalMesh)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier: No skeletal mesh supplied to load."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: No skeletal mesh supplied to load.");
 		return false;
 	}
 
 	const USkeleton* Skeleton = InSkeletalMesh->GetSkeleton();
 	if (!Skeleton)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier: Skeletal Mesh supplied has no skeleton."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: Skeletal Mesh supplied has no skeleton.");
 		return false;
 	}
 
 	// verify user is not trying to modify one of the core engine assets
 	if (InSkeletalMesh->GetPathName().StartsWith(TEXT("/Engine/")))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier: Cannot modify built-in engine asset."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: Cannot modify built-in engine asset.");
 		return false;
 	}
 	
@@ -412,7 +412,7 @@ bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 	
 	if (MeshDescription->IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier: mesh description is emtpy."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: mesh description is emtpy.");
 		return false;
 	}
 
@@ -581,7 +581,7 @@ bool USkeletonModifier::CommitSkeletonToDynamicMesh()
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier - Commit: Invalid bone index provided (%d); falling back to 0 as bone index."), BoneIndex);
+							UE_LOGF(LogAnimation, Warning, "Skeleton Modifier - Commit: Invalid bone index provided (%d); falling back to 0 as bone index.", BoneIndex);
 						}
 
 						if (NewBoneIndex != INDEX_NONE)
@@ -615,7 +615,7 @@ bool USkeletonModifier::IsReferenceSkeletonValid(const bool bLog) const
 	{
 		if(bLog)
 		{
-			UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier: No valid reference skeleton provided."));
+			UE_LOGF(LogAnimation, Error, "Skeleton Modifier: No valid reference skeleton provided.");
 		}
 		return false;		
 	}
@@ -820,7 +820,7 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 {
 	if (!SkeletalMesh.IsValid() || !ReferenceSkeleton || !MeshDescription)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier: No mesh loaded. Cannot apply skeleton edits."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier: No mesh loaded. Cannot apply skeleton edits.");
 		return false;
 	}
 
@@ -830,7 +830,7 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	const ESkeletalMeshModificationType Modifications = PreCommitSkeletalMesh();
 	if (Modifications == ESkeletalMeshModificationType::None)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: No modification needed."));
+		UE_LOGF(LogAnimation, Warning, "Skeleton Modifier: No modification needed.");
 		return false;
 	}
 
@@ -838,7 +838,7 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 	ESkeletonModificationType SkeletonModifications = PreCommitSkeleton(Modifications);
 	if (SkeletonModifications == ESkeletonModificationType::Cancel)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: Skeleton can't be modified."));
+		UE_LOGF(LogAnimation, Warning, "Skeleton Modifier: Skeleton can't be modified.");
 		return false;
 	}
 
@@ -851,7 +851,7 @@ bool USkeletonModifier::CommitSkeletonToSkeletalMesh()
 		USkeleton* NewSkeleton = SavedObjects.IsEmpty() ? nullptr : Cast<USkeleton>(SavedObjects[0]);
 		if (!NewSkeleton)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: Skeleton can't be duplicated."));
+			UE_LOGF(LogAnimation, Warning, "Skeleton Modifier: Skeleton can't be duplicated.");
 			return false;
 		}
 
@@ -1044,7 +1044,7 @@ void USkeletonModifier::CommitChangesToMeshDescription(const ESkeletalMeshModifi
 							}
 							else
 							{
-								UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier - Commit: Invalid bone index provided (%d); falling back to 0 as bone index."), BoneIndex);
+								UE_LOGF(LogAnimation, Warning, "Skeleton Modifier - Commit: Invalid bone index provided (%d); falling back to 0 as bone index.", BoneIndex);
 							}
 
 							if (NewBoneIndex != INDEX_NONE)
@@ -1122,7 +1122,7 @@ void USkeletonModifier::EnsureSingleRoot()
 		{
 			for (const FName& BoneName: BonesToParent)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Skeleton Modifier: %s will be parented to the root bone before commiting."), *BoneName.ToString());
+				UE_LOGF(LogAnimation, Warning, "Skeleton Modifier: %ls will be parented to the root bone before commiting.", *BoneName.ToString());
 			}
 			ParentBones(BonesToParent, {BoneInfos[0].Name});
 		}
@@ -1198,7 +1198,7 @@ void USkeletonModifier::NotifyFromSkeletonChanges() const
 			const FString TagValue = AssetData.GetTagValueRef<FString>(Tag);
 			if (TagValue == SkeletonPath)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("%s references that skeleton."), *AssetData.GetExportTextName());
+				UE_LOGF(LogAnimation, Warning, "%ls references that skeleton.", *AssetData.GetExportTextName());
 			}
 		}
 	}
@@ -1208,7 +1208,7 @@ bool USkeletonModifier::AddBone(const FName InBoneName, const FName InParentName
 {
 	if (InBoneName == NAME_None)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Add: Cannot add bone with no name."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Add: Cannot add bone with no name.");
 		return false;
 	}
 	
@@ -1226,7 +1226,7 @@ bool USkeletonModifier::AddBones(
 	const int32 NumBonesToAdd = InBoneNames.Num();
 	if (NumBonesToAdd == 0)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Add: The provided bone names array is empty."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Add: The provided bone names array is empty.");
 		return false;
 	}
 	
@@ -1276,7 +1276,7 @@ bool USkeletonModifier::AddBones(
 
 	if (BonesToAdd.IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Add: None of the provided names is avalable to be added."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Add: None of the provided names is avalable to be added.");
 		return false;
 	}
 
@@ -1311,7 +1311,7 @@ bool USkeletonModifier::MirrorBone(const FName InBoneName, const FMirrorOptions&
 {
 	if (InBoneName == NAME_None)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Mirror: Cannot mirror bone with no name."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Mirror: Cannot mirror bone with no name.");
 		return false;
 	}
 	
@@ -1331,7 +1331,7 @@ bool USkeletonModifier::MirrorBones(const TArray<FName>& InBonesName, const FMir
 	const int32 NumBonesToMirror = BonesToMirror.Num();
 	if (NumBonesToMirror == 0)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Mirror: None of the provided names has been found."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Mirror: None of the provided names has been found.");
 		return false;
 	}
 
@@ -1342,7 +1342,7 @@ bool USkeletonModifier::MirrorBones(const TArray<FName>& InBonesName, const FMir
 	TArray<int32> MirroredBones; GetMirroredBones(BonesToMirror, MirroredNames, MirroredBones);
 	if (MirroredBones.Num() != NumBonesToMirror)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Mirror: Couldn't find mirrored bones."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Mirror: Couldn't find mirrored bones.");
 		return false;
 	}
 
@@ -1623,7 +1623,7 @@ bool USkeletonModifier::SetBoneTransform( const FName InBoneName, const FTransfo
 {
 	if (InBoneName == NAME_None)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Move: Cannot move bone with no name."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Move: Cannot move bone with no name.");
 		return false;
 	}
 	
@@ -1641,7 +1641,7 @@ bool USkeletonModifier::SetBonesTransforms(
 	const int32 NumBonesToMove = InBoneNames.Num();
 	if (NumBonesToMove == 0 || NumBonesToMove != InNewTransforms.Num())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Move: Discrepancy between bones and transforms (%d / %d)."), NumBonesToMove, InNewTransforms.Num());
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Move: Discrepancy between bones and transforms (%d / %d).", NumBonesToMove, InNewTransforms.Num());
 		return false;
 	}
 	
@@ -1661,7 +1661,7 @@ bool USkeletonModifier::SetBonesTransforms(
 
 	if (BoneIndices.IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Move: None of the provided bones has been found."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Move: None of the provided bones has been found.");
 		return false;
 	}
 
@@ -1736,7 +1736,7 @@ bool USkeletonModifier::RemoveBone(const FName InBoneName, const bool bRemoveChi
 {
 	if (InBoneName == NAME_None)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Remove: Cannot remove bone with no name."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Remove: Cannot remove bone with no name.");
 		return false;
 	}
 	
@@ -1752,7 +1752,7 @@ bool USkeletonModifier::RemoveBones(const TArray<FName>& InBoneNames, const bool
 
 	if (InBoneNames.IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Remove: No bone provided."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Remove: No bone provided.");
 		return false;
 	}
 	
@@ -1805,7 +1805,7 @@ bool USkeletonModifier::RemoveBones(const TArray<FName>& InBoneNames, const bool
 
 	if (InfosBeforeRemoval.Num() == ReferenceSkeleton->GetRawRefBoneInfo().Num())
 	{ // no bone has been removed
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Remove: No bone has been removed."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Remove: No bone has been removed.");
 		return false;
 	}
 	
@@ -1822,7 +1822,7 @@ bool USkeletonModifier::RenameBone(const FName InOldBoneName, const FName InNewB
 {
 	if (InOldBoneName == NAME_None || InNewBoneName == NAME_None || InNewBoneName == InOldBoneName)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Rename: cannot rename %s with %s."), *InOldBoneName.ToString(), *InNewBoneName.ToString());
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Rename: cannot rename %ls with %ls.", *InOldBoneName.ToString(), *InNewBoneName.ToString());
 		return false;
 	}
 	
@@ -1838,7 +1838,7 @@ bool USkeletonModifier::RenameBones(const TArray<FName>& InOldBoneNames, const T
 	
 	if (InOldBoneNames.IsEmpty() || InNewBoneNames.Num() != InOldBoneNames.Num())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Rename: Discrepancy between old and new names (%d / %d)."), InOldBoneNames.Num(), InNewBoneNames.Num());
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Rename: Discrepancy between old and new names (%d / %d).", InOldBoneNames.Num(), InNewBoneNames.Num());
 		return false;
 	}
 
@@ -1870,7 +1870,7 @@ bool USkeletonModifier::ParentBone(const FName InBoneName, const FName InParentN
 {
 	if (InBoneName == NAME_None)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Parent: Cannot parent a bone with no name."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Parent: Cannot parent a bone with no name.");
 		return false;
 	}
 	
@@ -1886,7 +1886,7 @@ bool USkeletonModifier::ParentBones(const TArray<FName>& InBoneNames, const TArr
 	
 	if (InBoneNames.IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Parent: No bone provided."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Parent: No bone provided.");
 		return false;
 	}
 
@@ -1935,7 +1935,7 @@ bool USkeletonModifier::OrientBone(const FName InBoneName, const FOrientOptions&
 {
 	if (InBoneName == NAME_None)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Orient: Cannot orient a bone with no name."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Orient: Cannot orient a bone with no name.");
 		return false;
 	}
 	
@@ -1951,7 +1951,7 @@ bool USkeletonModifier::OrientBones(const TArray<FName>& InBoneNames, const FOri
 	
 	if (InBoneNames.IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Orient: No bone provided."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Orient: No bone provided.");
 		return false;
 	}
 
@@ -1960,7 +1960,7 @@ bool USkeletonModifier::OrientBones(const TArray<FName>& InBoneNames, const FOri
 	const int32 NumBonesToOrient = BonesToOrient.Num();
 	if (NumBonesToOrient == 0)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Orient: None of the provided names has been found."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Orient: None of the provided names has been found.");
 		return false;
 	}
 	
@@ -2034,7 +2034,7 @@ bool USkeletonModifier::OrientBones(const TArray<FName>& InBoneNames, const FOri
 
 	if (BonesToAlign.IsEmpty())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Skeleton Modifier - Orient: No bone to orient."));
+		UE_LOGF(LogAnimation, Error, "Skeleton Modifier - Orient: No bone to orient.");
 		return false;
 	}
 

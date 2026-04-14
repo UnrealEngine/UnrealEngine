@@ -29,26 +29,26 @@ bool FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 	// Cluster mode only
 	if (IDisplayCluster::Get().GetOperationMode() != EDisplayClusterOperationMode::Cluster)
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Media synchronization is available in cluster mode only"), *MediaId);
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Media synchronization is available in cluster mode only", *MediaId);
 		return false;
 	}
 
 	// Nothing to do if already running
 	if (bIsRunning)
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Synchronization is on already"), *MediaId);
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Synchronization is on already", *MediaId);
 		return true;
 	}
 
 	if (!MediaCapture)
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Invalid capture device (nullptr)"), *MediaId);
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Invalid capture device (nullptr)", *MediaId);
 		return false;
 	}
 
 	if (!IsCaptureTypeSupported(MediaCapture))
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Synchronization of media capture '%s' is not supported by this sync policy"), *MediaId, *MediaCapture->GetName());
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Synchronization of media capture '%ls' is not supported by this sync policy", *MediaId, *MediaCapture->GetName());
 		return false;
 	}
 
@@ -59,7 +59,7 @@ bool FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 	// Initialize dynamic barrier first
 	if (!InitializeBarrier(MediaId))
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Couldn't initialize barrier client"), *MediaId);
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Couldn't initialize barrier client", *MediaId);
 		return false;
 	}
 
@@ -125,7 +125,7 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 	// Sync on the barrier if everything is good
 	if (bIsRunning && EthernetBarrierClient)
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Synchronizing caller '%s' at the barrier '%s'"), *GetMediaDeviceId(), *ThreadMarker, *BarrierId);
+		UE_LOGF(LogDisplayClusterMediaSync, Verbose, "'%ls': Synchronizing caller '%ls' at the barrier '%ls'", *GetMediaDeviceId(), *ThreadMarker, *BarrierId);
 		EthernetBarrierClient->Synchronize(BarrierId, ThreadMarker);
 	}
 }
@@ -134,7 +134,7 @@ bool FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 {
 	if (MediaId.IsEmpty())
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Wrong MediaId"), *MediaId);
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Wrong MediaId", *MediaId);
 		return false;
 	}
 
@@ -142,7 +142,7 @@ bool FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 	EthernetBarrierClient = IDisplayCluster::Get().GetClusterMgr()->CreateGenericBarriersClient();
 	if (!EthernetBarrierClient)
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Couldn't get generic barriers API"), *MediaId);
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Couldn't get generic barriers API", *MediaId);
 		return false;
 	}
 
@@ -156,7 +156,7 @@ bool FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 	// Create sync barrier
 	if (!EthernetBarrierClient->CreateBarrier(BarrierId, NodeToSyncCallers, BarrierTimeoutMs))
 	{
-		UE_LOG(LogDisplayClusterMediaSync, Warning, TEXT("'%s': Couldn't create barrier '%s'"), *MediaId, *BarrierId);
+		UE_LOGF(LogDisplayClusterMediaSync, Warning, "'%ls': Couldn't create barrier '%ls'", *MediaId, *BarrierId);
 		EthernetBarrierClient.Reset();
 		return false;
 	}
@@ -195,7 +195,7 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 {
 	OutNodeToSyncCallers.Empty();
 
-	UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("'%s': Generating sync caller mappings for barrier '%s'..."), *GetMediaDeviceId(), *BarrierId);
+	UE_LOGF(LogDisplayClusterMediaSync, Verbose, "'%ls': Generating sync caller mappings for barrier '%ls'...", *GetMediaDeviceId(), *BarrierId);
 
 	// Get active DCRA
 	if (const ADisplayClusterRootActor* const RootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor())
@@ -383,13 +383,13 @@ void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::
 			LogMsg += TEXT("\n");
 		}
 
-		UE_LOG(LogDisplayClusterMediaSync, Verbose, TEXT("%s"), *LogMsg);
+		UE_LOGF(LogDisplayClusterMediaSync, Verbose, "%ls", *LogMsg);
 	}
 }
 
 void FDisplayClusterMediaOutputSynchronizationPolicyEthernetBarrierBaseHandler::ProcessMediaSynchronizationCallback()
 {
-	UE_LOG(LogDisplayClusterMediaSync, VeryVerbose, TEXT("'%s': Synchronizing capture..."), *GetMediaDeviceId());
+	UE_LOGF(LogDisplayClusterMediaSync, VeryVerbose, "'%ls': Synchronizing capture...", *GetMediaDeviceId());
 
 	// Pass to the policy implementations
 	Synchronize();

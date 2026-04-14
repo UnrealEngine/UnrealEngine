@@ -104,7 +104,7 @@ namespace BlackmagicCustomTimeStepHelpers
 
 			if (bEnableOverrunDetection && bIsPreviousSyncCountValid && SyncCountDelta != ExpectedSyncCountDelta)
 			{
-				UE_LOG(LogBlackmagicMedia, Warning, TEXT("The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) was dropped."), SyncCountDelta - ExpectedSyncCountDelta);
+				UE_LOGF(LogBlackmagicMedia, Warning, "The Engine couldn't run fast enough to keep up with the CustomTimeStep Sync. '%d' frame(s) was dropped.", SyncCountDelta - ExpectedSyncCountDelta);
 			}
 
 			bIsPreviousSyncCountValid = true;
@@ -201,7 +201,7 @@ namespace BlackmagicCustomTimeStepHelpers
 			}
 			else
 			{
-				UE_LOG(LogBlackmagicMedia, Error, TEXT("The video format changed."));
+				UE_LOGF(LogBlackmagicMedia, Error, "The video format changed.");
 				State = ECustomTimeStepSynchronizationState::Error;
 			}
 
@@ -262,7 +262,7 @@ bool UBlackmagicCustomTimeStep::Initialize(class UEngine* InEngine)
 {
 	if (!MediaConfiguration.IsValid())
 	{
-		UE_LOG(LogBlackmagicMedia, Warning, TEXT("The configuration of '%s' is not valid."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Warning, "The configuration of '%ls' is not valid.", *GetName());
 		return false;
 	}
 
@@ -270,7 +270,7 @@ bool UBlackmagicCustomTimeStep::Initialize(class UEngine* InEngine)
 	
 	if (!IBlackmagicMediaModule::Get().IsInitialized())
 	{
-		UE_LOG(LogBlackmagicMedia, Error, TEXT("The CustomTimeStep '%s' can't be initialized. Blackmagic is not initialized on your machine."), *GetName());
+		UE_LOGF(LogBlackmagicMedia, Error, "The CustomTimeStep '%ls' can't be initialized. Blackmagic is not initialized on your machine.", *GetName());
 		return false;
 	}
 
@@ -330,7 +330,7 @@ bool UBlackmagicCustomTimeStep::UpdateTimeStep(class UEngine* InEngine)
 			bool bLockToVsync = CVar->GetValueOnGameThread() != 0;
 			if (bLockToVsync)
 			{
-				UE_LOG(LogBlackmagicMedia, Warning, TEXT("The Engine is using VSync and may break the 'genlock'"));
+				UE_LOGF(LogBlackmagicMedia, Warning, "The Engine is using VSync and may break the 'genlock'");
 				bWarnedAboutVSync = true;
 			}
 		}

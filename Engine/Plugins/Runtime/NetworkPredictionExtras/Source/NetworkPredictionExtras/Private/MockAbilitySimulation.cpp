@@ -167,7 +167,7 @@ void FMockAbilitySimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 		// Invoke a cue to telegraph where the blink will land. This is making the assumption the handler wouldn't either want to or be able to derive the blink destination from the current state alone
 		// The randomValue being calculated here is purposefully to cause mis prediction of the cue, so that we can demonstrate rollback -> resimulate can do the correction seemlessly
 		
-		UE_LOG(LogNetworkPrediction, Warning, TEXT("Invoking FMockAbilityBlinkActivateCue from sim"));
+		UE_LOGF(LogNetworkPrediction, Warning, "Invoking FMockAbilityBlinkActivateCue from sim");
 		Output.CueDispatch.Invoke<FMockAbilityBlinkActivateCue>( GetBlinkDestination(), FMath::Rand() % 255 );
 	}
 	
@@ -209,7 +209,7 @@ void FMockAbilitySimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 				// Invoke a NetCue for the blink. This is essentially capturing the start/end location so that all receivers of the event
 				// get the exact coordinates (maybe overkill in practice but key is that we have data that we want to pass out via an event)
 				
-				//UE_LOG(LogNetworkPrediction, Warning, TEXT("Invoking FMockAbilityBlinkCue from sim. %s - %s (LocalSync.Location: %s) "), *Input.Sync->Location.ToString(), *DestLocation.ToString(), *LocalSync.Location.ToString());
+				//UE_LOGF(LogNetworkPrediction, Warning, "Invoking FMockAbilityBlinkCue from sim. %ls - %ls (LocalSync.Location: %ls) ", *Input.Sync->Location.ToString(), *DestLocation.ToString(), *LocalSync.Location.ToString());
 				//UE_VLOG(OwningActor, LogNetworkPrediction, Log, TEXT("Invoking FMockAbilityBlinkCue from sim. %s - %s (LocalSync.Location: %s) "), *Input.Sync->Location.ToString(), *DestLocation.ToString(), *LocalSync.Location.ToString());
 
 				switch (MockAbilityCVars::BlinkCueType()) // Only for dev/testing. Not a normal setup.
@@ -362,7 +362,7 @@ void FMockAbilitySimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 					// Probably need to expand this: "am I allowed to add impulses to this component in this network context"
 					if (HitComponent->IsSimulatingPhysics())
 					{
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("[%d] %s. PhysicsGun Adding Impulses! ImpactPoint: %s"), TimeStep.Frame, UpdatedComponent->GetOwnerRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"), *Hit.ImpactPoint.ToString());
+						UE_LOGF(LogNetworkPrediction, Warning, "[%d] %ls. PhysicsGun Adding Impulses! ImpactPoint: %ls", TimeStep.Frame, UpdatedComponent->GetOwnerRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"), *Hit.ImpactPoint.ToString());
 						HitComponent->AddImpulseAtLocation(Hit.ImpactNormal * Strength, Hit.ImpactPoint);
 					}
 
@@ -403,7 +403,7 @@ void FMockAbilitySimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 					// Probably need to expand this: "am I allowed to add impulses to this component in this network context"
 					if (HitComponent->IsSimulatingPhysics())
 					{
-						UE_LOG(LogNetworkPrediction, Warning, TEXT("[%d] %s. PhysicsGun Adding Impulses! ImpactPoint: %s"), TimeStep.Frame, UpdatedComponent->GetOwnerRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"), *Hit.ImpactPoint.ToString());
+						UE_LOGF(LogNetworkPrediction, Warning, "[%d] %ls. PhysicsGun Adding Impulses! ImpactPoint: %ls", TimeStep.Frame, UpdatedComponent->GetOwnerRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"), *Hit.ImpactPoint.ToString());
 						HitComponent->AddImpulseAtLocation(Hit.ImpactNormal * Strength, Hit.ImpactPoint);
 					}
 
@@ -432,7 +432,7 @@ void FMockAbilitySimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 		{
 			for (UPrimitiveComponent* HitComponent : OutComponents)
 			{
-				UE_LOG(LogNetworkPrediction, Warning, TEXT("Hit: %s"), *GetPathNameSafe(HitComponent));
+				UE_LOGF(LogNetworkPrediction, Warning, "Hit: %ls", *GetPathNameSafe(HitComponent));
 				HitComponent->AddRadialForce(SpherePosition, SphereRadius, Strength, ERadialImpulseFalloff::RIF_Linear, false);
 			}
 		}
@@ -445,7 +445,7 @@ void FMockAbilitySimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 
 	static FVector Force(0.f, 0.f, 1000.f);
 
-	UE_LOG(LogNetworkPrediction, Warning, TEXT("[%d] Adding Impulses! %s"), TimeStep.Frame, OwningActor->GetLocalRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"));
+	UE_LOGF(LogNetworkPrediction, Warning, "[%d] Adding Impulses! %ls", TimeStep.Frame, OwningActor->GetLocalRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"));
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{
 		AActor* TestActor = *It;
@@ -453,7 +453,7 @@ void FMockAbilitySimulation::SimulationTick(const FNetSimTimeStep& TimeStep, con
 		{
 			if (Prim->IsAnySimulatingPhysics())
 			{
-				//UE_LOG(LogMockNetworkSim, Warning, TEXT("Adding Impulses! %s  %f / %f"), OwningActor->GetLocalRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"), Prim->GetOwner()->GetActorLocation().Z, PhysVec.Z);
+				//UE_LOGF(LogMockNetworkSim, Warning, "Adding Impulses! %ls  %f / %f", OwningActor->GetLocalRole() == ROLE_Authority ? TEXT("Server") : TEXT("Client"), Prim->GetOwner()->GetActorLocation().Z, PhysVec.Z);
 				Prim->AddImpulse(Force, NAME_None, true);
 			}
 		}
@@ -553,17 +553,17 @@ float UMockFlyingAbilityComponent::GetMaxStamina() const
 void UMockFlyingAbilityComponent::HandleCue(const FMockAbilityBlinkActivateCue& BlinkCue, const FNetSimCueSystemParamemters& SystemParameters)
 {
 	FString RoleStr = GetOwnerRole() == ROLE_Authority ? TEXT("Server") : GetOwnerRole() == ROLE_SimulatedProxy ? TEXT("SP Client") : TEXT("AP Client");
-	UE_LOG(LogNetworkPrediction, Display, TEXT("[%s] BlinkActivatedCue! TimeMS: %d"), *RoleStr, SystemParameters.TimeSinceInvocation);
+	UE_LOGF(LogNetworkPrediction, Display, "[%ls] BlinkActivatedCue! TimeMS: %d", *RoleStr, SystemParameters.TimeSinceInvocation);
 	
 	this->OnBlinkActivateEvent.Broadcast(BlinkCue.Destination, BlinkCue.RandomType, (float)SystemParameters.TimeSinceInvocation / 1000.f);
 	
 	if (SystemParameters.Callbacks)
 	{
-		UE_LOG(LogNetworkPrediction, Display, TEXT("  System Callbacks available!"));
+		UE_LOGF(LogNetworkPrediction, Display, "  System Callbacks available!");
 
 		SystemParameters.Callbacks->OnRollback.AddLambda([RoleStr, this]()
 		{
-			UE_LOG(LogNetworkPrediction, Display, TEXT("  %s BlinkActivatedCue Rollback!"), *RoleStr);
+			UE_LOGF(LogNetworkPrediction, Display, "  %ls BlinkActivatedCue Rollback!", *RoleStr);
 			this->OnBlinkActivateEventRollback.Broadcast();
 		});
 	}
@@ -578,7 +578,7 @@ void UMockFlyingAbilityComponent::HandleCue(const FMockAbilityBlinkCue& BlinkCue
 	FString RoleStr = *UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwnerRole());
 	FVector Delta = GetOwner()->GetActorLocation() - BlinkCue.StopLocation;
 
-	UE_LOG(LogNetworkPrediction, Display, TEXT("[%s] BlinkCue! : <%f, %f, %f> - <%f, %f, %f>. ElapsedTimeMS: %d. Delta: %.3f"), *RoleStr, BlinkCue.StartLocation.X, BlinkCue.StartLocation.Y, BlinkCue.StartLocation.Z,
+	UE_LOGF(LogNetworkPrediction, Display, "[%ls] BlinkCue! : <%f, %f, %f> - <%f, %f, %f>. ElapsedTimeMS: %d. Delta: %.3f", *RoleStr, BlinkCue.StartLocation.X, BlinkCue.StartLocation.Y, BlinkCue.StartLocation.Z,
 		BlinkCue.StopLocation.X, BlinkCue.StopLocation.Y, BlinkCue.StopLocation.Z, SystemParameters.TimeSinceInvocation, Delta.Size()); //*BlinkCue.StartLocation.ToString(), *BlinkCue.StopLocation.ToString());
 
 	// Crude compensation for cue firing in the past (note this is not necessary! Some cues not care and need to see the "full" effect regardless of when it happened)
@@ -587,11 +587,11 @@ void UMockFlyingAbilityComponent::HandleCue(const FMockAbilityBlinkCue& BlinkCue
 
 	if (SystemParameters.Callbacks)
 	{
-		UE_LOG(LogNetworkPrediction, Display, TEXT("  System Callbacks available!"));
+		UE_LOGF(LogNetworkPrediction, Display, "  System Callbacks available!");
 
 		SystemParameters.Callbacks->OnRollback.AddLambda([RoleStr, this]()
 		{
-			UE_LOG(LogNetworkPrediction, Display, TEXT("  %s BlinkCue Rollback!"), *RoleStr);
+			UE_LOGF(LogNetworkPrediction, Display, "  %ls BlinkCue Rollback!", *RoleStr);
 		});
 	}
 }

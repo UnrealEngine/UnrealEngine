@@ -169,7 +169,7 @@ bool ShouldExecute(EChaosPathedMovementExecutionType ExecutionType, AActor* Owne
 
 		if (!bShouldExecute)
 		{
-			UE_LOG(LogChaosMover, Log, TEXT("%s will be ignored, called with ExecutionType = %s, OwnerLocalRole = %s, OwnerRemoteRole = %s, NetMode = %s."),
+			UE_LOGF(LogChaosMover, Log, "%ls will be ignored, called with ExecutionType = %ls, OwnerLocalRole = %ls, OwnerRemoteRole = %ls, NetMode = %ls.",
 				FunctionNameForDebugging,
 				*StaticEnum<EChaosPathedMovementExecutionType>()->GetNameStringByValue((int64)ExecutionType),
 				*StaticEnum<ENetRole>()->GetNameStringByValue((int64)OwnerActor->GetLocalRole()),

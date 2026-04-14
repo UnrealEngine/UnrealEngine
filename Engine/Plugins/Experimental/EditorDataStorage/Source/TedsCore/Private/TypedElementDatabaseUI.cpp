@@ -234,8 +234,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 			}
 		case EPurposeType::UniqueByNameAndColumn:
 			{
-				UE_LOG(LogEditorDataStorageUI, Warning,
-				TEXT("Unable to register widget factory '%s' as purpose '%llu' requires at least one column for matching."), 
+				UE_LOGF(LogEditorDataStorageUI, Warning,
+				"Unable to register widget factory '%ls' as purpose '%llu' requires at least one column for matching.", 
 				*Constructor->GetName(), PurposeRow);
 				return false;
 			}
@@ -247,8 +247,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 		}
 	}
 	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-				TEXT("Unable to register widget factory '%s' as purpose '%llu' isn't registered."), *Constructor->GetName(), PurposeRow);
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
 	return false;
 }
 
@@ -304,8 +304,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(UE::Editor::DataStorage::RowHan
 			}
 		}
 		
-		UE_LOG(LogEditorDataStorageUI, Warning,
-				TEXT("Unable to register widget factory '%s' as purpose '%llu' isn't registered."), *Constructor->GetName(), PurposeRow);
+		UE_LOGF(LogEditorDataStorageUI, Warning,
+				"Unable to register widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
 		return false;
 	}
 	else
@@ -388,8 +388,8 @@ bool UEditorDataStorageUi::RegisterDecoratorWidgetFactory(UE::Editor::DataStorag
 	}
 	else
 	{
-		UE_LOG(LogEditorDataStorageUI, Warning, 
-			TEXT("Unable to register decorator widget factory '%s' as purpose '%llu' isn't registered."), *Constructor->GetName(), PurposeRow);
+		UE_LOGF(LogEditorDataStorageUI, Warning, 
+			"Unable to register decorator widget factory '%ls' as purpose '%llu' isn't registered.", *Constructor->GetName(), PurposeRow);
 		return false;
 	}
 
@@ -695,8 +695,8 @@ void UEditorDataStorageUi::GeneratePropertySearchers(TArray<TSharedPtr<const UE:
 					}
 					else
 					{
-						UE_LOG(LogEditorDataStorageUI, Warning, 
-							TEXT("Property '%s' in class '%s' is marked as searchable, but no property searcher for type '%s' was registered."),
+						UE_LOGF(LogEditorDataStorageUI, Warning, 
+							"Property '%ls' in class '%ls' is marked as searchable, but no property searcher for type '%ls' was registered.",
 							*Property->GetName(), *Property->GetFullGroupName(true), *Property->GetClass()->GetName());
 					}
 				}
@@ -744,8 +744,8 @@ void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::E
 					}
 					else
 					{
-						UE_LOG(LogEditorDataStorageUI, Warning, 
-							TEXT("Property '%s' in class '%s' is marked as sortable, but no property sorter for type '%s' was registered."),
+						UE_LOGF(LogEditorDataStorageUI, Warning, 
+							"Property '%ls' in class '%ls' is marked as sortable, but no property sorter for type '%ls' was registered.",
 							*Property->GetName(), *Property->GetFullGroupName(true), *Property->GetClass()->GetName());
 					}
 				}
@@ -1284,8 +1284,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, const UScriptStr
 		return RegisterWidgetFactory(PurposeRow, Constructor);
 	}
 	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-		TEXT("Unable to register widget factory '%s' as purpose '%s' isn't registered."), *Constructor->GetName(), *Purpose.ToString());
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+		"Unable to register widget factory '%ls' as purpose '%ls' isn't registered.", *Constructor->GetName(), *Purpose.ToString());
 
 	return false;
 }
@@ -1300,8 +1300,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(
 		return RegisterWidgetFactory(PurposeRow, Constructor, Columns);
 	}
 	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-			TEXT("Unable to register widget factory '%s' as purpose '%s' isn't registered."), *Constructor->GetName(), *Purpose.ToString());
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+			"Unable to register widget factory '%ls' as purpose '%ls' isn't registered.", *Constructor->GetName(), *Purpose.ToString());
 
 	return false;
 }
@@ -1314,8 +1314,8 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FType
 		return RegisterWidgetFactory(PurposeRow, MoveTemp(Constructor));
 	}
 	
-	UE_LOG(LogEditorDataStorageUI, Warning, 
-			TEXT("Unable to register widget factory as purpose '%s' isn't registered."), *Purpose.ToString());
+	UE_LOGF(LogEditorDataStorageUI, Warning, 
+			"Unable to register widget factory as purpose '%ls' isn't registered.", *Purpose.ToString());
 	return false;
 }
 
@@ -1329,7 +1329,7 @@ bool UEditorDataStorageUi::RegisterWidgetFactory(FName Purpose, TUniquePtr<FType
 		return RegisterWidgetFactory(PurposeRow, MoveTemp(Constructor), Columns);
 	}
 		
-	UE_LOG(LogEditorDataStorageUI, Warning, TEXT("Unable to register widget factory '%s' as purpose '%s' isn't registered."), 
+	UE_LOGF(LogEditorDataStorageUI, Warning, "Unable to register widget factory '%ls' as purpose '%ls' isn't registered.", 
 			*Constructor->GetTypeInfo()->GetName(), *Purpose.ToString());
 	return false;
 }

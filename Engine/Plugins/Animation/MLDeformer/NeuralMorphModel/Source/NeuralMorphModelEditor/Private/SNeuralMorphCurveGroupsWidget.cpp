@@ -117,7 +117,7 @@ namespace UE::NeuralMorphModel
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
 		if (!FJsonSerializer::Serialize(JsonObject, Writer))
 		{
-			UE_LOG(LogMLDeformer, Error, TEXT("Failed to serialize JSON on Copy action in the Input Curve Groups widget."));
+			UE_LOGF(LogMLDeformer, Error, "Failed to serialize JSON on Copy action in the Input Curve Groups widget.");
 			return;
 		}
 		FPlatformApplicationMisc::ClipboardCopy(*OutputString);
@@ -143,21 +143,21 @@ namespace UE::NeuralMorphModel
 					TSharedPtr<FJsonObject> GroupObject = GroupValue->AsObject();
 					if (!GroupObject.IsValid())
 					{
-						UE_LOG(LogNeuralMorphModel, Error, TEXT("Skipping invalid group object when pasting curve groups."));
+						UE_LOGF(LogNeuralMorphModel, Error, "Skipping invalid group object when pasting curve groups.");
 						continue;
 					}
 
 					FString GroupNameString;
 					if (!GroupObject->TryGetStringField(TEXT("GroupName"), GroupNameString))
 					{
-						UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read curve group name when pasting curve groups."));
+						UE_LOGF(LogNeuralMorphModel, Error, "Failed to read curve group name when pasting curve groups.");
 						continue;
 					}
 					
 					const TArray<TSharedPtr<FJsonValue>>* CurveArray;
 					if (!GroupObject->TryGetArrayField(TEXT("CurveNames"), CurveArray))
 					{
-						UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to read curve group curve names array when pasting curve groups."));
+						UE_LOGF(LogNeuralMorphModel, Error, "Failed to read curve group curve names array when pasting curve groups.");
 						continue;
 					}
 
@@ -572,7 +572,7 @@ namespace UE::NeuralMorphModel
 		FProperty* Property = Model->GetClass()->FindPropertyByName(PropertyName);
 		if (Property == nullptr)
 		{
-			UE_LOG(LogNeuralMorphModel, Error, TEXT("Failed to find property '%s' in class '%s'"), *PropertyName.ToString(), *Model->GetName());
+			UE_LOGF(LogNeuralMorphModel, Error, "Failed to find property '%ls' in class '%ls'", *PropertyName.ToString(), *Model->GetName());
 			return false;
 		}
 

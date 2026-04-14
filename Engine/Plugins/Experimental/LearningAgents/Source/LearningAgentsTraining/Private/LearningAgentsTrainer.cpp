@@ -23,7 +23,7 @@ namespace UE::Learning::Agents
 		{
 		case ETrainerDevice::CPU: return ELearningAgentsTrainingDevice::CPU;
 		case ETrainerDevice::GPU: return ELearningAgentsTrainingDevice::GPU;
-		default:UE_LOG(LogLearning, Error, TEXT("Unknown Trainer Device.")); return ELearningAgentsTrainingDevice::CPU;
+		default:UE_LOGF(LogLearning, Error, "Unknown Trainer Device."); return ELearningAgentsTrainingDevice::CPU;
 		}
 	}
 
@@ -33,7 +33,7 @@ namespace UE::Learning::Agents
 		{
 		case ELearningAgentsTrainingDevice::CPU: return ETrainerDevice::CPU;
 		case ELearningAgentsTrainingDevice::GPU: return ETrainerDevice::GPU;
-		default:UE_LOG(LogLearning, Error, TEXT("Unknown Trainer Device.")); return ETrainerDevice::CPU;
+		default:UE_LOGF(LogLearning, Error, "Unknown Trainer Device."); return ETrainerDevice::CPU;
 		}
 	}
 
@@ -91,7 +91,7 @@ namespace UE::Learning::Agents
 		}
 		else
 		{
-			UE_LOG(LogLearning, Warning, TEXT("Provided invalid FixedTimeStepFrequency: %0.5f"), Settings.FixedTimeStepFrequency);
+			UE_LOGF(LogLearning, Warning, "Provided invalid FixedTimeStepFrequency: %0.5f", Settings.FixedTimeStepFrequency);
 		}
 
 		if (Settings.bDisableMaxFPS && MaxFPSCVar)
@@ -178,7 +178,7 @@ FString FLearningAgentsTrainerProcessSettings::GetEditorEnginePath() const
 	bool bEnginePathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsEnginePath="), CmdLineEnginePath);
 	if (bEnginePathOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Engine Path with value from the cmdline: %s"), *CmdLineEnginePath);
+		UE_LOGF(LogLearning, Display, "Overriding Engine Path with value from the cmdline: %ls", *CmdLineEnginePath);
 		return CmdLineEnginePath;
 	}
 
@@ -187,7 +187,7 @@ FString FLearningAgentsTrainerProcessSettings::GetEditorEnginePath() const
 #else
 	if (NonEditorEngineRelativePath.IsEmpty())
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetEditorEnginePath: NonEditorEngineRelativePath not set"));
+		UE_LOGF(LogLearning, Warning, "GetEditorEnginePath: NonEditorEngineRelativePath not set");
 	}
 
 	return NonEditorEngineRelativePath;
@@ -200,7 +200,7 @@ FString FLearningAgentsTrainerProcessSettings::GetIntermediatePath() const
 	bool bIntermediatePathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsIntermediatePath="), CmdLineIntermediatePath);
 	if (bIntermediatePathOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Intermediate Path with value from the cmdline: %s"), *CmdLineIntermediatePath);
+		UE_LOGF(LogLearning, Display, "Overriding Intermediate Path with value from the cmdline: %ls", *CmdLineIntermediatePath);
 		return CmdLineIntermediatePath;
 	}
 
@@ -209,7 +209,7 @@ FString FLearningAgentsTrainerProcessSettings::GetIntermediatePath() const
 #else
 	if (NonEditorIntermediateRelativePath.IsEmpty())
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetIntermediatePath: NonEditorIntermediateRelativePath not set"));
+		UE_LOGF(LogLearning, Warning, "GetIntermediatePath: NonEditorIntermediateRelativePath not set");
 	}
 
 	return NonEditorIntermediateRelativePath;
@@ -222,7 +222,7 @@ FString FLearningAgentsTrainerProcessSettings::GetCustomTrainerModulePath() cons
 	bool bCustomTrainerPathOverridden = FParse::Value(FCommandLine::Get(), TEXT("LearningAgentsCustomTrainerPath="), CmdLineCustomTrainerPath);
 	if (bCustomTrainerPathOverridden)
 	{
-		UE_LOG(LogLearning, Display, TEXT("Overriding Custom Trainer Module Path with value from the cmdline: %s"), *CmdLineCustomTrainerPath);
+		UE_LOGF(LogLearning, Display, "Overriding Custom Trainer Module Path with value from the cmdline: %ls", *CmdLineCustomTrainerPath);
 		return CmdLineCustomTrainerPath;
 	}
 
@@ -231,7 +231,7 @@ FString FLearningAgentsTrainerProcessSettings::GetCustomTrainerModulePath() cons
 #else
 	if (NonEditorCustomTrainerModulePath.IsEmpty())
 	{
-		UE_LOG(LogLearning, Warning, TEXT("GetCustomTrainerModulePath: NonEditorCustomTrainerModulePath not set"));
+		UE_LOGF(LogLearning, Warning, "GetCustomTrainerModulePath: NonEditorCustomTrainerModulePath not set");
 	}
 
 	return NonEditorCustomTrainerModulePath;

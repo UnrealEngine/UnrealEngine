@@ -676,8 +676,8 @@ void FNiagaraSystemUserParameterBuilder::OnHandleLocalPropertyReset(TSharedPtr<I
 		FVector* Vector = reinterpret_cast<FVector*>(DefaultData->GetStructMemory());
 		FVector* CurrentVector = reinterpret_cast<FVector*>(DisplayData[UserParameter]->GetStructMemory());
 
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Current: %s"), *CurrentVector->ToString());
-		UE_LOG(LogNiagaraEditor, Warning, TEXT("Default: %s"), *Vector->ToString());
+		UE_LOGF(LogNiagaraEditor, Warning, "Current: %ls", *CurrentVector->ToString());
+		UE_LOGF(LogNiagaraEditor, Warning, "Default: %ls", *Vector->ToString());
 
 	}
 	else

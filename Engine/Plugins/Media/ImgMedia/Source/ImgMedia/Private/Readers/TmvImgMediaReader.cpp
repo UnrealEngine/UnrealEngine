@@ -452,7 +452,7 @@ bool FTmvImgMediaReader::GetFrameInfo(const FString& InImagePath, FImgMediaFrame
 	FFileAccessUnit FileAccessUnit(InImagePath, 0);
 	if (!FileAccessUnit.IsValid())
 	{
-		UE_LOG(LogImgMedia, Verbose, TEXT("FTmvImgMediaReader: Failed to open TMV access unit file container %s"), *InImagePath);
+		UE_LOGF(LogImgMedia, Verbose, "FTmvImgMediaReader: Failed to open TMV access unit file container %ls", *InImagePath);
 		return false;
 	}
 
@@ -494,7 +494,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	FFileAccessUnit FileAccessUnit(ImagePath, InFrameId);
 	if (!FileAccessUnit.IsValid())
 	{
-		UE_LOG(LogImgMedia, Warning, TEXT("FTmvImgMediaReader: Failed to open TMV access unit file container %s"), *ImagePath);
+		UE_LOGF(LogImgMedia, Warning, "FTmvImgMediaReader: Failed to open TMV access unit file container %ls", *ImagePath);
 		return false;
 	}
 
@@ -578,7 +578,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 
 		if (!MipInfo)
 		{
-			UE_LOG(LogImgMedia, Verbose, TEXT("TmvImgMediaReader: Missing mip %d for frame %d."), CurrentMipLevel, InFrameId);
+			UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Missing mip %d for frame %d.", CurrentMipLevel, InFrameId);
 			break;
 		}
 
@@ -611,7 +611,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 	ETmvMediaDecoderResult DecodeResult = DecoderHandle->Decode(FileAccessUnit, MipRequests);
 	if (DecodeResult != ETmvMediaDecoderResult::Success)
 	{
-		UE_LOG(LogImgMedia, Verbose, TEXT("TmvImgMediaReader: Failed tile/mip decoding request for frame %d."), InFrameId);
+		UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for frame %d.", InFrameId);
 		return false;
 	}
 
@@ -629,7 +629,7 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 		else
 		{
 			// todo: error reporting of the failure reason (decoder error api).
-			UE_LOG(LogImgMedia, Verbose, TEXT("TmvImgMediaReader: Failed tile/mip decoding request for mip %d, frame %d."), MipLevel, InFrameId);
+			UE_LOGF(LogImgMedia, Verbose, "TmvImgMediaReader: Failed tile/mip decoding request for mip %d, frame %d.", MipLevel, InFrameId);
 		}
 	}
 
@@ -642,6 +642,6 @@ bool FTmvImgMediaReader::ReadFrame(int32 InFrameId, const TMap<int32, FImgMediaT
 
 	SampleConverter->SetParams_ThreadSafe(ConverterParams);
 
-	UE_LOG(LogImgMedia, Verbose, TEXT("Reader %p: Read Pixels Complete. %i"), this, InFrameId);
+	UE_LOGF(LogImgMedia, Verbose, "Reader %p: Read Pixels Complete. %i", this, InFrameId);
 	return true;
 }

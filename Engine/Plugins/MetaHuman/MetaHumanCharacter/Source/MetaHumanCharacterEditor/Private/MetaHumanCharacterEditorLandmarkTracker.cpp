@@ -29,7 +29,7 @@ void UMetaHumanCharacterEditorLandmarkTracker::LoadTrackers()
 		{
 			if (!bTrackersLoaded)
 			{
-				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Failed to load trackers"));
+				UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Failed to load trackers");
 			}
 		});
 	}
@@ -43,7 +43,7 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 
 	if (!FaceContourTracker || !FaceContourTracker->CanProcess())
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Face contour trackers not loaded"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Face contour trackers not loaded");
 		return TrackingDataResult;
 	}
 	
@@ -89,7 +89,7 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 	{
 		// a standard pipeline 'Failed to start' error will be triggered but we display this information in the log 
 		// so that the user can act (for example if a custom tracker asset has not been set up correctly)
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s"), *GenericTracker->GetErrorMessage());
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "%ls", *GenericTracker->GetErrorMessage());
 	}
 	
 	TrackPipeline.MakeConnection(UEImage, GenericTracker);
@@ -108,7 +108,7 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 	{
 		if (InPipelineData->GetExitStatus() != UE::MetaHuman::Pipeline::EPipelineExitStatus::Ok)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Tracking process failed"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Warning, "Tracking process failed");
 		}
 		
 		TrackPipeline.Reset();

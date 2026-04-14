@@ -119,7 +119,7 @@ void FControlFlowNode_RequiresCallback::Execute()
 		TSharedPtr<FControlFlow> PinnedParent = Parent.Pin();
 		if (ensureAlways(PinnedParent))
 		{
-			UE_LOG(LogControlFlows, Verbose, TEXT("ControlFlow - Executing %s.%s -  Waiting On Callback"), *(PinnedParent->GetFlowPath().Append(PinnedParent->GetDebugName())), *NodeName);
+			UE_LOGF(LogControlFlows, Verbose, "ControlFlow - Executing %ls.%ls -  Waiting On Callback", *(PinnedParent->GetFlowPath().Append(PinnedParent->GetDebugName())), *NodeName);
 		}
 
 		Process.Execute(SharedThis(this));

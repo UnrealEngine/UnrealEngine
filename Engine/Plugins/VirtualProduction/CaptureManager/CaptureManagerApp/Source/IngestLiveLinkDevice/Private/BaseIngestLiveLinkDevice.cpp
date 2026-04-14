@@ -87,13 +87,11 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 	if (InWorkingDirectory.IsEmpty())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogIngestLiveLinkDevice,
 			Error,
-			TEXT(
-				"Refused to clean up the ingest working directory. The supplied path was an empty string, which could "
-				"have resulted in the unintended removal of the current working directory: %s"
-			),
+			"Refused to clean up the ingest working directory. The supplied path was an empty string, which could "
+				"have resulted in the unintended removal of the current working directory: %ls",
 			*NormalizedFullPath
 		);
 
@@ -105,7 +103,7 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 	if (CaptureManagerSettings->bShouldCleanWorkingDirectory)
 	{
-		UE_LOG(LogIngestLiveLinkDevice, Display, TEXT("Deleting directory: %s"), *NormalizedFullPath);
+		UE_LOGF(LogIngestLiveLinkDevice, Display, "Deleting directory: %ls", *NormalizedFullPath);
 
 		constexpr bool bRequireExists = false;
 		constexpr bool bIsRecursive = true;
@@ -113,12 +111,12 @@ static void TryCleanUpWorkingDirectory(const FString& InWorkingDirectory)
 
 		if (bIsDeleted)
 		{
-			UE_LOG(LogIngestLiveLinkDevice, Display, TEXT("Directory deleted: %s"), *NormalizedFullPath);
+			UE_LOGF(LogIngestLiveLinkDevice, Display, "Directory deleted: %ls", *NormalizedFullPath);
 		}
 		else
 		{
 			const uint32 ErrorCode = FPlatformMisc::GetLastError();
-			UE_LOG(LogIngestLiveLinkDevice, Error, TEXT("Failed to delete directory (Error code: %u): %s"), ErrorCode, *NormalizedFullPath);
+			UE_LOGF(LogIngestLiveLinkDevice, Error, "Failed to delete directory (Error code: %u): %ls", ErrorCode, *NormalizedFullPath);
 		}
 	}
 }
@@ -245,7 +243,7 @@ void UBaseIngestLiveLinkDevice::FImpl::IngestTake(const UIngestCapability_Proces
 	if (!MaybeTakeMetadata.IsSet())
 	{
 		FString Message = FString::Printf(TEXT("Failed to lookup take metadata for take id %d (TakePath=%s)"), TakeId, *TakeFullPath);
-		UE_LOG(LogIngestLiveLinkDevice, Error, TEXT("%s"), *Message);
+		UE_LOGF(LogIngestLiveLinkDevice, Error, "%ls", *Message);
 		Owner->ExecuteProcessFinishedReporter(InProcessHandle, MakeError(FIngestCapability_Error::InvalidArgument, MoveTemp(Message)));
 		return;
 	}

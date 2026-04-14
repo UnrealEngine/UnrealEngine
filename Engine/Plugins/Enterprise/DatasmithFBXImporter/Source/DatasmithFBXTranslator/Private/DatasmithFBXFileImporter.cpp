@@ -388,14 +388,14 @@ void FDatasmithFBXFileImporter::TraverseHierarchyNodeRecursively(FbxNode* Parent
 			Rotation.Normalize();
 		}
 
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("Node: %s"), *ChildInfo->Name);
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("\tTranslation: [%f, %f, %f]"), Trans.X, Trans.Y, Trans.Z);
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("\tScale: [%f, %f, %f]"), Scale.X, Scale.Y, Scale.Z);
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("\tRotation: [%f, %f, %f, %f]"), Rotation.X, Rotation.Y, Rotation.Z, Rotation.W);
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("\tRotationPivot: [%f, %f, %f]"), RotPivot.X, RotPivot.Y, RotPivot.Z);
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("\tScalingPivot: [%f, %f, %f]"), ScalePivot.X, ScalePivot.Y, ScalePivot.Z);
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("\tRotationOffset: [%f, %f, %f]"), RotOffset.X, RotOffset.Y, RotOffset.Z);
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("\tScalingOffset: [%f, %f, %f]"), ScaleOffset.X, ScaleOffset.Y, ScaleOffset.Z);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "Node: %ls", *ChildInfo->Name);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "\tTranslation: [%f, %f, %f]", Trans.X, Trans.Y, Trans.Z);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "\tScale: [%f, %f, %f]", Scale.X, Scale.Y, Scale.Z);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "\tRotation: [%f, %f, %f, %f]", Rotation.X, Rotation.Y, Rotation.Z, Rotation.W);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "\tRotationPivot: [%f, %f, %f]", RotPivot.X, RotPivot.Y, RotPivot.Z);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "\tScalingPivot: [%f, %f, %f]", ScalePivot.X, ScalePivot.Y, ScalePivot.Z);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "\tRotationOffset: [%f, %f, %f]", RotOffset.X, RotOffset.Y, RotOffset.Z);
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "\tScalingOffset: [%f, %f, %f]", ScaleOffset.X, ScaleOffset.Y, ScaleOffset.Z);
 
 		ChildInfo->RotationOffset = RotOffset;
 		ChildInfo->ScalingOffset = ScaleOffset;
@@ -541,7 +541,7 @@ void FDatasmithFBXFileImporter::TraverseHierarchyNodeRecursively(FbxNode* Parent
 				if (!Mesh->IsTriangleMesh())
 				{
 					// Triangulation stuff
-					UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Triangulating static mesh %s"), *ChildInfo->Name);
+					UE_LOGF(LogDatasmithFBXImport, Warning, "Triangulating static mesh %ls", *ChildInfo->Name);
 					const bool bReplace = true;
 					FbxNodeAttribute* ConvertedNode = UnFbx::FFbxImporter::GetInstance()->GetGeometryConverter()->Triangulate(Mesh, bReplace);
 					if (ConvertedNode != nullptr && ConvertedNode->GetAttributeType() == FbxNodeAttribute::eMesh)
@@ -550,7 +550,7 @@ void FDatasmithFBXFileImporter::TraverseHierarchyNodeRecursively(FbxNode* Parent
 					}
 					else
 					{
-						UE_LOG(LogDatasmithFBXImport, Error, TEXT("Unable to triangulate mesh '%s'"), *ChildInfo->Name);
+						UE_LOGF(LogDatasmithFBXImport, Error, "Unable to triangulate mesh '%ls'", *ChildInfo->Name);
 						Mesh = nullptr;
 					}
 				}
@@ -623,12 +623,12 @@ void ProcessCurve(FbxAnimCurve* InCurve, FDatasmithFBXSceneAnimCurve* OutCurve, 
 {
 	if (InCurve == nullptr)
 	{
-		UE_LOG(LogDatasmithFBXImport, Warning, TEXT("InCurve was nullptr!"));
+		UE_LOGF(LogDatasmithFBXImport, Warning, "InCurve was nullptr!");
 		return;
 	}
 	if (OutCurve == nullptr)
 	{
-		UE_LOG(LogDatasmithFBXImport, Warning, TEXT("OutCurve was nullptr!"));
+		UE_LOGF(LogDatasmithFBXImport, Warning, "OutCurve was nullptr!");
 		return;
 	}
 
@@ -649,7 +649,7 @@ void ProcessCurve(FbxAnimCurve* InCurve, FDatasmithFBXSceneAnimCurve* OutCurve, 
 		FbxAnimCurveKey Key = InCurve->KeyGet(KeyIndex);
 		float KeyTime = SAFE_FLT((float)Key.GetTime().GetSecondDouble());
 
-		UE_LOG(LogDatasmithFBXImport, VeryVerbose, TEXT("Time: %f, Value: %f"), KeyTime, Key.GetValue());
+		UE_LOGF(LogDatasmithFBXImport, VeryVerbose, "Time: %f, Value: %f", KeyTime, Key.GetValue());
 
 		float ArriveTangent = 0.0f;
 		float LeaveTangent = 0.0f;
@@ -680,12 +680,12 @@ void ProcessCurve(FbxAnimCurve* InCurve, FDatasmithFBXSceneAnimCurve* OutCurve, 
 
 		if (FMath::Abs(ArriveTangent) > SAFE_TANGENT_THRESHOLD)
 		{
-			UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Key %d of animation track type %d, component %d will have its ArriveTangent clamped to the value %f"), KeyIndex, (int32)InType, (int32)InComponent, ArriveTangent > 0 ? SAFE_TANGENT_THRESHOLD : -SAFE_TANGENT_THRESHOLD);
+			UE_LOGF(LogDatasmithFBXImport, Warning, "Key %d of animation track type %d, component %d will have its ArriveTangent clamped to the value %f", KeyIndex, (int32)InType, (int32)InComponent, ArriveTangent > 0 ? SAFE_TANGENT_THRESHOLD : -SAFE_TANGENT_THRESHOLD);
 		}
 
 		if (FMath::Abs(LeaveTangent) > SAFE_TANGENT_THRESHOLD)
 		{
-			UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Key %d of animation track type %d, component %d will have its LeaveTangent clamped to the value %f"), KeyIndex, (int32)InType, (int32)InComponent, LeaveTangent > 0 ? SAFE_TANGENT_THRESHOLD : -SAFE_TANGENT_THRESHOLD);
+			UE_LOGF(LogDatasmithFBXImport, Warning, "Key %d of animation track type %d, component %d will have its LeaveTangent clamped to the value %f", KeyIndex, (int32)InType, (int32)InComponent, LeaveTangent > 0 ? SAFE_TANGENT_THRESHOLD : -SAFE_TANGENT_THRESHOLD);
 		}
 
 		ERichCurveInterpMode InterpMode;
@@ -749,7 +749,7 @@ void FDatasmithFBXFileImporter::FillCurveFromClipsFile(FbxAnimCurve* InCurve, ED
 {
 	if (InCurve == nullptr)
 	{
-		UE_LOG(LogDatasmithFBXImport, Warning, TEXT("InCurve was nullptr!"));
+		UE_LOGF(LogDatasmithFBXImport, Warning, "InCurve was nullptr!");
 		return;
 	}
 
@@ -771,7 +771,7 @@ void FDatasmithFBXFileImporter::FillCurveFromClipsFile(FbxAnimCurve* InCurve, ED
 	// All first keys are before or at TagTime, and all real StartSeconds are 1 second after TagTime
 	if (FirstKeyTime > OutScene->TagTime)
 	{
-		UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Could not find AnimCurve for DSID '%d' parsed at '%f'"), DSID, FirstKeyTime);
+		UE_LOGF(LogDatasmithFBXImport, Warning, "Could not find AnimCurve for DSID '%d' parsed at '%f'", DSID, FirstKeyTime);
 		return;
 	}
 
@@ -783,7 +783,7 @@ void FDatasmithFBXFileImporter::FillCurveFromClipsFile(FbxAnimCurve* InCurve, ED
 		{
 			if (FoundCurve->Type == InType && FoundCurve->Component == InComponent)
 			{
-				UE_LOG(LogDatasmithFBXImport, Verbose, TEXT("Matched to curve with DSID %d"), DSID);
+				UE_LOGF(LogDatasmithFBXImport, Verbose, "Matched to curve with DSID %d", DSID);
 				Curve = FoundCurve;
 				break;
 			}
@@ -792,7 +792,7 @@ void FDatasmithFBXFileImporter::FillCurveFromClipsFile(FbxAnimCurve* InCurve, ED
 
 	if (Curve == nullptr)
 	{
-		UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Failed to match AnimCurve of type %u and component %u to the imported data from .clips file"), (uint8)InType, (uint8)InComponent);
+		UE_LOGF(LogDatasmithFBXImport, Warning, "Failed to match AnimCurve of type %u and component %u to the imported data from .clips file", (uint8)InType, (uint8)InComponent);
 		return;
 	}
 
@@ -832,7 +832,7 @@ FDatasmithFBXSceneAnimCurve FDatasmithFBXFileImporter::CreateNewCurve(FbxAnimCur
 
 			if (!bDisplayedTwoKeysWarning)
 			{
-				UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Discarding animation curves for having a single key with value zero, as they are likely artifacts of not having .clips data. You can provide two keys with value zero if you wish to prevent this behaviour."));
+				UE_LOGF(LogDatasmithFBXImport, Warning, "Discarding animation curves for having a single key with value zero, as they are likely artifacts of not having .clips data. You can provide two keys with value zero if you wish to prevent this behaviour.");
 				bDisplayedTwoKeysWarning = true;
 			}
 
@@ -862,7 +862,7 @@ void FDatasmithFBXFileImporter::AddCurvesForProperty(FbxProperty InProperty, Fbx
 			for (uint8 Channel = 0; Channel < CurveNode->GetChannelsCount(); Channel++)
 			{
 				uint32 CurveCount = CurveNode->GetCurveCount(Channel);
-				UE_LOG(LogDatasmithFBXImport, Verbose, TEXT("\tFound %d curves for property %hs, channel %d"), CurveCount, PropertyName.Get(), Channel);
+				UE_LOGF(LogDatasmithFBXImport, Verbose, "\tFound %d curves for property %s, channel %d", CurveCount, PropertyName.Get(), Channel);
 
 				for (uint32 CurveIndex = 0; CurveIndex < CurveCount; CurveIndex++)
 				{
@@ -897,7 +897,7 @@ void FDatasmithFBXFileImporter::ExtractAnimations(FbxNode* Node)
 	FDatasmithFBXSceneAnimBlock* AllCurves = new(Animation->Blocks) FDatasmithFBXSceneAnimBlock;
 	AllCurves->Name = Animation->Name + FString(TEXT("Block_0"));
 
-	UE_LOG(LogDatasmithFBXImport, Verbose, TEXT("Extracting animation curves for node %s"), UTF8_TO_TCHAR(Node->GetName()));
+	UE_LOGF(LogDatasmithFBXImport, Verbose, "Extracting animation curves for node %ls", UTF8_TO_TCHAR(Node->GetName()));
 
 	// Iterate over animation stacks and layers, but basically ignore that structure since VRED always emits everything
 	// into AnimStack1/Layer0 anyway
@@ -944,7 +944,7 @@ void FDatasmithFBXFileImporter::ExtractAnimations(FbxNode* Node)
 
 	// It might be that this is all a waste since we'll process these blocks better within a specific module's importer, but
 	// we can't know that yet, so let's split these curves as best as we can
-	UE_LOG(LogDatasmithFBXImport, Verbose, TEXT("Need %d animation blocks to fit %d curves"), NumNeededBlocks, AllCurves->Curves.Num());
+	UE_LOGF(LogDatasmithFBXImport, Verbose, "Need %d animation blocks to fit %d curves", NumNeededBlocks, AllCurves->Curves.Num());
 	if (NumNeededBlocks > 1)
 	{
 		// Go over TypeChannelToCurves building as many blocks as we need,
@@ -1070,7 +1070,7 @@ void FDatasmithFBXFileImporter::DoImportMesh(FbxMesh* InMesh, FDatasmithFBXScene
 	FbxLayer* BaseLayer = InMesh->GetLayer(0);
 	if (BaseLayer == nullptr)
 	{
-		UE_LOG(LogDatasmithFBXImport, Error, TEXT("There is no geometry information in mesh '%s'"), *Mesh->Name);
+		UE_LOGF(LogDatasmithFBXImport, Error, "There is no geometry information in mesh '%ls'", *Mesh->Name);
 		return;
 	}
 
@@ -1078,7 +1078,7 @@ void FDatasmithFBXFileImporter::DoImportMesh(FbxMesh* InMesh, FDatasmithFBXScene
 	int32 VertexCount = InMesh->GetControlPointsCount();
 	if (PolygonCount == 0)
 	{
-		UE_LOG(LogDatasmithFBXImport, Warning, TEXT("No Polygon in mesh '%s'"), *Mesh->Name);
+		UE_LOGF(LogDatasmithFBXImport, Warning, "No Polygon in mesh '%ls'", *Mesh->Name);
 		return;
 	}
 
@@ -1106,7 +1106,7 @@ void FDatasmithFBXFileImporter::DoImportMesh(FbxMesh* InMesh, FDatasmithFBXScene
 
 	if (SmoothingMappingMode != FbxLayerElement::EMappingMode::eByEdge && SmoothingMappingMode != FbxLayerElement::EMappingMode::eNone)
 	{
-		UE_LOG(LogDatasmithFBXImport, Warning, TEXT("Unsupported Smoothing group mapping mode on mesh '%s'"), *Mesh->Name);
+		UE_LOGF(LogDatasmithFBXImport, Warning, "Unsupported Smoothing group mapping mode on mesh '%ls'", *Mesh->Name);
 	}
 
 	// Get the first vertex color layer

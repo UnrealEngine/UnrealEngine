@@ -65,7 +65,7 @@ namespace ResonanceAudio
 		LLM_SCOPE_BYTAG(Audio_SpatializationPlugins);
 		check(bModuleInitialized == true);
 		bModuleInitialized = false;
-		UE_LOG(LogResonanceAudio, Log, TEXT("Resonance Audio Module is Shutdown"));
+		UE_LOGF(LogResonanceAudio, Log, "Resonance Audio Module is Shutdown");
 	}
 
 	IAudioPluginFactory* FResonanceAudioModule::GetPluginFactory(EAudioPlugin PluginType)
@@ -96,7 +96,7 @@ namespace ResonanceAudio
 	{
 		LLM_SCOPE_BYTAG(Audio_SpatializationPlugins);
 		RegisteredAudioDevices.Remove(AudioDeviceHandle);
-		UE_LOG(LogResonanceAudio, Log, TEXT("Audio Device unregistered from Resonance"));
+		UE_LOGF(LogResonanceAudio, Log, "Audio Device unregistered from Resonance");
 	}
 
 	UResonanceAudioSpatializationSourceSettings* FResonanceAudioModule::GetGlobalSpatializationSourceSettings()

@@ -164,18 +164,18 @@ namespace BaselineUcasTest
 	bool DownloadBuild(const FString& Host, const FString& Namespace, const FString& Bucket, const FString& BuildId,
 		const FString& LocalPath)
 	{
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("Downloading build from cloud using zen.exe..."));
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  Host: %s"), *Host);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  Namespace: %s"), *Namespace);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  Bucket: %s"), *Bucket);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  BuildId: %s"), *BuildId);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  LocalPath: %s"), *LocalPath);
+		UE_LOGF(LogBaselineUcasTest, Display, "Downloading build from cloud using zen.exe...");
+		UE_LOGF(LogBaselineUcasTest, Display, "  Host: %ls", *Host);
+		UE_LOGF(LogBaselineUcasTest, Display, "  Namespace: %ls", *Namespace);
+		UE_LOGF(LogBaselineUcasTest, Display, "  Bucket: %ls", *Bucket);
+		UE_LOGF(LogBaselineUcasTest, Display, "  BuildId: %ls", *BuildId);
+		UE_LOGF(LogBaselineUcasTest, Display, "  LocalPath: %ls", *LocalPath);
 
 		// Create local directory
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 		if (!PlatformFile.CreateDirectoryTree(*LocalPath))
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to create directory: %s"), *LocalPath);
+			UE_LOGF(LogBaselineUcasTest, Error, "Failed to create directory: %ls", *LocalPath);
 			return false;
 		}
 
@@ -185,8 +185,8 @@ namespace BaselineUcasTest
 
 		if (!FPaths::FileExists(OidcExePath))
 		{
-			UE_LOG(LogBaselineUcasTest, Warning, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
-			UE_LOG(LogBaselineUcasTest, Warning, TEXT("Authentication may fail. Continuing anyway..."));
+			UE_LOGF(LogBaselineUcasTest, Warning, "OidcToken.exe not found at: %ls", *OidcExePath);
+			UE_LOGF(LogBaselineUcasTest, Warning, "Authentication may fail. Continuing anyway...");
 		}
 
 		// Build zen.exe command to download full build part
@@ -212,8 +212,8 @@ namespace BaselineUcasTest
 			*EscapedHost, *EscapedNamespace, *EscapedBucket,
 			*EscapedBuildId, *EscapedLocalPath, *EscapedOidcExePath);
 
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("Executing: %s %s"), *ZenExePath, *Arguments);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("This may take several minutes for large builds..."));
+		UE_LOGF(LogBaselineUcasTest, Display, "Executing: %ls %ls", *ZenExePath, *Arguments);
+		UE_LOGF(LogBaselineUcasTest, Display, "This may take several minutes for large builds...");
 
 		// Execute zen.exe with timeout protection (replaced ExecProcess with CreateProc + polling)
 		// ExecProcess blocks indefinitely if zen.exe hangs - use CreateProc with timeout instead
@@ -223,14 +223,14 @@ namespace BaselineUcasTest
 		void* WritePipe = nullptr;
 		if (!FPlatformProcess::CreatePipe(ReadPipe, WritePipe))
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to create pipe for zen.exe process"));
+			UE_LOGF(LogBaselineUcasTest, Error, "Failed to create pipe for zen.exe process");
 			return false;
 		}
 
 		FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ZenExePath, *Arguments, false, false, false, nullptr, 0, nullptr, WritePipe);
 		if (!ProcHandle.IsValid())
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to start zen.exe process"));
+			UE_LOGF(LogBaselineUcasTest, Error, "Failed to start zen.exe process");
 			FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
 			return false;
 		}
@@ -251,7 +251,7 @@ namespace BaselineUcasTest
 			double ElapsedTime = CurrentTime - StartTime;
 			if (ElapsedTime > TimeoutSeconds)
 			{
-				UE_LOG(LogBaselineUcasTest, Error, TEXT("zen.exe operation timed out after %.1f hours"), ElapsedTime / 3600.0);
+				UE_LOGF(LogBaselineUcasTest, Error, "zen.exe operation timed out after %.1f hours", ElapsedTime / 3600.0);
 				FPlatformProcess::TerminateProc(ProcHandle, true);
 				FPlatformProcess::ClosePipe(ReadPipe, 0);  // WritePipe already closed
 				FPlatformProcess::CloseProc(ProcHandle);
@@ -272,7 +272,7 @@ namespace BaselineUcasTest
 				{
 					StdOut = StdOut.Right(MaxOutputSize);
 				}
-				UE_LOG(LogBaselineUcasTest, Display, TEXT("%s"), *NewOutput.TrimStartAndEnd());
+				UE_LOGF(LogBaselineUcasTest, Display, "%ls", *NewOutput.TrimStartAndEnd());
 			}
 		}
 
@@ -287,7 +287,7 @@ namespace BaselineUcasTest
 			{
 				StdOut = StdOut.Right(MaxOutputSize);
 			}
-			UE_LOG(LogBaselineUcasTest, Display, TEXT("%s"), *RemainingOutput.TrimStartAndEnd());
+			UE_LOGF(LogBaselineUcasTest, Display, "%ls", *RemainingOutput.TrimStartAndEnd());
 		}
 
 		int32 ReturnCode = 0;
@@ -297,12 +297,12 @@ namespace BaselineUcasTest
 
 		if (ReturnCode != 0)
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("zen.exe failed with code %d"), ReturnCode);
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Output: %s"), *StdOut);
+			UE_LOGF(LogBaselineUcasTest, Error, "zen.exe failed with code %d", ReturnCode);
+			UE_LOGF(LogBaselineUcasTest, Error, "Output: %ls", *StdOut);
 			return false;
 		}
 
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("Build download complete"));
+		UE_LOGF(LogBaselineUcasTest, Display, "Build download complete");
 		return true;
 	}
 
@@ -310,8 +310,8 @@ namespace BaselineUcasTest
 	bool ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName,
 		TMap<FIoChunkId, FAssetInfo>& Assets)
 	{
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("Processing container header for %s"), *ContainerName);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  Packages: %d"), Header.PackageIds.Num());
+		UE_LOGF(LogBaselineUcasTest, Display, "Processing container header for %ls", *ContainerName);
+		UE_LOGF(LogBaselineUcasTest, Display, "  Packages: %d", Header.PackageIds.Num());
 
 		// Build package ID to chunk ID mapping and extract hard dependencies
 		for (int32 PackageIndex = 0; PackageIndex < Header.PackageIds.Num(); ++PackageIndex)
@@ -345,8 +345,8 @@ namespace BaselineUcasTest
 					// Skip this entry if alignment is incorrect to avoid UB (works in all build configurations)
 					if (!IsAligned(EntryPtr, alignof(FFilePackageStoreEntry)))
 					{
-						UE_LOG(LogIoStoreDependencyViewer, Warning,
-							TEXT("Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package index %d"),
+						UE_LOGF(LogIoStoreDependencyViewer, Warning,
+							"Skipping misaligned FFilePackageStoreEntry at %p (expected %d-byte alignment) for package index %d",
 							EntryPtr, alignof(FFilePackageStoreEntry), PackageIndex);
 						continue;
 					}
@@ -365,7 +365,7 @@ namespace BaselineUcasTest
 		// Extract soft dependencies from soft package references
 		if (Header.SoftPackageReferences.bContainsSoftPackageReferences && Header.SoftPackageReferences.PackageIds.Num() > 0)
 		{
-			UE_LOG(LogBaselineUcasTest, Display, TEXT("  Soft package references: %d"), Header.SoftPackageReferences.PackageIds.Num());
+			UE_LOGF(LogBaselineUcasTest, Display, "  Soft package references: %d", Header.SoftPackageReferences.PackageIds.Num());
 
 			// The PackageIndices array contains indices into PackageIds for each package
 			const uint8* IndicesData = Header.SoftPackageReferences.PackageIndices.GetData();
@@ -426,14 +426,14 @@ namespace BaselineUcasTest
 	/** Export assets to CSV */
 	bool ExportToCSV(const TArray<FAssetInfo>& Assets, const FString& OutputPath)
 	{
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("Exporting %d assets to: %s"), Assets.Num(), *OutputPath);
+		UE_LOGF(LogBaselineUcasTest, Display, "Exporting %d assets to: %ls", Assets.Num(), *OutputPath);
 
 		// Stream CSV to file to avoid high memory usage for large asset sets
 		// Opening file once and writing incrementally uses constant memory instead of O(n)
 		TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*OutputPath));
 		if (!FileHandle)
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to open CSV file for writing: %s"), *OutputPath);
+			UE_LOGF(LogBaselineUcasTest, Error, "Failed to open CSV file for writing: %ls", *OutputPath);
 			return false;
 		}
 
@@ -442,7 +442,7 @@ namespace BaselineUcasTest
 		FTCHARToUTF8 HeaderUTF8(*Header);
 		if (!FileHandle->Write((const uint8*)HeaderUTF8.Get(), HeaderUTF8.Length()))
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to write CSV header"));
+			UE_LOGF(LogBaselineUcasTest, Error, "Failed to write CSV header");
 			return false;
 		}
 
@@ -469,7 +469,7 @@ namespace BaselineUcasTest
 			FTCHARToUTF8 RowUTF8(*Row);
 			if (!FileHandle->Write((const uint8*)RowUTF8.Get(), RowUTF8.Length()))
 			{
-				UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to write CSV row for asset: %s"), *Asset.PackageName);
+				UE_LOGF(LogBaselineUcasTest, Error, "Failed to write CSV row for asset: %ls", *Asset.PackageName);
 				return false;
 			}
 		}
@@ -478,7 +478,7 @@ namespace BaselineUcasTest
 		FileHandle->Flush();
 		FileHandle.Reset();
 
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("CSV export complete"));
+		UE_LOGF(LogBaselineUcasTest, Display, "CSV export complete");
 		return true;
 	}
 
@@ -488,9 +488,9 @@ bool RunTestBaselineUcas()
 {
 	using namespace BaselineUcasTest;
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("========================================"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Baseline UCAS Reading Test"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("========================================"));
+	UE_LOGF(LogBaselineUcasTest, Display, "========================================");
+	UE_LOGF(LogBaselineUcasTest, Display, "Baseline UCAS Reading Test");
+	UE_LOGF(LogBaselineUcasTest, Display, "========================================");
 
 	// Parse command line
 	FString Host;
@@ -509,25 +509,25 @@ bool RunTestBaselineUcas()
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("namespace="), Namespace))
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Missing required parameter: -namespace="));
+		UE_LOGF(LogBaselineUcasTest, Error, "Missing required parameter: -namespace=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("bucket="), Bucket))
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Missing required parameter: -bucket="));
+		UE_LOGF(LogBaselineUcasTest, Error, "Missing required parameter: -bucket=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("build-id="), BuildId))
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Missing required parameter: -build-id="));
+		UE_LOGF(LogBaselineUcasTest, Error, "Missing required parameter: -build-id=");
 		return false;
 	}
 
 	if (!FParse::Value(FCommandLine::Get(), TEXT("file="), FileName))
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Missing required parameter: -file="));
+		UE_LOGF(LogBaselineUcasTest, Error, "Missing required parameter: -file=");
 		return false;
 	}
 
@@ -553,15 +553,15 @@ bool RunTestBaselineUcas()
 		PlatformFile.CreateDirectoryTree(*OutputDir);
 	}
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Test Configuration:"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Host: %s"), *Host);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Namespace: %s"), *Namespace);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Bucket: %s"), *Bucket);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  BuildId: %s"), *BuildId);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  File: %s"), *FileName);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  LocalPath: %s"), *LocalPath);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Output: %s"), *OutputPath);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "Test Configuration:");
+	UE_LOGF(LogBaselineUcasTest, Display, "  Host: %ls", *Host);
+	UE_LOGF(LogBaselineUcasTest, Display, "  Namespace: %ls", *Namespace);
+	UE_LOGF(LogBaselineUcasTest, Display, "  Bucket: %ls", *Bucket);
+	UE_LOGF(LogBaselineUcasTest, Display, "  BuildId: %ls", *BuildId);
+	UE_LOGF(LogBaselineUcasTest, Display, "  File: %ls", *FileName);
+	UE_LOGF(LogBaselineUcasTest, Display, "  LocalPath: %ls", *LocalPath);
+	UE_LOGF(LogBaselineUcasTest, Display, "  Output: %ls", *OutputPath);
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	// Prepare file search parameters
 	FString TocFileName = FileName;
@@ -592,10 +592,10 @@ bool RunTestBaselineUcas()
 			if (PlatformFile.FileExists(*TocFilePath) && PlatformFile.FileExists(*UcasFilePath))
 			{
 				bNeedDownload = false;
-				UE_LOG(LogBaselineUcasTest, Display, TEXT("Files found locally - skipping download"));
-				UE_LOG(LogBaselineUcasTest, Display, TEXT("  TOC: %s"), *TocFilePath);
-				UE_LOG(LogBaselineUcasTest, Display, TEXT("  UCAS: %s"), *UcasFilePath);
-				UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+				UE_LOGF(LogBaselineUcasTest, Display, "Files found locally - skipping download");
+				UE_LOGF(LogBaselineUcasTest, Display, "  TOC: %ls", *TocFilePath);
+				UE_LOGF(LogBaselineUcasTest, Display, "  UCAS: %ls", *UcasFilePath);
+				UE_LOGF(LogBaselineUcasTest, Display, "");
 			}
 		}
 	}
@@ -603,13 +603,13 @@ bool RunTestBaselineUcas()
 	// Step 1: Download build using zen.exe if needed (replicates GUI behavior)
 	if (bNeedDownload)
 	{
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("Files not found locally - downloading from cloud"));
+		UE_LOGF(LogBaselineUcasTest, Display, "Files not found locally - downloading from cloud");
 		if (!DownloadBuild(Host, Namespace, Bucket, BuildId, LocalPath))
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to download build"));
+			UE_LOGF(LogBaselineUcasTest, Error, "Failed to download build");
 			return false;
 		}
-		UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+		UE_LOGF(LogBaselineUcasTest, Display, "");
 
 		// Step 2: Find the downloaded files
 		// zen.exe downloads to a subdirectory structure, so we need to search for the files
@@ -619,7 +619,7 @@ bool RunTestBaselineUcas()
 
 		if (FoundTocFiles.Num() == 0)
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Could not find %s in downloaded build at: %s"), *TocFileName, *LocalPath);
+			UE_LOGF(LogBaselineUcasTest, Error, "Could not find %ls in downloaded build at: %ls", *TocFileName, *LocalPath);
 			return false;
 		}
 
@@ -630,8 +630,8 @@ bool RunTestBaselineUcas()
 
 		if (!MatchingFile)
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Could not find requested file %s in downloaded build. Found %d .utoc files but none matched."), *TocFileName, FoundTocFiles.Num());
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("Search path: %s"), *LocalPath);
+			UE_LOGF(LogBaselineUcasTest, Error, "Could not find requested file %ls in downloaded build. Found %d .utoc files but none matched.", *TocFileName, FoundTocFiles.Num());
+			UE_LOGF(LogBaselineUcasTest, Error, "Search path: %ls", *LocalPath);
 			return false;
 		}
 
@@ -640,42 +640,42 @@ bool RunTestBaselineUcas()
 
 		if (!PlatformFile.FileExists(*TocFilePath))
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("TOC file not found at: %s"), *TocFilePath);
+			UE_LOGF(LogBaselineUcasTest, Error, "TOC file not found at: %ls", *TocFilePath);
 			return false;
 		}
 
 		if (!PlatformFile.FileExists(*UcasFilePath))
 		{
-			UE_LOG(LogBaselineUcasTest, Error, TEXT("UCAS file not found at: %s"), *UcasFilePath);
+			UE_LOGF(LogBaselineUcasTest, Error, "UCAS file not found at: %ls", *UcasFilePath);
 			return false;
 		}
 
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("Files found successfully"));
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  TOC: %s"), *TocFilePath);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT("  UCAS: %s"), *UcasFilePath);
-		UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+		UE_LOGF(LogBaselineUcasTest, Display, "Files found successfully");
+		UE_LOGF(LogBaselineUcasTest, Display, "  TOC: %ls", *TocFilePath);
+		UE_LOGF(LogBaselineUcasTest, Display, "  UCAS: %ls", *UcasFilePath);
+		UE_LOGF(LogBaselineUcasTest, Display, "");
 	}
 
 	// Step 3: Parse TOC file
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Parsing TOC file..."));
+	UE_LOGF(LogBaselineUcasTest, Display, "Parsing TOC file...");
 
 	FIoStoreTocResource TocResource;
 	FIoStatus TocStatus = FIoStoreTocResource::Read(*TocFilePath, EIoStoreTocReadOptions::Default, TocResource);
 
 	if (!TocStatus.IsOk())
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to read TOC file: %s"), *TocStatus.ToString());
+		UE_LOGF(LogBaselineUcasTest, Error, "Failed to read TOC file: %ls", *TocStatus.ToString());
 		return false;
 	}
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("TOC parsed successfully"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Version: %d"), TocResource.Header.Version);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  ChunkIds: %d"), TocResource.ChunkIds.Num());
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  ContainerId: %s"), *LexToString(TocResource.Header.ContainerId));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "TOC parsed successfully");
+	UE_LOGF(LogBaselineUcasTest, Display, "  Version: %d", TocResource.Header.Version);
+	UE_LOGF(LogBaselineUcasTest, Display, "  ChunkIds: %d", TocResource.ChunkIds.Num());
+	UE_LOGF(LogBaselineUcasTest, Display, "  ContainerId: %ls", *LexToString(TocResource.Header.ContainerId));
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	// Step 4: Create FIoStoreReader to access .ucas file
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Creating IoStoreReader..."));
+	UE_LOGF(LogBaselineUcasTest, Display, "Creating IoStoreReader...");
 
 	TUniquePtr<FIoStoreReader> Reader = MakeUnique<FIoStoreReader>();
 
@@ -684,18 +684,18 @@ bool RunTestBaselineUcas()
 
 	if (!Status.IsOk())
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to initialize IoStoreReader: %s"), *Status.ToString());
+		UE_LOGF(LogBaselineUcasTest, Error, "Failed to initialize IoStoreReader: %ls", *Status.ToString());
 		return false;
 	}
 
 	FString ContainerName = FPaths::GetBaseFilename(TocFilePath);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("IoStoreReader initialized"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Container: %s"), *ContainerName);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Chunks: %d"), Reader->GetChunkCount());
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "IoStoreReader initialized");
+	UE_LOGF(LogBaselineUcasTest, Display, "  Container: %ls", *ContainerName);
+	UE_LOGF(LogBaselineUcasTest, Display, "  Chunks: %d", Reader->GetChunkCount());
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	// Step 5: Enumerate all chunks
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Enumerating chunks..."));
+	UE_LOGF(LogBaselineUcasTest, Display, "Enumerating chunks...");
 
 	TMap<FIoChunkId, FAssetInfo> AssetMap;
 	AssetMap.Reserve(Reader->GetChunkCount());
@@ -722,27 +722,27 @@ bool RunTestBaselineUcas()
 		return true; // Continue enumeration
 	});
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Enumerated %d chunks"), AssetMap.Num());
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "Enumerated %d chunks", AssetMap.Num());
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	// Step 6: Read container header chunk
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Reading container header..."));
+	UE_LOGF(LogBaselineUcasTest, Display, "Reading container header...");
 
 	FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(Reader->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
 	TIoStatusOr<FIoBuffer> HeaderBuffer = Reader->Read(ContainerHeaderChunkId, FIoReadOptions());
 
 	if (!HeaderBuffer.IsOk())
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to read container header: %s"), *HeaderBuffer.Status().ToString());
+		UE_LOGF(LogBaselineUcasTest, Error, "Failed to read container header: %ls", *HeaderBuffer.Status().ToString());
 		return false;
 	}
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Container header read successfully"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("  Size: %llu bytes"), HeaderBuffer.ValueOrDie().GetSize());
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "Container header read successfully");
+	UE_LOGF(LogBaselineUcasTest, Display, "  Size: %llu bytes", HeaderBuffer.ValueOrDie().GetSize());
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	// Step 7: Deserialize container header
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Deserializing container header..."));
+	UE_LOGF(LogBaselineUcasTest, Display, "Deserializing container header...");
 
 	FIoContainerHeader Header;
 	FMemoryReaderView HeaderReader(HeaderBuffer.ValueOrDie().GetView());
@@ -762,7 +762,7 @@ bool RunTestBaselineUcas()
 
 			if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
 			{
-				UE_LOG(LogBaselineUcasTest, Display, TEXT("  Loaded soft package references: %d packages"),
+				UE_LOGF(LogBaselineUcasTest, Display, "  Loaded soft package references: %d packages",
 					Header.SoftPackageReferences.PackageIds.Num());
 			}
 		}
@@ -770,21 +770,21 @@ bool RunTestBaselineUcas()
 
 	if (HeaderReader.IsError() || HeaderReader.IsCriticalError())
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to deserialize container header"));
+		UE_LOGF(LogBaselineUcasTest, Error, "Failed to deserialize container header");
 		return false;
 	}
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Container header deserialized successfully"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "Container header deserialized successfully");
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	// Step 8: Process container header to extract dependencies
 	if (!ProcessContainerHeader(Header, ContainerName, AssetMap))
 	{
-		UE_LOG(LogBaselineUcasTest, Error, TEXT("Failed to process container header"));
+		UE_LOGF(LogBaselineUcasTest, Error, "Failed to process container header");
 		return false;
 	}
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	// Step 9: Convert map to array for export
 	TArray<FAssetInfo> Assets;
@@ -806,13 +806,13 @@ bool RunTestBaselineUcas()
 		return false;
 	}
 
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("========================================"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("BASELINE TEST COMPLETE"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("========================================"));
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Assets exported: %d"), Assets.Num());
-	UE_LOG(LogBaselineUcasTest, Display, TEXT("Output file: %s"), *OutputPath);
-	UE_LOG(LogBaselineUcasTest, Display, TEXT(""));
+	UE_LOGF(LogBaselineUcasTest, Display, "");
+	UE_LOGF(LogBaselineUcasTest, Display, "========================================");
+	UE_LOGF(LogBaselineUcasTest, Display, "BASELINE TEST COMPLETE");
+	UE_LOGF(LogBaselineUcasTest, Display, "========================================");
+	UE_LOGF(LogBaselineUcasTest, Display, "Assets exported: %d", Assets.Num());
+	UE_LOGF(LogBaselineUcasTest, Display, "Output file: %ls", *OutputPath);
+	UE_LOGF(LogBaselineUcasTest, Display, "");
 
 	return true;
 }

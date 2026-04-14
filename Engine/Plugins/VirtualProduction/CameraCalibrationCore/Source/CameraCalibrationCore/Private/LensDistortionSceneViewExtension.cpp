@@ -199,7 +199,7 @@ void FLensDistortionSceneViewExtension::DrawDisplacementMap_RenderThread(FRDGBui
 	// Check if we have a valid handler
 	if (!ModelHandler)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No model handler available in DrawDisplacementMap_RenderThread, using dummy texture"));
+		UE_LOGF(LogTemp, Warning, "No model handler available in DrawDisplacementMap_RenderThread, using dummy texture");
 		OutDistortionMapWithOverscan = GSystemTextures.GetBlackDummy(GraphBuilder);
 		return;
 	}

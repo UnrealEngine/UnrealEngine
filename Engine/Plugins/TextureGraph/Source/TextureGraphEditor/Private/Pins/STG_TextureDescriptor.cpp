@@ -205,7 +205,7 @@ void STG_TextureDescriptor::GenerateStringsFromEnum(TArray<FString>& OutEnumName
 			{
 				FString DisplayName = EnumPtr->GetDisplayNameTextByIndex(i).ToString();
 				uint8 EnumValue = EnumPtr->GetValueByIndex(i);
-				UE_LOG(LogTemp, Warning, TEXT("Enum Value: %d, Display Name: %s"), EnumValue, *DisplayName);
+				UE_LOGF(LogTemp, Warning, "Enum Value: %d, Display Name: %ls", EnumValue, *DisplayName);
 				OutEnumNames.Add(DisplayName);
 			}
 		}

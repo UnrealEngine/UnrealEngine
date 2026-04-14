@@ -34,7 +34,7 @@ ULearningSocketPPOTrainerServerCommandlet::ULearningSocketPPOTrainerServerComman
 
 int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline)
 {
-	UE_LOG(LogLearning, Display, TEXT("Running PPO Training Server Commandlet..."));
+	UE_LOGF(LogLearning, Display, "Running PPO Training Server Commandlet...");
 
 #if WITH_EDITOR
 	TArray<FString> Tokens;
@@ -75,13 +75,13 @@ int32 ULearningSocketPPOTrainerServerCommandlet::Main(const FString& Commandline
 		}
 	}
 	
-	UE_LOG(LogLearning, Display, TEXT("---  PPO Training Server Arguments ---"));
-	UE_LOG(LogLearning, Display, TEXT("PythonExecutiblePath: %s"), *PythonExecutiblePath);
-	UE_LOG(LogLearning, Display, TEXT("PythonContentPath: %s"), *PythonContentPath);
-	UE_LOG(LogLearning, Display, TEXT("IntermediatePath: %s"), *IntermediatePath);
-	UE_LOG(LogLearning, Display, TEXT("IpAddress: %s"), IpAddress);
-	UE_LOG(LogLearning, Display, TEXT("Port: %i"), Port);
-	UE_LOG(LogLearning, Display, TEXT("LogSettings: %s"), LogSettings == UE::Learning::ELogSetting::Normal ? TEXT("Normal") : TEXT("Silent"));
+	UE_LOGF(LogLearning, Display, "---  PPO Training Server Arguments ---");
+	UE_LOGF(LogLearning, Display, "PythonExecutiblePath: %ls", *PythonExecutiblePath);
+	UE_LOGF(LogLearning, Display, "PythonContentPath: %ls", *PythonContentPath);
+	UE_LOGF(LogLearning, Display, "IntermediatePath: %ls", *IntermediatePath);
+	UE_LOGF(LogLearning, Display, "IpAddress: %ls", IpAddress);
+	UE_LOGF(LogLearning, Display, "Port: %i", Port);
+	UE_LOGF(LogLearning, Display, "LogSettings: %ls", LogSettings == UE::Learning::ELogSetting::Normal ? TEXT("Normal") : TEXT("Silent"));
 
 	UE::Learning::FSocketTrainerServerProcess ServerProcess(
 		TEXT("Training"),
@@ -157,7 +157,7 @@ namespace UE::Learning::PPOTrainer
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Sending initial Policy..."));
+			UE_LOGF(LogLearning, Display, "Sending initial Policy...");
 		}
 
 		const int32 PolicyNetworkId = ExternalTrainer->AddNetwork(PolicyNetwork);
@@ -315,7 +315,7 @@ namespace UE::Learning::PPOTrainer
 		{
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error sending initial policy to trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+				UE_LOGF(LogLearning, Error, "Error sending initial policy to trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 			}
 
 			ExternalTrainer->Terminate();
@@ -326,7 +326,7 @@ namespace UE::Learning::PPOTrainer
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Sending initial Critic..."));
+			UE_LOGF(LogLearning, Display, "Sending initial Critic...");
 		}
 
 		Response = ExternalTrainer->SendNetwork(CriticNetworkId, CriticNetwork, CriticNetworkLock);
@@ -335,7 +335,7 @@ namespace UE::Learning::PPOTrainer
 		{
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error sending initial critic to trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+				UE_LOGF(LogLearning, Error, "Error sending initial critic to trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 			}
 
 			ExternalTrainer->Terminate();
@@ -346,7 +346,7 @@ namespace UE::Learning::PPOTrainer
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Sending initial Encoder..."));
+			UE_LOGF(LogLearning, Display, "Sending initial Encoder...");
 		}
 
 		Response = ExternalTrainer->SendNetwork(EncoderNetworkId, EncoderNetwork, EncoderNetworkLock);
@@ -355,7 +355,7 @@ namespace UE::Learning::PPOTrainer
 		{
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error sending initial encoder to trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+				UE_LOGF(LogLearning, Error, "Error sending initial encoder to trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 			}
 
 			ExternalTrainer->Terminate();
@@ -366,7 +366,7 @@ namespace UE::Learning::PPOTrainer
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Sending initial Decoder..."));
+			UE_LOGF(LogLearning, Display, "Sending initial Decoder...");
 		}
 
 		Response = ExternalTrainer->SendNetwork(DecoderNetworkId, DecoderNetwork, DecoderNetworkLock);
@@ -375,7 +375,7 @@ namespace UE::Learning::PPOTrainer
 		{
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error sending initial decoder to trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+				UE_LOGF(LogLearning, Error, "Error sending initial decoder to trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 			}
 
 			ExternalTrainer->Terminate();
@@ -391,7 +391,7 @@ namespace UE::Learning::PPOTrainer
 
 				if (LogSettings != ELogSetting::Silent)
 				{
-					UE_LOG(LogLearning, Display, TEXT("Stopping Training..."));
+					UE_LOGF(LogLearning, Display, "Stopping Training...");
 				}
 
 				Response = ExternalTrainer->SendStop();
@@ -400,7 +400,7 @@ namespace UE::Learning::PPOTrainer
 				{
 					if (LogSettings != ELogSetting::Silent)
 					{
-						UE_LOG(LogLearning, Error, TEXT("Error sending stop signal to trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+						UE_LOGF(LogLearning, Error, "Error sending stop signal to trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 					}
 
 					ExternalTrainer->Terminate();
@@ -438,7 +438,7 @@ namespace UE::Learning::PPOTrainer
 				{
 					if (LogSettings != ELogSetting::Silent)
 					{
-						UE_LOG(LogLearning, Error, TEXT("Error sending replay buffer to trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+						UE_LOGF(LogLearning, Error, "Error sending replay buffer to trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 					}
 
 					ExternalTrainer->Terminate();
@@ -454,7 +454,7 @@ namespace UE::Learning::PPOTrainer
 			{
 				if (LogSettings != ELogSetting::Silent)
 				{
-					UE_LOG(LogLearning, Display, TEXT("Trainer completed training."));
+					UE_LOGF(LogLearning, Display, "Trainer completed training.");
 				}
 				break;
 			}
@@ -462,7 +462,7 @@ namespace UE::Learning::PPOTrainer
 			{
 				if (LogSettings != ELogSetting::Silent)
 				{
-					UE_LOG(LogLearning, Error, TEXT("Error receiving policy from trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+					UE_LOGF(LogLearning, Error, "Error receiving policy from trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 				}
 				break;
 			}
@@ -480,7 +480,7 @@ namespace UE::Learning::PPOTrainer
 			{
 				if (LogSettings != ELogSetting::Silent)
 				{
-					UE_LOG(LogLearning, Error, TEXT("Error receiving critic from trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+					UE_LOGF(LogLearning, Error, "Error receiving critic from trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 				}
 				break;
 			}
@@ -498,7 +498,7 @@ namespace UE::Learning::PPOTrainer
 			{
 				if (LogSettings != ELogSetting::Silent)
 				{
-					UE_LOG(LogLearning, Error, TEXT("Error receiving encoder from trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+					UE_LOGF(LogLearning, Error, "Error receiving encoder from trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 				}
 				break;
 			}
@@ -516,7 +516,7 @@ namespace UE::Learning::PPOTrainer
 			{
 				if (LogSettings != ELogSetting::Silent)
 				{
-					UE_LOG(LogLearning, Error, TEXT("Error receiving decoder from trainer: %s. Check log for errors."), Trainer::GetResponseString(Response));
+					UE_LOGF(LogLearning, Error, "Error receiving decoder from trainer: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 				}
 				break;
 			}
@@ -535,7 +535,7 @@ namespace UE::Learning::PPOTrainer
 		{
 			if (LogSettings != ELogSetting::Silent)
 			{
-				UE_LOG(LogLearning, Error, TEXT("Error waiting for trainer to exit: %s. Check log for errors."), Trainer::GetResponseString(Response));
+				UE_LOGF(LogLearning, Error, "Error waiting for trainer to exit: %ls. Check log for errors.", Trainer::GetResponseString(Response));
 			}
 		}
 
@@ -543,7 +543,7 @@ namespace UE::Learning::PPOTrainer
 
 		if (LogSettings != ELogSetting::Silent)
 		{
-			UE_LOG(LogLearning, Display, TEXT("Training Task Done!"));
+			UE_LOGF(LogLearning, Display, "Training Task Done!");
 		}
 
 		return ETrainerResponse::Success;

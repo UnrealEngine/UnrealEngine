@@ -146,7 +146,7 @@ namespace UE::Dataflow
 		const FName NewViewModeName = ViewMode->GetName();
 		if (ViewModeMap.Contains(NewViewModeName))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Dataflow rendering view mode registration conflicts with existing view mode : %s"), *NewViewModeName.ToString());
+			UE_LOGF(LogChaos, Warning, "Dataflow rendering view mode registration conflicts with existing view mode : %ls", *NewViewModeName.ToString());
 		}
 		else
 		{
@@ -158,7 +158,7 @@ namespace UE::Dataflow
 	{
 		if (!ViewModeMap.Contains(ViewModeName))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Dataflow rendering view mode deregistration -- view mode not registered : %s"), *ViewModeName.ToString());
+			UE_LOGF(LogChaos, Warning, "Dataflow rendering view mode deregistration -- view mode not registered : %ls", *ViewModeName.ToString());
 		}
 		else
 		{

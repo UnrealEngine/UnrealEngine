@@ -39,7 +39,7 @@ void UPCGRenderTargetData::Initialize(UTextureRenderTarget2D* InRenderTarget, co
 				}
 				else
 				{
-					UE_LOG(LogPCG, Warning, TEXT("Could not CPU-initialize UPCGRenderTargetData with render target format '%s'."), *UEnum::GetValueAsString(RenderTargetFormat));
+					UE_LOGF(LogPCG, Warning, "Could not CPU-initialize UPCGRenderTargetData with render target format '%ls'.", *UEnum::GetValueAsString(RenderTargetFormat));
 				}
 			}
 		}

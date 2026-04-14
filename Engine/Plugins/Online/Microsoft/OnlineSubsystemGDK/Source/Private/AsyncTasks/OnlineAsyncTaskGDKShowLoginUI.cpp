@@ -26,7 +26,7 @@ void FOnlineAsyncTaskGDKShowLoginUI::Initialize()
 {
 	XUserAddOptions Options = bAllowGuestLogin ? XUserAddOptions::AllowGuests : XUserAddOptions::None;
 	IGDKRuntimeModule::Get().PickUserAsync(Options, FGDKPickUserCompleteDelegate::CreateLambda([this](HRESULT hInResult, FGDKUserHandle User) {
-		UE_CLOG(FAILED(hInResult), LogOnline, Warning, TEXT("FOnlineAsyncTaskGDKShowLoginUI failed: 0x%0.8X"), hInResult);
+		UE_CLOGF(FAILED(hInResult), LogOnline, Warning, "FOnlineAsyncTaskGDKShowLoginUI failed: 0x%0.8X", hInResult);
 		NewUser = User;
 		bWasSuccessful = SUCCEEDED(hInResult);
 		hResult = hInResult;

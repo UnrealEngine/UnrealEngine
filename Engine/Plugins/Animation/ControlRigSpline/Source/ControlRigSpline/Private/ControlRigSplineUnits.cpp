@@ -65,13 +65,13 @@ FRigUnit_SetSplinePoints_Execute()
 {
 	if (!Spline.SplineData.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline.");
 		return;
 	}
 	
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 
@@ -79,7 +79,7 @@ FRigUnit_SetSplinePoints_Execute()
 	{
 		if (Points.Num() != Spline.SplineData->GetControlTransforms().Num())
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Number of input points does not match the number of point in the spline."));
+			UE_LOGF(LogControlRig, Error, "Number of input points does not match the number of point in the spline.");
 			return;
 		}
 	}
@@ -87,7 +87,7 @@ FRigUnit_SetSplinePoints_Execute()
 	{
 		if (Points.Num() != Spline.SplineData->GetControlTransforms().Num())
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Number of input points does not match the number of point in the spline."));
+			UE_LOGF(LogControlRig, Error, "Number of input points does not match the number of point in the spline.");
 			return;
 		}
 	}
@@ -100,13 +100,13 @@ FRigUnit_SetSplineTransforms_Execute()
 {
 	if (!Spline.SplineData.IsValid())
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline.");
 		return;
 	}
 	
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 
@@ -114,7 +114,7 @@ FRigUnit_SetSplineTransforms_Execute()
 	{
 		if (Transforms.Num() != Spline.SplineData->GetControlTransforms().Num())
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Number of input points does not match the number of point in the spline."));
+			UE_LOGF(LogControlRig, Error, "Number of input points does not match the number of point in the spline.");
 			return;
 		}
 	}
@@ -122,7 +122,7 @@ FRigUnit_SetSplineTransforms_Execute()
 	{
 		if (Transforms.Num() != Spline.SplineData->GetControlTransforms().Num())
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Number of input points does not match the number of point in the spline."));
+			UE_LOGF(LogControlRig, Error, "Number of input points does not match the number of point in the spline.");
 			return;
 		}
 	}
@@ -140,7 +140,7 @@ FRigUnit_PositionFromControlRigSpline_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 	
@@ -156,7 +156,7 @@ FRigUnit_TransformFromControlRigSpline_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 	
@@ -191,7 +191,7 @@ FRigUnit_TransformFromControlRigSpline2_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 
@@ -210,7 +210,7 @@ FRigUnit_TangentFromControlRigSpline_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 	
@@ -243,7 +243,7 @@ FRigUnit_DrawControlRigSpline_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 
@@ -274,7 +274,7 @@ FRigUnit_GetLengthControlRigSpline_Execute()
 	if (Spline.SplineData->Spline == nullptr)
 	{
 		Length = 0;
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 	
@@ -290,7 +290,7 @@ FRigUnit_GetLengthAtParamControlRigSpline_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 	
@@ -362,7 +362,7 @@ FRigUnit_FitChainToSplineCurveItemArray_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 
@@ -769,7 +769,7 @@ FRigUnit_SplineConstraint_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 
@@ -921,7 +921,7 @@ FRigUnit_FitSplineCurveToChainItemArray_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 
@@ -975,7 +975,7 @@ FRigUnit_ClosestParameterFromControlRigSpline_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 	
@@ -1031,7 +1031,7 @@ FRigUnit_ParameterAtPercentage_Execute()
 
 	if (Spline.SplineData->Spline == nullptr)
 	{
-		UE_LOG(LogControlRig, Error, TEXT("Invalid input spline implementation."));
+		UE_LOGF(LogControlRig, Error, "Invalid input spline implementation.");
 		return;
 	}
 	

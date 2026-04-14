@@ -57,9 +57,9 @@ FVirtualizeCommand::FVirtualizeCommand(FStringView CommandName)
 
 void FVirtualizeCommand::PrintCmdLineHelp()
 {
-	UE_LOG(LogVirtualizationTool, Display, TEXT("<ProjectFilePath> -Mode=Virtualize -Changelist=<number> -Submit [optional]"));
-	UE_LOG(LogVirtualizationTool, Display, TEXT("<ProjectFilePath> -Mode=Virtualize -Path=<string>"));
-	UE_LOG(LogVirtualizationTool, Display, TEXT(""));
+	UE_LOGF(LogVirtualizationTool, Display, "<ProjectFilePath> -Mode=Virtualize -Changelist=<number> -Submit [optional]");
+	UE_LOGF(LogVirtualizationTool, Display, "<ProjectFilePath> -Mode=Virtualize -Path=<string>");
+	UE_LOGF(LogVirtualizationTool, Display, "");
 }
 
 bool FVirtualizeCommand::Initialize(const TCHAR* CmdLine)
@@ -114,20 +114,20 @@ bool FVirtualizeCommand::Initialize(const TCHAR* CmdLine)
 				FSourceControlResultInfo Info;
 				if (SCCProvider->SwitchWorkspace(ClientSpecName, Info, nullptr) != ECommandResult::Succeeded)
 				{
-					UE_LOG(LogVirtualization, Error, TEXT("Failed to switch to workspace '%s'"), *ClientSpecName);
+					UE_LOGF(LogVirtualization, Error, "Failed to switch to workspace '%ls'", *ClientSpecName);
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogVirtualization, Error, TEXT("Count not find a valid workspace for the changelist '%s'"), *SourceChangelistNumber);
+				UE_LOGF(LogVirtualization, Error, "Count not find a valid workspace for the changelist '%ls'", *SourceChangelistNumber);
 				return false;
 			}
 		}
 
 		if (!TryParseChangelist(ClientSpecName, SourceChangelistNumber, AllPackages, &SourceChangelist))
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Failed to find the files in the changelist '%s'"), *SourceChangelistNumber);
+			UE_LOGF(LogVirtualization, Error, "Failed to find the files in the changelist '%ls'", *SourceChangelistNumber);
 			return false;
 		}
 	}
@@ -152,12 +152,12 @@ bool FVirtualizeCommand::ProcessProject(const FProject& Project, TUniquePtr<FCom
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizeCommand::ProcessProject);
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Running the virtualization process..."));
+	UE_LOGF(LogVirtualizationTool, Display, "Running the virtualization process...");
 
 	TStringBuilder<128> ProjectName;
 	ProjectName << Project.GetProjectName();
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\tRunning the virtualization process for the project '%s'..."), ProjectName.ToString());
+	UE_LOGF(LogVirtualizationTool, Display, "\tRunning the virtualization process for the project '%ls'...", ProjectName.ToString());
 
 	FConfigFile EngineConfigWithProject;
 	if (!Project.TryLoadConfig(EngineConfigWithProject))
@@ -182,7 +182,7 @@ bool FVirtualizeCommand::ProcessProject(const FProject& Project, TUniquePtr<FCom
 
 	if (!UE::Virtualization::IVirtualizationSystem::Get().IsEnabled())
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("\tVirtualization is not enabled for this project"));
+		UE_LOGF(LogVirtualizationTool, Display, "\tVirtualization is not enabled for this project");
 		Output = MakeUnique<FVirtualizeCommandOutput>(Project.GetProjectName(), TArray<FText>());
 		return true;
 	}
@@ -202,34 +202,34 @@ bool FVirtualizeCommand::ProcessProject(const FProject& Project, TUniquePtr<FCom
 
 	if (!Result.WasSuccessful())
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("The virtualization process failed with the following errors:"));
+		UE_LOGF(LogVirtualizationTool, Error, "The virtualization process failed with the following errors:");
 		for (const FText& Error : Result.Errors)
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("\t%s"), *Error.ToString());
+			UE_LOGF(LogVirtualizationTool, Error, "\t%ls", *Error.ToString());
 		}
 		return false;
 	}
 
 	if (!Result.VirtualizedPackages.IsEmpty())
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("\t\t%d packages were virtualized"), Result.VirtualizedPackages.Num());
-		UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tTotal Reduction %s (%s -> %s)"),
+		UE_LOGF(LogVirtualizationTool, Display, "\t\t%d packages were virtualized", Result.VirtualizedPackages.Num());
+		UE_LOGF(LogVirtualizationTool, Display, "\t\tTotal Reduction %ls (%ls -> %ls)",
 			*FText::AsMemory(Result.PreOperationSize - Result.PostOperationSize).ToString(),
 			*FText::AsMemory(Result.PreOperationSize).ToString(),
 			*FText::AsMemory(Result.PostOperationSize).ToString());
 
 		if (bShouldCheckout)
 		{
-			UE_LOG(LogVirtualizationTool, Display, TEXT("\t\t%d packages were checked out of revision control"), Result.CheckedOutPackages.Num());
+			UE_LOGF(LogVirtualizationTool, Display, "\t\t%d packages were checked out of revision control", Result.CheckedOutPackages.Num());
 		}
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tNo package files were virtualized"));
+		UE_LOGF(LogVirtualizationTool, Display, "\t\tNo package files were virtualized");
 	}
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tTime taken %.2f(s)"), Result.TimeTaken);
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\t\tVirtualization of project packages complete!"));
+	UE_LOGF(LogVirtualizationTool, Display, "\t\tTime taken %.2f(s)", Result.TimeTaken);
+	UE_LOGF(LogVirtualizationTool, Display, "\t\tVirtualization of project packages complete!");
 
 	Output = MakeUnique<FVirtualizeCommandOutput>(Project.GetProjectName(), Result.DescriptionTags);
 
@@ -272,7 +272,7 @@ bool FVirtualizeCommand::TrySubmitChangelist(const FSourceControlChangelistPtr& 
 
 	if (!TryConnectToSourceControl(ClientSpecName))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Submit failed, cannot find a valid source control provider"));
+		UE_LOGF(LogVirtualizationTool, Error, "Submit failed, cannot find a valid source control provider");
 		return false;
 	}
 
@@ -283,13 +283,13 @@ bool FVirtualizeCommand::TrySubmitChangelist(const FSourceControlChangelistPtr& 
 
 	if (!ChangelistState.IsValid())
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Submit failed, failed to find the state for the changelist"));
+		UE_LOGF(LogVirtualizationTool, Error, "Submit failed, failed to find the state for the changelist");
 		return false;
 	}
 
 	const FString ChangelistNumber = ChangelistState->GetDisplayText().ToString();
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Attempting to submit the changelist '%s'"), *ChangelistNumber);
+	UE_LOGF(LogVirtualizationTool, Display, "Attempting to submit the changelist '%ls'", *ChangelistNumber);
 
 	TSharedRef<FCheckIn, ESPMode::ThreadSafe> CheckInOperation = ISourceControlOperation::Create<FCheckIn>();
 
@@ -306,7 +306,7 @@ bool FVirtualizeCommand::TrySubmitChangelist(const FSourceControlChangelistPtr& 
 
 	if (SCCProvider->Execute(CheckInOperation, Changelist) == ECommandResult::Succeeded)
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("%s"), *CheckInOperation->GetSuccessMessage().ToString());
+		UE_LOGF(LogVirtualizationTool, Display, "%ls", *CheckInOperation->GetSuccessMessage().ToString());
 		return true;
 	}
 	else
@@ -314,7 +314,7 @@ bool FVirtualizeCommand::TrySubmitChangelist(const FSourceControlChangelistPtr& 
 		// Even when log suppression is active we still show errors to the users and as the source control
 		// operation should have logged the problem as an error the user will see it. This means we don't 
 		// have to extract it from CheckInOperation .
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Submit failed, please check the log!"));
+		UE_LOGF(LogVirtualizationTool, Error, "Submit failed, please check the log!");
 
 		return false;
 	}
@@ -324,11 +324,11 @@ bool FVirtualizeCommand::TryParsePackageList(const FString& PackageListPath, TAr
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizeCommand::TryParsePackageList);
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Parsing the package list '%s'..."), *PackageListPath);
+	UE_LOGF(LogVirtualizationTool, Display, "Parsing the package list '%ls'...", *PackageListPath);
 
 	if (!IFileManager::Get().FileExists(*PackageListPath))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("\tThe package list '%s' does not exist"), *PackageListPath);
+		UE_LOGF(LogVirtualizationTool, Error, "\tThe package list '%ls' does not exist", *PackageListPath);
 		return false;
 	}
 
@@ -345,7 +345,7 @@ bool FVirtualizeCommand::TryParsePackageList(const FString& PackageListPath, TAr
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("\tFailed to parse the package list '%s'"), *PackageListPath);
+		UE_LOGF(LogVirtualizationTool, Error, "\tFailed to parse the package list '%ls'", *PackageListPath);
 		return false;
 	}
 }
@@ -361,17 +361,17 @@ bool FVirtualizeLegacyChangeListCommand::Initialize(const TCHAR* CmdLine)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizeLegacyChangeListCommand::Initialize);
 
-	UE_LOG(LogVirtualizationTool, Warning, TEXT("Using legacy -Mode=Changelist command, use '-Mode=Virtualization -Changelist=123' instead!"));
+	UE_LOGF(LogVirtualizationTool, Warning, "Using legacy -Mode=Changelist command, use '-Mode=Virtualization -Changelist=123' instead!");
 
 	if (!FParse::Value(CmdLine, TEXT("-ClientSpecName="), ClientSpecName))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find cmdline switch 'ClientSpecName', this is a required parameter!"));
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find cmdline switch 'ClientSpecName', this is a required parameter!");
 		return false;
 	}
 
 	if (!FParse::Value(CmdLine, TEXT("-Changelist="), SourceChangelistNumber))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find cmdline switch 'Changelist', this is a required parameter!"));
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find cmdline switch 'Changelist', this is a required parameter!");
 		return false;
 
 	}
@@ -383,7 +383,7 @@ bool FVirtualizeLegacyChangeListCommand::Initialize(const TCHAR* CmdLine)
 
 	if (FParse::Param(CmdLine, TEXT("NoSubmit")))
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("Cmdline parameter '-NoSubmit' found, the changelist will be virtualized but not submitted!"));
+		UE_LOGF(LogVirtualizationTool, Display, "Cmdline parameter '-NoSubmit' found, the changelist will be virtualized but not submitted!");
 		bShouldSubmitChangelist = false;
 	}
 	else
@@ -405,7 +405,7 @@ bool FVirtualizeLegacyPackageListCommand::Initialize(const TCHAR* CmdLine)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizeLegacyPackageListCommand::Initialize);
 
-	UE_LOG(LogVirtualizationTool, Warning, TEXT("Using legacy -Mode=Packagelist command, use '-Mode=Virtualization -Path=PathToFile' instead!"));
+	UE_LOGF(LogVirtualizationTool, Warning, "Using legacy -Mode=Packagelist command, use '-Mode=Virtualization -Path=PathToFile' instead!");
 
 	FString PackageListPath;
 	if (FParse::Value(CmdLine, TEXT("-Path="), PackageListPath))

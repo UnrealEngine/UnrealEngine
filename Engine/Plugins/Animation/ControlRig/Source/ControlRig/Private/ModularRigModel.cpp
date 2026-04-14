@@ -354,10 +354,10 @@ FRigModuleReference* FModularRigModel::FindModule(const FName& InModuleName)
 				{
 					if(!IsRunningCookCommandlet() && !IsRunningCookOnTheFly())
 					{
-						UE_LOG(
+						UE_LOGF(
 							LogControlRig,
 							Warning,
-							TEXT("%s: Module '%s' has been accessed using an old module path ('%s'). Please consider updating your code."),
+							"%ls: Module '%ls' has been accessed using an old module path ('%ls'). Please consider updating your code.",
 							*Outer->GetPathName(),
 							*FoundModule->GetName(),
 							*InModuleName.ToString()

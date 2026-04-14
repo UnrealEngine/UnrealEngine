@@ -162,7 +162,7 @@ void FRigVMMemoryStorageStruct::AddProperties(const TArray<FRigVMPropertyDescrip
 	{
 		if (!ensure(BagDescriptors.FindByPredicate([&RigVMDescriptor](const FPropertyBagPropertyDesc& Desc) { return Desc.Name == RigVMDescriptor.Name; }) == nullptr))
 		{
-			UE_LOG(LogRigVM, Error, TEXT("Detected duplicated name in the generated properties : [%s]"), *RigVMDescriptor.Name.ToString());
+			UE_LOGF(LogRigVM, Error, "Detected duplicated name in the generated properties : [%ls]", *RigVMDescriptor.Name.ToString());
 		}
 
 		const FPropertyBagPropertyDesc& PropertyBagDescriptor = GeneratePropertyBagDescriptor(RigVMDescriptor);
@@ -493,7 +493,7 @@ bool FRigVMMemoryStorageStruct::CopyProperty(
 
 			if (!ReportedErrors.Contains(Message))
 			{
-				UE_LOG(LogRigVM, Error, TEXT("%s"), *Message);
+				UE_LOGF(LogRigVM, Error, "%ls", *Message);
 				ReportedErrors.Add(Message);
 			}
 
@@ -626,7 +626,7 @@ void FRigVMMemoryStorageStruct::RefreshPropertyPaths()
 			if (!PropertyPaths[PropertyPathIndex].IsValid())
 			{
 #if UE_BUILD_DEBUG
-				UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'."), *PropertyPathDescriptions[PropertyPathIndex].SegmentPath, *LinkedProperties[PropertyIndex]->GetPathName());
+				UE_LOGF(LogRigVM, Warning, "Unable to resolve property path '%ls' for property '%ls'.", *PropertyPathDescriptions[PropertyPathIndex].SegmentPath, *LinkedProperties[PropertyIndex]->GetPathName());
 #endif
 			}
 #endif
@@ -642,7 +642,7 @@ void FRigVMMemoryStorageStruct::SetDefaultValues(const TArray<FRigVMPropertyDesc
 	const int32 NumProperties = Properties.Num();
 	if (!ensure(NumProperties == InPropertyDescriptions.Num()))
 	{
-		UE_LOG(LogRigVM, Error, TEXT("Number of properties in storage is different from descriptors, unsupported type or duplicated name in the generated properties"));
+		UE_LOGF(LogRigVM, Error, "Number of properties in storage is different from descriptors, unsupported type or duplicated name in the generated properties");
 		return;
 	}
 

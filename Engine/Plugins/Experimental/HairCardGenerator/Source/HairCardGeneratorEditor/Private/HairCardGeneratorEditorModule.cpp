@@ -75,12 +75,12 @@ TObjectPtr<UHairCardGenControllerBase> FHairCardGenController::GetHairCardGenera
 
 	if ( HairCardGenControllers.Num() == 0 )
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to find an active hair card controller."));
+		UE_LOGF(LogHairCardGenerator, Error, "Failed to find an active hair card controller.");
 		return nullptr;
 	}
 
 	if ( HairCardGenControllers.Num() != 1 )
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("More than one active hair-card controller (using first controller found)."))
+		UE_LOGF(LogHairCardGenerator, Warning, "More than one active hair-card controller (using first controller found).")
 
 	HairCardGenController = TWeakObjectPtr<UHairCardGenControllerBase>(static_cast<UHairCardGenControllerBase*>(HairCardGenControllers[0]));
 	return HairCardGenController.Get();
@@ -128,11 +128,11 @@ bool FHairCardGeneratorUtils::BuildGenerationSettings(const bool bQuerySettings,
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("No hair card generator controller found, cannot generate hair cards!"));
+		UE_LOGF(LogHairCardGenerator, Error, "No hair card generator controller found, cannot generate hair cards!");
 		return false;
 	}
 
-	UE_CLOG(CardsDesc.GenerationSettings && !UHairCardGeneratorPluginSettings::IsCompatibleSettings(CardsDesc.GenerationSettings), LogHairCardGenerator, Warning, TEXT("Old hair-card generation settings (from a different generator) will be discarded when you run this generator."));
+	UE_CLOGF(CardsDesc.GenerationSettings && !UHairCardGeneratorPluginSettings::IsCompatibleSettings(CardsDesc.GenerationSettings), LogHairCardGenerator, Warning, "Old hair-card generation settings (from a different generator) will be discarded when you run this generator.");
 
 	GenerationSettings = CardGenController->GetGroomSettings(NewGroomAsset, CardsDesc.LODIndex);
 	if ( !GenerationSettings )
@@ -168,7 +168,7 @@ bool FHairCardGeneratorUtils::BuildGenerationSettings(const bool bQuerySettings,
 	AllGenFlags = GenerationSettings->GetAllPipelineGeneratedDifferences();
 	if ( !GenerationSettings->CheckGenerationFlags(AllGenFlags, EHairCardGenerationPipeline::All) && CardsDesc.ImportedMesh != nullptr )
 	{
-		UE_LOG(LogHairCardGenerator, Display, TEXT("No settings changes, skipping hair card run"));
+		UE_LOGF(LogHairCardGenerator, Display, "No settings changes, skipping hair card run");
 		HairCardGeneratorEditor_Impl::CreateFinishNotification(true, LOCTEXT("HairCardGen.UpToDate", "Hair card assets are up to date"));
 		// FIXME: Currently returning true clears textures unless a reimport is run
 		return false;
@@ -202,13 +202,13 @@ bool FHairCardGeneratorUtils::LoadGenerationSettings(const TObjectPtr<UHairCardG
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("No hair card generator controller found, cannot generate hair cards!"));
+		UE_LOGF(LogHairCardGenerator, Error, "No hair card generator controller found, cannot generate hair cards!");
 		return false;
 	}
 	
 	if ( !CardGenController->LoadSettings(GenerationSettings) )
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load hair card generation settings. See log for details."));
+		UE_LOGF(LogHairCardGenerator, Error, "Failed to load hair card generation settings. See log for details.");
 		HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedSettingsLoad", "Failed to load hair card generation settings. See log for details."));
 		return false;
 	}
@@ -228,7 +228,7 @@ bool FHairCardGeneratorUtils::GenerateCardsClumps(const TObjectPtr<const UHairCa
 		StrandsClumps = CardGenController->GenerateClumps(FilterIndex);
 		if (StrandsClumps.IsEmpty())
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Strand clustering failed for settings group %d. Check the log for details."), FilterIndex);
+			UE_LOGF(LogHairCardGenerator, Error, "Strand clustering failed for settings group %d. Check the log for details.", FilterIndex);
 			return false;
 		}
 		else  
@@ -250,7 +250,7 @@ bool FHairCardGeneratorUtils::GenerateCardsGeometry(const TObjectPtr<const UHair
 	{
 		if ( !HairCardGeneratorEditor_Impl::GenerateCardsGeometry(GenerationSettings, FilterIndex,ClumpsGeometry) )
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Cards geometry failed for settings group %d. Check the log for details."), FilterIndex)
+			UE_LOGF(LogHairCardGenerator, Error, "Cards geometry failed for settings group %d. Check the log for details.", FilterIndex)
 			return false;
 		}
 	}
@@ -270,7 +270,7 @@ bool FHairCardGeneratorUtils::GenerateCardsTexturesClusters(const TObjectPtr<con
 		CardsTextures = CardGenController->ClusterTextures(FilterIndex);
 		if (CardsTextures.IsEmpty())
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Texture clustering failed for settings group %d. Check the log for details."), FilterIndex)
+			UE_LOGF(LogHairCardGenerator, Error, "Texture clustering failed for settings group %d. Check the log for details.", FilterIndex)
 			return false;
 		}
 		else
@@ -293,7 +293,7 @@ bool FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(const TObjectPtr<
 		VertexUVs = CardGenController->GenerateTextureLayout();
 		if ( VertexUVs.IsEmpty() )
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Texture layout failed. See log for details."));
+			UE_LOGF(LogHairCardGenerator, Error, "Texture layout failed. See log for details.");
 			return false;
 		}
 	}
@@ -302,7 +302,7 @@ bool FHairCardGeneratorUtils::GenerateTexturesLayoutAndAtlases(const TObjectPtr<
 	{
 		if ( !CardGenController->GenerateTextureAtlases() )
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Texture atlas creation failed. See log for details."));
+			UE_LOGF(LogHairCardGenerator, Error, "Texture atlas creation failed. See log for details.");
 			return false;
 		}
 	}
@@ -320,7 +320,7 @@ bool FHairCardGeneratorUtils::RunCardsGeneration(const TObjectPtr<UHairCardGener
 		// Skip if no group update flags required for current group
 		if ( !GenerationSettings->CheckGenerationFlags(GroupGenFlags, EHairCardGenerationPipeline::GroupUpdate) )
 		{
-			UE_LOG(LogHairCardGenerator, Display, TEXT("Setttings group %d already generated. Skipping."), FilterIndex);
+			UE_LOGF(LogHairCardGenerator, Display, "Setttings group %d already generated. Skipping.", FilterIndex);
 			continue;
 		}
 
@@ -339,7 +339,7 @@ bool FHairCardGeneratorUtils::RunCardsGeneration(const TObjectPtr<UHairCardGener
 
 	if ( !bAllGenerated )
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to generate cards for all groups. See log for details."));
+		UE_LOGF(LogHairCardGenerator, Error, "Failed to generate cards for all groups. See log for details.");
 		HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedGeneration", "Failed to generate cards for all groups. See log for details."));
 		return false;
 	}
@@ -359,17 +359,17 @@ static bool GenerateHairCardGenGroomData(const int PointsPerStrand, const FHairD
 	if ( !TraverseStrands.IsValid() )
 		return false;
 
-	UE_CLOG(!TraverseStrands.First().HasGroupID(), LogHairCardGenerator, Warning, TEXT("Groom description has no physics group info, may not generate correctly"));
+	UE_CLOGF(!TraverseStrands.First().HasGroupID(), LogHairCardGenerator, Warning, "Groom description has no physics group info, may not generate correctly");
 
 	const FHairStrandAttribsRefProxy& FirstStrand = TraverseStrands.First();
-	UE_CLOG((!FirstStrand.HasCurveType() || !FirstStrand.HasBasisType() || FirstStrand.HasKnots()), LogHairCardGenerator, Warning, TEXT("Invalid strand curve specification, treating as linear"));
+	UE_CLOGF((!FirstStrand.HasCurveType() || !FirstStrand.HasBasisType() || FirstStrand.HasKnots()), LogHairCardGenerator, Warning, "Invalid strand curve specification, treating as linear");
 
 	EGroomCurveType CurveType = FirstStrand.GetCurveType();
 	EGroomBasisType BasisType = FirstStrand.GetBasisType();
 
 	if (CurveType == EGroomCurveType::VariableOrder)
 	{
-		UE_LOG(LogHairCardGenerator, Warning, TEXT("VariableOrder curves not supported, treating as linear"));
+		UE_LOGF(LogHairCardGenerator, Warning, "VariableOrder curves not supported, treating as linear");
 
 		CurveType = EGroomCurveType::Linear;
 		BasisType = EGroomBasisType::NoBasis;
@@ -470,11 +470,11 @@ bool FHairCardGeneratorUtils::BuildCardsAssets(UGroomAsset* NewGroomAsset, FHair
 
 		const FString TexturePath = GenerationSettings->GetTextureImportPath();
 		const FString TextureDest = GenerationSettings->GetTextureContentPath();
-		UE_LOG(LogHairCardGenerator, Display, TEXT("Importing generated cards from: %s"), *TexturePath);
+		UE_LOGF(LogHairCardGenerator, Display, "Importing generated cards from: %ls", *TexturePath);
 		TArray<UObject*> ImportedAssets = HairCardGeneratorEditor_Impl::ImportHairCardTextures(TexturePath, TextureDest, ImportSettings);
 		if ( ImportedAssets.IsEmpty() )
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to import textures. Check '%s' for the files."), *TexturePath);
+			UE_LOGF(LogHairCardGenerator, Error, "Failed to import textures. Check '%ls' for the files.", *TexturePath);
 			HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedTextureImport", "Failed to import textures. See log for details."));
 			return false;
 		}
@@ -482,7 +482,7 @@ bool FHairCardGeneratorUtils::BuildCardsAssets(UGroomAsset* NewGroomAsset, FHair
 		const int32 NumAssigned = HairCardGeneratorEditor_Impl::AssignImportedTextures(ImportedAssets, ImportSettings, CardsDesc);
 		if ( NumAssigned == 0 )
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Unable to assign any of the imported assets to the groom. Verify texture file name format."));
+			UE_LOGF(LogHairCardGenerator, Error, "Unable to assign any of the imported assets to the groom. Verify texture file name format.");
 			HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedAssignImports", "Unable to assign any of the imported assets to the groom. See log for details."));
 			return false;
 		}
@@ -503,14 +503,14 @@ bool FHairCardGeneratorUtils::BuildCardsAssets(UGroomAsset* NewGroomAsset, FHair
 		if ( !NewMesh )
 		{
 			
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Unable to create mesh in destination package."));
+			UE_LOGF(LogHairCardGenerator, Error, "Unable to create mesh in destination package.");
 			HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedObjectCreate", "Unable to create mesh in destination package. See log for details."));
 			return false;
 		}
 
 		if ( !CardGenController->GenerateMesh(NewMesh) )
 		{
-			UE_LOG(LogHairCardGenerator, Error, TEXT("Mesh generation failed. See log for details."));
+			UE_LOGF(LogHairCardGenerator, Error, "Mesh generation failed. See log for details.");
 			HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedMeshGen", "Mesh generation failed. See log for details."));
 			return false;
 		}
@@ -541,7 +541,7 @@ static TObjectPtr<UGroomAsset> HairCardGeneratorEditor_Impl::ParseGroomAssetArg(
 
 	if ( !CheckPath.IsValid() )
 	{
-		UE_CLOG(!bOptional, LogHairCardGenerator, Error, TEXT("The path is not a valid asset path."));
+		UE_CLOGF(!bOptional, LogHairCardGenerator, Error, "The path is not a valid asset path.");
 		return nullptr;
 	}
 
@@ -549,14 +549,14 @@ static TObjectPtr<UGroomAsset> HairCardGeneratorEditor_Impl::ParseGroomAssetArg(
 	FAssetData ExistingAsset = AssetRegistryModule.Get().GetAssetByObjectPath(CheckPath);
 	if (!ExistingAsset.IsValid())
 	{
-		UE_CLOG(!bOptional, LogHairCardGenerator, Error, TEXT("The asset path cannot be found in the registry."));
+		UE_CLOGF(!bOptional, LogHairCardGenerator, Error, "The asset path cannot be found in the registry.");
 		return nullptr;
 	}
 
 
 	if(ExistingAsset.GetClass() != UGroomAsset::StaticClass())
 	{
-		UE_CLOG(!bOptional, LogHairCardGenerator, Error, TEXT("The specified asset is not a groom asset."));
+		UE_CLOGF(!bOptional, LogHairCardGenerator, Error, "The specified asset is not a groom asset.");
 		return nullptr;
 	}
 
@@ -600,7 +600,7 @@ static void HairCardGeneratorEditor_Impl::DbgCmdCacheGroom(const TArray<FString>
 
 	if ( !HairCardGeneratorEditor_Impl::LoadGroomData(GroomAsset, true) )
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to cache groom asset."));
+		UE_LOGF(LogHairCardGenerator, Error, "Failed to cache groom asset.");
 	}
 }
 
@@ -656,7 +656,7 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 
 	if (NumCards.Num() == 0)
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Card geometry generation failed for settings group %d. Check the log for details."), index);
+		UE_LOGF(LogHairCardGenerator, Error, "Card geometry generation failed for settings group %d. Check the log for details.", index);
 		SlowTask.EnterProgressFrame(9);
 		return false;
 	}
@@ -679,7 +679,7 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 
 			if (AvgCurvePoints.Num() == 0)
 			{
-				UE_LOG(LogHairCardGenerator, Error, TEXT("Card geometry generation failed for settings group %d. Check the log for details."), index);
+				UE_LOGF(LogHairCardGenerator, Error, "Card geometry generation failed for settings group %d. Check the log for details.", index);
 				SlowTask.EnterProgressFrame(9);
 				return false;
 			}
@@ -753,7 +753,7 @@ static bool HairCardGeneratorEditor_Impl::GenerateCardsGeometry(TObjectPtr<const
 	TArray<float> ClumpsVertices = CardGenController->GenerateCardsGeometry();
 	if (ClumpsVertices.IsEmpty())
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Card geometry generation failed for settings group %d. Check the log for details."), index);
+		UE_LOGF(LogHairCardGenerator, Error, "Card geometry generation failed for settings group %d. Check the log for details.", index);
 		return false;
 	}
 	
@@ -890,7 +890,7 @@ static UStaticMesh* HairCardGeneratorEditor_Impl::CreateMeshInPackage(const FStr
 		return NewMesh;
 	}
 
-	UE_LOG(LogHairCardGenerator, Error, TEXT("Non-mesh asset ('%s') already exists in package: '%s'"), *ObjectName, *PackageDest);
+	UE_LOGF(LogHairCardGenerator, Error, "Non-mesh asset ('%ls') already exists in package: '%ls'", *ObjectName, *PackageDest);
 
 	return nullptr;
 }
@@ -912,11 +912,11 @@ static int32 HairCardGeneratorEditor_Impl::AssignImportedTextures(const TArray<U
 				++AssignedAssets;
 			}
 
-			UE_CLOG(!bFound, LogHairCardGenerator, Warning, TEXT("Unable to determine which slot imported texture ('%s') is for. Check your config."), *TextureImport->GetName());
+			UE_CLOGF(!bFound, LogHairCardGenerator, Warning, "Unable to determine which slot imported texture ('%ls') is for. Check your config.", *TextureImport->GetName());
 		}
 		else
 		{
-			UE_LOG(LogHairCardGenerator, Warning, TEXT("Unused asset imported along with hair card mesh: '%s'"), *ImportedObject->GetName());
+			UE_LOGF(LogHairCardGenerator, Warning, "Unused asset imported along with hair card mesh: '%ls'", *ImportedObject->GetName());
 		}
 	}
 
@@ -974,7 +974,7 @@ bool FHairCardGeneratorEditorModule::GenerateHairCardsForLOD(UGroomAsset* NewGro
 
 	if (!HairCardGeneratorEditor_Impl::LoadGroomData(NewGroomAsset))
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("Failed to load groom asset. See log for details."));
+		UE_LOGF(LogHairCardGenerator, Error, "Failed to load groom asset. See log for details.");
 		HairCardGeneratorEditor_Impl::CreateFinishNotification(false, LOCTEXT("HairCardGen.FailedGroomLoad", "Failed to load groom asset. See log for details."));
 		return false;
 	}
@@ -993,7 +993,7 @@ bool FHairCardGeneratorEditorModule::GenerateHairCardsForLOD(UGroomAsset* NewGro
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
 	if ( !CardGenController )
 	{
-		UE_LOG(LogHairCardGenerator, Error, TEXT("No hair card generator controller found, cannot generate hair cards!"));
+		UE_LOGF(LogHairCardGenerator, Error, "No hair card generator controller found, cannot generate hair cards!");
 		return false;
 	}
 

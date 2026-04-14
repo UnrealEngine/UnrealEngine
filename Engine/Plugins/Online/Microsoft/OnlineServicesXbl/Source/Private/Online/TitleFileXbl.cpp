@@ -83,7 +83,7 @@ TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> FTitleFileXbl::EnumerateFiles(FTi
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
 					Op.SetError(MoveTemp(Error));
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query title files. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query title files. Error %ls", __FUNCTION__, *Error.GetLogString());
 					return Future;
 				}
 					
@@ -103,7 +103,7 @@ TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> FTitleFileXbl::EnumerateFiles(FTi
 					}
 					FOnlineError Error = Errors::FromHRESULT(Result);
 					Op.SetError(MoveTemp(Error));
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to query title files. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to query title files. Error %ls", __FUNCTION__, *Error.GetLogString());
 					return;
 				}
 
@@ -118,7 +118,7 @@ TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> FTitleFileXbl::EnumerateFiles(FTi
 					}
 					FOnlineError Error = Errors::FromHRESULT(Result);
 					Op.SetError(MoveTemp(Error));
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to enumerate title files. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to enumerate title files. Error %ls", __FUNCTION__, *Error.GetLogString());
 					return;
 				}	
 
@@ -152,7 +152,7 @@ TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> FTitleFileXbl::EnumerateFiles(FTi
 									XblTitleStorageBlobMetadataResultCloseHandle(DataResultHandle);
 								}
 								FOnlineError Error = Errors::FromHRESULT(Result);
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed get title file query result. Error %s"), __FUNCTION__, *Error.GetLogString());
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed get title file query result. Error %ls", __FUNCTION__, *Error.GetLogString());
 								Op->SetError(MoveTemp(Error));
 								return;
 							}
@@ -168,7 +168,7 @@ TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> FTitleFileXbl::EnumerateFiles(FTi
 								}
 								FOnlineError Error = Errors::FromHRESULT(Result);
 								Op->SetError(MoveTemp(Error));
-								UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed to enumerate title files. Error %s"), __FUNCTION__, *Error.GetLogString());
+								UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed to enumerate title files. Error %ls", __FUNCTION__, *Error.GetLogString());
 								return;
 							}
 
@@ -199,7 +199,7 @@ TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> FTitleFileXbl::EnumerateFiles(FTi
 						XblTitleStorageBlobMetadataResultCloseHandle(DataResultHandle);
 					}
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed query title file pages. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed query title file pages. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return Future;
 				}
@@ -218,7 +218,7 @@ TOnlineAsyncOpHandle<FTitleFileEnumerateFiles> FTitleFileXbl::EnumerateFiles(FTi
 						XblTitleStorageBlobMetadataResultCloseHandle(DataResultHandle);
 					}
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed query title file page. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed query title file page. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					return Future;
 				}
@@ -322,7 +322,7 @@ TOnlineAsyncOpHandle<FTitleFileReadFile> FTitleFileXbl::ReadFile(FTitleFileReadF
 				if (FAILED(Result))
 				{
 					FOnlineError Error = Errors::FromHRESULT(Result);
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed download file. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed download file. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 					Promise->EmplaceValue();
 					return Future;
@@ -336,7 +336,7 @@ TOnlineAsyncOpHandle<FTitleFileReadFile> FTitleFileXbl::ReadFile(FTitleFileReadF
 				if(FAILED(AsyncBlock->GetStatus()))
 				{
 					FOnlineError Error = Errors::FromHRESULT(AsyncBlock->GetStatus());
-					UE_LOG(LogOnlineServices, Warning, TEXT("[%hs]: Failed download file. Error %s"), __FUNCTION__, *Error.GetLogString());
+					UE_LOGF(LogOnlineServices, Warning, "[%s]: Failed download file. Error %ls", __FUNCTION__, *Error.GetLogString());
 					Op.SetError(MoveTemp(Error));
 				}
 

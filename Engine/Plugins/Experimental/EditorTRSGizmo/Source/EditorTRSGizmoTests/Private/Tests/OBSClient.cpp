@@ -422,7 +422,7 @@ namespace OBS
 	
 		if (bIsConnecting)
 		{
-			UE_LOG(LogOBSClient, Warning, TEXT("Already connecting to %s"), *GetUrl());
+			UE_LOGF(LogOBSClient, Warning, "Already connecting to %ls", *GetUrl());
 			return MakeFulfilledPromise<bool>(false).GetFuture();
 		}
 

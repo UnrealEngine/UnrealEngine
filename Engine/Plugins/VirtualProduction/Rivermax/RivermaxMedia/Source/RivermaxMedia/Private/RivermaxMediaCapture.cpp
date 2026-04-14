@@ -145,7 +145,7 @@ bool URivermaxMediaCapture::ValidateMediaOutput() const
 	URivermaxMediaOutput* RivermaxMediaOutput = Cast<URivermaxMediaOutput>(MediaOutput);
 	if (!RivermaxMediaOutput)
 	{
-		UE_LOG(LogRivermaxMedia, Error, TEXT("Can not start the capture. MediaOutput's class is not supported."));
+		UE_LOGF(LogRivermaxMedia, Error, "Can not start the capture. MediaOutput's class is not supported.");
 		return false;
 	}
 
@@ -238,14 +238,14 @@ bool URivermaxMediaCapture::Initialize(const UE::RivermaxCore::FRivermaxOutputOp
 				bStreamsInitialized = Streams[StreamId]->Initialize(Options, *this);
 				if (!bStreamsInitialized)
 				{
-					UE_LOG(LogRivermaxMedia, Error, TEXT("Couldn't initialize stream ERivermaxStreamType: %d"), StreamType);
+					UE_LOGF(LogRivermaxMedia, Error, "Couldn't initialize stream ERivermaxStreamType: %d", StreamType);
 					break;
 				}
 			}
 			else
 			{
 				bStreamsInitialized = false;
-				UE_LOG(LogRivermaxMedia, Error, TEXT("Unable to create stream ERivermaxStreamType: %d"), StreamType);
+				UE_LOGF(LogRivermaxMedia, Error, "Unable to create stream ERivermaxStreamType: %d", StreamType);
 				break;
 			}
 		}
@@ -298,7 +298,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 		const bool bFoundDevice = Module->GetRivermaxManager()->GetMatchingDevice(VideoOptions->InterfaceAddress, VideoOptions->InterfaceAddress);
 		if (bFoundDevice == false)
 		{
-			UE_LOG(LogRivermaxMedia, Error, TEXT("Could not find a matching interface for IP '%s'"), *VideoOptions->InterfaceAddress);
+			UE_LOGF(LogRivermaxMedia, Error, "Could not find a matching interface for IP '%ls'", *VideoOptions->InterfaceAddress);
 			return false;
 		}
 		
@@ -307,7 +307,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 
 		if (VideoOptions->Resolution.X <= 0 || VideoOptions->Resolution.Y <= 0)
 		{
-			UE_LOG(LogRivermaxMedia, Warning, TEXT("Can't start capture. Invalid resolution requested: %dx%d"), VideoOptions->Resolution.X, VideoOptions->Resolution.Y);
+			UE_LOGF(LogRivermaxMedia, Warning, "Can't start capture. Invalid resolution requested: %dx%d", VideoOptions->Resolution.X, VideoOptions->Resolution.Y);
 			return false;
 		}
 
@@ -322,7 +322,7 @@ bool URivermaxMediaCapture::ConfigureCapture() const
 		const bool bFoundDevice = Module->GetRivermaxManager()->GetMatchingDevice(AncOptions->InterfaceAddress, AncOptions->InterfaceAddress);
 		if (bFoundDevice == false)
 		{
-			UE_LOG(LogRivermaxMedia, Error, TEXT("Could not find a matching interface for IP '%s'"), *AncOptions->InterfaceAddress);
+			UE_LOGF(LogRivermaxMedia, Error, "Could not find a matching interface for IP '%ls'", *AncOptions->InterfaceAddress);
 			return false;
 		}
 	}
@@ -375,7 +375,7 @@ void URivermaxMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBase
 	// Video stream is the requirement for Media capture, therefore it is always valid.
 	if (!Streams[ERivermaxStreamType::ST2110_20].IsValid() || Streams[ERivermaxStreamType::ST2110_20]->PushFrame(NewFrameVideo) == false)
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to push captured frame"));
+		UE_LOGF(LogRivermaxMedia, Verbose, "Failed to push captured frame");
 	}
 
 	if (Streams[ERivermaxStreamType::ST2110_40_TC].IsValid())
@@ -402,7 +402,7 @@ void URivermaxMediaCapture::OnRHIResourceCapturedInternal_AnyThread(const FCaptu
 	// Video stream is the requirement for Media capture, therefore it is always valid.
 	if (!Streams[ERivermaxStreamType::ST2110_20].IsValid() || Streams[ERivermaxStreamType::ST2110_20]->PushFrame(NewFrameVideo) == false)
 	{
-		UE_LOG(LogRivermaxMedia, Verbose, TEXT("Failed to push captured frame"));
+		UE_LOGF(LogRivermaxMedia, Verbose, "Failed to push captured frame");
 	}
 
 	if (Streams[ERivermaxStreamType::ST2110_40_TC].IsValid())
@@ -639,7 +639,7 @@ void URivermaxMediaCapture::OnInitializationCompleted(bool bHasSucceed)
 
 void URivermaxMediaCapture::OnStreamError()
 {
-	UE_LOG(LogRivermaxMedia, Error, TEXT("Outputstream has caught an error. Stopping capture."));
+	UE_LOGF(LogRivermaxMedia, Error, "Outputstream has caught an error. Stopping capture.");
 	if (GetState() != EMediaCaptureState::Stopped)
 	{
 		SetState(EMediaCaptureState::Error);

@@ -281,7 +281,7 @@ void UMetaSoundPatch::OnBeginActiveBuilder()
 
 	if (bIsBuilderActive)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %s concurrently."), *GetOwningAssetName())
+		UE_LOGF(LogMetaSound, Error, "OnBeginActiveBuilder() call while prior builder is still active. This may indicate that multiple builders are attempting to modify the MetaSound %ls concurrently.", *GetOwningAssetName())
 	}
 
 	// If a builder is activating, make sure any in-flight registration

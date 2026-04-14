@@ -763,7 +763,7 @@ bool ULevelEditorSubsystem::DeleteActorFolder(FName FolderPath)
 	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
 	if (!World)
 	{
-		UE_LOG(LevelEditorSubsystem, Error, TEXT("DeleteActorFolder. Can't delete folder because there is no world."));
+		UE_LOGF(LevelEditorSubsystem, Error, "DeleteActorFolder. Can't delete folder because there is no world.");
 		return false;
 	}
 

@@ -107,7 +107,7 @@ void UNetworkPredictionComponent::ServerReceiveClientInput_Implementation(const 
  	if (NumIncomingBits > FServerReplicationRPCParameter::MaxNumBits)
  	{
  		// Protect against bad data that could cause server to allocate way too much memory.
- 		UE_LOG(LogNetworkPrediction, Error, TEXT("ServerReceiveClientInput (%s): Dropping move due to NumBits (%d) exceeding allowable limit (%d). See FServerReplicationRPCParameter::MaxNumBits."), *GetNameSafe(GetOwner()), NumIncomingBits, FServerReplicationRPCParameter::MaxNumBits);
+ 		UE_LOGF(LogNetworkPrediction, Error, "ServerReceiveClientInput (%ls): Dropping move due to NumBits (%d) exceeding allowable limit (%d). See FServerReplicationRPCParameter::MaxNumBits.", *GetNameSafe(GetOwner()), NumIncomingBits, FServerReplicationRPCParameter::MaxNumBits);
  		return;
  	}
 
@@ -128,7 +128,7 @@ void UNetworkPredictionComponent::ServerReceiveClientInput_Implementation(const 
 
 	if (ServerRPCParamBitReader.PackageMap == nullptr)
 	{
-		UE_LOG(LogNetworkPrediction, Error, TEXT("ServerReceiveClientInput (%s): Failed to find PackageMap for data serialization!"), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogNetworkPrediction, Error, "ServerReceiveClientInput (%ls): Failed to find PackageMap for data serialization!", *GetNameSafe(GetOwner()));
 		return;
 	}
 
@@ -138,7 +138,7 @@ void UNetworkPredictionComponent::ServerReceiveClientInput_Implementation(const 
 
 	if (!bOutSuccess)
 	{
-		UE_LOG(LogNetworkPrediction, Error, TEXT("ServerReceiveClientInput (%s): NetSerialize failed!"), *GetNameSafe(GetOwner()));
+		UE_LOGF(LogNetworkPrediction, Error, "ServerReceiveClientInput (%ls): NetSerialize failed!", *GetNameSafe(GetOwner()));
 	}
 }
 
@@ -173,7 +173,7 @@ void UNetworkPredictionComponent::CallServerRPC()
 
 	if (ServerRPCParamBitWriter.PackageMap == nullptr)
 	{
-		UE_LOG(LogNetworkPrediction, Error, TEXT("CallServerRPC: Failed to find a NetConnection/PackageMap for data serialization!"));
+		UE_LOGF(LogNetworkPrediction, Error, "CallServerRPC: Failed to find a NetConnection/PackageMap for data serialization!");
 		return;
 	}
 

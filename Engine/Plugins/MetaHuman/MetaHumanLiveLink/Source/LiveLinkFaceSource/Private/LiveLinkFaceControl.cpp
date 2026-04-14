@@ -37,7 +37,7 @@ FLiveLinkFaceControl::~FLiveLinkFaceControl()
 
 void FLiveLinkFaceControl::Start()
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Starting control thread"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Starting control thread")
 	bStopping = false;
 	Thread.Reset(FRunnableThread::Create(this, TEXT("LiveLinkFaceControl"), TPri_Normal));
 }
@@ -46,7 +46,7 @@ void FLiveLinkFaceControl::RestartConnection()
 {
 	if (bIsConnected)
 	{
-		UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Restarting connection"))
+		UE_LOGF(LogLiveLinkFaceControl, Verbose, "Restarting connection")
 		StopSession();
 	}
 }
@@ -73,7 +73,7 @@ void FLiveLinkFaceControl::Stop()
 
 bool FLiveLinkFaceControl::StartSession()
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Connecting to control server"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Connecting to control server")
 	
 	if (Connect() == false)
 	{
@@ -102,7 +102,7 @@ bool FLiveLinkFaceControl::StartSession()
 
 	if (!SelectRemoteSubjectDelegate.IsBound())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Select remote subject delegate not bound when starting session"))
+		UE_LOGF(LogLiveLinkFaceControl, Error, "Select remote subject delegate not bound when starting session")
 		return false;
 	}
 
@@ -128,13 +128,13 @@ void FLiveLinkFaceControl::StopSession()
 
 bool FLiveLinkFaceControl::Connect()
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Starting Control Messenger"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Starting Control Messenger")
 
 	TProtocolResult StartResult = ControlMessenger->Start(Host, Port);
 	
 	if (StartResult.HasError())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Error starting control messenger %s"), *StartResult.StealError().GetMessage())
+		UE_LOGF(LogLiveLinkFaceControl, Verbose, "Error starting control messenger %ls", *StartResult.StealError().GetMessage())
 		return false;
 	}
 
@@ -148,18 +148,18 @@ void FLiveLinkFaceControl::Disconnect()
 
 uint32 FLiveLinkFaceControl::Run()
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control thread started running. bStopping is: %d"), bStopping)
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Control thread started running. bStopping is: %d", bStopping)
 	while (!bStopping)
 	{
 		if (!bIsConnected)
 		{
-			UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control is not connected. Establishing connection to CPS device"))
+			UE_LOGF(LogLiveLinkFaceControl, Verbose, "Control is not connected. Establishing connection to CPS device")
 
 			bIsConnected = StartSession();
 
 			if (!bIsConnected)
 			{
-				UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Failed to start streaming session. Retrying in five seconds"))
+				UE_LOGF(LogLiveLinkFaceControl, Warning, "Failed to start streaming session. Retrying in five seconds")
 
 				double Start = FPlatformTime::Seconds();
 				while (FPlatformTime::Seconds() - Start < 5 && !bStopping)
@@ -177,37 +177,37 @@ uint32 FLiveLinkFaceControl::Run()
 		StopSession();
 	}
 
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control thread returning"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Control thread returning")
 	return 0;
 }
 
 bool FLiveLinkFaceControl::StartControlSession()
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Starting control session"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Starting control session")
 	TProtocolResult StartSessionResult = ControlMessenger->StartSession();
 	if (StartSessionResult.HasError())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Error starting control session %s"), *StartSessionResult.StealError().GetMessage());
+		UE_LOGF(LogLiveLinkFaceControl, Error, "Error starting control session %ls", *StartSessionResult.StealError().GetMessage());
 		return false;
 	}
 
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Succesfully started control session"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Succesfully started control session")
 	return true;
 }
 
 bool FLiveLinkFaceControl::GetControlServerInformation()
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Getting control server information"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Getting control server information")
 	TProtocolResult GetServerInformationResult = ControlMessenger->GetServerInformation();
 	if (GetServerInformationResult.HasError())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Error getting control server information %s"), *GetServerInformationResult.StealError().GetMessage())
+		UE_LOGF(LogLiveLinkFaceControl, Warning, "Error getting control server information %ls", *GetServerInformationResult.StealError().GetMessage())
 		return false;
 	}
 	FGetServerInformationResponse GetServerInformationResponse = GetServerInformationResult.StealValue();
 	
 	ServerName = FText::FromString(GetServerInformationResponse.GetName());
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Retrieved server name '%s'"), *ServerName.ToString())
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Retrieved server name '%ls'", *ServerName.ToString())
 
 	ServerModel = FText::FromString(GetServerInformationResponse.GetModel());
 
@@ -218,13 +218,13 @@ bool FLiveLinkFaceControl::GetControlServerInformation()
 
 bool FLiveLinkFaceControl::GetSubjects()
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Getting available streaming subjects from server"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Getting available streaming subjects from server")
 	const FGetStreamingSubjectsRequest GetStreamingSubjectsRequest;
 	TProtocolResult<FGetStreamingSubjectsResponse> GetSubjectsResult = ControlMessenger->SendRequest(GetStreamingSubjectsRequest);
 
 	if (GetSubjectsResult.HasError())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Error getting streaming subjects %s"), *GetSubjectsResult.StealError().GetMessage());
+		UE_LOGF(LogLiveLinkFaceControl, Error, "Error getting streaming subjects %ls", *GetSubjectsResult.StealError().GetMessage());
 		return false;
 	}
 	
@@ -238,7 +238,7 @@ bool FLiveLinkFaceControl::GetSubjects()
 
 		if (RemoteSubjectId.IsEmpty())
 		{
-			UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Subject.Id can not be an empty string"));
+			UE_LOGF(LogLiveLinkFaceControl, Error, "Subject.Id can not be an empty string");
 			continue;
 		}
 
@@ -255,7 +255,7 @@ bool FLiveLinkFaceControl::GetSubjects()
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Animation metadata contains unknown animation type %s"), *AnimationMetadata.Type);
+			UE_LOGF(LogLiveLinkFaceControl, Error, "Animation metadata contains unknown animation type %ls", *AnimationMetadata.Type);
 			continue;
 		}
 		
@@ -271,7 +271,7 @@ bool FLiveLinkFaceControl::GetSubjects()
 
 	if (NewRemoteSubjects.IsEmpty())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Response to get subjects request contained no valid subjects"));
+		UE_LOGF(LogLiveLinkFaceControl, Error, "Response to get subjects request contained no valid subjects");
 		return false;
 	}
 
@@ -282,7 +282,7 @@ bool FLiveLinkFaceControl::GetSubjects()
 
 bool FLiveLinkFaceControl::StartStreaming(const FRemoteSubject& InRemoteSubject)
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Sending start streaming request to control server"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Sending start streaming request to control server")
 	TArray<FStartStreamingRequest::FSubject> Subjects;
 	Subjects.Add(FStartStreamingRequest::FSubject(InRemoteSubject.Id, InRemoteSubject.Name));
 	const FStartStreamingRequest StartStreamingRequest(StreamPort,Subjects);
@@ -290,11 +290,11 @@ bool FLiveLinkFaceControl::StartStreaming(const FRemoteSubject& InRemoteSubject)
 
 	if (StartStreamingResult.HasError())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Error, TEXT("Error starting streaming %s"), *StartStreamingResult.StealError().GetMessage());
+		UE_LOGF(LogLiveLinkFaceControl, Error, "Error starting streaming %ls", *StartStreamingResult.StealError().GetMessage());
 		return false;
 	}
 
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Successfully requested streaming from control server"))
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Successfully requested streaming from control server")
 	return true;
 }
 
@@ -305,7 +305,7 @@ void FLiveLinkFaceControl::StopStreaming()
 
 	if (StopStreamingResponse.HasError())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Error sending stop streaming request %s"), *StopStreamingResponse.StealError().GetMessage());
+		UE_LOGF(LogLiveLinkFaceControl, Warning, "Error sending stop streaming request %ls", *StopStreamingResponse.StealError().GetMessage());
 	}
 }
 
@@ -316,13 +316,13 @@ void FLiveLinkFaceControl::StopControlSession()
 
 	if (StopSessionResponse.HasError())
 	{
-		UE_LOG(LogLiveLinkFaceControl, Warning, TEXT("Error stopping control session %s"), *StopSessionResponse.StealError().GetMessage());
+		UE_LOGF(LogLiveLinkFaceControl, Warning, "Error stopping control session %ls", *StopSessionResponse.StealError().GetMessage());
 	}
 }
 
 void FLiveLinkFaceControl::OnDisconnect(const FString& InCause)
 {
-	UE_LOG(LogLiveLinkFaceControl, Verbose, TEXT("Control messenger disconnected. Cause: %s"), *InCause);
+	UE_LOGF(LogLiveLinkFaceControl, Verbose, "Control messenger disconnected. Cause: %ls", *InCause);
 	bIsConnected = false;
 }
 

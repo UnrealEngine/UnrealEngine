@@ -220,7 +220,7 @@ bool FPCGSaveDataViewElement::ExecuteInternal(FPCGContext* InContext) const
 	}
 
 #else  // PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC - This is not Windows, Linux, or Mac
-	UE_LOG(LogPCG, Verbose, TEXT("The 'Save Data View' node has been disabled on this platform."));
+	UE_LOGF(LogPCG, Verbose, "The 'Save Data View' node has been disabled on this platform.");
 #endif // PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 	return true;
 }

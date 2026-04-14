@@ -790,7 +790,7 @@ UPCGGraph* FPCGSubgraphHelpers::CollapseIntoSubgraph(UPCGGraph* InOriginalGraph,
 	UPCGGraph* OutSubgraph = CollapseIntoSubgraphWithReason(InOriginalGraph, InNodesToCollapse, InExtraNodesToCollapse, OutFailReason, OptionalPreAllocatedGraph);
 	if (!OutSubgraph)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("%s"), *OutFailReason.ToString());
+		UE_LOGF(LogPCG, Warning, "%ls", *OutFailReason.ToString());
 	}
 
 	return OutSubgraph;

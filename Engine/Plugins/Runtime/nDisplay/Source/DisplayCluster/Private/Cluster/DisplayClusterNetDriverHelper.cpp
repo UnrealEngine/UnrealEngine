@@ -75,7 +75,7 @@ bool FDisplayClusterNetDriverHelper::RegisterClusterEventsBinaryClient(uint32 Cl
 
 	if (FoundClient != nullptr)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Couldn't not register event binary client for %s:%d. It already exists."), *ClientAddress, ClientPort);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Couldn't not register event binary client for %ls:%d. It already exists.", *ClientAddress, ClientPort);
 		return false;
 	}
 	
@@ -83,7 +83,7 @@ bool FDisplayClusterNetDriverHelper::RegisterClusterEventsBinaryClient(uint32 Cl
 	
 	if (!Client->Connect(ClientAddress, ClientPort, 1, 0.f))
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Couldn't not connect to %s:%d"), *ClientAddress, ClientPort);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Couldn't not connect to %ls:%d", *ClientAddress, ClientPort);
 
 		return false;
 	}
@@ -136,7 +136,7 @@ bool FDisplayClusterNetDriverHelper::SendCommandToCluster(uint32 ClusterId, cons
 
 	if (ClientFound == nullptr)
 	{
-		UE_LOG(LogDisplayClusterNetwork, Error, TEXT("Event binary client not found for ClusterId %d"), ClusterId);
+		UE_LOGF(LogDisplayClusterNetwork, Error, "Event binary client not found for ClusterId %d", ClusterId);
 		return false;
 	}
 

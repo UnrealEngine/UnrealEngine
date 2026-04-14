@@ -87,7 +87,7 @@ void UMovieGraphCommandLineEncoderNode::StartEncodingProcess(TArray<FMovieGraphR
 	{
 		for (const FText& Error : ValidationErrors)
 		{
-			UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("%s"), *Error.ToString());
+			UE_LOGF(LogMovieRenderPipelineIO, Error, "%ls", *Error.ToString());
 		}
 		
 		CachedPipeline->RequestShutdown(true);
@@ -98,7 +98,7 @@ void UMovieGraphCommandLineEncoderNode::StartEncodingProcess(TArray<FMovieGraphR
 	// Early out if there isn't any data to feed to the encoder. Could happen if it's running on a branch with no nodes that generate output (eg, JPG).
 	if (InGeneratedData.IsEmpty())
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("The Command Line Encoder cannot run because no input files were generated for it to use."));
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "The Command Line Encoder cannot run because no input files were generated for it to use.");
 		CachedPipeline->RequestShutdown(true);
 		
 		return;
@@ -266,7 +266,7 @@ void UMovieGraphCommandLineEncoderNode::OnTick()
 		{
 			// The default global arguments suppress everything but errors. We unfortunately can't tell stdout from stderr
 			// using a non-blocking platform process launch, so we'll just promote all the output as an error log.
-			UE_LOG(LogMovieRenderPipeline, Error, TEXT("Command Line Encoder: %s"), *Results);
+			UE_LOGF(LogMovieRenderPipeline, Error, "Command Line Encoder: %ls", *Results);
 		}
 
 		// If they hit escape during a render, (potentially) cancel the encode job
@@ -472,7 +472,7 @@ FString UMovieGraphCommandLineEncoderNode::GetResolvedOutputFilename(const FMovi
 	IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
 	if (!FileManager.CreateDirectoryTree(*FinalFileDirectory))
 	{
-		UE_LOG(LogMovieRenderPipelineIO, Error, TEXT("Failed to create directory for output path '%s'"), *FinalFileDirectory);
+		UE_LOGF(LogMovieRenderPipelineIO, Error, "Failed to create directory for output path '%ls'", *FinalFileDirectory);
 	}
 
 	return FinalFilePath;
@@ -509,7 +509,7 @@ void UMovieGraphCommandLineEncoderNode::GenerateTemporaryEncoderInputFiles(const
 		FMovieGraphResolveArgs FinalFormatArgs;
 		FString FinalFilePath = UMovieGraphBlueprintLibrary::ResolveFilenameFormatArguments(FilePath, ResolveParams, FinalFormatArgs);
 
-		UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("Generated Path '%s' for input data."), *FinalFilePath);
+		UE_LOGF(LogMovieRenderPipelineIO, Log, "Generated Path '%ls' for input data.", *FinalFilePath);
 		StringBuilder.Reset();
 		for (const FString& Path : Pair.Value)
 		{
@@ -584,7 +584,7 @@ void UMovieGraphCommandLineEncoderNode::LaunchEncoder(const FEncoderParams& InPa
 	
 	const FString CommandToRun = BuildEncoderCommand(InParams, VideoInputs, AudioInputs);
 	
-	UE_LOG(LogMovieRenderPipelineIO, Log, TEXT("Final Command Line Arguments: %s"), *CommandToRun);
+	UE_LOGF(LogMovieRenderPipelineIO, Log, "Final Command Line Arguments: %ls", *CommandToRun);
 
 	void* PipeRead = nullptr;
 	void* PipeWrite = nullptr;
@@ -620,7 +620,7 @@ void UMovieGraphCommandLineEncoderNode::LaunchEncoder(const FEncoderParams& InPa
 	}
 	else
 	{
-		UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to launch encoder process, see output log for more details."));
+		UE_LOGF(LogMovieRenderPipeline, Error, "Failed to launch encoder process, see output log for more details.");
 		constexpr bool bIsError = true;
 		CachedPipeline->RequestShutdown(bIsError);
 	}

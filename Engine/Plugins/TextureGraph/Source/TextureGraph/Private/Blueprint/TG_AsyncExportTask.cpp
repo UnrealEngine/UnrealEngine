@@ -43,7 +43,7 @@ const TArray<UTextureRenderTarget2D*>& UTG_AsyncExportTask::ActivateBlocking(Job
 {
 	if (!IsValid(TextureGraphPtr))
 	{
-		UE_LOG(LogTextureGraph, Warning, TEXT("TG_AsyncExportTask::Cannot export Texture Graph not selected"));
+		UE_LOGF(LogTextureGraph, Warning, "TG_AsyncExportTask::Cannot export Texture Graph not selected");
 		return OutputRts;
 	}
 	TargetExportSettings = FExportSettings();
@@ -73,11 +73,11 @@ void UTG_AsyncExportTask::Activate()
 {
 	// Start the async task on a new thread
 	Super::Activate();
-	UE_LOG(LogTextureGraph, Log, TEXT("TG_AsyncExportTask:: Activate"));
+	UE_LOGF(LogTextureGraph, Log, "TG_AsyncExportTask:: Activate");
 
 	if (!IsValid(TextureGraphPtr))
 	{
-		UE_LOG(LogTextureGraph, Warning, TEXT("TG_AsyncExportTask::Cannot export Texture Graph not selected"));
+		UE_LOGF(LogTextureGraph, Warning, "TG_AsyncExportTask::Cannot export Texture Graph not selected");
 		return;
 	}
 

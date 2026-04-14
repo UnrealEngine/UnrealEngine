@@ -1954,7 +1954,7 @@ void UGeometrySelectionManager::DebugPrintSelection()
 {
 	if (ActiveTargetReferences.Num() == 0)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("[SelectionManager] No Active Selection"));
+		UE_LOGF(LogGeometry, Warning, "[SelectionManager] No Active Selection");
 		return;
 	}
 	
@@ -1963,7 +1963,7 @@ void UGeometrySelectionManager::DebugPrintSelection()
 	{
 		NumSelected += Target->Selection.Num();
 	}
-	UE_LOG(LogGeometry, Warning, TEXT("[SelectionManager] %d selected items in %d active targets"), NumSelected, ActiveTargetReferences.Num());
+	UE_LOGF(LogGeometry, Warning, "[SelectionManager] %d selected items in %d active targets", NumSelected, ActiveTargetReferences.Num());
 }
 
 

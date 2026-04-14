@@ -141,7 +141,7 @@ void FPresenceEOS::HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& E
 						{
 							if (TSharedPtr<FPresenceEOS> StrongThis = StaticCastSharedPtr<FPresenceEOS>(WeakThis.Pin()))
 							{
-								UE_LOG(LogOnlineServices, Verbose, TEXT("OnEOSPresenceUpdate: LocalAccountId=[%s] PresenceAccountId=[%s]"), *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId));
+								UE_LOGF(LogOnlineServices, Verbose, "OnEOSPresenceUpdate: LocalAccountId=[%ls] PresenceAccountId=[%ls]", *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId));
 								StrongThis->UpdateUserPresence(LocalAccountId, PresenceAccountId);
 							}
 						});
@@ -196,7 +196,7 @@ TOnlineAsyncOpHandle<FQueryPresence> FPresenceEOS::QueryPresence(FQueryPresence:
 			})
 			.Then([this](TOnlineAsyncOp<FQueryPresence>& InAsyncOp, const EOS_Presence_QueryPresenceCallbackInfo* Data) mutable
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("QueryPresenceResult: [%s]"), *LexToString(Data->ResultCode));
+				UE_LOGF(LogOnlineServices, Warning, "QueryPresenceResult: [%ls]", *LexToString(Data->ResultCode));
 
 				if (Data->ResultCode == EOS_EResult::EOS_Success)
 				{
@@ -359,7 +359,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 			EOS_EResult SetStatusResult = EOS_PresenceModification_SetStatus(ChangeHandle, &StatusOptions);
 			if (SetStatusResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetStatus failed with result %s"), *LexToString(SetStatusResult));
+				UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetStatus failed with result %ls", *LexToString(SetStatusResult));
 				InAsyncOp.SetError(Errors::FromEOSResult(SetStatusResult));
 				Promise.EmplaceValue();
 				return;
@@ -386,7 +386,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 			EOS_EResult SetRawRichTextResult = EOS_PresenceModification_SetRawRichText(ChangeHandle, &RawRichTextOptions);
 			if (SetRawRichTextResult != EOS_EResult::EOS_Success)
 			{
-				UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %s"), *LexToString(SetRawRichTextResult));
+				UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %ls", *LexToString(SetRawRichTextResult));
 				InAsyncOp.SetError(Errors::FromEOSResult(SetRawRichTextResult));
 				Promise.EmplaceValue();
 				return;
@@ -419,7 +419,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 					UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCEMODIFICATION_DATARECORDID_API_LATEST, 1);
 					RecordId.Key = Utf8Key.Get();
 
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Removing field %s"), *RemovedProperty); // Temp logging
+					UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: Removing field %ls", *RemovedProperty); // Temp logging
 				}
 
 				EOS_PresenceModification_DeleteDataOptions DataOptions = { };
@@ -430,7 +430,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 				EOS_EResult DeleteDataResult = EOS_PresenceModification_DeleteData(ChangeHandle, &DataOptions);
 				if (DeleteDataResult != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %s"), *LexToString(DeleteDataResult));
+					UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %ls", *LexToString(DeleteDataResult));
 					InAsyncOp.SetError(Errors::FromEOSResult(DeleteDataResult));
 					Promise.EmplaceValue();
 					return;
@@ -443,7 +443,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 				if (Presence->Properties.Num() > EOS_PRESENCE_DATA_MAX_KEYS)
 				{
 					// TODO: Move this check higher.  Needs to take into account number of present fields (not just ones updated) and removed fields.
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Too many presence keys.  %u/%u"), Presence->Properties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
+					UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: Too many presence keys.  %u/%u", Presence->Properties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
 					InAsyncOp.SetError(Errors::InvalidParams());
 					Promise.EmplaceValue();
 					return;
@@ -465,11 +465,11 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 						UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCE_DATARECORD_API_LATEST, 1);
 						Record.Key = Utf8Key.Get();
 						Record.Value = Utf8Value.Get();
-						UE_LOG(LogOnlineServices, VeryVerbose, TEXT("PartialUpdatePresence: Set field [%s] to [%s]"), *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
+						UE_LOGF(LogOnlineServices, VeryVerbose, "PartialUpdatePresence: Set field [%ls] to [%ls]", *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
 					}
 					else
 					{
-						UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: Unsupported data type passed for presence attribute [%s]"), *UpdatedProperty.Key);
+						UE_LOGF(LogOnlineServices, Warning, "PartialUpdatePresence: Unsupported data type passed for presence attribute [%ls]", *UpdatedProperty.Key);
 						InAsyncOp.SetError(Errors::InvalidParams());
 						Promise.EmplaceValue();
 						return;
@@ -484,7 +484,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 				EOS_EResult SetDataResult = EOS_PresenceModification_SetData(ChangeHandle, &DataOptions);
 				if (SetDataResult != EOS_EResult::EOS_Success)
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetData failed with result %s"), *LexToString(SetDataResult));
+					UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetData failed with result %ls", *LexToString(SetDataResult));
 					InAsyncOp.SetError(Errors::FromEOSResult(SetDataResult));
 					Promise.EmplaceValue();
 					return;
@@ -509,7 +509,7 @@ TOnlineAsyncOpHandle<FUpdatePresence> FPresenceEOS::UpdatePresence(FUpdatePresen
 	})
 	.Then([this](TOnlineAsyncOp<FUpdatePresence>& InAsyncOp, const EOS_Presence_SetPresenceCallbackInfo* Data) mutable
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("SetPresenceResult: [%s]"), *LexToString(Data->ResultCode));
+		UE_LOGF(LogOnlineServices, Warning, "SetPresenceResult: [%ls]", *LexToString(Data->ResultCode));
 
 		if (Data->ResultCode == EOS_EResult::EOS_Success)
 		{
@@ -579,7 +579,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						EOS_EResult SetStatusResult = EOS_PresenceModification_SetStatus(ChangeHandle, &StatusOptions);
 						if (SetStatusResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetStatus failed with result %s"), *LexToString(SetStatusResult));
+							UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetStatus failed with result %ls", *LexToString(SetStatusResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(SetStatusResult));
 							Promise.EmplaceValue();
 							return;
@@ -610,7 +610,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						EOS_EResult SetRawRichTextResult = EOS_PresenceModification_SetRawRichText(ChangeHandle, &RawRichTextOptions);
 						if (SetRawRichTextResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %s"), *LexToString(SetRawRichTextResult));
+							UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_SetRawRichText failed with result %ls", *LexToString(SetRawRichTextResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(SetRawRichTextResult));
 							Promise.EmplaceValue();
 							return;
@@ -642,7 +642,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						EOS_EResult DeleteDataResult = EOS_PresenceModification_DeleteData(ChangeHandle, &DataOptions);
 						if (DeleteDataResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %s"), *LexToString(DeleteDataResult));
+							UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: EOS_PresenceModification_DeleteDataOptions failed with result %ls", *LexToString(DeleteDataResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(DeleteDataResult));
 							Promise.EmplaceValue();
 							return;
@@ -652,7 +652,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 					if (Mutations.UpdatedProperties.Num() > EOS_PRESENCE_DATA_MAX_KEYS)
 					{
 						// TODO: Move this check higher.  Needs to take into account number of present fields (not just ones updated) and removed fields.
-						UE_LOG(LogOnlineServices, Warning, TEXT("UpdatePresence: Too many presence keys.  %u/%u"), Mutations.UpdatedProperties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
+						UE_LOGF(LogOnlineServices, Warning, "UpdatePresence: Too many presence keys.  %u/%u", Mutations.UpdatedProperties.Num(), EOS_PRESENCE_DATA_MAX_KEYS);
 						InAsyncOp.SetError(Errors::InvalidParams());
 						Promise.EmplaceValue();
 						return;
@@ -676,11 +676,11 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 							UE_EOS_CHECK_API_MISMATCH(EOS_PRESENCE_DATARECORD_API_LATEST, 1);
 							Record.Key = Utf8Key.Get();
 							Record.Value = Utf8Value.Get();
-							UE_LOG(LogOnlineServices, VeryVerbose, TEXT("PartialUpdatePresence: Set field [%s] to [%s]"), *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
+							UE_LOGF(LogOnlineServices, VeryVerbose, "PartialUpdatePresence: Set field [%ls] to [%ls]", *UpdatedProperty.Key, *UpdatedPropertyValueResult.GetValue());
 						}
 						else
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: Unsupported data type passed for presence attribute [%s]"), *UpdatedProperty.Key);
+							UE_LOGF(LogOnlineServices, Warning, "PartialUpdatePresence: Unsupported data type passed for presence attribute [%ls]", *UpdatedProperty.Key);
 							InAsyncOp.SetError(Errors::InvalidParams());
 							Promise.EmplaceValue();
 							return;
@@ -697,7 +697,7 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceEOS::PartialUpdatePresence
 						EOS_EResult SetDataResult = EOS_PresenceModification_SetData(ChangeHandle, &DataOptions);
 						if (SetDataResult != EOS_EResult::EOS_Success)
 						{
-							UE_LOG(LogOnlineServices, Warning, TEXT("PartialUpdatePresence: EOS_PresenceModification_SetData failed with result %s"), *LexToString(SetDataResult));
+							UE_LOGF(LogOnlineServices, Warning, "PartialUpdatePresence: EOS_PresenceModification_SetData failed with result %ls", *LexToString(SetDataResult));
 							InAsyncOp.SetError(Errors::FromEOSResult(SetDataResult));
 							Promise.EmplaceValue();
 							return;
@@ -893,14 +893,14 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 	const EOS_EpicAccountId LocalUserId = GetEpicAccountId(LocalAccountId);
 	if (LocalUserId == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] No EpicAccountId found for FAccountId [%s]"), __FUNCTION__, *ToLogString(LocalAccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[%s] No EpicAccountId found for FAccountId [%ls]", __FUNCTION__, *ToLogString(LocalAccountId));
 		return;
 	}
 
 	const EOS_EpicAccountId TargetUserId = GetEpicAccountId(PresenceAccountId);
 	if (TargetUserId == nullptr)
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] No EpicAccountId found for FAccountId [%s]"), __FUNCTION__, *ToLogString(PresenceAccountId));
+		UE_LOGF(LogOnlineServices, Warning, "[%s] No EpicAccountId found for FAccountId [%ls]", __FUNCTION__, *ToLogString(PresenceAccountId));
 		return;
 	}
 
@@ -1009,7 +1009,7 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 				}
 				else
 				{
-					UE_LOG(LogOnlineServices, Warning, TEXT("UpdateUserPresence: Unsupported data type passed for presence attribute [%s]"), *RecordKey);
+					UE_LOGF(LogOnlineServices, Warning, "UpdateUserPresence: Unsupported data type passed for presence attribute [%ls]", *RecordKey);
 				}
 			}
 
@@ -1067,7 +1067,7 @@ void FPresenceEOS::UpdateUserPresence(FAccountId LocalAccountId, FAccountId Pres
 	}
 	else
 	{
-		UE_LOG(LogOnlineServices, Warning, TEXT("UpdateUserPresence: CopyPresence failed with result: %s"), *LexToString(CopyPresenceResult));
+		UE_LOGF(LogOnlineServices, Warning, "UpdateUserPresence: CopyPresence failed with result: %ls", *LexToString(CopyPresenceResult));
 	}
 
 	if (bPresenceHasChanged)
@@ -1086,14 +1086,14 @@ void FPresenceEOS::HandlePresenceChanged(const EOS_Presence_PresenceChangedCallb
 			{
 				if (TSharedPtr<FPresenceEOS> StrongThis = StaticCastSharedPtr<FPresenceEOS>(WeakThis.Pin()))
 				{
-					UE_LOG(LogOnlineServices, Verbose, TEXT("%hs LocalAccountId=[%s] PresenceAccountId=[%s]"), Func, *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId));
+					UE_LOGF(LogOnlineServices, Verbose, "%s LocalAccountId=[%ls] PresenceAccountId=[%ls]", Func, *ToLogString(LocalAccountId), *ToLogString(PresenceAccountId));
 					StrongThis->UpdateUserPresence(LocalAccountId, PresenceAccountId);
 				}
 			});
 	}
 	else // In some cases, this delegate will fire before the login process has completed, so we won't be able to find the AccountId just yet. We'll queue that presence update call for after Login has completed
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("%hs Account id not found for Epic id [%s]. Will retry after login completes]"), __FUNCTION__, *LexToString(Data->LocalUserId));
+		UE_LOGF(LogOnlineServices, Verbose, "%s Account id not found for Epic id [%ls]. Will retry after login completes]", __FUNCTION__, *LexToString(Data->LocalUserId));
 
 		TArray<EOS_EpicAccountId>& PendingPresenceUpdateArray = PendingPresenceUpdates.FindOrAdd(Data->LocalUserId);
 		PendingPresenceUpdateArray.Add(Data->PresenceUserId);

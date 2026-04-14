@@ -40,7 +40,7 @@ void FOutputGameplayTagQueryColumn::SetOutputs(FChooserEvaluationContext& Contex
 #if CHOOSER_DEBUGGING_ENABLED
 			UE_ASSET_LOG(LogChooser, Error, Context.DebuggingInfo.CurrentChooser, TEXT("Invalid index %d passed to FOutputGameplayTagQueryColumn::SetOutputs"), RowIndex);
 #else
-			UE_LOG(LogChooser, Error, TEXT("Invalid index %d passed to FOutputGameplayTagQueryColumn::SetOutputs"), RowIndex);
+			UE_LOGF(LogChooser, Error, "Invalid index %d passed to FOutputGameplayTagQueryColumn::SetOutputs", RowIndex);
 #endif
 		}
 	}

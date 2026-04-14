@@ -151,7 +151,7 @@ void UMetaSoundSourceBuilder::Audition(UObject* Parent, UAudioComponent* AudioCo
 
 	if (!AudioComponent)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Failed to audition MetaSoundBuilder '%s': No AudioComponent supplied"), *GetFullName());
+		UE_LOGF(LogMetaSound, Error, "Failed to audition MetaSoundBuilder '%ls': No AudioComponent supplied", *GetFullName());
 		return;
 	}
 
@@ -612,7 +612,7 @@ void UMetaSoundSourceBuilder::OnNodeAdded(int32 NodeIndex) const
 
 		if (!NewNode.IsValid())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' failed to create and forward added node '%s' to live update transactor."), *Builder.GetDebugName(), *AddedNode.Name.ToString());
+			UE_LOGF(LogMetaSound, Error, "Builder '%ls' failed to create and forward added node '%ls' to live update transactor.", *Builder.GetDebugName(), *AddedNode.Name.ToString());
 			return false;
 		}
 
@@ -665,8 +665,8 @@ void UMetaSoundSourceBuilder::OnNodeConfigurationUpdated(int32 NodeIndex) const
 		TUniquePtr<INode> ConfiguredNode = FGraphBuilder::CreateNode(ReplacementNodeParams);
 		if (!ConfiguredNode.IsValid())
 		{
-			UE_LOG(LogMetaSound, Error,
-				TEXT("Builder '%s' failed to create and forward reconfigured node '%s' to live update transactor."),
+			UE_LOGF(LogMetaSound, Error,
+				"Builder '%ls' failed to create and forward reconfigured node '%ls' to live update transactor.",
 				*Builder.GetDebugName(),
 				*FrontendConfigNode.Name.ToString());
 			return false;
@@ -1129,19 +1129,19 @@ UMetaSoundSourceBuilder* UMetaSoundBuilderSubsystem::CreateSourceBuilder(
 					return Inputs.Last();
 				}
 
-				UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' Creation Error: Failed to find expected audio output node input vertex. Returned vertices set may be incomplete."), *BuilderName.ToString());
+				UE_LOGF(LogMetaSound, Error, "Builder '%ls' Creation Error: Failed to find expected audio output node input vertex. Returned vertices set may be incomplete.", *BuilderName.ToString());
 				return { };
 			});
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' Creation Error: Failed to find expected audio output format and/or associated output nodes."), *BuilderName.ToString());
+			UE_LOGF(LogMetaSound, Error, "Builder '%ls' Creation Error: Failed to find expected audio output format and/or associated output nodes.", *BuilderName.ToString());
 			return nullptr;
 		}
 	}
 	else
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' Creation Error: Failed to set output format when initializing."), *BuilderName.ToString());
+		UE_LOGF(LogMetaSound, Error, "Builder '%ls' Creation Error: Failed to set output format when initializing.", *BuilderName.ToString());
 		return nullptr;
 	}
 
@@ -1149,14 +1149,14 @@ UMetaSoundSourceBuilder* UMetaSoundBuilderSubsystem::CreateSourceBuilder(
 		FMetaSoundNodeHandle OnPlayNode = NewBuilder.FindGraphInputNode(SourceInterface::Inputs::OnPlay, OutResult);
 		if (OutResult == EMetaSoundBuilderResult::Failed)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' Creation Error: Failed to add required interface '%s' when attempting to create MetaSound Source Builder"), *BuilderName.ToString(), * SourceInterface::GetVersion().ToString());
+			UE_LOGF(LogMetaSound, Error, "Builder '%ls' Creation Error: Failed to add required interface '%ls' when attempting to create MetaSound Source Builder", *BuilderName.ToString(), * SourceInterface::GetVersion().ToString());
 			return nullptr;
 		}
 
 		TArray<FMetaSoundBuilderNodeOutputHandle> Outputs = NewBuilder.FindNodeOutputs(OnPlayNode, OutResult);
 		if (OutResult == EMetaSoundBuilderResult::Failed)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' Creation Error: Failed to find output vertex for 'OnPlay' input node when attempting to create MetaSound Source Builder"), *BuilderName.ToString());
+			UE_LOGF(LogMetaSound, Error, "Builder '%ls' Creation Error: Failed to find output vertex for 'OnPlay' input node when attempting to create MetaSound Source Builder", *BuilderName.ToString());
 			return nullptr;
 		}
 
@@ -1169,13 +1169,13 @@ UMetaSoundSourceBuilder* UMetaSoundBuilderSubsystem::CreateSourceBuilder(
 		FMetaSoundNodeHandle OnFinishedNode = NewBuilder.FindGraphOutputNode(SourceOneShotInterface::Outputs::OnFinished, OutResult);
 		if (OutResult == EMetaSoundBuilderResult::Failed)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' Creation Error: Failed to add '%s' interface; interface definition may not be registered."), *BuilderName.ToString(), *SourceOneShotInterface::GetVersion().ToString());
+			UE_LOGF(LogMetaSound, Error, "Builder '%ls' Creation Error: Failed to add '%ls' interface; interface definition may not be registered.", *BuilderName.ToString(), *SourceOneShotInterface::GetVersion().ToString());
 		}
 
 		TArray<FMetaSoundBuilderNodeInputHandle> Inputs = NewBuilder.FindNodeInputs(OnFinishedNode, OutResult);
 		if (OutResult == EMetaSoundBuilderResult::Failed)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Builder '%s' Creation Error: Failed to find input vertex for 'OnFinished' output node when attempting to create MetaSound Source Builder"), *BuilderName.ToString());
+			UE_LOGF(LogMetaSound, Error, "Builder '%ls' Creation Error: Failed to find input vertex for 'OnFinished' output node when attempting to create MetaSound Source Builder", *BuilderName.ToString());
 			return nullptr;
 		}
 
@@ -1362,7 +1362,7 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 
 	if (!InMetaSoundPreset.GetObject() || !InMetaSoundPreset.GetObject()->Implements<UMetaSoundDocumentInterface>())
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("FindParentBuilderOfPreset called with object that is not a MetaSound asset"));
+		UE_LOGF(LogMetaSound, Error, "FindParentBuilderOfPreset called with object that is not a MetaSound asset");
 		return nullptr;
 	}
 
@@ -1371,21 +1371,21 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 	const UMetaSoundBuilderBase* Builder = Registry.FindBuilderObject(InMetaSoundPreset);
 	if (!Builder)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("Could not find builder for MetaSound '%s'."), *GetNameSafe(InMetaSoundPreset.GetObject()));
+		UE_LOGF(LogMetaSound, Error, "Could not find builder for MetaSound '%ls'.", *GetNameSafe(InMetaSoundPreset.GetObject()));
 		return nullptr;
 	}
 
 	const FMetaSoundFrontendPresetTemplate* PresetTemplate = Builder->GetConstBuilder().GetConstTemplateAs<FMetaSoundFrontendPresetTemplate>();
 	if (!PresetTemplate)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s' is not a preset."), *GetNameSafe(InMetaSoundPreset.GetObject()));
+		UE_LOGF(LogMetaSound, Error, "MetaSound '%ls' is not a preset.", *GetNameSafe(InMetaSoundPreset.GetObject()));
 		return nullptr;
 	}
 
 	TScriptInterface<IMetaSoundDocumentInterface> ParentAsset = PresetTemplate->Parent;
 	if (!ParentAsset)
 	{
-		UE_LOG(LogMetaSound, Error, TEXT("MetaSound preset '%s' contains null reference."), *GetNameSafe(InMetaSoundPreset.GetObject()));
+		UE_LOGF(LogMetaSound, Error, "MetaSound preset '%ls' contains null reference.", *GetNameSafe(InMetaSoundPreset.GetObject()));
 		return nullptr;
 	}
 
@@ -1404,7 +1404,7 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 		CheckedAssets.Add(ParentAsset.GetObject(), &bIsCircular);
 		if (bIsCircular)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("MetaSound preset '%s' contains circular reference."), *GetNameSafe(ParentAsset.GetObject()));
+			UE_LOGF(LogMetaSound, Error, "MetaSound preset '%ls' contains circular reference.", *GetNameSafe(ParentAsset.GetObject()));
 			return nullptr;
 		}
 
@@ -1417,7 +1417,7 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 		ParentAsset = PresetTemplate->Parent;
 		if (!ParentAsset)
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("MetaSound preset '%s' contains null reference."), *GetNameSafe(ParentAsset.GetObject()));
+			UE_LOGF(LogMetaSound, Warning, "MetaSound preset '%ls' contains null reference.", *GetNameSafe(ParentAsset.GetObject()));
 			return nullptr;
 		}
 

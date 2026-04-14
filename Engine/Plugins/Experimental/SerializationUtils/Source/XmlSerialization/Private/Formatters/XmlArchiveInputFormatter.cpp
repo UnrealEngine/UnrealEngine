@@ -43,8 +43,8 @@ public:
 		// Check if the tag name matches.
 		if (!Utils::IsElementA(XmlElements.Top(), InTagName))
 		{
-			UE_LOG(LogXmlSerialization, Warning,
-				TEXT("FXmlArchiveInputFormatter::%s: Requested to leave \"%s\", but it is \"%s\"."),
+			UE_LOGF(LogXmlSerialization, Warning,
+				"FXmlArchiveInputFormatter::%ls: Requested to leave \"%ls\", but it is \"%ls\".",
 				InFuncName, InTagName, *Utils::GetInfo(XmlElements.Top()));
 		}
 		
@@ -63,8 +63,8 @@ public:
 		const pugi::xml_attribute Attrib = !XmlAttrib.empty() ? XmlAttrib : XmlElement().attribute("Value");
 		if (Attrib.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::Serialize: No current attribute. Current Node: \"%s\""),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::Serialize: No current attribute. Current Node: \"%ls\"",
 				*Utils::GetInfo(XmlElement()));
 		}
 		return Attrib;
@@ -115,7 +115,7 @@ FXmlArchiveInputFormatter::FXmlArchiveInputFormatter(FArchive& InInner, UObject*
 		if (Impl->XmlParseResult.status != pugi::status_ok)
 		{
 			//Impl->XmlParseResult.description() -> convert to FString.
-			UE_LOG(LogXmlSerialization, Error, TEXT("FXmlArchiveInputFormatter: Failed to parse xml document.")); 
+			UE_LOGF(LogXmlSerialization, Error, "FXmlArchiveInputFormatter: Failed to parse xml document."); 
 		}
 		else
 		{
@@ -132,7 +132,7 @@ FXmlArchiveInputFormatter::FXmlArchiveInputFormatter(FArchive& InInner, UObject*
 			
 			if (RootNode.empty())
 			{
-				UE_LOG(LogXmlSerialization, Error, TEXT("FXmlArchiveInputFormatter: Document is missing the root tag.")); 
+				UE_LOGF(LogXmlSerialization, Error, "FXmlArchiveInputFormatter: Document is missing the root tag."); 
 			}
 			
 			Impl->Push(RootNode);
@@ -183,8 +183,8 @@ void FXmlArchiveInputFormatter::EnterRecord()
 	const pugi::xml_node RecordElement = Impl->XmlElement().child("Record");
 	if (RecordElement.empty())
 	{
-		UE_LOG(LogXmlSerialization, Warning,
-		       TEXT("FXmlArchiveInputFormatter::EnterRecord: Node \"%s\" has no \"Record\" child."),
+		UE_LOGF(LogXmlSerialization, Warning,
+		       "FXmlArchiveInputFormatter::EnterRecord: Node \"%ls\" has no \"Record\" child.",
 		       		*Utils::GetInfo(Impl->XmlElement()));
 	}
 	
@@ -204,8 +204,8 @@ void FXmlArchiveInputFormatter::EnterField(FArchiveFieldName InName)
 	const pugi::xml_node FieldElement = Impl->XmlElement().find_child_by_attribute("Field", "Name", STRING_CAST_UE_TO_PUGI(InName.Name));
 	if (FieldElement.empty())
 	{
-		UE_LOG(LogXmlSerialization, Warning,
-		       TEXT("FXmlArchiveInputFormatter::EnterField: Failed to find Field \"%s\". Current Node: \"%s\"."), InName.Name,
+		UE_LOGF(LogXmlSerialization, Warning,
+		       "FXmlArchiveInputFormatter::EnterField: Failed to find Field \"%ls\". Current Node: \"%ls\".", InName.Name,
 		       *Utils::GetInfo(Impl->XmlElement()));
 	}
 	
@@ -239,8 +239,8 @@ void FXmlArchiveInputFormatter::EnterArray(int32& OutNumElements)
 		const pugi::xml_attribute SizeAttrib = ArrayElement.attribute("Size");
 		if (SizeAttrib.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterArray: Node \"%s\" doesn't have a \"Size\" attribute."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterArray: Node \"%ls\" doesn't have a \"Size\" attribute.",
 				*Utils::GetInfo(Impl->XmlElement())); 
 		}
 	
@@ -250,8 +250,8 @@ void FXmlArchiveInputFormatter::EnterArray(int32& OutNumElements)
 	{
 		OutNumElements = 0;
 		
-		UE_LOG(LogXmlSerialization, Error,
-			TEXT("FXmlArchiveInputFormatter::EnterArray: Node \"%s\" doesn't have an \"Array\" child."),
+		UE_LOGF(LogXmlSerialization, Error,
+			"FXmlArchiveInputFormatter::EnterArray: Node \"%ls\" doesn't have an \"Array\" child.",
 			*Utils::GetInfo(Impl->XmlElement())); 
 	}
 	
@@ -276,8 +276,8 @@ void FXmlArchiveInputFormatter::EnterArrayElement()
 		
 		if (ArrayElementElement.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterArrayElement: Node \"%s\" doesn't have a \"ArrayElement\" sibling."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterArrayElement: Node \"%ls\" doesn't have a \"ArrayElement\" sibling.",
 				*Utils::GetInfo(Impl->LastArrayElement)); 
 		}
 	}
@@ -287,8 +287,8 @@ void FXmlArchiveInputFormatter::EnterArrayElement()
 		
 		if (ArrayElementElement.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterArrayElement: Node \"%s\" doesn't have a \"ArrayElement\" child."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterArrayElement: Node \"%ls\" doesn't have a \"ArrayElement\" child.",
 				*Utils::GetInfo(Impl->XmlElement())); 
 		}
 	}
@@ -310,8 +310,8 @@ void FXmlArchiveInputFormatter::EnterStream()
 
 	if (StreamElement.empty())
 	{
-		UE_LOG(LogXmlSerialization, Error,
-			TEXT("FXmlArchiveInputFormatter::EnterStream: Node \"%s\" doesn't have a \"Stream\" child."),
+		UE_LOGF(LogXmlSerialization, Error,
+			"FXmlArchiveInputFormatter::EnterStream: Node \"%ls\" doesn't have a \"Stream\" child.",
 			*Utils::GetInfo(Impl->XmlElement())); 
 	}
 	
@@ -336,8 +336,8 @@ void FXmlArchiveInputFormatter::EnterStreamElement()
 
 		if (!StreamElementElement.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterStreamElement: Node \"%s\" doesn't have a \"StreamElement\" sibling."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterStreamElement: Node \"%ls\" doesn't have a \"StreamElement\" sibling.",
 				*Utils::GetInfo(Impl->LastArrayElement));
 		}
 	}
@@ -347,8 +347,8 @@ void FXmlArchiveInputFormatter::EnterStreamElement()
 
 		if (!StreamElementElement.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterStreamElement: Node \"%s\" doesn't have a \"StreamElement\" child."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterStreamElement: Node \"%ls\" doesn't have a \"StreamElement\" child.",
 				*Utils::GetInfo(Impl->XmlElement()));
 		}
 	}
@@ -373,7 +373,7 @@ void FXmlArchiveInputFormatter::EnterMap(int32& OutNumElements)
 
 		if (SizeAttrib.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error, TEXT("FXmlArchiveInputFormatter::EnterMap: Node \"%hs\" doesn't have a \"Size\" attribute."), MapElement.name()); 
+			UE_LOGF(LogXmlSerialization, Error, "FXmlArchiveInputFormatter::EnterMap: Node \"%s\" doesn't have a \"Size\" attribute.", MapElement.name()); 
 		}
 
 		OutNumElements = !SizeAttrib.empty() ? SizeAttrib.as_int() : 0;
@@ -399,14 +399,14 @@ void FXmlArchiveInputFormatter::EnterMap(int32& OutNumElements)
 			OutNumElements++;
 		}	
 
-		UE_LOG(LogXmlSerialization, Verbose, TEXT("FXmlArchiveInputFormatter:EnterMap: Fallback: Entering \"Record\" node instead, with %d entries (Fields)."), OutNumElements);
+		UE_LOGF(LogXmlSerialization, Verbose, "FXmlArchiveInputFormatter:EnterMap: Fallback: Entering \"Record\" node instead, with %d entries (Fields).", OutNumElements);
 		Impl->Push(RecordElement);
 		Impl->LastArrayElement = pugi::xml_node();
 		return;
 	}
 
-	UE_LOG(LogXmlSerialization, Error,
-		TEXT("FXmlArchiveInputFormatter::EnterMap: Node \"%s\" doesn't have a \"Map\" (nor \"Record\") child."),
+	UE_LOGF(LogXmlSerialization, Error,
+		"FXmlArchiveInputFormatter::EnterMap: Node \"%ls\" doesn't have a \"Map\" (nor \"Record\") child.",
 		*Utils::GetInfo(Impl->XmlElement()));
 	
 	OutNumElements = 0;
@@ -452,8 +452,8 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 			
 			if (FieldElement.empty())
 			{
-				UE_LOG(LogXmlSerialization, Error,
-				   TEXT("FXmlArchiveInputFormatter::EnterMapElement:(Fallback) \"%s\" node doesn't have a \"Field\" sibling, which was supposed to be a \"MapElement\"."),
+				UE_LOGF(LogXmlSerialization, Error,
+				   "FXmlArchiveInputFormatter::EnterMapElement:(Fallback) \"%ls\" node doesn't have a \"Field\" sibling, which was supposed to be a \"MapElement\".",
 					*Utils::GetInfo(Impl->LastArrayElement));
 			}
 		}
@@ -463,8 +463,8 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 
 			if (FieldElement.empty())
 			{
-				UE_LOG(LogXmlSerialization, Error,
-				   TEXT("FXmlArchiveInputFormatter::EnterMapElement:(Fallback) \"%s\" node doesn't have a \"Field\" child, which was supposed to be a \"MapElement\"."),
+				UE_LOGF(LogXmlSerialization, Error,
+				   "FXmlArchiveInputFormatter::EnterMapElement:(Fallback) \"%ls\" node doesn't have a \"Field\" child, which was supposed to be a \"MapElement\".",
 					*Utils::GetInfo(Impl->XmlElement()));
 			}
 		}
@@ -475,8 +475,8 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 			OutName = NameAttrib.as_string();
 			if (NameAttrib.empty())
 			{
-				UE_LOG(LogXmlSerialization, Error,
-					TEXT("FXmlArchiveInputFormatter::EnterMapElement:(Fallback) \"%s\" node doesn't have a \"Name\" attribute."),
+				UE_LOGF(LogXmlSerialization, Error,
+					"FXmlArchiveInputFormatter::EnterMapElement:(Fallback) \"%ls\" node doesn't have a \"Name\" attribute.",
 					*Utils::GetInfo(FieldElement));	
 			}
 
@@ -496,8 +496,8 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 
 		if (MapElementElement.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterMapElement: \"%s\" node doesn't have a \"MapElement\" sibling."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterMapElement: \"%ls\" node doesn't have a \"MapElement\" sibling.",
 				*Utils::GetInfo(Impl->LastArrayElement)); 
 		}
 	}
@@ -507,8 +507,8 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 
 		if (MapElementElement.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterMapElement: \"%s\" node doesn't have a \"MapElement\" child."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterMapElement: \"%ls\" node doesn't have a \"MapElement\" child.",
 				*Utils::GetInfo(Impl->XmlElement())); 
 		}		
 	}
@@ -519,8 +519,8 @@ void FXmlArchiveInputFormatter::EnterMapElement(FString& OutName)
 		OutName = NameAttrib.as_string();
 		if (NameAttrib.empty())
 		{
-			UE_LOG(LogXmlSerialization, Error,
-				TEXT("FXmlArchiveInputFormatter::EnterMapElement: \"%s\" node doesn't have a \"Name\" attribute."),
+			UE_LOGF(LogXmlSerialization, Error,
+				"FXmlArchiveInputFormatter::EnterMapElement: \"%ls\" node doesn't have a \"Name\" attribute.",
 				*Utils::GetInfo(MapElementElement));	
 		}
 	}
@@ -559,8 +559,8 @@ void FXmlArchiveInputFormatter::EnterAttributedValue()
 	const pugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValue");
 	if (ValueElement.empty())
 	{
-		UE_LOG(LogXmlSerialization, Error,
-			TEXT("FXmlArchiveInputFormatter::EnterAttributedValue: Node \"%s\" doesn't have an \"AttributedValue\" child."),
+		UE_LOGF(LogXmlSerialization, Error,
+			"FXmlArchiveInputFormatter::EnterAttributedValue: Node \"%ls\" doesn't have an \"AttributedValue\" child.",
 			*Utils::GetInfo(Impl->XmlElement())); 
 	}
 	Impl->Push(ValueElement);
@@ -572,8 +572,8 @@ void FXmlArchiveInputFormatter::EnterAttribute(FArchiveFieldName AttributeName)
 	const pugi::xml_node AttributeElement = Impl->XmlElement().find_child_by_attribute("Attribute", "Name", STRING_CAST_UE_TO_PUGI(AttributeName.Name));
 	if (AttributeElement.empty())
 	{
-		UE_LOG(LogXmlSerialization, Error,
-			TEXT("FXmlArchiveInputFormatter::EnterAttribute: Node \"%s\" doesn't have an \"Attribute\" child of name \"%s\"."),
+		UE_LOGF(LogXmlSerialization, Error,
+			"FXmlArchiveInputFormatter::EnterAttribute: Node \"%ls\" doesn't have an \"Attribute\" child of name \"%ls\".",
 			*Utils::GetInfo(Impl->XmlElement()), AttributeName.Name);
 	}
 	
@@ -586,8 +586,8 @@ void FXmlArchiveInputFormatter::EnterAttributedValueValue()
 	const pugi::xml_node ValueElement = Impl->XmlElement().child("AttributedValueValue");
 	if (ValueElement.empty())
 	{
-		UE_LOG(LogXmlSerialization, Error,
-			TEXT("FXmlArchiveInputFormatter::EnterAttributedValueValue: Node \"%s\" doesn't have an \"AttributedValueValue\" child."),
+		UE_LOGF(LogXmlSerialization, Error,
+			"FXmlArchiveInputFormatter::EnterAttributedValueValue: Node \"%ls\" doesn't have an \"AttributedValueValue\" child.",
 			*Utils::GetInfo(Impl->XmlElement())); 
 	}
 	Impl->Push(ValueElement);
@@ -801,7 +801,7 @@ void FXmlArchiveInputFormatter::Serialize(UObject*& Value)
 
 void FXmlArchiveInputFormatter::Serialize(FText& Value)
 {
-	UE_LOG(LogXmlSerialization, Error, TEXT("FXmlArchiveInputFormatter::Serialize: FText value is not supported by this formatter.")); 
+	UE_LOGF(LogXmlSerialization, Error, "FXmlArchiveInputFormatter::Serialize: FText value is not supported by this formatter."); 
 
 	// Unlike FJsonArchiveInputFormatter, my class is not friends with FText. :(
 	

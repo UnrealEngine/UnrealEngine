@@ -22,29 +22,29 @@ void UGauntletTestControllerErrorTest::OnTick(float TimeDelta)
 	{
 		if (ErrorType == TEXT("ensure"))
 		{
-			UE_LOG(LogGauntlet, Display, TEXT("Issuing ensure as requested"));
+			UE_LOGF(LogGauntlet, Display, "Issuing ensure as requested");
 			ensureMsgf(false, TEXT("Ensuring false...."));
 			EndTest(-1);
 		}
 		else if (ErrorType == TEXT("check"))
 		{
-			UE_LOG(LogGauntlet, Display, TEXT("Issuing failed check as requested"));
+			UE_LOGF(LogGauntlet, Display, "Issuing failed check as requested");
 			checkf(false, TEXT("Asserting as requested"));
 		}		
 		else if (ErrorType == TEXT("fatal"))
 		{
-			UE_LOG(LogGauntlet, Fatal, TEXT("Issuing fatal error as requested"));
+			UE_LOGF(LogGauntlet, Fatal, "Issuing fatal error as requested");
 		}
 		else if (ErrorType == TEXT("gpf"))
 		{
-			UE_LOG(LogGauntlet, Display, TEXT("Issuing GPF as requested"));
+			UE_LOGF(LogGauntlet, Display, "Issuing GPF as requested");
 			int* Ptr = (int*)0;
 			CA_SUPPRESS(6011);
 			*Ptr = 42; //-V522
 		}
 		else
 		{
-			UE_LOG(LogGauntlet, Error, TEXT("No recognized error request. Failing test"));
+			UE_LOGF(LogGauntlet, Error, "No recognized error request. Failing test");
 			EndTest(-1);
 		}
 	}

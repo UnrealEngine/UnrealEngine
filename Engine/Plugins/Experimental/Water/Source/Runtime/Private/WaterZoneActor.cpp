@@ -174,7 +174,7 @@ void AWaterZone::GetAllDynamicWaterInfoBounds(TArray<FBox>& OutBounds) const
 		}
 		else
 		{
-			UE_LOG(LogWater, Verbose, TEXT("AWaterZone (%s) GetAllDynamicWaterInfoBounds did not find any WaterZoneInfo associated to this WaterZone in FWaterViewExtension"), *GetNameSafe(this));
+			UE_LOGF(LogWater, Verbose, "AWaterZone (%ls) GetAllDynamicWaterInfoBounds did not find any WaterZoneInfo associated to this WaterZone in FWaterViewExtension", *GetNameSafe(this));
 		}
 	}
 }
@@ -201,7 +201,7 @@ void AWaterZone::GetAllDynamicWaterInfoCenters(TArray<FVector>& OutCenters) cons
 		}
 		else
 		{
-			UE_LOG(LogWater, Verbose, TEXT("AWaterZone (%s) GetAllDynamicWaterInfoCenters did not find any WaterZoneInfo associated to this WaterZone in FWaterViewExtension"), *GetNameSafe(this));
+			UE_LOGF(LogWater, Verbose, "AWaterZone (%ls) GetAllDynamicWaterInfoCenters did not find any WaterZoneInfo associated to this WaterZone in FWaterViewExtension", *GetNameSafe(this));
 		}
 	}
 }
@@ -353,12 +353,12 @@ void AWaterZone::MarkForRebuild(EWaterZoneRebuildFlags Flags, const FBox2D& Upda
 	{
 		if (EnumHasAnyFlags(Flags, EWaterZoneRebuildFlags::UpdateWaterMesh))
 		{
-			UE_LOG(LogWater, Verbose, TEXT("AWaterZone (%s) UpdateWaterMesh in region {%s} (triggered by %s)"), *GetNameSafe(this), *UpdateRegion.ToString(), *GetNameSafe(DebugRequestingObject));
+			UE_LOGF(LogWater, Verbose, "AWaterZone (%ls) UpdateWaterMesh in region {%ls} (triggered by %ls)", *GetNameSafe(this), *UpdateRegion.ToString(), *GetNameSafe(DebugRequestingObject));
 			WaterMesh->MarkWaterMeshGridDirty();
 		}
 		if (EnumHasAnyFlags(Flags, EWaterZoneRebuildFlags::UpdateWaterInfoTexture))
 		{
-			UE_LOG(LogWater, Verbose, TEXT("AWaterZone (%s) UpdateWaterInfoTexture in region {%s} (triggered by %s)"), *GetNameSafe(this), *UpdateRegion.ToString(), *GetNameSafe(DebugRequestingObject));
+			UE_LOGF(LogWater, Verbose, "AWaterZone (%ls) UpdateWaterInfoTexture in region {%ls} (triggered by %ls)", *GetNameSafe(this), *UpdateRegion.ToString(), *GetNameSafe(DebugRequestingObject));
 			bNeedsWaterInfoRebuild = true;
 		}
 	}
@@ -564,7 +564,7 @@ void AWaterZone::OnLandscapeHeightmapStreamed(const FOnHeightmapStreamedContext&
 {
 	if (bAutoIncludeLandscapesAsTerrain)
 	{
-		UE_LOG(LogWater, Verbose, TEXT("AWaterZone::OnLandscapeHeightmapStreamed() -- Rebuilding Water Info Texture..."));
+		UE_LOGF(LogWater, Verbose, "AWaterZone::OnLandscapeHeightmapStreamed() -- Rebuilding Water Info Texture...");
 		// Invalidate the region corresponding the heightmap being streamed in so that the water info is always up-to-date with the current landscape (i.e. ground) height :
 		const FBox2D& UpdateRegion = InContext.GetUpdateRegion();
 		MarkForRebuild(EWaterZoneRebuildFlags::UpdateWaterInfoTexture, FBox2D(FVector2D(UpdateRegion.Min), FVector2D(UpdateRegion.Max)), reinterpret_cast<const UObject*>(InContext.GetLandscape()));
@@ -577,7 +577,7 @@ void AWaterZone::OnLandscapeComponentDataChanged(ALandscapeProxy* InLandscape, c
 	//  because so far, the water info only needs to be notified about heightmap changes
 	if (bAutoIncludeLandscapesAsTerrain)
 	{
-		UE_LOG(LogWater, Verbose, TEXT("AWaterZone::OnLandscapeComponentDataChanged() -- Rebuilding Water Info Texture..."));
+		UE_LOGF(LogWater, Verbose, "AWaterZone::OnLandscapeComponentDataChanged() -- Rebuilding Water Info Texture...");
 		// Invalidate the region corresponding to each of the changed components. Use a combined region, because 99% of times, the component are contiguous and laid out in a square :
 		FBox CombinedBounds;
 		InChangeParams.ForEachComponent([&CombinedBounds](const ULandscapeComponent* InLandscapeComponent)
@@ -851,7 +851,7 @@ bool AWaterZone::UpdateWaterInfoTexture()
 			WaterViewExtension->MarkWaterInfoTextureForRebuild(Context);
 		}
 
-		UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) queued Water Info texture update"), *GetNameSafe(this));
+		UE_LOGF(LogWater, Verbose, "Water Zone (%ls) queued Water Info texture update", *GetNameSafe(this));
 	}
 
 	return true;

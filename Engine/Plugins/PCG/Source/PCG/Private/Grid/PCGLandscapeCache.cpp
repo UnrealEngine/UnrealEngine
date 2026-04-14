@@ -424,7 +424,7 @@ bool FPCGLandscapeCacheEntry::SerializeFromBulkData() const
 
 	if (!Data)
 	{
-		UE_LOG(LogPCG, Error, TEXT("Unable to load Landscape Cache Entry bulk data"));
+		UE_LOGF(LogPCG, Error, "Unable to load Landscape Cache Entry bulk data");
 		return false;
 	}
 
@@ -944,7 +944,7 @@ TSharedPtr<const FPCGLandscapeCacheEntry> UPCGLandscapeCache::GetCacheEntryInter
 #else
 		if (!bLoggedNoCacheError && CachedData.IsEmpty())
 		{
-			UE_LOG(LogPCG, Error, TEXT("PCG Landscape cache is empty; it probably was never serialized. Check the landscape cache object on the PCG World Actor."));
+			UE_LOGF(LogPCG, Error, "PCG Landscape cache is empty; it probably was never serialized. Check the landscape cache object on the PCG World Actor.");
 			bLoggedNoCacheError = true;
 		}
 #endif
@@ -987,7 +987,7 @@ void UPCGLandscapeCache::SampleMetadataOnPoint(ALandscapeProxy* Landscape, const
 	ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
 	if (!LandscapeInfo)
 	{
-		UE_LOG(LogPCG, Warning, TEXT("Unable to get landscape layer weights because the landscape info is not available (landscape not registered yet?"));
+		UE_LOGF(LogPCG, Warning, "Unable to get landscape layer weights because the landscape info is not available (landscape not registered yet?");
 		return;
 	}
 

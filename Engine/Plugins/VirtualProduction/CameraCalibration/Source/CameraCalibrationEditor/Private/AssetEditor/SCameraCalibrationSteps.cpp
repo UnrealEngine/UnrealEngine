@@ -1073,7 +1073,7 @@ void SCameraCalibrationSteps::SelectStep(const FName& StepName)
 {
 	if (!CalibrationStepsController.IsValid() || !StepWidgetSwitcher.IsValid())
 	{
-		UE_LOG(LogCameraCalibrationEditor, Error, TEXT("CalibrationStepsController and/or StepWidgetSwitcher were unexpectedly invalid"));
+		UE_LOGF(LogCameraCalibrationEditor, Error, "CalibrationStepsController and/or StepWidgetSwitcher were unexpectedly invalid");
 		return;
 	}
 

@@ -382,7 +382,7 @@ bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPr
 			X = static_cast<int32>(OldVector.X);
 			Y = static_cast<int32>(OldVector.Y);
 
-			UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - DeprecateSlateVector2D Type found: Resolving Mismatch"));
+			UE_LOGF(LogMetaSound, VeryVerbose, "FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - DeprecateSlateVector2D Type found: Resolving Mismatch");
 			return true;
 		}
 	}
@@ -396,7 +396,7 @@ bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPr
 		X = 0;
 		Y = 0;
 
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - DeprecateSlateVector2D Type not loaded: Ignoring Mismatch"));
+		UE_LOGF(LogMetaSound, VeryVerbose, "FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - DeprecateSlateVector2D Type not loaded: Ignoring Mismatch");
 		return bIsCookCommandlet;
 	}
 
@@ -441,11 +441,11 @@ bool FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag(const struct FPr
 	// so don't bother reporting if old data was not translated.
 	if (bIsCookCommandlet)
 	{
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - Did not resolve. Ignoring value (cooking content, value not necessary)."));
+		UE_LOGF(LogMetaSound, VeryVerbose, "FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - Did not resolve. Ignoring value (cooking content, value not necessary).");
 	}
 	else
 	{
-		UE_LOG(LogMetaSound, VeryVerbose, TEXT("FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - Did not resolve. Returning failure state."));
+		UE_LOGF(LogMetaSound, VeryVerbose, "FMetasoundCommentNodeIntVector::SerializeFromMismatchedTag - Did not resolve. Returning failure state.");
 	}
 
 	return bIsCookCommandlet;
@@ -1180,7 +1180,7 @@ const FMetasoundFrontendClassInterface& FMetasoundFrontendClass::GetInterfaceFor
 #if !UE_BUILD_SHIPPING
 		if (Metadata.GetType() != EMetasoundFrontendClassType::External)
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Found class interface override on class %s. Class interface overrides are intended to be used on external nodes"), *Metadata.GetClassName().ToString());
+			UE_LOGF(LogMetaSound, Error, "Found class interface override on class %ls. Class interface overrides are intended to be used on external nodes", *Metadata.GetClassName().ToString());
 		}
 #endif // !UE_BUILD_SHIPPING
 		return *InterfaceOverride;

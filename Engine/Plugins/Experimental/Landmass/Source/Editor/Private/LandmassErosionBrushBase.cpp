@@ -59,7 +59,7 @@ void ALandmassErosionBrushBase::SetTargetLandscape(ALandscape* InTargetLandscape
 
 		if (InTargetLandscape->IsTemplate())
 		{
-			UE_LOG(LandmassErosionBrush, Warning, TEXT("Landscape target for Landmass Erosion Brush is a template. Unable to attach manager."));
+			UE_LOGF(LandmassErosionBrush, Warning, "Landscape target for Landmass Erosion Brush is a template. Unable to attach manager.");
 			SetOwningLandscape(nullptr);
 		}
 	}

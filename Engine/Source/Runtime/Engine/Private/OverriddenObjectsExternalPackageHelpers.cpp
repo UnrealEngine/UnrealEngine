@@ -163,7 +163,7 @@ void FExternalObjectsOverrideHelper::LoadExternalObjects(bool bFlushLoad)
 
 		// Before issuing a load, try to locate the export in the package and resolve it's resource there's a high likelyhood
 		// this will succeed. 
-		UE_LOG(LogExternalOverrides, Verbose, TEXT("Attempting to locate the object resource in linker for %s in package: %s, for outer: %s"), *ExternalAsset.AssetName.ToString(), *ExternalAsset.ObjectPackageName.ToString(), *Outer->GetFullName());
+		UE_LOGF(LogExternalOverrides, Verbose, "Attempting to locate the object resource in linker for %ls in package: %ls, for outer: %ls", *ExternalAsset.AssetName.ToString(), *ExternalAsset.ObjectPackageName.ToString(), *Outer->GetFullName());
 
 		if (UPackage* Package = FindPackage(nullptr, *ExternalAsset.ObjectPackageName.ToString()))
 		{
@@ -212,7 +212,7 @@ void FExternalObjectsOverrideHelper::LoadExternalObjects(bool bFlushLoad)
 					if (OuterChainIndex < 0)
 					{
 						// we walked up all the way, so we have the correct object
-						UE_LOG(LogExternalOverrides, Verbose, TEXT("Attempting to ResolveResource for %s"), *ExternalAsset.AssetName.ToString());
+						UE_LOGF(LogExternalOverrides, Verbose, "Attempting to ResolveResource for %ls", *ExternalAsset.AssetName.ToString());
 
 						if (UObject* Object = Package->GetLinker()->ResolveResource(Index))
 						{
@@ -231,7 +231,7 @@ void FExternalObjectsOverrideHelper::LoadExternalObjects(bool bFlushLoad)
 			}
 		}
 		
-		UE_LOG(LogExternalOverrides, Warning, TEXT("Force loading an external object outside of dynamic imports: %s"), *ExternalAsset.ObjectPackageName.ToString());
+		UE_LOGF(LogExternalOverrides, Warning, "Force loading an external object outside of dynamic imports: %ls", *ExternalAsset.ObjectPackageName.ToString());
 
 		FName InstancedName;
 		FName ObjectPackageName = ExternalAsset.ObjectPackageName;
@@ -371,7 +371,7 @@ void FExternalObjectsOverrideHelper::CreateExternalRemoveObjectPackage(UObject* 
 	FString RemovedObjectName = RemovedObjectArchetype->GetName() + TEXT("_removed");
 	FString RemovedPackageName = OuterPackageName / RemovedObjectName;
 
-	UE_LOG(LogExternalOverrides, Verbose, TEXT("Creating external removed placholder object of achetype %s in %s"), *RemovedObjectArchetype->GetName(), *Outer->GetName());
+	UE_LOGF(LogExternalOverrides, Verbose, "Creating external removed placholder object of achetype %ls in %ls", *RemovedObjectArchetype->GetName(), *Outer->GetName());
 
 	// ensure package exists, this only works in memory... scan on disk too?
 	UPackage* Package = FindPackage(nullptr, *RemovedPackageName);
@@ -425,7 +425,7 @@ void FExternalObjectsOverrideHelper::CreateExternalRemoveObjectPackage(UObject* 
 			// help diagnose when it happens. 
 			if (!Object->IsA<UOverrideRemovePlaceholder>())
 			{
-				UE_LOG(LogExternalOverrides, Warning, TEXT("Outering %s to Transient package so that we create a clean remove placeholer package"), *Object->GetFullName());
+				UE_LOGF(LogExternalOverrides, Warning, "Outering %ls to Transient package so that we create a clean remove placeholer package", *Object->GetFullName());
 			}
 			Object->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
 		}
@@ -520,7 +520,7 @@ void FExternalObjectsOverrideHelper::RemoveExternalObjectPackage(FString Externa
 				// we don't keep them)
 				if (!bForAnExternalRemove)
 				{
-					UE_LOG(LogExternalOverrides, Warning, TEXT("Outering %s to Transient package so that we can delete it's package"), *Object->GetFullName());
+					UE_LOGF(LogExternalOverrides, Warning, "Outering %ls to Transient package so that we can delete it's package", *Object->GetFullName());
 				}
 				Object->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors); 
 			}			
@@ -650,7 +650,7 @@ void FExternalObjectsOverrideHelper::InitializeObjectArrayOverridesFromExternalA
 				{
 					if (bLogInvalidAssets)
 					{
-						UE_LOG(LogExternalOverrides, Warning, TEXT("Could not load external asset %s, it'll not be Added"), *ExternalAsset.ObjectPackageName.ToString());
+						UE_LOGF(LogExternalOverrides, Warning, "Could not load external asset %ls, it'll not be Added", *ExternalAsset.ObjectPackageName.ToString());
 					}
 				}
 			}
@@ -665,7 +665,7 @@ void FExternalObjectsOverrideHelper::InitializeObjectArrayOverridesFromExternalA
 				{
 					if (bLogInvalidAssets)
 					{
-						UE_LOG(LogExternalOverrides, Warning, TEXT("Could not load external asset %s, %s will not be Removed"), *ExternalAsset.ObjectPackageName.ToString(), *ExternalAsset.RemovedObjectDefaultValue.ToString());
+						UE_LOGF(LogExternalOverrides, Warning, "Could not load external asset %ls, %ls will not be Removed", *ExternalAsset.ObjectPackageName.ToString(), *ExternalAsset.RemovedObjectDefaultValue.ToString());
 					}
 				}
 
@@ -682,7 +682,7 @@ void FExternalObjectsOverrideHelper::InitializeObjectArrayOverridesFromExternalA
 				{
 					if (bLogInvalidAssets)
 					{
-						UE_LOG(LogExternalOverrides, Warning, TEXT("Could not load external asset %s, it's Modifications will be lost"), *ExternalAsset.ObjectPackageName.ToString());
+						UE_LOGF(LogExternalOverrides, Warning, "Could not load external asset %ls, it's Modifications will be lost", *ExternalAsset.ObjectPackageName.ToString());
 					}
 				}
 			}
@@ -897,7 +897,7 @@ void FExternalObjectsOverrideHelper::ImportExternalOverrides(const FLinkerLoad& 
 	FString OuterPath;
 	BuildExportPath(Linker, OuterPath, Export);
 
-	UE_LOG(LogExternalOverrides, Verbose, TEXT("Querying dynamic imports for package %s (in memory: %s), outer: %s"), *PackageNameOnDisk.ToString(), *PackageNameInMemory.ToString(), *OuterPath);
+	UE_LOGF(LogExternalOverrides, Verbose, "Querying dynamic imports for package %ls (in memory: %ls), outer: %ls", *PackageNameOnDisk.ToString(), *PackageNameInMemory.ToString(), *OuterPath);
 
 	if (bIsInstanced)
 	{
@@ -916,7 +916,7 @@ void FExternalObjectsOverrideHelper::ImportExternalOverrides(const FLinkerLoad& 
 
 			for (const FAssetData& Asset : Assets)
 			{
-				UE_LOG(LogExternalOverrides, Verbose, TEXT("Adding dynamic import package %s for %s"), *Asset.PackageName.ToString(), *OuterPath);
+				UE_LOGF(LogExternalOverrides, Verbose, "Adding dynamic import package %ls for %ls", *Asset.PackageName.ToString(), *OuterPath);
 
 				FDynamicImport Import;
 				Import.PackageName = Asset.PackageName;

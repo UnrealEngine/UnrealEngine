@@ -144,7 +144,7 @@ bool FRigVMDebugInfo::ShouldStop(const FRigVMExtendedExecuteContext& Context, in
 
 void FRigVMDebugInfo::TransitionToStopped(const FRigVMExtendedExecuteContext& Context, int32 CurrentInstruction)
 {
-	UE_LOG(LogRigVM, Display, TEXT("<-- Step Condition %s"), *GetStepCondition().ToString());
+	UE_LOGF(LogRigVM, Display, "<-- Step Condition %ls", *GetStepCondition().ToString());
 
 	StepCondition.Mode = ERigVMStepMode::Stopped;
 	StepCondition.OriginInstruction = CurrentInstruction;
@@ -154,7 +154,7 @@ void FRigVMDebugInfo::TransitionToStopped(const FRigVMExtendedExecuteContext& Co
 	CaptureCallstackPath(Context, StepCondition.OriginCallstackPath);
 	CaptureIterationPath(Context, StepCondition.OriginIterationPath);
 
-	UE_LOG(LogRigVM, Display, TEXT("--> Step Condition %s"), *GetStepCondition().ToString());
+	UE_LOGF(LogRigVM, Display, "--> Step Condition %ls", *GetStepCondition().ToString());
 }
 
 void FRigVMDebugInfo::CaptureCallstackPath(const FRigVMExtendedExecuteContext& Context, TArray<int32, TInlineAllocator<16>>& OutPath)

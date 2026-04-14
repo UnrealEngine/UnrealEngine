@@ -170,7 +170,7 @@ FString FNiagaraEditorEnumTypeUtilities::GetPinDefaultStringFromValue(const FNia
 	else
 	{
 		FString ReplacementForInvalidValue = Enum->GetNameStringByIndex(0);
-		UE_LOG(LogNiagaraEditor, Error, TEXT("Error getting default value for enum pin.  Enum value %i is not supported for enum type %s.  Using value %s"),
+		UE_LOGF(LogNiagaraEditor, Error, "Error getting default value for enum pin.  Enum value %i is not supported for enum type %ls.  Using value %ls",
 			EnumValue, *AllocatedVariable.GetType().GetName(), *ReplacementForInvalidValue);
 		return ReplacementForInvalidValue;
 	}

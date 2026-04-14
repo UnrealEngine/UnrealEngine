@@ -248,7 +248,7 @@ void FWebRemoteControlEditorRoutes::FRemoteEventDispatcher::Reset()
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(DelegateHandle);
 			break;
 		default:
-			UE_LOG(LogRemoteControl, Fatal, TEXT("Unsupported remote event hook."));
+			UE_LOGF(LogRemoteControl, Fatal, "Unsupported remote event hook.");
 			break;
 		}
 		DelegateHandle.Reset();

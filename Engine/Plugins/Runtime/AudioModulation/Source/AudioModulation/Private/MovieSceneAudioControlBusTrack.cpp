@@ -120,7 +120,7 @@ void UMovieSceneAudioControlBusTrack::PostLoad()
 		if (Section->ControlBus && GetDisplayName().EqualTo(FText::FromString(Section->ControlBus->GetName())))
 		{
 			UMovieSceneSequence* Sequence = GetTypedOuter<UMovieSceneSequence>();
-			UE_LOG(LogMovieScene, Display, TEXT("Control Bus Track: Removing display name %s from %s because it matches default asset name and will not update automatically with asset changes"), *AudioSections[0]->GetName(), *GetNameSafe(Sequence));
+			UE_LOGF(LogMovieScene, Display, "Control Bus Track: Removing display name %ls from %ls because it matches default asset name and will not update automatically with asset changes", *AudioSections[0]->GetName(), *GetNameSafe(Sequence));
 			SetDisplayName(FText::GetEmpty());
 		}
 	}

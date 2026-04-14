@@ -52,7 +52,7 @@ namespace UE::VCamCore
 	
 	void AddAggregatedNotification(UObject& ContextObject, FAggregatedNotification Notification)
 	{
-		UE_LOG(LogVCamCore, Warning, TEXT("%s: %s - %s"), *ContextObject.GetPathName(), *Notification.Title.ToString(), *Notification.Subtext.ToString());
+		UE_LOGF(LogVCamCore, Warning, "%ls: %ls - %ls", *ContextObject.GetPathName(), *Notification.Title.ToString(), *Notification.Subtext.ToString());
 		
 #if WITH_EDITOR
 		// Happens e.g. with -game command line.

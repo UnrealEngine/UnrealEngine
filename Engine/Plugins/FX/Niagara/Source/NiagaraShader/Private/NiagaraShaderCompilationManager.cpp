@@ -43,7 +43,7 @@ NIAGARASHADER_API void FNiagaraShaderCompilationManager::AddJobs(TArray<FShaderC
 			CurrentJob->Input.Environment.CompilerFlags.Add(CFLAG_NoFastMath);
 		}
 
-		UE_LOG(LogNiagaraShaderCompiler, Verbose, TEXT("Adding niagara gpu shader compile job... %s"), *CurrentJob->Input.DebugGroupName);
+		UE_LOGF(LogNiagaraShaderCompiler, Verbose, "Adding niagara gpu shader compile job... %ls", *CurrentJob->Input.DebugGroupName);
 
 		CurrentJob->Input.DumpDebugInfoRootPath = GShaderCompilingManager->GetAbsoluteShaderDebugInfoDirectory() / CurrentJob->Input.ShaderPlatformName.ToString();
 		FPaths::NormalizeDirectoryName(CurrentJob->Input.DumpDebugInfoRootPath);
@@ -74,11 +74,11 @@ void FNiagaraShaderCompilationManager::ProcessAsyncResults()
 		CurrentJob->bSucceeded = CurrentJob->Output.bSucceeded;
 		if (CurrentJob->Output.bSucceeded)
 		{
-			UE_LOG(LogNiagaraShaderCompiler, Verbose, TEXT("GPU shader compile succeeded. Id %d"), CurrentJob->Id);
+			UE_LOGF(LogNiagaraShaderCompiler, Verbose, "GPU shader compile succeeded. Id %d", CurrentJob->Id);
 		}
 		else
 		{
-			UE_LOG(LogNiagaraShaderCompiler, Warning, TEXT("GPU shader compile failed! Id: %d Name: %s"), CurrentJob->Id, *CurrentJob->Input.DebugGroupName);
+			UE_LOGF(LogNiagaraShaderCompiler, Warning, "GPU shader compile failed! Id: %d Name: %ls", CurrentJob->Id, *CurrentJob->Input.DebugGroupName);
 		}
 
 		FNiagaraShaderMapCompileResults& ShaderMapResults = NiagaraShaderMapJobs.FindChecked(CurrentJob->Id);
@@ -161,16 +161,16 @@ void FNiagaraShaderCompilationManager::ProcessCompiledNiagaraShaderMaps(TMap<int
 
 					if (CurrentJob->Output.Errors.Num())
 					{
-						UE_LOG(LogNiagaraShaderCompiler, Display, TEXT("There were issues for job \"%s\""), *CurrentJob->Input.DebugGroupName);
+						UE_LOGF(LogNiagaraShaderCompiler, Display, "There were issues for job \"%ls\"", *CurrentJob->Input.DebugGroupName);
 						for (const FShaderCompilerError& Error : CurrentJob->Output.Errors)
 						{
-							UE_LOG(LogNiagaraShaderCompiler, Warning, TEXT("%s"), *Error.GetErrorString())
+							UE_LOGF(LogNiagaraShaderCompiler, Warning, "%ls", *Error.GetErrorString())
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogNiagaraShaderCompiler, Verbose, TEXT("Shader compile job \"%s\" completed."), *CurrentJob->Input.DebugGroupName);
+					UE_LOGF(LogNiagaraShaderCompiler, Verbose, "Shader compile job \"%ls\" completed.", *CurrentJob->Input.DebugGroupName);
 				}
 			}
 
@@ -202,15 +202,15 @@ void FNiagaraShaderCompilationManager::ProcessCompiledNiagaraShaderMaps(TMap<int
 						{
 							FString SourceCode;
 							Script->GetScriptHLSLSource(SourceCode);
-							UE_LOG(LogNiagaraShaderCompiler, Verbose, TEXT("Compile output as text:"));
-							UE_LOG(LogNiagaraShaderCompiler, Verbose, TEXT("==================================================================================="));
+							UE_LOGF(LogNiagaraShaderCompiler, Verbose, "Compile output as text:");
+							UE_LOGF(LogNiagaraShaderCompiler, Verbose, "===================================================================================");
 							TArray<FString> OutputByLines;
 							SourceCode.ParseIntoArrayLines(OutputByLines, false);
 							for (int32 i = 0; i < OutputByLines.Num(); i++)
 							{
-								UE_LOG(LogNiagaraShaderCompiler, Verbose, TEXT("/*%04d*/\t\t%s"), i + 1, *OutputByLines[i]);
+								UE_LOGF(LogNiagaraShaderCompiler, Verbose, "/*%04d*/\t\t%ls", i + 1, *OutputByLines[i]);
 							}
-							UE_LOG(LogNiagaraShaderCompiler, Verbose, TEXT("==================================================================================="));
+							UE_LOGF(LogNiagaraShaderCompiler, Verbose, "===================================================================================");
 						}
 
 						if (!bSuccess)
@@ -224,7 +224,7 @@ void FNiagaraShaderCompilationManager::ProcessCompiledNiagaraShaderMaps(TMap<int
 								FString ErrorMessage = Errors[ErrorIndex];
 								// Work around build machine string matching heuristics that will cause a cook to fail
 								ErrorMessage.ReplaceInline(TEXT("error "), TEXT("err0r "), ESearchCase::CaseSensitive);
-								UE_LOG(LogNiagaraShaderCompiler, Warning, TEXT("	%s"), *ErrorMessage);
+								UE_LOGF(LogNiagaraShaderCompiler, Warning, "	%ls", *ErrorMessage);
 							}
 						}
 						else
@@ -241,12 +241,12 @@ void FNiagaraShaderCompilationManager::ProcessCompiledNiagaraShaderMaps(TMap<int
 
 							if (GShowNiagaraShaderWarnings && Errors.Num() > 0)
 							{
-								UE_LOG(LogNiagaraShaderCompiler, Warning, TEXT("Warnings while compiling Niagara Script %s for platform %s:"),
+								UE_LOGF(LogNiagaraShaderCompiler, Warning, "Warnings while compiling Niagara Script %ls for platform %ls:",
 									*Script->GetFriendlyName(),
 									*LegacyShaderPlatformToShaderFormat(ShaderMap->GetShaderPlatform()).ToString());
 								for (int32 ErrorIndex = 0; ErrorIndex < Errors.Num(); ErrorIndex++)
 								{
-									UE_LOG(LogNiagaraShaderCompiler, Warning, TEXT("	%s"), *Errors[ErrorIndex]);
+									UE_LOGF(LogNiagaraShaderCompiler, Warning, "	%ls", *Errors[ErrorIndex]);
 								}
 							}
 						}

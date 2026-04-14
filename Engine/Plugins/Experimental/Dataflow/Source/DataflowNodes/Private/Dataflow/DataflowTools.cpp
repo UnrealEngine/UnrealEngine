@@ -20,7 +20,7 @@ namespace UE::Dataflow
 		//NotificationInfo.ExpireDuration = 5.0f;
 		//FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 
-		UE_LOG(LogDataflowNodes, Display, TEXT("%s"), *Text.ToString());
+		UE_LOGF(LogDataflowNodes, Display, "%ls", *Text.ToString());
 	}
 
 	void FDataflowTools::MakeCollectionName(FString& InOutString)

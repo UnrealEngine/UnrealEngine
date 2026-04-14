@@ -84,7 +84,7 @@ bool ACompiledSection::ShouldBeLoadedForPlatform(const class ITargetPlatform* Ta
 	const UMeshPartitionDefinition* MegaMeshDefinition = this->BuildInfo.GetMegaMeshDefinition();
 	if (MegaMeshDefinition == nullptr)
 	{
-		UE_LOG(LogMegaMesh, Warning, TEXT("No MegaMesh Definition attached to MegaMesh Compiled Section '%s' -- using default behavior"), *GetName());
+		UE_LOGF(LogMegaMesh, Warning, "No MegaMesh Definition attached to MegaMesh Compiled Section '%ls' -- using default behavior", *GetName());
 		return (this->BuildInfo.BuildVariantName == NAME_Default);		// absent any definition, we only build and load a 'default' variant
 	}
 
@@ -106,7 +106,7 @@ void ACompiledSection::PreRegisterAllComponents()
 	{
 		if (MeshPartition::IMeshPartitionCompilerInterface* Compiler = MeshPartition::IMeshPartitionCompilerInterface::Get())
 		{
-			UE_LOG(LogMegaMesh, Verbose, TEXT("Building placeholder compiled sections for %p %s"), this, *GetActorNameOrLabel());
+			UE_LOGF(LogMegaMesh, Verbose, "Building placeholder compiled sections for %p %ls", this, *GetActorNameOrLabel());
 			Compiler->BuildPlaceholderCompiledSection(this);
 		}
 		else

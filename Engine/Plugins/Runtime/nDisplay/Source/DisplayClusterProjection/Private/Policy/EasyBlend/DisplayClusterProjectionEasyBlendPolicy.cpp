@@ -118,7 +118,7 @@ bool FDisplayClusterProjectionEasyBlendPolicy::IsEasyBlendSupported()
 	if (!bIsEasyBlendSupportedLogOnce)
 	{
 		bIsEasyBlendSupportedLogOnce = true;
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("An error occurred during EasyBlend initialization : %s RHI not supported"), GDynamicRHI->GetName());
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "An error occurred during EasyBlend initialization : %ls RHI not supported", GDynamicRHI->GetName());
 	}
 
 	return false;
@@ -127,7 +127,7 @@ bool FDisplayClusterProjectionEasyBlendPolicy::IsEasyBlendSupported()
 FDisplayClusterProjectionEasyBlendPolicy::FDisplayClusterProjectionEasyBlendPolicy(const FString& ProjectionPolicyId, const FDisplayClusterConfigurationProjection* InConfigurationProjectionPolicy)
 	: FDisplayClusterProjectionPolicyBase(ProjectionPolicyId, InConfigurationProjectionPolicy)
 {
-	UE_LOG(LogDisplayClusterProjectionEasyBlend, Verbose, TEXT("Instantiating projection policy <%s> id='%s' for RHI %s"), *GetType(), *ProjectionPolicyId, GDynamicRHI->GetName());
+	UE_LOGF(LogDisplayClusterProjectionEasyBlend, Verbose, "Instantiating projection policy <%ls> id='%ls' for RHI %ls", *GetType(), *ProjectionPolicyId, GDynamicRHI->GetName());
 }
 
 FDisplayClusterProjectionEasyBlendPolicy::~FDisplayClusterProjectionEasyBlendPolicy()
@@ -156,7 +156,7 @@ bool FDisplayClusterProjectionEasyBlendPolicy::HandleStartScene(IDisplayClusterV
 		// The current configuration is invalid
 		EasyBlendConfiguration.RaiseInvalidConfigurationFlag();
 
-		UE_LOG(LogDisplayClusterProjectionEasyBlend, Error, TEXT("An error occurred during EasyBlend viewport '%s' initialization"), *InViewport->GetId());
+		UE_LOGF(LogDisplayClusterProjectionEasyBlend, Error, "An error occurred during EasyBlend viewport '%ls' initialization", *InViewport->GetId());
 
 		return false;
 	}
@@ -277,7 +277,7 @@ bool FDisplayClusterProjectionEasyBlendPolicy::CalculateView(IDisplayClusterView
 	{
 		if (!IsEditorOperationMode(InViewport))
 		{
-			UE_LOG(LogDisplayClusterProjectionEasyBlend, Warning, TEXT("Couldn't compute view info for <%s> viewport"), *InViewport->GetId());
+			UE_LOGF(LogDisplayClusterProjectionEasyBlend, Warning, "Couldn't compute view info for <%ls> viewport", *InViewport->GetId());
 		}
 
 		return false;

@@ -314,7 +314,7 @@ bool UE::Interchange::FImportAsyncHelper::IsClassImportAllowed(UClass* Class)
 	{
 		if (!AssetClassPermissionList->PassesFilter(Class->GetPathName()))
 		{
-			UE_LOG(LogInterchangeEngine, Display, TEXT("Creating assets of class '%s' is not allowed in this project."), *Class->GetName());
+			UE_LOGF(LogInterchangeEngine, Display, "Creating assets of class '%ls' is not allowed in this project.", *Class->GetName());
 			DeniedClasses.Add(Class);
 			return false;
 		}
@@ -822,7 +822,7 @@ UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftO
 		else
 		{
 			//Log an error because we cannot load the python class, maybe the python script was not loaded
-			UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot generate a pipeline instance because the Blueprint %s does not have a valid generated class."), *PipelineInstance.GetWithoutSubPath().ToString());
+			UE_LOGF(LogInterchangeEngine, Error, "Cannot generate a pipeline instance because the Blueprint %ls does not have a valid generated class.", *PipelineInstance.GetWithoutSubPath().ToString());
 		}
 	}
 	else if (const UInterchangePythonPipelineAsset* PythonPipeline = Cast<UInterchangePythonPipelineAsset>(ReferenceInstance))
@@ -837,7 +837,7 @@ UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftO
 		else
 		{
 			//Log an error because we cannot load the python class, maybe the python script was not loaded
-			UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot generate a pipeline instance because the Python pipeline asset %s does not have a valid generated pipeline instance."), *PipelineInstance.GetWithoutSubPath().ToString());
+			UE_LOGF(LogInterchangeEngine, Error, "Cannot generate a pipeline instance because the Python pipeline asset %ls does not have a valid generated pipeline instance.", *PipelineInstance.GetWithoutSubPath().ToString());
 		}
 	}
 	else if (const UInterchangePipelineBase* DefaultPipeline = Cast<UInterchangePipelineBase>(ReferenceInstance))
@@ -856,7 +856,7 @@ UInterchangePipelineBase* UE::Interchange::GeneratePipelineInstance(const FSoftO
 	}
 	else
 	{
-		UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot generate a pipeline instance because the pipeline asset %s type is unknown."), *PipelineInstance.GetWithoutSubPath().ToString());
+		UE_LOGF(LogInterchangeEngine, Error, "Cannot generate a pipeline instance because the pipeline asset %ls type is unknown.", *PipelineInstance.GetWithoutSubPath().ToString());
 	}
 
 	if(GeneratedPipeline)
@@ -889,7 +889,7 @@ UInterchangeManager::UInterchangeManager(const FObjectInitializer& ObjectInitial
 	//Client must use the singleton API
 	if (!bIsCreatingSingleton && !HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		UE_LOG(LogInterchangeEngine, Error, TEXT("Interchange manager is a singleton you must call GetInterchangeManager() or GetInterchangeManagerScripted() to access it."));
+		UE_LOGF(LogInterchangeEngine, Error, "Interchange manager is a singleton you must call GetInterchangeManager() or GetInterchangeManagerScripted() to access it.");
 	}
 }
 
@@ -1501,7 +1501,7 @@ void UInterchangeManager::StartQueuedTasks(bool bCancelAllTasks /*= false*/)
 				for (int32 SourceDataIndex = 0; SourceDataIndex < QueuedTaskData.AsyncHelper->SourceDatas.Num(); ++SourceDataIndex)
 				{
 					//Log the source we begin importing
-					UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange start importing source [%s]"), *QueuedTaskData.AsyncHelper->SourceDatas[SourceDataIndex]->GetFilename());
+					UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *QueuedTaskData.AsyncHelper->SourceDatas[SourceDataIndex]->GetFilename());
 					TSharedPtr<UE::Interchange::FTaskTranslator, ESPMode::ThreadSafe> TaskTranslator = MakeShared<UE::Interchange::FTaskTranslator, ESPMode::ThreadSafe>(SourceDataIndex, WeakAsyncHelper);
 					int32 TranslatorTaskIndex = QueuedTaskData.AsyncHelper->TranslatorTasks.Add(UE::Interchange::FInterchangeTaskSystem::Get().AddTask(TaskTranslator));
 					PipelinePrerequistes.Add(QueuedTaskData.AsyncHelper->TranslatorTasks[TranslatorTaskIndex]);
@@ -1669,14 +1669,14 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 	if (!ensure(IsInGameThread()))
 	{
-		UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import file, the import process can be started only in the game thread."));
+		UE_LOGF(LogInterchangeEngine, Error, "Cannot import file, the import process can be started only in the game thread.");
 		return TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>{ MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >(), MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >() };
 	}
 
 	// Check on validity of destination content folder on import not reimport
 	if (!ImportAssetParameters.ReimportAsset && !FPackageName::IsValidPath(ContentPath))
 	{
-		UE_LOG(LogInterchangeEngine, Error, TEXT("Destination content path, %s, is not valid."), *ContentPath);
+		UE_LOGF(LogInterchangeEngine, Error, "Destination content path, %ls, is not valid.", *ContentPath);
 		return TTuple<UE::Interchange::FAssetImportResultRef, UE::Interchange::FSceneImportResultRef>{ MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >(), MakeShared< UE::Interchange::FImportResult, ESPMode::ThreadSafe >() };
 	}
 
@@ -1732,13 +1732,13 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 	if (this != &GetInterchangeManager())
 	{
-		UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import file, the interchange manager use to import this file is not the singleton, use GetInterchangeManager() or GetInterchangeManagerScripted() to acces the interchange manager singleton."));
+		UE_LOGF(LogInterchangeEngine, Error, "Cannot import file, the interchange manager use to import this file is not the singleton, use GetInterchangeManager() or GetInterchangeManagerScripted() to acces the interchange manager singleton.");
 		return EarlyExit();
 	}
 
 	if (!SourceData)
 	{
-		UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import file. The source data is invalid."));
+		UE_LOGF(LogInterchangeEngine, Error, "Cannot import file. The source data is invalid.");
 		return EarlyExit();
 	}
 	
@@ -1746,7 +1746,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		UInterchangeTranslatorBase* Translator = GetTranslatorForSourceData(SourceData);
 		if(!Translator)
 		{
-			UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import file. The source data is not supported. Try enabling the [%s] extension for Interchange."), *FPaths::GetExtension(SourceData->GetFilename()));
+			UE_LOGF(LogInterchangeEngine, Error, "Cannot import file. The source data is not supported. Try enabling the [%ls] extension for Interchange.", *FPaths::GetExtension(SourceData->GetFilename()));
 			return EarlyExit();
 		}
 		Translator->ReleaseSource();
@@ -1759,7 +1759,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	
 	if (InterchangeImportSettings.PipelineStacks.Num() == 0)
 	{
-		UE_LOG(LogInterchangeEngine, Error, TEXT("Cannot import file. There is no pipeline stack defined for the %s import type."), bImportScene ? TEXT("scene") : TEXT("content"));
+		UE_LOGF(LogInterchangeEngine, Error, "Cannot import file. There is no pipeline stack defined for the %ls import type.", bImportScene ? TEXT("scene") : TEXT("content"));
 		return EarlyExit();
 	}
 
@@ -1824,7 +1824,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 							}
 							case EAppReturnType::Cancel:
 							{
-								UE_LOG(LogInterchangeEngine, Display, TEXT("User cancel import of file [%s]."), *(SourceData->GetFilename()));
+								UE_LOGF(LogInterchangeEngine, Display, "User cancel import of file [%ls].", *(SourceData->GetFilename()));
 								return EarlyExit();
 							}
 							}
@@ -2085,7 +2085,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 				{
 					constexpr uint64 PipelinePrerequistes = INTERCHANGE_INVALID_TASK_ID;
 					//Log the source we begin importing
-					UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange start importing source [%s]"), *AsyncHelper->SourceDatas[SourceDataIndex]->GetFilename());
+					UE_LOGF(LogInterchangeEngine, Display, "Interchange start importing source [%ls]", *AsyncHelper->SourceDatas[SourceDataIndex]->GetFilename());
 					UE::Interchange::FTaskTranslator TaskTranslator(SourceDataIndex, AsyncHelper);
 					TaskTranslator.Execute();
 					AsyncHelper->TranslatorTasks.Add(PipelinePrerequistes);
@@ -2095,7 +2095,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 			else
 			{
 				//If we already have a running non thread safe translator, we cannot translate here
-				UE_LOG(LogInterchangeEngine, Error, TEXT("Interchange cannot translate simultanously multiple file with a non thread safe translator. Source file [%s]"), *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
+				UE_LOGF(LogInterchangeEngine, Error, "Interchange cannot translate simultanously multiple file with a non thread safe translator. Source file [%ls]", *AsyncHelper->SourceDatas[SourceIndex]->ToDisplayString());
 				bShowPipelineStacksConfigurationDialog = false;
 			}
 		}
@@ -2140,7 +2140,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 					else if (!SourcePipeline)
 					{
 						//A pipeline was not loaded
-						UE_LOG(LogInterchangeEngine, Warning, TEXT("Interchange Reimport: Missing import pipeline from the reimporting asset. The reimport might fail."));
+						UE_LOGF(LogInterchangeEngine, Warning, "Interchange Reimport: Missing import pipeline from the reimporting asset. The reimport might fail.");
 					}
 				}
 			}
@@ -2186,7 +2186,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 				UInterchangePipelineBase* GeneratedPipeline = UE::Interchange::GeneratePipelineInstance(ImportAssetParameters.OverridePipelines[GraphPipelineIndex]);
 				if (!GeneratedPipeline)
 				{
-					UE_LOG(LogInterchangeEngine, Error, TEXT("Interchange Import: Overridden pipeline array contains a NULL pipeline. Fix your script or code to avoid this issue."));
+					UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Overridden pipeline array contains a NULL pipeline. Fix your script or code to avoid this issue.");
 					continue;
 				}
 				else
@@ -2279,14 +2279,14 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 						if (!StackInfo.Pipelines.IsEmpty())
 						{
 							OutPipelines = StackInfo.Pipelines;
-							UE_LOG(LogInterchangeEngine, Display, TEXT("Interchange import: Using stack [%s] to import."), *StackInfo.StackName.ToString());
+							UE_LOGF(LogInterchangeEngine, Display, "Interchange import: Using stack [%ls] to import.", *StackInfo.StackName.ToString());
 							break;
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogInterchangeEngine, Error, TEXT("Interchange Import: Cannot find any valid stack, canceling import."));
+					UE_LOGF(LogInterchangeEngine, Error, "Interchange Import: Cannot find any valid stack, canceling import.");
 					bImportCanceled = true;
 				}
 			}
@@ -2672,10 +2672,10 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 						switch (Result->GetResultType())
 						{
 						case EInterchangeResultType::Warning:
-							UE_LOG(LogInterchangeEngine, Warning, TEXT("%s"), *Result->GetMessageLogText().ToString());
+							UE_LOGF(LogInterchangeEngine, Warning, "%ls", *Result->GetMessageLogText().ToString());
 							break;
 						case EInterchangeResultType::Error:
-							UE_LOG(LogInterchangeEngine, Error, TEXT("%s"), *Result->GetMessageLogText().ToString());
+							UE_LOGF(LogInterchangeEngine, Error, "%ls", *Result->GetMessageLogText().ToString());
 							break;
 						}
 					}
@@ -2693,7 +2693,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 		TSharedPtr<UE::Interchange::FImportAsyncHelper, ESPMode::ThreadSafe> AsyncHelperSharedPtr = AsyncHelper.Pin();
 		if (AsyncHelperSharedPtr.IsValid() && !AsyncHelperSharedPtr->bCancel)
 		{
-			UE_LOG(LogInterchangeEngine, Warning, TEXT("Interchange AsyncHelper resource not released properly."));
+			UE_LOGF(LogInterchangeEngine, Warning, "Interchange AsyncHelper resource not released properly.");
 		}
 	}
 
@@ -2717,7 +2717,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 			{
 				if (ResultCount == 0)
 				{
-					UE_LOG(LogInterchangeEngine, Warning, TEXT("Import Done but no data imported"));
+					UE_LOGF(LogInterchangeEngine, Warning, "Import Done but no data imported");
 					ProgressText = NSLOCTEXT("Interchange", "Asynchronous_import_progress", "No Data Imported");
 					TitleText = NSLOCTEXT("Interchange", "Asynchronous_import_empty_results", "Import Done");
 					bSucceeded = true; // Mark the fact as nothing was imported as a success
@@ -2725,7 +2725,7 @@ void UInterchangeManager::ReleaseAsyncHelper(TWeakPtr<UE::Interchange::FImportAs
 				else if (bSucceeded)
 				{
 					FString ImportDoneText = TEXT("Import Done in ") + FString::SanitizeFloat(ImportTimeDelta) + TEXT(" seconds.");
-					UE_LOG(LogInterchangeEngine, Display, TEXT("%s"), *ImportDoneText);
+					UE_LOGF(LogInterchangeEngine, Display, "%ls", *ImportDoneText);
 					
 					TitleText = NSLOCTEXT("Interchange", "Asynchronous_import_end", "Import Done");
 				}

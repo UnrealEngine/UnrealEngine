@@ -154,7 +154,7 @@ const FString& UDatasmithStaticMeshCADImportData::GetResourcePath()
 
 void UDatasmithStaticMeshCADImportData::Serialize(FArchive& Ar)
 {
-	UE_LOG(LogDatasmithContent, Log, TEXT("Do not use the UDatasmithStaticMeshCADImportData to store CAD data as the class is now deprecated."));
+	UE_LOGF(LogDatasmithContent, Log, "Do not use the UDatasmithStaticMeshCADImportData to store CAD data as the class is now deprecated.");
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FEnterpriseObjectVersion::GUID);

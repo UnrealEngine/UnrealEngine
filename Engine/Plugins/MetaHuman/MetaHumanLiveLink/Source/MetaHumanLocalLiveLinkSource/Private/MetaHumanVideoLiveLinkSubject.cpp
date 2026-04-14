@@ -67,7 +67,7 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 #endif
 		else
 		{
-			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Unknown media player option: %s"), *MediaPlayerType);
+			UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Unknown media player option: %ls", *MediaPlayerType);
 
 #if PLATFORM_WINDOWS
 			MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerWMFNode>("MediaPlayerWMF");
@@ -77,7 +77,7 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 		}
 	}
 
-	UE_LOG(LogMetaHumanLocalLiveLinkSubject, Display, TEXT("Using media player: %s"), *MediaPlayer->Name);
+	UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Display, "Using media player: %ls", *MediaPlayer->Name);
 
 	MediaPlayer->StartTimeout = InSettings->MediaSourceCreateParams.StartTimeout;
 	MediaPlayer->FormatWaitTime = InSettings->MediaSourceCreateParams.FormatWaitTime;
@@ -105,7 +105,7 @@ FMetaHumanVideoLiveLinkSubject::~FMetaHumanVideoLiveLinkSubject()
 	{
 		if (!MediaPlayer->Close())
 		{
-			UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
+			UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to close media player");
 		}
 	}
 	else
@@ -114,7 +114,7 @@ FMetaHumanVideoLiveLinkSubject::~FMetaHumanVideoLiveLinkSubject()
 		{
 			if (!MediaPlayer->Close())
 			{
-				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("Failed to close media player"));
+				UE_LOGF(LogMetaHumanLocalLiveLinkSubject, Warning, "Failed to close media player");
 			}
 		});
 	}

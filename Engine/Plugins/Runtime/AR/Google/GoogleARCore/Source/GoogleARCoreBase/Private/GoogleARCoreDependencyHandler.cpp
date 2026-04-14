@@ -222,7 +222,7 @@ void UGoogleARCoreDependencyHandler::StartARSessionLatent(UObject* WorldContextO
 {
 	if (!SessionConfig)
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("StartARSessionLatent requires a valid UARSessionConfig object!"));
+		UE_LOGF(LogGoogleARCore, Error, "StartARSessionLatent requires a valid UARSessionConfig object!");
 		return;
 	}
 	
@@ -247,7 +247,7 @@ void UGoogleARCoreDependencyHandler::RequestARSessionPermission(UObject* WorldCo
 {
 	if (!SessionConfig)
 	{
-		UE_LOG(LogGoogleARCore, Error, TEXT("RequestARSessionPermission requires a valid UARSessionConfig object!"));
+		UE_LOGF(LogGoogleARCore, Error, "RequestARSessionPermission requires a valid UARSessionConfig object!");
 		return;
 	}
 	

@@ -146,7 +146,7 @@ namespace PCGHelpers
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Actor is invalid in GetGridBounds"));
+			UE_LOGF(LogPCG, Error, "Actor is invalid in GetGridBounds");
 		}
 
 		return Bounds;
@@ -183,7 +183,7 @@ namespace PCGHelpers
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Actor is invalid in GetActorBounds"));
+			UE_LOGF(LogPCG, Error, "Actor is invalid in GetActorBounds");
 		}
 
 		return Box;
@@ -251,7 +251,7 @@ namespace PCGHelpers
 		}
 		else
 		{
-			UE_LOG(LogPCG, Error, TEXT("Actor is invalid in GetActorLocalBounds"));
+			UE_LOGF(LogPCG, Error, "Actor is invalid in GetActorLocalBounds");
 		}
 
 		return Box;

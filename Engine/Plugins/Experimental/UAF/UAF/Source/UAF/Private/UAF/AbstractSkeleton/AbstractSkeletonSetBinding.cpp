@@ -323,7 +323,7 @@ void UAbstractSkeletonSetBinding::FilterOrphanedBindings()
 	if (CountRemoved > 0)
 	{
 		OnBindingsChanged();
-		UE_LOG(LogAnimation, Warning, TEXT("Removed %d bindings whilst loading '%s' due to those sets no longer existing in Set Collection '%s'"),
+		UE_LOGF(LogAnimation, Warning, "Removed %d bindings whilst loading '%ls' due to those sets no longer existing in Set Collection '%ls'",
 			CountRemoved,
 			*GetFullName(),
 			SetCollection ? *SetCollection->GetFullName() : TEXT("None"));

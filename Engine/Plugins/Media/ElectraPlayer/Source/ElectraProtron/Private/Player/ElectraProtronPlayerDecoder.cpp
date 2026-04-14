@@ -232,7 +232,7 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::SetLooping(bool bInLooping)
 		// Check if play direction is reverse and non-keyframe only.
 		if ((PlaybackDirection < 0.0f || CurrentRate < 0.0f) && TrackSampleBuffer.IsValid() && !TrackSampleBuffer->TrackAndCodecInfo->bIsKeyframeOnlyFormat)
 		{
-			UE_LOG(LogElectraProtron, Warning, TEXT("Cannot enable looping while playing in reverse for tracks that use a non-keyframe-only codec!"));
+			UE_LOGF(LogElectraProtron, Warning, "Cannot enable looping while playing in reverse for tracks that use a non-keyframe-only codec!");
 			return false;
 		}
 		// Enable
@@ -388,7 +388,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::UpdateTrackIterator(const FTi
 	if (!TkIt.IsValid())
 	{
 		LastErrorMessage = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-		UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+		UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 		return;
 	}
 	// Searching for a keyframe in the track returns the frame on or before the time. When playing in reverse
@@ -462,7 +462,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandlePlaybackRangeChanges()
 		if (!RangeIt.IsValid())
 		{
 			LastErrorMessage = TrackSampleBuffer->TrackAndCodecInfo->MP4Track->GetLastError();
-			UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+			UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 			return;
 		}
 		FirstRangeSampleIt = RangeIt->Clone();
@@ -612,7 +612,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 					if (BSResult == IElectraDecoderBitstreamProcessor::EProcessResult::Error)
 					{
 						LastErrorMessage = DecoderBitstreamProcessor->GetLastError();
-						UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+						UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 						return;
 					}
 				}
@@ -642,7 +642,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 				if (!bWarnedMissingSyncSample)
 				{
 					bWarnedMissingSyncSample = true;
-					UE_LOG(LogElectraProtron, Warning, TEXT("Expected a sync sample at PTS %lld, but did not get one. The stream may be packaged incorrectly. Dropping frames until one arrives, which may take a while. Please wait!"), (long long int)CurrentInputSample->Sample->EffectivePTS.GetTicks());
+					UE_LOGF(LogElectraProtron, Warning, "Expected a sync sample at PTS %lld, but did not get one. The stream may be packaged incorrectly. Dropping frames until one arrives, which may take a while. Please wait!", (long long int)CurrentInputSample->Sample->EffectivePTS.GetTicks());
 				}
 				bSkipDecoding = true;
 				CurrentInputSample.Reset();
@@ -681,7 +681,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 					{
 						LastErrorMessage = FString::Printf(TEXT("Lost the decoder"));
 					}
-					UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 					return;
 				}
 				else
@@ -694,7 +694,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 					{
 						LastErrorMessage = FString::Printf(TEXT("Decoder error"));
 					}
-					UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 					return;
 				}
 			}
@@ -835,7 +835,7 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					SeekTimeToHandleTo.Reset();
 					if (DecoderTypeIndex == CodecTypeIndex(Electra::FCodecTypeFormat::EType::Video) && (SeekTimeNumFramesDecoded + SeekTimeNumFramesSkipped) > 1)
 					{
-						UE_LOG(LogElectraProtron, Log, TEXT("Processed %d frames to reach seek point, of which %d could be skipped"), SeekTimeNumFramesDecoded + SeekTimeNumFramesSkipped, SeekTimeNumFramesSkipped);
+						UE_LOGF(LogElectraProtron, Log, "Processed %d frames to reach seek point, of which %d could be skipped", SeekTimeNumFramesDecoded + SeekTimeNumFramesSkipped, SeekTimeNumFramesSkipped);
 					}
 				}
 				else
@@ -1090,13 +1090,13 @@ bool FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 					else
 					{
 						LastErrorMessage = FString::Printf(TEXT("Could not initialize the channel mapper"));
-						UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+						UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 					}
 				}
 				else
 				{
 					LastErrorMessage = FString::Printf(TEXT("Unsupported audio output format"));
-					UE_LOG(LogElectraProtron, Error, TEXT("%s"), *LastErrorMessage);
+					UE_LOGF(LogElectraProtron, Error, "%ls", *LastErrorMessage);
 				}
 				CurrentDecoderOutput.Reset();
 				InputForCurrentDecoderOutput.Reset();

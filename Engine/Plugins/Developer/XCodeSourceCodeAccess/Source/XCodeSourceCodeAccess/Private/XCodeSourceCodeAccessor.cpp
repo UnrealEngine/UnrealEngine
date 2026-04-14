@@ -154,7 +154,7 @@ bool FXCodeSourceCodeAccessor::OpenSolutionAtPath(const FString& InSolutionPath)
 	}
 
     const FString FullPath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead( *SolutionPath );
-    UE_LOG(LogXcodeAccessor, Display, TEXT("%s"), *FullPath);
+    UE_LOGF(LogXcodeAccessor, Display, "%ls", *FullPath);
     if ( FPaths::FileExists( FullPath ) )
     {
         FPlatformProcess::LaunchFileInDefaultExternalApplication( *FullPath );
@@ -176,7 +176,7 @@ bool FXCodeSourceCodeAccessor::OpenFileAtLine(const FString& FullPath, int32 Lin
 {
     if (!FPaths::FileExists(FullPath))
     {
-        UE_LOG(LogXcodeAccessor, Warning, TEXT("FXCodeSourceCodeAccessor::OpenFileAtLine failed to open non-existent file: %s"), *FullPath);
+        UE_LOGF(LogXcodeAccessor, Warning, "FXCodeSourceCodeAccessor::OpenFileAtLine failed to open non-existent file: %ls", *FullPath);
         return false;
     }
     
@@ -188,7 +188,7 @@ bool FXCodeSourceCodeAccessor::OpenFileAtLine(const FString& FullPath, int32 Lin
     
     if(ReturnCode != 0)
     {
-        UE_LOG(LogXcodeAccessor, Warning, TEXT("FXCodeSourceCodeAccessor::OpenFileAtLine failed to open xcode with %s"), *XedCommand);
+        UE_LOGF(LogXcodeAccessor, Warning, "FXCodeSourceCodeAccessor::OpenFileAtLine failed to open xcode with %ls", *XedCommand);
         // Fallback to trivial implementation when something goes wrong
         FPlatformProcess::LaunchFileInDefaultExternalApplication(*FullPath);
     }
@@ -239,7 +239,7 @@ bool FXCodeSourceCodeAccessor::SaveAllOpenDocuments() const
 	}
 	else
 	{
-		UE_LOG(LogXcodeAccessor, Error, TEXT("%s"), *FString([ExecutionError description]));
+		UE_LOGF(LogXcodeAccessor, Error, "%ls", *FString([ExecutionError description]));
 	}
 	
 	[AppleScript release];

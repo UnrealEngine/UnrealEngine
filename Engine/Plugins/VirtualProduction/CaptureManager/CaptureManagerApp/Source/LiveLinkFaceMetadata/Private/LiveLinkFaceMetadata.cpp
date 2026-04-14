@@ -510,13 +510,13 @@ bool FLiveLinkFaceMetadataParser::ParseTakeInfo(const FString& InTakeDirectory, 
 	if (ParseResult.HasError())
 	{
 		const FLiveLinkTakeMetadataError& Error = ParseResult.StealError();
-		UE_LOG(LogLiveLinkFaceMetadata, Warning, TEXT("Failed to parse take metadata: %s"), *Error.GetMessageString());
+		UE_LOGF(LogLiveLinkFaceMetadata, Warning, "Failed to parse take metadata: %ls", *Error.GetMessageString());
 		return false;
 	}
 
 	if (!ParseResult.HasValue())
 	{
-		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("Take metadata parse result did not contain an error but no value was provided"));
+		UE_LOGF(LogLiveLinkFaceMetadata, Error, "Take metadata parse result did not contain an error but no value was provided");
 		return false;
 	}
 
@@ -656,13 +656,13 @@ const FString FLiveLinkFaceMetadataParser::ParseJsonStringFromFile(const FString
 
 	if (!IFileManager::Get().FileExists(*InFilePath))
 	{
-		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("File not found: %s"), *InFilePath);
+		UE_LOGF(LogLiveLinkFaceMetadata, Error, "File not found: %ls", *InFilePath);
 		return {};
 	}
 
 	if (!FFileHelper::LoadFileToString(JsonStringBuffer, *InFilePath))
 	{
-		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("Failed to load file (check permissions): %s"), *InFilePath);
+		UE_LOGF(LogLiveLinkFaceMetadata, Error, "Failed to load file (check permissions): %ls", *InFilePath);
 		return {};
 	}
 
@@ -675,7 +675,7 @@ TSharedPtr<FJsonObject> FLiveLinkFaceMetadataParser::ParseJsonObjectFromString(c
 
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(InJsonString), Result))
 	{
-		UE_LOG(LogLiveLinkFaceMetadata, Error, TEXT("Failed to parse json string (check for syntax errors): %s"), *InJsonString);
+		UE_LOGF(LogLiveLinkFaceMetadata, Error, "Failed to parse json string (check for syntax errors): %ls", *InJsonString);
 		return nullptr;
 	}
 
@@ -1053,16 +1053,16 @@ static bool TryResolveVideoFilePath(const FString& InTakeDirectory, FLiveLinkFac
 
 	if (MovFiles.Num() > 1)
 	{
-		UE_LOG(LogLiveLinkFaceMetadata, Warning,
-			TEXT("Multiple .mov files found in take directory '%s'; cannot determine correct video file for ingest"),
+		UE_LOGF(LogLiveLinkFaceMetadata, Warning,
+			"Multiple .mov files found in take directory '%ls'; cannot determine correct video file for ingest",
 			*InTakeDirectory);
 		return false;
 	}
 
 	if (MovFiles.Num() == 1)
 	{
-		UE_LOG(LogLiveLinkFaceMetadata, Log,
-			TEXT("Expected video file '%s' not found; using '%s' instead"),
+		UE_LOGF(LogLiveLinkFaceMetadata, Log,
+			"Expected video file '%ls' not found; using '%ls' instead",
 			*ExpectedVideoPath, *(InTakeDirectory / MovFiles[0]));
 		OutTakeInfo.VideoFilePathOverride = InTakeDirectory / MovFiles[0];
 	}

@@ -165,7 +165,7 @@ void FAudioPropertiesSheet::ReconcileProperties()
 			{
 				if (!AudioPropertySheetPrivate::SameType(LocalPropertyDesc, *ParentPropertyDesc))
 				{
-					UE_LOG(LogAudioProperties, Warning, TEXT("Parent type changed for property %s, property type will be changed and value might be lost"), *LocalPropertyDesc.CachedProperty->GetFName().ToString());
+					UE_LOGF(LogAudioProperties, Warning, "Parent type changed for property %ls, property type will be changed and value might be lost", *LocalPropertyDesc.CachedProperty->GetFName().ToString());
 					NewDescs.Emplace(LocalPropertyDesc.CachedProperty->GetFName(), ParentPropertyDesc->ContainerTypes.GetFirstContainerType(), ParentPropertyDesc->ValueType, ParentPropertyDesc->ValueTypeObject.Get());
 					
 					if (PropertyAccessUtil::ArePropertiesCompatible(LocalPropertyDesc.CachedProperty, ParentPropertyDesc->CachedProperty))
@@ -281,18 +281,18 @@ EDataValidationResult UAudioPropertiesSheetAsset::IsDataValid(FDataValidationCon
 	FString AssetName;
 	GetName(AssetName);
 
-	UE_LOG(LogAudioProperties, Log, TEXT("Validating Property Sheet %s"), *AssetName);
+	UE_LOGF(LogAudioProperties, Log, "Validating Property Sheet %ls", *AssetName);
 
 	if (PropertiesParser && !PropertiesParser->ValidatePropertiesOnAssetTree(*this))
 	{
 		Context.AddWarning(LOCTEXT("Parser Validation failed", "Parser validation failed, check output log"));
 
-		UE_LOG(LogAudioProperties, Log, TEXT("Validating Property Sheet %s - Validation failed"), *AssetName);
+		UE_LOGF(LogAudioProperties, Log, "Validating Property Sheet %ls - Validation failed", *AssetName);
 
 		return EDataValidationResult::Invalid;
 	}
 
-	UE_LOG(LogAudioProperties, Log, TEXT("Validating Property Sheet %s - Validation successfull"), *AssetName);
+	UE_LOGF(LogAudioProperties, Log, "Validating Property Sheet %ls - Validation successfull", *AssetName);
 
 	return EDataValidationResult::Valid;
 }
@@ -303,7 +303,7 @@ void UAudioPropertiesSheetAsset::FitPropertiesForValidation()
 
 	if (!ParserToUse)
 	{
-		UE_LOG(LogAudioProperties, Log, TEXT("Trying to validate data with null parser"))
+		UE_LOGF(LogAudioProperties, Log, "Trying to validate data with null parser")
 		return;
 	}
 	
@@ -321,7 +321,7 @@ bool UAudioPropertiesSheetAsset::CopyToObjectProperties(UObject* TargetObject) c
 		FString AssetName;
 		GetName(AssetName);
 
-		UE_LOG(LogAudioProperties, Log, TEXT("Failed to inject data from property sheet %s - could not find a valid parser"), *AssetName)
+		UE_LOGF(LogAudioProperties, Log, "Failed to inject data from property sheet %ls - could not find a valid parser", *AssetName)
 		return false;
 	}
 

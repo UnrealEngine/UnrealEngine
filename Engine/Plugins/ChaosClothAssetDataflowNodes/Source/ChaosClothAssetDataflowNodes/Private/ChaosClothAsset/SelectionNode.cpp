@@ -397,7 +397,7 @@ void FChaosClothAssetSelectionNode_v2::Evaluate(UE::Dataflow::FContext& Context,
 						NumElementsInGroup);
 
 					// Log all indices, but toast once
-					UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("%s"), *LogErrorMessage.ToString());
+					UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "%ls", *LogErrorMessage.ToString());
 					bFoundAnyInvalidIndex = true;
 				}
 				else
@@ -605,7 +605,7 @@ void FChaosClothAssetSelectionNode::Evaluate(UE::Dataflow::FContext& Context, co
 					NumElementsInGroup);
 
 				// Log all indices, but toast once
-				UE_LOG(LogChaosClothAssetDataflowNodes, Warning, TEXT("%s"), *LogErrorMessage.ToString());
+				UE_LOGF(LogChaosClothAssetDataflowNodes, Warning, "%ls", *LogErrorMessage.ToString());
 				bFoundAnyInvalidIndex = true;
 			}
 			else

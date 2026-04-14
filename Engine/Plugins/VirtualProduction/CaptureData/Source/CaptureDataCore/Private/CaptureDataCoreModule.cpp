@@ -43,7 +43,7 @@ void FCaptureDataCoreModule::CheckAssetMigration()
 	// Prompt user to reload these assets
 	if (!Assets.IsEmpty())
 	{
-		UE_LOG(LogCaptureDataCore, Display, TEXT("Found %d Capture Data assets which need to be updated. Starting update ..."), Assets.Num());
+		UE_LOGF(LogCaptureDataCore, Display, "Found %d Capture Data assets which need to be updated. Starting update ...", Assets.Num());
 		for (FAssetData AssetData : Assets)
 		{
 			if (UObject* Asset = AssetData.GetAsset())
@@ -51,7 +51,7 @@ void FCaptureDataCoreModule::CheckAssetMigration()
 				Asset->ReloadConfig();
 			}
 		}
-		UE_LOG(LogCaptureDataCore, Display, TEXT("Finished updating Capture Data assets"));
+		UE_LOGF(LogCaptureDataCore, Display, "Finished updating Capture Data assets");
 	}	
 }
 

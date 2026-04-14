@@ -176,7 +176,7 @@ namespace UE::ControlRigEditor
 			const FRigModuleReference* Module = FindModule(*ModuleNameString);
 			if (!Module)
 			{
-				UE_LOG(LogControlRig, Error, TEXT("Could not find module %s"), *ModuleNameString);
+				UE_LOGF(LogControlRig, Error, "Could not find module %ls", *ModuleNameString);
 				return;
 			}
 

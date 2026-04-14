@@ -43,20 +43,20 @@ void FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(USkeletalMeshCom
 
 	if(InOutputComponent == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - No valid skeletal mesh component found."));
+		UE_LOGF(LogAnimation, Warning, "Could not write to skeletal mesh component - No valid skeletal mesh component found.");
 		return;
 	}
 
 	if(!InPose.LODPose.IsValid())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - LOD Pose is not valid."));
+		UE_LOGF(LogAnimation, Warning, "Could not write to skeletal mesh component - LOD Pose is not valid.");
 		return;
 	}
 	
 	USkeletalMesh* SkeletalMesh = InOutputComponent->GetSkeletalMeshAsset();
 	if(SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - No valid SkeletalMesh on [SK: %s][Owner: %s]"),
+		UE_LOGF(LogAnimation, Warning, "Could not write to skeletal mesh component - No valid SkeletalMesh on [SK: %ls][Owner: %ls]",
 			*InOutputComponent->GetName(), *GetNameSafe(InOutputComponent->GetOuter()));
 		return;
 	}
@@ -64,7 +64,7 @@ void FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(USkeletalMeshCom
 	// We cannot write to the skeletal mesh component if it is using anim BP
 	if(InOutputComponent->bEnableAnimation)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - bEnableAnimation is true[SK: %s][Owner: %s]"),
+		UE_LOGF(LogAnimation, Warning, "Could not write to skeletal mesh component - bEnableAnimation is true[SK: %ls][Owner: %ls]",
 			*InOutputComponent->GetName(), *GetNameSafe(InOutputComponent->GetOuter()));
 		return;
 	}
@@ -76,7 +76,7 @@ void FRigUnit_AnimNextWriteSkeletalMeshComponentPose::WritePose(USkeletalMeshCom
 	// You should remap the pose explicitly if this is what you need
 	if (&RefPose != &InPose.LODPose.GetRefPose())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: %s][Owner: %s]"),
+		UE_LOGF(LogAnimation, Warning, "Could not write to skeletal mesh component - The input pose and the skeletal mesh component use different reference poses [SK: %ls][Owner: %ls]",
 			*SkeletalMesh->GetName(), *GetNameSafe(InOutputComponent->GetOuter()));
 
 		return;

@@ -57,8 +57,8 @@ const EAppReturnType::Type OpenMessageDialog(uint64 AvailableRam, uint64 Estimat
 
 	if (Choice == EAppReturnType::Cancel)
 	{
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("Estimated memory used by static meshes is greater than available RAM (%s available vs %s estimated). Import process is interrupted."), *RamSizeTxt.ToString(), *StaticMeshSizeTxt.ToString());
-		UE_LOG(LogDatasmithDispatcher, Error, TEXT("Import of the files below have been aborted:"));
+		UE_LOGF(LogDatasmithDispatcher, Error, "Estimated memory used by static meshes is greater than available RAM (%ls available vs %ls estimated). Import process is interrupted.", *RamSizeTxt.ToString(), *StaticMeshSizeTxt.ToString());
+		UE_LOGF(LogDatasmithDispatcher, Error, "Import of the files below have been aborted:");
 	}
 	return Choice;
 }
@@ -121,26 +121,26 @@ void FDatasmithDispatcher::LogMessages(const TArray<TPair<uint8, FString>>& Mess
 		switch (Message.Key)
 		{
 		case ELogVerbosity::Fatal:
-			UE_LOG(LogDatasmithDispatcher, Fatal, TEXT("%s"), *Message.Value);
+			UE_LOGF(LogDatasmithDispatcher, Fatal, "%ls", *Message.Value);
 			break;
 		case ELogVerbosity::Error:
-			UE_LOG(LogDatasmithDispatcher, Error, TEXT("%s"), *Message.Value);
+			UE_LOGF(LogDatasmithDispatcher, Error, "%ls", *Message.Value);
 			break;
 		case ELogVerbosity::Warning:
-			UE_LOG(LogDatasmithDispatcher, Warning, TEXT("%s"), *Message.Value);
+			UE_LOGF(LogDatasmithDispatcher, Warning, "%ls", *Message.Value);
 			break;
 		case ELogVerbosity::Display:
-			UE_LOG(LogDatasmithDispatcher, Display, TEXT("%s"), *Message.Value);
+			UE_LOGF(LogDatasmithDispatcher, Display, "%ls", *Message.Value);
 			break;
 		case ELogVerbosity::Log:
-			UE_LOG(LogDatasmithDispatcher, Log, TEXT("%s"), *Message.Value);
+			UE_LOGF(LogDatasmithDispatcher, Log, "%ls", *Message.Value);
 			break;
 		case ELogVerbosity::Verbose:
-			UE_LOG(LogDatasmithDispatcher, Verbose, TEXT("%s"), *Message.Value);
+			UE_LOGF(LogDatasmithDispatcher, Verbose, "%ls", *Message.Value);
 			break;
 		case ELogVerbosity::VeryVerbose:
 		default:
-			UE_LOG(LogDatasmithDispatcher, VeryVerbose, TEXT("%s"), *Message.Value);
+			UE_LOGF(LogDatasmithDispatcher, VeryVerbose, "%ls", *Message.Value);
 			break;
 		}
 	}
@@ -161,7 +161,7 @@ TOptional<FTask> FDatasmithDispatcher::GetNextTask()
 	}
 
 	TaskPool[NextTaskIndex].State = ETaskState::Running;
-	UE_LOG(LogDatasmithDispatcher, Display, TEXT("Launch %s (%d / %d)"), *TaskPool[NextTaskIndex].FileDescription.GetSourcePath(), NextTaskIndex, TaskPool.Num());
+	UE_LOGF(LogDatasmithDispatcher, Display, "Launch %ls (%d / %d)", *TaskPool[NextTaskIndex].FileDescription.GetSourcePath(), NextTaskIndex, TaskPool.Num());
 
 	return TaskPool[NextTaskIndex++];
 }
@@ -194,8 +194,8 @@ void FDatasmithDispatcher::SetTaskState(int32 TaskIndex, ETaskState TaskState)
 		{
 			if (Task.Mesher == CADLibrary::EMesher::CADKernel)
 			{
-				UE_LOG(LogDatasmithDispatcher, Warning, TEXT("   - Task failed with CADKernel: %s"), *Task.FileDescription.GetFileName());
-				UE_LOG(LogDatasmithDispatcher, Warning, TEXT("      => Add task to process with Techsoft"));
+				UE_LOGF(LogDatasmithDispatcher, Warning, "   - Task failed with CADKernel: %ls", *Task.FileDescription.GetFileName());
+				UE_LOGF(LogDatasmithDispatcher, Warning, "      => Add task to process with Techsoft");
 				AddTask(Task.FileDescription, CADLibrary::EMesher::TechSoft);
 				TaskState = ETaskState::UnTreated;
 			}
@@ -222,10 +222,10 @@ void FDatasmithDispatcher::SetTaskState(int32 TaskIndex, ETaskState TaskState)
 		}
 	}
 
-	UE_CLOG(TaskState == ETaskState::ProcessOk, LogDatasmithDispatcher, Verbose, TEXT("File processed: %s"), *FileDescriptor.GetFileName());
-	UE_CLOG(TaskState == ETaskState::UnTreated, LogDatasmithDispatcher, Warning, TEXT("File resubmitted: %s"), *FileDescriptor.GetFileName());
-	UE_CLOG(TaskState == ETaskState::ProcessFailed, LogDatasmithDispatcher, Error, TEXT("File processing failure: %s"), *FileDescriptor.GetFileName());
-	UE_CLOG(TaskState == ETaskState::FileNotFound, LogDatasmithDispatcher, Warning, TEXT("file not found: %s"), *FileDescriptor.GetSourcePath());
+	UE_CLOGF(TaskState == ETaskState::ProcessOk, LogDatasmithDispatcher, Verbose, "File processed: %ls", *FileDescriptor.GetFileName());
+	UE_CLOGF(TaskState == ETaskState::UnTreated, LogDatasmithDispatcher, Warning, "File resubmitted: %ls", *FileDescriptor.GetFileName());
+	UE_CLOGF(TaskState == ETaskState::ProcessFailed, LogDatasmithDispatcher, Error, "File processing failure: %ls", *FileDescriptor.GetFileName());
+	UE_CLOGF(TaskState == ETaskState::FileNotFound, LogDatasmithDispatcher, Warning, "file not found: %ls", *FileDescriptor.GetSourcePath());
 }
 
 void FDatasmithDispatcher::Process(bool bWithProcessor)
@@ -250,7 +250,7 @@ void FDatasmithDispatcher::Process(bool bWithProcessor)
 			{
 				while (TOptional<FTask> Task = GetNextTask())
 				{
-					UE_LOG(LogDatasmithDispatcher, Error, TEXT("   - %s"), *Task->FileDescription.GetFileName());
+					UE_LOGF(LogDatasmithDispatcher, Error, "   - %ls", *Task->FileDescription.GetFileName());
 				}
 
 				CloseHandlers();
@@ -262,7 +262,7 @@ void FDatasmithDispatcher::Process(bool bWithProcessor)
 					{
 						if (Task.State == ETaskState::Running)
 						{
-							UE_LOG(LogDatasmithDispatcher, Error, TEXT("   - %s"), *Task.FileDescription.GetFileName());
+							UE_LOGF(LogDatasmithDispatcher, Error, "   - %ls", *Task.FileDescription.GetFileName());
 						}
 					}
 					CompletedTaskCount = TaskPool.Num();
@@ -314,12 +314,12 @@ void FDatasmithDispatcher::Process(bool bWithProcessor)
 					{
 						Handler.~FDatasmithWorkerHandler();
 						new (&Handler) FDatasmithWorkerHandler(*this, ImportParameters, ProcessCacheFolder, WorkerId);
-						UE_LOG(LogDatasmithDispatcher, Warning, TEXT("Restarting worker (new worker: %d)"), WorkerId);
+						UE_LOGF(LogDatasmithDispatcher, Warning, "Restarting worker (new worker: %d)", WorkerId);
 					}
 					else if (bLogRestartError)
 					{
 						bLogRestartError = false;
-						UE_LOG(LogDatasmithDispatcher, Warning, TEXT("Worker not restarted (Limit reached)"));
+						UE_LOGF(LogDatasmithDispatcher, Warning, "Worker not restarted (Limit reached)");
 					}
 				}
 
@@ -341,16 +341,15 @@ void FDatasmithDispatcher::Process(bool bWithProcessor)
 		// Inform user that multi processing was incomplete
 		if (bWithProcessor)
 		{
-			UE_LOG(LogDatasmithDispatcher, Warning,
-				TEXT("Begin local processing. (Multi Process failed to consume all the tasks)\n")
-				TEXT("See workers logs: %sPrograms/DatasmithCADWorker/Saved/Logs"), *FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
+			UE_LOGF(LogDatasmithDispatcher, Warning,
+				"Begin local processing. (Multi Process failed to consume all the tasks)\n" "See workers logs: %lsPrograms/DatasmithCADWorker/Saved/Logs", *FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
 		}
 
 		ProcessLocal();
 	}
 	else
 	{
-		UE_LOG(LogDatasmithDispatcher, Display, TEXT("Multi Process ended and consumed all the tasks"));
+		UE_LOGF(LogDatasmithDispatcher, Display, "Multi Process ended and consumed all the tasks");
 	}
 }
 
@@ -448,7 +447,7 @@ void FDatasmithDispatcher::ProcessLocal()
 				{
 					while ((Task = GetNextTask()))
 					{
-						UE_LOG(LogDatasmithDispatcher, Error, TEXT("   - %s"), *Task->FileDescription.GetFileName());
+						UE_LOGF(LogDatasmithDispatcher, Error, "   - %ls", *Task->FileDescription.GetFileName());
 					}
 					break;
 				}

@@ -23,7 +23,7 @@ namespace UE::PixelStreamingServers::Utils
 		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
 		if (!FileManager.FileExists(*ExecutableAbsPath))
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Cannot start child process - the specified file did not exist. File=%s"), *ExecutableAbsPath);
+			UE_LOGF(LogPixelStreamingServers, Error, "Cannot start child process - the specified file did not exist. File=%ls", *ExecutableAbsPath);
 			return TSharedPtr<FMonitoredProcess>();
 		}
 
@@ -41,7 +41,7 @@ namespace UE::PixelStreamingServers::Utils
             Args = FString::Printf(TEXT(" -- \"%s\" %s --nosudo"), *ExecutableAbsPath, *Args);
             ExecutableAbsPath = TEXT("/bin/bash");
 #else
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Unsupported platform for Pixel Streaming."));
+			UE_LOGF(LogPixelStreamingServers, Error, "Unsupported platform for Pixel Streaming.");
 			return TSharedPtr<FMonitoredProcess>();
 #endif
 		}
@@ -59,10 +59,10 @@ namespace UE::PixelStreamingServers::Utils
 		);
 		// Bind to output so we can capture the output in the log
 		ChildProcess->OnOutput().BindLambda([LogPrefix](FString Output) {
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("%s - %s"), *LogPrefix, *Output);
+			UE_LOGF(LogPixelStreamingServers, Log, "%ls - %ls", *LogPrefix, *Output);
 		});
 		// Run the child process
-		UE_LOG(LogPixelStreamingServers, Log, TEXT("Launch child process - %s %s"), *ExecutableAbsPath, *Args);
+		UE_LOGF(LogPixelStreamingServers, Log, "Launch child process - %ls %ls", *ExecutableAbsPath, *Args);
 		ChildProcess->Launch();
 		return ChildProcess;
 	}
@@ -161,7 +161,7 @@ namespace UE::PixelStreamingServers::Utils
 #elif PLATFORM_LINUX || PLATFORM_MAC
 		OutAbsPath = OutAbsPath / TEXT("bash") / TEXT("run_local.sh");
 #else
-		UE_LOG(LogPixelStreamingServers, Error, TEXT("Unsupported platform for Pixel Streaming scripts."));
+		UE_LOGF(LogPixelStreamingServers, Error, "Unsupported platform for Pixel Streaming scripts.");
 		return false;
 #endif
 
@@ -178,7 +178,7 @@ namespace UE::PixelStreamingServers::Utils
 		FString OutScriptPath;
 		if(bSkipIfPresent && GetDownloadedServer(OutScriptPath, FString(TEXT("SignallingWebServer"))))
 		{
-			UE_LOG(LogPixelStreamingServers, Log, TEXT("Found pixel streaming servers, skipping download."));
+			UE_LOGF(LogPixelStreamingServers, Log, "Found pixel streaming servers, skipping download.");
 			// empty process
 			return TSharedPtr<FMonitoredProcess>();
 		}
@@ -187,7 +187,7 @@ namespace UE::PixelStreamingServers::Utils
 
 		if(!bHasWebServersDir)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Could not download ps servers, no PixelStreaming/Resources/WebServers directory found."));
+			UE_LOGF(LogPixelStreamingServers, Error, "Could not download ps servers, no PixelStreaming/Resources/WebServers directory found.");
 		}
 
 		FString Args = TEXT("");
@@ -197,7 +197,7 @@ namespace UE::PixelStreamingServers::Utils
 #elif PLATFORM_LINUX || PLATFORM_MAC
 		OutScriptPath = OutScriptPath / TEXT("get_ps_servers.sh");
 #else
-		UE_LOG(LogPixelStreamingServers, Error, TEXT("Unsupported platform for Pixel Streaming scripts."));
+		UE_LOGF(LogPixelStreamingServers, Error, "Unsupported platform for Pixel Streaming scripts.");
 		// empty process
 		return TSharedPtr<FMonitoredProcess>();
 #endif
@@ -216,22 +216,22 @@ namespace UE::PixelStreamingServers::Utils
 		int FallbackMatchmakerPort = UE::PixelStreaming::GetNextAvailablePort();
 		if (FallbackStreamerPort == -1)
 		{
-			UE_LOG(LogPixelStreamingServers, Warning, TEXT("Failed to find an available port for streamer connections"));
+			UE_LOGF(LogPixelStreamingServers, Warning, "Failed to find an available port for streamer connections");
 			return false;
 		}
 		if (FallbackSFUPort == -1)
 		{
-			UE_LOG(LogPixelStreamingServers, Warning, TEXT("Failed to find an available port for SFU connections"));
+			UE_LOGF(LogPixelStreamingServers, Warning, "Failed to find an available port for SFU connections");
 			return false;
 		}
 		if (FallbackHttpPort == -1)
 		{
-			UE_LOG(LogPixelStreamingServers, Warning, TEXT("Failed to find an available port for http connections"));
+			UE_LOGF(LogPixelStreamingServers, Warning, "Failed to find an available port for http connections");
 			return false;
 		}
 		if (FallbackMatchmakerPort == -1)
 		{
-			UE_LOG(LogPixelStreamingServers, Warning, TEXT("Failed to find an available port for matchmaker connections"));
+			UE_LOGF(LogPixelStreamingServers, Warning, "Failed to find an available port for matchmaker connections");
 			return false;
 		}
 
@@ -305,7 +305,7 @@ namespace UE::PixelStreamingServers::Utils
 		bool bSerialized = FJsonSerializer::Serialize(JSONObj.ToSharedRef(), JsonWriter);
 		if(!bSerialized)
 		{
-			UE_LOG(LogPixelStreamingServers, Error, TEXT("Failed to stringify JSON object."));
+			UE_LOGF(LogPixelStreamingServers, Error, "Failed to stringify JSON object.");
 		}
 		return Res;
 	}

@@ -67,7 +67,7 @@ void UOctreeDynamicMeshComponent::SetMesh(UE::Geometry::FDynamicMesh3&& MoveMesh
 
 	FDynamicMeshOctree3::FStatistics Stats;
 	Octree->ComputeStatistics(Stats);
-	//UE_LOG(LogTemp, Warning, TEXT("OctreeStats %s"), *Stats.ToString());
+	//UE_LOGF(LogTemp, Warning, "OctreeStats %ls", *Stats.ToString());
 
 	OctreeCut = MakeUnique<FDynamicMeshOctree3::FTreeCutSet>();
 	CutCellSetMap.Reset();
@@ -191,7 +191,7 @@ void UOctreeDynamicMeshComponent::NotifyMeshUpdated()
 		}
 
 
-		//UE_LOG(LogTemp, Warning, TEXT("Updating %d of %d decomposition sets, %d tris total, spillcount %d"), SetsToUpdate.Num(), CutCellSetMap.Num(), TotalTriangleCount, SpillTriangleCount);
+		//UE_LOGF(LogTemp, Warning, "Updating %d of %d decomposition sets, %d tris total, spillcount %d", SetsToUpdate.Num(), CutCellSetMap.Num(), TotalTriangleCount, SpillTriangleCount);
 		{
 			SCOPE_CYCLE_COUNTER(STAT_SculptToolOctree_UpdateFromDecomp);
 			GetCurrentSceneProxy()->UpdateFromDecomposition(TriangleDecomposition, SetsToUpdate);
@@ -222,7 +222,7 @@ static void InitializeOctreeCutSet(const FDynamicMesh3& Mesh, const FDynamicMesh
 		CutLevel++;
 	}
 	*CutSet = Octree.BuildLevelCutSet(CutLevel);
-	//UE_LOG(LogTemp, Warning, TEXT("InitializeOctreeCutSet - level %d cells %d"), CutLevel, CutSet->CutCells.Num());
+	//UE_LOGF(LogTemp, Warning, "InitializeOctreeCutSet - level %d cells %d", CutLevel, CutSet->CutCells.Num());
 }
 
 

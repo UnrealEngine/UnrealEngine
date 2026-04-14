@@ -297,7 +297,7 @@ void UMeshBasedModifierBase::SetStaticMesh(UStaticMesh* InStaticMesh)
 	if (!InStaticMesh)
 	{
 		Modify();
-		UE_LOG(LogMegaMeshEditor, Warning, TEXT("SetStaticMesh: StaticMesh is null, clearing existing mesh"));
+		UE_LOGF(LogMegaMeshEditor, Warning, "SetStaticMesh: StaticMesh is null, clearing existing mesh");
 		StaticMesh = nullptr;
 
 		FPropertyChangedEvent ChangedEvent(UMeshBasedModifierBase::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMeshBasedModifierBase, StaticMesh)));
@@ -314,7 +314,7 @@ void UMeshBasedModifierBase::SetStaticMesh(UStaticMesh* InStaticMesh)
 	}
 	else
 	{
-		UE_LOG(LogMegaMeshEditor, Error, TEXT("SetStaticMesh: MeshSourceMode needs to be set to StaticMesh"));
+		UE_LOGF(LogMegaMeshEditor, Error, "SetStaticMesh: MeshSourceMode needs to be set to StaticMesh");
 	}
 }
 

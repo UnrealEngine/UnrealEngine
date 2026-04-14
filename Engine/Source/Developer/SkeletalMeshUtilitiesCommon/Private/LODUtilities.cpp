@@ -128,7 +128,7 @@ void FLODUtilities::ProcessImportMeshInfluences(const int32 VertexCount, TArray<
 	// warn about too many influences
 	if (MaxVertexInfluence > MAX_TOTAL_INFLUENCES)
 	{
-		UE_LOG(LogLODUtilities, Display, TEXT("Skeletal mesh (%s) influence count of %d exceeds max count of %d. Influence truncation will occur. Maximum Ignored Weight %f"), *MeshName, MaxVertexInfluence, MAX_TOTAL_INFLUENCES, MaxIgnoredWeight);
+		UE_LOGF(LogLODUtilities, Display, "Skeletal mesh (%ls) influence count of %d exceeds max count of %d. Influence truncation will occur. Maximum Ignored Weight %f", *MeshName, MaxVertexInfluence, MAX_TOTAL_INFLUENCES, MaxIgnoredWeight);
 	}
 
 	for (int32 i = 0; i < Influences.Num(); i++)
@@ -183,7 +183,7 @@ void FLODUtilities::ProcessImportMeshInfluences(const int32 VertexCount, TArray<
 	if (Influences.Num() == 0)
 	{
 		// warn about no influences
-		UE_LOG(LogLODUtilities, Display, TEXT("Warning skeletal mesh (%s) has no vertex influences"), *MeshName);
+		UE_LOGF(LogLODUtilities, Display, "Warning skeletal mesh (%ls) has no vertex influences", *MeshName);
 		// add one for each wedge entry
 		Influences.AddUninitialized(VertexCount);
 		for (int32 VertexIdx = 0; VertexIdx < VertexCount; VertexIdx++)
@@ -332,7 +332,7 @@ void FLODUtilities::RemoveLOD(FSkeletalMeshUpdateContext& UpdateContext, int32 D
 		{
 			FMessageDialog::Open( EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "NoLODToRemove", "No LODs to remove!") );
 		}
-		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot remove LOD %d, there must be at least one LOD after the removal."), DesiredLOD);
+		UE_LOGF(LogLODUtilities, Warning, "Cannot remove LOD %d, there must be at least one LOD after the removal.", DesiredLOD);
 		return;
 	}
 
@@ -463,7 +463,7 @@ void FLODUtilities::RemoveLODs(FSkeletalMeshUpdateContext& UpdateContext, const 
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "NoLODToRemove", "No LODs to remove!"));
 		}
-		UE_LOG(LogLODUtilities, Warning, TEXT("No LOD to remove or there must be at least one LOD after we remove this one."));
+		UE_LOGF(LogLODUtilities, Warning, "No LOD to remove or there must be at least one LOD after we remove this one.");
 		
 	};
 
@@ -485,7 +485,7 @@ void FLODUtilities::RemoveLODs(FSkeletalMeshUpdateContext& UpdateContext, const 
 		}
 		else
 		{
-			UE_LOG(LogLODUtilities, Warning, TEXT("Cannot remove LOD %d"), DesiredLOD);
+			UE_LOGF(LogLODUtilities, Warning, "Cannot remove LOD %d", DesiredLOD);
 		}
 	}
 
@@ -652,7 +652,7 @@ bool FLODUtilities::SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkelet
 
 					if (ExistingImportDataSrc.Points.Num() != PointNumberDest)
 					{
-						UE_LOG(LogLODUtilities, Error, TEXT("Alternate skinning mesh vertex number is different from the mesh LOD, we cannot apply the existing alternate skinning [%s] on the re-import skeletal mesh LOD %d [%s]"), *ProfileNameStr, LodIndex, *DestinationSkeletalMesh->GetName());
+						UE_LOGF(LogLODUtilities, Error, "Alternate skinning mesh vertex number is different from the mesh LOD, we cannot apply the existing alternate skinning [%ls] on the re-import skeletal mesh LOD %d [%ls]", *ProfileNameStr, LodIndex, *DestinationSkeletalMesh->GetName());
 						continue;
 					}
 
@@ -689,7 +689,7 @@ bool FLODUtilities::SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkelet
 	// If the names of root bones don't match, the LOD Mesh does not share skeleton with base Mesh. 
 	if (SourceSkeletalMesh->GetRefSkeleton().GetBoneName(0) != DestinationSkeletalMesh->GetRefSkeleton().GetBoneName(0))
 	{
-		UE_LOG(LogLODUtilities, Error, TEXT("SkeletalMesh [%s] FLODUtilities::SetCustomLOD: Root bone in LOD is '%s' instead of '%s'.\nImport failed..")
+		UE_LOGF(LogLODUtilities, Error, "SkeletalMesh [%ls] FLODUtilities::SetCustomLOD: Root bone in LOD is '%ls' instead of '%ls'.\nImport failed.."
 		, *DestinationSkeletalMesh->GetName()
 		, *SourceSkeletalMesh->GetRefSkeleton().GetBoneName(0).ToString()
 		, *DestinationSkeletalMesh->GetRefSkeleton().GetBoneName(0).ToString());
@@ -703,7 +703,7 @@ bool FLODUtilities::SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkelet
 		int32 BaseBoneIndex = DestinationSkeletalMesh->GetRefSkeleton().FindBoneIndex(LODBoneName);
 		if (BaseBoneIndex == INDEX_NONE)
 		{
-			UE_LOG(LogLODUtilities, Error, TEXT("FLODUtilities::SetCustomLOD: Bone '%s' not found in destination SkeletalMesh '%s'.\nImport failed.")
+			UE_LOGF(LogLODUtilities, Error, "FLODUtilities::SetCustomLOD: Bone '%ls' not found in destination SkeletalMesh '%ls'.\nImport failed."
 				, *LODBoneName.ToString()
 				, *DestinationSkeletalMesh->GetName());
 			return false;
@@ -719,7 +719,7 @@ bool FLODUtilities::SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkelet
 
 			if (LODParentName != BaseParentName)
 			{
-				UE_LOG(LogLODUtilities, Error, TEXT("SkeletalMesh [%s] FLODUtilities::SetCustomLOD: Bone '%s' in LOD has parent '%s' instead of '%s'")
+				UE_LOGF(LogLODUtilities, Error, "SkeletalMesh [%ls] FLODUtilities::SetCustomLOD: Bone '%ls' in LOD has parent '%ls' instead of '%ls'"
 					, *DestinationSkeletalMesh->GetName()
 					, *LODBoneName.ToString()
 					, *LODParentName.ToString()
@@ -745,7 +745,7 @@ bool FLODUtilities::SetCustomLOD(USkeletalMesh* DestinationSkeletalMesh, USkelet
 			// If this LOD does not contain the socket bone, abort import.
 			if (SocketBoneIndex == INDEX_NONE)
 			{
-				UE_LOG(LogLODUtilities, Error, TEXT("FLODUtilities::SetCustomLOD: This LOD is missing bone '%s' used by socket '%s'.\nAborting import.")
+				UE_LOGF(LogLODUtilities, Error, "FLODUtilities::SetCustomLOD: This LOD is missing bone '%ls' used by socket '%ls'.\nAborting import."
 					, *Socket->BoneName.ToString()
 					, *Socket->SocketName.ToString());
 				return false;
@@ -1072,7 +1072,7 @@ FVector3f GetBaryCentric(const FVector3f& Point, const FVector3f& A, const FVect
 	FVector ToRet(0, 0, 0);
 	if (!FMath::ComputeBarycentricTri((FVector)Point, (FVector)A, (FVector)B, (FVector)C, ToRet, UE_DOUBLE_SMALL_NUMBER))
 	{
-		UE_LOG(LogUnrealMath, Warning, TEXT("SkeletalMesh [%s]: Small triangle detected in FMath::ComputeBaryCentric2D(); can't compute valid barycentric coordinate."), DebugContext ? DebugContext : TEXT("Unknown Source"));
+		UE_LOGF(LogUnrealMath, Warning, "SkeletalMesh [%ls]: Small triangle detected in FMath::ComputeBaryCentric2D(); can't compute valid barycentric coordinate.", DebugContext ? DebugContext : TEXT("Unknown Source"));
 	}
 	return (FVector3f)ToRet;
 }
@@ -1173,7 +1173,7 @@ void ProjectTargetOnBase(const TArray<FSoftSkinVertex>& BaseVertices, const TArr
 		{
 			if(!bNoUVsMsgDisplayed)
 			{
-				UE_LOG(LogLODUtilities, Display, TEXT("SkeletalMesh [%s] Remap morph target: Cannot remap morph target because source UVs are missings."), DebugContext ? DebugContext : TEXT("Unknown Source"));
+				UE_LOGF(LogLODUtilities, Display, "SkeletalMesh [%ls] Remap morph target: Cannot remap morph target because source UVs are missings.", DebugContext ? DebugContext : TEXT("Unknown Source"));
 				bNoUVsMsgDisplayed = true;
 			}
 			continue;
@@ -1253,7 +1253,7 @@ void ProjectTargetOnBase(const TArray<FSoftSkinVertex>& BaseVertices, const TArr
 						//We should always have a match
 						if (!bNoMatchMsgDone)
 						{
-							UE_LOG(LogLODUtilities, Warning, TEXT("Reduce LOD, remap morph target: Cannot find a triangle from the base LOD that contain a vertex UV in the target LOD. Remap morph target quality will be lower."));
+							UE_LOGF(LogLODUtilities, Warning, "Reduce LOD, remap morph target: Cannot find a triangle from the base LOD that contain a vertex UV in the target LOD. Remap morph target quality will be lower.");
 							bNoMatchMsgDone = true;
 						}
 						continue;
@@ -1306,7 +1306,7 @@ void ProjectTargetOnBase(const TArray<FSoftSkinVertex>& BaseVertices, const TArr
 			{
 				if (!bNoMatchMsgDone)
 				{
-					UE_LOG(LogLODUtilities, Warning, TEXT("Reduce LOD, remap morph target: Cannot find a triangle from the base LOD that contain a vertex UV in the target LOD. Remap morph target quality will be lower."));
+					UE_LOGF(LogLODUtilities, Warning, "Reduce LOD, remap morph target: Cannot find a triangle from the base LOD that contain a vertex UV in the target LOD. Remap morph target quality will be lower.");
 					bNoMatchMsgDone = true;
 				}
 				continue;
@@ -1670,7 +1670,7 @@ void FLODUtilities::SimplifySkeletalMeshLOD(
 
 		if (FApp::IsUnattended() || !IsInGameThread())
 		{
-			UE_LOG(LogLODUtilities, Warning, TEXT("%s"), *(Message.ToString()));
+			UE_LOGF(LogLODUtilities, Warning, "%ls", *(Message.ToString()));
 		}
 		else
 		{
@@ -1793,7 +1793,7 @@ void FLODUtilities::SimplifySkeletalMeshLOD(
 
 		if (FApp::IsUnattended() || !IsInGameThread())
 		{
-			UE_LOG(LogLODUtilities, Warning, TEXT("%s"), *(Message.ToString()));
+			UE_LOGF(LogLODUtilities, Warning, "%ls", *(Message.ToString()));
 		}
 		else
 		{
@@ -1932,7 +1932,7 @@ bool ValidateAlternateSkeleton(const FSkeletalMeshImportData& ImportDataSrc, con
 		}
 		else
 		{
-			UE_LOG(LogLODUtilities, Error, TEXT("Alternate skinning import: Not all the alternate mesh bones are used by the mesh."));
+			UE_LOGF(LogLODUtilities, Error, "Alternate skinning import: Not all the alternate mesh bones are used by the mesh.");
 			return false;
 		}
 	}
@@ -1960,7 +1960,7 @@ bool ValidateAlternateSkeleton(const FSkeletalMeshImportData& ImportDataSrc, con
 		}
 		else
 		{
-			UE_LOG(LogLODUtilities, Display, TEXT("Alternate skinning import: Not all the mesh bones are used by the alternate mesh."));
+			UE_LOGF(LogLODUtilities, Display, "Alternate skinning import: Not all the mesh bones are used by the alternate mesh.");
 			return false;
 		}
 	}
@@ -2186,7 +2186,7 @@ void MatchVertexIndexUsingPosition(
 					//We should always have a match
 					if (!bNoMatchMsgDone)
 					{
-						UE_LOG(LogLODUtilities, Warning, TEXT("Alternate skinning import: Cannot find a triangle from the destination LOD that contain a vertex UV in the imported alternate skinning LOD mesh. Alternate skinning quality will be lower."));
+						UE_LOGF(LogLODUtilities, Warning, "Alternate skinning import: Cannot find a triangle from the destination LOD that contain a vertex UV in the imported alternate skinning LOD mesh. Alternate skinning quality will be lower.");
 						bNoMatchMsgDone = true;
 					}
 					continue;
@@ -2230,7 +2230,7 @@ void MatchVertexIndexUsingPosition(
 		{
 			if (!bNoMatchMsgDone)
 			{
-				UE_LOG(LogLODUtilities, Warning, TEXT("Alternate skinning import: Cannot find a triangle from the destination LOD that contain a vertex UV in the imported alternate skinning LOD mesh. Alternate skinning quality will be lower."));
+				UE_LOGF(LogLODUtilities, Warning, "Alternate skinning import: Cannot find a triangle from the destination LOD that contain a vertex UV in the imported alternate skinning LOD mesh. Alternate skinning quality will be lower.");
 				bNoMatchMsgDone = true;
 			}
 		}
@@ -2246,7 +2246,7 @@ bool FLODUtilities::UpdateAlternateSkinWeights(USkeletalMesh* SkeletalMeshDest, 
 	FSkeletalMeshLODModel& LODModelDest = SkeletalMeshDest->GetImportedModel()->LODModels[LODIndexDest];
 	if (!SkeletalMeshDest->HasMeshDescription(LODIndexDest))
 	{
-		UE_LOG(LogLODUtilities, Error, TEXT("Failed to import Skin Weight Profile as the target skeletal mesh (%s) requires reimporting first."), *SkeletalMeshDest->GetName());
+		UE_LOGF(LogLODUtilities, Error, "Failed to import Skin Weight Profile as the target skeletal mesh (%ls) requires reimporting first.", *SkeletalMeshDest->GetName());
 		//Very old asset will not have this data, we cannot add alternate until the asset is reimported
 		return false;
 	}
@@ -2423,7 +2423,7 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 
 	if (!SkeletalMeshDest->HasMeshDescription(LODIndexDest))
 	{
-		UE_LOG(LogLODUtilities, Error, TEXT("Failed to import Skin Weight Profile as the target skeletal mesh (%s) requires reimporting first."), SkeletalMeshDest ? *SkeletalMeshDest->GetName() : TEXT("NULL"));
+		UE_LOGF(LogLODUtilities, Error, "Failed to import Skin Weight Profile as the target skeletal mesh (%ls) requires reimporting first.", SkeletalMeshDest ? *SkeletalMeshDest->GetName() : TEXT("NULL"));
 		//Very old asset will not have this data, we cannot add alternate until the asset is reimported
 		return false;
 	}
@@ -2450,7 +2450,7 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	FString SkeletalMeshDestName = SkeletalMeshDest->GetName();
 	if (ImportDataSrc.Points.Num() != PointNumberDest)
 	{
-		UE_LOG(LogLODUtilities, Error, TEXT("Asset %s failed to import Skin Weight Profile as the incomming alternate influence model vertex number is different. LOD model vertex count: %d Alternate model vertex count: %d"), *SkeletalMeshDestName, PointNumberDest, ImportDataSrc.Points.Num());
+		UE_LOGF(LogLODUtilities, Error, "Asset %ls failed to import Skin Weight Profile as the incomming alternate influence model vertex number is different. LOD model vertex count: %d Alternate model vertex count: %d", *SkeletalMeshDestName, PointNumberDest, ImportDataSrc.Points.Num());
 		return false;
 	}
 
@@ -3799,7 +3799,7 @@ void FLODUtilities::MatchImportedMaterials(FLODUtilities::FSkeletalMeshMatchImpo
 	//Make sure we have valid parameters
 	if (!ensure(Parameters.SkeletalMesh))
 	{
-		UE_LOG(LogLODUtilities, Warning, TEXT("FLODUtilities::MatchImportedMaterials: Bad parameters, SkeletalMesh is null"));
+		UE_LOGF(LogLODUtilities, Warning, "FLODUtilities::MatchImportedMaterials: Bad parameters, SkeletalMesh is null");
 		return;
 	}
 	if (!ensure(Parameters.ImportedMaterials))
@@ -4429,7 +4429,7 @@ bool FLODUtilities::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LO
 {
 	if (LODIndex < 0 || LODIndex >= SkeletalMesh->GetLODNum() || !SkeletalMesh->GetImportedModel() || !SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex) || !TextureMask)
 	{
-		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot strip triangle for skeletalmesh %s LOD %d."), *SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle for skeletalmesh %ls LOD %d.", *SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 	
@@ -4440,7 +4440,7 @@ bool FLODUtilities::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LO
 	if (bIsReductionActive && LODInfo.ReductionSettings.BaseLOD < LODIndex)
 	{
 		//No need to strip if the LOD is reduce using another LOD as the source data
-		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot strip triangle for skeletalmesh %s LOD %d. Because this LOD is generated, strip the source instead."), *SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle for skeletalmesh %ls LOD %d. Because this LOD is generated, strip the source instead.", *SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 
@@ -4451,19 +4451,19 @@ bool FLODUtilities::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LO
 	const int32 FormatDataSize = InitialSource.GetBytesPerPixel();
 	if (FormatDataSize <= 0)
 	{
-		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot strip triangle for skeletalmesh %s LOD %d. Because the texture format size is 0."), *SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle for skeletalmesh %ls LOD %d. Because the texture format size is 0.", *SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 	ETextureSourceFormat SourceFormat = InitialSource.GetFormat();
 	if (SourceFormat <= TSF_Invalid || SourceFormat >= TSF_MAX)
 	{
-		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot strip triangle for skeletalmesh %s LOD %d. Because the texture format is invalid."), *SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle for skeletalmesh %ls LOD %d. Because the texture format is invalid.", *SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 	TArray64<uint8> Ref2DData;
 	if (!InitialSource.GetMipData(Ref2DData, 0, nullptr))
 	{
-		UE_LOG(LogLODUtilities, Warning, TEXT("Cannot strip triangle for skeletalmesh %s LOD %d. Because the texture data cannot be extracted."), *SkeletalMesh->GetPathName(), LODIndex);
+		UE_LOGF(LogLODUtilities, Warning, "Cannot strip triangle for skeletalmesh %ls LOD %d. Because the texture data cannot be extracted.", *SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 

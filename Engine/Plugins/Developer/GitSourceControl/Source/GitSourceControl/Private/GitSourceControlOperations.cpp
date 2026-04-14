@@ -97,7 +97,7 @@ bool FGitCheckInWorker::Execute(FGitSourceControlCommand& InCommand)
 
 			Operation->SetSuccessMessage(ParseCommitResults(InCommand.InfoMessages));
 			const FString Message = (InCommand.InfoMessages.Num() > 0) ? InCommand.InfoMessages[0] : TEXT("");
-			UE_LOG(LogSourceControl, Log, TEXT("commit successful: %s"), *Message);
+			UE_LOGF(LogSourceControl, Log, "commit successful: %ls", *Message);
 		}
 	}
 

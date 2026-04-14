@@ -176,11 +176,11 @@ bool USplineComponent::Validate() const
 	const int32 NumSplinePoints = TangentSpline->GetNumberOfPoints();
 	const int32 NumPoints = FMath::Min(NumSplinePoints, NumSplineCurvesPoints);
 
-	UE_LOG(LogSplineComponent, Display, TEXT("Validating SplineComponent (%s) - Authority: %s"), *GetPathName(), ShouldUseSplineCurves() ? TEXT("FSplineCurves") : TEXT("FSpline"));
+	UE_LOGF(LogSplineComponent, Display, "Validating SplineComponent (%ls) - Authority: %ls", *GetPathName(), ShouldUseSplineCurves() ? TEXT("FSplineCurves") : TEXT("FSpline"));
 	
 	if (NumSplineCurvesPoints != NumSplinePoints)
 	{
-		UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent number of points (%d vs %d)!"), NumSplineCurvesPoints, NumSplinePoints);
+		UE_LOGF(LogSplineComponent, Display, "Internally inconsistent number of points (%d vs %d)!", NumSplineCurvesPoints, NumSplinePoints);
 		bValid = false;
 	}
 
@@ -194,12 +194,12 @@ bool USplineComponent::Validate() const
 	const float SplineLength = TangentSpline->GetDistanceAtParameter(TangentSpline->GetParameterSpace().Max);
 	if (!IsNearlyEqual(SplineCurvesLength, SplineLength, UE_KINDA_SMALL_NUMBER, UE_KINDA_SMALL_NUMBER))
 	{
-		UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent spline lengths (%f vs %f)!"), SplineCurvesLength, SplineLength);
-		UE_LOG(LogSplineComponent, Display, TEXT("Scale: %s"), *GetComponentTransform().GetScale3D().ToCompactString());
+		UE_LOGF(LogSplineComponent, Display, "Internally inconsistent spline lengths (%f vs %f)!", SplineCurvesLength, SplineLength);
+		UE_LOGF(LogSplineComponent, Display, "Scale: %ls", *GetComponentTransform().GetScale3D().ToCompactString());
 		
 		bValid = false;
 	}
-	UE_LOG(LogSplineComponent, Display, TEXT("Spline lengths: (%f vs %f)"), SplineCurvesLength, SplineLength);
+	UE_LOGF(LogSplineComponent, Display, "Spline lengths: (%f vs %f)", SplineCurvesLength, SplineLength);
 
 	for (int32 Idx = 0; Idx < NumPoints; ++Idx)
 	{
@@ -211,7 +211,7 @@ bool USplineComponent::Validate() const
 		const float SplineParameter = TangentSpline->GetParameterAtIndex(Idx);
 		if (!IsNearlyEqual(SplineCurvesParameter, SplineParameter, UE_SMALL_NUMBER, UE_SMALL_NUMBER))
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent knot (%f vs %f) at index %d!"), SplineCurvesParameter, SplineParameter, Idx );
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent knot (%f vs %f) at index %d!", SplineCurvesParameter, SplineParameter, Idx );
 			bValid = false;
 		}
 
@@ -219,7 +219,7 @@ bool USplineComponent::Validate() const
 		const ESplinePointType::Type SplinePointType = ConvertInterpCurveModeToSplinePointType(TangentSpline->GetSplinePointType(Idx));
 		if (SplineCurvesPointType != SplinePointType)
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent point type (%s vs %s) at index %d!"), StringifySplinePointType(SplineCurvesPointType), StringifySplinePointType(SplinePointType), Idx );
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent point type (%ls vs %ls) at index %d!", StringifySplinePointType(SplineCurvesPointType), StringifySplinePointType(SplinePointType), Idx );
 			bValid = false;
 		}
 		
@@ -227,7 +227,7 @@ bool USplineComponent::Validate() const
 		const FVector SplinePosition = TangentSpline->GetLocation(Idx);
 		if (!SplineCurvesPosition.Equals(SplinePosition))
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent position (%s vs %s) at index %d!"), *SplineCurvesPosition.ToCompactString(), *SplinePosition.ToCompactString(), Idx );
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent position (%ls vs %ls) at index %d!", *SplineCurvesPosition.ToCompactString(), *SplinePosition.ToCompactString(), Idx );
 			bValid = false;
 		}
 
@@ -235,8 +235,8 @@ bool USplineComponent::Validate() const
 		const FVector SplineInTangent = TangentSpline->GetInTangent(Idx);
 		if (!SplineCurvesInTangent.Equals(SplineInTangent))
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent arrive tangent (%s vs %s) at index %d!"), *SplineCurvesInTangent.ToCompactString(), *SplineInTangent.ToCompactString(), Idx );
-			UE_LOG(LogSplineComponent, Display, TEXT("Point types: %s and %s"), StringifySplinePointType(SplineCurvesPointType), StringifySplinePointType(SplinePointType));
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent arrive tangent (%ls vs %ls) at index %d!", *SplineCurvesInTangent.ToCompactString(), *SplineInTangent.ToCompactString(), Idx );
+			UE_LOGF(LogSplineComponent, Display, "Point types: %ls and %ls", StringifySplinePointType(SplineCurvesPointType), StringifySplinePointType(SplinePointType));
 			
 			bool bWasValid = bValid;
 			bValid = false;
@@ -244,13 +244,13 @@ bool USplineComponent::Validate() const
 			if (SplineCurvesPointType == ESplinePointType::CurveClamped && UE::SplineComponent::GIgnoreCurveClampedPointTangentsForValidation)
 			{
 				bValid = bWasValid;
-				UE_LOG(LogSplineComponent, Display, TEXT("Ignoring inconsistent arrive tangent for CurveClamped point."));
+				UE_LOGF(LogSplineComponent, Display, "Ignoring inconsistent arrive tangent for CurveClamped point.");
 			}
 
 			if (!IsClosedLoop() && Idx == 0 /* && UE::SplineComponent::GIgnoreEndpointInTangentMismatchForValidation */)
 			{
 				bValid = bWasValid;
-				UE_LOG(LogSplineComponent, Display, TEXT("Ignoring inconsistent arrive tangent for first point on open spline."));
+				UE_LOGF(LogSplineComponent, Display, "Ignoring inconsistent arrive tangent for first point on open spline.");
 			}
 		}
 
@@ -258,8 +258,8 @@ bool USplineComponent::Validate() const
 		const FVector SplineOutTangent = TangentSpline->GetOutTangent(Idx);
 		if (!SplineCurvesOutTangent.Equals(SplineOutTangent))
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent leave tangent (%s vs %s) at index %d!"), *SplineCurvesOutTangent.ToCompactString(), *SplineOutTangent.ToCompactString(), Idx );
-			UE_LOG(LogSplineComponent, Display, TEXT("Point types: %s and %s"), StringifySplinePointType(SplineCurvesPointType), StringifySplinePointType(SplinePointType));
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent leave tangent (%ls vs %ls) at index %d!", *SplineCurvesOutTangent.ToCompactString(), *SplineOutTangent.ToCompactString(), Idx );
+			UE_LOGF(LogSplineComponent, Display, "Point types: %ls and %ls", StringifySplinePointType(SplineCurvesPointType), StringifySplinePointType(SplinePointType));
 			
 			bool bWasValid = bValid;
 			bValid = false;
@@ -267,13 +267,13 @@ bool USplineComponent::Validate() const
 			if (SplineCurvesPointType == ESplinePointType::CurveClamped && UE::SplineComponent::GIgnoreCurveClampedPointTangentsForValidation)
 			{
 				bValid = bWasValid;
-				UE_LOG(LogSplineComponent, Display, TEXT("Ignoring inconsistent leave tangent for CurveClamped point."));
+				UE_LOGF(LogSplineComponent, Display, "Ignoring inconsistent leave tangent for CurveClamped point.");
 			}
 
 			if (!IsClosedLoop() && Idx == GetNumberOfSplinePoints() - 1 /* && UE::SplineComponent::GIgnoreEndpointOutTangentMismatchForValidation */)
 			{
 				bValid = bWasValid;
-				UE_LOG(LogSplineComponent, Display, TEXT("Ignoring inconsistent leave tangent for last point on open spline."));
+				UE_LOGF(LogSplineComponent, Display, "Ignoring inconsistent leave tangent for last point on open spline.");
 			}
 		}
 
@@ -281,7 +281,7 @@ bool USplineComponent::Validate() const
 		const float SplineParam = TangentSpline->GetParameterAtIndex(Idx);
 		if (!FMath::IsNearlyEqual(SplineCurvesParam, SplineParam))
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent parameter (%f vs %f) at index %d!"), SplineCurvesParam, SplineParam, Idx );
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent parameter (%f vs %f) at index %d!", SplineCurvesParam, SplineParam, Idx );
 			bValid = false;
 		}
 
@@ -289,7 +289,7 @@ bool USplineComponent::Validate() const
 		const FQuat SplineRotation = TangentSpline->GetRotation(Idx);
 		if (!SplineCurvesRotation.Equals(SplineRotation))
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent rotation (%s vs %s) at index %d!"), *SplineCurvesRotation.ToString(), *SplineRotation.ToString(), Idx );
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent rotation (%ls vs %ls) at index %d!", *SplineCurvesRotation.ToString(), *SplineRotation.ToString(), Idx );
 			bValid = false;
 		}
 
@@ -297,7 +297,7 @@ bool USplineComponent::Validate() const
 		const FVector SplineScale = TangentSpline->GetScale(Idx);
 		if (!SplineCurvesScale.Equals(SplineScale))
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent scale (%s vs %s) at index %d!"), *SplineCurvesScale.ToCompactString(), *SplineScale.ToCompactString(), Idx );
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent scale (%ls vs %ls) at index %d!", *SplineCurvesScale.ToCompactString(), *SplineScale.ToCompactString(), Idx );
 			bValid = false;
 		}
 	}
@@ -544,12 +544,12 @@ void USplineComponent::Serialize(FArchive& Ar)
 			{
 			case ELastAuthority::Unset:	// Intentional fallthrough - at the time this property was added, the authority had been Spline for some time.
 			case ELastAuthority::Spline:
-				UE_LOG(LogSplineComponent, Display, TEXT("Populating SplineCurves from Spline..."))
+				UE_LOGF(LogSplineComponent, Display, "Populating SplineCurves from Spline...")
 					WarninglessSplineCurves() = FSplineCurves::FromSplineInterface(Spline);
 				break;
 
 			case ELastAuthority::SplineCurves:
-				UE_LOG(LogSplineComponent, Display, TEXT("Populating Spline from SplineCurves..."))
+				UE_LOGF(LogSplineComponent, Display, "Populating Spline from SplineCurves...")
 					SetSpline(WarninglessSplineCurves());
 				break;
 			}
@@ -571,8 +571,8 @@ void USplineComponent::Serialize(FArchive& Ar)
 
 				if (NumTangentSplinePoints != NumSplineCurvesPoints)
 				{
-					UE_LOG(LogSplineComponent, Display, TEXT("Mismatched number of spline points, uniformly parameterizing TangentSpline."));
-					UE_LOG(LogSplineComponent, Display, TEXT("Path: %s"), *GetPathName());
+					UE_LOGF(LogSplineComponent, Display, "Mismatched number of spline points, uniformly parameterizing TangentSpline.");
+					UE_LOGF(LogSplineComponent, Display, "Path: %ls", *GetPathName());
 
 					TangentSpline->Reparameterize(UE::Geometry::Spline::EParameterizationPolicy::Uniform);
 				}
@@ -599,23 +599,23 @@ void USplineComponent::Serialize(FArchive& Ar)
 			&& Spline.GetCurrentImplementation() == UE::Spline::ESplineType::Tangent
 			&& !Validate())
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent SplineComponent (%s) at load time!"), *GetPathName())
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent SplineComponent (%ls) at load time!", *GetPathName())
 
 			Synchronize();
 			
 			// see if we got it right...
 			if (!Validate())
 			{
-				UE_LOG(LogSplineComponent, Warning, TEXT("Internally inconsistent SplineComponent (%s) after synchronization on load!"), *GetPathName())
+				UE_LOGF(LogSplineComponent, Warning, "Internally inconsistent SplineComponent (%ls) after synchronization on load!", *GetPathName())
 			}
 			else
 			{
-				UE_LOG(LogSplineComponent, Display, TEXT("Successfully synchronized SplineComponent (%s) on load."), *GetPathName())
+				UE_LOGF(LogSplineComponent, Display, "Successfully synchronized SplineComponent (%ls) on load.", *GetPathName())
 			}
 		}
 		else if (UE::SplineComponent::GValidateOnLoad && Spline.GetCurrentImplementation() == UE::Spline::ESplineType::Tangent && !Validate())
 		{
-			UE_LOG(LogSplineComponent, Warning, TEXT("Internally inconsistent spline data at load time!"))
+			UE_LOGF(LogSplineComponent, Warning, "Internally inconsistent spline data at load time!")
 		}
 	}
 #endif
@@ -624,7 +624,7 @@ void USplineComponent::Serialize(FArchive& Ar)
 	{
 		if (UE::SplineComponent::GValidateOnSave && !Validate())
 		{
-			UE_LOG(LogSplineComponent, Display, TEXT("Internally inconsistent spline data at save time!"))
+			UE_LOGF(LogSplineComponent, Display, "Internally inconsistent spline data at save time!")
 		}
 	}
 	
@@ -2280,7 +2280,7 @@ void USplineComponent::SetInputKeyValueAtSplinePoint(int32 PointIndex, float Inp
 	if ((PointIndex + 1 < NumPoints && InputKey >= GetInputKeyValueAtSplinePoint(PointIndex + 1)) ||
 		(PointIndex - 1 >= 0 && InputKey <= GetInputKeyValueAtSplinePoint(PointIndex - 1)))
 	{
-		UE_LOG(LogSplineComponent, Warning, TEXT("Input Key change would reorder the spline, ignoring!"));
+		UE_LOGF(LogSplineComponent, Warning, "Input Key change would reorder the spline, ignoring!");
 		return;
 	}
 

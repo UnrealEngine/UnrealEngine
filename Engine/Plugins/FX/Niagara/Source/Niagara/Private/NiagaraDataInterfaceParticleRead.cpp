@@ -337,7 +337,7 @@ static void NDIParticleRead_FindAttributeIndices(FNDIParticleRead_RenderInstance
 				}
 				else
 				{
-					UE_LOG(LogNiagara, Error, TEXT("Variable '%s' in emitter '%s' has type '%s', but particle read DI tried to access it as '%s'."),
+					UE_LOGF(LogNiagara, Error, "Variable '%ls' in emitter '%ls' has type '%ls', but particle read DI tried to access it as '%ls'.",
 						*Var.GetName().ToString(), *InstanceData->DebugSourceName, *Var.GetType().GetName(), NiagaraParticleDataValueTypeName(AttributeType)
 					);
 					InstanceData->AttributeIndices[AttrNameIdx] = -1;
@@ -350,7 +350,7 @@ static void NDIParticleRead_FindAttributeIndices(FNDIParticleRead_RenderInstance
 
 		if (!FoundVariable)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("Particle read DI is trying to access inexistent variable '%s' in emitter '%s'."), *AttrName.ToString(), *InstanceData->DebugSourceName);
+			UE_LOGF(LogNiagara, Error, "Particle read DI is trying to access inexistent variable '%ls' in emitter '%ls'.", *AttrName.ToString(), *InstanceData->DebugSourceName);
 			InstanceData->AttributeIndices[AttrNameIdx] = -1;
 			InstanceData->AttributeCompressed[AttrNameIdx] = 0;
 		}
@@ -460,7 +460,7 @@ bool UNiagaraDataInterfaceParticleRead::InitPerInstanceData(void* PerInstanceDat
 	{
 		if (FNiagaraUtilities::LogVerboseWarnings())
 		{
-			UE_LOG(LogNiagara, Warning, TEXT("Source emitter '%s' not found. System: %s"), *EmitterBinding.ResolveUniqueName(this), *GetFullNameSafe(SystemInstance->GetSystem()));
+			UE_LOGF(LogNiagara, Warning, "Source emitter '%ls' not found. System: %ls", *EmitterBinding.ResolveUniqueName(this), *GetFullNameSafe(SystemInstance->GetSystem()));
 		}
 	}
 
@@ -1008,7 +1008,7 @@ void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalF
 	const FVMFunctionSpecifier* FunctionSpecifier = BindingInfo.FindSpecifier(UNiagaraDataInterfaceRWBase::NAME_Attribute);
 	if (FunctionSpecifier == nullptr)
 	{
-		UE_LOG(LogNiagara, Error, TEXT("VMExternalFunction '%s' does not have a function specifier 'attribute'!"), *BindingInfo.Name.ToString());
+		UE_LOGF(LogNiagara, Error, "VMExternalFunction '%ls' does not have a function specifier 'attribute'!", *BindingInfo.Name.ToString());
 		return;
 	}
 
@@ -1165,7 +1165,7 @@ void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalF
 	{
 		const UNiagaraSystem* NiagaraSystem = PIData->SystemInstance ? PIData->SystemInstance->GetSystem() : nullptr;
 		const UNiagaraEmitter* NiagaraEmitter = PIData->EmitterInstance ? PIData->EmitterInstance->GetEmitter() : nullptr;
-		UE_LOG(LogNiagara, Warning, TEXT("ParticleRead: Failed to '%s' attribute '%s' System '%s' Emitter '%s'! Check that the attribute is named correctly."), *BindingInfo.Name.ToString(), *AttributeToRead.ToString(), *GetNameSafe(NiagaraSystem), *EmitterBinding.ResolveUniqueName(this));
+		UE_LOGF(LogNiagara, Warning, "ParticleRead: Failed to '%ls' attribute '%ls' System '%ls' Emitter '%ls'! Check that the attribute is named correctly.", *BindingInfo.Name.ToString(), *AttributeToRead.ToString(), *GetNameSafe(NiagaraSystem), *EmitterBinding.ResolveUniqueName(this));
 	}
 }
 
@@ -1756,7 +1756,7 @@ static bool GenerateGetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& Par
 				ValueComponentNames = IDComponentNames;
 				break;
 			default:
-				UE_LOG(LogNiagara, Error, TEXT("Unknown component type %d while generating function %s"), int(ComponentType), *FunctionInfo.InstanceName);
+				UE_LOGF(LogNiagara, Error, "Unknown component type %d while generating function %ls", int(ComponentType), *FunctionInfo.InstanceName);
 				return false;
 		}
 
@@ -2140,7 +2140,7 @@ void UNiagaraDataInterfaceParticleRead::SetShaderParameters(const FNiagaraDataIn
 	{
 		if (!InstanceData->bSourceEmitterNotGPUErrorShown)
 		{
-			UE_LOG(LogNiagara, Error, TEXT("GPU particle read could not find GPU context for '%s', emitter either doesn't exist or is not a GPU simulation."), *InstanceData->DebugSourceName);
+			UE_LOGF(LogNiagara, Error, "GPU particle read could not find GPU context for '%ls', emitter either doesn't exist or is not a GPU simulation.", *InstanceData->DebugSourceName);
 			InstanceData->bSourceEmitterNotGPUErrorShown = true;
 		}
 		SetErrorParams(true);
@@ -2177,7 +2177,7 @@ void UNiagaraDataInterfaceParticleRead::SetShaderParameters(const FNiagaraDataIn
 			{
 				if (GNiagaraParticleReadIgnoreUnsafeReads == false)
 				{
-					UE_LOG(LogNiagara, Error, TEXT("Particle read DI reading self '%s' on stage '%s' is unsafe, please disable partial writes on the stage."), *InstanceData->DebugSourceName, *StageMetaData->SimulationStageName.ToString());
+					UE_LOGF(LogNiagara, Error, "Particle read DI reading self '%ls' on stage '%ls' is unsafe, please disable partial writes on the stage.", *InstanceData->DebugSourceName, *StageMetaData->SimulationStageName.ToString());
 				}
 				SetErrorParams(true);
 				return;
@@ -2252,7 +2252,7 @@ void UNiagaraDataInterfaceParticleRead::SetShaderParameters(const FNiagaraDataIn
 	if (InstanceData->bWarnFailedToFindAcquireTag && (InstanceData->AcquireTagRegisterIndex == -1) && Context.IsParameterBound(&ShaderParameters->AcquireTagRegisterIndex) )
 	{
 		InstanceData->bWarnFailedToFindAcquireTag = false;
-		UE_LOG(LogNiagara, Error, TEXT("Particle read DI cannot find ID variable in emitter '%s'."), *InstanceData->DebugSourceName);
+		UE_LOGF(LogNiagara, Error, "Particle read DI cannot find ID variable in emitter '%ls'.", *InstanceData->DebugSourceName);
 	}
 }
 

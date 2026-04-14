@@ -94,7 +94,7 @@ FReply FPCGGraphInstanceDetails::OnSaveInstanceClicked()
 
 	if (NewPCGGraphInstance == nullptr)
 	{
-		UE_LOG(LogPCGEditor, Warning, TEXT("Graph instance asset creation was aborted or failed, abort."));
+		UE_LOGF(LogPCGEditor, Warning, "Graph instance asset creation was aborted or failed, abort.");
 		return FReply::Handled();
 	}
 

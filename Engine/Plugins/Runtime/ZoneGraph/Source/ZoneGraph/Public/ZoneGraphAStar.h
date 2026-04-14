@@ -161,7 +161,7 @@ struct FZoneGraphPathFilter
 			}
 			else
 			{
-				UE_LOG(LogAStar, Warning, TEXT("Not handled"));
+				UE_LOGF(LogAStar, Warning, "Not handled");
 				return TNumericLimits<FVector::FReal>::Max();
 			}
 		}

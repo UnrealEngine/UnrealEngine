@@ -62,14 +62,14 @@ void FMetalIoStoreShaderCodeArchive::WaitForPendingDispatchDataDestructors()
 				const bool bNotified = DispatchDataDestructorEvent.WaitUntil(Token, Deadline);
 				if (!bNotified)
 				{
-					UE_LOG(LogMetal, Warning, TEXT("Shader library '%s' teardown: timed out after %.2f ms waiting for %d Metal shader buffer(s) still held by GCD to be released. Note: Xcode GPU Frame Capture & Metal Validation may hold an additional references to the MTLLibrary, preventing it from being released."),
+					UE_LOGF(LogMetal, Warning, "Shader library '%ls' teardown: timed out after %.2f ms waiting for %d Metal shader buffer(s) still held by GCD to be released. Note: Xcode GPU Frame Capture & Metal Validation may hold an additional references to the MTLLibrary, preventing it from being released.",
 						*GetName(), (FPlatformTime::Seconds() - StartTime) * 1000.0, PendingDispatchDataDestructorCount.load());
 					break;
 				}
 			}
 		}
 
-		UE_LOG(LogMetal, Display, TEXT("Shader library '%s' teardown: waited %.2f ms for Metal shader buffers held by GCD to be released."),
+		UE_LOGF(LogMetal, Display, "Shader library '%ls' teardown: waited %.2f ms for Metal shader buffers held by GCD to be released.",
 			*GetName(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 	}
 }

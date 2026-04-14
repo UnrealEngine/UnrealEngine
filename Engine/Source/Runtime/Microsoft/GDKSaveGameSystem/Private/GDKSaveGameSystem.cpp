@@ -98,7 +98,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 			const FGDKUserHandle User = IGDKRuntimeModule::Get().GetUserHandleByPlatformId(PlatformUserId);
 			if (!User.IsValid())
 			{
-				UE_LOG(LogGDKSaveGame, Warning, TEXT("User %d is not valid"), PlatformUserId.GetInternalId());
+				UE_LOGF(LogGDKSaveGame, Warning, "User %d is not valid", PlatformUserId.GetInternalId());
 				return;
 			}
 
@@ -108,7 +108,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 				FString PrimaryServiceConfigId = IGDKRuntimeModule::Get().GetPrimaryServiceConfigId(false);
 				if (PrimaryServiceConfigId.IsEmpty())
 				{
-					UE_LOG(LogGDKSaveGame, Warning, TEXT("PrimaryServiceConfigId is not set - please make sure Project Settings are configured correctly"));
+					UE_LOGF(LogGDKSaveGame, Warning, "PrimaryServiceConfigId is not set - please make sure Project Settings are configured correctly");
 					return;
 				}
 
@@ -119,7 +119,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InitSaveGameProviderAsync(FPlatformUserId P
 					{
 						bool bSyncOnDemand = (GGDKSaveGameSyncOnDemand != 0);
 
-						UE_LOG(LogGDKSaveGame, Log, TEXT("Initializing save provider for user %s..."), *LexToString(User));
+						UE_LOGF(LogGDKSaveGame, Log, "Initializing save provider for user %ls...", *LexToString(User));
 						HRESULT hResult = XGameSaveInitializeProviderAsync(User, TCHAR_TO_UTF8(*PrimaryServiceConfigId), bSyncOnDemand, Block);
 						ProcessErrorCode(hResult, TEXT("InitializeProviderInit"));
 
@@ -271,7 +271,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalDoesSaveGameExistAsync(const TCHAR*
 			{
 				FString ContainerName, BlobName;
 				GetContainerAndBlobNames(ContainerName, BlobName, SlotName);
-				UE_LOG(LogGDKSaveGame, Display, TEXT("Looking for blob '%s' in container '%s'"), *BlobName, *ContainerName);
+				UE_LOGF(LogGDKSaveGame, Display, "Looking for blob '%ls' in container '%ls'", *BlobName, *ContainerName);
 
 				// enumerate the blobs in the container and see if the one we want exists
 				XGameSaveContainerHandle Container = nullptr;
@@ -326,7 +326,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalSaveGameAsync(bool bAttemptToUseUI,
 			{
 				FString ContainerName, BlobName;
 				GetContainerAndBlobNames(ContainerName, BlobName, SlotName);
-				UE_LOG(LogGDKSaveGame, Display, TEXT("Saving Blob '%s' in Container '%s'..."), *BlobName, *ContainerName);
+				UE_LOGF(LogGDKSaveGame, Display, "Saving Blob '%ls' in Container '%ls'...", *BlobName, *ContainerName);
 
 				XGameSaveContainerHandle Container = nullptr;
 				XGameSaveUpdateHandle Update = nullptr;
@@ -402,7 +402,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalLoadGameAsync(bool bAttemptToUseUI,
 			{
 				FString ContainerName, BlobName;
 				GetContainerAndBlobNames(ContainerName, BlobName, SlotName);
-				UE_LOG(LogGDKSaveGame, Display, TEXT("Loading blob '%s' from container '%s'..."), *BlobName, *ContainerName);
+				UE_LOGF(LogGDKSaveGame, Display, "Loading blob '%ls' from container '%ls'...", *BlobName, *ContainerName);
 
 				if (DoesContainerExist(Provider, ContainerName))
 				{
@@ -427,7 +427,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalLoadGameAsync(bool bAttemptToUseUI,
 						hResult = XGameSaveReadBlobData(Container, BlobNames, &BlobCount, AllocationSize, Blob);
 						ProcessErrorCode(hResult, TEXT("ReadBlobData"));
 
-						UE_CLOG(BlobCount != 1, LogGDKSaveGame, Error, TEXT("Expected 1 blob, but got %d"), BlobCount);
+						UE_CLOGF(BlobCount != 1, LogGDKSaveGame, Error, "Expected 1 blob, but got %d", BlobCount);
 						if (SUCCEEDED(hResult) && BlobCount == 1)
 						{
 							int32 Offset = Data->AddUninitialized(Blob->info.size);
@@ -484,7 +484,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalDeleteGameAsync(bool bAttemptToUseU
 			{
 				FString ContainerName, BlobName;
 				GetContainerAndBlobNames(ContainerName, BlobName, SlotName);
-				UE_LOG(LogGDKSaveGame, Display, TEXT("Deleting blob '%s' from container '%s'..."), *BlobName, *ContainerName);
+				UE_LOGF(LogGDKSaveGame, Display, "Deleting blob '%ls' from container '%ls'...", *BlobName, *ContainerName);
 
 				XGameSaveContainerHandle Container = nullptr;
 				XGameSaveUpdateHandle Update = nullptr;
@@ -531,7 +531,7 @@ UE::Tasks::FTask FGDKSaveGameSystem::InternalDeleteGameAsync(bool bAttemptToUseU
 					// delete the container if it is now empty
 					if (NumBlobsRemaining == 0)
 					{
-						UE_LOG(LogGDKSaveGame, Display, TEXT("Deleting empty container '%s'..."), *ContainerName);
+						UE_LOGF(LogGDKSaveGame, Display, "Deleting empty container '%ls'...", *ContainerName);
 						hResult = XGameSaveDeleteContainer(Provider, TCHAR_TO_UTF8(*ContainerName));
 						ProcessErrorCode(hResult, TEXT("DeleteContainer"));
 					}
@@ -691,14 +691,14 @@ ISaveGameSystem::ESaveExistsResult FGDKSaveGameSystem::GetBlobInfoByName( XGameS
 
 	if (BlobEnumData.bFound)
 	{
-		UE_LOG(LogGDKSaveGame, Display, TEXT("Found blob '%s' - %d bytes"), *InBlobName, BlobEnumData.Size );
+		UE_LOGF(LogGDKSaveGame, Display, "Found blob '%ls' - %d bytes", *InBlobName, BlobEnumData.Size );
 
 		OutDataSize = BlobEnumData.Size;
 		return ISaveGameSystem::ESaveExistsResult::OK;
 	}
 	else
 	{
-		UE_LOG(LogGDKSaveGame, Display, TEXT("Blob '%s' not found"), *InBlobName );
+		UE_LOGF(LogGDKSaveGame, Display, "Blob '%ls' not found", *InBlobName );
 
 		OutDataSize = 0;
 		return ISaveGameSystem::ESaveExistsResult::DoesNotExist;
@@ -730,7 +730,7 @@ bool FGDKSaveGameSystem::DoesContainerExist( XGameSaveProviderHandle InProvider,
 	});
 	ProcessErrorCode(hResult, TEXT("ContainerInfo") );
 
-	UE_CLOG(!bContainerExists, LogGDKSaveGame, Log, TEXT("Container '%s' not found"), *InContainerName );
+	UE_CLOGF(!bContainerExists, LogGDKSaveGame, Log, "Container '%ls' not found", *InContainerName );
 	return bContainerExists;
 }
 
@@ -740,15 +740,15 @@ void FGDKSaveGameSystem::ProcessErrorCode( HRESULT Result, const TCHAR* Msg )
 	switch(Result)
 	{
 		case S_OK:                       return;
-		case E_GS_NO_ACCESS:             UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_NO_ACCESS: SCID, TitleID or package identity may not be set up correctly."), Msg); break;
-		case E_GS_OUT_OF_LOCAL_STORAGE:  UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_OUT_OF_LOCAL_STORAGE."), Msg); break;
-		case E_GS_UPDATE_TOO_BIG:        UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_UPDATE_TOO_BIG: reduce the savegame size"), Msg); break;
-		case E_GS_QUOTA_EXCEEDED:        UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_QUOTA_EXCEEDED: reduce the savegame size"), Msg); break;
-		case E_GS_CONTAINER_NOT_IN_SYNC: UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_CONTAINER_NOT_IN_SYNC"), Msg); break;
-		case E_GS_CONTAINER_SYNC_FAILED: UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_CONTAINER_SYNC_FAILED"), Msg); break;
-		case E_GS_HANDLE_EXPIRED:        UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_HANDLE_EXPIRED"), Msg); break;
-		case E_GS_USER_CANCELED:         UE_LOG(LogGDKSaveGame, Error, TEXT("%s: E_GS_USER_CANCELED"), Msg); break;
-		default:                         UE_LOG(LogGDKSaveGame, Error, TEXT("%s: Failed 0x%X"), Msg, Result ); break;
+		case E_GS_NO_ACCESS:             UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_NO_ACCESS: SCID, TitleID or package identity may not be set up correctly.", Msg); break;
+		case E_GS_OUT_OF_LOCAL_STORAGE:  UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_OUT_OF_LOCAL_STORAGE.", Msg); break;
+		case E_GS_UPDATE_TOO_BIG:        UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_UPDATE_TOO_BIG: reduce the savegame size", Msg); break;
+		case E_GS_QUOTA_EXCEEDED:        UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_QUOTA_EXCEEDED: reduce the savegame size", Msg); break;
+		case E_GS_CONTAINER_NOT_IN_SYNC: UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_CONTAINER_NOT_IN_SYNC", Msg); break;
+		case E_GS_CONTAINER_SYNC_FAILED: UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_CONTAINER_SYNC_FAILED", Msg); break;
+		case E_GS_HANDLE_EXPIRED:        UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_HANDLE_EXPIRED", Msg); break;
+		case E_GS_USER_CANCELED:         UE_LOGF(LogGDKSaveGame, Error, "%ls: E_GS_USER_CANCELED", Msg); break;
+		default:                         UE_LOGF(LogGDKSaveGame, Error, "%ls: Failed 0x%X", Msg, Result ); break;
 	}
 }
 
@@ -781,7 +781,7 @@ void FGDKSaveGameSystem::DebugListSavesForUser( const int32 UserIndex )
 		FString ModifiedAgo = (FDateTime::UtcNow() - ModifiedTime).ToString(TEXT("%dd %hh %mmin %ss ago"));
 		ModifiedAgo.RemoveFromStart(TEXT("+"));
 
-		UE_LOG(LogGDKSaveGame, Display, TEXT("\t%sContainer: '%s' %d bytes (%s)"), bIsXDKCompatibleContainer ? TEXT("XDK-Compatible ") : TEXT(""), Info->name ? UTF8_TO_TCHAR(Info->name) : TEXT("<null>"), Info->totalSize, Info->needsSync ? TEXT("needs sync") : TEXT("synced"));
+		UE_LOGF(LogGDKSaveGame, Display, "\t%lsContainer: '%ls' %d bytes (%ls)", bIsXDKCompatibleContainer ? TEXT("XDK-Compatible ") : TEXT(""), Info->name ? UTF8_TO_TCHAR(Info->name) : TEXT("<null>"), Info->totalSize, Info->needsSync ? TEXT("needs sync") : TEXT("synced"));
 		if (Info->name != nullptr)
 		{
 			// create this container
@@ -794,7 +794,7 @@ void FGDKSaveGameSystem::DebugListSavesForUser( const int32 UserIndex )
 			{
 				auto DumpBlobInfo = []( const XGameSaveBlobInfo* Info, void* Context )
 				{
-					UE_LOG( LogGDKSaveGame, Display, TEXT("\t\tBlob: '%s' %d bytes"), Info->name ? UTF8_TO_TCHAR(Info->name) : TEXT("<null>"), Info->size );
+					UE_LOGF( LogGDKSaveGame, Display, "\t\tBlob: '%ls' %d bytes", Info->name ? UTF8_TO_TCHAR(Info->name) : TEXT("<null>"), Info->size );
 					return true;
 				};
 
@@ -803,19 +803,19 @@ void FGDKSaveGameSystem::DebugListSavesForUser( const int32 UserIndex )
 				XGameSaveCloseContainer(Container);
 			}
 		}
-		UE_LOG(LogGDKSaveGame, Display, TEXT("\tLast modified: %s  (%s)"), *ModifiedAgo, *ModifiedTime.ToString());
-		UE_LOG(LogGDKSaveGame, Display, TEXT("") );
+		UE_LOGF(LogGDKSaveGame, Display, "\tLast modified: %ls  (%ls)", *ModifiedAgo, *ModifiedTime.ToString());
+		UE_LOGF(LogGDKSaveGame, Display, "" );
 
 		return true;
 	};
 
 	// enumerate all containers
-	UE_LOG(LogGDKSaveGame, Display, TEXT("*** User %d save data (%s) ***"), UserIndex, *LexToString(IGDKRuntimeModule::Get().GetUserHandleByPlatformId(PlatformUserId)) );
-	UE_LOG(LogGDKSaveGame, Display, TEXT("") );
+	UE_LOGF(LogGDKSaveGame, Display, "*** User %d save data (%ls) ***", UserIndex, *LexToString(IGDKRuntimeModule::Get().GetUserHandleByPlatformId(PlatformUserId)) );
+	UE_LOGF(LogGDKSaveGame, Display, "" );
 	HRESULT hResult = XGameSaveEnumerateContainerInfo( Provider, (void*)Provider, DumpContainerInfo );
 	ProcessErrorCode( hResult, TEXT("cannot enumerate save game containers") );
-	UE_LOG(LogGDKSaveGame, Display, TEXT("********") );
-	UE_LOG(LogGDKSaveGame, Display, TEXT("") );
+	UE_LOGF(LogGDKSaveGame, Display, "********" );
+	UE_LOGF(LogGDKSaveGame, Display, "" );
 }
 
 

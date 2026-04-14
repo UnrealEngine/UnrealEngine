@@ -115,7 +115,7 @@ void UUnitTestManager::Initialize()
 
 		MaxAutoCloseCount = 4;
 
-		UE_LOG(LogUnitTest, Log, TEXT("Creating initial unit test config file"));
+		UE_LOGF(LogUnitTest, Log, "Creating initial unit test config file");
 
 		SaveConfig();
 	}
@@ -192,7 +192,7 @@ void UUnitTestManager::InitializeLogs()
 						{
 							if ((FDateTime::Now() -  It.Value()).GetDays() > PurgeLogsDays)
 							{
-								UE_LOG(LogUnitTest, Log, TEXT("Deleting old unit test log directory: %s"), *It.Key());
+								UE_LOGF(LogUnitTest, Log, "Deleting old unit test log directory: %ls", *It.Key());
 
 								FM.DeleteDirectory(*It.Key(), true, true);
 
@@ -208,7 +208,7 @@ void UUnitTestManager::InitializeLogs()
 
 						for (TMap<FString, FDateTime>::TIterator It(DirList); It && RemoveCount > 0; ++It, RemoveCount--)
 						{
-							UE_LOG(LogUnitTest, Log, TEXT("Deleting old unit test log directory: %s"), *It.Key());
+							UE_LOGF(LogUnitTest, Log, "Deleting old unit test log directory: %ls", *It.Key());
 
 							FM.DeleteDirectory(*It.Key(), true, true);
 						}
@@ -1565,16 +1565,16 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 			}
 			else
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("TargetEvent (%s) must be set and FramePercentThreshold (%u) must be non-zero"),
+				UE_LOGF(LogUnitTest, Log, "TargetEvent (%ls) must be set and FramePercentThreshold (%u) must be non-zero",
 						*TargetEvent, FramePercentThreshold);
 			}
 #else
-			UE_LOG(LogUnitTest, Log, TEXT("Can't use FFrameProfiler, stats not enable during compile."));
+			UE_LOGF(LogUnitTest, Log, "Can't use FFrameProfiler, stats not enable during compile.");
 #endif
 		}
 		else
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Unknown detector class '%s'"), *DetectorClass);
+			UE_LOGF(LogUnitTest, Log, "Unknown detector class '%ls'", *DetectorClass);
 		}
 
 		bValidUnitTestName = true;
@@ -1593,7 +1593,7 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 		}
 		else
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Unit test abort command, must be called within a specific unit test window."));
+			UE_LOGF(LogUnitTest, Log, "Unit test abort command, must be called within a specific unit test window.");
 		}
 
 		bValidUnitTestName = true;
@@ -1641,12 +1641,12 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 			}
 			else
 			{
-				UE_LOG(LogUnitTest, Log, TEXT("Unit test does not support resetting, can't restart unit test."));
+				UE_LOGF(LogUnitTest, Log, "Unit test does not support resetting, can't restart unit test.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Unit test restart command, must be called within a specific unit test window."));
+			UE_LOGF(LogUnitTest, Log, "Unit test restart command, must be called within a specific unit test window.");
 		}
 
 		bValidUnitTestName = true;
@@ -1735,7 +1735,7 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 		}
 		else
 		{
-			UE_LOG(LogUnitTest, Log, TEXT("Unit test 'debug' command, must be called from within a specific unit test window."));
+			UE_LOGF(LogUnitTest, Log, "Unit test 'debug' command, must be called from within a specific unit test window.");
 		}
 
 		bValidUnitTestName = true;
@@ -1745,7 +1745,7 @@ bool UUnitTestManager::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar
 		// When -ForceLogFlush is present, the Sleep(0.f) calls within log flushing, completely kill performance and break unit tests
 		if (FParse::Param(FCommandLine::Get(), TEXT("ForceLogFlush")))
 		{
-			UE_LOG(LogUnitTest, Warning, TEXT("DO NOT USE -FORCELOGFLUSH ALONGSIDE 'UnitTest All' - IT KILLS PERFORMANCE."))
+			UE_LOGF(LogUnitTest, Warning, "DO NOT USE -FORCELOGFLUSH ALONGSIDE 'UnitTest All' - IT KILLS PERFORMANCE.")
 		}
 
 		// When executing all unit tests, allow them to be requeued if auto-aborted

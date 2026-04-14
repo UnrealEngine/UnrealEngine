@@ -57,12 +57,12 @@ void FMoviePipelineCameraCutInfo::SetNextStateAfter(const EMovieRenderShotState 
 		{
 			if (bEmulateFirstFrameMotionBlur)
 			{
-				UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] Shot WarmUp finished. Setting state to MotionBlur."), GFrameCounter);
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] Shot WarmUp finished. Setting state to MotionBlur.", GFrameCounter);
 				State = EMovieRenderShotState::MotionBlur;
 			}
 			else
 			{
-				UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] Shot WarmUp finished. Setting state to Rendering due to no MotionBlur pre-frames."), GFrameCounter);
+				UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] Shot WarmUp finished. Setting state to Rendering due to no MotionBlur pre-frames.", GFrameCounter);
 				State = EMovieRenderShotState::Rendering;
 			}
 		}
@@ -72,18 +72,18 @@ void FMoviePipelineCameraCutInfo::SetNextStateAfter(const EMovieRenderShotState 
 		// Uninitialized can either jump to WarmUp, MotionBlur, or straight to Rendering if no fixes are applied.
 		if (NumEngineWarmUpFramesRemaining > 0)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("[%d] Initialization set state to WarmingUp due to having %d warm up frames."), GFrameCounter, NumEngineWarmUpFramesRemaining);
+			UE_LOGF(LogMovieRenderPipeline, Log, "[%d] Initialization set state to WarmingUp due to having %d warm up frames.", GFrameCounter, NumEngineWarmUpFramesRemaining);
 			State = EMovieRenderShotState::WarmingUp;
 		}
 		// If they didn't want any warm-up frames we'll still check to see if they want to fix motion blur on the first frame.
 		else if (bEmulateFirstFrameMotionBlur)
 		{
-			UE_LOG(LogMovieRenderPipeline, Log, TEXT("[%d] Initialization set state to MotionBlur due to having no warm up frames."), GFrameCounter);
+			UE_LOGF(LogMovieRenderPipeline, Log, "[%d] Initialization set state to MotionBlur due to having no warm up frames.", GFrameCounter);
 			State = EMovieRenderShotState::MotionBlur;
 		}
 		else
 		{
-			UE_LOG(LogMovieRenderPipeline, Verbose, TEXT("[%d] Initialization set state to Rendering due to no MotionBlur pre-frames."), GFrameCounter);
+			UE_LOGF(LogMovieRenderPipeline, Verbose, "[%d] Initialization set state to Rendering due to no MotionBlur pre-frames.", GFrameCounter);
 			State = EMovieRenderShotState::Rendering;
 		}
 		break;

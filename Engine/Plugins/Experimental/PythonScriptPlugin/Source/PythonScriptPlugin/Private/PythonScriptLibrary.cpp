@@ -128,7 +128,7 @@ DEFINE_FUNCTION(UPythonScriptLibrary::execExecutePythonScript)
 
 	if (!FPythonScriptPlugin::Get()->IsPythonInitialized())
 	{
-		UE_LOG(LogPython, Warning, TEXT("Attempt to execute python command before PythonScriptPlugin is initialized. Ensure your call is after OnPythonInitialized."));
+		UE_LOGF(LogPython, Warning, "Attempt to execute python command before PythonScriptPlugin is initialized. Ensure your call is after OnPythonInitialized.");
 		*(bool*)RESULT_PARAM = false;
 		return;
 	}

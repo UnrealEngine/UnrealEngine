@@ -69,7 +69,7 @@ void SGeometryMaskCanvasPreview::Construct(const FArguments& InArgs)
 		}
 		else
 		{
-			UE_LOG(LogGeometryMaskEditor, Warning, TEXT("PreviewMaterial could not be loaded from path: '%s'"), *PreviewMaterialPath.ToString());
+			UE_LOGF(LogGeometryMaskEditor, Warning, "PreviewMaterial could not be loaded from path: '%ls'", *PreviewMaterialPath.ToString());
 		}
 	}
 
@@ -78,7 +78,7 @@ void SGeometryMaskCanvasPreview::Construct(const FArguments& InArgs)
 		DefaultTexture = Cast<UTextureRenderTarget2DArray>(DefaultTexturePath.TryLoad());
 		if (!DefaultTexture)
 		{
-			UE_LOG(LogGeometryMaskEditor, Warning, TEXT("DefaultTexture could not be loaded from path: '%s'"), *DefaultTexturePath.ToString());
+			UE_LOGF(LogGeometryMaskEditor, Warning, "DefaultTexture could not be loaded from path: '%ls'", *DefaultTexturePath.ToString());
 		}
 	}
 

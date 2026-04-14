@@ -1102,7 +1102,7 @@ void UEnhancedInputUserSettings::Serialize(FArchive& Ar)
 		// This is something that should never happen in a game build, but can happen quite often in an editor build for devs
 		// with multiple workspaces
 #if WITH_EDITOR
-		UE_CLOG(SavedObjectTerminator != TEXT("ObjectEnd"), LogEnhancedInput, Error, TEXT("Serialization size mismatch! Possible over-read or over-write of this buffer."));
+		UE_CLOGF(SavedObjectTerminator != TEXT("ObjectEnd"), LogEnhancedInput, Error, "Serialization size mismatch! Possible over-read or over-write of this buffer.");
 #else
 		if (!ensure(SavedObjectTerminator == TEXT("ObjectEnd")))
 		{

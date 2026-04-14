@@ -293,7 +293,7 @@ bool FOnlineSubsystemGDK::Init()
 		// Initialize GDK Platform
 
 		TitleId = IGDKRuntimeModule::Get().GetTitleId();
-		UE_CLOG(TitleId==0,LogOnline, Warning, TEXT("Failed to get TitleID : XBOX LIVE SERVICES WILL NOT BE AVAILABLE. Please check your configuration."));
+		UE_CLOGF(TitleId==0,LogOnline, Warning, "Failed to get TitleID : XBOX LIVE SERVICES WILL NOT BE AVAILABLE. Please check your configuration.");
 
 		ZeroMemory(SandboxId, XSystemXboxLiveSandboxIdMaxBytes);
 		FPlatformString::Convert(SandboxId, XSystemXboxLiveSandboxIdMaxBytes, *IGDKRuntimeModule::Get().GetXboxSandboxId());
@@ -1316,7 +1316,7 @@ void FOnlineSubsystemGDK::CacheGDKSession(const FName& SessionName, FGDKMultipla
 		}
 	}
 
-	UE_CLOG(!bFoundSession, LogOnline, Log, TEXT("Attempted to update GDK Session for session %s, but found none."), *SessionName.ToString());
+	UE_CLOGF(!bFoundSession, LogOnline, Log, "Attempted to update GDK Session for session %ls, but found none.", *SessionName.ToString());
 }
 
 void FOnlineSubsystemGDK::SetLastDiffedSession(const FName& SessionName, FGDKMultiplayerSessionHandle LatestSession)

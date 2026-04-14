@@ -1337,7 +1337,7 @@ void SSelectionSets::SaveLastJson()
 			{
 				if (SelectionSets->ExportAsJsonString(LastSelectionSetJSON) == false)
 				{
-					UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON export"));
+					UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON export");
 				}
 			}
 		}
@@ -1505,7 +1505,7 @@ void SSelectionSets::NewSelectionSet(UAIESelectionSets* NewSelectionSet)
 		NewSelectionSet->SelectionListChanged().AddSP(this, &SSelectionSets::HandleSelectionListChanged);
 		if (NewSelectionSet->ExportAsJsonString(LastSelectionSetJSON) == false)
 		{
-			UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON export"));
+			UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON export");
 		}
 	}
 }
@@ -1599,13 +1599,13 @@ bool SSelectionSets::ImportLastSelectionSet()
 					bPopulateUI = true;
 					if (SelectionSets->ExportAsJsonString(LastSelectionSetJSON) == false) //just resave the string, it may add have more things added to it
 					{
-						UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON export"));
+						UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON export");
 						return false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogControlRig, Error, TEXT("Selection Sets: Error fast JSON import"));
+					UE_LOGF(LogControlRig, Error, "Selection Sets: Error fast JSON import");
 					return false;
 				}
 			}

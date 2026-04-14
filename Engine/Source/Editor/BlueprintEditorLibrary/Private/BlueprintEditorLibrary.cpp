@@ -1251,20 +1251,20 @@ EBlueprintVariableReplication UBlueprintEditorLibrary::GetBlueprintVariableRepli
 {
 	if (!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid Blueprint!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
 		return EBlueprintVariableReplication::None;
 	}
 
 	if (VariableName == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid variable name!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
 		return EBlueprintVariableReplication::None;
 	}
 
 	const uint64* PropFlagPtr = FBlueprintEditorUtils::GetBlueprintVariablePropertyFlags(Blueprint, VariableName);
 	if (!PropFlagPtr)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Variable '%s' not found in Blueprint."), *VariableName.ToString());
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Variable '%ls' not found in Blueprint.", *VariableName.ToString());
 		return EBlueprintVariableReplication::None;
 	}
 
@@ -1284,20 +1284,20 @@ void UBlueprintEditorLibrary::SetBlueprintVariableReplication(UBlueprint* Bluepr
 {
 	if (!Blueprint)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid Blueprint!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid Blueprint!");
 		return;
 	}
 
 	if (VariableName == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Invalid variable name!"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Invalid variable name!");
 		return;
 	}
 
 	uint64* PropFlagPtr = FBlueprintEditorUtils::GetBlueprintVariablePropertyFlags(Blueprint, VariableName);
 	if (!PropFlagPtr)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("Variable '%s' not found in Blueprint."), *VariableName.ToString());
+		UE_LOGF(LogBlueprintEditorLib, Warning, "Variable '%ls' not found in Blueprint.", *VariableName.ToString());
 		return;
 	}
 
@@ -1466,14 +1466,14 @@ bool UBlueprintEditorLibrary::AddEventDispatcher(UBlueprint* Blueprint, FName Na
 {
 	if (!::IsValid(Blueprint) || Name == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("AddEventDispatcher: invalid Blueprint or empty name"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "AddEventDispatcher: invalid Blueprint or empty name");
 		return false;
 	}
 
 	if (FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, Name) != INDEX_NONE)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("AddEventDispatcher: name '%s' is already in use on '%s'"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"AddEventDispatcher: name '%ls' is already in use on '%ls'",
 			*Name.ToString(), *Blueprint->GetPathName());
 		return false;
 	}
@@ -1484,8 +1484,8 @@ bool UBlueprintEditorLibrary::AddEventDispatcher(UBlueprint* Blueprint, FName Na
 	DelegateType.PinCategory = UEdGraphSchema_K2::PC_MCDelegate;
 	if (!FBlueprintEditorUtils::AddMemberVariable(Blueprint, Name, DelegateType))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("AddEventDispatcher: AddMemberVariable failed for '%s' on '%s'"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"AddEventDispatcher: AddMemberVariable failed for '%ls' on '%ls'",
 			*Name.ToString(), *Blueprint->GetPathName());
 		return false;
 	}
@@ -1495,8 +1495,8 @@ bool UBlueprintEditorLibrary::AddEventDispatcher(UBlueprint* Blueprint, FName Na
 	if (!SignatureGraph)
 	{
 		FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, Name);
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("AddEventDispatcher: failed to create signature graph for '%s'"), *Name.ToString());
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"AddEventDispatcher: failed to create signature graph for '%ls'", *Name.ToString());
 		return false;
 	}
 
@@ -1516,23 +1516,23 @@ bool UBlueprintEditorLibrary::RemoveEventDispatcher(UBlueprint* Blueprint, FName
 {
 	if (!::IsValid(Blueprint) || Name == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("RemoveEventDispatcher: invalid Blueprint or empty name"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "RemoveEventDispatcher: invalid Blueprint or empty name");
 		return false;
 	}
 
 	const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, Name);
 	if (VarIndex == INDEX_NONE)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("RemoveEventDispatcher: no dispatcher named '%s' on '%s'"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"RemoveEventDispatcher: no dispatcher named '%ls' on '%ls'",
 			*Name.ToString(), *Blueprint->GetPathName());
 		return false;
 	}
 
 	if (Blueprint->NewVariables[VarIndex].VarType.PinCategory != UEdGraphSchema_K2::PC_MCDelegate)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("RemoveEventDispatcher: '%s' is not an event dispatcher"), *Name.ToString());
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"RemoveEventDispatcher: '%ls' is not an event dispatcher", *Name.ToString());
 		return false;
 	}
 
@@ -1575,15 +1575,15 @@ bool UBlueprintEditorLibrary::AddEventDispatcherParameter(UBlueprint* Blueprint,
 {
 	if (!::IsValid(Blueprint) || DispatcherName == NAME_None || ParamName == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("AddEventDispatcherParameter: invalid arguments"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "AddEventDispatcherParameter: invalid arguments");
 		return false;
 	}
 
 	UEdGraph* SignatureGraph = FBlueprintEditorUtils::GetDelegateSignatureGraphByName(Blueprint, DispatcherName);
 	if (!SignatureGraph)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("AddEventDispatcherParameter: no dispatcher named '%s' on '%s'"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"AddEventDispatcherParameter: no dispatcher named '%ls' on '%ls'",
 			*DispatcherName.ToString(), *Blueprint->GetPathName());
 		return false;
 	}
@@ -1592,8 +1592,8 @@ bool UBlueprintEditorLibrary::AddEventDispatcherParameter(UBlueprint* Blueprint,
 	SignatureGraph->GetNodesOfClass(EntryNodes);
 	if (EntryNodes.Num() == 0)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("AddEventDispatcherParameter: signature graph for '%s' has no entry node"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"AddEventDispatcherParameter: signature graph for '%ls' has no entry node",
 			*DispatcherName.ToString());
 		return false;
 	}
@@ -1601,8 +1601,8 @@ bool UBlueprintEditorLibrary::AddEventDispatcherParameter(UBlueprint* Blueprint,
 	UK2Node_FunctionEntry* EntryNode = EntryNodes[0];
 	if (EntryNode->FindPin(ParamName, EGPD_Output))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("AddEventDispatcherParameter: parameter '%s' already exists on '%s'"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"AddEventDispatcherParameter: parameter '%ls' already exists on '%ls'",
 			*ParamName.ToString(), *DispatcherName.ToString());
 		return false;
 	}
@@ -1619,15 +1619,15 @@ bool UBlueprintEditorLibrary::RemoveEventDispatcherParameter(UBlueprint* Bluepri
 {
 	if (!::IsValid(Blueprint) || DispatcherName == NAME_None || ParamName == NAME_None)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("RemoveEventDispatcherParameter: invalid arguments"));
+		UE_LOGF(LogBlueprintEditorLib, Warning, "RemoveEventDispatcherParameter: invalid arguments");
 		return false;
 	}
 
 	UEdGraph* SignatureGraph = FBlueprintEditorUtils::GetDelegateSignatureGraphByName(Blueprint, DispatcherName);
 	if (!SignatureGraph)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("RemoveEventDispatcherParameter: no dispatcher named '%s' on '%s'"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"RemoveEventDispatcherParameter: no dispatcher named '%ls' on '%ls'",
 			*DispatcherName.ToString(), *Blueprint->GetPathName());
 		return false;
 	}
@@ -1636,8 +1636,8 @@ bool UBlueprintEditorLibrary::RemoveEventDispatcherParameter(UBlueprint* Bluepri
 	SignatureGraph->GetNodesOfClass(EntryNodes);
 	if (EntryNodes.Num() == 0)
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("RemoveEventDispatcherParameter: signature graph for '%s' has no entry node"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"RemoveEventDispatcherParameter: signature graph for '%ls' has no entry node",
 			*DispatcherName.ToString());
 		return false;
 	}
@@ -1645,8 +1645,8 @@ bool UBlueprintEditorLibrary::RemoveEventDispatcherParameter(UBlueprint* Bluepri
 	UK2Node_FunctionEntry* EntryNode = EntryNodes[0];
 	if (!EntryNode->FindPin(ParamName, EGPD_Output))
 	{
-		UE_LOG(LogBlueprintEditorLib, Warning,
-			TEXT("RemoveEventDispatcherParameter: no parameter '%s' on dispatcher '%s'"),
+		UE_LOGF(LogBlueprintEditorLib, Warning,
+			"RemoveEventDispatcherParameter: no parameter '%ls' on dispatcher '%ls'",
 			*ParamName.ToString(), *DispatcherName.ToString());
 		return false;
 	}

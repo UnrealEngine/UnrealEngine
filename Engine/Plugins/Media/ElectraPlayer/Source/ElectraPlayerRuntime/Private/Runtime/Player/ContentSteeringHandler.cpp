@@ -86,7 +86,7 @@ bool FContentSteeringHandler::InitialSetup(FContentSteeringHandler::EStreamingPr
 		{
 			if (!IsValidPathway(It))
 			{
-				UE_LOG(LogElectraPlayer, Error, TEXT("Invalid initial pathway name \"%s\""), *It);
+				UE_LOGF(LogElectraPlayer, Error, "Invalid initial pathway name \"%ls\"", *It);
 				return false;
 			}
 		}
@@ -107,14 +107,14 @@ bool FContentSteeringHandler::InitialSetup(FContentSteeringHandler::EStreamingPr
 		InitialParams.CustomFirstCDNPrioritization.ParseIntoArray(OptionParts, TEXT(";"), true);
 		if (OptionParts.IsEmpty())
 		{
-			UE_LOG(LogElectraPlayer, Error, TEXT("Invalid custom initial CDN selection parameters"));
+			UE_LOGF(LogElectraPlayer, Error, "Invalid custom initial CDN selection parameters");
 			return false;
 		}
 		TArray<FString> CDNChoices;
 		OptionParts[0].ParseIntoArray(CDNChoices, TEXT(","), true);
 		if (CDNChoices.IsEmpty())
 		{
-			UE_LOG(LogElectraPlayer, Error, TEXT("Invalid custom initial CDN selection parameters"));
+			UE_LOGF(LogElectraPlayer, Error, "Invalid custom initial CDN selection parameters");
 			return false;
 		}
 		OptionParts.RemoveAt(0);
@@ -126,14 +126,14 @@ bool FContentSteeringHandler::InitialSetup(FContentSteeringHandler::EStreamingPr
 			CDNChoices[i].ParseIntoArray(kv, TEXT("="), true);
 			if (kv.Num() != 2)
 			{
-				UE_LOG(LogElectraPlayer, Error, TEXT("Invalid custom initial CDN selection parameters"));
+				UE_LOGF(LogElectraPlayer, Error, "Invalid custom initial CDN selection parameters");
 				return false;
 			}
 			int32 prb=-1;
 			LexFromString(prb, *kv[1]);
 			if (prb <= 0 || !IsValidPathway(kv[0]))
 			{
-				UE_LOG(LogElectraPlayer, Error, TEXT("Invalid custom initial CDN selection parameters"));
+				UE_LOGF(LogElectraPlayer, Error, "Invalid custom initial CDN selection parameters");
 				return false;
 			}
 			InitialCustomCDNChoices.Emplace(FInitialCDNChoice({kv[0], prb}));
@@ -337,14 +337,14 @@ void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& In
 			int32 TTL = kDefaultTTL;
 			if (!SteerParams->TryGetNumberField(TEXT("VERSION"), VERSION))
 			{
-				UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest is missing mandatory VERSION field"));
+				UE_LOGF(LogElectraPlayer, Error, "Steering manifest is missing mandatory VERSION field");
 				bIsValid = false;
 			}
 			if (VERSION == 1)
 			{
 				if (!SteerParams->TryGetNumberField(TEXT("TTL"), TTL))
 				{
-					UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest is missing mandatory TTL field"));
+					UE_LOGF(LogElectraPlayer, Error, "Steering manifest is missing mandatory TTL field");
 					// The earlier DASH spec had TTL as OD(300) instead of this being mandatory.
 					// We emit the warning, but allow it being absent using the 300s default value set above.
 					if (StreamingProtocol != EStreamingProtocol::DASH)
@@ -359,7 +359,7 @@ void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& In
 				}
 				else
 				{
-					UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest has bad TTL field of %d seconds"), TTL);
+					UE_LOGF(LogElectraPlayer, Error, "Steering manifest has bad TTL field of %d seconds", TTL);
 					bIsValid = false;
 				}
 
@@ -410,7 +410,7 @@ void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& In
 				// In HLS the PATHWAY-PRIORITY is mandatory while it's optional in DASH.
 				else if (StreamingProtocol == EStreamingProtocol::HLS)
 				{
-					UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest is missing mandatory PATHWAY-PRIORITY field"));
+					UE_LOGF(LogElectraPlayer, Error, "Steering manifest is missing mandatory PATHWAY-PRIORITY field");
 					bIsValid = false;
 				}
 
@@ -423,7 +423,7 @@ void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& In
 						const TSharedPtr<FJsonObject>* pwcln;
 						if (!pwclnv->TryGetObject(pwcln))
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest PATHWAY-CLONES array element is not an object"));
+							UE_LOGF(LogElectraPlayer, Error, "Steering manifest PATHWAY-CLONES array element is not an object");
 							bIsValid = false;
 							continue;
 						}
@@ -432,20 +432,20 @@ void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& In
 
 						if (!(*pwcln)->TryGetStringField(TEXT("BASE-ID"), CloneEntry.BaseId))
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest is missing mandatory BASE-ID field in PATHWAY-CLONES"));
+							UE_LOGF(LogElectraPlayer, Error, "Steering manifest is missing mandatory BASE-ID field in PATHWAY-CLONES");
 							bIsValid = false;
 							continue;
 						}
 						if (!(*pwcln)->TryGetStringField(TEXT("ID"), CloneEntry.Id))
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest is missing mandatory ID field in PATHWAY-CLONES"));
+							UE_LOGF(LogElectraPlayer, Error, "Steering manifest is missing mandatory ID field in PATHWAY-CLONES");
 							bIsValid = false;
 							continue;
 						}
 						const TSharedPtr<FJsonObject>* URI_REPLACEMENT;
 						if (!(*pwcln)->TryGetObjectField(TEXT("URI-REPLACEMENT"), URI_REPLACEMENT))
 						{
-							UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest is missing mandatory URI-REPLACEMENT field in PATHWAY-CLONES"));
+							UE_LOGF(LogElectraPlayer, Error, "Steering manifest is missing mandatory URI-REPLACEMENT field in PATHWAY-CLONES");
 							bIsValid = false;
 							continue;
 						}
@@ -508,7 +508,7 @@ void FContentSteeringHandler::UpdateWithSteeringServerResponse(const FString& In
 			{
 				if (VERSION > 1)
 				{
-					UE_LOG(LogElectraPlayer, Error, TEXT("Steering manifest VERSION %d is not yet understood"), VERSION);
+					UE_LOGF(LogElectraPlayer, Error, "Steering manifest VERSION %d is not yet understood", VERSION);
 				}
 				bIsValid = false;
 				bStopAllUpdates = false;

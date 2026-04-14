@@ -444,7 +444,7 @@ void UDisplayClusterConfigurationData_Base::Serialize(FArchive& Ar)
 		{
 			if (!ensure(Object != nullptr))
 			{
-				UE_LOG(LogDisplayClusterConfiguration, Warning, TEXT("Null object passed to GetObjectsToExport"));
+				UE_LOGF(LogDisplayClusterConfiguration, Warning, "Null object passed to GetObjectsToExport");
 				continue;
 			}
 			if (Object->GetOuter() != this)

@@ -156,7 +156,7 @@ TSharedRef<FTabManager::FLayout> SChaosVDRecordedLogInstances::GenerateMainLayou
 		FName GeneratedTabID = GenerateTabID();
 		AvailableTabIDs.Emplace(GeneratedTabID);
 
-		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Generated default log browser tab with ID [%s]"), ANSI_TO_TCHAR(__FUNCTION__), *GeneratedTabID.ToString());
+		UE_LOGF(LogChaosVDEditor, Verbose, "[%ls] Generated default log browser tab with ID [%ls]", ANSI_TO_TCHAR(__FUNCTION__), *GeneratedTabID.ToString());
 	}
 
 	return FTabManager::NewLayout("RecordedLogBrowser_Layout")

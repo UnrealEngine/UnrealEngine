@@ -103,7 +103,7 @@ namespace UE::Interchange::Private
 		const TOptional<UE::Interchange::FVariantSetPayloadData> PayloadData = PayloadInterface.GetVariantSetPayloadData(PayloadKey);
 		if (!PayloadData.IsSet())
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("No payload for variant set %s."), *DisplayText);
+			UE_LOGF(LogInterchangeImport, Warning, "No payload for variant set %ls.", *DisplayText);
 			return;
 		}
 
@@ -135,7 +135,7 @@ namespace UE::Interchange::Private
 		AActor* Actor = GetActor(Binding.TargetUid);
 		if (!Actor)
 		{
-			UE_LOG(LogInterchangeImport, Warning, TEXT("Cannot find actor for variant %s."), *Variant.GetDisplayText().ToString());
+			UE_LOGF(LogInterchangeImport, Warning, "Cannot find actor for variant %ls.", *Variant.GetDisplayText().ToString());
 			return;
 		}
 
@@ -263,12 +263,12 @@ namespace UE::Interchange::Private
 					}
 					else
 					{
-						UE_LOG(LogInterchangeImport, Warning, TEXT("Could not find material '%s' when creating variant asset."), *TargetFactoryNode->GetDisplayLabel());
+						UE_LOGF(LogInterchangeImport, Warning, "Could not find material '%ls' when creating variant asset.", *TargetFactoryNode->GetDisplayLabel());
 					}
 				}
 				else
 				{
-					UE_LOG(LogInterchangeImport, Warning, TEXT("Could not find factory when creating variant assets."));
+					UE_LOGF(LogInterchangeImport, Warning, "Could not find factory when creating variant assets.");
 				}
 			}
 		}
@@ -319,7 +319,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSceneVariantSetsFactory:
 
 	if (!Cast<IInterchangeVariantSetPayloadInterface>(Arguments.Translator))
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import LevelVariantSets. The translator does not implement the IInterchangeVariantSetPayloadInterface interface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import LevelVariantSets. The translator does not implement the IInterchangeVariantSetPayloadInterface interface.");
 		return ImportAssetResult;
 	}
 
@@ -361,7 +361,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSceneVariantSetsFactory:
 
 	if (!LevelVariantSets)
 	{
-		UE_LOG(LogInterchangeImport, Warning, TEXT("Could not create LevelVariantSets asset %s."), *Arguments.AssetName);
+		UE_LOGF(LogInterchangeImport, Warning, "Could not create LevelVariantSets asset %ls.", *Arguments.AssetName);
 		return ImportAssetResult;
 	}
 
@@ -394,7 +394,7 @@ UObject* UInterchangeSceneVariantSetsFactory::ImportObjectSourceData(const FImpo
 	const IInterchangeVariantSetPayloadInterface* LevelVariantSetsPayloadInterface = Cast<IInterchangeVariantSetPayloadInterface>(Arguments.Translator);
 	if (!LevelVariantSetsPayloadInterface)
 	{
-		UE_LOG(LogInterchangeImport, Error, TEXT("Cannot import LevelVariantSets. The translator does not implement the IInterchangeVariantSetPayloadInterface interface."));
+		UE_LOGF(LogInterchangeImport, Error, "Cannot import LevelVariantSets. The translator does not implement the IInterchangeVariantSetPayloadInterface interface.");
 		return nullptr;
 	}
 

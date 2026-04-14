@@ -580,7 +580,7 @@ namespace UE::Audio::Insights
 				}
 			}
 
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to connect to the Trace Store Client when trying to save a snapshot, returning an empty snapshot path."));
+			UE_LOGF(LogAudioInsights, Warning, "Failed to connect to the Trace Store Client when trying to save a snapshot, returning an empty snapshot path.");
 
 			return FString();
 		};
@@ -588,7 +588,7 @@ namespace UE::Audio::Insights
 		const FString SnapshotFilePath = GetSnapshotFilePath();
 		if (SnapshotFilePath.IsEmpty())
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot. Snapshot path is empty."));
+			UE_LOGF(LogAudioInsights, Warning, "Failed to save Audio Insights snapshot. Snapshot path is empty.");
 			return;
 		}
 
@@ -596,7 +596,7 @@ namespace UE::Audio::Insights
 		const bool bWriteSnapshotSuccess = FTraceAuxiliary::WriteSnapshot(*SnapshotFilePath);
 		if (!bWriteSnapshotSuccess)
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot in %s"), *SnapshotFilePath);
+			UE_LOGF(LogAudioInsights, Warning, "Failed to save Audio Insights snapshot in %ls", *SnapshotFilePath);
 		}
 #else
 		ISessionServicesModule& SessionServicesModule = FModuleManager::LoadModuleChecked<ISessionServicesModule>("SessionServices");
@@ -611,7 +611,7 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
-			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot. TraceController is invalid."));
+			UE_LOGF(LogAudioInsights, Warning, "Failed to save Audio Insights snapshot. TraceController is invalid.");
 		}
 #endif // WITH_EDITOR
 	}

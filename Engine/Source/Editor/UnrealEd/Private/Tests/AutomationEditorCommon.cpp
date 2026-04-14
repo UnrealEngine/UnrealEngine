@@ -1146,7 +1146,7 @@ bool FWaitForEditorNavMeshBuildCommand::Update()
 		if (!bWarnedAboutNavMeshTimeout)
 		{
 			bWarnedAboutNavMeshTimeout = true;
-			UE_LOG(LogAutomationEditorCommon, Warning, TEXT("FWaitForEditorNavMeshBuildCommand: NavMeshBuildTimeoutSeconds is %.1f, which is invalid. Using %.1f instead."), ConfiguredTimeout, NavMeshBuildTimeoutSeconds);
+			UE_LOGF(LogAutomationEditorCommon, Warning, "FWaitForEditorNavMeshBuildCommand: NavMeshBuildTimeoutSeconds is %.1f, which is invalid. Using %.1f instead.", ConfiguredTimeout, NavMeshBuildTimeoutSeconds);
 		}
 	}
 	if (GetCurrentRunTime() > NavMeshBuildTimeoutSeconds)
@@ -1215,7 +1215,7 @@ bool FStartPIEForAutomationCommand::Update()
 		if (!bWarnedAboutPIETimeout)
 		{
 			bWarnedAboutPIETimeout = true;
-			UE_LOG(LogAutomationEditorCommon, Warning, TEXT("FStartPIEForAutomationCommand: PIEStartTimeoutSeconds is %.1f, which is invalid. Using %.1f instead."), ConfiguredPIETimeout, TimeoutSeconds);
+			UE_LOGF(LogAutomationEditorCommon, Warning, "FStartPIEForAutomationCommand: PIEStartTimeoutSeconds is %.1f, which is invalid. Using %.1f instead.", ConfiguredPIETimeout, TimeoutSeconds);
 		}
 	}
 
@@ -1234,7 +1234,7 @@ bool FStartPIEForAutomationCommand::Update()
 			}
 			else
 			{
-				UE_LOG(LogAutomationEditorCommon, Error, TEXT("FStartPIEForAutomationCommand: PIE ended before the world became ready."));
+				UE_LOGF(LogAutomationEditorCommon, Error, "FStartPIEForAutomationCommand: PIE ended before the world became ready.");
 			}
 			return true;
 		}
@@ -1262,7 +1262,7 @@ bool FStartPIEForAutomationCommand::Update()
 			}
 			else
 			{
-				UE_LOG(LogAutomationEditorCommon, Error, TEXT("%s"), *ErrorMsg.ToString());
+				UE_LOGF(LogAutomationEditorCommon, Error, "%ls", *ErrorMsg.ToString());
 			}
 			return true;
 		}
@@ -1279,7 +1279,7 @@ bool FStartPIEForAutomationCommand::Update()
 		}
 		else
 		{
-			UE_LOG(LogAutomationEditorCommon, Error, TEXT("FStartPIEForAutomationCommand: PIE failed to start (Blueprint compilation error or other startup failure)."));
+			UE_LOGF(LogAutomationEditorCommon, Error, "FStartPIEForAutomationCommand: PIE failed to start (Blueprint compilation error or other startup failure).");
 		}
 		return true;
 	}
@@ -1297,7 +1297,7 @@ bool FStartPIEForAutomationCommand::Update()
 		}
 		else
 		{
-			UE_LOG(LogAutomationEditorCommon, Error, TEXT("%s"), *ErrorMsg.ToString());
+			UE_LOGF(LogAutomationEditorCommon, Error, "%ls", *ErrorMsg.ToString());
 		}
 		return true;
 	}

@@ -957,7 +957,7 @@ FArchive& operator<<(FArchive& Ar, std::string& InStdString)
 		int64 AvailableLength = Ar.TotalSize() - Ar.Tell();
 		if (Length < 0 || Length > AvailableLength)
 		{
-			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("failed to deserialize string"));
+			UE_LOGF(LogMetaHumanCoreTechLib, Error, "failed to deserialize string");
 			Ar.SetError();
 			return Ar;
 		}

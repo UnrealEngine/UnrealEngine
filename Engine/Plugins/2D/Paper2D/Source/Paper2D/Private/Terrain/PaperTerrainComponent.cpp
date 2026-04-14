@@ -126,7 +126,7 @@ void UPaperTerrainComponent::Serialize(FArchive& Ar)
 
 	if (SpriteCollisionDomain == ESpriteCollisionMode::Use2DPhysics)
 	{
-		UE_LOG(LogPaper2D, Warning, TEXT("PaperTerrainComponent '%s' was using 2D physics which has been removed, it has been switched to 3D physics."), *GetPathName());
+		UE_LOGF(LogPaper2D, Warning, "PaperTerrainComponent '%ls' was using 2D physics which has been removed, it has been switched to 3D physics.", *GetPathName());
 		SpriteCollisionDomain = ESpriteCollisionMode::Use3DPhysics;
 	}
 }

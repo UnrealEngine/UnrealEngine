@@ -334,7 +334,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 				if (TryInjectAtFrame > Super::GetLatestFrame())
 				{
 #if DEBUG_NETWORK_PHYSICS
-					UE_LOG(LogChaos, Log, TEXT("SERVER | PT | Input Buffer Empty, Injecting Received Input at frame %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || Data: %s")
+					UE_LOGF(LogChaos, Log, "SERVER | PT | Input Buffer Empty, Injecting Received Input at frame %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || Data: %ls"
 						, TryInjectAtFrame, ReceiveData.LocalFrame, ReceiveData.ServerFrame, ReceiveData.bDataAltered, *ReceiveData.DebugData());
 #endif
 
@@ -437,7 +437,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 			if (Super::NumFrames > GetMaxArraySize() || Super::NumFrames <= 0)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("TNetRewindHistory: serialized array of size %d exceeds maximum size %d."), Super::NumFrames, GetMaxArraySize());
+				UE_LOGF(LogChaos, Warning, "TNetRewindHistory: serialized array of size %d exceeds maximum size %d.", Super::NumFrames, GetMaxArraySize());
 				Ar.SetError();
 				return;
 			}
@@ -506,7 +506,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 			if (Super::NumFrames > GetMaxArraySize())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("TNetRewindHistory: serialized array of size %d exceeds maximum size %d."), Super::NumFrames, GetMaxArraySize());
+				UE_LOGF(LogChaos, Warning, "TNetRewindHistory: serialized array of size %d exceeds maximum size %d.", Super::NumFrames, GetMaxArraySize());
 				Ar.SetError();
 				return;
 			}
@@ -574,14 +574,14 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 	/** Print custom string along with values for each entry in history */
 	virtual void DebugData(const FString& DebugText) override
 	{
-		UE_LOG(LogChaos, Log, TEXT("%s"), *DebugText);
-		UE_LOG(LogChaos, Log, TEXT("	NumFrames in data collection: %d"), Super::NumFrames);
+		UE_LOGF(LogChaos, Log, "%ls", *DebugText);
+		UE_LOGF(LogChaos, Log, "	NumFrames in data collection: %d", Super::NumFrames);
 
 		if (Super::NumFrames >= 0)
 		{
 			for (int32 FrameIndex = 0; FrameIndex < Super::NumFrames; ++FrameIndex)
 			{
-				UE_LOG(LogChaos, Log, TEXT("		Index: %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || bReceivedData = %d || bImportant = %d  ||  Data: %s")
+				UE_LOGF(LogChaos, Log, "		Index: %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || bReceivedData = %d || bImportant = %d  ||  Data: %ls"
 				, FrameIndex
 				, Super::DataHistory[FrameIndex].LocalFrame
 				, Super::DataHistory[FrameIndex].ServerFrame
@@ -613,7 +613,7 @@ private :
 		}
 		else
 		{
-			UE_LOG(LogChaos, Error, TEXT("TNetRewindHistory::NetSerializeData called on data struct %s without a native NetSerialize"), *ScriptStruct->GetName());
+			UE_LOGF(LogChaos, Error, "TNetRewindHistory::NetSerializeData called on data struct %ls without a native NetSerialize", *ScriptStruct->GetName());
 
 			// Not working for now since the packagemap could be null
 			// UNetConnection* Connection = CastChecked<UPackageMapClient>(PackageMap)->GetConnection();
@@ -1755,8 +1755,8 @@ struct FNetworkPhysicsDataCollection
 
 	void DebugCollection(const FString& DebugText) const
 	{
-		UE_LOG(LogChaos, Log, TEXT("%s"), *DebugText);
-		UE_LOG(LogChaos, Log, TEXT("	NumFrames in data collection: %d"), DataArray.Num());
+		UE_LOGF(LogChaos, Log, "%ls", *DebugText);
+		UE_LOGF(LogChaos, Log, "	NumFrames in data collection: %d", DataArray.Num());
 
 		if (DataArray.Num() >= 0)
 		{
@@ -1767,7 +1767,7 @@ struct FNetworkPhysicsDataCollection
 
 				if (Data)
 				{
-					UE_LOG(LogChaos, Log, TEXT("		Index: %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || bReceivedData = %d || bImportant = %d  ||  Data: %s")
+					UE_LOGF(LogChaos, Log, "		Index: %d || LocalFrame = %d || ServerFrame = %d || bDataAltered = %d || bReceivedData = %d || bImportant = %d  ||  Data: %ls"
 						, FrameIndex
 						, Data->LocalFrame
 						, Data->ServerFrame
@@ -1778,7 +1778,7 @@ struct FNetworkPhysicsDataCollection
 				}
 				else
 				{
-					UE_LOG(LogChaos, Log, TEXT("		No data in collection"));
+					UE_LOGF(LogChaos, Log, "		No data in collection");
 				}
 			}
 		}

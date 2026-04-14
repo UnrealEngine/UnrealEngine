@@ -61,7 +61,7 @@ void FRemoteControlProtocolOSC::Bind(FRemoteControlProtocolEntityPtr InRemoteCon
 	}
 	else
 	{
-		UE_LOG(LogRemoteControlOSC, Warning, TEXT("Invalid Remote Control Protocol Entity."))
+		UE_LOGF(LogRemoteControlOSC, Warning, "Invalid Remote Control Protocol Entity.")
 	}
 }
 
@@ -81,7 +81,7 @@ void FRemoteControlProtocolOSC::Unbind(FRemoteControlProtocolEntityPtr InRemoteC
 	}
 	else
 	{
-		UE_LOG(LogRemoteControlOSC, Warning, TEXT("Invalid Remote Control Protocol Entity."))
+		UE_LOGF(LogRemoteControlOSC, Warning, "Invalid Remote Control Protocol Entity.")
 	}
 }
 

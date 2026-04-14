@@ -132,8 +132,8 @@ bool UNaniteAssemblyBuilder::ValidateBuildStatus(const TCHAR* Label, bool bExpec
 	const bool bIsBuilding = IsBuildingAssembly();
 	if (bIsBuilding != bExpectedIsBuilding)
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[%s] This builder is %scurrently building an assembly."),
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[%ls] This builder is %lscurrently building an assembly.",
 			Label, bIsBuilding ? TEXT("") : TEXT("not "));
 		return false;
 	}
@@ -149,8 +149,8 @@ UObject* UNaniteAssemblyBuilder::CreateNewMeshForAssemblyBuild(
 {
 	if (ObjectToDuplicate && !ObjectToDuplicate->IsA(Class))
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[CreateNewMeshForAssemblyBuild] Cannot duplicate %s as a new %s asset. Incompatible types."),
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[CreateNewMeshForAssemblyBuild] Cannot duplicate %ls as a new %ls asset. Incompatible types.",
 			*ObjectToDuplicate->GetName(),
 			*Class->GetName());
 		return nullptr;
@@ -180,8 +180,8 @@ UObject* UNaniteAssemblyBuilder::CreateNewMeshForAssemblyBuild(
 
 	if (!Package)
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[CreateNewMeshForAssemblyBuild] Failed to create new package for Nanite Assembly asset: %s"),
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[CreateNewMeshForAssemblyBuild] Failed to create new package for Nanite Assembly asset: %ls",
 			*PackageName);
 		return nullptr;
 	}
@@ -211,8 +211,8 @@ UObject* UNaniteAssemblyBuilder::CreateNewMeshForAssemblyBuild(
 
 	if (NewMesh == nullptr)
 	{
-		UE_LOG(LogNaniteAssemblyBuilder, Error,
-			TEXT("[CreateNewMeshForAssemblyBuild] Failed to create new %s for Nanite Assembly asset: %s.%s"),
+		UE_LOGF(LogNaniteAssemblyBuilder, Error,
+			"[CreateNewMeshForAssemblyBuild] Failed to create new %ls for Nanite Assembly asset: %ls.%ls",
 			*Class->GetName(),
 			*PackageName,
 			*AssetName);

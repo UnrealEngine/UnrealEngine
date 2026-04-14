@@ -92,7 +92,7 @@ static void LogRemovedExternalObjects(UObject* ReferencingObject, const TArray<U
 	{
 		return ensure(Object) ? Object->GetPathName() : TEXT("null");
 	});
-	UE_LOG(LogTakesCore, Warning, TEXT("While saving %s, the following references were cleared because they were private and external: %s"),
+	UE_LOGF(LogTakesCore, Warning, "While saving %ls, the following references were cleared because they were private and external: %ls",
 		*ReferencingObject->GetPathName(), *List
 		);
 }
@@ -197,7 +197,7 @@ void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences)
 
 	if (IFileManager::Get().IsReadOnly(*PackageFileName))
 	{
-		UE_LOG(LogTakesCore, Error, TEXT("Could not save read only file: %s"), *PackageFileName);
+		UE_LOGF(LogTakesCore, Error, "Could not save read only file: %ls", *PackageFileName);
 		return;
 	}
 
@@ -232,11 +232,11 @@ void SaveAsset(UObject* InObject, bool bAlwaysKeepExternalReferences)
 			UPackage::WaitForAsyncFileWrites();
 		}
 		double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogTakesCore, Log, TEXT("Saved %s in %0.2f seconds"), *PackageName, ElapsedTime);
+		UE_LOGF(LogTakesCore, Log, "Saved %ls in %0.2f seconds", *PackageName, ElapsedTime);
 	}
 	else
 	{
-		UE_LOG(LogTakesCore, Log, TEXT("Failed to save %s."), *PackageName);
+		UE_LOGF(LogTakesCore, Log, "Failed to save %ls.", *PackageName);
 	}
 }
 

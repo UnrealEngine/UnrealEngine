@@ -219,8 +219,8 @@ void SPopoutTabInlineContent::RegisterTab()
 
 	if (!IsUniqueTabId())
 	{
-		UE_LOG(LogTemp, Warning
-			, TEXT("SPopoutTabInlineContent: TabId '%s' conflicts with an existing spawner or live tab; refusing to register.")
+		UE_LOGF(LogTemp, Warning
+			, "SPopoutTabInlineContent: TabId '%ls' conflicts with an existing spawner or live tab; refusing to register."
 			, *TabId.ToString());
 		return;
 	}

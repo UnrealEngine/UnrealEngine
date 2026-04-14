@@ -355,7 +355,7 @@ FPCGPoint UPCGPointData::GetPoint(int32 Index) const
 	}
 	else
 	{
-		UE_LOG(LogPCG, Error, TEXT("Invalid index in GetPoint call"));
+		UE_LOGF(LogPCG, Error, "Invalid index in GetPoint call");
 		return FPCGPoint();
 	}
 }

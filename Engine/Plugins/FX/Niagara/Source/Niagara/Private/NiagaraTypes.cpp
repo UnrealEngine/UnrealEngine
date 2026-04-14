@@ -494,7 +494,7 @@ FNiagaraLwcStructConverter BuildSWCStructure(UScriptStruct* NewStruct, UScriptSt
 
 		if ( NewProperty == nullptr )
 		{
-			UE_LOG(LogNiagara, Fatal, TEXT("Unsupported property '%s' in custom struct '%s'"), *InStruct->GetName(), *ChildProperty->GetName());
+			UE_LOGF(LogNiagara, Fatal, "Unsupported property '%ls' in custom struct '%ls'", *InStruct->GetName(), *ChildProperty->GetName());
 		}
 
 #if WITH_EDITORONLY_DATA

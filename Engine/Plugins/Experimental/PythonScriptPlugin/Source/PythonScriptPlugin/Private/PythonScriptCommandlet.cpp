@@ -34,7 +34,7 @@ int32 UPythonScriptCommandlet::Main(const FString& Params)
 	}
 	if (PythonScript.IsEmpty())
 	{
-		UE_LOG(LogPythonScriptCommandlet, Error, TEXT("-Script argument not specified"));
+		UE_LOGF(LogPythonScriptCommandlet, Error, "-Script argument not specified");
 		return -1;
 	}
 
@@ -44,7 +44,7 @@ int32 UPythonScriptCommandlet::Main(const FString& Params)
 
 	if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
 	{
-		UE_LOG(LogPythonScriptCommandlet, Error, TEXT("Python script cannot run as Python support is disabled!"));
+		UE_LOGF(LogPythonScriptCommandlet, Error, "Python script cannot run as Python support is disabled!");
 		return -1;
 	}
 
@@ -57,22 +57,22 @@ int32 UPythonScriptCommandlet::Main(const FString& Params)
 		FScopedSourceControl SourceControl;
 #endif
 
-		UE_LOG(LogPythonScriptCommandlet, Display, TEXT("Running Python script: %s"), *PythonScript);
+		UE_LOGF(LogPythonScriptCommandlet, Display, "Running Python script: %ls", *PythonScript);
 
 		FPythonCommandEx PythonCommand;
 		PythonCommand.Flags |= EPythonCommandFlags::Unattended;
 		PythonCommand.Command = PythonScript;
 		if (!IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand))
 		{
-			UE_LOG(LogPythonScriptCommandlet, Error, TEXT("Python script executed with errors"));
+			UE_LOGF(LogPythonScriptCommandlet, Error, "Python script executed with errors");
 			return -1;
 		}
 	}
 
-	UE_LOG(LogPythonScriptCommandlet, Display, TEXT("Python script executed successfully"));
+	UE_LOGF(LogPythonScriptCommandlet, Display, "Python script executed successfully");
 	return 0;
 #else
-	UE_LOG(LogPythonScriptCommandlet, Error, TEXT("Python script cannot run as Python support was disabled at compile-time!"));
+	UE_LOGF(LogPythonScriptCommandlet, Error, "Python script cannot run as Python support was disabled at compile-time!");
 	return -1;
 #endif
 }

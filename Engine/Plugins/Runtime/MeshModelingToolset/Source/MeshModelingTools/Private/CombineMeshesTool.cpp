@@ -42,8 +42,8 @@ namespace CombineMeshesToolLocals
 		}
 		if (MatID >= MaterialIDRemaps[ComponentIdx].Num())
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("UCombineMeshesTool: Component %d had at least one material ID (%d) "
-				"that was not in its material list."), ComponentIdx, MatID);
+			UE_LOGF(LogGeometry, Warning, "UCombineMeshesTool: Component %d had at least one material ID (%d) "
+				"that was not in its material list.", ComponentIdx, MatID);
 			
 			// There are different things we could do here. It's worth noting that out of bounds material indices
 			// are handled differently in static meshes and dynamic mesh components, and depend in part on how we

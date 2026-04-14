@@ -291,7 +291,7 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 		UPoseAsset* PoseAsset = NewObject<UPoseAsset>(GeneratedAssetOuter);
 		if (!IsValid(PoseAsset))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Unable to create PoseAsset for solver: %s"), *SolverName);
+			UE_LOGF(LogTemp, Error, "Unable to create PoseAsset for solver: %ls", *SolverName);
 			continue;
 		}
 		
@@ -329,7 +329,7 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 				// If creation fails, skip this solver
 				if (!IsValid(PoseDriverNode))
 				{
-					UE_LOG(LogTemp, Error, TEXT("Unable to create a pose driver node for %s"), *SolverName);
+					UE_LOGF(LogTemp, Error, "Unable to create a pose driver node for %ls", *SolverName);
 					continue;
 				}
 			}
@@ -512,7 +512,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 
 			if (!IsValid(TwistGraphNode))
 			{
-				UE_LOG(LogTemp, Error, TEXT("Unable to create Twist setup for %s"), *InputJointName);
+				UE_LOGF(LogTemp, Error, "Unable to create Twist setup for %ls", *InputJointName);
 				continue;
 			}
 			// Set the node pin values from the dna data
@@ -649,7 +649,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 
 			if (!IsValid(SwingGraphNode))
 			{
-				UE_LOG(LogTemp, Error, TEXT("Unable to create Swing setup for %s"), *InputJointName);
+				UE_LOGF(LogTemp, Error, "Unable to create Swing setup for %ls", *InputJointName);
 				continue;
 			}
 

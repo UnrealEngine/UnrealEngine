@@ -38,7 +38,7 @@ void FSceneStateDivideDoubleFunction::OnExecute(const FSceneStateExecutionContex
 	}
 	else
 	{
-		UE_LOG(LogSceneStateTasks, Warning, TEXT("[%s] Attempting to divide %f by zero"), *InContext.GetExecutionContextName(), InstanceData.Left);
+		UE_LOGF(LogSceneStateTasks, Warning, "[%ls] Attempting to divide %f by zero", *InContext.GetExecutionContextName(), InstanceData.Left);
 		InstanceData.Output = 0.0;
 	}
 }

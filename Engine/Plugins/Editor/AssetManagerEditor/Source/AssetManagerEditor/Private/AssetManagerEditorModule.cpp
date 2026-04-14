@@ -2442,7 +2442,7 @@ void FAssetManagerEditorModule::PerformDependencyChainConsoleCommand(const TArra
 {
 	if (Args.Num() < 2)
 	{
-		UE_LOG(LogAssetManagerEditor, Display, TEXT("FindDepChain given incorrect number of arguments.  Usage: %s"), FindDepChainHelpText);
+		UE_LOGF(LogAssetManagerEditor, Display, "FindDepChain given incorrect number of arguments.  Usage: %ls", FindDepChainHelpText);
 		return;
 	}
 
@@ -2462,7 +2462,7 @@ void FAssetManagerEditorModule::PerformDependencyClassConsoleCommand(const TArra
 {
 	if (Args.Num() < 2)
 	{
-		UE_LOG(LogAssetManagerEditor, Display, TEXT("FindDepClasses given incorrect number of arguments.  Usage: %s"), FindClassDepHelpText);
+		UE_LOGF(LogAssetManagerEditor, Display, "FindDepClasses given incorrect number of arguments.  Usage: %ls", FindClassDepHelpText);
 		return;
 	}
 
@@ -2480,7 +2480,7 @@ void FAssetManagerEditorModule::PerformDependencyClassConsoleCommand(const TArra
 			}
 			else
 			{
-				UE_LOG(LogClass, Warning, TEXT("Short class names are not supported: %s"), *Args[i]);
+				UE_LOGF(LogClass, Warning, "Short class names are not supported: %ls", *Args[i]);
 			}
 		}
 	}
@@ -2508,7 +2508,7 @@ void FAssetManagerEditorModule::PerformDependencyClassConsoleCommand(const TArra
 
 	for (FName SourcePackage : PackagesToSearch)
 	{
-		UE_LOG(LogAssetManagerEditor, Verbose, TEXT("FindDepClasses for: %s"), *SourcePackage.ToString());
+		UE_LOGF(LogAssetManagerEditor, Verbose, "FindDepClasses for: %ls", *SourcePackage.ToString());
 		FindClassDependencies(SourcePackage, TargetClasses, RequiredDependencyFlags);
 	}
 }
@@ -2616,15 +2616,15 @@ void FAssetManagerEditorModule::FindReferenceChains(FName TargetPackageName, FNa
 		}
 	}
 
-	UE_LOG(LogAssetManagerEditor, Log, TEXT("Found %i, Dependency Chains to %s from directory %s"), CurrentFoundChain, *TargetPackageName.ToString(), *RootSearchPath.ToString());
+	UE_LOGF(LogAssetManagerEditor, Log, "Found %i, Dependency Chains to %ls from directory %ls", CurrentFoundChain, *TargetPackageName.ToString(), *RootSearchPath.ToString());
 	for (int32 ChainIndex = 0; ChainIndex < CurrentFoundChain; ++ChainIndex)
 	{
 		TArray<FName>& FoundChain = FoundChains[ChainIndex];
-		UE_LOG(LogAssetManagerEditor, Log, TEXT("Chain %i"), ChainIndex);
+		UE_LOGF(LogAssetManagerEditor, Log, "Chain %i", ChainIndex);
 
 		for (FName& Name : FoundChain)
 		{
-			UE_LOG(LogAssetManagerEditor, Log, TEXT("\t%s"), *Name.ToString());
+			UE_LOGF(LogAssetManagerEditor, Log, "\t%ls", *Name.ToString());
 		}
 	}
 }
@@ -2634,7 +2634,7 @@ void FAssetManagerEditorModule::FindClassDependencies(FName SourcePackageName, c
 	TArray<FAssetData> PackageAssets;
 	if (!AssetRegistry->GetAssetsByPackageName(SourcePackageName, PackageAssets))
 	{
-		UE_LOG(LogAssetManagerEditor, Log, TEXT("Couldn't find source package %s. Abandoning class dep search.  "), *SourcePackageName.ToString());
+		UE_LOGF(LogAssetManagerEditor, Log, "Couldn't find source package %ls. Abandoning class dep search.  ", *SourcePackageName.ToString());
 		return;
 	}
 
@@ -2644,10 +2644,10 @@ void FAssetManagerEditorModule::FindClassDependencies(FName SourcePackageName, c
 
 	if (DependencyPackages.Num() > 0)
 	{
-		UE_LOG(LogAssetManagerEditor, Log, TEXT("Found %i: dependencies for %s of the target classes"), DependencyPackages.Num(), *SourcePackageName.ToString());
+		UE_LOGF(LogAssetManagerEditor, Log, "Found %i: dependencies for %ls of the target classes", DependencyPackages.Num(), *SourcePackageName.ToString());
 		for (FName DependencyPackage : DependencyPackages)
 		{
-			UE_LOG(LogAssetManagerEditor, Log, TEXT("\t%s"), *DependencyPackage.ToString());
+			UE_LOGF(LogAssetManagerEditor, Log, "\t%ls", *DependencyPackage.ToString());
 		}
 
 		for (FName DependencyPackage : DependencyPackages)
@@ -2656,7 +2656,7 @@ void FAssetManagerEditorModule::FindClassDependencies(FName SourcePackageName, c
 			VisitedPackages.Reset();
 			GetPackageDependencyChain(SourcePackageName, DependencyPackage, VisitedPackages, Chain, RequiredDependencyFlags);
 
-			UE_LOG(LogAssetManagerEditor, Log, TEXT("Chain to package: %s"), *DependencyPackage.ToString());
+			UE_LOGF(LogAssetManagerEditor, Log, "Chain to package: %ls", *DependencyPackage.ToString());
 			TArray<FAssetData> DepAssets;
 
 			FARFilter Filter;
@@ -2670,14 +2670,14 @@ void FAssetManagerEditorModule::FindClassDependencies(FName SourcePackageName, c
 				{
 					if (TargetClasses.Contains(DepAsset.AssetClassPath))
 					{
-						UE_LOG(LogAssetManagerEditor, Log, TEXT("Asset: %s class: %s"), *DepAsset.AssetName.ToString(), *DepAsset.AssetClassPath.ToString());
+						UE_LOGF(LogAssetManagerEditor, Log, "Asset: %ls class: %ls", *DepAsset.AssetName.ToString(), *DepAsset.AssetClassPath.ToString());
 					}
 				}
 			}
 
 			for (FName DepChainEntry : Chain)
 			{
-				UE_LOG(LogAssetManagerEditor, Log, TEXT("\t%s"), *DepChainEntry.ToString());
+				UE_LOGF(LogAssetManagerEditor, Log, "\t%ls", *DepChainEntry.ToString());
 			}
 		}
 	}
@@ -2736,7 +2736,7 @@ void FAssetManagerEditorModule::WriteProfileFile(const FString& Extension, const
 	const FString Filename = CreateProfileFilename(Extension, true);
 	const FString FilenameFull = PathName + Filename;
 
-	UE_LOG(LogAssetManagerEditor, Log, TEXT("Saving %s"), *FPaths::ConvertRelativePathToFull(FilenameFull));
+	UE_LOGF(LogAssetManagerEditor, Log, "Saving %ls", *FPaths::ConvertRelativePathToFull(FilenameFull));
 	FFileHelper::SaveStringToFile(FileContents, *FilenameFull);
 }
 
@@ -2764,7 +2764,7 @@ void FAssetManagerEditorModule::LogAssetsWithMultipleLabels()
 
 	PackageToLabelMap.KeySort(FNameLexicalLess());
 
-	UE_LOG(LogAssetManagerEditor, Log, TEXT("\nAssets with multiple labels follow"));
+	UE_LOGF(LogAssetManagerEditor, Log, "\nAssets with multiple labels follow");
 
 	// Print them out
 	for (TPair<FName, TArray<FPrimaryAssetId>> Pair : PackageToLabelMap)
@@ -2781,7 +2781,7 @@ void FAssetManagerEditorModule::LogAssetsWithMultipleLabels()
 				TagString += Label.ToString();
 			}
 
-			UE_LOG(LogAssetManagerEditor, Log, TEXT("%s has %s"), *Pair.Key.ToString(), *TagString);
+			UE_LOGF(LogAssetManagerEditor, Log, "%ls has %ls", *Pair.Key.ToString(), *TagString);
 		}		
 	}
 }
@@ -2814,7 +2814,7 @@ void FAssetManagerEditorModule::DumpAssetDependencies(const TArray<FString>& Arg
 
 	TypeInfos.Sort([](const FPrimaryAssetTypeInfo& LHS, const FPrimaryAssetTypeInfo& RHS) { return LHS.PrimaryAssetType.LexicalLess(RHS.PrimaryAssetType); });
 
-	UE_LOG(LogAssetManagerEditor, Log, TEXT("=========== Asset Manager Dependencies ==========="));
+	UE_LOGF(LogAssetManagerEditor, Log, "=========== Asset Manager Dependencies ===========");
 
 	TArray<FString> ReportLines;
 
@@ -2857,13 +2857,13 @@ void FAssetManagerEditorModule::DumpAssetDependencies(const TArray<FString>& Arg
 
 		if (DependencyInfos.Num() > 0)
 		{
-			UE_LOG(LogAssetManagerEditor, Log, TEXT("  Type %s:"), *TypeInfo.PrimaryAssetType.ToString());
+			UE_LOGF(LogAssetManagerEditor, Log, "  Type %ls:", *TypeInfo.PrimaryAssetType.ToString());
 
 			DependencyInfos.Sort([](const FDependencyInfo& LHS, const FDependencyInfo& RHS) { return LHS.AssetName.LexicalLess(RHS.AssetName); });
 
 			for (FDependencyInfo& DependencyInfo : DependencyInfos)
 			{
-				UE_LOG(LogAssetManagerEditor, Log, TEXT("    %s: depends on %s"), *DependencyInfo.AssetName.ToString(), *DependencyInfo.AssetListString);
+				UE_LOGF(LogAssetManagerEditor, Log, "    %ls: depends on %ls", *DependencyInfo.AssetName.ToString(), *DependencyInfo.AssetListString);
 			}
 		}
 	}
@@ -2912,7 +2912,7 @@ bool FAssetManagerEditorModule::WriteCollection(ICollectionContainer& Collection
 	FText Error;
 	if (ObjectPathsToAddToCollection.Num() == 0)
 	{
-		UE_LOG(LogAssetManagerEditor, Log, TEXT("Nothing to add to collection %s"), *CollectionName.ToString());
+		UE_LOGF(LogAssetManagerEditor, Log, "Nothing to add to collection %ls", *CollectionName.ToString());
 		ResultsMessage = FText::Format(LOCTEXT("NothingToAddToCollection", "Nothing to add to collection {0}"), FText::FromName(CollectionName));
 	}
 	else if (CreateOrEmptyCollection(CollectionContainer, CollectionName, ShareType, Error))
@@ -2920,19 +2920,19 @@ bool FAssetManagerEditorModule::WriteCollection(ICollectionContainer& Collection
 		if (CollectionContainer.AddToCollection(
 				CollectionName, ShareType, ObjectPathsToAddToCollection.Array(), nullptr, &Error))
 		{
-			UE_LOG(LogAssetManagerEditor, Log, TEXT("Updated collection %s"), *CollectionName.ToString());
+			UE_LOGF(LogAssetManagerEditor, Log, "Updated collection %ls", *CollectionName.ToString());
 			ResultsMessage = FText::Format(LOCTEXT("CreateCollectionSucceeded", "Updated collection {0}"), FText::FromName(CollectionName));
 			bSuccess = true;
 		}
 		else
 		{
-			UE_LOG(LogAssetManagerEditor, Warning, TEXT("Failed to update collection %s. %s"), *CollectionName.ToString(), *Error.ToString());
+			UE_LOGF(LogAssetManagerEditor, Warning, "Failed to update collection %ls. %ls", *CollectionName.ToString(), *Error.ToString());
 			ResultsMessage = FText::Format(LOCTEXT("AddToCollectionFailed", "Failed to add to collection {0}. {1}"), FText::FromName(CollectionName), Error);
 		}
 	}
 	else
 	{
-		UE_LOG(LogAssetManagerEditor, Warning, TEXT("Failed to create collection %s. %s"), *CollectionName.ToString(), *Error.ToString());
+		UE_LOGF(LogAssetManagerEditor, Warning, "Failed to create collection %ls. %ls", *CollectionName.ToString(), *Error.ToString());
 		ResultsMessage = FText::Format(LOCTEXT("CreateCollectionFailed", "Failed to create collection {0}. {1}"), FText::FromName(CollectionName), Error);
 	}
 

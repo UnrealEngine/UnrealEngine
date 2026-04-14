@@ -289,8 +289,8 @@ FReply SConsoleVariablesEditorList::TryEnterGlobalSearch(const FString& SearchSt
 	// Can't enter global search if there are no active global searches or a search string from which to parse new searches
 	if (SearchString.IsEmpty() && CurrentGlobalSearches.Num() == 0)
 	{
-		UE_LOG(LogConsoleVariablesEditor, Verbose,
-			TEXT("%hs: Global search request is empty. Exiting Global Search."),
+		UE_LOGF(LogConsoleVariablesEditor, Verbose,
+			"%s: Global search request is empty. Exiting Global Search.",
 			__FUNCTION__);
 
 		// Return to preset mode if in global search mode and rebuild list
@@ -362,8 +362,8 @@ FReply SConsoleVariablesEditorList::TryEnterGlobalSearch(const FString& SearchSt
 	
 	if (!bFoundMatches)
 	{
-		UE_LOG(LogConsoleVariablesEditor, Warning,
-			TEXT("%hs: Failed to find console variable objects with names containing search string %s"),
+		UE_LOGF(LogConsoleVariablesEditor, Warning,
+			"%s: Failed to find console variable objects with names containing search string %ls",
 			__FUNCTION__, *SearchString);
 	}
 
@@ -1142,7 +1142,7 @@ void SConsoleVariablesEditorList::GenerateTreeView(const bool bSkipExecutionOfCa
 	
 	for (const FConsoleVariablesEditorAssetSaveData& SavedCommand : SavedCommands)
 	{
-		UE_LOG(LogConsoleVariablesEditor, VeryVerbose, TEXT("%hs: Considering %s for the list"),
+		UE_LOGF(LogConsoleVariablesEditor, VeryVerbose, "%s: Considering %ls for the list",
 			__FUNCTION__, *SavedCommand.CommandName);
 		
 		// Get corresponding CommandInfo for tracking or make one if the command is non-value
@@ -1171,7 +1171,7 @@ void SConsoleVariablesEditorList::GenerateTreeView(const bool bSkipExecutionOfCa
 						ExistingRow->GetCommandInfo().Pin()->Command.Equals(CommandInfo->Command, ESearchCase::IgnoreCase);
 				}) != nullptr)
 			{
-				UE_LOG(LogConsoleVariablesEditor, VeryVerbose, TEXT("%hs: Not Adding %s to the list because it's already in the list"),
+				UE_LOGF(LogConsoleVariablesEditor, VeryVerbose, "%s: Not Adding %ls to the list because it's already in the list",
 					__FUNCTION__, *SavedCommand.CommandName);
 				continue;
 			}
@@ -1184,7 +1184,7 @@ void SConsoleVariablesEditorList::GenerateTreeView(const bool bSkipExecutionOfCa
 						ExistingRow->GetCommandInfo().Pin()->Command.Equals(CommandInfo->Command, ESearchCase::IgnoreCase);
 				}))
 			{
-				UE_LOG(LogConsoleVariablesEditor, VeryVerbose, TEXT("%hs: Adding %s to the list from cache"),
+				UE_LOGF(LogConsoleVariablesEditor, VeryVerbose, "%s: Adding %ls to the list from cache",
 					__FUNCTION__, *SavedCommand.CommandName);
 				RowToAdd = *MatchingLastPresetRow;
 			}
@@ -1227,7 +1227,7 @@ void SConsoleVariablesEditorList::GenerateTreeView(const bool bSkipExecutionOfCa
 					CommandInfo->ExecuteCommand(SavedCommand.CommandValueAsString);
 				}
 				
-				UE_LOG(LogConsoleVariablesEditor, VeryVerbose, TEXT("%hs: Adding %s to the list with a new row item"),
+				UE_LOGF(LogConsoleVariablesEditor, VeryVerbose, "%s: Adding %ls to the list with a new row item",
 					__FUNCTION__, *SavedCommand.CommandName);
 				
 				TreeViewRootObjects.Add(RowToAdd);

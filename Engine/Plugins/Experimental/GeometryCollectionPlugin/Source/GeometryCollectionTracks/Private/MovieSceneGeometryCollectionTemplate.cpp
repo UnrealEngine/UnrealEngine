@@ -83,7 +83,7 @@ struct FGeometryCollectionExecutionToken
 					const bool bIsValidCache = GeometryCollectionCache->CompatibleWithForPlayback(GeometryCollectionComponent->GetRestCollection());
 					if (!bIsValidCache)
 					{
-						UE_LOG(LogMovieScene, Warning, TEXT("Unsupported Geometry Collection Cache (%s) for Component (%s), ignoring playback!"), *GeometryCollectionCache->GetFullName(), *GeometryCollectionComponent->GetFullName());
+						UE_LOGF(LogMovieScene, Warning, "Unsupported Geometry Collection Cache (%ls) for Component (%ls), ignoring playback!", *GeometryCollectionCache->GetFullName(), *GeometryCollectionComponent->GetFullName());
 						continue;
 					}
 

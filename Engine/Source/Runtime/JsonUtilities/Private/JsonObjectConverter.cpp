@@ -918,7 +918,7 @@ namespace
 								UScriptStruct* FoundStruct = FindObject<UScriptStruct>(nullptr, *StructTypePath);
 								if (FoundStruct == nullptr)
 								{
-									UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - _structType '%s' could not be resolved for %s property %s"),
+									UE_LOGF(LogJson, Error, "JsonValueToUProperty - _structType '%ls' could not be resolved for %ls property %ls",
 										*StructTypePath, *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName());
 									if (OutFailReason)
 									{
@@ -1043,7 +1043,7 @@ namespace
 				}
 				else
 				{
-					UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - Unable to import JSON string into Guid property %s"), *Property->GetAuthoredName());
+					UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import JSON string into Guid property %ls", *Property->GetAuthoredName());
 					if (OutFailReason)
 					{
 						*OutFailReason = FText::Format(LOCTEXT("FailImportGuidFromString", "Unable to import JSON string into Guid property {0}"), FText::FromString(Property->GetAuthoredName()));
@@ -1110,7 +1110,7 @@ namespace
 				
 				if (!ObjectProperty->HasAnyPropertyFlags(CPF_InstancedReference | CPF_PersistentInstance | CPF_ContainsInstancedReference) && !PropertyClass->HasAnyClassFlags(CLASS_DefaultToInstanced))
 				{
-					UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - Unable to import JSON object into property %s (property is not instanced)"), *Property->GetAuthoredName());
+					UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import JSON object into property %ls (property is not instanced)", *Property->GetAuthoredName());
 					if (OutFailReason)
 					{
 						*OutFailReason = FText::Format(LOCTEXT("FailImportObjectNotInstanced", "Unable to import JSON object into property {0} (property is not instanced)"), FText::FromString(Property->GetAuthoredName()));
@@ -1130,7 +1130,7 @@ namespace
 						{
 							if (!FoundClass->IsChildOf(PropertyClass) || FoundClass->HasAnyClassFlags(CLASS_Abstract))
 							{
-								UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - Unable to import JSON object of type %s into property %s of type %s"), *GetNameSafe(FoundClass), *Property->GetAuthoredName(), *GetNameSafe(PropertyClass));
+								UE_LOGF(LogJson, Error, "JsonValueToUProperty - Unable to import JSON object of type %ls into property %ls of type %ls", *GetNameSafe(FoundClass), *Property->GetAuthoredName(), *GetNameSafe(PropertyClass));
 								if (OutFailReason)
 								{
 									*OutFailReason = FText::Format(

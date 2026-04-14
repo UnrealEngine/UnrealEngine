@@ -92,7 +92,7 @@ namespace UE::Dataflow
 
 	bool FTaskGraph::OnTick(float DeltaTime)
 	{
-		UE_LOG(LogDataflowTaskGraph, Verbose, TEXT("FTaskGraph::Tick -- START"));
+		UE_LOGF(LogDataflowTaskGraph, Verbose, "FTaskGraph::Tick -- START");
 
 		// TODO : should this be a parameter of the taskgraph ?
 		constexpr double TickTimeBudget = 5.0;
@@ -132,7 +132,7 @@ namespace UE::Dataflow
 		// flip the arrays
 		GameThreadTasks = MoveTemp(NonExecutedTasks);
 
-		UE_LOG(LogDataflowTaskGraph, Verbose, TEXT("FTaskGraph::Tick -- END : time = [%.3f ms]"), (float)(CurrentTimeMs - StartTimeMs));
+		UE_LOGF(LogDataflowTaskGraph, Verbose, "FTaskGraph::Tick -- END : time = [%.3f ms]", (float)(CurrentTimeMs - StartTimeMs));
 		return true;
 	}
 };

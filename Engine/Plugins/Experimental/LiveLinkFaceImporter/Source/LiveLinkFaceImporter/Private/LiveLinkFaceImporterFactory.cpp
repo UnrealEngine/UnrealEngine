@@ -207,12 +207,12 @@ bool ULiveLinkFaceImporterFactory::FactoryCanImport(const FString& Filename)
 		}
 		else
 		{
-			UE_LOG(LogLiveLinkFaceImporter, VeryVerbose, TEXT("%s"), *OutLogMessage);
+			UE_LOGF(LogLiveLinkFaceImporter, VeryVerbose, "%ls", *OutLogMessage);
 			return false;
 		}
 	}
 
-	UE_LOG(LogLiveLinkFaceImporter, Error, TEXT("Unable to load the file '%s'"), *Filename);
+	UE_LOGF(LogLiveLinkFaceImporter, Error, "Unable to load the file '%ls'", *Filename);
 	return false;
 }
 
@@ -226,16 +226,16 @@ UObject* ULiveLinkFaceImporterFactory::FactoryCreateText(UClass* InClass, UObjec
 	// Load the CSV into Keys (the first row tokenized) and Lines (the rest of the file)
 	if (LoadCSV(FileContent, KeyArray, LineArray, OutLogMessage) == false)
 	{
-		UE_LOG(LogLiveLinkFaceImporter, Error, TEXT("%s"), *OutLogMessage);
+		UE_LOGF(LogLiveLinkFaceImporter, Error, "%ls", *OutLogMessage);
 		return nullptr;
 	}
 
-	UE_LOG(LogLiveLinkFaceImporter, Log, TEXT("Importing CSV file."));
+	UE_LOGF(LogLiveLinkFaceImporter, Log, "Importing CSV file.");
 
 	// Create the subject name from the InName (the filename)
 	FString SubjectString = CreateSubjectString(InName.ToString());
 
-	UE_LOG(LogLiveLinkFaceImporter, Verbose, TEXT("Using subject name '%s'."), *SubjectString);
+	UE_LOGF(LogLiveLinkFaceImporter, Verbose, "Using subject name '%ls'.", *SubjectString);
 
 	FName SubjectName(SubjectString);
 	UClass* SubjectRole = ULiveLinkBasicRole::StaticClass();
@@ -294,7 +294,7 @@ UObject* ULiveLinkFaceImporterFactory::FactoryCreateText(UClass* InClass, UObjec
 	int8 InferredFrameRate;
 	if (!InferFrameRate(LineValuesArray, InferredFrameRate))
 	{
-		UE_LOG(LogLiveLinkFaceImporter, Warning, TEXT("Failed to infer frame rate from CSV file contents. Assuming 60 FPS."))
+		UE_LOGF(LogLiveLinkFaceImporter, Warning, "Failed to infer frame rate from CSV file contents. Assuming 60 FPS.")
 		InferredFrameRate = 60;
 	}
 
@@ -310,7 +310,7 @@ UObject* ULiveLinkFaceImporterFactory::FactoryCreateText(UClass* InClass, UObjec
 		int32 ValueCount = ValueArray.Num();
 		if (ValueCount != KeyArray.Num())
 		{
-			UE_LOG(LogLiveLinkFaceImporter, Error, TEXT("Line %d did not contain the correct number of columns (found %d, expected %d). Aborting!"), LineNumber, ValueCount, KeyArray.Num());
+			UE_LOGF(LogLiveLinkFaceImporter, Error, "Line %d did not contain the correct number of columns (found %d, expected %d). Aborting!", LineNumber, ValueCount, KeyArray.Num());
 			break;
 		}
 		
@@ -344,7 +344,7 @@ UObject* ULiveLinkFaceImporterFactory::FactoryCreateText(UClass* InClass, UObjec
 				}
 				else
 				{
-					UE_LOG(LogLiveLinkFaceImporter, Error, TEXT("Line %d contained a malformed timecode (Should be of format hh:mm:ss:frame.zzz). Skipping!"), LineNumber);
+					UE_LOGF(LogLiveLinkFaceImporter, Error, "Line %d contained a malformed timecode (Should be of format hh:mm:ss:frame.zzz). Skipping!", LineNumber);
 					break;
 				}
 			}
@@ -382,7 +382,7 @@ UObject* ULiveLinkFaceImporterFactory::FactoryCreateText(UClass* InClass, UObjec
 	MovieSceneSection->SetIsActive(true);
 
 	// all done
-	UE_LOG(LogLiveLinkFaceImporter, Log, TEXT("Successfully imported %d frames."), FrameCount);
+	UE_LOGF(LogLiveLinkFaceImporter, Log, "Successfully imported %d frames.", FrameCount);
 
 	return NewLevelSequence;
 }

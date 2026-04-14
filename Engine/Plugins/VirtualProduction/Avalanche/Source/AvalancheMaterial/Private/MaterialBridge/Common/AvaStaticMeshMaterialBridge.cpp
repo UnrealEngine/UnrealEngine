@@ -36,11 +36,11 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FReadSlotContext& In
 	{
 		if (InOptions.OnContainerPendingCompletion.IsBound())
 		{
-			UE_LOG(LogAvaMaterialBridge, Verbose, TEXT("Material Bridge could not visit materials of static mesh '%s'. It is currently compiling."), *StaticMesh.GetName());
+			UE_LOGF(LogAvaMaterialBridge, Verbose, "Material Bridge could not visit materials of static mesh '%ls'. It is currently compiling.", *StaticMesh.GetName());
 			return InOptions.OnContainerPendingCompletion.Execute(InContext);
 		}
 
-		UE_LOG(LogAvaMaterialBridge, Warning, TEXT("Material Bridge could not visit materials of static mesh '%s'. It is currently compiling."), *StaticMesh.GetName());
+		UE_LOGF(LogAvaMaterialBridge, Warning, "Material Bridge could not visit materials of static mesh '%ls'. It is currently compiling.", *StaticMesh.GetName());
 		return EControlFlow::Continue;
 	}
 
@@ -78,11 +78,11 @@ EControlFlow FStaticMeshMaterialBridge::OnAccessSlots(const FWriteSlotContext& I
 	{
 		if (InOptions.OnContainerPendingCompletion.IsBound())
 		{
-			UE_LOG(LogAvaMaterialBridge, Verbose, TEXT("Material Bridge could not access material slots of static mesh '%s'. Mesh is currently compiling."), *StaticMesh.GetName());
+			UE_LOGF(LogAvaMaterialBridge, Verbose, "Material Bridge could not access material slots of static mesh '%ls'. Mesh is currently compiling.", *StaticMesh.GetName());
 			return InOptions.OnContainerPendingCompletion.Execute(InContext);
 		}
 
-		UE_LOG(LogAvaMaterialBridge, Warning, TEXT("Material Bridge could not access material slots of static mesh '%s'. Mesh is currently compiling."), *StaticMesh.GetName());
+		UE_LOGF(LogAvaMaterialBridge, Warning, "Material Bridge could not access material slots of static mesh '%ls'. Mesh is currently compiling.", *StaticMesh.GetName());
 		return EControlFlow::Continue;
 	}
 

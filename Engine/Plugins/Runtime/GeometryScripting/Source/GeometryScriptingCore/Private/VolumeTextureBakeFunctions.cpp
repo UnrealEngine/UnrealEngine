@@ -117,7 +117,7 @@ namespace UE::VolumeTextureBakeLocal
 		case EVolumeTextureFormat::Float32:
 			return VolumeTexture->UpdateSourceFromFunction(QueryVoxel32, Dims.X, Dims.Y, Dims.Z, TSF_R32F);
 		default:
-			UE_LOG(LogGeometry, Error, TEXT("Unknown volume texture format"));
+			UE_LOGF(LogGeometry, Error, "Unknown volume texture format");
 			return false;
 		}
 	}
@@ -131,13 +131,13 @@ bool UGeometryScriptLibrary_VolumeTextureBakeFunctions::BakeSignedDistanceToVolu
 {
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("BakeSignedDistanceToVolumeTexture: Target Mesh was null"));
+		UE_LOGF(LogGeometry, Warning, "BakeSignedDistanceToVolumeTexture: Target Mesh was null");
 		return false;
 	}
 
 	if (VolumeTexture == nullptr)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("BakeSignedDistanceToVolumeTexture: Volume Texture was null"));
+		UE_LOGF(LogGeometry, Warning, "BakeSignedDistanceToVolumeTexture: Volume Texture was null");
 		return false;
 	}
 
@@ -150,7 +150,7 @@ bool UGeometryScriptLibrary_VolumeTextureBakeFunctions::BakeSignedDistanceToVolu
 	});
 	return bSuccess;
 #else
-	UE_LOG(LogGeometry, Warning, TEXT("BakeSignedDistanceToVolumeTexture: Baking signed distance to volume texture is only supported in editor"));
+	UE_LOGF(LogGeometry, Warning, "BakeSignedDistanceToVolumeTexture: Baking signed distance to volume texture is only supported in editor");
 	return false;
 #endif
 }
