@@ -19,7 +19,7 @@ struct ITakeRecorderDropHandler : public IModularFeature
 	/**
 	 * Get all the currently registered drop handlers
 	 */
-	static TArray<ITakeRecorderDropHandler*> GetDropHandlers();
+	TAKERECORDER_API static TArray<ITakeRecorderDropHandler*> GetDropHandlers();
 
 public:
 

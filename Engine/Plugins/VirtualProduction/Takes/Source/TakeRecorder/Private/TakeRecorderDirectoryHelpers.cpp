@@ -2,7 +2,12 @@
 
 #include "TakeRecorderDirectoryHelpers.h"
 
+#if WITH_EDITOR
 #include "EditorDirectories.h"
+#else // WITH_EDITOR
+#include "Misc/Paths.h"
+#endif // WITH_EDITOR
+
 #include "Misc/PackageName.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformFile.h"
@@ -42,6 +47,7 @@ TTuple<FString, FString> SplitPackagePath(const FString& InPath)
 
 FString GetDefaultProjectPath()
 {
+#if WITH_EDITOR
 	// Determine the starting path. Try to use the most recently used directory
 	FString AssetPath;
 	const FString DefaultFilesystemDirectory = FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET);
@@ -54,6 +60,11 @@ FString GetDefaultProjectPath()
 		return AssetPath.Left(AssetPath.Len()-1);
 	}
 	return AssetPath;
+#else // WITH_EDITOR
+	// When the editor is not present, return the Project Content Directory. This is the behaviour of default path of
+	// FEditorDirectories if there is no last directory, and so will mimick its behaviour.
+	return FPaths::ProjectContentDir();
+#endif // WITH_EDITOR
 }
 
 FString ResolvePathToProject(const FString& InPath)

@@ -89,19 +89,19 @@ public:
 	};
 	
 	/** The name under which the take recorder tab is registered and invoked */
-	static FName TakeRecorderTabName;
+	TAKERECORDER_API static FName TakeRecorderTabName;
 
 	/** The default label for the take recorder tab */
-	static FText TakeRecorderTabLabel;
+	TAKERECORDER_API static FText TakeRecorderTabLabel;
 
 	/** The tab name for the takes browser tab */
-	static FName TakesBrowserTabName;
+	TAKERECORDER_API static FName TakesBrowserTabName;
 
 	/** The default label for the takes browser */
-	static FText TakesBrowserTabLabel;
+	TAKERECORDER_API static FText TakesBrowserTabLabel;
 
 	/** The Takes Browser Content Browser Instance Name */
-	static FName TakesBrowserInstanceName;
+	TAKERECORDER_API static FName TakesBrowserInstanceName;
 
 	static inline ITakeRecorderModule& Get() 
 	{ 
@@ -112,6 +112,8 @@ public:
 	{ 
 		return FModuleManager::Get().IsModuleLoaded( "TakeRecorder" ); 
 	}
+
+	virtual void PopulateSourcesMenu(TSharedRef<FExtender> InExtender, UTakeRecorderSources* InSources) const = 0;
 
 	/** Get the current pending take. */
 	virtual UTakePreset* GetPendingTake() const = 0;
@@ -194,5 +196,7 @@ public:
 	 * Get the take external objects registered to the take recorder.
 	 */
 	virtual TArray<TWeakObjectPtr<>>& GetExternalObjects() = 0;
+
+	virtual FSourceExtensionData& GetSourcesExtensionData() = 0;
 };
 

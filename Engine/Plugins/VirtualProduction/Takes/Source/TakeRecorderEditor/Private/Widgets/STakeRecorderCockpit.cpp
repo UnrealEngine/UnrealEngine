@@ -8,7 +8,7 @@
 #include "TakesCoreBlueprintLibrary.h"
 #include "TakeMetaData.h"
 #include "TakeRecorderCommands.h"
-#include "TakeRecorderModule.h"
+#include "ITakeRecorderModule.h"
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderStyle.h"
 #include "TakeRecorderSource.h"
@@ -476,7 +476,7 @@ void STakeRecorderCockpit::Construct(const FArguments& InArgs)
 		]
 	];
 
-	ITakeRecorderModule& TakeRecorderModule = FModuleManager::Get().LoadModuleChecked<ITakeRecorderModule>("TakeRecorder");
+	ITakeRecorderModule& TakeRecorderModule = ITakeRecorderModule::Get();
 	TArray<TSharedRef<SWidget>> OutExtensions;
 	TakeRecorderModule.GetRecordButtonExtensionGenerators().Broadcast(OutExtensions);
 	for (const TSharedRef<SWidget>& Widget : OutExtensions)

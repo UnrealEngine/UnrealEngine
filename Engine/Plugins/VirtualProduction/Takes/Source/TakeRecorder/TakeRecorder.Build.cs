@@ -9,47 +9,31 @@ public class TakeRecorder : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AppFramework",
-				"AssetDefinition",
 				"AssetRegistry",
-				"ClassViewer",
-				"ContentBrowser",
 				"Core",
 				"CoreUObject",
-				"EditorStyle",
-				"EditorWidgets",
 				"Engine",
 				"InputCore",
-				"LevelEditor",
 				"LevelSequence",
 				"MovieScene",
-				"MovieSceneTools",
-				"Projects",
-				"PropertyEditor",
 				"TakesCore",
 				"TakeMovieScene",
 				"TimeManagement",
 				"Settings",
 				"Slate",
 				"SlateCore",
-				"EditorFramework",
-				"UnrealEd",
-				"WorkspaceMenuStructure",
 				"Analytics",
 				"ToolMenus",
 				"ToolWidgets",
 				"NamingTokens",
-				"SequencerCore",
-				"NamingTokensUI",
 			}
 		);
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
-				"EditorSubsystem",
 				"UMG",
                 "TakeTrackRecorders",
                 "SerializedRecorderInterface",
-                "Sequencer",
 				"TraceLog"
             }
         );
@@ -60,5 +44,33 @@ public class TakeRecorder : ModuleRules
 				"TakeRecorderNamingTokens"
 			}
 		);
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"AssetDefinition",
+					"ContentBrowser",
+					"ClassViewer",
+					"EditorStyle",
+					"EditorWidgets",
+					"LevelEditor",
+					"MovieSceneTools",
+					"PropertyEditor",
+					"EditorFramework",
+					"UnrealEd",
+					"WorkspaceMenuStructure",
+					"SequencerCore",
+					"NamingTokensUI",
+				}
+			);
+
+			PublicDependencyModuleNames.AddRange(
+				new string[] {
+					"EditorSubsystem",
+					"Sequencer"
+				}
+			);
+		}
 	}
 }
