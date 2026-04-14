@@ -97,7 +97,7 @@ inline void FUniquePageList::MergePages(const FUniquePageList* RESTRICT Other)
 	}
 }
 
-void FUniquePageList::SortPages()
+inline void FUniquePageList::SortPages()
 {
 	for (uint32 Index = 0; Index < NumPages; ++Index)
 	{
