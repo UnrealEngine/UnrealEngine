@@ -2614,10 +2614,14 @@ private:
 
         // localization
         {
-            Result |= Definition.AsNameStringView() == "MakeMessageInternal";
-            Result |= Definition.AsNameStringView() == "MakeLocalizableValue";
-            Result |= Definition.AsNameStringView() == "LocalizeValue";
-            Result |= Definition.AsNameStringView().StartsWith("localizable_");
+            const CUTF8String Path = GetQualifiedNameString(Definition);
+            Result |= Path == "(/Verse.org/Verse:)MakeMessageInternal";
+            Result |= Path == "(/Verse.org/Verse:)MakeLocalizableValue";
+            Result |= Path == "(/Verse.org/Verse:)LocalizeValue";
+            // TODO: (yiliang.siew) This is a HACK since `MakeLocalizableValue` references `llm_string`, which is
+            // `<epic_internal>` and thus needs to be exposed in the digests.
+            Result |= Path == "(/Verse.org/Verse:)llm_string";
+            Result |= Path.ToStringView().StartsWith("(/Verse.org/Verse:)localizable_");
         }
 
         // <predicts>
