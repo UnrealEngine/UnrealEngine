@@ -10,8 +10,6 @@ public class TakesCore : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
-				"EditorFramework",
-				"UnrealEd",
 				"NamingTokens", 
 				"TakeMovieScene",
 			}
@@ -24,20 +22,34 @@ public class TakesCore : ModuleRules
 				"SlateCore",
 				"MovieScene",
 				"MovieSceneTracks",
-				"MovieSceneTools",
-				"LevelSequence",
-				"LevelSequenceEditor",
 				"Engine",
-				"SerializedRecorderInterface",
-
+				"SerializedRecorderInterface"
 			}
 		);
 		
 		PublicIncludePathModuleNames.AddRange(
 			new string[]
 			{
-				"TakeRecorderNamingTokens"
+				"TakeRecorderNamingTokens",
+				"TakeTrackRecorders"
 			}
 		);
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"EditorFramework",
+					"UnrealEd",
+				}
+			);
+
+			PublicDependencyModuleNames.AddRange(
+				new string[] {
+					"MovieSceneTools",
+					"LevelSequenceEditor",
+				}
+			);
+		}
 	}
 }

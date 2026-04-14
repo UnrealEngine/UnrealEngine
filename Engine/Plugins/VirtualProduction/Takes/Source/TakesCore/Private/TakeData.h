@@ -2,13 +2,18 @@
 
 #pragma once
 
+// This whole file is only active in an editor context, and inherits from an editor type.
+// It is currently not needed at runtime, but if it is, then this will need revisiting to
+// add that same functionality.
+#if WITH_EDITOR
+
 #include "TakesCoreLog.h"
 #include "TakeMetaData.h"
 #include "TakesCoreBlueprintLibrary.h"
 
 #include "LevelSequence.h"
-#include "MovieSceneToolsModule.h"
 #include "MovieSceneSequence.h"
+#include "MovieSceneToolsModule.h"
 #include "Sections/MovieSceneSubSection.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -125,3 +130,5 @@ public:
 		return true;
 	}
 };
+
+#endif // WITH_EDITOR

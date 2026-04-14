@@ -4,7 +4,6 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "CoreMinimal.h"
-#include "ISequencer.h"
 #include "Misc/PackageName.h"
 #include "MovieScene.h"
 #include "Modules/ModuleManager.h"
@@ -13,7 +12,10 @@
 #include "UObject/UObjectGlobals.h"
 #include "TakesCoreLog.h"
 #include "Misc/Paths.h"
-#include "PackageTools.h"
+
+#if WITH_EDITOR
+#include "ISequencer.h"
+#endif // WITH_EDITOR
 
 class UTakeRecorderSource;
 class UWorld;
@@ -21,6 +23,30 @@ class ULevelSequence;
 
 namespace TakesUtils
 {
+	/**
+	 * Converts all invalid object name characters to _.
+	 *
+	 * Taken from ObjectTools and moved a small subset here to remove the need to call into ObjectTools and allow
+	 * the same functionality in a non-Editor environment.
+	 */
+	TAKESCORE_API FString SanitizeInvalidChars(const FString& InText, const TCHAR* InvalidChars);
+
+	/**
+	 * Converts all invalid object name characters to _.
+	 *
+	 * Taken from ObjectTools and moved a small subset here to remove the need to call into ObjectTools and allow
+	 * the same functionality in a non-Editor environment.
+	 */
+	TAKESCORE_API FString SanitizeObjectName(const FString& InObjectName);
+
+	/**
+	 * Replaces all invalid package name characters with _.
+	 *
+	 * Taken from PackageTools and moved a small subset here to remove the need to call into PackageTools and allow
+	 * the same functionality in a non-Editor environment.
+	 */
+	TAKESCORE_API FString SanitizePackageName(const FString& InPackageName);
+
 	/*
 	 * Get the first PIE world (or first PIE client world if there is more than one)
 	 */
@@ -139,8 +165,8 @@ namespace TakesUtils
 				return FSoftObjectPath((BaseAssetPath / AssetName) + TEXT(".") + AssetName);
 			};
 
-		FString SanitizedBaseAssetPath = UPackageTools::SanitizePackageName(BaseAssetPath);
-		FString SanitizedBaseAssetName = UPackageTools::SanitizePackageName(BaseAssetName);
+		FString SanitizedBaseAssetPath = SanitizePackageName(BaseAssetPath);
+		FString SanitizedBaseAssetName = SanitizePackageName(BaseAssetName);
 
 		FString SourceAssetName = FPaths::MakeValidFileName(SanitizedBaseAssetName);
 		FSoftObjectPath AssetObjectPath = MakeAssetObjectPath(SanitizedBaseAssetPath, SourceAssetName);
@@ -177,10 +203,16 @@ namespace TakesUtils
 
 	TAKESCORE_API UWorld* DiscoverSourceWorld();
 
+#if WITH_EDITOR
 	TAKESCORE_API TSharedPtr<ISequencer> OpenSequencer(ULevelSequence* LevelSequence, FText* OutError);
 	
 	/* The time at which to record. Taken from the Sequencer global time, otherwise based on timecode */
 	TAKESCORE_API FQualifiedFrameTime GetRecordTime(TSharedPtr<ISequencer> Sequencer, ULevelSequence* SequenceAsset,
+		const FTimecode& TimecodeAtStart, bool bStartAtCurrentTimecode, float TimeDilation = 1.f);
+#endif // WITH_EDITOR
+
+	/* The time at which to record, based on timecode */
+	TAKESCORE_API FQualifiedFrameTime GetRecordTime(ULevelSequence* SequenceAsset,
 		const FTimecode& TimecodeAtStart, bool bStartAtCurrentTimecode, float TimeDilation = 1.f);
 	
 	/** Retrieve an actor guid for moviescene. */
@@ -188,4 +220,4 @@ namespace TakesUtils
 	
 	/** Checks if a source is considered possessable. */
 	TAKESCORE_API bool IsSourcePossessable(const UTakeRecorderSource* InSource);
-}
+} // namespace TakesUtils

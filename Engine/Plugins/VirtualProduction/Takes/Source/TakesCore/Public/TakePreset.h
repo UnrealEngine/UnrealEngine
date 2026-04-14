@@ -65,7 +65,9 @@ public:
 	static UE_API UTakePreset* AllocateTransientPreset(UTakePreset* TemplatePreset);
 private:
 
+#if WITH_EDITOR
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
+#endif // WITH_EDITOR
 
 	/** Instanced level sequence template that is used to define a starting point for a new take recording */
 	UPROPERTY(Instanced)
