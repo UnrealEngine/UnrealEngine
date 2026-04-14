@@ -32,7 +32,7 @@ TSoftClassPtr<> UAssetDefinition_WidgetPreview::GetAssetClass() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_WidgetPreview::GetAssetCategories() const
 {
-	static const TArray<FAssetCategoryPath, TFixedAllocator<1>> Categories = { EAssetCategoryPaths::UI };
+	static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::UI, LOCTEXT("WidgetPreview_SubMenu", "Widget"), ECategoryMenuType::Section) };
 	return Categories;
 }
 
