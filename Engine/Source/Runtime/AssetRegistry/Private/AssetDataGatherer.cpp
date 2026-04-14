@@ -5257,36 +5257,6 @@ void FAssetDataGatherer::TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<
 	ClearRequestAsyncCacheSave();
 }
 
-void FAssetDataGatherer::GetAssetsToSave(TArrayView<const FString> SaveCacheLongPackageNameDirs, TArray<TPair<FName,FDiskCachedAssetData*>>& OutAssetsToSave)
-{
-	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
-
-	OutAssetsToSave.Reset();
-	if (SaveCacheLongPackageNameDirs.IsEmpty())
-	{
-		OutAssetsToSave.Reserve(NewCachedAssetDataMap.Num());
-		for (const TPair<FName, FDiskCachedAssetData*>& Pair : NewCachedAssetDataMap)
-		{
-			OutAssetsToSave.Add(Pair);
-		}
-	}
-	else
-	{
-		for (const TPair<FName, FDiskCachedAssetData*>& Pair : NewCachedAssetDataMap)
-		{
-			TStringBuilder<128> PackageNameStr;
-			Pair.Key.ToString(PackageNameStr);
-			if (Algo::AnyOf(SaveCacheLongPackageNameDirs, [PackageNameSV = FStringView(PackageNameStr)](const FString& SaveCacheLongPackageNameDir)
-			{
-				return FPathViews::IsParentPathOf(SaveCacheLongPackageNameDir, PackageNameSV);
-			}))
-			{
-				OutAssetsToSave.Add(Pair);
-			}
-		}
-	}
-}
-
 void FAssetDataGatherer::GetCacheAssetsToSave(TArray<TPair<FName,FDiskCachedAssetData*>>& OutAssetsToSave)
 {
 	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
