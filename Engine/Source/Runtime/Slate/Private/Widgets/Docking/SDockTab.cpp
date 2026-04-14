@@ -425,7 +425,7 @@ SDockTab::SDockTab()
 	, OnTabActivated()
 	, OnCanCloseTab()
 	, ContentAreaPadding( 2.f )
-	, bShouldAutosize(false)
+	, AutosizePolicy(EDockTabAutosizePolicy::None)
 	, TabColorScale(FLinearColor::Transparent)
 	, LastActivationTime(0.0)
 {
@@ -615,7 +615,8 @@ void SDockTab::Construct( const FArguments& InArgs )
 	this->OnExtendContextMenu = InArgs._OnExtendContextMenu;
 	this->TabLabel = InArgs._Label;
 	this->TabLabelSuffix = InArgs._LabelSuffix;
-	this->bShouldAutosize = InArgs._ShouldAutosize;
+	this->AutosizePolicy = (InArgs._ShouldAutosize && InArgs._AutosizePolicy == EDockTabAutosizePolicy::None)
+		? EDockTabAutosizePolicy::LayoutAxis : InArgs._AutosizePolicy; // Map old arg to new arg
 	this->TabColorScale = InArgs._TabColorScale;
 	this->IconColor = InArgs._IconColor;
 
@@ -998,15 +999,24 @@ void SDockTab::SetTabIcon( const TAttribute<const FSlateBrush*> InTabIcon )
 	TabIcon = InTabIcon;
 }
 
-
 bool SDockTab::ShouldAutosize() const
 {
-	return bShouldAutosize;
+	return AutosizePolicy != EDockTabAutosizePolicy::None;
 }
 
 void SDockTab::SetShouldAutosize(const bool bNewShouldAutosize)
 {
-	bShouldAutosize = bNewShouldAutosize;
+	AutosizePolicy = bNewShouldAutosize ? EDockTabAutosizePolicy::LayoutAxis : EDockTabAutosizePolicy::None;
+}
+
+EDockTabAutosizePolicy SDockTab::GetAutosizePolicy() const
+{
+	return AutosizePolicy;
+}
+
+void SDockTab::SetAutosizePolicy(const EDockTabAutosizePolicy InNewPolicy)
+{
+	AutosizePolicy = InNewPolicy;
 }
 
 FReply SDockTab::OnCloseButtonClicked()
