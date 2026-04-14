@@ -113,7 +113,7 @@ void FFastGeoDecalComponent::CreateRenderState(FRegisterComponentContext* Contex
 	}
 
 	FWriteScopeLock WriteLock(*Lock.Get());
-	check(ProxyState == EProxyCreationState::None);
+	check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
 	check(!SceneProxy);
 	ProxyState = EProxyCreationState::Creating;
 	bRenderStateDirty = false;
@@ -173,7 +173,9 @@ FDeferredDecalProxy* FFastGeoDecalComponent::CreateSceneProxy(ESceneProxyCreatio
 	check(!SceneProxy);
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	if (PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate)
+	// Skip PSO delay during blocking wait -- GT cannot pump tasks so PSO callbacks won't fire.
+	const bool bForceCreate = GetWorld()->GetSubsystemChecked<UFastGeoWorldSubsystem>()->IsWaitingForCompletion();
+	if (PSOPrecacheComponentData.IsPSOPrecaching() && GetPSOPrecacheProxyCreationStrategy() != EPSOPrecacheProxyCreationStrategy::AlwaysCreate && !bForceCreate)
 	{
 		OutError = ESceneProxyCreationError::WaitingPSOs;
 		return nullptr;
@@ -267,12 +269,14 @@ void FFastGeoDecalComponent::PrecachePSOs_Concurrent()
 	TArray<FMaterialPSOPrecacheRequestID> MaterialPSOPrecacheRequestIDs;
 	FGraphEventArray PSOPrecacheCompileEvents = SceneProxyDesc.DecalMaterial->PrecachePSOs(VertexFactoryDataList, PSOPrecacheParams, EPSOPrecachePriority::High, MaterialPSOPrecacheRequestIDs);
 
-	// Request recreate of the render state when the PSO compilation is ready (if we want to delay proxy creation)
 	auto OnPrecacheFinishedGT = [this]()
 	{
 		if (GetWorld())
 		{
-			MarkRenderStateDirty(false);
+			if (UFastGeoContainer* Container = GetOwnerContainer())
+			{
+				Container->OnComponentPSOPrecacheCompleted(this);
+			}
 		}
 	};
 

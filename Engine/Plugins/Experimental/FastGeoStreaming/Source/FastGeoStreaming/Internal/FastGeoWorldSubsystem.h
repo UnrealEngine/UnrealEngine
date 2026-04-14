@@ -38,7 +38,7 @@ public:
 	virtual TStatId GetStatId() const override;
 	//~ End UTickableWorldSubsystem interface
 
-	void AddToComponentsPendingRecreate(FFastGeoComponent* InComponentPendingRecreate);
+	void AddToComponentsPendingRecreate(FFastGeoComponent* InComponent);
 	void ProcessPendingRecreate();
 
 	/**
@@ -58,6 +58,14 @@ public:
 	 * @param FastGeo: FastGeo container.
 	 */
 	void PushAsyncDestroyRenderStateJob(UFastGeoContainer* FastGeo);
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	/** Start a job to create render state for PSO-deferred components (DelayUntilPSOPrecached). */
+	void PushAsyncDeferredCreateJob(UFastGeoContainer* FastGeo);
+
+	/** Start a job to recreate render state for components with fallback material (UseFallbackMaterialUntilPSOPrecached). */
+	void PushAsyncRecreateRenderStateJob(UFastGeoContainer* FastGeo);
+#endif
 
 	/**
 	 * Update progress of asynchronous render state creation and destruction.
@@ -110,7 +118,7 @@ private:
 #if DO_CHECK
 	void OnLevelAddedToWorld(ULevel* Level, UWorld* World);
 	void OnLevelRemovedFromWorld(ULevel* Level, UWorld* World);
-	void CheckNoPendingTasks(ULevel* Level, UWorld* World);
+	void CheckNoPendingTasks(ULevel* Level, UWorld* World, bool bIncludeRecreateTasks = true);
 #endif
 #if WITH_EDITOR
 	void OnPreRecreateScene(UWorld* World);
@@ -123,6 +131,12 @@ private:
 	void PushRuntimeContainerForRegistration(UFastGeoContainer* FastGeo);
 	void PushRuntimeContainerForDestruction(UFastGeoContainer* FastGeo);
 	void DrainPendingRuntimeContainers();
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	void RegisterContainerWithPSODeferredWork(UFastGeoContainer* FastGeo);
+	void UnregisterContainerWithPSODeferredWork(UFastGeoContainer* FastGeo);
+	void RegisterContainerWithAsyncPSORecreateWork(UFastGeoContainer* FastGeo);
+	void UnregisterContainerWithAsyncPSORecreateWork(UFastGeoContainer* FastGeo);
+#endif
 
 	UPROPERTY()
 	TSet<TObjectPtr<UFastGeoContainer>> PendingRuntimeRegisterContainers;
@@ -135,7 +149,41 @@ private:
 	FDelegateHandle Handle_OnLevelBeginRemoveFromWorld;
 	FDelegateHandle Handle_OnForEachHLODObjectInCell;
 
-	TArray<FFastGeoRegisteredComponent> ComponentsPendingRecreate;
+	// Manages components pending render state recreation (e.g., MarkRenderStateDirty from runtime
+	// property changes, decal fade, or PSO fallback material swap in sync mode).
+	// Non-PSO recreates are processed immediately (same frame guarantee).
+	// PSO recreates (NeedsPSORecreate) are time-sliced with a per-frame budget.
+	struct FFastGeoPendingRecreateManager
+	{
+		void Add(FFastGeoComponent* Component);
+		void Process(UWorld* World);
+		bool IsEmpty() const;
+		void Reset();
+
+#if WITH_EDITOR
+		const TArray<FFastGeoRegisteredComponent>& GetComponents() const { return Components; }
+#endif
+
+	private:
+		TArray<FFastGeoRegisteredComponent> Components;
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+		TFastGeoRenderStateBatch<FFastGeoRegisteredComponent> PSORecreateBatch;
+#endif
+		bool bHasNonPSORecreate = false;
+	} PendingRecreateManager;
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Containers with PSO-deferred components waiting for PSO callbacks.
+	// Polled each Tick() to detect lost callbacks (component destroyed, world torn down, etc.)
+	// and unblock registration that would otherwise hang forever.
+	TSet<TWeakObjectPtr<UFastGeoContainer>> ContainersWithPSODeferredWork;
+
+	// Containers with pending PSO recreate work (UseFallbackMaterialUntilPSOPrecached).
+	// Tracked so Tick() can drive ProcessAsyncRenderStateJobs for recreate jobs that were
+	// pushed after OnAddLevelToWorldExtension completed. See Tick() comment for details.
+	TSet<TWeakObjectPtr<UFastGeoContainer>> ContainersWithAsyncPSORecreateWork;
+#endif
+
 	static bool bEnableDebugView;
 
 	FRWLock Lock;

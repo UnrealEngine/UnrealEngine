@@ -11,6 +11,7 @@
 #include "FastGeoComponentCluster.h"
 #include "FastGeoHLOD.h"
 #include "Containers/BitArray.h"
+#include "FastGeoRenderStateUtils.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
 
@@ -103,37 +104,10 @@ private:
 
 struct FFastGeoComponentClusterPendingState
 {
-	struct FRenderState
-	{
-		FRenderState()
-		{
-			Reset();
-		}
-
-		void Reset()
-		{
-			ComponentsToProcess.Reset();
-			NumToProcess = 0;
-			NumProcessed = 0;
-			TotalNumProcessed = 0;
-		}
-
-		bool IsCompleted() const
-		{
-			return TotalNumProcessed >= ComponentsToProcess.Num();
-		}
-
-		TArray<FFastGeoComponent*> ComponentsToProcess;
-
-		int32 NumToProcess;
-		int32 NumProcessed;
-		int32 TotalNumProcessed;
-	};
-
-	FRenderState RenderState;
+	FFastGeoRenderStateBatch RenderState;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	FRenderState PrecachePSOState;
+	FFastGeoRenderStateBatch PrecachePSOState;
 #endif
 
 	struct FPhysicsState
@@ -158,8 +132,6 @@ struct FFastGeoComponentClusterPendingState
 		std::atomic<int32> TotalNumProcessed;
 	} PhysicsState;
 
-	bool bIsInBlockingWait;
-	
 	FFastGeoComponentClusterPendingState()
 	{
 		Reset();
@@ -172,7 +144,6 @@ struct FFastGeoComponentClusterPendingState
 		PrecachePSOState.Reset();
 #endif
 		PhysicsState.Reset();
-		bIsInBlockingWait = false;
 	}
 
 	bool HasAnyPendingState(bool bIncludePSOPrecaching = true) const
@@ -230,6 +201,9 @@ public:
 	bool IsFullyUnregistered() const;
 	void Tick(bool bWaitForCompletion = false);
 	bool HasAnyPendingTasks(bool bIncludePSOPrecaching = true) const;
+	// Returns true if registration-related tasks (create/destroy) are pending.
+	// Excludes post-registration PSO recreate work (UseFallbackMaterialUntilPSOPrecached).
+	bool HasAnyPendingRegistrationTasks(bool bIncludePSOPrecaching = true) const;
 	bool HasAnyPendingCreateTasks(bool bIncludePSOPrecaching = true) const;
 	bool HasAnyPendingDestroyTasks() const;
 	void PrecachePSOs();
@@ -267,6 +241,40 @@ public:
 	void OnCreateRenderStateBegin_GameThread();
 	void OnCreateRenderState_Concurrent();
 	void OnCreateRenderStateEnd_GameThread();
+
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// Called from PSO precache completion callback. Routes to the appropriate path:
+	// - DelayUntilPSOPrecached: moves component to ready set for deferred create.
+	// - UseFallbackMaterialUntilPSOPrecached: pushes to recreate queue for material swap.
+	// - Otherwise: no-op (early completion detected by CheckPSODeferredReadiness polling).
+	void OnComponentPSOPrecacheCompleted(FFastGeoComponent* Component);
+
+	// DelayUntilPSOPrecached: deferred proxy creation for components whose PSOs were not ready.
+	void OnPSODeferredReady(FFastGeoComponent* Component);
+	void OnDeferredCreateRenderStateBegin_GameThread();
+	void OnDeferredCreateRenderState_Concurrent();
+	void OnDeferredCreateRenderStateEnd_GameThread();
+
+	// Checks if deferred components are ready for proxy creation and triggers a deferred create pass.
+	// bPollPending: when true, polls IsPSOPrecaching() on pending components to detect lost PSO callbacks (safety net).
+	// Called with bPollPending=true from:
+	// - WorldSubsystem::Tick (periodic safety net poll)
+	// - OnCreateRenderStateEnd_GameThread (detect callbacks that fired before parking)
+	// - OnDeferredCreateRenderStateEnd_GameThread (re-check after batch completes)
+	// Called with bPollPending=false from:
+	// - OnPSODeferredReady (per-callback, skips O(n) poll).
+	void CheckPSODeferredReadiness(bool bPollPending = false);
+
+	// UseFallbackMaterialUntilPSOPrecached: recreate proxy with real material once PSOs are ready.
+	void RoutePSORecreateComponent(FFastGeoComponent* Component);
+	void PushPSORecreateComponent(FFastGeoComponent* Component);
+	void OnRecreateRenderStateBegin_GameThread();
+	void OnRecreateRenderState_Concurrent();
+	void OnRecreateRenderStateEnd_GameThread();
+
+	bool HasPSODeferredComponents() const { return !PSODeferredPendingComponents.IsEmpty() || !PSODeferredReadyComponents.IsEmpty(); }
+	bool HasAnyPendingRecreateTasks() const;
+#endif
 	
 	void OnDestroyRenderStateBegin_GameThread();
 	void OnDestroyRenderState_Concurrent();
@@ -324,6 +332,30 @@ protected:
 	FFastGeoComponentClusterPendingState PendingCreate;
 	FFastGeoComponentClusterPendingState PendingDestroy;
 
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	// DelayUntilPSOPrecached: components whose proxy creation was deferred because PSOs were not ready.
+	// Part of registration -- blocks AddToWorld until all deferred proxies are created.
+	// Components start in PSODeferredPendingComponents. As each PSO callback fires, the
+	// component moves to PSODeferredReadyComponents. When the pending set is empty (or the
+	// safety poll detects all are ready), the ready array becomes ComponentsToProcess for
+	// the deferred create pass.
+	TSet<FFastGeoComponent*> PSODeferredPendingComponents;
+	TArray<FFastGeoComponent*> PSODeferredReadyComponents;
+	FFastGeoRenderStateBatch PSODeferredCreateState;
+	bool bIsProcessingPSODeferredCreate = false;
+
+	// UseFallbackMaterialUntilPSOPrecached: components created with fallback material that
+	// need recreation with the real material once PSOs are ready.
+	// Post-registration -- does NOT block AddToWorld.
+	// Populated by PushPSORecreateComponent (async-only, asserted), processed by the async
+	// job queue via StartRecreateRenderStateWork -> PushAsyncRecreateRenderStateJob.
+	// Sync mode does not use these fields -- it routes through MarkRenderStateDirty ->
+	// ProcessPendingRecreate instead.
+	TArray<FFastGeoComponent*> PSORecreateComponents;
+	FFastGeoRenderStateBatch PSORecreateState;
+	bool bIsProcessingPSORecreate = false;
+#endif
+
 private:
 
 	UFastGeoWorldSubsystem* GetWorldSubsystem() const;
@@ -347,13 +379,29 @@ private:
 	void StartPrecachePSOWork();
 	void StartCreateRenderStateWork();
 	void StartDestroyRenderStateWork();
+	template <bool bDestroyFirst>
+	void ExecuteCreateRenderState_Concurrent(FFastGeoRenderStateBatch& State);
+#if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
+	void ForceCreateDeferredComponents();
+	void StartDeferredCreateRenderStateWork();
+	void StartRecreateRenderStateWork();
+	bool TickDeferredCreate_Sync(const UE::FTimeout& Timeout);
+#endif
 	void TickRenderWork(bool bWaitForCompletion);
 	void TickRenderWork_Sync(bool bWaitForCompletion);
 	bool TickPrecachePSO_Sync(const UE::FTimeout& Timeout);
 	bool TickCreateRenderState_Sync(const UE::FTimeout& Timeout);
 	bool TickDestroyRenderState_Sync(const UE::FTimeout& Timeout);
 	bool IsPrecachePSOCompleted() const;
-	bool IsCreateRenderStateCompleted() const;
+
+	// Returns true when all components in the current create pass have been attempted.
+	// Components whose proxy was deferred (e.g., DelayUntilPSOPrecached) are counted as attempted.
+	// Use IsCreateRenderStateFullyCompleted() to check if all proxies actually exist.
+	bool IsInitialCreateRenderStatePassCompleted() const;
+
+	// Returns true when all render state creation is truly done, including PSO-deferred proxies.
+	bool IsCreateRenderStateFullyCompleted() const;
+
 	bool IsDestroyRenderStateCompleted() const;
 
 	void CollectAssetReferences();
@@ -368,6 +416,8 @@ private:
 	void UnregisterBodyInstances();
 	void OnRegisterCompleted();
 	void OnUnregisterCompleted();
+	void TryCompleteRegistration();
+	void TryCompleteUnregistration();
 	void ApplyRegistrationTargetState();
 	void StartRegisterTransition();
 	void StartUnregisterTransition();
@@ -492,7 +542,7 @@ private:
 	TObjectPtr<AFastGeoSurrogateActor> SurrogateActor;
 
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-	bool bProcessedPSOPrecaching = false;
+	bool bPSOPrecachingInitiated = false;
 #endif
 
 	// Resolved material cache (transient).
