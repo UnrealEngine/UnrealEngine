@@ -2422,6 +2422,9 @@ void FStarshipEditorStyle::FStyle::SetupSequencerStyles()
 		Set("Sequencer.LockSequence", new IMAGE_BRUSH("Sequencer/Main_Icons/Icon_Sequencer_Locked_16x", Icon16x16));
 		Set("Sequencer.UnlockSequence", new IMAGE_BRUSH("Sequencer/Main_Icons/Icon_Sequencer_Unlocked_16x", Icon16x16));
 
+		Set("Sequencer.Bake", new IMAGE_BRUSH_SVG(TEXT("Sequencer/Bake_14"), Icon14x14));
+		Set("Sequencer.Weight", new IMAGE_BRUSH_SVG(TEXT("Sequencer/Weight_14"), Icon14x14));
+
 		Set("Sequencer.Actions", new IMAGE_BRUSH_SVG("Starship/Sequencer/Actions", Icon20x20));
 		Set("Sequencer.PlaybackOptions", new IMAGE_BRUSH_SVG("Starship/Sequencer/PlaybackOptions", Icon20x20));
 
