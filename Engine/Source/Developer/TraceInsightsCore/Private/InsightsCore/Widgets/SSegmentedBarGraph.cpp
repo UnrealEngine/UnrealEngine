@@ -84,6 +84,8 @@ void SSegmentedBarGraph::RequestGraphRefresh()
 		{
 			AddHorizontalSegment(HorizontalBox.ToSharedRef(), SegmentIndex);
 		}
+
+		HorizontalBox->Invalidate(EInvalidateWidgetReason::ChildOrder);
 	}
 }
 
@@ -111,6 +113,7 @@ void SSegmentedBarGraph::AddHorizontalSegment(TSharedRef<SHorizontalBox> Box, in
 					.Margin(FMargin(2.0f, 0.0f))
 					.ColorAndOpacity(this, &SSegmentedBarGraph::GetSegmentTextColor, SegmentIndex)
 					.Text(this, &SSegmentedBarGraph::GetSegmentText, SegmentIndex)
+					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				]
 			]
 		];
