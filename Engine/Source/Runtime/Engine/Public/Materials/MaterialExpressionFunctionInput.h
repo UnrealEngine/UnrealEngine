@@ -43,7 +43,7 @@ enum EBlendInputRelevance : int
 	Bottom
 };
 
-UCLASS(hidecategories=object, MinimalAPI)
+UCLASS(hidecategories=object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionFunctionInput : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()

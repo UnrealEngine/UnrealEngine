@@ -62,6 +62,7 @@ namespace MIR
 	struct FSetMaterialOutput;
 	struct FType;
 	struct FValue;
+	struct FSubgraphOutputMapping;
 }
 
 namespace MIR
