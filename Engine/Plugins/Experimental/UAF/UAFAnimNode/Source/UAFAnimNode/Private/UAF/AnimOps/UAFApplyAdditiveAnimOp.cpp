@@ -22,11 +22,11 @@ namespace UE::UAF
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 		// Pop our inputs - the additive being on top and base the next underneath 
-		FValueBundleCoWRef AdditiveInput = Evaluator.GetEvaluationStack().Pop();
-		FValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef AdditiveInput = Evaluator.GetEvaluationStack().Pop();
+		FPoseValueBundleCoWRef BaseInput = Evaluator.GetEvaluationStack().Pop();
 
-		const FValueBundle& Additive = AdditiveInput.Get();
-		FValueBundle& Base = BaseInput.GetMutable();
+		const FPoseValueBundle& Additive = AdditiveInput.Get();
+		FPoseValueBundle& Base = BaseInput.GetMutable();
 		
 		// If the additive is not relevant or empty, we simply fall back to the base pose
 		// Both scenarios are valid and do not necessarily indicate a setup error so we will not raise a waring 
@@ -100,7 +100,7 @@ namespace UE::UAF
 		OptionalBlendMask = InBlendMask;
 	}
 
-	void FUAFApplyAdditiveAnimOp::BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FValueBundle& BaseInput, FValueBundleStack& OutPerValueWeights)
+	void FUAFApplyAdditiveAnimOp::BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FPoseValueBundle& BaseInput, FValueBundleStack& OutPerValueWeights)
 	{
 		if (OptionalBlendMask == nullptr)
 		{

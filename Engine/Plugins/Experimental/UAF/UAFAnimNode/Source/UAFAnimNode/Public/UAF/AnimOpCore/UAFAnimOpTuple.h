@@ -69,7 +69,7 @@ namespace UE::UAF
 	template<typename... AnimOpTypes>
 	inline void TUAFAnimOpTuple<AnimOpTypes...>::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
-		TUAFStack<FValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
+		TUAFStack<FPoseValueBundleCoWRef>& EvaluationStack = Evaluator.GetEvaluationStack();
 
 		VisitTupleElements(
 			[&Evaluator, &EvaluationStack](auto& AnimOp)

@@ -13,7 +13,7 @@
 namespace UE::UAF
 {
 	class FValueBundleStack;
-	class FValueBundle;
+	class FPoseValueBundle;
 
 	USTRUCT()
 	struct FUAFApplyAdditiveAnimOp : public FUAFAnimOp
@@ -31,7 +31,7 @@ namespace UE::UAF
 		UE_API void SetBlendMask(const TObjectPtr<UUAFBlendMask> InBlendMask);
 		
 	private:
-		void BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FValueBundle& BaseInput, FValueBundleStack& OutPerValueWeights);
+		void BuildPerValueWeights(const FUAFAnimOpValueEvaluator& Evaluator, const FPoseValueBundle& BaseInput, FValueBundleStack& OutPerValueWeights);
 		
 	private:
 		// Optional blend mask for per-bone application of the additive

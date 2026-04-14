@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/PoseValueBundle.h"
 
 namespace UE::UAF
 {

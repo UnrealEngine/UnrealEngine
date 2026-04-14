@@ -342,7 +342,7 @@ namespace UE::UAF
 				FAttributeNamedSetPtr NamedSet = *NamedSetIt;
 				const FName SetName = NamedSet->GetName();
 
-				FValueBundlePtr DefaultAttributeValues = MakeShared<FValueBundleHeap>(NamedSet);
+				FPoseValueBundlePtr DefaultAttributeValues = MakeShared<FPoseValueBundleHeap>(NamedSet);
 				DefaultAttributeValues->SetValueSpace(FValueSpace(EValueSpaceType::Local));
 
 				for (auto TypedSetIt = NamedSet->CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
@@ -515,15 +515,15 @@ namespace UE::UAF
 		return FAttributeBindingIndex();
 	}
 
-	FValueBundlePtr FAttributeBindingData::GetDefaultAttributeValues(FName SetName) const
+	FPoseValueBundlePtr FAttributeBindingData::GetDefaultAttributeValues(FName SetName) const
 	{
-		if (const FValueBundlePtr* AttributeCollection = DefaultAttributeValuesByName.Find(SetName))
+		if (const FPoseValueBundlePtr* AttributeCollection = DefaultAttributeValuesByName.Find(SetName))
 		{
 			return *AttributeCollection;
 		}
 
 		// Set not found
-		return FValueBundlePtr();
+		return FPoseValueBundlePtr();
 	}
 
 	uint32 FAttributeBindingData::Release() const

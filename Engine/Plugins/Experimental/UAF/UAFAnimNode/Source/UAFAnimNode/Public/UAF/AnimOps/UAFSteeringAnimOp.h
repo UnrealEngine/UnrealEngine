@@ -13,7 +13,6 @@ namespace UE::UAF
 {
 struct IUAFAnimNodeTimeline;
 struct IUAFRootMotionProvider;
-class FValueBundle;
 }
 
 namespace UE::UAF

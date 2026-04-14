@@ -23,8 +23,8 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 	const USkeleton* Skeleton = AnimOpEvaluationContext.GetSkeleton();
-	FValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
-	FValueBundle& ValueBundle = InputRef->GetMutable();
+	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+	FPoseValueBundle& ValueBundle = InputRef->GetMutable();
 
 	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
 	if (!NamedSet)

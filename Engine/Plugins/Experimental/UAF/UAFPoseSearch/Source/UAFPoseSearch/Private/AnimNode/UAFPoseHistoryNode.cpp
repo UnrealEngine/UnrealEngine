@@ -30,16 +30,14 @@ void FUAFHistoryCollectorPreAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Eva
 // @todo: revisit this code once a FCSPose<FLODPoseStack> is implemented!
 struct FUAFComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePoseProvider
 {
-	FUAFComponentSpacePoseProvider(const FValueBundle& InValueBundle, const USkeleton* InSkeleton)
+	FUAFComponentSpacePoseProvider(const FPoseValueBundle& InValueBundle, const USkeleton* InSkeleton)
 		: ValueBundle(InValueBundle)
 		, Skeleton(InSkeleton)
 	{
-		const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
+		const FPoseValueBundlePtr DefaultValues = ValueBundle.GetNamedSet()->GetDefaultAttributeValues();
 
-		const FValueBundlePtr DefaultValues = ValueBundle.GetNamedSet()->GetDefaultAttributeValues();
-
-		DefaultBoneTransforms = DefaultValues->GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(MappingKey);
-		BoneTransforms = ValueBundle.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(MappingKey);
+		DefaultBoneTransforms = DefaultValues->FindBoneTransforms();
+		BoneTransforms = ValueBundle.FindBoneTransforms();
 		DefaultBoneSet = DefaultBoneTransforms->GetTypedSet();
 		BoneSet = BoneTransforms->GetTypedSet();
 
@@ -90,7 +88,7 @@ struct FUAFComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePo
 	}
 
 private:
-	const FValueBundle& ValueBundle;
+	const FPoseValueBundle& ValueBundle;
 	const USkeleton* Skeleton;
 
 	const TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultBoneTransforms;
@@ -115,8 +113,8 @@ void FUAFHistoryCollectorPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Ev
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 
 	const USkeleton* Skeleton = AnimOpEvaluationContext.GetSkeleton();
-	FValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
-	const FValueBundle& Input = InputRef->Get();
+	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
+	const FPoseValueBundle& Input = InputRef->Get();
 
 	if (Input.IsEmpty())
 	{

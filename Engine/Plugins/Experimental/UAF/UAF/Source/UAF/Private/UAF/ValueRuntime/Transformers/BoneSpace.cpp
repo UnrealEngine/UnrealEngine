@@ -2,12 +2,12 @@
 
 #include "UAF/ValueRuntime/Transformers/BoneSpace.h"
 
-#include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/PoseValueBundle.h"
 #include "UAF/Attributes/EngineAttributes.h"
 
 namespace UE::UAF::Transformers
 {
-	void FBoneSpace::LocalToComponent(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::LocalToComponent(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		checkf(InputValues.GetValueSpace().GetType() == EValueSpaceType::Local, TEXT("Input must be in local space"));
 		checkf(!InputValues.GetValueSpace().IsAdditive(), TEXT("Input space cannot be additive"));
@@ -21,7 +21,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(EValueSpaceType::Component));
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -52,7 +52,7 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FBoneSpace::ComponentToLocal(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::ComponentToLocal(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		checkf(InputValues.GetValueSpace().GetType() == EValueSpaceType::Component, TEXT("Input must be in component space"));
 		checkf(!InputValues.GetValueSpace().IsAdditive(), TEXT("Input space cannot be additive"));
@@ -66,7 +66,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(EValueSpaceType::Local));
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -97,7 +97,7 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FBoneSpace::LocalToMeshRotation(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::LocalToMeshRotation(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		const FValueSpace InputSpace = InputValues.GetValueSpace();
 		checkf(InputSpace.GetType() == EValueSpaceType::Local || InputSpace.GetType() == EValueSpaceType::Mixed, TEXT("Input must be in local or mixed space"));
@@ -116,7 +116,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(MixedSpaceFlags));
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -146,7 +146,7 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FBoneSpace::MeshRotationToLocal(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::MeshRotationToLocal(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		const FValueSpace InputSpace = InputValues.GetValueSpace();
 		EMixedSpaceFlags MixedSpaceFlags = InputSpace.GetMixedSpaceFlags();
@@ -174,7 +174,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(OutputSpace);
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -205,7 +205,7 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FBoneSpace::LocalToRootRotation(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::LocalToRootRotation(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		const FValueSpace InputSpace = InputValues.GetValueSpace();
 		checkf(InputSpace.GetType() == EValueSpaceType::Local || InputSpace.GetType() == EValueSpaceType::Mixed, TEXT("Input must be in local or mixed space"));
@@ -224,7 +224,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(MixedSpaceFlags));
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -256,7 +256,7 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FBoneSpace::RootRotationToLocal(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::RootRotationToLocal(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		const FValueSpace InputSpace = InputValues.GetValueSpace();
 		EMixedSpaceFlags MixedSpaceFlags = InputSpace.GetMixedSpaceFlags();
@@ -284,7 +284,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(OutputSpace);
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -317,7 +317,7 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FBoneSpace::LocalToMeshScale(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::LocalToMeshScale(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		const FValueSpace InputSpace = InputValues.GetValueSpace();
 		checkf(InputSpace.GetType() == EValueSpaceType::Local || InputSpace.GetType() == EValueSpaceType::Mixed, TEXT("Input must be in local or mixed space"));
@@ -335,7 +335,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(FValueSpace(MixedSpaceFlags));
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
@@ -366,7 +366,7 @@ namespace UE::UAF::Transformers
 		}
 	}
 
-	void FBoneSpace::MeshScaleToLocal(const FValueBundle& InputValues, FValueBundle& OutputValues)
+	void FBoneSpace::MeshScaleToLocal(const FPoseValueBundle& InputValues, FPoseValueBundle& OutputValues)
 	{
 		const FValueSpace InputSpace = InputValues.GetValueSpace();
 		EMixedSpaceFlags MixedSpaceFlags = InputSpace.GetMixedSpaceFlags();
@@ -394,7 +394,7 @@ namespace UE::UAF::Transformers
 		OutputValues.SetValueSpace(OutputSpace);
 
 		// Modify in place
-		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>());
+		TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = OutputValues.FindBoneTransforms();
 		if (BoneTransforms == nullptr)
 		{
 			// No bone transforms, nothing to convert
