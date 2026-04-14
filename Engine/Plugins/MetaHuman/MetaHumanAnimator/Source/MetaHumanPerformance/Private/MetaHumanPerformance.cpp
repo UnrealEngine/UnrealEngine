@@ -47,6 +47,7 @@
 #include "DNAUtils.h"
 #include "DNAReader.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "IControlRigEditorModule.h"
 #include "Sound/SoundWave.h"
 #include "EngineAnalytics.h"
 #include "Engine/AssetManager.h"
@@ -400,15 +401,18 @@ void UMetaHumanPerformance::SetProcessingRange(int32 InStartFrame, int32 InEndFr
 	}
 }
 
-void UMetaHumanPerformance::SetControlRigClass(TSubclassOf<UControlRig> InControlRigClass)
+void UMetaHumanPerformance::SetControlRigAssetReference(const FControlRigAssetStrongReference& InControlRigAssetReference)
 {
-	ControlRigClass = InControlRigClass;
-	if (!ControlRigClass)
+	ControlRigAssetReference = InControlRigAssetReference;
+	if (!ControlRigAssetReference.IsValid())
 	{
 		LoadDefaultControlRig();
 	}
 #if WITH_EDITOR
-	OnControlRigClassChangedDelegate.Broadcast(ControlRigClass);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	OnControlRigClassChangedDelegate.Broadcast(ControlRigAssetReference.GetBlueprintClass());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	OnControlRigAssetReferenceChangedDelegate.Broadcast(ControlRigAssetReference);
 #endif
 }
 
@@ -416,6 +420,16 @@ void UMetaHumanPerformance::SetDepthDistanceRange(float InMinDistance, float InM
 {
 	MaxDistance = FMath::Max(0.0f, InMaxDistance);
 	MinDistance = FMath::Clamp(InMinDistance, 0.0f, MaxDistance);
+}
+
+bool UMetaHumanPerformance::ShouldFilterControlRigAsset(const FAssetData& InAssetData)
+{
+	// Delegate to FControlRigClassFilter with inversion check enabled
+	constexpr bool bCheckSkeleton = false;
+	constexpr bool bCheckAnimatable = false;
+	constexpr bool bCheckInversion = true;
+	static FControlRigClassFilter Filter(bCheckSkeleton, bCheckAnimatable, bCheckInversion, nullptr);
+	return !Filter.MatchesFilter(InAssetData);
 }
 
 void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
@@ -436,7 +450,7 @@ void UMetaHumanPerformance::PostEditChangeProperty(FPropertyChangedEvent& InProp
 		const bool bStartFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, StartFrameToProcess);
 		const bool bEndFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, EndFrameToProcess);
 		const bool bRealtimeAudioChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bRealtimeAudio);
-		const bool bControlRigClassChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ControlRigClass);
+		const bool bControlRigClassChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ControlRigAssetReference);
 		const bool bDefaultSolverChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, DefaultSolver);
 		const bool bHeadMovementModeChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, HeadMovementMode);
 		const bool bAutoChooseHeadMovementReferenceFrameChanged = PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bAutoChooseHeadMovementReferenceFrame);
@@ -640,7 +654,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (bControlRigClassChanged)
 		{
-			SetControlRigClass(ControlRigClass);
+			if (!ControlRigAssetReference.IsValid())
+			{
+				LoadDefaultControlRig();
+			}
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			OnControlRigClassChangedDelegate.Broadcast(ControlRigAssetReference.GetBlueprintClass());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			OnControlRigAssetReferenceChangedDelegate.Broadcast(ControlRigAssetReference); 
 		}
 		else if (bDefaultSolverChanged)
 		{
@@ -732,9 +753,17 @@ void UMetaHumanPerformance::PostLoad()
 
 	if (ControlRig_DEPRECATED)
 	{
-		ControlRigClass = ControlRig_DEPRECATED->GetControlRigAssetReference().GetRigClass();
+		ControlRigAssetReference.Set(ControlRig_DEPRECATED->GetControlRigAssetReference().GetRigClass());
 		ControlRig_DEPRECATED = nullptr;
 	}
+
+#if WITH_EDITORONLY_DATA
+	if (ControlRigClass_DEPRECATED)
+	{
+		ControlRigAssetReference.Set(ControlRigClass_DEPRECATED);
+		ControlRigClass_DEPRECATED = nullptr;
+	}
+#endif
 
 	if (OverrideVisualizationMesh_DEPRECATED)
 	{
@@ -3138,22 +3167,12 @@ void UMetaHumanPerformance::LoadDefaultControlRig()
 {
 	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject)) // The compiler may not have been registered to handle the FaceboardControlRig blueprint class yet
 	{
-		if (ControlRigClass == nullptr)
+		if (!ControlRigAssetReference.IsValid())
 		{
 			const TSoftObjectPtr<UObject> FaceboardControlRigAsset = FMetaHumanCommonDataUtils::GetDefaultControlRigFromRegistry(FMetaHumanCommonDataUtils::GetAnimatorPluginFaceControlRigPath());
-			UObject* LoadedObject = FaceboardControlRigAsset.LoadSynchronous();
-			if (UControlRigBlueprint* CRBlueprint = Cast<UControlRigBlueprint>(LoadedObject))
+			if (UObject* LoadedObject = FaceboardControlRigAsset.LoadSynchronous())
 			{
-				ControlRigClass = CRBlueprint->GetControlRigAssetReference().GetRigClass();
-			}
-			// UEFN is going through this route
-			else if (UBlueprintGeneratedClass* CRBlueprintClass = Cast<UBlueprintGeneratedClass>(LoadedObject))
-			{
-				ControlRigClass = CRBlueprintClass;
-			}
-			else
-			{
-				UE_LOGF(LogMetaHumanPerformance, Warning, "Loaded object is not a UControlRigBlueprint: %ls", *GetNameSafe(ControlRigClass));
+				ControlRigAssetReference = FControlRigAssetStrongReference(LoadedObject);
 			}
 		}
 	}
