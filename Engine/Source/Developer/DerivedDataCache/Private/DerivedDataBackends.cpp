@@ -61,13 +61,17 @@ ILegacyCacheStore* CreateCacheStoreAsync(ICacheStoreOwner* Owner, ILegacyCacheSt
 ILegacyCacheStore* CreateCacheStoreHierarchy(ICacheStoreOwner*& OutOwner, TFunctionRef<void (IMemoryCacheStore*&)> MemoryCacheCreator);
 ILegacyCacheStore* CreateCacheStoreThrottle(ILegacyCacheStore* InnerCache, uint32 LatencyMS, uint32 MaxBytesPerSecond);
 ILegacyCacheStore* CreateCacheStoreVerify(ILegacyCacheStore* InnerCache, bool bPutOnError);
-ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner, ICacheStoreGraph* Graph, FString& OutPath, bool& OutRedirected);
-ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner);
+ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner* Owner);
+
+ILegacyCacheStore* CreateFileSystemCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
+ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
+ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
+ILegacyCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
+ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
+ILegacyCacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph);
+
 void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner);
 IPakFileCacheStore* CreatePakFileCacheStore(const TCHAR* Name, const TCHAR* Filename, bool bWriting, bool bCompressed, ICacheStoreOwner* Owner);
-ILegacyCacheStore* CreateS3CacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner& Owner);
-ILegacyCacheStore* CreateZenCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner);
-ILegacyCacheStore* TryCreateCacheStoreReplay(ILegacyCacheStore* InnerCache, ICacheStoreOwner* Owner);
 
 /**
  * This class is used to create a singleton that represents the derived data cache hierarchy and all of the wrappers necessary
@@ -188,23 +192,51 @@ private:
 			{
 				if (NodeType == TEXT("FileSystem"))
 				{
-					return ParseFileSystemCache(*StoreName, *Entry, InParsedNodes);
+					if (ILegacyCacheStore* CacheStore = CreateFileSystemCacheStore(*StoreName, *Entry, this, this))
+					{
+						InParsedNodes.Add(StoreName, CacheStore);
+						return true;
+					}
 				}
 				else if (NodeType == TEXT("Memory"))
 				{
-					return ParseMemoryCache(*StoreName, *Entry, InParsedNodes);
+					if (ILegacyCacheStore* CacheStore = CreateMemoryCacheStore(*StoreName, *Entry, this, this))
+					{
+						InParsedNodes.Add(StoreName, CacheStore);
+						return true;
+					}
 				}
-				else if (NodeType == TEXT("ReadPak"))
+				else if (NodeType == TEXT("ReadPak") || NodeType == TEXT("WritePak"))
 				{
-					return ParsePak(*StoreName, *Entry, /*bWriting*/ false, InParsedNodes);
-				}
-				else if (NodeType == TEXT("WritePak"))
-				{
-					return ParsePak(*StoreName, *Entry, /*bWriting*/ true, InParsedNodes);
+					if (IPakFileCacheStore* PakStore = static_cast<IPakFileCacheStore*>(CreatePakFileCacheStore(*StoreName, *Entry, this, this)))
+					{
+						FString PakFilename;
+						FParse::Value(*Entry, TEXT("Filename="), PakFilename);
+
+						if (PakStore->IsWritable())
+						{
+							if (WritePakCache)
+							{
+								UE_LOG(LogDerivedDataCache, Warning, TEXT("Unable to create %s pak cache because only one pak cache write node is supported."), *StoreName);
+								delete PakStore;
+								return false;
+							}
+							ReadPakFilename = PakFilename;
+							WritePakFilename = PakStore->GetFilename();
+							WritePakCache = PakStore;
+						}
+						else
+						{
+							ReadPakFilename = PakFilename;
+							ReadPakCache.Add(PakStore);
+						}
+						InParsedNodes.Add(StoreName, PakStore);
+						return true;
+					}
 				}
 				else if (NodeType == TEXT("S3"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, *this))
+					if (ILegacyCacheStore* CacheStore = CreateS3CacheStore(*StoreName, *Entry, this, this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -212,7 +244,7 @@ private:
 				}
 				else if (NodeType == TEXT("Cloud") || NodeType == TEXT("Http"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, this))
+					if (ILegacyCacheStore* CacheStore = CreateHttpCacheStore(*StoreName, *Entry, this, this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -220,7 +252,7 @@ private:
 				}
 				else if (NodeType == TEXT("Zen"))
 				{
-					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, this))
+					if (ILegacyCacheStore* CacheStore = CreateZenCacheStore(*StoreName, *Entry, this, this))
 					{
 						InParsedNodes.Add(StoreName, CacheStore);
 						return true;
@@ -230,62 +262,6 @@ private:
 		}
 
 		return false;
-	}
-
-	/**
-	 * Creates Read/write Pak file interface from ini settings
-	 *
-	 * @param NodeName Node name
-	 * @param Entry Node definition
-	 * @param bWriting true to create pak interface for writing
-	 * @return Pak file data backend interface instance or nullptr if unsuccessful
-	 */
-	bool ParsePak(const TCHAR* NodeName, const TCHAR* Entry, const bool bWriting, FParsedNodeMap& InParsedNodes)
-	{
-		ILegacyCacheStore* PakNode = nullptr;
-		FString PakFilename;
-		FParse::Value(Entry, TEXT("Filename="), PakFilename);
-		bool bCompressed = false;
-		FParse::Bool(Entry, TEXT("Compressed="), bCompressed);
-
-		if (PakFilename.IsEmpty())
-		{
-			UE_LOGF(LogDerivedDataCache, Log, "FDerivedDataBackendGraph: %ls pak cache Filename not found in *engine.ini, will not use a pak cache.", NodeName);
-			return false;
-		}
-
-		if (bWriting)
-		{
-			if (WritePakCache)
-			{
-				UE_LOGF(LogDerivedDataCache, Warning, "Unable to create %ls pak cache because only one pak cache write node is supported.", NodeName);
-				return false;
-			}
-
-			FGuid Temp = FGuid::NewGuid();
-			ReadPakFilename = PakFilename;
-			WritePakFilename = PakFilename + TEXT(".") + Temp.ToString();
-			WritePakCache = CreatePakFileCacheStore(NodeName, *WritePakFilename, /*bWriting*/ true, bCompressed, this);
-			PakNode = WritePakCache;
-			InParsedNodes.Add(NodeName, WritePakCache);
-			return true;
-		}
-		else
-		{
-			bool bReadPak = FPlatformFileManager::Get().GetPlatformFile().FileExists(*PakFilename);
-			if (!bReadPak)
-			{
-				UE_LOGF(LogDerivedDataCache, Log, "FDerivedDataBackendGraph: %ls pak cache file %ls not found, will not use a pak cache.", NodeName, *PakFilename);
-				return false;
-			}
-
-			IPakFileCacheStore* ReadPak = CreatePakFileCacheStore(NodeName, *PakFilename, /*bWriting*/ false, bCompressed, this);
-			ReadPakFilename = PakFilename;
-			PakNode = ReadPak;
-			ReadPakCache.Add(ReadPak);
-			InParsedNodes.Add(NodeName, ReadPak);
-			return true;
-		}
 	}
 
 	bool ParseGraph(FStringView GraphNameOrConfig, FParsedNodeMap& InParsedNodes)
@@ -321,53 +297,6 @@ private:
 			return false;
 		}
 
-		return true;
-	}
-
-	/**
-	 * Creates Filesystem data cache interface from ini settings.
-	 *
-	 * @param NodeName Node name.
-	 * @param Entry Node definition.
-	 * @return Filesystem data cache backend interface instance or nullptr if unsuccessful
-	 */
-	bool ParseFileSystemCache(const TCHAR* NodeName, const TCHAR* Config, FParsedNodeMap& InParsedNodes)
-	{
-		bool bRedirected = false;
-		FString Path;
-		if (ILegacyCacheStore* Store = CreateFileSystemCacheStore(NodeName, Config, *this, this, Path, bRedirected))
-		{
-			if (!bRedirected)
-			{
-				bUsingSharedDDC |= NodeName == TEXTVIEW("Shared");
-				Directories.AddUnique(Path);
-			}
-			InParsedNodes.Add(NodeName, Store);
-			return true;
-		}
-
-		return false;
-	}
-
-	/**
-	 * Creates Memory data cache interface from ini settings.
-	 *
-	 * @param NodeName Node name.
-	 * @param Entry Node definition.
-	 * @return Memory data cache backend interface instance or nullptr if unsuccessful
-	 */
-	bool ParseMemoryCache(const TCHAR* NodeName, const TCHAR* Entry, FParsedNodeMap& InParsedNodes)
-	{
-		FString Filename;
-		FParse::Value(Entry, TEXT("Filename="), Filename);
-		IMemoryCacheStore* Cache;
-		CreateMemoryCacheStore(Cache, NodeName, TEXT(""), this);
-		check(Cache);
-		InParsedNodes.Add(NodeName, Cache);
-		if (Filename.Len())
-		{
-			UE_LOGF(LogDerivedDataCache, Display, "Memory nodes that load from a file are deprecated. Please remove the filename from the cache configuration.");
-		}
 		return true;
 	}
 
@@ -476,16 +405,6 @@ private:
 		return bUsingSharedDDC;
 	}
 
-	virtual const TCHAR* GetGraphName() const override
-	{
-		return *ActiveGraphName;
-	}
-
-	virtual const TCHAR* GetDefaultGraphName() const override
-	{
-		return FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
-	}
-
 	virtual void AddToAsyncCompletionCounter(int32 Addend) override
 	{
 		verify(AddToAsyncTaskCounter(Addend) + Addend >= 0);
@@ -502,6 +421,16 @@ private:
 	}
 
 protected:
+	virtual const TCHAR* GetGraphName() const override
+	{
+		return *ActiveGraphName;
+	}
+
+	virtual const TCHAR* GetDefaultGraphName() const final
+	{
+		return FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
+	}
+
 	virtual ILegacyCacheStore* MountPakFile(const TCHAR* PakFilename) override
 	{
 		// Assumptions: there's at least one read-only pak backend in the hierarchy
@@ -860,8 +789,7 @@ public:
 				CandidateGraphs.Add(LegacyDefaultGraphName);
 			}
 
-			const TCHAR* const DefaultGraphName = FApp::IsEngineInstalled() ? TEXT("Installed") : TEXT("Default");
-			CandidateGraphs.Add(DefaultGraphName);
+			CandidateGraphs.Add(GetDefaultGraphName());
 		}
 
 		// Construct candidate graphs in the order they were added until one is valid.

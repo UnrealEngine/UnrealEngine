@@ -738,4 +738,11 @@ void CreateMemoryCacheStore(IMemoryCacheStore*& OutCache, const TCHAR* Name, con
 	new FMemoryCacheStore(OutCache, Name, Config, Owner);
 }
 
+ILegacyCacheStore* CreateMemoryCacheStore(const TCHAR* Name, const TCHAR* Config, ICacheStoreOwner* Owner, ICacheStoreGraph* Graph)
+{
+	IMemoryCacheStore* Cache = nullptr;
+	CreateMemoryCacheStore(Cache, Name, Config, Owner);
+	return Cache;
+}
+
 } // UE::DerivedData
