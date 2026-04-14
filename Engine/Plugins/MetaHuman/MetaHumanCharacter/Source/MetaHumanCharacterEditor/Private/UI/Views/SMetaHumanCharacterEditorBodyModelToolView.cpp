@@ -248,7 +248,10 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 	FProperty* ParametersRangeMultiplierProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, ParametersRangeMultiplier));
 	FProperty* DeltaProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, BodyDelta));
 
-	TSharedRef<SWidget> ParametersRangeMultiplierWidget = CreatePropertySpinBoxWidget(ParametersRangeMultiplierProperty->GetDisplayNameText(), ParametersRangeMultiplierProperty, ParametricBodyProperties);
+	const void* ParametricBodyPropertiesDefault = ParametricBodyProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterParametricBodyProperties>();
+	const void* BodyParameterPropertiesDefault = BodyParameterProperties->GetClass()->GetDefaultObject<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>();
+
+	TSharedRef<SWidget> ParametersRangeMultiplierWidget = CreatePropertySpinBoxWidget(ParametersRangeMultiplierProperty->GetDisplayNameText(), ParametersRangeMultiplierProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault);
 	ParametersRangeMultiplierWidget->SetEnabled(TAttribute<bool>::CreateLambda([ParametricBodyProperties]()
 		{
 			return ParametricBodyProperties && ParametricBodyProperties->bUnlockBodyRanges;
@@ -391,17 +394,17 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				[
-					CreatePropertyCheckBoxWidget(ShowMeasurementsProperty->GetDisplayNameText(), ShowMeasurementsProperty, ParametricBodyProperties)
+					CreatePropertyCheckBoxWidget(ShowMeasurementsProperty->GetDisplayNameText(), ShowMeasurementsProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault)
 				]
 
 				+ SVerticalBox::Slot()
 				[
-					CreatePropertyCheckBoxWidget(ScaleMeasurementRangesWithHeightProperty->GetDisplayNameText(), ScaleMeasurementRangesWithHeightProperty, ParametricBodyProperties)
+					CreatePropertyCheckBoxWidget(ScaleMeasurementRangesWithHeightProperty->GetDisplayNameText(), ScaleMeasurementRangesWithHeightProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault)
 				]
 
 				+ SVerticalBox::Slot()
 				[
-					CreatePropertyCheckBoxWidget(UnlockBodyRangesProperty->GetDisplayNameText(), UnlockBodyRangesProperty, ParametricBodyProperties)
+					CreatePropertyCheckBoxWidget(UnlockBodyRangesProperty->GetDisplayNameText(), UnlockBodyRangesProperty, ParametricBodyProperties, ParametricBodyPropertiesDefault)
 				]
 
 				+ SVerticalBox::Slot()
@@ -412,7 +415,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					CreatePropertySpinBoxWidget(DeltaProperty->GetDisplayNameText(), DeltaProperty, BodyParameterProperties)
+					CreatePropertySpinBoxWidget(DeltaProperty->GetDisplayNameText(), DeltaProperty, BodyParameterProperties, BodyParameterPropertiesDefault)
 				]
 
 				+ SVerticalBox::Slot()

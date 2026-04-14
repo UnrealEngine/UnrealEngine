@@ -71,16 +71,16 @@ public:
 	TSoftObjectPtr<UObject> CombinedMesh;
 	
 	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
-	TSoftObjectPtr<UObject> BodyMesh;
+	TSoftObjectPtr<UObject> HeadMesh;
 	
 	UPROPERTY(EditAnywhere, Category = "Import Meshes", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
-	TSoftObjectPtr<UObject> HeadMesh;
+	TSoftObjectPtr<UObject> BodyMesh;
 	
 	UPROPERTY(EditAnywhere, Category = "Visualization")
 	bool bShowKeyPoints = true;
 	
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
-	FVector MeshOffset = {0.0, 0.0, 0.0};
+	FVector MeshOffset = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | Custom Mesh")
 	bool bUseGrayMaterialOnMesh = true;
@@ -103,14 +103,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MeshOpacity = 1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
-	FLinearColor MeshColor = FLinearColor(0.25f, 0.325f, 1.0f, 1.0f);
+	UPROPERTY(EditAnywhere, DisplayName = "Matcap Color", Category = "Visualization | Custom Mesh")
+	FLinearColor MeshColor = FLinearColor(0.f, 1.f, 1.f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float BodyDelta = 1.0f;
 	
-	UPROPERTY(EditAnywhere, Category = "Face Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float FaceDelta = 1.0f;
+	UPROPERTY(EditAnywhere, Category = "Head Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float HeadDelta = 1.0f;
 	
 	UPROPERTY(EditAnywhere, Category = "Advanced")
 	FBodyConformSolveSettings BodySolveSettings;
@@ -124,8 +124,8 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Guides Texture", Category = "Visualization | MetaHuman")
 	bool bUseGuidesTextureOnMetaHuman = true;
 
-	UPROPERTY(EditAnywhere, DisplayName = "Mesh Color", Category = "Visualization | MetaHuman")
-	FLinearColor MetaHumanMeshColor = FLinearColor(0.045, 0.045, 0.045, 1);
+	UPROPERTY(EditAnywhere, DisplayName = "Matcap Color", Category = "Visualization | MetaHuman")
+	FLinearColor MetaHumanMeshColor = FLinearColor(1.f, 0.f, 0.5f, 1.f);
 
 	UPROPERTY(EditAnywhere, DisplayName = "Opacity", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MetaHumanOpacity = 1.0f;
@@ -148,12 +148,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Key Points")
 	bool bShowPresetKeyPoints = false;
 
-
-	UPROPERTY(EditAnywhere, DisplayName = "Custom Mesh KeyPoint Color", Category = "Key Points")
+	UPROPERTY(EditAnywhere, DisplayName = "Custom Mesh Key Points Color", Category = "Key Points")
 	FLinearColor CustomKeyPointsColor = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, DisplayName = "MetaHuman KeyPoint Color", Category = "Key Points")
-	FLinearColor MHKeyPointsColor = FLinearColor(0.451f, 0.745f, 0.980f, 1.0f);
+	UPROPERTY(EditAnywhere, DisplayName = "MetaHuman Key Points Color", Category = "Key Points")
+	FLinearColor MHKeyPointsColor = FLinearColor(0.f, 1.f, 1.f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category = "Key Points", meta = (UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0", ClampMax = "5.0"))
 	float KeyPointsScale = 1.0f;

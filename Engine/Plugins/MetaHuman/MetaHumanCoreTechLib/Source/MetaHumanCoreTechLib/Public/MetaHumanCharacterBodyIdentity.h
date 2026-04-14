@@ -37,12 +37,16 @@ struct FConformBodyParams
 {
 	GENERATED_BODY()
 
+	// True to blend the neck joint to the body
+	UPROPERTY(EditAnywhere, Category = "Import")
+	bool bBlendNeckToBody = true;
+
 	/** When disabled, will import core joints only. When enabled, will import core joints and helper joints */
-	UPROPERTY(EditAnywhere, Category = "Import Joints")
+	UPROPERTY(EditAnywhere, Category = "Import")
 	bool bImportHelperJoints = true;
 
 	/** Gives much better conform if the target is already posed in meta human A-pose */
-	UPROPERTY(EditAnywhere, Category = "Conform", DisplayName = "Target mesh is in Metahuman A-pose")
+	UPROPERTY(EditAnywhere, Category = "Conform", DisplayName = "Target Mesh is in Metahuman A-pose")
 	bool bTargetIsInMetaHumanAPose = true;
 
 	/** Estimate joints volumetrically from mesh vertices */

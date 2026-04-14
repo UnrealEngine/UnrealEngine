@@ -103,6 +103,10 @@ class UMetaHumanCharacterImportFromDNAProperties : public UMetaHumanCharacterImp
 
 public:
 
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
+
 	UPROPERTY(EditAnywhere, Category = "Load DNA Assets", DisplayName = "DNA Head", meta = (FilePathFilter = "DNA file (*.dna)|*.dna"))
 	FFilePath DNAHead;
 
@@ -120,6 +124,15 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Body Options")
 	bool bReplaceBodyJoints = true;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAlignScale = true;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAlignRotation = true;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAlignTranslation = true;
 
 public:
 	//~Begin UMetaHumanCharacterImportSubToolBase interface
@@ -170,6 +183,10 @@ class UMetaHumanCharacterImportFromTemplateProperties : public UMetaHumanCharact
 
 public:
 
+	//~Begin UObject Interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~End UObject Interface
+
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> HeadMesh;
 
@@ -186,7 +203,7 @@ public:
 	TSoftObjectPtr<UObject> TeethMesh;
 
 	UPROPERTY(EditAnywhere, Category = "Asset")
-	bool bMatchVerticesByUVs = false;
+	bool bMatchVerticesByUVs = true;
 
 	UPROPERTY(EditAnywhere, Category = "Options", meta = (ShowOnlyInnerProperties))
 	FImportFromTemplateParams ImportOptions;
@@ -199,6 +216,15 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Options")
 	bool bReplaceBodyJoints = true;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAlignScale = true;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAlignRotation = true;
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bAlignTranslation = true;
 
 public:
 

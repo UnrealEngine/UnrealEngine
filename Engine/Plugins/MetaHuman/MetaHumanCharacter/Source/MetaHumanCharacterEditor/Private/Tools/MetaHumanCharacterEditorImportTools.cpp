@@ -279,9 +279,41 @@ void UMetaHumanCharacterImportSubToolBase::DisplayConformError(const FText& Erro
 	FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, false);
 }
 
+void UMetaHumanCharacterImportFromDNAProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromDNAProperties, bAlignScale) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromDNAProperties, bAlignRotation) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromDNAProperties, bAlignTranslation))
+	{
+		EAlignmentOptions AlignmentOptions = EAlignmentOptions::None;
+		if (bAlignScale && bAlignRotation && bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
+		}
+		else if (bAlignRotation && bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::RotationTranslation;
+		}
+		else if (bAlignScale && bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::ScalingTranslation;
+		}
+		else if (bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::Translation;
+		}
+
+		ImportOptions.AlignmentOptions = AlignmentOptions;
+	}
+}
+
 bool UMetaHumanCharacterImportFromDNAProperties::CanImportMesh() const
 {
-	return !DNAHead.FilePath.IsEmpty() || !DNABody.FilePath.IsEmpty();
+	return !DNABody.FilePath.IsEmpty() && !ImportOptions.bImportWholeRig;
 }
 
 void UMetaHumanCharacterImportFromDNAProperties::ImportMesh()
@@ -442,7 +474,7 @@ void UMetaHumanCharacterImportFromDNAProperties::Conform()
 
 bool UMetaHumanCharacterImportFromDNAProperties::CanImportJoints() const
 {
-	return !DNABody.FilePath.IsEmpty();
+	return !DNABody.FilePath.IsEmpty() && !ImportOptions.bImportWholeRig;
 }
 
 void UMetaHumanCharacterImportFromDNAProperties::ImportJoints()
@@ -653,6 +685,38 @@ void UMetaHumanCharacterImportFromIdentityProperties::ImportMesh()
 		DisplayConformError(ErrorMessageText);
 	}
 
+}
+
+void UMetaHumanCharacterImportFromTemplateProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromTemplateProperties, bAlignScale) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromTemplateProperties, bAlignRotation) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterImportFromTemplateProperties, bAlignTranslation))
+	{
+		EAlignmentOptions AlignmentOptions = EAlignmentOptions::None;
+		if (bAlignScale && bAlignRotation && bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
+		}
+		else if (bAlignRotation && bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::RotationTranslation;
+		}
+		else if (bAlignScale && bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::ScalingTranslation;
+		}
+		else if (bAlignTranslation)
+		{
+			AlignmentOptions = EAlignmentOptions::Translation;
+		}
+
+		ImportOptions.AlignmentOptions = AlignmentOptions;
+	}
 }
 
 bool UMetaHumanCharacterImportFromTemplateProperties::CanImportMesh() const

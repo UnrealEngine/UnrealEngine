@@ -58,6 +58,9 @@ private:
 	/** Creates the section widget for showing the Facial Tracking properties */
 	TSharedRef<SWidget> CreateMeshImportFacialTrackingSection();
 
+	/** Creates the section widget for showing the Refinement Delta properties */
+	TSharedRef<SWidget> CreateMeshImportRefinementDeltaSection();
+
 	/** Creates the section widget for showing the Advanced properties */
 	TSharedRef<SWidget> CreateMeshImportAdvancedSection();
 
