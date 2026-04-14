@@ -7,6 +7,26 @@
 #include "Modules/ModuleManager.h"
 #include "IAutomationControllerManager.h"
 
+struct FAutomationExecutionEntry;
+
+/**
+ * Emit test results in the format Gauntlet's AutomationLogParser expects.
+ * Shares the file-scoped format #defines with ReportAutomationResult in
+ * AutomationControllerManager.cpp. Both call sites use the same defines
+ * but are not yet consolidated into a single code path.
+ *
+ * TODO: Refactor ReportAutomationResult to call these functions, making
+ * them the single entry point for Gauntlet protocol emission.
+ */
+struct FAutomationResultEmitter
+{
+	AUTOMATIONCONTROLLER_API static void EmitTestStarted(const FString& Name, const FString& Path);
+	AUTOMATIONCONTROLLER_API static void EmitTestCompleted(const FString& State, const FString& Name, const FString& Path);
+	AUTOMATIONCONTROLLER_API static void EmitBeginEvents(const FString& Path);
+	AUTOMATIONCONTROLLER_API static void EmitEndEvents(const FString& Path);
+	AUTOMATIONCONTROLLER_API static void EmitEntry(const FAutomationExecutionEntry& Entry);
+};
+
 /**
  * Interface for AutomationController modules.
  */
