@@ -281,9 +281,9 @@ void ExportDebugViewPS(
 			else if (DebugViewMode == DEBUG_VIEW_LWC_COMPLEXITY)
 			{
 				float3 NormalizedComplexity;
-				if (MaterialDebugViewInfo.InstructionCountCS != 0u)
+				if (MaterialDebugViewInfo.LWCComplexityCS != 0u)
 				{
-					NormalizedComplexity = float3(MaterialDebugViewInfo.InstructionCountCS, MaterialDebugViewInfo.InstructionCountCS, 0) * InvShaderBudget;
+					NormalizedComplexity = float3(MaterialDebugViewInfo.LWCComplexityCS, MaterialDebugViewInfo.LWCComplexityCS, 0) * InvShaderBudget;
 				}
 				else
 				{
