@@ -3410,16 +3410,24 @@ namespace EpicGames.Perforce
 		/// <param name="fileSpecs">List of file specifications to query</param>
 		/// <param name="cancellationToken">Token used to cancel the operation</param>
 		/// <returns>List of response objects</returns>
+		/// <see href="https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/p4_sizes.html"/>
 		public static async Task<PerforceResponseList<SizesRecord>> TrySizesAsync(this IPerforceConnection connection, SizesOptions options, int maxLines, FileSpecList fileSpecs, CancellationToken cancellationToken = default)
 		{
 			List<string> arguments = [];
-			if ((options & SizesOptions.AllRevisions) != 0)
+			// Put the sub-mode arguments first, per the p4 docs.
+			// nb. Not all options are valid together, but we let p4 validate this rather than duplicating the logic.
+			if ((options & SizesOptions.FileSizeAsExpectedInTheWorkspace) != 0)
 			{
-				arguments.Add("-a");
+				arguments.Add("-C");
 			}
 			if ((options & SizesOptions.LimitToArchiveDepots) != 0)
 			{
 				arguments.Add("-A");
+			}
+
+			if ((options & SizesOptions.AllRevisions) != 0)
+			{
+				arguments.Add("-a");
 			}
 			if ((options & SizesOptions.CalculateSum) != 0)
 			{

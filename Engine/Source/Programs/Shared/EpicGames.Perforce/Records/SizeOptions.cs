@@ -7,6 +7,7 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Options for the sizes command
 	/// </summary>
+	/// <see href="https://help.perforce.com/helix-core/server-apps/cmdref/current/Content/CmdRef/p4_sizes.html"/>
 	[Flags]
 	public enum SizesOptions
 	{
@@ -39,5 +40,11 @@ namespace EpicGames.Perforce
 		/// When calculating size information, exclude lazy copies.
 		/// </summary>
 		ExcludeLazyCopies = 16,
+
+		/// <summary>
+		/// Reports the file size as expected in the workspace, defaulting to the client's environment, accounting for line-endings,
+		/// charset conversion of unicode/utf8/utf16 filetypes (including the BOM for utf8 type files) and keyword expansion for +k type files.
+		/// </summary>
+		FileSizeAsExpectedInTheWorkspace = 32,
 	}
 }
