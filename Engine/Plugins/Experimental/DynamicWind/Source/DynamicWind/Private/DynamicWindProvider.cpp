@@ -245,10 +245,11 @@ void FDynamicWindTransformProvider::RegisterProxy(const FSkinningSceneExtensionP
 	const FBoxSphereBounds Bounds = SkeletalMesh->GetBounds();
 
 	SkeletonEntry.UserDataHash = UserDataHash;
-	SkeletonEntry.Data.MaxSimulationGroupIndex = uint32(FMath::Max(Data->SimulationGroups.Num() - 1, 0));
+	SkeletonEntry.Data.PackedSimGroupAndGroundCover = 0;
+	SetMaxSimulationGroupIndex(SkeletonEntry.Data, uint32(FMath::Max(Data->SimulationGroups.Num() - 1, 0)));
+	SetIsGroundCover(SkeletonEntry.Data, Data->bIsGroundCover ? 1u : 0u);
 	SkeletonEntry.Data.SkeletonHeight = Bounds.BoxExtent.Z + Bounds.Origin.Z;
 	SkeletonEntry.Data.GustAttenuation = Data->GustAttenuation;
-	SkeletonEntry.Data.bIsGroundCover = Data->bIsGroundCover;
 
 	TArrayView<FDynamicWindBoneData> BoneData = BoneDataUploader->AddMultiple_GetRef(SkeletonEntry.Data.BoneDataOffset, NumBonesInSkeleton);
 	for (uint32 BoneIndex = 0; BoneIndex < NumBonesInSkeleton; ++BoneIndex)
@@ -396,13 +397,16 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 					for (uint32 BlockIndex = 0; BlockIndex < FullBlockCount; ++BlockIndex)
 					{
-						BlockHeaders[BlockWrite].SkeletonDataIndex = SkeletonId.AsInteger(); // NOTE: Can be INDEX_NONE
-						BlockHeaders[BlockWrite].BlockDstTransformOffset = DstTransformOffset;
-						BlockHeaders[BlockWrite].BlockNumBones = BonesPerGroup;
-						BlockHeaders[BlockWrite].BlockBoneOffset = BoneOffset;
-						BlockHeaders[BlockWrite].BlockDirectionalityIndex = DirectionalityIndex;
-						BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
-						BlockHeaders[BlockWrite].BoneMapBufferOffset = BoneMapBufferOffset;
+						FDynamicWindBlockHeader& Header = BlockHeaders[BlockWrite];
+						Header.SkeletonDataIndex = SkeletonId.AsInteger(); // NOTE: Can be INDEX_NONE
+						Header.BlockDstTransformOffset = DstTransformOffset;
+						Header.PackedNumBonesAndOffset = 0;
+						SetBlockNumBones(Header, BonesPerGroup);
+						SetBlockBoneOffset(Header, BoneOffset);
+						Header.PackedDirectionalityAndTransformCount = 0;
+						SetBlockDirectionalityIndex(Header, DirectionalityIndex);
+						SetTotalTransformCount(Header, TransformCount);
+						Header.BoneMapBufferOffset = BoneMapBufferOffset;
 						
 						BoneOffset += BonesPerGroup;
 						DstTransformOffset += (BonesPerGroup * sizeof(FCompressedBoneTransform));
@@ -411,13 +415,16 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 
 					if (PartialTransformCount > 0)
 					{
-						BlockHeaders[BlockWrite].SkeletonDataIndex = SkeletonId.AsInteger(); // NOTE: Can be INDEX_NONE
-						BlockHeaders[BlockWrite].BlockDstTransformOffset = DstTransformOffset;
-						BlockHeaders[BlockWrite].BlockNumBones = PartialTransformCount;
-						BlockHeaders[BlockWrite].BlockBoneOffset = BoneOffset;
-						BlockHeaders[BlockWrite].BlockDirectionalityIndex = DirectionalityIndex;
-						BlockHeaders[BlockWrite].TotalTransformCount = TransformCount;
-						BlockHeaders[BlockWrite].BoneMapBufferOffset = BoneMapBufferOffset;
+						FDynamicWindBlockHeader& Header = BlockHeaders[BlockWrite];
+						Header.SkeletonDataIndex = SkeletonId.AsInteger(); // NOTE: Can be INDEX_NONE
+						Header.BlockDstTransformOffset = DstTransformOffset;
+						Header.PackedNumBonesAndOffset = 0;
+						SetBlockNumBones(Header, PartialTransformCount);
+						SetBlockBoneOffset(Header, BoneOffset);
+						Header.PackedDirectionalityAndTransformCount = 0;
+						SetBlockDirectionalityIndex(Header, DirectionalityIndex);
+						SetTotalTransformCount(Header, TransformCount);
+						Header.BoneMapBufferOffset = BoneMapBufferOffset;
 
 						BoneOffset += PartialTransformCount;
 						DstTransformOffset += (PartialTransformCount * sizeof(FCompressedBoneTransform));
