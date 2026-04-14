@@ -3,27 +3,12 @@
 #include "FX/SlateFXSubsystem.h"
 
 #include "Engine/Engine.h"
-#include "Engine/EngineTypes.h"
-#include "Engine/GameInstance.h"
+#include "FX/SlatePostBufferBlur.h"
+#include "FX/SlateRHIPostBufferBlur.h"
 #include "FX/SlateRHIPostBufferProcessor.h"
 #include "SlateRHIRendererSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SlateFXSubsystem)
-
-USlateRHIPostBufferProcessor* USlateFXSubsystem::GetPostProcessor(ESlatePostRT InSlatePostBufferBit)
-{
-	USlateRHIPostBufferProcessor* Result = nullptr;
-
-	if (GEngine)
-	{
-		if (USlateFXSubsystem* SlateFXSubsystem = GEngine->GetEngineSubsystem<USlateFXSubsystem>())
-		{
-			Result = SlateFXSubsystem->GetSlatePostProcessor(InSlatePostBufferBit);
-		}
-	}
-
-	return Result;
-}
 
 TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::GetPostProcessorProxy(ESlatePostRT InSlatePostBufferBit)
 {
@@ -48,33 +33,6 @@ void USlateFXSubsystem::BeginDestroy()
 	Super::BeginDestroy();
 }
 
-bool USlateFXSubsystem::ShouldCreateSubsystem(UObject* Outer) const
-{
-	TArray<UClass*> ChildClasses;
-	GetDerivedClasses(GetClass(), ChildClasses, false);
-
-	// Only create an instance if there is no override implementation defined elsewhere
-	return ChildClasses.Num() == 0;
-}
-
-void USlateFXSubsystem::Initialize(FSubsystemCollectionBase& Collection)
-{
-	Super::Initialize(Collection);
-
-	FWorldDelegates::OnPreWorldInitialization.AddUObject(this, &USlateFXSubsystem::OnPreWorldInitialization);
-	FWorldDelegates::OnPostWorldCleanup.AddUObject(this, &USlateFXSubsystem::OnPostWorldCleanup);
-}
-
-void USlateFXSubsystem::Deinitialize()
-{
-	SlatePostBufferProcessors.Empty();
-
-	FWorldDelegates::OnPreWorldInitialization.RemoveAll(this);
-	FWorldDelegates::OnPostWorldCleanup.RemoveAll(this);
-
-	Super::Deinitialize();
-}
-
 TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::GetSlatePostProcessorProxy(ESlatePostRT InPostBufferBit)
 {
 	if (TSharedPtr<FSlateRHIPostBufferProcessorProxy>* ProcessorProxy = SlatePostBufferProcessorProxies.Find(InPostBufferBit))
@@ -85,24 +43,33 @@ TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::GetSlatePostPro
 	return nullptr;
 }
 
-USlateRHIPostBufferProcessor* USlateFXSubsystem::GetSlatePostProcessor(ESlatePostRT InPostBufferBit)
+USlatePostBufferProcessor* USlateFXSubsystem::GetSlatePostProcessor(ESlatePostRT InPostBufferBit)
 {
-	if (TObjectPtr<USlateRHIPostBufferProcessor>* Processor = SlatePostBufferProcessors.Find(InPostBufferBit))
-	{
-		return *Processor;
-	}
-
-	return nullptr;
+	return Super::GetSlatePostProcessor(InPostBufferBit);
 }
 
-void USlateFXSubsystem::OnPreWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS)
+TSharedPtr<FSlateRHIPostBufferProcessorProxy> USlateFXSubsystem::CreatePostBufferProcessorProxy(TSubclassOf<USlatePostBufferProcessor> PostProcessorClass)
 {
-	if (World && World->WorldType == EWorldType::EditorPreview)
+	if (PostProcessorClass)
 	{
-		return;
+		if (PostProcessorClass->IsChildOf(USlatePostBufferBlur::StaticClass()))
+		{
+			return MakeShared<FSlatePostBufferBlurProxy>();
+		}
+		//Add other processor proxy here.
+
+		UE_LOGF(LogSlate, Warning, "Failed to create FSlateRHIPostBufferProcessorProxy for USlatePostBufferProcessor %ls", *(PostProcessorClass.Get()->GetName()));
+	}
+	else
+	{
+		UE_LOGF(LogSlate, Warning, "Failed to create FSlateRHIPostBufferProcessorProxy for an invalid USlatePostBufferProcessor");
 	}
 
-	SlatePostBufferProcessors.Empty();
+	return TSharedPtr<FSlateRHIPostBufferProcessorProxy>();
+}
+
+void USlateFXSubsystem::OnInitProcessors()
+{
 	SlatePostBufferProcessorProxies.Empty();
 
 	if (const USlateRHIRendererSettings* SlateRendererSettings = USlateRHIRendererSettings::Get())
@@ -112,25 +79,24 @@ void USlateFXSubsystem::OnPreWorldInitialization(UWorld* World, const UWorld::In
 			const FSlatePostSettings& PostSetting = SlateRendererSettings->GetSlatePostSetting(SlatePostBufferBit);
 			if (PostSetting.bEnabled && PostSetting.PostProcessorClass)
 			{
-				if (TObjectPtr<USlateRHIPostBufferProcessor> BufferProcessor = NewObject<USlateRHIPostBufferProcessor>(this, PostSetting.PostProcessorClass))
+				if (TObjectPtr<USlatePostBufferProcessor> BufferProcessor = NewObject<USlatePostBufferProcessor>(this, PostSetting.PostProcessorClass))
 				{
-					TSharedPtr<FSlateRHIPostBufferProcessorProxy> PostProcessorProxy = BufferProcessor->GetRenderThreadProxy();
-					SlatePostBufferProcessors.Add(SlatePostBufferBit, BufferProcessor);
-					SlatePostBufferProcessorProxies.Add(SlatePostBufferBit, PostProcessorProxy);
-					PostProcessorProxy->OnUpdateValuesRenderThread();
+					TSharedPtr<FSlateRHIPostBufferProcessorProxy> PostProcessorProxy = CreatePostBufferProcessorProxy(PostSetting.PostProcessorClass);
+					if (ensure(PostProcessorProxy))
+					{
+						BufferProcessor->SetRenderThreadProxy(PostProcessorProxy);
+						PostProcessorProxy->SetOwningProcessorObject(BufferProcessor);
+						SlatePostBufferProcessors.Add(SlatePostBufferBit, BufferProcessor);
+						SlatePostBufferProcessorProxies.Add(SlatePostBufferBit, PostProcessorProxy);
+						PostProcessorProxy->OnUpdateValuesRenderThread();
+					}
 				}
 			}
 		}
 	}
 }
 
-void USlateFXSubsystem::OnPostWorldCleanup(UWorld* World, bool SessionEnded, bool bCleanupResources)
+void USlateFXSubsystem::OnCleanupProcessors()
 {
-	if (World && World->WorldType == EWorldType::EditorPreview)
-	{
-		return;
-	}
-
-	SlatePostBufferProcessors.Empty();
 	SlatePostBufferProcessorProxies.Empty();
 }

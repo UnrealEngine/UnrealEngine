@@ -3,7 +3,6 @@
 #pragma once
 
 #include "FX/SlateRHIPostBufferProcessor.h"
-#include "SlatePostBufferBlur.generated.h"
 
 #define UE_API SLATERHIRENDERER_API
 
@@ -36,33 +35,6 @@ protected:
 
 	/** Fence to allow for us to queue only one update per draw command from the gamethread */
 	FRenderCommandFence ParamUpdateFence;
-};
-
-/**
- * Slate Post Buffer Processor that performs a simple gaussian blur to the backbuffer
- * 
- * Create a new asset deriving from this class to use / modify settings.
- */
-UCLASS(MinimalAPI, Abstract, Blueprintable, CollapseCategories)
-class USlatePostBufferBlur : public USlateRHIPostBufferProcessor
-{
-	GENERATED_BODY()
-
-public:
-
-	UPROPERTY(interp, BlueprintReadWrite, Category = "GaussianBlur")
-	float GaussianBlurStrength = 10;
-
-public:
-
-	UE_API USlatePostBufferBlur();
-	UE_API virtual ~USlatePostBufferBlur() override;
-
-	UE_API virtual TSharedPtr<FSlateRHIPostBufferProcessorProxy> GetRenderThreadProxy();
-
-private:
-
-	TSharedPtr<FSlateRHIPostBufferProcessorProxy> RenderThreadProxy;
 };
 
 #undef UE_API
