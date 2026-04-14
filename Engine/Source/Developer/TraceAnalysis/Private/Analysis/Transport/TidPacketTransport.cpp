@@ -232,7 +232,10 @@ FTidPacketTransport::ETransportResult FTidPacketTransport::Update()
 
 	Threads.RemoveAll([] (const FThreadStream& Thread)
 	{
-		return (Thread.ThreadId < (uint32)FTidPacketTransport::EThreadStreamIndex::RealThreadsStart) ? false : Thread.Buffer.IsEmpty();
+		return Thread.ThreadId != ETransportTid::Events &&
+				Thread.ThreadId != ETransportTid::Importants &&
+				Thread.ThreadId != ETransportTid::PseudoImportants &&
+				Thread.Buffer.IsEmpty();
 	});
 
 #if UE_TRACE_ANALYSIS_DEBUG
