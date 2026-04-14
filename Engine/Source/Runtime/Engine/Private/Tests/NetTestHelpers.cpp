@@ -247,6 +247,7 @@ void FTestWorldInstance::Shutdown()
 
 	if (World)
 	{
+		TGuardConsoleVariable<bool> CVarOverrideRPCSendWarnings(TEXT("net.Iris.EnableRPCSendWarnings"), false);
 		World->EndPlay(EEndPlayReason::EndPlayInEditor);
 	}
 
