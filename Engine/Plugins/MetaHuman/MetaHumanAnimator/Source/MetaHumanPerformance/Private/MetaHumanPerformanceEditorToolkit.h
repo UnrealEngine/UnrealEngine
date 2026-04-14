@@ -7,6 +7,7 @@
 
 #include "UI/MetaHumanPerformanceControlRigViewportManager.h"
 #include "MetaHumanBodyTrackerInterface.h"
+#include "ControlRigAssetReference.h"
 
 #include "Styling/SlateBrush.h"
 #include "Pipeline/PipelineData.h"
@@ -93,7 +94,7 @@ private:
 	void HandleSourceDataChanged(class UFootageCaptureData* InFootageCaptureData, class USoundWave* InAudio, bool bInResetRanges);
 	void HandleIdentityChanged(class UMetaHumanIdentity* InIdentity);
 	void HandleVisualizeObjectChanged(class UObject* InVisualizeObject);
-	void HandleControlRigClassChanged(TSubclassOf<class UControlRig> InControlRigClass);
+	void HandleControlRigAssetReferenceChanged(const FControlRigAssetStrongReference& InControlRigAssetReference);
 	void HandleHeadMovementModeChanged(EPerformanceHeadMovementMode InHeadMovementMode);
 	void HandleHeadMovementReferenceFrameChanged(bool bInAutoChooseHeadMovementReferenceFrame, uint32 InHeadMovementReferenceFrame);
 	void HandleNeutralPoseCalibrationChanged();
