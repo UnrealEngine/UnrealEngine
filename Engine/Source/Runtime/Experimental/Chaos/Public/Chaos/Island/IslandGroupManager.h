@@ -162,8 +162,23 @@ namespace Chaos
 			CHAOS_API void SolveParallelTasks(const FReal Dt);
 
 			CHAOS_API void BuildGatherBatches(TArray<FIslandGroupRange>& BodyRanges, TArray<FIslandGroupRange>& ConstraintRanges);
-			CHAOS_API void SolveGroupConstraints(const int32 GroupIndex, const FReal Dt);
 
+			CHAOS_API void SolveGroupConstraintsSerial(const int32 GroupIndex, const FReal Dt);
+			CHAOS_API void SolveGroupConstraintsParallelCalledFromTask(const int32 GroupIndex, const FReal Dt);
+			CHAOS_API void SolveGroupConstraintsParallelNotCalledFromTask(const int32 GroupIndex, const FReal Dt);
+
+			CHAOS_API void SolveGroupConstraintsCalledFromTask(const int32 GroupIndex, const FReal Dt);
+			CHAOS_API void SolveGroupConstraintsNotCalledFromTask(const int32 GroupIndex, const FReal Dt);
+
+			template<typename Lambda>
+			TArray<UE::Tasks::FTask> DispatchBatchedTasks(
+				Lambda BatchedTask,
+				const int32 NumTasks,
+				const int32 NumItemsPerTask,
+				const int32 NumItems,
+				const FReal Dt,
+				const TArray<UE::Tasks::FTask>& Prereqs
+			);
 
 			FPBDIslandManager& IslandManager;
 			TArray<TUniquePtr<FPBDIslandConstraintGroupSolver>> IslandGroups;

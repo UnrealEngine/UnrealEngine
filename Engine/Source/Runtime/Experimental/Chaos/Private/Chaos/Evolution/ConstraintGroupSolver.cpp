@@ -91,7 +91,10 @@ namespace Chaos
 
 		void FPBDConstraintGroupSolver::AddConstraintsAndBodies()
 		{
-			AddConstraintsImpl();
+			{
+				QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddConstraints);
+				AddConstraintsImpl();
+			}
 
 			for (int32 ContainerIndex = 0; ContainerIndex < ConstraintContainerSolvers.Num(); ++ContainerIndex)
 			{
@@ -99,10 +102,14 @@ namespace Chaos
 				{
 					if (CVars::Chaos_SolverPartitionManager_Partitioning)
 					{
+						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_PrepareSolverPartitions);
 						MaxSerialBatches = FMath::Max(MaxSerialBatches, ConstraintContainerSolvers[ContainerIndex]->PrepareSolverPartitions());
 					}
 
-					ConstraintContainerSolvers[ContainerIndex]->AddBodies(SolverBodyContainer);
+					{
+						QUICK_SCOPE_CYCLE_COUNTER(STAT_Evolution_AddBodies);
+						ConstraintContainerSolvers[ContainerIndex]->AddBodies(SolverBodyContainer);
+					}
 
 					TotalNumConstraints += ConstraintContainerSolvers[ContainerIndex]->GetNumConstraints();
 				}
@@ -580,7 +587,7 @@ namespace Chaos
 			}
 		}
 
-		void FPBDConstraintGroupSolver::ApplyConstraintsParallelTasks(const FReal Dt)
+		TArray<UE::Tasks::FTask> FPBDConstraintGroupSolver::ApplyConstraintsParallelTasks(const FReal Dt)
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_ConstraintGroupSolver_ApplyConstraintsParallelTasks);
 
@@ -614,9 +621,7 @@ namespace Chaos
 			PreApplyProjectionConstraintsParallelTasks(Dt);
 			ApplyProjectionConstraintsParallelTasks(Dt);
 
-			// @todo(Chaos): We cannot call Wait from within a task on some platforms with low number of core.
-			// Need to chain this to the existing task-parallel constraint group solver.
-			UE::Tasks::Wait(ConstraintSolvePrerequisites.Last());
+			return ConstraintSolvePrerequisites.Last();
 		}
 
 		//
