@@ -870,15 +870,15 @@ namespace UE
 		return bResult;
 	}
 
-	bool CanCreatePropertyBagPlaceholderSuperType(const UE::Serialization::Private::FTypeResource& SuperType)
+	static bool CanCreatePropertyBagPlaceholderSuperType(FName TypeName, FName ClassName)
 	{
 		bool bResult = false;
 
-		if ((SuperType.TypeName == NAME_Component) && (SuperType.ClassName == NAME_VerseClass))
+		if ((TypeName == NAME_Component) && (ClassName == NAME_VerseClass))
 		{
 			bResult = true;
 		}
-		else if ((SuperType.TypeName == NAME_Entity) && (SuperType.ClassName == NAME_Class || SuperType.ClassName == NAME_VerseClass))
+		else if ((TypeName == NAME_Entity) && (ClassName == NAME_Class || ClassName == NAME_VerseClass))
 		{
 			bResult = true;
 		}
@@ -886,20 +886,14 @@ namespace UE
 		return bResult;
 	}
 
+	bool CanCreatePropertyBagPlaceholderSuperType(const UE::Serialization::Private::FTypeResource& SuperType)
+	{
+		return CanCreatePropertyBagPlaceholderSuperType(SuperType.TypeName, SuperType.ClassName);
+	}
+
 	bool CanCreatePropertyBagPlaceholderSuperType(const UStruct* SuperType)
 	{
-		bool bResult = false;
-
-		if ((SuperType->GetFName() == NAME_Component) && (SuperType->GetClass()->GetFName() == NAME_VerseClass))
-		{
-			bResult = true;
-		}
-		else if ((SuperType->GetFName() == NAME_Entity) && (SuperType->GetClass()->GetFName() == NAME_Class))
-		{
-			bResult = true;
-		}
-
-		return bResult;
+		return CanCreatePropertyBagPlaceholderSuperType(SuperType->GetFName(), SuperType->GetClass()->GetFName());
 	}
 
 	bool IsClassOfInstanceDataObjectClass(const UStruct* Class)
