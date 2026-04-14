@@ -793,6 +793,7 @@ UCharacterMovementComponent::UCharacterMovementComponent(const FObjectInitialize
 	bImpartBaseVelocityZ = true;
 	bImpartBaseAngularVelocity = true;
 	bIgnoreClientMovementErrorChecksAndCorrection = false;
+	bClientIgnoreMovementCorrections = false;
 	bServerAcceptClientAuthoritativePosition = false;
 	bAlwaysCheckFloor = true;
 
@@ -11239,6 +11240,23 @@ void UCharacterMovementComponent::ClientAdjustPosition_Implementation
 		return;
 	}
 
+	// Skip applying server corrections when flagged. AckMove() still prunes SavedMoves to prevent unbounded growth.
+	if (bClientIgnoreMovementCorrections)
+	{
+		FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
+		if (ClientData)
+		{
+			const int32 MoveIndex = ClientData->GetSavedMoveIndex(TimeStamp);
+			if (MoveIndex != INDEX_NONE)
+			{
+				ClientData->AckMove(MoveIndex, *this);
+			}
+		}
+
+		UE_LOG(LogNetPlayerMovement, Verbose, TEXT("ClientAdjustPosition_Implementation: Ignoring server correction. bClientIgnoreMovementCorrections is set. TimeStamp: %f"), TimeStamp);
+
+		return;
+	}
 
 	FNetworkPredictionData_Client_Character* ClientData = GetPredictionData_Client_Character();
 	check(ClientData);

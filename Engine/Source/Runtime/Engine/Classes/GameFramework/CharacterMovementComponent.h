@@ -969,15 +969,25 @@ public:
 	UPROPERTY(Transient)
 	uint8 bNetworkGravityDirectionChanged:1;
 
-	/** 
+	/**
 	 * If true, we should ignore server location difference checks for client error on this movement component.
 	 * This can be useful when character is moving at extreme speeds for a duration and you need it to look
 	 * smooth on clients without the server correcting the client. Make sure to disable when done, as this would
 	 * break this character's server-client movement correction.
-	 * @see bServerAcceptClientAuthoritativePosition, ServerCheckClientError()
+	 * Note: This only prevents the server from generating corrections. To also prevent the client from applying
+	 * in-flight corrections, use bClientIgnoreMovementCorrections alongside this flag.
+	 * @see bClientIgnoreMovementCorrections, bServerAcceptClientAuthoritativePosition, ServerCheckClientError()
 	 */
 	UPROPERTY(Category="Character Movement", EditAnywhere, BlueprintReadWrite)
 	uint8 bIgnoreClientMovementErrorChecksAndCorrection:1;
+
+	/**
+	 * When true, the client will not apply server movement corrections (skips ClientAdjustPosition).
+	 * Typically used together with bIgnoreClientMovementErrorChecksAndCorrection, which prevents the
+	 * server from generating corrections in the first place.
+	 */
+	UPROPERTY(Category="Character Movement", EditAnywhere, BlueprintReadWrite)
+	uint8 bClientIgnoreMovementCorrections:1;
 
 	/**
 	 * If true, and server does not detect client position error, server will copy the client movement location/velocity/etc after simulating the move.
