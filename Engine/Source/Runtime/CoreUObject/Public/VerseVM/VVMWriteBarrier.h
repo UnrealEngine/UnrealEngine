@@ -334,6 +334,29 @@ static constexpr AutoRTFM::EWriteFlags AutoRTFMWriteFlagsFor = Detail::TAutoRTFM
 // TWriteBarrier value.
 COREUOBJECT_API void RollbackAutoRTFMWrite(void* LogicalAddress, const void* Data, size_t Size, autortfm_write_flags Flags);
 
+template <typename T>
+inline void TWriteBarrier<T>::ResetTransactionally()
+	requires bCanSetTransactionally
+{
+	AutoRTFM::Assign(Value, TValue{}, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
+}
+
+template <typename T>
+inline void TWriteBarrier<T>::SetTransactionally(FAccessContext Context, TValue NewValue)
+	requires bCanSetTransactionally
+{
+	RunBarrier(Context, NewValue);
+
+	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
+}
+
+template <typename T>
+inline void TWriteBarrier<T>::SetNonCellNorPlaceholderTransactionally(VValue NewValue)
+	requires bIsVValue
+{
+	AutoRTFM::Assign(Value, NewValue, AutoRTFMWriteFlagsFor<TWriteBarrier<T>>);
+}
+
 } // namespace Verse
 
 template <class VCellType>
