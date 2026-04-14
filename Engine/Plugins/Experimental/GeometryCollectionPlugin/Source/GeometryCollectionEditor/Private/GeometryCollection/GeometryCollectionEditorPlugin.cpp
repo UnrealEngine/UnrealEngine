@@ -14,7 +14,6 @@
 #include "GeometryCollection/GeometryCollectionConversion.h"
 #include "GeometryCollection/GeometryCollectionCommands.h"
 #include "GeometryCollection/AssetDefinition_GeometryCollection.h"
-#include "GeometryCollection/AssetTypeActions_GeometryCollectionCache.h"
 #include "GeometryCollection/GeometryCollectionAssetBroker.h"
 #include "GeometryCollection/GeometryCollectionEditorStyle.h"
 #include "GeometryCollection/GeometryCollectionThumbnailRenderer.h"
@@ -45,11 +44,6 @@ void IGeometryCollectionEditorPlugin::StartupModule()
 	FGeometryCollectionEditorStyle::Get();
 
 	FGeometryCollectionSelectionCommands::Register();
-
-	FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	IAssetTools& AssetTools = AssetToolsModule.Get();
-	GeometryCollectionCacheAssetActions = new FAssetTypeActions_GeometryCollectionCache();
-	AssetTools.RegisterAssetTypeActions(MakeShareable(GeometryCollectionCacheAssetActions));
 
 	AssetBroker = new FGeometryCollectionAssetBroker();
 	FComponentAssetBrokerage::RegisterBroker(MakeShareable(AssetBroker), UGeometryCollectionComponent::StaticClass(), true, true);
@@ -277,10 +271,6 @@ void IGeometryCollectionEditorPlugin::ShutdownModule()
 		UE::DataflowAssetDefinitionHelpers::UnregisterDataflowAssetMenus(DataflowMenusHandle);
 
 		UThumbnailManager::Get().UnregisterCustomRenderer(UGeometryCollection::StaticClass());
-
-		FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-		IAssetTools& AssetTools = AssetToolsModule.Get();
-		AssetTools.UnregisterAssetTypeActions(GeometryCollectionCacheAssetActions->AsShared());
 
 		FComponentAssetBrokerage::UnregisterBroker(MakeShareable(AssetBroker));
 

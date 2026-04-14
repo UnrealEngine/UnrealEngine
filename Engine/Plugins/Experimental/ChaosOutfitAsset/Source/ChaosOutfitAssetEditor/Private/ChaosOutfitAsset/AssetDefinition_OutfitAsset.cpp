@@ -32,7 +32,10 @@ FLinearColor UAssetDefinition_OutfitAsset::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_OutfitAsset::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Physics };
+	static const TArray<FAssetCategoryPath> Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Physics, LOCTEXT("AssetDefinition_OutfitAssetSubMenu", "Chaos Cloth"), ECategoryMenuType::Section)
+		};
 	return Categories;
 }
 
