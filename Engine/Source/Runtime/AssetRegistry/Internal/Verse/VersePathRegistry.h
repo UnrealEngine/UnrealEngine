@@ -9,13 +9,18 @@
 #include "Containers/UnrealString.h"
 #include "Containers/StringView.h"
 #include "CoreTypes.h"
+#include "Delegates/Delegate.h"
+#include "Logging/LogMacros.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
+
+class FSolarisIde;
 struct FVersePathVisitor;
 class FSolarisIde;
 class FVersePathRegistryTestsBase;
-	
+
 namespace UE::VersePathRegistry
 {
 class FRegistryBuilder;
@@ -33,7 +38,7 @@ enum class UE_INTERNAL EAccess : uint8
 };
 ASSETREGISTRY_API const TCHAR* LexToString(EAccess Access);
 
-enum class  UE_INTERNAL EPathKind : uint8
+enum class UE_INTERNAL EPathKind : uint8
 {
 	Unknown = 0,
 	Module,
@@ -47,7 +52,7 @@ enum class  UE_INTERNAL EPathKind : uint8
 };
 ASSETREGISTRY_API const TCHAR* LexToString(EPathKind Kind);
 
-enum class  UE_INTERNAL EFlags : uint8
+enum class UE_INTERNAL EFlags : uint8
 {
 	None		= 0,
 	Var			= 1 << 0,
@@ -61,25 +66,28 @@ ASSETREGISTRY_API const TCHAR* LexToString(EFlags Flags);
 // To consider: We can likely remove this / convert it into an interned FVersePath type
 struct UE_INTERNAL FPathHandle
 {
-	// Top bit indicates if a flag came from a builder vs the global registry
-	static constexpr uint32 BuilderHandleFlag = uint32(1) << uint32(31);
-	static constexpr uint32 GenerationMask = BuilderHandleFlag - 1;
+	// Todo: Pack path type in the generation
+	static constexpr uint32 GenerationMask = ~0u;
 	ASSETREGISTRY_API static const FPathHandle Null;
 
 	uint32 Index = 0;
 	uint32 Generation = 0;
 
-	bool UEOpEquals(const FPathHandle& Rhs) const
+	[[nodiscard]] bool UEOpEquals(const FPathHandle& Rhs) const
 	{
 		return Index == Rhs.Index && Generation == Rhs.Generation;
 	}
-	bool UEOpLessThan(const FPathHandle& Rhs) const
+	[[nodiscard]] bool UEOpLessThan(const FPathHandle& Rhs) const
 	{ 
 		return (Index != Rhs.Index) ? Index < Rhs.Index : Generation < Rhs.Generation;
 	}
 
-	bool IsNull() const;
-	bool IsBuilderHandle() const;
+	[[nodiscard]] friend uint32 GetTypeHash(FPathHandle Handle)
+	{
+		return HashCombine(GetTypeHash(Handle.Index), GetTypeHash(Handle.Generation));
+	}
+
+	[[nodiscard]] bool IsNull() const;
 };
 
 // to consider: Partition this data into separate arrays based on Kind[Index] or embed the kind in the handle
@@ -104,20 +112,32 @@ struct UE_INTERNAL FPathData
 	EAccess ConstructorAccess = EAccess::Private;
 	EFlags Flags = EFlags::None;
 
-	bool IsVar() const;
-	bool IsAbstract() const;
+	[[nodiscard]] bool IsVar() const;
+	[[nodiscard]] bool IsAbstract() const;
+private:
+	friend class FVersePathRegistry;
+	uint32 Generation = 0;
 };
 
-// Todo: Discuss what TEDS needs. 
-// - You cannot get a removed path's underlying string name once removed. Should we include them here?
 struct UE_INTERNAL FRegistryEvents
 {
-	TArray<FPathHandle> RemovedPaths;
-	TArray<FPathHandle> AddedPaths;
-	TArray<TPair<FPathHandle, FPathHandle>> UpdatedPaths; 
+	// Maps the old handle removed from the registry to the path string the old handle was registered to
+	TMap<FPathHandle, FString> RemovedPaths;
 
+	// Holds all new handles added to the registry. The added path strings can be looked up in the registry using these handles.
+	TArray<FPathHandle> AddedPaths;
+
+	// Maps the old handles removed from the registry that have been replaced by a new handle. 
+	// The path strings for the updated paths can be looked up in the registry using the new handles (i.e. Pair.Value).
+	// This map contains the parent chain of paths to the path that was updated. 
+	// e.g. When updating /Module/Class/Data: /Module, /Module/Class and /Module/Class/Data will be marked as updated.
+	// This map does not include paths whose FPathData FPathHandle members have changed.
+	TMap<FPathHandle, FPathHandle> UpdatedPaths; 
+
+	[[nodiscard]] ASSETREGISTRY_API int32 Num() const;
 	ASSETREGISTRY_API void Reset();
 };
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnVersePathRegistryUpdated, const FRegistryEvents&);
 
 // Todo: determine an appropriate name for this registry / where it lives
 /**
@@ -149,40 +169,46 @@ public:
 	ASSETREGISTRY_API ~FVersePathRegistry();
 
 	/**
+	 * Broadcasts the changes to the registry after each call to FVersePathRegistry::Append().
+	 * Listeners can safely read from the registry during a broadcast, but write operations will deadlock.
+	 */
+	[[nodiscard]] FOnVersePathRegistryUpdated& OnRegistryUpdated();
+
+	/**
 	* Determines if the type at the target path is constructable from within the context path.
 	* If either the context or target are not registered, false is returned.
 	*/
-	ASSETREGISTRY_API bool CanConstruct(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanConstruct(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
 
 	/**
 	* Determines if the type at the target path is constructable from within the context path.
 	* If either the context or target handles are invalid, false is returned.
 	*/
-	ASSETREGISTRY_API bool CanConstruct(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanConstruct(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
 	/**
 	* Determines if the target path is readable from the context path.
 	* If either the context or target are not registered, false is returned.
 	*/
-	ASSETREGISTRY_API bool CanRead(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanRead(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
 
 	/**
 	* Determines if the target path is readable from the context path.
 	* If either the context or target handles are invalid, false is returned.
 	*/
-	ASSETREGISTRY_API bool CanRead(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanRead(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
 	/** 
 	* Determines if the target path is writable from the context path. 
 	* If either the context or target are not registered, false is returned.
 	*/
-	ASSETREGISTRY_API bool CanWrite(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanWrite(const FStringView ContextVersePath, const FStringView TargetVersePath) const;
 
 	/**
 	* Determines if the target path is writable from the context path.
 	* If either the context or target handles are invalid, false is returned.
 	*/
-	ASSETREGISTRY_API bool CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
+	[[nodiscard]] ASSETREGISTRY_API bool CanWrite(const FPathHandle ContextHandle, const FPathHandle TargetHandle) const;
 
 	/** Returns a copy of the registered FPathData for the provided path. If the path is not registered, false is returned. */
 	ASSETREGISTRY_API bool TryGetPathData(const FStringView VersePath, FPathData& OutPathData) const;
@@ -191,43 +217,47 @@ public:
 	ASSETREGISTRY_API bool TryGetPathData(const FPathHandle Handle, FPathData& OutPathData) const;
 
 	/** Returns handle for the provided verse path. Otherwise FPathHandle::Null is returned. */
-	ASSETREGISTRY_API FPathHandle FindPath(const FStringView VersePath) const;
+	[[nodiscard]] ASSETREGISTRY_API FPathHandle FindPath(const FStringView VersePath) const;
 
 	/** Returns whether the provided handle is valid for use in the registry. */
-	bool IsValidHandle(FPathHandle Handle) const;
+	[[nodiscard]] bool IsValidHandle(FPathHandle Handle) const;
 
 	/** Returns the number of paths registered with the registry. */
-	int32 Num() const;
+	[[nodiscard]] int32 Num() const;
 
 	/** 
 	* Logs the string representation of the provided path in the registry. If no path is provided,
 	* all paths are dumped. Provided paths can optionally specify if child paths should also be dumped (default, true).
+	* An archive can be provided to write the results to the archive rather than to the console.
 	*/
 	ASSETREGISTRY_API void Dump(const FStringView DumpPath = {}, bool bPrintChildren = true, TUniquePtr<FArchive> Ar = nullptr) const;
+
+	/** Removes all registered paths */
+	ASSETREGISTRY_API void Empty();
+
 private:
 	friend class ::FSolarisIde;
 	friend struct ::FVersePathVisitor;
 	friend class FRegistryBuilder;
 	friend class ::FVersePathRegistryTestsBase;
-
 	
 	// The registry is meant to be a reflection of what is compiled and should only be populated from certain sources.
 	// Start registry writing methods
 	/////////////////////////////////
-
+	
 	// Appends the paths from the provided builder into the registry. Paths in the builder that are in the
 	// registry already are overwritten, causing all paths under the overwritten path to be removed. The builder can 
 	// append to existing nodes in the registry by referring to those paths via FPathHandle directly. Overwritten paths are 
 	// marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
 	// in the FRegistryEvents as well.
-	ASSETREGISTRY_API void Append(const FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
+	ASSETREGISTRY_API void Append(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
 
 	/** Finds or adds a handle for the provided verse path. */
 	ASSETREGISTRY_API FPathHandle FindOrAddPath(const FStringView Path, bool* bAlreadyExisted = nullptr);
-
 	// End registry writing methods
 	/////////////////////////////////
 	
+
 	/** Normalizes provided paths to ensure they meet the expectations of the registry's path to path handle mapping. */
 	template<typename CharType>
 	void NormalizeVersePath(TStringBuilderBase<CharType>& Builder, const FStringView VersePath) const;
@@ -235,50 +265,50 @@ private:
 	// Methods below are expected to have thread safety handled by the caller
 	//////////////////////////////////////////////////////////////////////////
 
-	/** Converts verse paths to their FPathHandle index if the paths are valid. If either path are invalid, returns false, otherwise true. */
+	/** Converts verse paths to their FPathHandle index if the paths are valid. If either path is invalid, returns false, otherwise true. */
 	const bool TryGetContextAndTargetIndicesNoLock(const FStringView ContextVersePath, const FStringView TargetVersePath,
 		uint32& OutContextIndex, uint32& OutTargetIndex) const;
 
+
 	// Start accessibility methods
 	//////////////////////////////
-
 	enum class EAccessType
 	{
 		Read,		// Read Access. By default, all fields are immutable in Verse unless marked as IsVar
 		Write,		// Write access. Only applicable to Targets that are IsVar()
 		Construct	// Type construction access. Only applicable to Targets that are EPathKind::Class
 	};
-	bool CanAccessNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const;
+	[[nodiscard]] bool CanAccessNoLock(const uint32 ContextIndex, const uint32 TargetIndex, EAccessType AccessType) const;
 
 	/** Is the target module the same or a child of the context module (e.g. is target /A/B/C a child of context /A/B). */
-	bool IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const;
+	[[nodiscard]] bool IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const;
 
 	/** Walk up the parent chain looking for the nearest module. */
-	uint32 GetModuleNoLock(const uint32 Index) const;
+	[[nodiscard]] uint32 GetModuleNoLock(const uint32 Index) const;
 
 	/** Walk up the parent chain looking for the nearest class or interface */
-	uint32 GetScopeClassOrInterfaceNoLock(const uint32 Index) const;
+	[[nodiscard]] uint32 GetScopeClassOrInterfaceNoLock(const uint32 Index) const;
 
 	/** 
 	* Return the index for the path that represents the logical scope for Index.
 	* If Index points to a path that is already a logical scope, Index is returned, otherwise the parent scope is returned.
 	*/
-	uint32 GetLogicalScopeNoLock(const uint32 Index) const;
+	[[nodiscard]] uint32 GetLogicalScopeNoLock(const uint32 Index) const;
 
 	/** Is Context the same class or a child class of Target. */
-	bool IsClassNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
+	[[nodiscard]] bool IsClassNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
 
 	/** Is Context the same interface or a child interface of Target. */
-	bool IsInterfaceNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
+	[[nodiscard]] bool IsInterfaceNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
 
 	/** Does path at ContextIndex implement the interface at TargetIndex. */
-	bool IsInterfaceImplementorNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
-
+	[[nodiscard]] bool IsInterfaceImplementorNoLock(uint32 ContextIndex, uint32 TargetIndex) const;
 	// End accessibility methods
 	////////////////////////////
 
+
 	/** Returns whether the provided handle is valid for use in the registry. */
-	bool IsValidHandleNoLock(FPathHandle Handle) const;
+	[[nodiscard]] bool IsValidHandleNoLock(FPathHandle Handle) const;
 
 	/** Shrinks the registry's internal storage to the smallest storage required for the elements being stored. */
 	void ShrinkNoLock();
@@ -290,101 +320,191 @@ private:
 	void FreeHandleNoLock(const uint32 Index);
 
 	/** Returns the handle for the provided verse path. Thread-safety must be handled by the caller. */
-	FPathHandle FindPathNoLock(const FStringView VersePath) const;
+	[[nodiscard]] FPathHandle FindPathNoLock(const FStringView VersePath) const;
 
-	/** When adding paths from a builder, any internal builder references in the FPathData are replaced with the equivalent reference from the global registry. */
-	void FixupInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle FixupHandle);
+	/** When adding paths from a builder, any internal references via path string are set to the equivalent handle reference from the registry. */
+	void FixupAddedPathInternalReferencesNoLock(const FRegistryBuilder& Builder, FPathHandle AddedHandle);
+
+	/** After manipulating the registry, call this method to correct internal FPathHandle references that may have become stale. */
+	void FixupInternalReferencesNoLock(const uint32 IndexToFixup, const TMap<FPathHandle, FPathHandle>& UpdatedHandles);
 
 	// Adds the path in the builder at the BuilderRootIndex and all paths in the builder that have a parent chain that leads back to BuilderRootIndex
-	// to the registry. If provided all new paths are added to the OutEvents.AddedPaths list, and paths that were removed knowing they will later be 
-	// added are added as the pair key in the PathToUpdateHandles map.
-	void AddSubtreeNoLock(const FRegistryBuilder& Builder, const uint32 BuilderRootIndex, 
-		const uint32 DestRootIndex, TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles);
+	// to the registry. If provided, all new paths are added to the OutEvents.AddedPaths list, and paths that were removed knowing they will later be 
+	// added are added as the pair key in the PathToUpdateHandles map. Returns the index of the newly added root of the subtree (which is not necessarily a registry root)
+	uint32 AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
+		TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles);
 
 	/**
-	* Removes the path at index Root and all paths that have a parent chain that leads back to Root from the registry. 
+	* Removes the path at index Parent and all paths that have a FPathData.Parent chain that leads back to Parent from the registry. 
 	* If provided, removed nodes will be appended to the OutEvents.RemovedPaths list, and the old handle for nodes that 
 	* we know will be removed and later replaced will be added as the pair key in the PathToUpdateHandles map.
+	* Returns true when the Parent was removed.
 	*/
-	void RemoveSubtreeNoLock(const uint32 Root, TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, FRegistryEvents* OutEvents = nullptr);
+	bool RemoveSubtreeNoLock(const uint32 Parent, TMap<FString, TPair<FPathHandle, FPathHandle>>& PathToUpdatedHandles, TMap<FPathHandle, FString>& RemovedHandlesToPath);
+
+	/**
+	* Collects all modules and all roots of non-module sub-trees (e.g. a class but not its data members).
+	*/
+	void CollectPackageRoots(const FRegistryBuilder& Builder, TSet<uint32>& OutPackageRoots);
+
 
 	// Consider: we can partition subtrees to avoid contention if necessary
-	// Consider: the builder holds a registry but doesn't need thread safety. Can make this templated
 	mutable FTransactionallySafeRWLock Lock;
+
+	FOnVersePathRegistryUpdated OnRegistryUpdatedEvent;
 
 	// Todo: Replace with FString with proper interned FVersePath type
 	TMap<FString, uint32> PathToPathDataIndex;
 	TArray<FPathData> PathDatas;
-	TArray<uint32> Generations;
 	TArray<uint32> FreeList;
 
+	// Hierarchy maintenance
 	TSet<uint32> Roots;
 	TMap<uint32, TSet<uint32>> ParentToChildren;
+
+	// Used for package maintenance
+	TMap<FString, int32> ModuleToRefCount;
+	TMap<FString, TSet<uint32>> PackageToRoots;
 };
 
 /**
 * Builder allowing for a FVersePathRegistry to be constructed for later appending to the global registry.
-* FPathHandles created by the builder will all be marked as FPathHandle::IsBuilderHandle() == true to differentiate handles
-* that are internal to the builder vs external to the builder (i.e. come from the global FVersePathRegistry::Get())
-* 
-* Users of the FRegistryBuilder are expected to construct the hierarchy for paths as paths are added to the builder by using the AddRoot()
-* and AddChild() methods. Roots represent sub-trees to be appended to the asset registry and will replace any subtree with a matching root
-* path. As such, if you wish to add children to an existing path in the global registry, add your new path as a root with a Parent that matches
-* a FPathHandle that comes from the global registry (i.e. FPathHandle::IsBuilderHandle() == false).
 */
 class UE_INTERNAL FRegistryBuilder
 {
 public:
-	FRegistryBuilder() = default;
+	struct FPathDesc
+	{
+		FString Path;
+		FString Parent;
+		EPathKind Kind = EPathKind::Unknown;
+		EAccess ReadAccess = EAccess::Private;
+		EAccess WriteAccess = EAccess::Private;
+		EAccess ConstructorAccess = EAccess::Private;
+		TArray<FString> ReadScopeAccessPaths;
+		TArray<FString> WriteScopeAccessPaths;
+		TArray<FString> ConstructorScopeAccessPaths;
+		FString ClassSuper;
+		FString TypeAliasTarget;
+		TArray<FString> Interfaces;
+		EFlags Flags;
+	};
 
-	/** Returns handle for the provided verse path. Otherwise FPathHandle::Null is returned. */
-	ASSETREGISTRY_API FPathHandle FindPath(const FStringView VersePath);
+	FRegistryBuilder() = delete;
+	ASSETREGISTRY_API explicit FRegistryBuilder(const FStringView InPackageName);
 
-	/** Finds or adds a handle for the provided verse path. */
-	ASSETREGISTRY_API FPathHandle FindOrAddPath(const FStringView VersePath, bool* bAlreadyExisted = nullptr);
+	/** Registers a path description with the builder. Overwrites any previously registered description with the same path.*/
+	ASSETREGISTRY_API bool RegisterPath(const FPathDesc& PathDesc);
 
-	/** Finds or adds a handle for the provided verse path and adds it as a root for a new subtree of paths in the builder. */
-	ASSETREGISTRY_API FPathHandle FindOrAddRootPath(const FStringView VersePath, bool* bAlreadyExisted = nullptr);
+	/** Returns true and populates OutPathDesc if the provided verse path has been registered. */
+	bool Find(const FStringView VersePath, FPathDesc& OutPathDesc) const;
 
-	/** Adds the handle as a root for a new subtree of paths in the builder. */
-	ASSETREGISTRY_API bool AddRoot(const FPathHandle PathHandle);
+	/** Returns the FPathDesc for the provided verse path. The path must exist. */
+	[[nodiscard]] const FPathDesc& FindChecked(const FStringView VersePath) const;
 
-	/** Adds the handle as the child of an existing path in the builder. */
-	ASSETREGISTRY_API bool AddChild(const FPathHandle ParentHandle, const FPathHandle ChildHandle);
+	/** Returns true if the provided verse path has been registered with the builder. Returns false otherwise. */
+	[[nodiscard]] bool Contains(const FStringView VersePath) const;
 
-	/** Returns a read-only reference to the FPathData for the provided handle. User is expected to provide valid handles. */
-	const FPathData& GetPathData(const FPathHandle Handle) const;
+	void Reserve(const int32 Num);
 
-	/** Returns a writable reference to the FPathData for the provided handle. User is expected to provide valid handles. */
-	FPathData& GetPathDataForWrite(const FPathHandle Handle);
+	/** Returns the number of paths registered with the builder. */
+	[[nodiscard]] int32 Num() const;
 
-	/** Returns the number of paths registered with the registry (does not account for references to the global registry). */
-	int32 Num() const;
+	/** Removes all registered paths from the builder */
+	void Empty();
 
-	/** Logs the string representation of all paths in the registry. */
-	void Dump() const;
+	/** Returns the package name of the registry builder, indicating the source package used to generate the builder paths. */
+	[[nodiscard]] const FString& GetPackageName() const;
+
+	/** Sets the package name of the registry builder, indicating the source package used to generate the builder paths. */
+	void SetPackageName(const FString& InPackageName);
 
 private:
-	friend class FSolarisIde;
-	friend struct FVersePathVisitor;
+	bool ValidatePath(const FPathDesc& PathDesc);
+	void BuildHierarchy();
+
+	friend class ::FSolarisIde;
+	friend struct ::FVersePathVisitor;
 	friend class FVersePathRegistry;
 	friend class ::FVersePathRegistryTestsBase;
 	
-	FVersePathRegistry Registry;
+	struct FPathDescKeyFuncs : BaseKeyFuncs<FPathDesc, FString, /*bInAllowDuplicateKeys*/false>
+	{
+		static const FString& GetSetKey(const FPathDesc& Element)
+		{
+			return Element.Path;
+		}
+
+		static bool Matches(const FString& A, const FString& B)
+		{
+			return A.Equals(B, ESearchCase::CaseSensitive);
+		}
+
+		static bool Matches(const FString& A, const FStringView B)
+		{
+			return B.Equals(A, ESearchCase::CaseSensitive);
+		}
+
+		static uint32 GetKeyHash(const FString& Key)
+		{
+			return GetTypeHash(Key);
+		}
+
+		static uint32 GetKeyHash(const FStringView Key)
+		{
+			return GetTypeHash(Key);
+		}
+	};
+
+	struct FSetElementIdFuncs : BaseKeyFuncs<FSetElementId, FSetElementId, /*bInAllowDuplicateKeys*/false>
+	{
+		static FSetElementId GetSetKey(FSetElementId Element)
+		{
+			return Element;
+		}
+
+		static bool Matches(FSetElementId A, FSetElementId B)
+		{
+			return A == B;
+		}
+
+		static uint32 GetKeyHash(FSetElementId Key)
+		{
+			return GetTypeHash(Key.AsInteger());
+		}
+	};
+
+	struct FSetElementIdMapFuncs : BaseKeyFuncs<TPair<FSetElementId, TSet<FSetElementId, FSetElementIdFuncs>>, FSetElementId, /*bInAllowDuplicateKeys*/false>
+	{
+		static FSetElementId GetSetKey(TPair<FSetElementId, TSet<FSetElementId, FSetElementIdFuncs>> Element)
+		{
+			return Element.Key;
+		}
+
+		static bool Matches(FSetElementId A, FSetElementId B)
+		{
+			return A == B;
+		}
+
+		static uint32 GetKeyHash(FSetElementId Key)
+		{
+			return GetTypeHash(Key.AsInteger());
+		}
+	};
+
+	FString PackageName;
+	TSet<FPathDesc, FPathDescKeyFuncs> PathDescs;
+	TSet<FSetElementId, FSetElementIdFuncs> Roots;
+	TMap<FSetElementId, TSet<FSetElementId, FSetElementIdFuncs>, FDefaultSetAllocator, FSetElementIdMapFuncs> ParentToChildren;
+	bool bRebuildHierarchy = false;
 };
 
 ///////////////////////////////////////////////////////
 // Inline implementations
 ///////////////////////////////////////////////////////
-
 inline bool FPathHandle::IsNull() const
 {
 	return Index == Null.Index && (Generation & GenerationMask) == Null.Generation;
-}
-
-inline bool FPathHandle::IsBuilderHandle() const
-{
-	return !!(Generation & BuilderHandleFlag);
 }
 
 inline bool FPathData::IsVar() const
@@ -395,6 +515,11 @@ inline bool FPathData::IsVar() const
 inline bool FPathData::IsAbstract() const
 {
 	return EnumHasAnyFlags(Flags, EFlags::Abstract);
+}
+
+inline FOnVersePathRegistryUpdated& FVersePathRegistry::OnRegistryUpdated()
+{
+	return OnRegistryUpdatedEvent;
 }
 
 inline int32 FVersePathRegistry::Num() const
@@ -409,7 +534,7 @@ inline FPathHandle FVersePathRegistry::FindPathNoLock(const FStringView VersePat
 	const uint32* Index = PathToPathDataIndex.FindByHash(Hash, VersePath);
 	if (Index)
 	{
-		return { *Index, Generations[*Index] };
+		return { *Index, PathDatas[*Index].Generation};
 	}
 	return FPathHandle::Null;
 }
@@ -419,7 +544,6 @@ inline void FVersePathRegistry::ShrinkNoLock()
 	PathToPathDataIndex.Shrink();
 	PathDatas.Shrink();
 	Roots.Shrink();
-	Generations.Shrink();
 	FreeList.Shrink();
 }
 
@@ -433,21 +557,18 @@ inline FPathHandle FVersePathRegistry::AllocateHandleNoLock()
 	}
 	else
 	{
-		check(PathDatas.Num() == Generations.Num());
 		Index = PathDatas.Num();
 		PathDatas.AddDefaulted();
-		Generations.AddDefaulted();
 	}
-	return { Index, Generations[Index] };
+	return { Index, PathDatas[Index].Generation};
 }
 
 inline void FVersePathRegistry::FreeHandleNoLock(const uint32 Index)
 {
-	check(Index < (uint32) Generations.Num());
-	check(PathDatas.Num() == Generations.Num());
-	check((Generations[Index] & FPathHandle::GenerationMask ) + 1 < FPathHandle::GenerationMask);
+	check(Index < (uint32)PathDatas.Num());
+	check((PathDatas[Index].Generation & FPathHandle::GenerationMask) + 1 < FPathHandle::GenerationMask);
+	PathDatas[Index].Generation++;
 	FreeList.Push(Index);
-	Generations[Index]++;
 }
 
 inline bool FVersePathRegistry::IsValidHandleNoLock(FPathHandle Handle) const
@@ -459,7 +580,7 @@ inline bool FVersePathRegistry::IsValidHandleNoLock(FPathHandle Handle) const
 	}
 
 	const uint32 Generation = Handle.Generation & FPathHandle::GenerationMask;
-	const uint32 ActualGeneration = Generations[Index];
+	const uint32 ActualGeneration = PathDatas[Index].Generation;
 	if (Generation != ActualGeneration)
 	{
 		return false;
@@ -473,26 +594,55 @@ inline bool FVersePathRegistry::IsValidHandle(FPathHandle Handle) const
 	return IsValidHandleNoLock(Handle);
 }
 
+inline bool FRegistryBuilder::Find(const FStringView VersePath, FPathDesc& OutPathDesc) const
+{
+	const uint32 Hash = GetTypeHash(VersePath);
+	if (const FPathDesc* PathDesc = PathDescs.FindByHash(Hash, VersePath))
+	{
+		OutPathDesc = *PathDesc;
+		return true;
+	}
+	return false;
+}
+
+inline const FRegistryBuilder::FPathDesc& FRegistryBuilder::FindChecked(const FStringView VersePath) const
+{
+	const FPathDesc* PathDesc = PathDescs.FindByHash(GetTypeHash(VersePath), VersePath);
+	check(PathDesc);
+	return *PathDesc;
+}
+
+inline bool FRegistryBuilder::Contains(const FStringView VersePath) const
+{
+	return PathDescs.ContainsByHash(GetTypeHash(VersePath), VersePath);
+}
+
+inline void FRegistryBuilder::Reserve(const int32 Num)
+{
+	PathDescs.Reserve(Num);
+}
+
 inline int32 FRegistryBuilder::Num() const
 {
-	return Registry.Num();
+	return PathDescs.Num();
 }
 
-inline FPathData& FRegistryBuilder::GetPathDataForWrite(const FPathHandle Handle)
+inline void FRegistryBuilder::Empty()
 {
-	check(Registry.IsValidHandleNoLock(Handle));
-	return Registry.PathDatas[Handle.Index];
+	PathDescs.Empty();
+	Roots.Empty();
+	ParentToChildren.Empty();
+	bRebuildHierarchy = false;
 }
 
-inline const FPathData& FRegistryBuilder::GetPathData(const FPathHandle Handle) const
+inline const FString& FRegistryBuilder::GetPackageName() const
 {
-	check(Registry.IsValidHandleNoLock(Handle));
-	return Registry.PathDatas[Handle.Index];
+	return PackageName;
 }
 
-inline void FRegistryBuilder::Dump() const
+inline void FRegistryBuilder::SetPackageName(const FString& InPackageName)
 {
-	Registry.Dump();
+	PackageName = InPackageName;
 }
 
 } // namespace VersePathRegistry
