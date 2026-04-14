@@ -3,13 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
-#include "UObject/NameTypes.h"
 #include "MassMovementTypes.generated.h"
-
-namespace UE::Mass::ProcessorGroupNames
-{
-	extern MASSMOVEMENT_API const FName SpringMovement;
-}
 
 namespace UE::MassMovement
 {

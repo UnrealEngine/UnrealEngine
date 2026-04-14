@@ -24,11 +24,7 @@ namespace UnrealBuildTool.Rules
 					"MassCore",
 					"MassEntity",
 					"MassEntityTestSuite",
-					"MassLOD",
-					"MassMovement",
 					"MassSpawner",
-					"MassCharacterTrajectory",
-					"PoseSearch",
 				}
 			);
 		}

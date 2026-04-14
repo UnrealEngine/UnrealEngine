@@ -66,17 +66,6 @@ struct FMassCodeDrivenMovementTag : public FMassTag
 	GENERATED_BODY()
 };
 
-/**
- * The presence of this tag indicates that a custom movement processor handles
- * this entity's position updates. Default movement processors (UMassApplyMovementProcessor,
- * USpringApplyMovementProcessor) will skip entities with this tag.
- */
-USTRUCT()
-struct FMassCustomMovementTag : public FMassTag
-{
-	GENERATED_BODY()
-};
-
 /** Parameters describing how this mass agent should move */
 USTRUCT()
 struct FMassMovementParameters : public FMassConstSharedFragment
