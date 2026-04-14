@@ -19,7 +19,6 @@ UEditorPerformanceSettings::UEditorPerformanceSettings(const FObjectInitializer&
 	: Super(ObjectInitializer)
 	, bShowFrameRateAndMemory(false)
 	, bThrottleCPUWhenNotForeground(true)
-	, bAllowSlateThrottling(true)
 	, bDisableRealtimeViewportsInRemoteSessions(true)
 	, bMonitorEditorPerformance(false)
 	, bEnableScalabilityWarningIndicator(true)
@@ -50,11 +49,6 @@ void UEditorPerformanceSettings::PostInitProperties()
 	if (FProperty* EnableVSyncProperty = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorPerformanceSettings, bEnableVSync)))
 	{
 		ExportValuesToConsoleVariables(EnableVSyncProperty);
-	}
-
-	if (FProperty* AllowSlateThrottlingProperty = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEditorPerformanceSettings, bAllowSlateThrottling)))
-	{
-		ExportValuesToConsoleVariables(AllowSlateThrottlingProperty);
 	}
 
 	UEditorPerformanceProjectSettings::ExportResolutionValuesToConsoleVariables();
