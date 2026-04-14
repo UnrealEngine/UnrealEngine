@@ -5,6 +5,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RepMovementNetSerializer)
 
 #include "Engine/ReplicatedState.h"
+#include "Iris/Core/IrisLog.h"
 #include "Iris/Serialization/BitPacking.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamUtil.h"
@@ -874,12 +875,14 @@ void FRepMovementNetSerializer::FNetSerializerRegistryDelegates::OnPreFreezeNetS
 	// If our quantized type doesn't meet the requirements of the serializers we're forwarding too then bail out.
 	if (!QuantizedTypeMeetRequirements())
 	{
+
+		UE_LOGF(LogIris, Error, "FRepMovementNetSerializer will not be registered");
 		return;
 	}
 
 	if (!IsRepMovementLayoutAsExpected())
 	{
-		return;
+		UE_LOGF(LogIris, Error, "FRepMovement layout is unexpected. Things may not replicate as desired.");
 	}
 
 	InitNetSerializer();
