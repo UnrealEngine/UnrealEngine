@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassSubsystemAccess.h"
+#include "MassEntityManager.h"
 
 
 namespace UE::Mass::Private
@@ -15,10 +16,25 @@ namespace UE::Mass::Private
 //-----------------------------------------------------------------------------
 // FMassSubsystemAccess
 //-----------------------------------------------------------------------------
-FMassSubsystemAccess::FMassSubsystemAccess(UWorld* InWorld)
-	: World(InWorld)
+FMassSubsystemAccess::FMassSubsystemAccess(FMassEntityManager* InEntityManager)
+	: EntityManager(InEntityManager)
 {
 	Subsystems.AddZeroed(FMassExternalSubsystemBitSet::GetMaxNum());
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FMassSubsystemAccess::FMassSubsystemAccess(UWorld* InWorld)
+	: EntityManager(nullptr)
+{
+	ensureMsgf(InWorld == nullptr, TEXT("FMassSubsystemAccess(UWorld*) is deprecated and no longer functional. "
+		"Use FMassSubsystemAccess(FMassEntityManager*) instead. Subsystem caching will not work."));
+	Subsystems.AddZeroed(FMassExternalSubsystemBitSet::GetMaxNum());
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+UWorld* FMassSubsystemAccess::GetWorld() const
+{
+	return EntityManager ? EntityManager->GetWorld() : nullptr;
 }
 
 USubsystem* FMassSubsystemAccess::FetchSubsystemInstance(UWorld* World, TSubclassOf<USubsystem> SubsystemClass)
@@ -28,8 +44,8 @@ USubsystem* FMassSubsystemAccess::FetchSubsystemInstance(UWorld* World, TSubclas
 	check(SubsystemClass);
 	if (SubsystemClass->IsChildOf<UWorldSubsystem>())
 	{
-		return World 
-			? World->GetSubsystemBase(UE::Mass::Private::ConvertToSubsystemClass<UWorldSubsystem>(SubsystemClass)) 
+		return World
+			? World->GetSubsystemBase(UE::Mass::Private::ConvertToSubsystemClass<UWorldSubsystem>(SubsystemClass))
 			: nullptr;
 	}
 	if (SubsystemClass->IsChildOf<UEngineSubsystem>())
@@ -104,7 +120,7 @@ bool FMassSubsystemAccess::CacheSubsystem(const uint32 SystemIndex)
 
 	if (SubsystemSubclass)
 	{
-		USubsystem* SystemInstance = FetchSubsystemInstance(World.Get(), SubsystemSubclass);
+		USubsystem* SystemInstance = FetchSubsystemInstance(GetWorld(), SubsystemSubclass);
 		Subsystems[SystemIndex] = SystemInstance;
 
 		if (SystemInstance == nullptr)
