@@ -238,8 +238,10 @@ private:
 	/** Called at the end of each frame in both the Editor and in Game to update all Sources. */
 	virtual void Tick(float DeltaTime) {}
 
+#if WITH_EDITOR
 	/** Called whenever a property is changed on this class */
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 
 	/** A list of handlers to invoke when the sources list changes */
 	DECLARE_MULTICAST_DELEGATE(FOnSourcesChanged);

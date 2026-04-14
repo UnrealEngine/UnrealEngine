@@ -4,7 +4,6 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "CanvasTypes.h"
-#include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/TimecodeProvider.h"
@@ -15,7 +14,11 @@
 #include "MovieScene.h"
 #include "MovieSceneFolder.h"
 #include "NamingTokens/TakeRecorderNamingTokensContext.h"
-#include "ObjectTools.h"
+#include "Engine/TimecodeProvider.h"
+#include "Misc/App.h"
+#include "MetaData/MovieSceneShotMetaData.h"
+#include "NamingTokens/TakeRecorderNamingTokensContext.h"
+#include "UObject/Package.h"
 #include "Sections/MovieSceneSubSection.h"
 #include "TakeMetaData.h"
 #include "TakeRecorderSource.h"
@@ -23,6 +26,11 @@
 #include "TakesUtils.h"
 #include "TrackRecorders/IMovieSceneTrackRecorderHost.h"
 #include "Tracks/MovieSceneSubTrack.h"
+
+#if WITH_EDITOR
+#include "ObjectTools.h"
+#include "Editor.h"
+#endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "TakeRecorderSources"
 
@@ -162,6 +170,7 @@ bool UTakeRecorderSources::IsActorPossessable(const AActor* InActor) const
 	return GetSettings().bRecordToPossessable;
 }
 
+#if WITH_EDITOR
 void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -183,6 +192,7 @@ void UTakeRecorderSources::PostEditChangeProperty(FPropertyChangedEvent& Propert
 		SlotIndex++;
 	}
 }
+#endif // WITH_EDITOR
 
 void UTakeRecorderSources::StartPreRecordingRecursive(const TArray<UTakeRecorderSource*>& InSources, ULevelSequence* InRootSequence,
 	TArray<UTakeRecorderSource*>& NewSourcesOut, FManifestSerializer* InManifestSerializer)
@@ -228,8 +238,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 			// is using which sub-sequence so that we can push the correct sequence for all points of the Source's recording lifecycle.
 			if (Settings.bRecordSourcesIntoSubSequences && Source->SupportsSubscenes())
 			{
-				const FString SubSequenceAssetName = ObjectTools::SanitizeObjectName(Source->GetSubsceneAssetName(InRootSequence));
-				const FString BaseSubSequenceTrackName = ObjectTools::SanitizeObjectName(Source->GetSubsceneTrackName(InRootSequence));
+				const FString BaseSubSequenceTrackName = TakesUtils::SanitizeObjectName(Source->GetSubsceneTrackName(InRootSequence));
 				FString SubSequenceTrackName = BaseSubSequenceTrackName;
 				
 				// Simple duplicate name handling to prevent collisions. Normally the user should have a unique token in the title,
@@ -247,7 +256,8 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 					}
 					while (bTrackNameAlreadyUsed);
 				}
-				
+
+				const FString SubSequenceAssetName = TakesUtils::SanitizeObjectName(Source->GetSubsceneAssetName(InRootSequence));
 				TargetSequence = CreateSubSequenceForSource(InRootSequence, SubSequenceTrackName, SubSequenceAssetName, Settings);
 
 				// If there's already a Subscene Track for our sub-sequence we need to remove that track before create a new one. No data is lost in this process as the
@@ -255,6 +265,13 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 				const FString SequenceName = FPaths::GetBaseFilename(TargetSequence->GetPathName());
 				UMovieSceneSubTrack* SubsceneTrack = nullptr;
 
+				/*
+				 * Note that as part of the TakeRecorder in runtime work and GetDisplayName() being an editor only function, the logic below is currently only run in editor.
+				 * When adding runtime support, with a non editor alternative to GetDisplayName, the below for loop in the if branch will need updating.
+				 * As Take Recorder at runtime is not yet support, it is ok for this not to function or work at runtime, but will eventually be updated.
+				 */
+
+			#if WITH_EDITOR
 				if (Source->OverwriteExistingTrackData())
 				{
 					for (UMovieSceneTrack* Track : InRootSequence->GetMovieScene()->GetTracks())
@@ -274,6 +291,7 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 						}
 					}
 				}
+			#endif // WITH_EDITOR
 
 				// We need to add the new subsequence to the root sequence immediately so that it shows up in the UI and you can tell that things
 				// are being recorded, otherwise they don't show up until recording stops and then it magically pops in.
@@ -285,9 +303,11 @@ void UTakeRecorderSources::PreRecordingRecursive(TArray<UTakeRecorderSource*> In
 				// Track should not be transactional during the recording process
 				SubsceneTrack->ClearFlags(RF_Transactional);
 
+			#if WITH_EDITOR
 				// We create a new sub track for every Source so that we can name the Subtrack after the Source instead of just the sections within it.
 				SubsceneTrack->SetDisplayName(FText::FromString(Source->GetSubsceneTrackName(InRootSequence)));
 				SubsceneTrack->SetColorTint(Source->TrackTint);
+			#endif // WITH_EDITOR
 
 				// When we create the Subscene Track we'll make sure a folder is created for it to sort into and add the new Subscene Track as a child of it.
 				if (bCreateSequencerFolders)
@@ -606,14 +626,18 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 				TakesUtils::ClampPlaybackRangeToEncompassAllSections(SubSequence->GetMovieScene(), bUpperBoundOnly);
 				TakesUtils::ResetViewAndWorkRange(SubSequence->GetMovieScene());
 
+			#if WITH_EDITOR
+				// SetReadOnly is editor only.
 				// Lock the sequence so that it can't be changed without implicitly unlocking it now
 				if (Settings.bAutoLock)
 				{
 					SubSequence->GetMovieScene()->SetReadOnly(true);
 				}
+			#endif // WITH_EDITOR
 
 				ULevelSequence* SequenceAsset = CastChecked<ULevelSequence>(SubSequence);
 
+			#if WITH_EDITOR
 				// Mark that this subsequence has been recorded and is a subsequence.
 				UMovieSceneShotMetaData* MovieSequenceMetaData = SequenceAsset->FindOrAddMetaData<UMovieSceneShotMetaData>();
 				MovieSequenceMetaData->SetIsRecorded(true);
@@ -623,6 +647,7 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 				UTakeMetaData* TakeMetaData = SequenceAsset->FindMetaData<UTakeMetaData>();
 				check(TakeMetaData);
 				TakeMetaData->Lock();
+			#endif // WITH_EDITOR
 
 				SubSection->SetRange(SubSequence->GetMovieScene()->GetPlaybackRange());
 
@@ -683,10 +708,12 @@ void UTakeRecorderSources::StopRecording(class ULevelSequence* InSequence, const
 	CachedManifestSerializer = nullptr;
 	CachedLevelSequence = nullptr;
 
+#if WITH_EDITOR
 	if (GEditor && AssetsToCleanUp.Num() > 0)
 	{
 		ObjectTools::ForceDeleteObjects(AssetsToCleanUp, false);
 	}
+#endif // WITH_EDITOR
 }
 
 ULevelSequence* UTakeRecorderSources::FindExistingSubSequence(const ULevelSequence* InRootSequence, const FString& InSubSequenceAssetName)
@@ -727,6 +754,8 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 	}
 	
 	FString SubSequenceDirectory;
+
+#if WITH_EDITOR
 	if (const UTakeMetaData* AssetMetaData = InRootSequence->FindMetaData<UTakeMetaData>())
 	{
 		// User specified subsequence directory.
@@ -735,6 +764,7 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 		SubSequenceDirectory = InSettings.SubSequenceDirectory;
 		SubSequenceDirectory = AssetMetaData->GenerateAssetPath(SubSequenceDirectory, Context);
 	}
+#endif // WITH_EDITOR
 	
 	if (SubSequenceDirectory.IsEmpty())
 	{
@@ -762,14 +792,15 @@ ULevelSequence* UTakeRecorderSources::CreateSubSequenceForSource(ULevelSequence*
 			OutAsset->GetMovieScene()->SetDisplayRate(InRootSequence->GetMovieScene()->GetDisplayRate());
 		}
 
-		UTakeMetaData* TakeMetaData = InRootSequence->FindMetaData<UTakeMetaData>();
-		if (TakeMetaData)
+#if WITH_EDITOR
+		if (UTakeMetaData* TakeMetaData = InRootSequence->FindMetaData<UTakeMetaData>())
 		{
 			UTakeMetaData* OutTakeMetaData = OutAsset->CopyMetaData(TakeMetaData);
 
 			// Tack on the sub sequence name so that it's unique from the root sequence
 			OutTakeMetaData->SetSlate(TakeMetaData->GetSlate() + TEXT("_") + SubSequenceTrackName, false);
 		}
+#endif // WITH_EDITOR
 
 		OutAsset->MarkPackageDirty();
 		FAssetRegistryModule::AssetCreated(OutAsset);
@@ -788,11 +819,14 @@ UMovieSceneFolder* UTakeRecorderSources::AddFolderForSource(const UTakeRecorderS
 	// the Take Recorder UI, which is currently not customizable. If that becomes customizable this code should be updated
 	// to ensure the created folder structure matches the one visible in the Take Recorder UI.
 
-	// Currently we use the category that the Source is filed under as this is what the UI currently sorts by.
-	const FName FolderName = FName(*InSource->GetClass()->GetMetaData(FName("Category")));
-
 	// Search the Movie Scene for a folder with this name
 	UMovieSceneFolder* FolderToUse = nullptr;
+
+	FName FolderName = *InSource->GetName();
+
+#if WITH_EDITOR
+	// Currently we use the category that the Source is filed under as this is what the UI currently sorts by.
+	FolderName = FName(*InSource->GetClass()->GetMetaData(FName("Category")));
 	for (UMovieSceneFolder* Folder : InMovieScene->GetRootFolders())
 	{
 		if (Folder->GetFolderName() == FolderName)
@@ -801,17 +835,22 @@ UMovieSceneFolder* UTakeRecorderSources::AddFolderForSource(const UTakeRecorderS
 			break;
 		}
 	}
+#endif // WITH_EDITOR
 
 	// If we didn't find a folder with this name we're going to go ahead and create a new folder
 	if (FolderToUse == nullptr)
 	{
 		FolderToUse = NewObject<UMovieSceneFolder>(InMovieScene, NAME_None, RF_Transactional);
 		FolderToUse->SetFolderName(FolderName);
+	#if WITH_EDITOR
 		InMovieScene->AddRootFolder(FolderToUse);
+	#endif // WITH_EDITOR
 	}
 
+#if WITH_EDITOR
 	// We want to expand these folders in the Sequencer UI (since these are visible as they record).
 	InMovieScene->GetEditorData().ExpansionStates.FindOrAdd(FolderName.ToString()) = FMovieSceneExpansionState(true);
+#endif // WITH_EDITOR
 
 	return FolderToUse;
 }
