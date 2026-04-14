@@ -1333,15 +1333,18 @@ void UVerseClass::RenameDefaultSubobjects(UObject* InObject)
 	});
 }
 
-void UVerseClass::PrePopulateVerseFields(UObject* CDO)
+#if WITH_METADATA
+
+void UVerseClass::PrePopulateVerseFields(UClass* Class, UObject* CDO)
 {
 	TSet<FProperty*> SetupDestinationProperty;
-	TMap<FProperty*, FProperty*> Fields = MoveTemp(VerseFields);
-	for (const TPair<FProperty*, FProperty*>& Field : Fields)
+	for (FProperty* Property = Class->RefLink; Property; Property = Property->NextRef)
 	{
-		FProperty* Property = Field.Key;
-		FProperty* FieldProperty = Field.Value;
-		FString FieldName = FieldProperty->GetName();
+		FString FieldName = Property->GetMetaData(TEXT("VerseField"));
+		if (FieldName.IsEmpty())
+		{
+			continue;
+		}
 
 		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
 		const FOptionalProperty* OptionalProperty = nullptr;
@@ -1353,7 +1356,7 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 
 		if (!ObjectProperty)
 		{
-			UE_LOGF(LogSolGeneratedClass, Error, "The verse field source property(%ls) of class(%ls) only works on object property types.", *Property->GetName(), *GetName());
+			UE_LOGF(LogSolGeneratedClass, Error, "The verse field source property(%ls) of class(%ls) only works on object property types.", *Property->GetName(), *Class->GetName());
 			continue;
 		}
 
@@ -1377,53 +1380,62 @@ void UVerseClass::PrePopulateVerseFields(UObject* CDO)
 
 			if (Object)
 			{
-				if (FArrayProperty* FieldArrayProperty = CastField<FArrayProperty>(FieldProperty))
+				if (FProperty* FieldProperty = Class->FindPropertyByName(*FieldName))
 				{
-					FScriptArrayHelper ArrayHelper(FieldArrayProperty, FieldArrayProperty->ContainerPtrToValuePtr<void>(CDO));
-					if (const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(FieldArrayProperty->Inner))
+					if (FArrayProperty* FieldArrayProperty = CastField<FArrayProperty>(FieldProperty))
 					{
-						// Check for class compatibility
-						if (ObjectClass == InnerObjectProperty->PropertyClass || ObjectClass->IsChildOf(InnerObjectProperty->PropertyClass))
+						FScriptArrayHelper ArrayHelper(FieldArrayProperty, FieldArrayProperty->ContainerPtrToValuePtr<void>(CDO));
+						if (const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(FieldArrayProperty->Inner))
 						{
-							// Clear anything that comes from super classes and rebuild it here once
-							if (!SetupDestinationProperty.Contains(FieldArrayProperty))
+							// Check for class compatibility
+							if (ObjectClass == InnerObjectProperty->PropertyClass || ObjectClass->IsChildOf(InnerObjectProperty->PropertyClass))
 							{
-								if (ArrayHelper.Num() > 0)
+								// Clear anything that comes from super classes and rebuild it here once
+								if (!SetupDestinationProperty.Contains(FieldArrayProperty))
 								{
-									// Clear any values previous values
-									ArrayHelper.EmptyValues(1);
+									if (ArrayHelper.Num() > 0)
+									{
+										// Clear any values previous values
+										ArrayHelper.EmptyValues(1);
+									}
+
+									if (!FieldArrayProperty->HasAnyPropertyFlags(CPF_ForcePostConstructLink))
+									{
+										UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) need to be setup with CPF_ForcePostConstructLink for it to work", *FieldName, *Class->GetName());
+									}
+
+									SetupDestinationProperty.Add(FieldArrayProperty);
 								}
 
-								if (!FieldArrayProperty->HasAnyPropertyFlags(CPF_ForcePostConstructLink))
-								{
-									UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) need to be setup with CPF_ForcePostConstructLink for it to work", *FieldName, *GetName());
-								}
-
-								SetupDestinationProperty.Add(FieldArrayProperty);
+								// Inserting at 0 because the RefLink are in reverse order of declaration.
+								ArrayHelper.InsertValues(0);
+								InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(0), Object);
 							}
-
-							// Inserting at 0 because the RefLink are in reverse order of declaration.
-							ArrayHelper.InsertValues(0);
-							InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(0), Object);
+							else
+							{
+								UE_LOGF(LogSolGeneratedClass, Error, "The verse field source(%ls) and destination property(%ls) of class(%ls) class type are not compatible", *Property->GetName(), *FieldName, *Class->GetName());
+							}
 						}
 						else
 						{
-							UE_LOGF(LogSolGeneratedClass, Error, "The verse field source(%ls) and destination property(%ls) of class(%ls) class type are not compatible", *Property->GetName(), *FieldName, *GetName());
+							UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldName, *Class->GetName());
 						}
 					}
 					else
 					{
-						UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldName, *GetName());
+						UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldName, *Class->GetName());
 					}
 				}
 				else
 				{
-					UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldName, *GetName());
+					UE_LOGF(LogSolGeneratedClass, Error, "Cannot find the verse field destination property(%ls) of class(%ls).", *FieldName, *Class->GetName());
 				}
 			}
 		}
 	}
 }
+
+#endif // WITH_METADATA
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseClass::RenameSubobjectsOfGlobalField(
