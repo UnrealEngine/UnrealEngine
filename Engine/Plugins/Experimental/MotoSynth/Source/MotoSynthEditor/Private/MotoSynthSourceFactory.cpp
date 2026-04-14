@@ -8,22 +8,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MotoSynthSourceFactory)
 
-#define LOCTEXT_NAMESPACE "AssetTypeActions"
-
-UClass* FAssetTypeActions_MotoSynthPreset::GetSupportedClass() const
-{
-	return UMotoSynthPreset::StaticClass();
-}
-
-const TArray<FText>& FAssetTypeActions_MotoSynthPreset::GetSubMenus() const
-{
-	static const TArray<FText> SubMenus
-	{
-		LOCTEXT("AssetSoundSynthesisSubMenu", "Synthesis")
-	};
-
-	return SubMenus;
-}
+#define LOCTEXT_NAMESPACE "MotoSynthSourceFactory"
 
 UMotoSynthPresetFactory::UMotoSynthPresetFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

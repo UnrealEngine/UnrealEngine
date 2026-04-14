@@ -21,6 +21,7 @@ public class SpatializationEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetDefinition",
 				"CoreUObject",
 				"EditorFramework",
 				"Engine",

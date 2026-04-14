@@ -20,7 +20,12 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UAudioBus::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetAudioBusMenu", "Mix")) };
+		static const auto Categories = 
+			{
+				FAssetCategoryPath(EAssetCategoryPaths::Audio, 
+					NSLOCTEXT("AssetTypeActions", "AssetAudioBusMenu", "Advanced"), 
+					FCategoryPath(NSLOCTEXT("AssetTypeActions", "AssetAudioBusSubMenuSection", "Routing"), ECategoryMenuType::Section))
+			};
 		return Categories;
 	}
 	// UAssetDefinition End

@@ -24,9 +24,9 @@ public class AudioSynesthesiaEditor : ModuleRules
             }
         );
 
-		PrivateIncludePathModuleNames.AddRange(
+		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"AssetTools",
+				"AssetDefinition"
 			});
 	}
 }

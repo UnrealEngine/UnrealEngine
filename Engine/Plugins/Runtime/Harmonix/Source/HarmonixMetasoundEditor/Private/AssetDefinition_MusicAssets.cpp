@@ -7,6 +7,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MusicAssets)
 
+#define LOCTEXT_NAMESPACE "AssetDefinition_MusicAssets"
+
 TSoftClassPtr<UObject> UAssetDefinition_MetasoundMusic::GetAssetClass() const
 {
 	return UHarmonixMetasoundMusicAsset::StaticClass();
@@ -24,7 +26,12 @@ FLinearColor  UAssetDefinition_MetasoundMusic::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetasoundMusic::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Audio / NSLOCTEXT("Harmonix", "HmxAssetCategoryName", "Harmonix") };
+	static const auto Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Audio, 
+				LOCTEXT("AssetDefinition_MetasoundMusicSubMenu", "Advanced"), 
+				FCategoryPath(LOCTEXT("AssetDefinition_MetasoundMusicSubMenuSection", "Harmonix"), ECategoryMenuType::Section))
+		};
 	return Categories;
 }
 
@@ -60,7 +67,12 @@ FLinearColor  UAssetDefinition_WaveMusic::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_WaveMusic::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Audio / NSLOCTEXT("Harmonix", "HmxAssetCategoryName", "Harmonix") };
+	static const auto Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Audio, 
+				LOCTEXT("AssetDefinition_WaveMusicSubMenu", "Advanced"), 
+				FCategoryPath(LOCTEXT("AssetDefinition_WaveMusicSubMenuSection", "Harmonix"), ECategoryMenuType::Section))
+		};
 	return Categories;
 }
 
@@ -78,3 +90,5 @@ const FSlateBrush* UAssetDefinition_WaveMusic::GetThumbnailBrush(const FAssetDat
 {
 	return HarmonixMetasoundEditor::FSlateStyle::Get().GetBrush("HarmonixMetasoundEditor.WaveMusic.Thumbnail");
 }
+
+#undef LOCTEXT_NAMESPACE
