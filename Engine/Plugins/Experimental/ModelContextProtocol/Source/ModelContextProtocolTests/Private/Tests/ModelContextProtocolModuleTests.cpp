@@ -45,6 +45,30 @@ void FModelContextProtocolModuleTests::Define()
 		MockProvider.Reset();
 	});
 
+	Describe("Default inputSchema", [this]()
+	{
+		It("should return a valid JSON Schema object from the base class GetInputJsonSchema", [this]()
+		{
+			// A minimal tool that does not override GetInputJsonSchema — it should inherit the base class default.
+			struct FMinimalTool : IModelContextProtocolTool
+			{
+				virtual FString GetName() const override { return TEXT("test_minimal"); }
+				virtual FString GetDescription() const override { return TEXT(""); }
+			};
+
+			FMinimalTool Tool;
+			TSharedPtr<FJsonObject> Schema = Tool.GetInputJsonSchema();
+			if (TestTrue("Default GetInputJsonSchema should return a valid object", Schema.IsValid()))
+			{
+				FString TypeValue;
+				if (TestTrue("Schema should have a 'type' field", Schema->TryGetStringField(TEXT("type"), TypeValue)))
+				{
+					TestEqual("Schema type should be 'object'", TypeValue, TEXT("object"));
+				}
+			}
+		});
+	});
+
 	Describe("Tool management", [this]()
 	{
 		It("should register a tool via AddTool and retrieve it via FindTool", [this]()
