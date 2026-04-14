@@ -54,6 +54,15 @@ public:
 	/** Create a new stack by passing the actor and the parent stack if there is one */
 	static UActorModifierCoreStack* Create(UActorModifierCoreComponent* InComponent, UActorModifierCoreStack* InParentStack = nullptr);
 
+	/** Returns true if this stack is frozen */
+	ACTORMODIFIERCORE_API bool IsModifierStackFrozen() const;
+
+	/**
+	 * Set whether the modifier stack is frozen
+	 * @see bModifierStackFrozen
+	 */
+	ACTORMODIFIERCORE_API void SetModifierStackFrozen(bool bInFrozen);
+
 	/** Gets all modifiers in this stack, does not recurse */
 	TConstArrayView<UActorModifierCoreBase*> GetModifiers() const
 	{
@@ -138,6 +147,9 @@ public:
 protected:
 	//~ Begin UObject
 	virtual void PostLoad() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
+#endif
 	//~ End UObject
 
 	/** Process a function through each modifier in the stack and also the stacks below, stop when we return false */
@@ -219,6 +231,9 @@ private:
 	UFUNCTION()
 	void OnActorDestroyed(AActor* InActor);
 
+	/** Called when the modifier stack frozen has changed */
+	void OnModifierStackFrozenChanged();
+
 	/** Called when the actor transform is updated */
 	void OnActorTransformUpdated(USceneComponent*, EUpdateTransformFlags, ETeleportType);
 
@@ -244,6 +259,16 @@ private:
 	/** Used by root stack to trigger itself */
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TOptional<FActorModifierCoreExecutionTask> RootExecutionTask;
+
+	/**
+	 * EXPERIMENTAL:
+	 * Freeze the stack to disable modifiers from being added/removed/moved, while also
+	 * preventing restore states from occurring.
+	 * The only operation allowed in a frozen state is to remove the stack as a whole.
+	 * This can be used to temporarily apply a set of modifiers once, and persist the changes after removing the modifiers.
+	 */
+	UPROPERTY(EditInstanceOnly, Category="Modifier", meta=(DisplayName="Freeze Stack"))
+	bool bModifierStackFrozen = false;
 
 	/** Enable profiling for the modifiers in this stack */
 	UPROPERTY(EditInstanceOnly, Category="Modifier", meta=(DisplayName="Enable Profiling"))

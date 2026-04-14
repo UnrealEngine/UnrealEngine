@@ -27,6 +27,17 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogActorModifierCoreEditorStackCustomization, Log, All);
 
+namespace UE::ActorModifierCoreEditor::Private
+{
+
+FText GetStackPropertyTooltip(FName InPropertyName)
+{
+	const FProperty* Property = FindFProperty<FProperty>(UActorModifierCoreStack::StaticClass(), InPropertyName);
+	return Property ? Property->GetToolTipText() : FText::GetEmpty();
+}
+
+} // UE::ActorModifierCoreEditor::Private
+
 UActorModifierCoreEditorStackCustomization::UActorModifierCoreEditorStackCustomization()
 	: UOperatorStackEditorStackCustomization(
 		TEXT("Modifiers")
@@ -341,6 +352,7 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemBody(const FOperat
 	if (InItem->IsA<UActorModifierCoreBase>())
 	{
 		FBoolProperty* ModifierEnableProperty = FindFProperty<FBoolProperty>(UActorModifierCoreBase::StaticClass(), GET_MEMBER_NAME_CHECKED(UActorModifierCoreBase, bModifierEnabled));
+		FBoolProperty* StackFrozenProperty = FindFProperty<FBoolProperty>(UActorModifierCoreStack::StaticClass(), GET_MEMBER_NAME_CHECKED(UActorModifierCoreStack, bModifierStackFrozen));
 		FBoolProperty* ProfilingEnableProperty = FindFProperty<FBoolProperty>(UActorModifierCoreStack::StaticClass(), GET_MEMBER_NAME_CHECKED(UActorModifierCoreStack, bModifierProfiling));
 
 		const bool bIsStack = InItem->IsA<UActorModifierCoreStack>();
@@ -348,6 +360,7 @@ void UActorModifierCoreEditorStackCustomization::CustomizeItemBody(const FOperat
 		InBodyBuilder
 			.SetShowDetailsView(!bIsStack)
 			.DisallowProperty(ModifierEnableProperty)
+			.DisallowProperty(StackFrozenProperty)
 			.DisallowProperty(ProfilingEnableProperty);
 	}
 
@@ -555,6 +568,8 @@ void UActorModifierCoreEditorStackCustomization::FillStackHeaderMenu(UToolMenu* 
 
 void UActorModifierCoreEditorStackCustomization::FillItemHeaderActionMenu(UToolMenu* InToolMenu) const
 {
+	using namespace UE::ActorModifierCoreEditor;
+
 	if (!InToolMenu)
 	{
 		return;
@@ -572,9 +587,22 @@ void UActorModifierCoreEditorStackCustomization::FillItemHeaderActionMenu(UToolM
 		return;
 	}
 
-	// Add profiling stat toggle entry
+	// Add freeze & profiling stat toggle entry
 	if (ItemContext->IsA<UActorModifierCoreStack>())
 	{
+		const FToolMenuEntry FreezeModifierStackAction = FToolMenuEntry::InitToolBarButton(
+			TEXT("FreezeModifierStackMenuEntry")
+			, FUIAction(
+				FExecuteAction::CreateUObject(this, &UActorModifierCoreEditorStackCustomization::ToggleModifierStackFrozenAction, ItemContext)
+				, FCanExecuteAction()
+				, FIsActionChecked::CreateUObject(this, &UActorModifierCoreEditorStackCustomization::IsModifierStackFrozen, ItemContext))
+			, FText::GetEmpty()
+			, Private::GetStackPropertyTooltip(GET_MEMBER_NAME_CHECKED(UActorModifierCoreStack, bModifierStackFrozen))
+			, FSlateIcon(FActorModifierCoreEditorStyle::Get().GetStyleSetName(), "FreezeStack")
+			, EUserInterfaceActionType::ToggleButton
+		);
+		InToolMenu->AddMenuEntry(FreezeModifierStackAction.Name, FreezeModifierStackAction);
+
 		const FToolMenuEntry EnableProfilingModifierAction = FToolMenuEntry::InitToolBarButton(
 			TEXT("EnableProfilingModifierMenuEntry")
 			, FUIAction(
@@ -607,6 +635,8 @@ void UActorModifierCoreEditorStackCustomization::FillItemHeaderActionMenu(UToolM
 
 void UActorModifierCoreEditorStackCustomization::FillItemContextActionMenu(UToolMenu* InToolMenu) const
 {
+	using namespace UE::ActorModifierCoreEditor;
+
 	if (!InToolMenu)
 	{
 		return;
@@ -626,6 +656,20 @@ void UActorModifierCoreEditorStackCustomization::FillItemContextActionMenu(UTool
 
 	if (ItemContext->IsA<UActorModifierCoreStack>())
 	{
+		const FToolMenuEntry FreezeModifierStackAction = FToolMenuEntry::InitMenuEntry(
+			TEXT("FreezeModifierStackMenuEntry")
+			, LOCTEXT("FreezeModifierStack", "Freeze Modifier Stack")
+			, Private::GetStackPropertyTooltip(GET_MEMBER_NAME_CHECKED(UActorModifierCoreStack, bModifierStackFrozen))
+			, FSlateIcon(FActorModifierCoreEditorStyle::Get().GetStyleSetName(), "FreezeStack")
+			, FUIAction(
+				FExecuteAction::CreateUObject(this, &UActorModifierCoreEditorStackCustomization::ToggleModifierStackFrozenAction, ItemContext)
+				, FCanExecuteAction()
+				, FIsActionChecked::CreateUObject(this, &UActorModifierCoreEditorStackCustomization::IsModifierStackFrozen, ItemContext))
+			, EUserInterfaceActionType::ToggleButton
+		);
+
+		InToolMenu->AddMenuEntry(FreezeModifierStackAction.Name, FreezeModifierStackAction);
+
 		const FToolMenuEntry EnableProfilingModifierAction = FToolMenuEntry::InitMenuEntry(
 			TEXT("EnableProfilingModifierMenuEntry")
 			, LOCTEXT("EnableProfilingModifier", "Toggle profiling")
@@ -673,6 +717,20 @@ bool UActorModifierCoreEditorStackCustomization::CanRemoveModifier(FOperatorStac
 	if (!InItem.IsValid() || !InItem->HasValue())
 	{
 		return false;
+	}
+
+	for (UActorModifierCoreBase* Modifier : InItem->GetAsArray<UActorModifierCoreBase>())
+	{
+		if (!Modifier)
+		{
+			continue;
+		}
+
+		const UActorModifierCoreStack* const ModifierStack = Modifier->GetModifierStack();
+		if (ModifierStack && ModifierStack->IsModifierStackFrozen())
+		{
+			return false;
+		}
 	}
 
 	return true;
@@ -851,6 +909,41 @@ void UActorModifierCoreEditorStackCustomization::PasteModifierAction(FOperatorSt
 			const FString DestinationModifierName = TargetModifier->GetModifierName().ToString();
 
 			UE_LOGF(LogActorModifierCoreEditorStackCustomization, Warning, "Unable to copy properties from %ls modifier to %ls modifier", *SourceModifierName, *DestinationModifierName);
+		}
+	}
+}
+
+bool UActorModifierCoreEditorStackCustomization::IsModifierStackFrozen(FOperatorStackEditorItemPtr InItem) const
+{
+	if (!InItem.IsValid() || !InItem->HasValue())
+	{
+		return false;
+	}
+
+	for (const UActorModifierCoreStack* ModifierStack : InItem->GetAsArray<UActorModifierCoreStack>())
+	{
+		if (ModifierStack && ModifierStack->IsModifierStackFrozen())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void UActorModifierCoreEditorStackCustomization::ToggleModifierStackFrozenAction(FOperatorStackEditorItemPtr InItem) const
+{
+	if (!InItem.IsValid() || !InItem->HasValue())
+	{
+		return;
+	}
+
+	const bool bIsModifierFrozen = IsModifierStackFrozen(InItem);
+	for (UActorModifierCoreStack* ModifierStack : InItem->GetAsArray<UActorModifierCoreStack>())
+	{
+		if (ModifierStack)
+		{
+			ModifierStack->SetModifierStackFrozen(!bIsModifierFrozen);	
 		}
 	}
 }
