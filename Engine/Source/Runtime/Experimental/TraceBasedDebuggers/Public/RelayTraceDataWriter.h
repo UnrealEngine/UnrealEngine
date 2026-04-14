@@ -123,11 +123,6 @@ private:
 	uint32 MaxPendingBytesPerBunch = 0;
 	std::atomic<int64> QueuedBytesNum = 0;
 	uint64 MaxAllowedPendingBytes = 1073741824;
-
-	// Diagnostic counters — logged at Close() to diagnose relay data pipeline issues
-	int64 TotalBytesWritten = 0;
-	int32 TotalWriteCalls = 0;
-	int32 TotalBunchesCompleted = 0;
 };
 
 } // UE::TraceBasedDebuggers
