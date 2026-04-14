@@ -431,7 +431,7 @@ public:
 		FFileWriteCtx WriteCtx(this, ETimingBucket::MetadataFileWrite, OutputString.Len());
 		return FFileHelper::SaveStringToFile(
 			OutputString, *FullPath,
-			FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), WriteFlags);
+			FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM, &IFileManager::Get(), WriteFlags);
 	}
 
 	bool DumpStatusToFile(FStringView StatusString)
