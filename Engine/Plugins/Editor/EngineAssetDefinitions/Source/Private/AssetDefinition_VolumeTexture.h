@@ -17,5 +17,10 @@ public:
 	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_VolumeTexture", "Volume Texture"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(192, 128, 64)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UVolumeTexture::StaticClass(); }
+	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
+	{
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Texture) };
+		return Categories;
+	}
 	// UAssetDefinition End
 };
