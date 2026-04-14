@@ -420,6 +420,8 @@ namespace UnrealBuildTool
 
 		public int StaticAnalyzerPVSPrintLevel => Inner.StaticAnalyzerPVSPrintLevel;
 
+		public IReadOnlyList<string> StaticAnalyzerPVSConfigs => Inner.StaticAnalyzerPVSConfigs;
+
 		public bool bStaticAnalyzerProjectOnly => Inner.bStaticAnalyzerProjectOnly;
 
 		public bool bStaticAnalyzerIncludeGenerated => Inner.bStaticAnalyzerIncludeGenerated;
