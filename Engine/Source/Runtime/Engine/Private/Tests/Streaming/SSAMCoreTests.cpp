@@ -40,7 +40,7 @@
 // │ 5      │ Lifecycle.EmptyProcess                       │ Process() with no pending records → safe no-op         │ N/A                      │
 // │ 5      │ Lifecycle.IndexRecyclingNoLeak               │ Freed indices reused, memory stays bounded             │ Primary (proxy)          │
 // │ 5      │ Lifecycle.RapidCreateDestroy                 │ 50 create/destroy cycles → no leak, no lingering bounds│ Primary (proxy)          │
-// │ 5      │ Lifecycle.MemoryBloatOnLevelTransition       │ (DISABLED) UE-363476: inner sparse arrays freed        │ Primary (proxy)          │
+// │ 5      │ Lifecycle.MemoryBloatOnLevelTransition       │ UE-363476: inner sparse arrays freed                   │ Primary (proxy)          │
 // │ 5      │ Lifecycle.BulkRegisterUnregister             │ 100 components, 3 assets → bulk add/remove correctness │ Primary (proxy)          │
 // ├────────┼──────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
 // │ 6      │ Concurrency.ParallelRegistration             │ ParallelFor + AddPrimitive via FPrimitiveSceneDesc     │ FPrimitiveSceneDesc (GT) │
