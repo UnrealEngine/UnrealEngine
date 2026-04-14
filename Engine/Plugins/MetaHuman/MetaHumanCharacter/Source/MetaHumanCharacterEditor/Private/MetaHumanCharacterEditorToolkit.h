@@ -130,8 +130,6 @@ private:
 	// Functions to assist debugging
 
 	bool CanSaveStates() const;					// Returns true if the character has body or face state
-	bool CanSaveFaceDNA() const;				// Returns true if the character has face DNA
-	bool CanSaveBodyDNA() const;				// Returns true if the character has body DNA
 	bool CanSaveTextures() const;				// Returns true if the character has synthesized textures
 	bool CanSaveEyePreset() const;
 
@@ -139,8 +137,6 @@ private:
 	void SaveFaceStateToDNA();		// Save the face state as part of a DNA, uses either the MH asset DNA or the preview one
 	void DumpFaceStateDataForAR();	// Save the face state debug data to a folder
 	void SaveBodyState();			// Save the identity state of the body to a file
-	void SaveFaceDNA();				// Save the DNA for the face to a file
-	void SaveBodyDNA();				// Save the DNA for the body to a file
 	void SaveFaceTextures();		// Save all synthesized textures of the edited character as images files
 	void SaveEyePreset();			// Save the current eye as a preset
 	void TakeHighResScreenshot();	// Take a high resolution screenshot of the asset editor

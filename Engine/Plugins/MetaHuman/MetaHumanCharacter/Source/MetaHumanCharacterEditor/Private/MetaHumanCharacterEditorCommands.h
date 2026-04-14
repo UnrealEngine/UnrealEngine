@@ -37,8 +37,6 @@ public:
 	TSharedPtr<FUICommandInfo> SaveFaceStateToDNA;
 	TSharedPtr<FUICommandInfo> DumpFaceStateDataForAR;
 	TSharedPtr<FUICommandInfo> SaveBodyState;
-	TSharedPtr<FUICommandInfo> SaveFaceDNA;
-	TSharedPtr<FUICommandInfo> SaveBodyDNA;
 	TSharedPtr<FUICommandInfo> SaveFaceTextures;
 	TSharedPtr<FUICommandInfo> SaveEyePreset;
 	TSharedPtr<FUICommandInfo> TakeHighResScreenshot;

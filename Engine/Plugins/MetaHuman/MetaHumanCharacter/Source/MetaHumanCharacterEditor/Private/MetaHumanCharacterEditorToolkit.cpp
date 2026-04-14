@@ -629,10 +629,6 @@ void FMetaHumanCharacterEditorToolkit::ExtendMenu()
 					//DataSection.AddMenuEntry(DataCommands.DebugDumpFaceStateDataForAR);
 					//DataSection.AddMenuEntry(DataCommands.DebugSaveBodyState);
 
-					// DNA
-					DataSection.AddMenuEntry(DataCommands.SaveFaceDNA);
-					DataSection.AddMenuEntry(DataCommands.SaveBodyDNA);
-
 					// Textures
 					DataSection.AddMenuEntry(DataCommands.SaveFaceTextures);
 
@@ -722,14 +718,6 @@ void FMetaHumanCharacterEditorToolkit::BindCommands()
 
 	// Add the debug menu if enabled
 	{
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceDNA,
-		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceDNA),
-		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveFaceDNA));
-		
-		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveBodyDNA,
-		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveBodyDNA),
-		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveBodyDNA));
-		
 		ToolkitCommands->MapAction(FMetaHumanCharacterEditorDebugCommands::Get().SaveFaceState,
 		                           FExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::SaveFaceState),
 		                           FCanExecuteAction::CreateSP(this, &FMetaHumanCharacterEditorToolkit::CanSaveStates));
@@ -1160,22 +1148,6 @@ bool FMetaHumanCharacterEditorToolkit::CanSaveStates() const
 	return MetaHumanCharacter->IsCharacterValid();
 }
 
-bool FMetaHumanCharacterEditorToolkit::CanSaveFaceDNA() const
-{
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	if (MetaHumanCharacter->IsCharacterValid())
-	{
-		return MetaHumanCharacter->HasFaceDNA();
-	}
-
-	return false;
-}
-
-bool FMetaHumanCharacterEditorToolkit::CanSaveBodyDNA() const
-{
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	return MetaHumanCharacter->IsCharacterValid();
-}
 
 void FMetaHumanCharacterEditorToolkit::SaveFaceState()
 {
@@ -1198,33 +1170,6 @@ void FMetaHumanCharacterEditorToolkit::SaveBodyState()
 	UE::MetaHuman::SaveBufferToFileWithDialog(BodyStateData);
 }
 
-void FMetaHumanCharacterEditorToolkit::SaveFaceDNA()
-{
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter->IsCharacterValid());
-
-	if (MetaHumanCharacter->HasFaceDNA())
-	{
-		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
-		TArray<FString> DNAFilenames;
-
-		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
-		const FString DialogTitle = LOCTEXT("SaveFaceDNADialogTitle", "Save Face DNA file").ToString();
-		const FString DefaultPath = TEXT("");
-		const FString DefaultFile = TEXT("");
-		const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
-		if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultPath, DefaultFile, FileTypes, EFileDialogFlags::None, DNAFilenames))
-		{
-			if (DNAFilenames.Num() == 1)
-			{
-				TArray<uint8> FaceDNABuffer = MetaHumanCharacter->GetFaceDNABuffer();
-				TSharedPtr<IDNAReader> FaceDNAReader = ReadDNAFromBuffer(&FaceDNABuffer);
-				WriteDNAToFile(FaceDNAReader.Get(), EDNADataLayer::All, *DNAFilenames[0]);
-				UE::MetaHuman::Analytics::RecordSaveFaceDNAEvent(MetaHumanCharacter);
-			}
-		}
-	}
-}
 
 void FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA()
 {
@@ -1303,39 +1248,6 @@ void FMetaHumanCharacterEditorToolkit::DumpFaceStateDataForAR()
 	}
 }
 
-void FMetaHumanCharacterEditorToolkit::SaveBodyDNA()
-{
-	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
-	
-	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
-	check(MetaHumanCharacter->IsCharacterValid());
-	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
-
-	const USkeletalMesh* ConstBodySkeletalMesh = MetaHumanCharacterSubsystem->GetBodyEditMesh(MetaHumanCharacter);
-	// Cast away const-ness for GetAssetUserData. The mesh will not be modified.
-	USkeletalMesh* BodySkeletalMesh = const_cast<USkeletalMesh*>(ConstBodySkeletalMesh);
-	if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
-	{
-		TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter)->StateToDna(DNAReader->Unwrap());
-
-		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
-		TArray<FString> DNAFilenames;
-
-		const void* ParentWindowHandle = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
-		const FString DialogTitle = LOCTEXT("SaveBodyDNADialogTitle", "Save Body DNA file").ToString();
-		const FString DefaultPath = TEXT("");
-		const FString DefaultFile = TEXT("");
-		const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
-		if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultPath, DefaultFile, FileTypes, EFileDialogFlags::None, DNAFilenames))
-		{
-			if (DNAFilenames.Num() == 1)
-			{
-				WriteDNAToFile(&BodyDnaReader.Get(), EDNADataLayer::All, *DNAFilenames[0]);
-				UE::MetaHuman::Analytics::RecordSaveBodyDNAEvent(MetaHumanCharacter);
-			}
-		}
-	}
-}
 
 bool FMetaHumanCharacterEditorToolkit::CanSaveTextures() const
 {
