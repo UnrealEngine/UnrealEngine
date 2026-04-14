@@ -71,6 +71,9 @@ public:
 	/** Sets Passthrough Key on selected anim layers */
 	TSharedPtr< FUICommandInfo > SetAnimLayerPassthroughKey;
 
+	/** Select weight channel on selected anim layers */
+	TSharedPtr< FUICommandInfo > SelectAnimLayerWeightChannel;
+
 	/** Select mirrored Controls on current selection*/
 	TSharedPtr< FUICommandInfo > SelectMirroredControls;
 
