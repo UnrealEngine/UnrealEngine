@@ -95,6 +95,8 @@ struct FExponentialHeightFogDynamicState
 	UPROPERTY()
 	float FSSSSceneColorScatteringAmountScale = 1.0f;
 	UPROPERTY()
+	float FSSSSceneColorScatteringAmountPower = 1.0f;
+	UPROPERTY()
 	float FSSSSpreadScale = 0.1f;
 	UPROPERTY()
 	float FSSSBlurControl = 0.5f;

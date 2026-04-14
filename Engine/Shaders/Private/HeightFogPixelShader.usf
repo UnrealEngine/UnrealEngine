@@ -223,7 +223,8 @@ void ExponentialPixelMain(
 	const float SceneDepthCentimeters   = SceneDepth;
 	FFogSSSParameters FSSSParams = EvaluateFSSSParameter(FogTransmittanceToScene, SceneDepthCentimeters);
 
-	const float SceneColorToScatterAmount = saturate(FSSSParams.Coverage * FSSSParams.Albedo * FogStruct.FSSSSceneColorScatteringAmountScale); // *(1.0f / (4.0f * PI));		// Approximation, should use eq. 4 from paper?
+	// Amount of scene color to scater, ignoring the phase function. It is assumed the phase function is part of FSSSSceneColorScatteringAmountScale.
+	const float SceneColorToScatterAmount = pow(saturate(FSSSParams.Coverage * FSSSParams.Albedo * FogStruct.FSSSSceneColorScatteringAmountScale), FogStruct.FSSSSceneColorScatteringAmountPower);
 
 	// This is point sampling scene color when using full resolution. At half resolution this is average of 2x2 texels.
 	const float3 SceneColorToScatter = FogTransmittanceToScene * SceneColorToScatterAmount * Texture2DSampleLevel(InputSceneColorTexture, InputSceneColorTextureSampler, TexCoordSceneTex, 0).rgb;

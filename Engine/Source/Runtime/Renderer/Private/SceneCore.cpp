@@ -440,6 +440,7 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, cons
 
 	bEnableFSSS = State.bEnableFSSS;
 	FSSSSceneColorScatteringAmountScale = State.FSSSSceneColorScatteringAmountScale;
+	FSSSSceneColorScatteringAmountPower = State.FSSSSceneColorScatteringAmountPower;
 	FSSSSpreadScale = State.FSSSSpreadScale;
 	FSSSBlurControl = State.FSSSBlurControl;
 

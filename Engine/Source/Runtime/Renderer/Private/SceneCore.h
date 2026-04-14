@@ -192,6 +192,7 @@ public:
 
 	bool bEnableFSSS;
 	float FSSSSceneColorScatteringAmountScale;
+	float FSSSSceneColorScatteringAmountPower;
 	float FSSSSpreadScale;
 	float FSSSBlurControl;
 
