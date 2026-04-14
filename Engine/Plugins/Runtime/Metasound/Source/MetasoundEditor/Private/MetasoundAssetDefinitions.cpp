@@ -10,6 +10,7 @@
 #include "ContentBrowserModule.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "FileHelpers.h"
+#include "Framework/Docking/TabManager.h"
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
 #include "ISourceControlModule.h"
@@ -31,6 +32,7 @@
 #include "Misc/AssetRegistryInterface.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectEditorUtils.h"
+#include "SMetasoundInputBrowser.h"
 #include "Sound/SoundWave.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
@@ -40,6 +42,7 @@
 #include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SOverlay.h"
 #include "UObject/Class.h"
@@ -1169,6 +1172,84 @@ namespace MenuExtension_MetaSoundTemplate
 
 					MetaSoundAssetActionsMenu.AddDynamicEntry(NAME_None, AssetActionsSectionDelegate);
 				});
+			}
+
+			// "Browse MetaSound Inputs..." action - opens the MetaSound Input Browser with selected assets.
+			{
+				auto ExecuteBrowseInputs = [](const FToolMenuContext& InContext)
+				{
+					const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+					if (!CBContext)
+					{
+						return;
+					}
+
+					TArray<TWeakObjectPtr<UObject>> SelectedAssets;
+					for (const FAssetData& AssetData : CBContext->SelectedAssets)
+					{
+						if (UObject* Asset = AssetData.GetAsset())
+						{
+							if (Cast<IMetaSoundDocumentInterface>(Asset))
+							{
+								SelectedAssets.Add(Asset);
+							}
+						}
+					}
+
+					if (SelectedAssets.IsEmpty())
+					{
+						return;
+					}
+
+					TSharedPtr<SDockTab> ExistingTab = FGlobalTabmanager::Get()->TryInvokeTab(SMetasoundInputBrowser::TabId);
+					if (ExistingTab.IsValid())
+					{
+						TSharedRef<SMetasoundInputBrowser> Browser = StaticCastSharedRef<SMetasoundInputBrowser>(ExistingTab->GetContent());
+						Browser->SetAssets(SelectedAssets);
+					}
+				};
+
+				// Register on the base context menu for mixed-type selections
+				{
+					UToolMenu* BaseMenu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu");
+					FToolMenuSection& Section = BaseMenu->FindOrAddSection("MetaSoundBrowseInputs", LOCTEXT("MetaSoundBrowseInputsHeading", "MetaSound"));
+
+					const FNewToolMenuSectionDelegate BaseDelegate = FNewToolMenuSectionDelegate::CreateLambda(
+						[ExecuteBrowseInputs](FToolMenuSection& InSection)
+					{
+						FToolUIAction UIAction;
+						UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(ExecuteBrowseInputs);
+						UIAction.IsActionVisibleDelegate = FToolMenuIsActionButtonVisible::CreateLambda([](const FToolMenuContext& InContext)
+						{
+							const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+							if (!CBContext)
+							{
+								return false;
+							}
+							for (const FAssetData& AssetData : CBContext->SelectedAssets)
+							{
+								if (UObject* Asset = AssetData.GetAsset())
+								{
+									if (Cast<IMetaSoundDocumentInterface>(Asset))
+									{
+										return true;
+									}
+								}
+							}
+							return false;
+						});
+
+						InSection.AddMenuEntry(
+							"MetaSound_BrowseInputs",
+							LOCTEXT("BrowseInputsTitle", "Browse MetaSound Inputs..."),
+							LOCTEXT("BrowseInputsTooltip", "Open the MetaSound Input Browser to view and edit input values across selected assets in bulk."),
+							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Info"),
+							UIAction
+						);
+					});
+
+					Section.AddDynamicEntry(NAME_None, BaseDelegate);
+				}
 			}
  		}));
 	});
