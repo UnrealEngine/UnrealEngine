@@ -40,6 +40,7 @@
 #include "Transform/TransformableHandleUtils.h"
 #include "Constraints/ControlRigTransformableHandle.h"
 
+
 #if WITH_EDITOR
 #include "Editor.h"
 #include "AnimCustomInstanceHelper.h"
@@ -1984,11 +1985,20 @@ void UMovieSceneControlRigParameterEvaluatorSystem::RepairOrInvalidateStaleParam
 				TArray<FVector2DParameterNameAndCurves>& Vector2DParams = Section->GetVector2DParameterNamesAndCurves();
 				if (EntityIndex < Vector2DParams.Num())
 				{
-					if (FloatChannel0 && FloatChannel1)
+					FVector2DParameterNameAndCurves& Vec2D = Vector2DParams[EntityIndex];
+					// Update whichever float channels exist on the entity.
+					// Channels are conditionally added based on HasAnyData() at import time,
+					// so a valid Vector2D entity may have only FloatChannel0 or FloatChannel1.
+					if (FloatChannel0)
 					{
-						FVector2DParameterNameAndCurves& Vec2D = Vector2DParams[EntityIndex];
 						FloatChannel0->Source = &Vec2D.XCurve;
+					}
+					if (FloatChannel1)
+					{
 						FloatChannel1->Source = &Vec2D.YCurve;
+					}
+					if (FloatChannel0 || FloatChannel1)
+					{
 						ControlRigSource.ImportedControlsHash = CurrentHash;
 						bFoundChannel = true;
 					}
