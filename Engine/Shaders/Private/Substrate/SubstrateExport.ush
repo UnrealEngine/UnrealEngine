@@ -1103,6 +1103,9 @@ FExportResult SubstrateMaterialExportOut(
 			const float GreyScaleWeight = dot(CurrentBSDF.LuminanceWeightV, (1.0 / 3.0).xxx);
 			const float NoV = saturate(dot(SurfaceWorldNormal, V));
 
+			// Bake haziness second specular lobe with its own roughness into primary specular lobe (if not simple clear coat legacy shading model).
+			CurrentBSDF.SubstrateBakeHazinessToSingleRoughness();
+
 			// Bake the F90 into F0 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
 			CurrentBSDF.SubstrateBakeF90ToReflectivity(NoV);
 			BSDF_SETHASF90(CurrentBSDF, 0);
