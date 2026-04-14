@@ -81,7 +81,12 @@ void FUAFOffsetRootBoneAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluato
 	// Access the value bundle from the evaluation context
 	const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
 	FPoseValueBundleCoWRef* ValueBundle = Evaluator.GetEvaluationStack().PeekMutable();
-	check (ValueBundle);
+	check(ValueBundle);
+
+	if (ValueBundle->Get().IsEmpty())
+	{
+		return;
+	}
 	
 	FAttributeNamedSetPtr NamedSet = ValueBundle->Get().GetNamedSet();
 	if (!NamedSet.IsValid())

@@ -26,6 +26,11 @@ void FUAFWarpToTargetPostAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evalua
 	FPoseValueBundleCoWRef* InputRef = Evaluator.GetEvaluationStack().PeekMutable();
 	FPoseValueBundle& ValueBundle = InputRef->GetMutable();
 
+	if (ValueBundle.IsEmpty())
+	{
+		return;
+	}
+
 	const FAttributeNamedSetPtr NamedSet = ValueBundle.GetNamedSet();
 	if (!NamedSet)
 	{
