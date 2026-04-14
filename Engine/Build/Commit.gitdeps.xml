@@ -91466,6 +91466,7 @@
     <File Name="Engine/Plugins/VirtualProduction/ActorModifier/Content/Icons/Modifiers/LookatModifier.svg" Hash="f3e42408d127b5a943f011bc2076bdfdd58f6180" />
     <File Name="Engine/Plugins/VirtualProduction/ActorModifier/Content/Icons/Modifiers/RadialArrangeModifier.svg" Hash="f5445c61caffb66a8365ce57501f51471c4e621f" />
     <File Name="Engine/Plugins/VirtualProduction/ActorModifierCore/Resources/Icons/BaseModifier.svg" Hash="f9b4abb21937b3336617cbaabb1a5f649c46f1be" />
+    <File Name="Engine/Plugins/VirtualProduction/ActorModifierCore/Resources/Icons/FreezeStack.png" Hash="90b3f9538d26f75c2bea7f03b22cb559ffa3c031" />
     <File Name="Engine/Plugins/VirtualProduction/ActorModifierCore/Resources/Icons/Profiling.svg" Hash="f24aed88d058e16495b32cddfd01c3259c84a316" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Content/CanvasMaterial.uasset" Hash="277b5824ac6af95c311334f878a5b70cc4e4e07c" />
     <File Name="Engine/Plugins/VirtualProduction/Avalanche/Content/ColorPickerAlphaMask.uasset" Hash="9f22e71233822e71427e571daac01a675d1878b8" />

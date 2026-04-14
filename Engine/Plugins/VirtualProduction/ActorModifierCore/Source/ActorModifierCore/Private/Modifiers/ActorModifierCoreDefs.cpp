@@ -527,7 +527,8 @@ void FActorModifierCoreExecutionTask::ExecuteCurrentModifier()
 
 	if (bValidActor && bModifierReady)
 	{
-		if (Modifier->bModifierEnabled || Modifier->IsModifierStack())
+		const bool bModifierStackFrozen = ModifierStack && ModifierStack->IsModifierStackFrozen();
+		if (!bModifierStackFrozen && (Modifier->bModifierEnabled || Modifier->IsModifierStack()))
 		{
 			// lock current execution state
 			Modifier->BeginModifierExecution();
