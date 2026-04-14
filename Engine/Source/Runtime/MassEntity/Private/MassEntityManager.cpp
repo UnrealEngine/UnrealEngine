@@ -2054,13 +2054,16 @@ void FMassEntityManager::BatchAddSharedFragmentsForEntities(TConstArrayView<FMas
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchAddConstSharedFragmentForEntities);
 
+	const FMassElementBitSet ElementsToAddBitSet = AddedFragmentValues.GetBitSet();
+	const bool bElementsAddedAreObserved = ObserverManager.HasObserversForBitSet(ElementsToAddBitSet, EMassObservedOperation::AddElement);
+
 	for (const FMassArchetypeEntityCollection& Collection : EntityCollections)
 	{
 		FMassArchetypeData* CurrentArchetype = Collection.GetArchetype().DataPtr.Get();
 		testableCheckfReturn(CurrentArchetype, continue, TEXT("Adding shared fragments to archetype-less entities is not supported"));
 
-		FMassArchetypeCompositionDescriptor NewComposition(CurrentArchetype->GetCompositionDescriptor());
-		NewComposition.GetElementsBitSet() += AddedFragmentValues.GetBitSet();
+		FMassElementBitSet NewComposition(CurrentArchetype->GetCompositionBitSet());
+		NewComposition += ElementsToAddBitSet;
 
 		const FMassArchetypeHandle NewArchetypeHandle = CreateArchetype(NewComposition, FMassArchetypeCreationParams(*CurrentArchetype));
 		check(NewArchetypeHandle.IsValid());
@@ -2072,14 +2075,35 @@ void FMassEntityManager::BatchAddSharedFragmentsForEntities(TConstArrayView<FMas
 			continue;
 		}
 
+		// Compute BitSet of the elements actually added (i.e., not already present)
+		FMassElementBitSet ElementsAdded;
+		if (bElementsAddedAreObserved)
+		{
+			ElementsAdded = ElementsToAddBitSet - CurrentArchetype->GetCompositionBitSet();
+		}
+
 		TArray<FMassEntityHandle> EntitiesBeingMoved;
-		CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection, *NewArchetype, EntitiesBeingMoved, /*OutNewChunks=*/nullptr, &AddedFragmentValues);
+		FMassArchetypeEntityCollection::FEntityRangeArray NewArchetypeEntityRanges;
+
+		CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection
+			, *NewArchetype
+			, EntitiesBeingMoved
+			, !ElementsAdded.IsEmpty() ? &NewArchetypeEntityRanges : nullptr
+			, &AddedFragmentValues);
 
 		for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 		{
 			check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
-			
+
 			GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
+		}
+
+		if (!NewArchetypeEntityRanges.IsEmpty())
+		{
+			ObserverManager.OnCompositionChanged(
+				FMassArchetypeEntityCollection(NewArchetypeHandle, MoveTemp(NewArchetypeEntityRanges))
+				, MoveTemp(ElementsAdded)
+				, EMassObservedOperation::AddElement);
 		}
 	}
 }
