@@ -4,8 +4,7 @@
 
 #include "CurveEditorWidgetOwnerArgs.h"
 #include "CurveEditor/Widgets/SSequencerCurveEditor.h"
-#include "CurveEditor/Widgets/Tree/SCurveTreeContent.h"
-#include "CurveEditor/Widgets/Tree/SOldCurveTreeContent.h"
+#include "CurveEditor/Widgets/SCurveTreeContent.h"
 #include "Filters/SCurveEditorFilterPanel.h"
 #include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
@@ -30,11 +29,6 @@ namespace UE::Sequencer
 {
 namespace PresenterDetail
 {
-// TODO UE-371833: Remove CVar in 5.9 assuming the system is stable.
-static TAutoConsoleVariable<bool> CVarUseLinkedFilterUI(
-	TEXT("Sequencer.CurveEditor.UseLinkedFiltering"), true, TEXT("Whether to use the new linked filtering UI in Curve Editor")
-	);
-
 static FCurveEditorWidgets MakePresenterWidgets(
 	const FCurveEditorWidgetOwnerArgs& InArgs,
 	const TSharedPtr<FTabManager> InTabManager
