@@ -3666,8 +3666,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderFog);
 				SCOPED_NAMED_EVENT(RenderFog, FColor::Emerald);
 				SCOPE_CYCLE_COUNTER(STAT_FDeferredShadingSceneRenderer_RenderFog);
+
 				if (bShouldRenderFogUsingSeparateComposition)
 				{
+					RDG_EVENT_SCOPE(GraphBuilder, "Fog::UpsampleFogSeparateCompositionTexture");
 					for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 					{
 						FViewInfo& View = Views[ViewIndex];

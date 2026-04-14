@@ -69,7 +69,8 @@ RWTexture2D<float>  FogTexture1UAV;
 float2 ViewHalfResolution;
 float2 ViewHalfResolutionRectMin;
 float FogSeparateCompositionResolutionDivider;
-SamplerState SceneColorTextureSampler;
+Texture2D<float4> InputSceneColorTexture;
+SamplerState InputSceneColorTextureSampler;
 [numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
 void RenderSeparateCompositionTexturesCS(uint3 ThreadId : SV_DispatchThreadID)
 {
@@ -225,7 +226,7 @@ void ExponentialPixelMain(
 	const float SceneColorToScatterAmount = saturate(FSSSParams.Coverage * FSSSParams.Albedo * FogStruct.FSSSSceneColorScatteringAmountScale); // *(1.0f / (4.0f * PI));		// Approximation, should use eq. 4 from paper?
 
 	// This is point sampling scene color when using full resolution. At half resolution this is average of 2x2 texels.
-	const float3 SceneColorToScatter = FogTransmittanceToScene * SceneColorToScatterAmount * Texture2DSampleLevel(SceneTexturesStruct.SceneColorTexture, SceneColorTextureSampler, TexCoordSceneTex, 0).rgb;
+	const float3 SceneColorToScatter = FogTransmittanceToScene * SceneColorToScatterAmount * Texture2DSampleLevel(InputSceneColorTexture, InputSceneColorTextureSampler, TexCoordSceneTex, 0).rgb;
 
 	const float FinalFogTransmittanceToScene = FogTransmittanceToScene * saturate(1.0f - SceneColorToScatterAmount);
 
