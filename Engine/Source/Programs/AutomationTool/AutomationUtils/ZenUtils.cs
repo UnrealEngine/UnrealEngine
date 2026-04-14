@@ -124,7 +124,7 @@ namespace AutomationUtils
 				using(FileStream Stream = File.Open(LockFilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
 				{
 					CbObjectData = new byte[Stream.Length];
-					Stream.Read(CbObjectData);
+					Stream.ReadExactly(CbObjectData);
 				}
 			}
 			catch(IOException)
