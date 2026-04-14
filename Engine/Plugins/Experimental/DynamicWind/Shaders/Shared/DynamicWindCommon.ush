@@ -22,11 +22,8 @@ struct FDynamicWindSkeletonData
 	/** How much to attenuate trunk bones in the skeleton (0-1) */
 	float GustAttenuation;
 
-	/** The maximum SimulationGroupIndex value for all bones in the skeleton */
-	uint MaxSimulationGroupIndex : 31;
-
-	/** Whether or not this object is ground cover */
-	uint bIsGroundCover : 1;
+	/** Packed: MaxSimulationGroupIndex (bits 0-30), bIsGroundCover (bit 31) */
+	uint PackedSimGroupAndGroundCover;
 };
 
 struct FDynamicWindBoneData
@@ -61,17 +58,11 @@ struct FDynamicWindBlockHeader
 	/** Byte offset of the transforms to be written in the transform buffer */
 	uint BlockDstTransformOffset;
 
-	/** Number of bones in this block */
-	uint BlockNumBones : 8;
+	/** Packed: BlockNumBones (bits 0-7), BlockBoneOffset (bits 8-31) */
+	uint PackedNumBonesAndOffset;
 
-	/** Index of the first bone (in the skeleton) of the block */
-	uint BlockBoneOffset : 24;
-
-	/** Index of the unique directional anim this block is associated with */
-	uint BlockDirectionalityIndex : 8;
-
-	/** Total number of transforms to be written for this skeleton anim. */
-	uint TotalTransformCount : 24;
+	/** Packed: BlockDirectionalityIndex (bits 0-7), TotalTransformCount (bits 8-31) */
+	uint PackedDirectionalityAndTransformCount;
 
 	/** Byte offset of the bone map in the bone map buffer, or ~0u if not present */
 	uint BoneMapBufferOffset;
@@ -83,5 +74,26 @@ struct FDynamicWindBlockHeader
 using FDynamicWindSkeletonData = UE::HLSL::FDynamicWindSkeletonData;
 using FDynamicWindBoneData = UE::HLSL::FDynamicWindBoneData;
 using FDynamicWindBlockHeader = UE::HLSL::FDynamicWindBlockHeader;
+
+// C++ setters for packed fields
+
+inline void SetMaxSimulationGroupIndex(FDynamicWindSkeletonData& S, uint32 V) { S.PackedSimGroupAndGroundCover = (S.PackedSimGroupAndGroundCover & 0x80000000u) | (V & 0x7FFFFFFFu); }
+inline void SetIsGroundCover(FDynamicWindSkeletonData& S, uint32 V) { S.PackedSimGroupAndGroundCover = (S.PackedSimGroupAndGroundCover & 0x7FFFFFFFu) | (V << 31); }
+
+inline void SetBlockNumBones(FDynamicWindBlockHeader& H, uint32 V) { H.PackedNumBonesAndOffset = (H.PackedNumBonesAndOffset & 0xFFFFFF00u) | (V & 0xFFu); }
+inline void SetBlockBoneOffset(FDynamicWindBlockHeader& H, uint32 V) { H.PackedNumBonesAndOffset = (H.PackedNumBonesAndOffset & 0xFFu) | (V << 8); }
+
+inline void SetBlockDirectionalityIndex(FDynamicWindBlockHeader& H, uint32 V) { H.PackedDirectionalityAndTransformCount = (H.PackedDirectionalityAndTransformCount & 0xFFFFFF00u) | (V & 0xFFu); }
+inline void SetTotalTransformCount(FDynamicWindBlockHeader& H, uint32 V) { H.PackedDirectionalityAndTransformCount = (H.PackedDirectionalityAndTransformCount & 0xFFu) | (V << 8); }
+
+#else // HLSL accessors for packed fields
+
+uint GetMaxSimulationGroupIndex(FDynamicWindSkeletonData S) { return S.PackedSimGroupAndGroundCover & 0x7FFFFFFFu; }
+uint GetIsGroundCover(FDynamicWindSkeletonData S) { return S.PackedSimGroupAndGroundCover >> 31; }
+
+uint GetBlockNumBones(FDynamicWindBlockHeader H) { return H.PackedNumBonesAndOffset & 0xFFu; }
+uint GetBlockBoneOffset(FDynamicWindBlockHeader H) { return H.PackedNumBonesAndOffset >> 8; }
+uint GetBlockDirectionalityIndex(FDynamicWindBlockHeader H) { return H.PackedDirectionalityAndTransformCount & 0xFFu; }
+uint GetTotalTransformCount(FDynamicWindBlockHeader H) { return H.PackedDirectionalityAndTransformCount >> 8; }
 
 #endif //__cplusplus
