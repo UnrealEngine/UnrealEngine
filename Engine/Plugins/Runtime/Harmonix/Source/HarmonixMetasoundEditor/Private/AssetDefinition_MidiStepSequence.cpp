@@ -5,6 +5,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MidiStepSequence)
 
+#define LOCTEXT_NAMESPACE "AssetDefinition_MidiStepSequence"
+
 TSoftClassPtr<UObject> UAssetDefinition_MidiStepSequence::GetAssetClass() const
 {
 	return UMidiStepSequence::StaticClass();
@@ -12,7 +14,7 @@ TSoftClassPtr<UObject> UAssetDefinition_MidiStepSequence::GetAssetClass() const
 
 FText UAssetDefinition_MidiStepSequence::GetAssetDisplayName() const
 {
-	return NSLOCTEXT("AssetTypeActions", "MIDIStepSequenceDefinition", "MIDI Step Sequence");
+	return LOCTEXT("MIDIStepSequenceDefinition", "MIDI Step Sequence");
 }
 
 FLinearColor  UAssetDefinition_MidiStepSequence::GetAssetColor() const
@@ -22,7 +24,12 @@ FLinearColor  UAssetDefinition_MidiStepSequence::GetAssetColor() const
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MidiStepSequence::GetAssetCategories() const
 {
-	static const auto Categories = { EAssetCategoryPaths::Audio / NSLOCTEXT("Harmonix", "HmxAssetCategoryName", "Harmonix") };
+	static const auto Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Audio, 
+				LOCTEXT("AssetDefinition_MidiStepSequenceSubMenu", "Advanced"), 
+				FCategoryPath(LOCTEXT("AssetDefinition_MidiStepSequenceSubMenuSection", "Harmonix"), ECategoryMenuType::Section))
+		};
 	return Categories;
 }
 
@@ -31,3 +38,4 @@ bool UAssetDefinition_MidiStepSequence::CanImport() const
 	return true;
 }
 
+#undef LOCTEXT_NAMESPACE

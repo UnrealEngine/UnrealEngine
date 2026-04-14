@@ -6,35 +6,6 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ITDSpatializationSourceSettingsFactory)
 
-FText FAssetTypeActions_ITDSpatializationSettings::GetName() const
-{
-	return NSLOCTEXT("Spatialization", "FAssetTypeActions_ITDSpatializationSettings", "ITD Source Spatialization Settings");
-}
-
-FColor FAssetTypeActions_ITDSpatializationSettings::GetTypeColor() const
-{
-	return FColor(145, 145, 145);
-}
-
-UClass* FAssetTypeActions_ITDSpatializationSettings::GetSupportedClass() const
-{
-	return UITDSpatializationSourceSettings::StaticClass();
-}
-
-uint32 FAssetTypeActions_ITDSpatializationSettings::GetCategories()
-{
-	return EAssetTypeCategories::Sounds;
-}
-
-const TArray<FText>& FAssetTypeActions_ITDSpatializationSettings::GetSubMenus() const
-{
-	static const TArray<FText> ITDSubMenus
-	{
-		NSLOCTEXT("Spatialization", "AssetSpatializationSettingsSubMenu", "Spatialization")
-	};
-	return ITDSubMenus;
-}
-
 UITDSpatializationSettingsFactory::UITDSpatializationSettingsFactory(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

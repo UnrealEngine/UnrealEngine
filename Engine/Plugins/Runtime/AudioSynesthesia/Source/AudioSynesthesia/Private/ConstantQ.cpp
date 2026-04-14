@@ -114,7 +114,7 @@ FText UConstantQSettings::GetAssetActionName() const
 
 UClass* UConstantQSettings::GetSupportedClass() const
 {
-	return UConstantQNRTSettings::StaticClass();
+	return UConstantQSettings::StaticClass();
 }
 #endif // WITH_EDITOR
 

@@ -16,13 +16,13 @@ class UAssetDefinition_SoundAttenuation : public UAssetDefinitionDefault_AudioDi
 
 public:
 	// UAssetDefinition Begin
-	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_SoundAttenuation", "Sound Attenuation"); }
+	virtual FText GetAssetDisplayName() const override { return NSLOCTEXT("AssetTypeActions", "AssetTypeActions_SoundAttenuation", "Attenuation"); }
 	virtual FLinearColor GetAssetColor() const override { return FLinearColor(FColor(77, 120, 239)); }
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return USoundAttenuation::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
 		static const auto PinnedCategories = { EAssetCategoryPaths::Audio };
-		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetSoundAttenuationSubMenu", "Spatialization")) };
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Audio, NSLOCTEXT("AssetTypeActions", "AssetSoundAttenuationSubMenu", "Property Settings")) };
 		
 		if (GetDefault<UAudioEditorSettings>()->bPinSoundAttenuationInAssetMenu)
 		{

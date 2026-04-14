@@ -54,9 +54,11 @@ class IAudioEditorModule :	public IModuleInterface
 {
 public:
 	/** Registers audio editor asset actions. */
+	UE_DEPRECATED(5.8, "Asset action where converted to asset definition, there is no need to register them manually anymore")
 	virtual void RegisterAssetActions() = 0;
 
 	/** Registers audio editor asset actions specific to audio mixer functionality. */
+	UE_DEPRECATED(5.8, "Asset action where converted to asset definition, there is no need to register them manually anymore")
 	virtual void RegisterAudioMixerAssetActions() = 0;
 
 	/** Registers effect preset asset actions. */

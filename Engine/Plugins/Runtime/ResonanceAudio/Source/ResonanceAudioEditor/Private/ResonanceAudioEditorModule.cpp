@@ -48,12 +48,6 @@ namespace ResonanceAudio
 		ResonanceAudioStyleSet->Set("ClassThumbnail.ResonanceAudioReverbPluginPreset", new FSlateImageBrush(ResonanceAudioContent + "/ResonanceAudioReverbPluginPreset_64.png", Vec64));
 
 		FSlateStyleRegistry::RegisterSlateStyle(*ResonanceAudioStyleSet.Get());
-
-		// Register the audio editor asset type actions.
-		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
-
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_ResonanceAudioReverbPluginPreset>());
-		AssetTools.RegisterAssetTypeActions(MakeShared<FAssetTypeActions_ResonanceAudioSpatializationSourceSettings>());
 	}
 
 	void FResonanceAudioEditorModule::ShutdownModule()

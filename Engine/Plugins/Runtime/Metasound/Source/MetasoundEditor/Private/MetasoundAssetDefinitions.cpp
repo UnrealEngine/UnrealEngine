@@ -576,7 +576,12 @@ TSoftClassPtr<UObject> UAssetDefinition_MetaSoundPatch::GetAssetClass() const
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaSoundPatch::GetAssetCategories() const
 {
 	static const auto Pinned_Categories = { EAssetCategoryPaths::Audio };
-	static const auto Categories = { EAssetCategoryPaths::Audio / LOCTEXT("AssetSoundMetaSoundsSubMenu", "MetaSounds") };
+	static const auto Categories = 
+		{
+			FAssetCategoryPath(EAssetCategoryPaths::Audio, 
+				LOCTEXT("AssetSoundMetaSoundsSubMenu", "Advanced"), 
+				FCategoryPath(LOCTEXT("AssetSoundMetaSoundsSubMenuSection", "MetaSounds"), ECategoryMenuType::Section))
+		};
 
 	if (GetDefault<UMetasoundEditorSettings>()->bPinMetaSoundPatchInAssetMenu)
 	{
