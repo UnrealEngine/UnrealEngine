@@ -349,13 +349,16 @@ void FRuntimeModule::StopRecording()
 		RecordingTimerHandle.Reset();
 	}
 
-	ClearRelayDataPumpDelegates();
-
-
+	// Close the relay writer before clearing the data pump delegates so the final
+	// incomplete bunch flush in Close() can still trigger the relay transport via
+	// NewDataAvailableDelegate. Without this ordering, data accumulated in the
+	// current bunch that never reached the bunch-size threshold is silently lost.
 	if (RelayWriter)
 	{
 		RelayWriter->Close();
 	}
+
+	ClearRelayDataPumpDelegates();
 
 	ActiveRecordingRequesterId = FGuid{};
 	AccumulatedRecordingTime = 0.0f;
