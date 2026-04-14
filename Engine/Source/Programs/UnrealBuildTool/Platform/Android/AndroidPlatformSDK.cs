@@ -201,8 +201,8 @@ namespace UnrealBuildTool
 			}
 			else if (OperatingSystem.IsMacOS())
 			{
-				string Directory = Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "Applications/Android Studio.app");
-				return System.IO.Directory.Exists(Directory) ? Directory : "/Applications/Android Studio.app";
+				string Directory = Path.Combine(Environment.GetEnvironmentVariable("HOME")!, "Applications/Android Studio.app/Contents");
+				return System.IO.Directory.Exists(Directory) ? Directory : "/Applications/Android Studio.app/Contents";
 			}
 			else
 			{
@@ -282,6 +282,11 @@ namespace UnrealBuildTool
 						{
 							return true;
 						}
+					}
+
+					if (OperatingSystem.IsMacOS())
+					{
+						JavaDir = Path.Combine(JavaDir, "Contents", "Home");
 					}
 
 					EnvVarValues["JAVA_HOME"] = JavaDir;
