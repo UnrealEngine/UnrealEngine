@@ -48,7 +48,7 @@ namespace AutomationTool.DeviceReservation
 
 		/// <summary>
 		/// Whether the reservation requires an installation
-		/// <summary>
+		/// </summary>
 		public bool? InstallRequired => ActiveReservation?.InstallRequired;
 
 		public IReadOnlyList<Device> Devices

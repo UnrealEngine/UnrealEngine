@@ -74,7 +74,7 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Parses the command's Params list for a property set in the format set:<Param>=<Value> and reads its value. 
+		/// Parses the command's Params list for a property set in the format set:&lt;Param&gt;=&lt;Value&gt; and reads its value. 
 		/// Ex. ParseSetPropertyValue("projectName", "") will return "Lyra" for commandline "BuildGraph -set:ProjectName=Lyra"
 		/// </summary>
 		/// <param name="propertyName">PropertyName to read its value.</param>
@@ -310,6 +310,10 @@ namespace AutomationTool
 			return projectFullPath;
 		}
 
+		/// <summary>
+		/// Attempts to parse the project param. Returns null if no project is found, and throws if the specified project does not exist on disk.
+		/// </summary>
+		/// <returns>FileReference to uproject</returns>
 		public FileReference? ParseProjectParam()
 		{
 			FileReference? projectFullPath = null;
