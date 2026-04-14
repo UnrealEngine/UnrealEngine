@@ -262,6 +262,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedStaticMesh")
 	ENGINE_API bool SetInstanceTransforms(FPrimitiveInstanceId InstanceId, const FTransform& InstanceTransform, const FTransform& InstancePrevTransform, bool bWorldSpace=false);
 
+	/** Enables or disables per-instance previous transforms for motion blur. Use SetInstancePrevTransform or SetInstanceTransforms to provide previous transforms. */
+	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
+	ENGINE_API void SetHasPerInstancePrevTransforms(bool bInHasPreviousTransforms);
+
 	/** Get the animation index for the instance specified. Returns True on success. */
 	UFUNCTION(BlueprintCallable, Category = "Components|InstancedSkinnedMesh")
 	ENGINE_API bool GetInstanceAnimationIndex(FPrimitiveInstanceId InstanceId, int32& OutAnimationIndex) const;

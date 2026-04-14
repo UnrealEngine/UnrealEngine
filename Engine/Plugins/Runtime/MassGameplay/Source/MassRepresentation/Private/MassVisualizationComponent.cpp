@@ -1337,6 +1337,7 @@ void UMassVisualizationComponent::ConstructSkinnedMeshComponents()
 				InstancedSkinnedMeshComponent->SetCastShadow(InstancedSkinnedMeshDesc.bCastShadows);
 				InstancedSkinnedMeshComponent->Mobility = InstancedSkinnedMeshDesc.Mobility;
 				InstancedSkinnedMeshComponent->SetReceivesDecals(false);
+				InstancedSkinnedMeshComponent->SetHasPerInstancePrevTransforms(true);
 				InstancedSkinnedMeshComponent->RegisterComponent();
 
 				if (SharedData == nullptr)
