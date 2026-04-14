@@ -43,6 +43,26 @@ UEdGraphNode* FSchemaAction_SpawnRigMapperNode::PerformAction(UEdGraph* ParentGr
 	return NewNode;
 }
 
+
+UEdGraphNode* FSchemaAction_AddRigMapperComment::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
+{
+	TSharedPtr<FScopedTransaction> Transaction = MakeShared<FScopedTransaction>(LOCTEXT("RigMapperDefinitionEditor_SpawnNewCommentNode", "Spawn comment node"));
+	ParentGraph->Modify();
+
+	URigMapperCommentNode* CommentNode = NewObject<URigMapperCommentNode>(ParentGraph, NAME_None, RF_Transactional);
+	ParentGraph->AddNode(CommentNode, /*bUserAction=*/true, bSelectNewNode);
+	CommentNode->CreateNewGuid();
+	CommentNode->NodeComment = LOCTEXT("RigMapperDefinitionEditor_CommentDefaultText", "Comment").ToString();
+	CommentNode->PostPlacedNewNode();
+	CommentNode->NodePosX = Location.X;
+	CommentNode->NodePosY = Location.Y;
+	
+	Transaction.Reset();
+
+	return CommentNode;
+}
+
+
 void URigMapperDefinitionEditorGraphSchema::GetContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
 	if (!Context->Pin && Context->Node && Context->Node->IsA<URigMapperDefinitionEditorGraphNode>())
@@ -196,6 +216,9 @@ void URigMapperDefinitionEditorGraphSchema::GetGraphContextActions(FGraphContext
 			LOCTEXT("RigMapperDefinitionEditor_AddNullOutputNodeTooltip", "Spawn null output node"),
 			/*Grouping=*/0));
 	}
+
+	// Add Comment
+	ContextMenuBuilder.AddAction(GetCreateCommentAction());
 }
 
 const FPinConnectionResponse URigMapperDefinitionEditorGraphSchema::CanCreateConnection(const UEdGraphPin* InA, const UEdGraphPin* InB) const
@@ -360,7 +383,19 @@ bool URigMapperDefinitionEditorGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Gr
 
 		return true;		
 	}
+	if (URigMapperCommentNode* CommentNode = Cast<URigMapperCommentNode>(Node))
+	{
+		// Comment nodes are not kept in the internal node map.
+		return true;
+	}
 	return false;
+}
+
+TSharedPtr<FEdGraphSchemaAction> URigMapperDefinitionEditorGraphSchema::GetCreateCommentAction() const
+{
+	return MakeShared<FSchemaAction_AddRigMapperComment>(
+		LOCTEXT("RigMapperDefinitionEditor_AddComment", "Add Comment"),
+		LOCTEXT("RigMapperDefinitionEditor_AddCommentTooltip", "Add a comment box"));
 }
 
 #undef LOCTEXT_NAMESPACE
