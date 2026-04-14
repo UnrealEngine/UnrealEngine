@@ -21,6 +21,22 @@ public:
 		, StereoViewIndex(InStereoViewIndex)
 	{ }
 
+	/** Returns the effective projection matrix for rendering. */
+	inline const FMatrix& GetRenderProjectionMatrix() const
+	{
+		return ProjectionData.bUseOverscan ?
+			OverscanProjectionMatrix :
+			ProjectionMatrix;
+	}
+
+	/** Returns the effective near-plane frustum extents for rendering (X=Left, Y=Right, Z=Top, W=Bottom), in world units. */
+	inline const FVector4& GetRenderNearPlaneExtents() const
+	{
+		return ProjectionData.bUseOverscan
+			? ProjectionData.OverscanProjectionAngles
+			: ProjectionData.ProjectionAngles;
+	}
+
 public:
 	/**
 	* Declare all bitfields together to avoid alignment and padding.
@@ -78,10 +94,15 @@ public:
 		// This value is used as an argument to IDisplayClusterProjectionPolicy::CalculateView()
 		FRotator EyeRotation = FRotator::ZeroRotator;
 
-		// Render view location used in world space
-		FVector  RenderLocation = FVector::ZeroVector;
+		// Camera head (pivot) position in world space.
+		// Equals RenderLocation minus the stereo eye offset; identical to RenderLocation for mono rendering.
+		FVector RenderCameraLocation = FVector::ZeroVector;
 
-		// Render view rotation used in world space
+		// Render eye position in world space; the actual view origin passed to the scene renderer.
+		// Differs from RenderCameraLocation by the stereo eye offset in stereo contexts.
+		FVector RenderLocation = FVector::ZeroVector;
+
+		// View rotation in world space; shared by both the camera head and the render eye.
 		FRotator RenderRotation = FRotator::ZeroRotator;
 	};
 
@@ -96,10 +117,12 @@ public:
 		// Is overscan used
 		bool bUseOverscan = false;
 
-		// Projection angles [Left, Right, Top, Bottom]
+		// Near-plane frustum extents for rendering in world units.
+		// ( X=Left, Y=Right, Z=Top, W=Bottom )
 		FVector4 ProjectionAngles;
 
-		// Projection angles for Overscan [Left, Right, Top, Bottom]
+		// Near-plane frustum extents for rendering with overscan in world units.
+		// ( X=Left, Y=Right, Z=Top, W=Bottom )
 		FVector4 OverscanProjectionAngles;
 
 		// Clipping planes

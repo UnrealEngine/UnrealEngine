@@ -169,6 +169,9 @@ public:
 	/** Get viewport contexts */
 	virtual const TArray<FDisplayClusterViewport_Context>& GetContexts() const = 0;
 
+	/** Get viewport contexts captured during the previous frame. */
+	virtual const TArray<FDisplayClusterViewport_Context>& GetPrevFrameContexts() const = 0;
+
 	/**
 	 * Returns the ViewState for the specified viewport context, creating it if necessary.
 	 *
@@ -235,13 +238,14 @@ public:
 
 	/** Get View from current player camera
 	*
-	* @param InWorld - In this world, an active game camera will be searched for.
-	* @param bUseCameraPostprocess - if false, then InOutViewInfo.PostProcessBlendWeight is set to 0.
-	* @param InOutViewInfo         - (in,out) ViewPoint data
+	* @param InWorld                    - (in)       In this world, an active game camera will be searched for.
+	* @param bUseCameraPostprocess      - (in)       if false, then InOutViewInfo.PostProcessBlendWeight is set to 0.
+	* @param InOutViewInfo              - (in,out)   ViewPoint data
+	* @param OutCustomNearClippingPlane - (opt, out) Custom NCP, or a value less than zero if not defined.
 	*
 	* @return false if the viewpoint data cannot be retrieved.
 	*/
-	static bool GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo);
+	static bool GetPlayerCameraView(UWorld* InWorld, const bool bUseCameraPostprocess, FMinimalViewInfo& InOutViewInfo, float* OutCustomNearClippingPlane = nullptr);
 
 	///////////////// UE_DEPRECATED 5.3 ///////////////////
 

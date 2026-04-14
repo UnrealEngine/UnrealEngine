@@ -185,6 +185,12 @@ public:
 		return Contexts;
 	}
 
+	virtual const TArray<FDisplayClusterViewport_Context>& GetPrevFrameContexts() const override
+	{
+		check(IsInGameThread());
+		return PrevFrameContexts;
+	}
+
 	virtual TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe> GetOrCreateViewState(uint32 InContextNum) override;
 
 	virtual const IDisplayClusterViewport_CustomPostProcessSettings& GetViewport_CustomPostProcessSettings() const override
@@ -565,6 +571,12 @@ private:
 
 	// Viewport contexts (left/center/right eyes)
 	TArray<FDisplayClusterViewport_Context> Contexts;
+
+	// Viewport contexts captured during the previous frame.
+	TArray<FDisplayClusterViewport_Context> PrevFrameContexts;
+
+	// Frame number for the previous-frame viewport contexts (PrevFrameContexts).
+	uint32 PrevFrameContextsFrameNumber = 0;
 
 	// View states (preview only)
 	TArray<TSharedPtr<FSceneViewStateReference, ESPMode::ThreadSafe>> ViewStates;

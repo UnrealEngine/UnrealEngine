@@ -344,12 +344,22 @@ bool FDisplayClusterViewportConfiguration::IsExclusiveLocked() const
 	if (ADisplayClusterRootActor* SceneRootActor = GetRootActor(EDisplayClusterRootActorType::Scene))
 	{
 		// MRQ requires exclusivity: preview and proxies cannot use or modify the DCRA in scene.
-		if (SceneRootActor->bMoviePipelineRenderPass)
+		if (SceneRootActor->IsExclusiveLocked())
 		{
 			return true;
 		}
 	}
 #endif
+
+	// MoviePipeline instances can't use preview-in-scene and PIE.
+	switch (RenderFrameSettings.RenderMode)
+	{
+	case EDisplayClusterRenderFrameMode::MRG_Mono:
+	case EDisplayClusterRenderFrameMode::MRG_Stereo:
+	case EDisplayClusterRenderFrameMode::MRQ_Mono:
+	case EDisplayClusterRenderFrameMode::MRQ_Stereo:
+		return true;
+	}
 
 	return false;
 }
@@ -405,7 +415,12 @@ void FDisplayClusterViewportConfiguration::ReleaseConfiguration()
 	RenderFrameSettings = FDisplayClusterRenderFrameSettings();
 }
 
-bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(EDisplayClusterRenderFrameMode InRenderMode, const UWorld* InWorld, const FString& InClusterNodeId, const TArray<FString>* InViewportNames)
+bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(
+	EDisplayClusterRenderFrameMode InRenderMode,
+	const UWorld* InWorld,
+	const FString& InClusterNodeId,
+	const TArray<FString>* InViewportNames,
+	const uint32* InFrameNumberOverride)
 {
 	check(IsInGameThread());
 
@@ -432,6 +447,17 @@ bool FDisplayClusterViewportConfiguration::ImplUpdateConfiguration(EDisplayClust
 	if(!FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRenderFrameConfiguration(InRenderMode, InClusterNodeId, *this))
 	{
 		return false;
+	}
+
+	// Override frame number
+	if (InFrameNumberOverride)
+	{
+		RenderFrameSettings.FrameNumberOverride = *InFrameNumberOverride;
+	}
+	else
+	{
+		// by default use GFrameNumber
+		RenderFrameSettings.FrameNumberOverride.Reset();
 	}
 
 	// The current world should always be initialized immediately before updating the configuration, since there is a dependency (e.g., visibility lists, etc.)

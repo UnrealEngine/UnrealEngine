@@ -11,6 +11,9 @@
 // Settings for render frame builder
 struct FDisplayClusterRenderFrameSettings
 {
+	// If set, use this value instead of GFrameNumber.
+	TOptional<uint32> FrameNumberOverride;
+
 	// customize mono\stereo render modes
 	EDisplayClusterRenderFrameMode RenderMode = EDisplayClusterRenderFrameMode::Unknown;
 
@@ -168,4 +171,15 @@ public:
 
 	/** Return number of contexts per viewport. */
 	int32 GetViewPerViewportAmount() const;
+
+	/** Return current frame number. */
+	inline uint32 GetFrameNumber() const
+	{
+		if (FrameNumberOverride.IsSet())
+		{
+			return *FrameNumberOverride;
+		}
+
+		return GFrameNumber;
+	}
 };

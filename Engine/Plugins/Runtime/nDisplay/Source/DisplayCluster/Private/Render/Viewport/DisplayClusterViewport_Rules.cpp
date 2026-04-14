@@ -555,6 +555,12 @@ bool FDisplayClusterViewport::ShouldUseFullSizeFrameTargetableResource() const
 
 bool FDisplayClusterViewport::ShouldFreezeRender() const
 {
+	// Never freeze when the DCRA is exclusively locked.
+	if (Configuration->IsExclusiveLocked())
+	{
+		return false;
+	}
+
 	// Freeze preview rendering for all viewport
 	if (Configuration->GetRenderFrameSettings().IsPreviewFreezeRender())
 	{
@@ -592,6 +598,12 @@ bool FDisplayClusterViewport::ShouldUseViewStates() const
 
 	// MRQ has its own ViewState management.
 	case EDisplayClusterRenderFrameMode::MRQ_Mono:
+	case EDisplayClusterRenderFrameMode::MRQ_Stereo:
+		return false;
+
+	// MRG has its own ViewState management.
+	case EDisplayClusterRenderFrameMode::MRG_Mono:
+	case EDisplayClusterRenderFrameMode::MRG_Stereo:
 		return false;
 
 	// Preview-In-Scene

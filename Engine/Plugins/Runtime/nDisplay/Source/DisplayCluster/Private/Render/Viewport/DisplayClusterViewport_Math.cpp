@@ -8,6 +8,7 @@
 #include "Render/Viewport/Containers/DisplayClusterViewport_PostRenderSettings.h"
 
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
+#include "Math/DisplayClusterProjectionMath.h"
 
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrame.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
@@ -21,37 +22,6 @@
 #include "EngineUtils.h"
 #include "SceneView.h"
 
-namespace UE::DisplayCluster::Viewport::Math
-{
-	/**
-	 * Calculates the ViewOffset for the eye from the view location
-	 *
-	 * @param InViewRotation - (in) rotation of the view (from this rotator we get the direction to the eye)
-	 * @param PassOffsetSwap - (in) Distance to the eye from the midpoint between the eyes.
-	 *
-	 * @return - the distance to the eye from the original ViewLocation
-	 */
-	static inline FVector GetStereoEyeOffset(const FRotator& InViewRotation, const float StereoEyeOffsetDistance)
-	{
-		return  InViewRotation.Quaternion().RotateVector(FVector(0.0f, StereoEyeOffsetDistance, 0.0f));
-	}
-
-	/** check frustum. */
-	static inline void GetNonZeroFrustumRange(double& InOutValue0, double& InOutValue1, double n)
-	{
-		static const double MinHalfFOVRangeRad = FMath::DegreesToRadians(0.5f);
-		static const double MinRangeBase = FMath::Tan(MinHalfFOVRangeRad * 2);;
-
-		const double MinRangeValue = n * MinRangeBase;
-		if ((InOutValue1 - InOutValue0) < MinRangeValue)
-		{
-			// Get minimal values from center of range
-			const double CenterRad = (FMath::Atan(InOutValue0 / n) + (FMath::Atan(InOutValue1 / n))) * 0.5f;
-			InOutValue0 = double(n * FMath::Tan(CenterRad - MinHalfFOVRangeRad));
-			InOutValue1 = double(n * FMath::Tan(CenterRad + MinHalfFOVRangeRad));
-		}
-	}
-};
 
 ///////////////////////////////////////////////////////////////////////////////////////
 //          FDisplayClusterViewport
@@ -76,8 +46,6 @@ FVector2D FDisplayClusterViewport::GetClippingPlanes() const
 
 bool FDisplayClusterViewport::GetViewPointCameraEye(const uint32 InContextNum, FVector& OutViewLocation, FRotator& OutViewRotation, FVector& OutViewOffset)
 {
-	using namespace UE::DisplayCluster::Viewport::Math;
-
 	// Here we use the ViewPoint component as the eye position
 	if (UDisplayClusterCameraComponent* SceneCameraComponent = GetViewPointCameraComponent(EDisplayClusterRootActorType::Scene))
 	{
@@ -85,7 +53,7 @@ bool FDisplayClusterViewport::GetViewPointCameraEye(const uint32 InContextNum, F
 		SceneCameraComponent->GetEyePosition(GetConfiguration(), OutViewLocation, OutViewRotation);
 
 		// Calculate stereo ViewOffset:
-		OutViewOffset = GetStereoEyeOffset(OutViewRotation, GetStereoEyeOffsetDistance(InContextNum));
+		OutViewOffset = FDisplayClusterProjectionMath::GetStereoEyeOffset(OutViewRotation, GetStereoEyeOffsetDistance(InContextNum));
 
 		// Add stereo eye offset to the output view location.
 		OutViewLocation += OutViewOffset;
@@ -125,9 +93,10 @@ bool FDisplayClusterViewport::CalculateView(const uint32 InContextNum, FVector& 
 	return false;
 }
 
-bool FDisplayClusterViewport::CalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float WorldToMeters)
+bool FDisplayClusterViewport::CalculateViewData(const uint32 InContextNum, const FVector& InViewLocation, const FRotator& InViewRotation, const float InWorldToMeters)
 {
-	using namespace UE::DisplayCluster::Viewport::Math;
+	// Use the provided WorldToMeters value when valid; otherwise fall back to the configuration value.
+	const float WorldToMeters = InWorldToMeters > 0 ? InWorldToMeters : Configuration->GetWorldToMeters();
 
 	if (!PreCalculateViewData(InContextNum, InViewLocation, InViewRotation, WorldToMeters))
 	{
@@ -164,7 +133,7 @@ bool FDisplayClusterViewport::CalculateViewData(const uint32 InContextNum, const
 
 	// Stereo offset distance
 	const float StereoEyeOffsetDistance = GetStereoEyeOffsetDistance(InContextNum);
-	FVector ViewOffset = GetStereoEyeOffset(ViewRotation, StereoEyeOffsetDistance);
+	FVector ViewOffset = FDisplayClusterProjectionMath::GetStereoEyeOffset(ViewRotation, StereoEyeOffsetDistance);
 
 	// Projection policy expects view location with stereo offset.
 	ViewLocation += ViewOffset;
@@ -234,6 +203,11 @@ bool FDisplayClusterViewport::CalculateViewData(const uint32 InContextNum, const
 	OutContext.ViewData.RenderLocation = ViewLocation;
 	OutContext.ViewData.RenderRotation = ViewRotation;
 
+	// calc final origin location
+	const FVector RenderViewOffset = FDisplayClusterProjectionMath::GetStereoEyeOffset(ViewRotation, StereoEyeOffsetDistance);
+	ViewLocation -= RenderViewOffset;
+	OutContext.ViewData.RenderCameraLocation = ViewLocation;
+
 	// Calculate Projection matrix
 	FMatrix ProjectionMatrix;
 	if (!ProjectionPolicy->GetProjectionMatrix(this, InContextNum, ProjectionMatrix))
@@ -257,10 +231,7 @@ bool FDisplayClusterViewport::GetProjectionMatrix(const uint32 InContextNum, FMa
 		if (Contexts[InContextNum].bValidData)
 		{
 			// Use calculated values
-			OutPrjMatrix = Contexts[InContextNum].ProjectionData.bUseOverscan
-				? Contexts[InContextNum].OverscanProjectionMatrix
-				: Contexts[InContextNum].ProjectionMatrix;
-
+			OutPrjMatrix = Contexts[InContextNum].GetRenderProjectionMatrix();
 			return true;
 		}
 	}
@@ -270,19 +241,18 @@ bool FDisplayClusterViewport::GetProjectionMatrix(const uint32 InContextNum, FMa
 
 void FDisplayClusterViewport::CalculateProjectionMatrix(const uint32 InContextNum, float Left, float Right, float Top, float Bottom, float ZNear, float ZFar, bool bIsAnglesInput)
 {
-	using namespace UE::DisplayCluster::Viewport::Math;
-
-	// limit max frustum to 89
-	static const double MaxFrustumAngle = FMath::Tan(FMath::DegreesToRadians(89));
-	const double MaxValue = ZNear * MaxFrustumAngle;
-
 	const double n = ZNear;
 	const double f = ZFar;
 
-	double t = bIsAnglesInput ? (ZNear * FMath::Tan(FMath::DegreesToRadians(Top)))    : Top;
-	double b = bIsAnglesInput ? (ZNear * FMath::Tan(FMath::DegreesToRadians(Bottom))) : Bottom;
-	double l = bIsAnglesInput ? (ZNear * FMath::Tan(FMath::DegreesToRadians(Left)))   : Left;
-	double r = bIsAnglesInput ? (ZNear * FMath::Tan(FMath::DegreesToRadians(Right)))  : Right;
+	// limit max frustum to 89 degree
+	const double MaxAngleDegree = 89;
+	const double MaxValue = FDisplayClusterProjectionMath::DegreesToNearPlaneExtent(MaxAngleDegree, n);
+
+
+	double t = bIsAnglesInput ? FDisplayClusterProjectionMath::DegreesToNearPlaneExtent(static_cast<double>(Top),    n) : Top;
+	double b = bIsAnglesInput ? FDisplayClusterProjectionMath::DegreesToNearPlaneExtent(static_cast<double>(Bottom), n) : Bottom;
+	double l = bIsAnglesInput ? FDisplayClusterProjectionMath::DegreesToNearPlaneExtent(static_cast<double>(Left),   n) : Left;
+	double r = bIsAnglesInput ? FDisplayClusterProjectionMath::DegreesToNearPlaneExtent(static_cast<double>(Right),  n) : Right;
 
 	// Protect PrjMatrix from bad input values, and fix\clamp FOV to limits
 	{
@@ -327,10 +297,10 @@ void FDisplayClusterViewport::CalculateProjectionMatrix(const uint32 InContextNu
 		}
 	}
 
-	GetNonZeroFrustumRange(l, r, n);
-	GetNonZeroFrustumRange(b, t, n);
+	FDisplayClusterProjectionMath::GetNonZeroFrustumRange(l, r, n);
+	FDisplayClusterProjectionMath::GetNonZeroFrustumRange(b, t, n);
 
-	Contexts[InContextNum].ProjectionMatrix = IDisplayClusterViewport::MakeProjectionMatrix(l, r, t, b, n, f);
+	Contexts[InContextNum].ProjectionMatrix = FDisplayClusterProjectionMath::MakeAsymmetricProjectionMatrix(l, r, t, b, n, f);
 
 	// Update cached projection data:
 	FDisplayClusterViewport_Context::FCachedProjectionData& CachedProjectionData = Contexts[InContextNum].ProjectionData;
@@ -343,7 +313,6 @@ void FDisplayClusterViewport::CalculateProjectionMatrix(const uint32 InContextNu
 	CachedProjectionData.ZNear = n;
 	CachedProjectionData.ZFar = f;
 
-
 	if (FDisplayClusterViewport_OverscanRuntimeSettings::UpdateProjectionAngles(OverscanRuntimeSettings, l, r, t, b))
 	{
 		if (FMath::IsWithin(l, -MaxValue, MaxValue) &&
@@ -353,7 +322,7 @@ void FDisplayClusterViewport::CalculateProjectionMatrix(const uint32 InContextNu
 			)
 		{
 			// Use overscan projection matrix
-			Contexts[InContextNum].OverscanProjectionMatrix = IDisplayClusterViewport::MakeProjectionMatrix(l, r, t, b, n, f);
+			Contexts[InContextNum].OverscanProjectionMatrix = FDisplayClusterProjectionMath::MakeAsymmetricProjectionMatrix(l, r, t, b, n, f);
 
 			// Cache projection data for overscan
 			CachedProjectionData.bUseOverscan = true;
@@ -372,32 +341,8 @@ void FDisplayClusterViewport::CalculateProjectionMatrix(const uint32 InContextNu
 ///////////////////////////////////////////////////////////////////////////////////////
 FMatrix IDisplayClusterViewport::MakeProjectionMatrix(float l, float r, float t, float b, float n, float f)
 {
-	const float mx = 2.f * n / (r - l);
-	const float my = 2.f * n / (t - b);
-	const float ma = -(r + l) / (r - l);
-	const float mb = -(t + b) / (t - b);
-
-	// Support unlimited far plane (f==n)
-	const float mc = (f == n) ? (1.0f - Z_PRECISION) : (f / (f - n));
-	const float md = (f == n) ? (-n * (1.0f - Z_PRECISION)) : (-(f * n) / (f - n));
-
-	const float me = 1.f;
-
-	// Normal LHS
-	const FMatrix ProjectionMatrix = FMatrix(
-		FPlane(mx, 0, 0, 0),
-		FPlane(0, my, 0, 0),
-		FPlane(ma, mb, mc, me),
-		FPlane(0, 0, md, 0));
-
-	// Invert Z-axis (UE uses Z-inverted LHS)
-	static const FMatrix flipZ = FMatrix(
-		FPlane(1, 0, 0, 0),
-		FPlane(0, 1, 0, 0),
-		FPlane(0, 0, -1, 0),
-		FPlane(0, 0, 1, 1));
-
-	const FMatrix ResultMatrix(ProjectionMatrix * flipZ);
-
-	return ResultMatrix;
+	return FDisplayClusterProjectionMath::MakeAsymmetricProjectionMatrix(
+		static_cast<double>(l), static_cast<double>(r),
+		static_cast<double>(t), static_cast<double>(b),
+		static_cast<double>(n), static_cast<double>(f));
 }

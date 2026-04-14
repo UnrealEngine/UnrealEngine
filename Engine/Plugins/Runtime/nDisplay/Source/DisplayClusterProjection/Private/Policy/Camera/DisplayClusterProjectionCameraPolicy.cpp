@@ -170,7 +170,7 @@ bool FDisplayClusterProjectionCameraPolicy::ImplSetupProjectionViewPoint(IDispla
 	else if (UWorld* CurrentWorld = InViewport ? InViewport->GetConfiguration().GetCurrentWorld() : nullptr)
 	{
 		// Get active player camera
-		bResult = IDisplayClusterViewport::GetPlayerCameraView(CurrentWorld, CameraSettings.bUseCameraPostprocess, InOutViewInfo);
+		bResult = IDisplayClusterViewport::GetPlayerCameraView(CurrentWorld, CameraSettings.bUseCameraPostprocess, InOutViewInfo, OutCustomNearClippingPlane);
 	}
 
 	// Fix camera lens deffects (prototype)
