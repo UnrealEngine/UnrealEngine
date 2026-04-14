@@ -384,7 +384,7 @@ int32 GetHttpRateLimitKiBPerSecond()
 	}
 #endif // UE_ALLOW_DISABLE_HTTP_LIMITS
 
-	return (GUseDownlinkBandwidthManager) ? DLBWHttpRateLimitKiBPerSecond.load() : GIasHttpRateLimitKiBPerSecond;
+	return (GUseDownlinkBandwidthManager && FDownlinkBandwidthManager::HasValueEnforcementPassed()) ? DLBWHttpRateLimitKiBPerSecond.load() : GIasHttpRateLimitKiBPerSecond;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1525,7 +1525,7 @@ uint32 FHttpDispatcher::Run()
 
 	for (;;)
 	{
-		if (GUseDownlinkBandwidthManager && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
+		if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck() && BandwidthManagerServiceHandle == UE_INVALID_BANDWIDTH_SERVICE_HANDLE)
 		{
 			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 			UE::BandwidthManager::FManagedServiceConfigurableData BandwidthConfig;
@@ -1541,7 +1541,7 @@ uint32 FHttpDispatcher::Run()
 					DLBWHttpRateLimitKiBPerSecond = static_cast<int32>((float)AllottedBandwidthKbps * KilobyteToKibibyte);
 				});
 		}
-		else if (GUseDownlinkBandwidthManager)
+		else if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck())
 		{
 			FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 			DBManager.SetActivationForService(BandwidthManagerServiceHandle, true);
@@ -1593,7 +1593,7 @@ void FHttpDispatcher::Stop()
 		WakeUp->Trigger();
 	}
 
-	if (GUseDownlinkBandwidthManager)
+	if (FDownlinkBandwidthManager::HasLocalUserPassedRolloutCheck())
 	{
 		FDownlinkBandwidthManager& DBManager = FDownlinkBandwidthManager::Get();
 		DBManager.SetActivationForService(BandwidthManagerServiceHandle, false);

@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 #include "Containers/Ticker.h"
+#include "CoreMinimal.h"
 
 #define UE_API DOWNLINKBANDWIDTHMANAGER_API
 #define UE_INVALID_BANDWIDTH_SERVICE_HANDLE -1
 
 UE_API DECLARE_LOG_CATEGORY_EXTERN(LogDownlinkBandwidthManager, Log, All);
 
-// Useage for this callback will receive a parameter in Kbps
+// Usage for this callback will receive a parameter in Kbps
 using FOnBandwidthUpdate = TUniqueFunction<void(int32&&)>;
 
 namespace UE::BandwidthManager
@@ -97,6 +98,12 @@ public:
 	// --- Singleton access ---
 	UE_API static FDownlinkBandwidthManager& Get();
 
+	// Check to see if the probability check for roll out has passed/failed
+	UE_API static bool HasLocalUserPassedRolloutCheck();
+
+	// Check to see if the probability check for roll out has passed/failed and Enforcement is enabled
+	UE_API static bool HasValueEnforcementPassed();
+
 	// --- Lifecycle (called by module) ---
 	void Initialize();
 	void Shutdown();
@@ -170,6 +177,9 @@ private:
 
 	// The Managers perceived state of gameplay to consider for distribution
 	UE::BandwidthManager::EBandwidthDistributionPriorityState CurrentGameplayPriorityState = UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay;
+
+	// Randomized chance roll at initialization to determine if the manager should rollout for this client's launch
+	float RolloutPercentage = 0.0f;
 };
 
 #undef UE_API
