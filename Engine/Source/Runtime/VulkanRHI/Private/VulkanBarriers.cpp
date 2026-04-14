@@ -630,7 +630,8 @@ void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FR
 	Data->SrcPipelines = SrcPipelines;
 	Data->DstPipelines = DstPipelines;
 
-	if ((SrcPipelines != DstPipelines) && !EnumHasAnyFlags(CreateInfo.Flags, ERHITransitionCreateFlags::NoFence))
+	// If queue ownership transfers are necessary, always use fences on cross queue to ensure they are submitted in order
+	if ((SrcPipelines != DstPipelines) && (Device->NeedsQueueFamilyOwnershipTransfers() || !EnumHasAnyFlags(CreateInfo.Flags, ERHITransitionCreateFlags::NoFence)))
 	{
 		Data->Semaphore = new FVulkanSemaphore(*Device);
 	}
@@ -1408,7 +1409,7 @@ void ProcessTransitionSync2(FVulkanCommandListContext& Context, TArrayView<const
 
 	TArray<VkImageMemoryBarrier2> TempImageBarriers;
 
-	const bool bUseOwnershipTransfers = Context.Device.HasAsyncComputeQueue() && !GVulkanAllowConcurrentImage;
+	const bool bUseOwnershipTransfers = Context.Device.HasAsyncComputeQueue() && !GVulkanAllowConcurrentImage && Context.Device.NeedsQueueFamilyOwnershipTransfers();
 	for (const FRHITransition* Transition : Transitions)
 	{
 		const FVulkanTransitionData* Data = Transition->GetPrivateData<FVulkanTransitionData>();
@@ -1456,17 +1457,26 @@ void ProcessTransitionSync2(FVulkanCommandListContext& Context, TArrayView<const
 		if (IsSingleRHIPipeline(Data->SrcPipelines) && IsSingleRHIPipeline(Data->DstPipelines))
 		{
 			// For cross-queue 1..1 transitions we will keep the layout change in the same barrier as the queue transfer
-			if (bUseOwnershipTransfers && (Data->SrcPipelines != Data->DstPipelines))
+			if (Data->SrcPipelines != Data->DstPipelines)
 			{
-				// For buffer transitions, just remove unsupported flags for the compute queue
-				if (ExecutingPipeline == ERHIPipeline::AsyncCompute)
+				if (bUseOwnershipTransfers)
 				{
-					MaskSupportedAsyncFlags(Context.Device, BarrierArrays.BufferBarriers, true, true, true);
-				}
+					// For buffer transitions, just remove unsupported flags for the compute queue
+					if (ExecutingPipeline == ERHIPipeline::AsyncCompute)
+					{
+						MaskSupportedAsyncFlags(Context.Device, BarrierArrays.BufferBarriers, true, true, true);
+					}
 
-				if (!GVulkanAllowConcurrentImage)
-				{
 					PatchCrossPipeTransitions(BarrierArrays.ImageBarriers, Context, Data->SrcPipelines, Data->DstPipelines, bIsBeginTransition);
+				}
+				else
+				{
+					// When we don't have ownership transfers, only submit the barrier once on the graphics queue (ensures all stages are supported)
+					check((TargetPipeline == ERHIPipeline::Graphics) || (OtherPipeline == ERHIPipeline::Graphics));
+					if (ExecutingPipeline != ERHIPipeline::Graphics)
+					{
+						continue;
+					}
 				}
 			}
 
@@ -1587,6 +1597,12 @@ static void ProcessCrossQueueSemaphores(FVulkanCommandListContext& Context, TArr
 }
 
 
+
+
+
+
+
+
 void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
 {
 	if (Device.SupportsParallelRendering())
@@ -1606,7 +1622,6 @@ void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransit
 	{
 		// Nothing to do for legacy barriers on begin (no split support, no async compute support)
 	}
-
 }
 
 void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
