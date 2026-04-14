@@ -21,6 +21,9 @@ struct FSequencerFilterAreaConfig
 	UE_API void SetPreserveFiltersOnUnlink(bool bValue);
 	UE_API bool GetPreserveFiltersOnUnlink() const;
 	
+	UE_API void SetIsLinkedFiltering(bool bValue);
+	UE_API bool IsLinkedFiltering() const;
+	
 private:
 	
 	/** Whether the filter bar should be visible. */
@@ -31,7 +34,9 @@ private:
 	UPROPERTY()
 	bool bPreserveFiltersOnUnlink = true;
 	
-	// TODO UE-362150: safe whether the filter bar should be instanced or linked
+	/** Whether the UI is in linked filtering mode. True: linked filter. False: Instanced filtering.  */
+	UPROPERTY()
+	bool bIsLinkedFiltering = true;
 };
 
 #undef UE_API

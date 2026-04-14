@@ -3,7 +3,7 @@
 #include "FilterAreaManager.h"
 
 #include "Sequencer.h"
-#include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 
 namespace UE::Sequencer
 {
@@ -15,5 +15,6 @@ FFilterAreaManager::FFilterAreaManager(
 	: FilterModel(InFilterModel)
 	, CommandBinder(InFilterAreaConfigId, InWeakSequencer, FilterModel)
 	, LinkedToUnlinkedCopier(FilterModel, InFilterAreaConfigId, InWeakSequencer)
+	, FilterModeConfigManager(InFilterAreaConfigId, InWeakSequencer, FilterModel)
 {}
 }
