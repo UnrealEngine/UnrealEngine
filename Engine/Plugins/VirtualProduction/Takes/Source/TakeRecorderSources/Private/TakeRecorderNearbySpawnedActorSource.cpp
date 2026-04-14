@@ -2,20 +2,16 @@
 
 #include "TakeRecorderNearbySpawnedActorSource.h"
 
-#include "AssetRegistry/AssetData.h"
 #include "GameFramework/Pawn.h"
-#include "TakeRecorderSources.h"
 #include "TakeRecorderSource.h"
 #include "TakeRecorderActorSource.h"
 #include "TakeRecorderSourcesUtils.h"
-#include "TakesUtils.h"
 #include "TakesCoreLog.h"
 
 #include "LevelSequence.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
 
-#include "Styling/SlateIconFinder.h"
 #include "Math/UnitConversion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorderNearbySpawnedActorSource)
