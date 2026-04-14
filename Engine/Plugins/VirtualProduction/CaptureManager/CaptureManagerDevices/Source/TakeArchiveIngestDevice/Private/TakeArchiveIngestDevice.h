@@ -66,7 +66,5 @@ private:
 	virtual bool Disconnect_Implementation() override;
 	//~ End ILiveLinkDeviceCapability_Connection interface
 
-	static TOptional<FTakeMetadata> ReadTake(const FString& InCurrentTakeFile);
-
 	TMap<int32, FString> RelativeTakePaths;
 };
