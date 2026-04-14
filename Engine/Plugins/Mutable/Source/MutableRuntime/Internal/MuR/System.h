@@ -421,7 +421,7 @@ namespace UE::Mutable::Private
 		/** Runs the mutable code 
 		 * @return true if the execution was successful and false otherwise
 		 */
-		bool RunCode(
+		bool RunCodeInline(
 			const TSharedRef<FLiveInstance>& InLiveInstance,
 			FOperation::ADDRESS,
 			uint32 LODs = AllLODs,
