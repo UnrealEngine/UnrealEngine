@@ -14,7 +14,6 @@ class AInternalToolFrameworkActor;
 class UDynamicMeshComponent;
 class UMetaHumanCharacter;
 namespace UE::Geometry{class FDynamicMesh3;}
-
 UCLASS()
 class UMetaHumanCharacterEditorMeshImportTargetScene : public UObject
 {
@@ -25,8 +24,12 @@ public:
 	void Shutdown();
 	
 	void BuildCharacterDynamicMeshes(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InFaceVertices, bool bShowCharacterMesh);
-	bool BuildTargetDynamicMeshes(UObject* InCombinedMesh, const FVector& InLocation, bool bSetTranslucentMaterial);
-	bool BuildTargetDynamicMeshes(UObject* InBodyMesh, UObject* InHeadMesh, const FVector& InLocation, bool bSetTranslucentMaterial);
+	bool ApplyBuiltDynamicMeshes(
+		bool bInUseCharacterParts,
+		TSharedPtr<UE::Geometry::FDynamicMesh3> InBodyDynamicMesh,
+		TSharedPtr<UE::Geometry::FDynamicMesh3> InHeadDynamicMesh,
+		UObject* InBodyMesh, UObject* InHeadMesh, UObject* InCombinedMesh,
+		const FVector& InLocation);
 	
 	void SetTargetTranslucentMaterial();
 	void SetMaterialTranslucency(float InTranslucency);

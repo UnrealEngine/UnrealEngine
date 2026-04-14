@@ -976,9 +976,10 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					TargetParams.ConformTargetMesh.BodyVertexIndices = VertexIndices;
 					
 					bool bIterationCalled = false;
-					State->OnMeshConformIteration().AddLambda([&](const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFace)
+					State->OnMeshConformIteration().BindLambda([&](const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, ESolveStepType InSolveStepType)
 					{
 						bIterationCalled = true;
+						return true;
 					});
 					
 					// Run conform

@@ -196,7 +196,7 @@ DECLARE_DELEGATE(FOnNotifyLightingEnvironmentChanged)
 DECLARE_DELEGATE_OneParam(FOnStudioLightRotationChanged, float InRotation);
 DECLARE_DELEGATE_OneParam(FOnStudioBackgroundColorChanged, const FLinearColor& InBackgroundColor)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncMeshConformIteration, const FMetaHumanRigEvaluatedState& /*BodyVerticesAndNormals*/, const FMetaHumanRigEvaluatedState& /*FaceVerticesAndNormals*/);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnAsyncMeshConformCompleted, bool bSuccess);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAsyncMeshConformCompleted, bool bSuccess, bool bWasCancelled);
 DECLARE_DELEGATE_TwoParams(FOnCameraFocusRequested, UMetaHumanCharacter* /*Character*/, EMetaHumanCharacterCameraFrame /*FrameToFocus*/);
 DECLARE_DELEGATE_OneParam(FOnViewportToolbarRenderingQualityProfileChange, int32);
 
@@ -1877,10 +1877,11 @@ private:
 		const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals, 
 		const TArray<FVector3f>& InJointPositions, 
 		const TArray<FRotator3f>& InJointRotations,
+		const FText& InSolveMessage,
 		TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	/* Called on async conform completion to commit state */ 
-	void OnMeshImportComplete(bool bSuccess, 
+	void OnMeshImportComplete(bool bSuccess, bool bWasCancelled,
 		const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState, 
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, 
 		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, 
@@ -1888,7 +1889,7 @@ private:
 
 	
 	/* Called on async conform failure cases to set notifications */
-	void OnMeshImportCancelNotifications(TNotNull<UMetaHumanCharacter*> InCharacter);
+	void OnMeshImportFailedNotifications(TNotNull<UMetaHumanCharacter*> InCharacter);
 	
 	/* Updates override debug bone transforms used to display body bones during conform */
 	static void UpdateDebugBoneTransformsFromState(const TSharedRef<FMetaHumanCharacterEditorData>& InCharacterData);

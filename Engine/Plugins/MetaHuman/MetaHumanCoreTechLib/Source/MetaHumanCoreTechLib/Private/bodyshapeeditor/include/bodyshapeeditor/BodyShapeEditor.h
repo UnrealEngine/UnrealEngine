@@ -177,6 +177,8 @@ public:
         const Eigen::Matrix<float, 3, -1>& targetVertices,
         const BodySolveConfiguration& options);
 
+    void AlignToTargetMesh(State& state, const SolveTarget& target);
+
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
         const SolveTarget& target,
@@ -210,7 +212,7 @@ public:
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
                                         const Eigen::Matrix<float, 3, -1>&, int, float,
                                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {},
-        std::function<void(int, int, bool, const std::string&)> progressFunc = [](int, int, bool, const std::string&) {});
+        std::function<void(int, int, const std::string&)> progressFunc = [](int, int, const std::string&) {});
 
     void RefineVertices(
         State& state,

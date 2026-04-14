@@ -23,8 +23,54 @@
 #include "ToolTargetManager.h"
 #include "Utility/ScriptableToolContextObjects.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "Utility/ScriptableToolContextObjects.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Misc/ITransaction.h"
+#include "MetaHumanCharacterEditorToolCommandChange.h"
+#include "Engine/AssetManager.h"
+#include "Async/Async.h"
+#include "Framework/Notifications/NotificationManager.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
+
+class FMeshImportToolInputProcessor : public IInputProcessor
+{
+public:
+	FMeshImportToolInputProcessor(UMetaHumanCharacterEditorMeshImportTool* InTool)
+		: WeakTool(InTool)
+	{}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		if (UMetaHumanCharacterEditorMeshImportTool* Tool = WeakTool.Get())
+		{
+			if (InKeyEvent.GetKey() == EKeys::Escape)
+			{
+				UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				if (MetaHumanSubsystem && MetaHumanSubsystem->IsAsyncConformPending(Tool->MetaHumanCharacter))
+				{
+					MetaHumanSubsystem->CancelMeshAsyncProcess(Tool->MetaHumanCharacter);
+					return true;
+				}
+			}
+			else if (InKeyEvent.GetKey() == EKeys::Delete)
+			{
+				if (Tool->KeyPointsMechanic3D)
+				{
+					Tool->KeyPointsMechanic3D->DeleteSelectedKeyPoint();
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+private:
+	TWeakObjectPtr<UMetaHumanCharacterEditorMeshImportTool> WeakTool;
+};
 
 namespace UE::MetaHuman
 {
@@ -93,6 +139,31 @@ namespace UE::MetaHuman
 			CurveTrackingPoints.Add(Pair.Key, Points);
 		}
 		return CurveTrackingPoints;
+	}
+
+	FDynamicMesh3 BuildDynamicMesh(UObject* InMesh)
+	{
+		FDynamicMesh3 OutMesh;
+
+		FMeshDescription* MeshDescription = nullptr;
+		constexpr int32 LODIndex = 0;
+
+		if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(InMesh))
+		{
+			MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
+		}
+		else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(InMesh))
+		{
+			MeshDescription = SkeletalMesh->GetMeshDescription(LODIndex);
+		}
+
+		if (MeshDescription)
+		{
+			FMeshDescriptionToDynamicMesh Converter;
+			Converter.Convert(MeshDescription, OutMesh);
+		}
+
+		return OutMesh;
 	}
 }
 
@@ -199,10 +270,15 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartAutoMeshConform()
 	StartMeshConform(bIsAutoSolve, bAlignMesh, bDisableBodySolve, bDisableFaceSolve);
 }
 
-bool UMetaHumanCharacterEditorMeshImportToolProperties::CanStartMeshConform() const
+bool UMetaHumanCharacterEditorMeshImportToolProperties::CanProcess() const
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	if (OwnerTool->bIsLoadingTargetMesh)
+	{
+		return false;
+	}
 
 	bool bMeshIsValid = true;
 	
@@ -235,6 +311,15 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::CanStartMeshConform() co
 	return bMeshIsValid && !bIsProcessing;
 }
 
+bool UMetaHumanCharacterEditorMeshImportToolProperties::CanReset() const
+{
+	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	bool bIsProcessing = UMetaHumanCharacterEditorSubsystem::Get()->GetRiggingState(MetaHumanCharacter) == EMetaHumanCharacterRigState::RigPending;
+	return !bIsProcessing;
+}
+
 void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
@@ -263,7 +348,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 	}
 }
 
-void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(bool bInSuccess)
+void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(bool bInSuccess, bool bWasCancelled)
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
@@ -293,7 +378,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 	OwnerTool->PreConformBodyState.Reset();
 	OwnerTool->PreConformFaceState.Reset();
 
-	if (!bInSuccess)
+	if (!bInSuccess && !bWasCancelled)
 	{
 		DisplayError(LOCTEXT("FailedToConformBodyComplete", "Error Conforming"));
 	}
@@ -386,7 +471,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::TrackFace()
 
 bool UMetaHumanCharacterEditorMeshImportToolProperties::CanTrackFace() const
 {
-	if (!CanStartMeshConform())
+	if (!CanProcess())
 	{
 		return false;
 	}
@@ -456,6 +541,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	constexpr bool bRebuildKeyPoints = true;
 	OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints);
 }
+
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::UpdateKeyPointVisibility()
 {
@@ -678,9 +764,9 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		OnCharacterVerticesChanged(InBodyVerticesAndNormals.Vertices, InFaceVerticesAndNormals.Vertices, bRebuildKeyPoints);
 	});
 
-	OnAsyncConformCompleteDelegateHandle = MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).AddWeakLambda(this, [this] (bool bSuccess)
+	OnAsyncConformCompleteDelegateHandle = MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).AddWeakLambda(this, [this] (bool bSuccess, bool bWasCancelled)
 	{
-		MeshImportProperties->OnAsyncConformComplete(bSuccess);
+		MeshImportProperties->OnAsyncConformComplete(bSuccess, bWasCancelled);
 		constexpr bool bRebuildKeyPoints = false;
 		OnCharacterStateChanged(bRebuildKeyPoints);
 	});
@@ -705,18 +791,27 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
 		MeshTargetScene->BuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices, MeshImportProperties->bShowBodyModelMesh);
 	}
+
 	
+	// Restore the last used target mesh so the import tool opens in the same state as when it was last used
+	const FMetaHumanCharacterTargetMeshKey& LastKey = MetaHumanCharacter->LastTargetMeshKey;
+	if (!LastKey.BodyMesh.IsNull() || !LastKey.HeadMesh.IsNull())
+	{
+		MeshImportProperties->bUseCharacterParts = true;
+		MeshImportProperties->BodyMesh = LastKey.BodyMesh;
+		MeshImportProperties->HeadMesh = LastKey.HeadMesh;
+	}
+	else if (!LastKey.CombinedMesh.IsNull())
+	{
+		MeshImportProperties->bUseCharacterParts = false;
+		MeshImportProperties->CombinedMesh = LastKey.CombinedMesh;
+	}
 	OnTargetMeshChange();
 
 	MeshImportProperties->UpdateKeyPointVisibility();
 
 	// Update MH Materials
-	if(MeshImportProperties->bUseGrayMaterialOnMesh)
-	{
-		// Apply material settings on tool setup (also applied when mesh changes via OnTargetMeshChange())
-		MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
-		MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
-	}
+	UpdateTargetMeshMaterial();
 
 	if(MeshImportProperties->bUseGrayMaterialOnMetaHuman)
 	{
@@ -802,7 +897,11 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
     RightClickBehavior->Initialize();
     AddInputBehavior(RightClickBehavior);
+
+	InputProcessor = MakeShared<FMeshImportToolInputProcessor>(this);
+	FSlateApplication::Get().RegisterInputPreProcessor(InputProcessor);
 }
+
 
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
@@ -829,8 +928,27 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 		MetaHumanSubsystem->OnPreviewMaterialChanged(MetaHumanCharacter).Remove(OnPreviewMaterialChangedFromGrayDelagateHandle);
 	}
 
+	// Cancel any in-flight target mesh load
+	if (TargetMeshStreamableHandle.IsValid())
+	{
+		TargetMeshStreamableHandle->CancelHandle();
+		TargetMeshStreamableHandle.Reset();
+	}
+	bIsLoadingTargetMesh = false;
+	if (TSharedPtr<SNotificationItem> Notification = TargetMeshLoadNotification.Pin())
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_None);
+		Notification->ExpireAndFadeout();
+	}
+
 	// Cancel async process if running
 	MetaHumanSubsystem->CancelMeshAsyncProcess(MetaHumanCharacter);
+
+	if (InputProcessor.IsValid())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
+		InputProcessor.Reset();
+	}
 	
 	constexpr bool bEvaluatePose = false;
 	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
@@ -995,35 +1113,11 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, HeadMesh) ||
 		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseCharacterParts))
 	{
-		OnTargetMeshChange();
-
-		if (MeshImportProperties->CombinedMesh.IsValid() || MeshImportProperties->BodyMesh.IsValid() || MeshImportProperties->HeadMesh.IsValid())
-		{
-			OnUpdateFacialTrackingCurvesDelegate.Broadcast();
-		}
+		bTargetMeshChangePending = true;
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMesh))
 	{
-		if (MeshImportProperties->bUseGrayMaterialOnMesh)
-		{
-			MeshTargetScene->SetTargetTranslucentMaterial();
-			MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
-			MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
-		}
-		else
-		{
-			if (MeshImportProperties->bUseCharacterParts)
-			{
-				UObject* BodyMesh = MeshImportProperties->BodyMesh.LoadSynchronous();
-				UObject* HeadMesh = MeshImportProperties->HeadMesh.LoadSynchronous();
-				MeshTargetScene->SetTargetMaterialsFromMeshes(BodyMesh, HeadMesh);
-			}
-			else
-			{
-				UObject* Mesh = MeshImportProperties->CombinedMesh.LoadSynchronous();
-				MeshTargetScene->SetTargetMaterialFromMesh(Mesh);
-			}
-		}
+		UpdateTargetMeshMaterial();
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMetaHuman))
 	{
@@ -1046,7 +1140,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshOpacity))
 	{
-		MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
+		UpdateTargetMeshMaterial();
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanOpacity))
 	{
@@ -1054,7 +1148,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshColor))
 	{
-		MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
+		UpdateTargetMeshMaterial();
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanMeshColor))
 	{
@@ -1257,6 +1351,12 @@ void UMetaHumanCharacterEditorMeshImportTool::SetViewportClient(const TSharedPtr
 
 void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)
 {
+	if (bTargetMeshChangePending)
+	{
+		bTargetMeshChangePending = false;
+		OnTargetMeshChange();
+	}
+
 	if (KeyPointsMechanic3D->IsDraggingManipulator())
 	{
 		EHitMeshType ManipulatorHitType = KeyPointsMechanic3D->GetDraggingManipulatorHitMeshType();
@@ -1324,45 +1424,187 @@ void UMetaHumanCharacterEditorMeshImportTool::DrawHUD(FCanvas* InCanvas, IToolsC
 
 void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 {
-	FScopedSlowTask SlowTask(3.0f, LOCTEXT("LoadingTargetMesh", "Loading Target Mesh..."));
-	SlowTask.MakeDialog();
+	// Cancel any in-flight load
+	if (TargetMeshStreamableHandle.IsValid())
+	{
+		TargetMeshStreamableHandle->CancelHandle();
+		TargetMeshStreamableHandle.Reset();
+	}
 
-	bool bTargetMeshesBuilt = false;
-	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("LoadingMeshAssets", "Loading mesh assets..."));
+	// Dismiss any existing loading notification
+	if (TSharedPtr<SNotificationItem> Notification = TargetMeshLoadNotification.Pin())
+	{
+		Notification->SetCompletionState(SNotificationItem::CS_None);
+		Notification->ExpireAndFadeout();
+	}
+
+	// Collect soft paths to load
+	TArray<FSoftObjectPath> PathsToLoad;
 	if (MeshImportProperties->bUseCharacterParts)
 	{
-		UObject* BodyMesh = MeshImportProperties->BodyMesh.LoadSynchronous();
-		UObject* HeadMesh = MeshImportProperties->HeadMesh.LoadSynchronous();
-		bTargetMeshesBuilt = MeshTargetScene->BuildTargetDynamicMeshes(BodyMesh, HeadMesh, MeshImportProperties->MeshOffset, MeshImportProperties->bUseGrayMaterialOnMesh);
+		if (!MeshImportProperties->BodyMesh.IsNull())
+		{
+			PathsToLoad.Add(MeshImportProperties->BodyMesh.ToSoftObjectPath());
+		}
+		if (!MeshImportProperties->HeadMesh.IsNull())
+		{
+			PathsToLoad.Add(MeshImportProperties->HeadMesh.ToSoftObjectPath());
+		}
 	}
 	else
 	{
-		UObject* Mesh = MeshImportProperties->CombinedMesh.LoadSynchronous();
-		bTargetMeshesBuilt = MeshTargetScene->BuildTargetDynamicMeshes(Mesh, MeshImportProperties->MeshOffset, MeshImportProperties->bUseGrayMaterialOnMesh);
-	}
-	
-	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("InitializingKeyPoints", "Initializing key points..."));
-
-	if (bTargetMeshesBuilt)
-	{
-		// Apply material settings when mesh is changed
-		if (MeshImportProperties->bUseGrayMaterialOnMesh)
+		if (!MeshImportProperties->CombinedMesh.IsNull())
 		{
-			MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
-			MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
+			PathsToLoad.Add(MeshImportProperties->CombinedMesh.ToSoftObjectPath());
+		}
+	}
+
+	// Persist the current mesh selection so the tool can restore it next time it opens
+	MetaHumanCharacter->LastTargetMeshKey = MeshImportProperties->GetTargetMeshKey();
+	MetaHumanCharacter->MarkPackageDirty();
+
+	// Clear existing target mesh before loading the new one
+	MeshTargetScene->ApplyBuiltDynamicMeshes(
+		MeshImportProperties->bUseCharacterParts, nullptr, nullptr,
+		nullptr, nullptr, nullptr,
+		FVector::ZeroVector);
+	KeyPointsMechanic3D->Clear();
+	ContourMechanic->Clear();
+	OnUpdateFacialTrackingCurvesDelegate.Broadcast();
+	
+	if (!PathsToLoad.IsEmpty())
+	{
+		bIsLoadingTargetMesh = true;
+
+		FNotificationInfo Info(LOCTEXT("LoadingTargetMesh", "Loading Target Mesh..."));
+		Info.bFireAndForget = false;
+		TargetMeshLoadNotification = FSlateNotificationManager::Get().AddNotification(Info);
+		if (TSharedPtr<SNotificationItem> Notification = TargetMeshLoadNotification.Pin())
+		{
+			Notification->SetCompletionState(SNotificationItem::CS_Pending);
 		}
 
-		FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
-		ContourMechanic->Initialize(MetaHumanCharacter, MeshTargetScene, TargetMeshKey);
-		Initialize3DKeyPoints();
-		
-		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingTargetPose", "Setting target pose..."));
-		UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(MetaHumanCharacter, TargetMeshKey);
+		// Request async load
+		FStreamableManager& StreamableManager = UAssetManager::GetStreamableManager();
+		TargetMeshStreamableHandle = StreamableManager.RequestAsyncLoad(
+			PathsToLoad,
+			FStreamableDelegate::CreateUObject(this, &UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshLoaded));
+	}
+}
+
+
+void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshLoaded()
+{
+	TargetMeshStreamableHandle.Reset();
+
+	// Resolve loaded UObjects and extract mesh descriptions (game thread)
+	bool bUseCharacterParts = MeshImportProperties->bUseCharacterParts;
+	UObject* BodyMeshObj = nullptr;
+	UObject* HeadMeshObj = nullptr;
+	UObject* CombinedMeshObj = nullptr;
+	FMeshDescription* BodyMeshDesc = nullptr;
+	FMeshDescription* HeadMeshDesc = nullptr;
+	
+	if (bUseCharacterParts)
+	{
+		BodyMeshObj = MeshImportProperties->BodyMesh.Get();
+		HeadMeshObj = MeshImportProperties->HeadMesh.Get();
+		BodyMeshDesc = UE::MetaHuman::GetMeshDescription(BodyMeshObj);
+		HeadMeshDesc = UE::MetaHuman::GetMeshDescription(HeadMeshObj);
 	}
 	else
 	{
-		KeyPointsMechanic3D->Clear();
-		ContourMechanic->Clear();
+		CombinedMeshObj = MeshImportProperties->CombinedMesh.Get();
+		BodyMeshDesc = UE::MetaHuman::GetMeshDescription(CombinedMeshObj);
+	}
+
+	TWeakObjectPtr<UMetaHumanCharacterEditorMeshImportTool> WeakThis(this);
+
+	// Convert mesh descriptions to dynamic meshes on worker thread (the expensive part)
+	Async(EAsyncExecution::ThreadPool,
+		[WeakThis, bUseCharacterParts, BodyMeshDesc, HeadMeshDesc,
+		 BodyMeshObj, HeadMeshObj, CombinedMeshObj]()
+	{
+		TSharedPtr<FDynamicMesh3> BodyDynMesh;
+		TSharedPtr<FDynamicMesh3> HeadDynMesh;
+
+		if (BodyMeshDesc)
+		{
+			BodyDynMesh = MakeShared<FDynamicMesh3>();
+			FMeshDescriptionToDynamicMesh Converter;
+			Converter.Convert(BodyMeshDesc, *BodyDynMesh);
+		}
+		if (HeadMeshDesc)
+		{
+			HeadDynMesh = MakeShared<FDynamicMesh3>();
+			FMeshDescriptionToDynamicMesh Converter;
+			Converter.Convert(HeadMeshDesc, *HeadDynMesh);
+		}
+
+		// Dispatch back to game thread for component setup
+		Async(EAsyncExecution::TaskGraphMainTick,
+			[WeakThis, bUseCharacterParts, BodyDynMesh, HeadDynMesh,
+			 BodyMeshObj, HeadMeshObj, CombinedMeshObj]()
+		{
+			UMetaHumanCharacterEditorMeshImportTool* This = WeakThis.Get();
+			if (!This)
+			{
+				return;
+			}
+					
+			FVector MeshOffset = This->MeshImportProperties->MeshOffset;
+
+			bool bTargetMeshesBuilt = This->MeshTargetScene->ApplyBuiltDynamicMeshes(
+				bUseCharacterParts, BodyDynMesh, HeadDynMesh,
+				BodyMeshObj, HeadMeshObj, CombinedMeshObj,
+				MeshOffset);
+
+			if (bTargetMeshesBuilt)
+			{
+				// Apply material settings when mesh is changed
+				This->UpdateTargetMeshMaterial();
+				
+				FMetaHumanCharacterTargetMeshKey TargetMeshKey = This->MeshImportProperties->GetTargetMeshKey();
+				This->ContourMechanic->Initialize(This->MetaHumanCharacter, This->MeshTargetScene, TargetMeshKey);
+				This->Initialize3DKeyPoints();
+
+				UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(This->MetaHumanCharacter, TargetMeshKey);
+				
+				This->OnUpdateFacialTrackingCurvesDelegate.Broadcast();
+			}
+
+			This->bIsLoadingTargetMesh = false;
+
+			if (TSharedPtr<SNotificationItem> Notification = This->TargetMeshLoadNotification.Pin())
+			{
+				Notification->SetCompletionState(SNotificationItem::CS_None);
+				Notification->ExpireAndFadeout();
+			}
+		});
+	});
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::UpdateTargetMeshMaterial()
+{
+	if (MeshImportProperties->bUseGrayMaterialOnMesh)
+	{
+		MeshTargetScene->SetTargetTranslucentMaterial();
+		MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
+		MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
+	}
+	else
+	{
+		if (MeshImportProperties->bUseCharacterParts)
+		{
+			UObject* BodyMesh = MeshImportProperties->BodyMesh.LoadSynchronous();
+			UObject* HeadMesh = MeshImportProperties->HeadMesh.LoadSynchronous();
+			MeshTargetScene->SetTargetMaterialsFromMeshes(BodyMesh, HeadMesh);
+		}
+		else
+		{
+			UObject* Mesh = MeshImportProperties->CombinedMesh.LoadSynchronous();
+			MeshTargetScene->SetTargetMaterialFromMesh(Mesh);
+		}
 	}
 }
 

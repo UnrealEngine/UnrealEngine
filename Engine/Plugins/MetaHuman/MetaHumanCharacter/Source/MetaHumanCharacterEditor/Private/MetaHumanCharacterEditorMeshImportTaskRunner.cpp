@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorMeshImportTaskRunner.h"
+
+#define LOCTEXT_NAMESPACE "MeshImportTaskRunner"
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCharacterIdentity.h"
 #include "Async/Async.h"
@@ -39,7 +41,7 @@ void FMeshImportTaskRunner::StartConform(const TSharedRef<FMetaHumanCharacterBod
 	BodyState->SetEvaluatePose(true);
 
 	TargetMeshKey = InTargetMeshKey;
-	BodyStateIterationHandle = BodyState->OnMeshConformIteration().AddSP(AsShared(), &FMeshImportTaskRunner::OnIterationUpdate);
+	BodyState->OnMeshConformIteration().BindSP(AsShared(), &FMeshImportTaskRunner::OnIterationUpdate);
 
     // Start conform process in worker thread
 	Async(EAsyncExecution::ThreadPool, [WeakTaskRunnerPtr, InConformTargetParams]()
@@ -130,13 +132,13 @@ void FMeshImportTaskRunner::CancelUpdates()
 	}
 }
 
-void FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals,const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFaceIteration)
+bool FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, ESolveStepType InSolveStepType)
 {
 	if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = AsWeak().Pin())
 	{
 		if (ThisTaskRunner->bCancelled)
 		{
-			return;
+			return false;
 		}
 	}
 	
@@ -151,8 +153,8 @@ void FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState&
 		FaceState->SetBodyJointsAndBodyFaceVertices(InBindPoseMatrices, IterationBodyVerticesAndNormals.Vertices);
 		FaceState->SetBodyVertexNormals(IterationBodyVerticesAndNormals.VertexNormals, BodyState->GetNumVerticesPerLOD());
 
-		bool bFitFace = bIsFaceIteration;
-		if (!bIsFaceIteration)
+		bool bFitFace = InSolveStepType == ESolveStepType::FaceSolve;
+		if (!bFitFace)
 		{
 			constexpr int32 bodyIterationFaceFitIterationThreshold = 5; // No need to face fit every iteration when updating body 
 			bFitFace = (InIterationCount > 0) && (InIterationCount % bodyIterationFaceFitIterationThreshold == 0);
@@ -166,6 +168,13 @@ void FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState&
 		IterationFaceVerticesAndNormals = FaceState->Evaluate();
 
 		IterationCount = InIterationCount;
+		switch (InSolveStepType)
+		{
+		case ESolveStepType::ScaleSolve:          IterationSolveMessage = LOCTEXT("SolveStepScale",          "Scale Solve");            break;
+		case ESolveStepType::BodySolve:           IterationSolveMessage = LOCTEXT("SolveStepBody",           "Body Solve");             break;
+		case ESolveStepType::FaceSolve:           IterationSolveMessage = LOCTEXT("SolveStepFace",           "Face Solve");             break;
+		case ESolveStepType::RefineVerticesSolve: IterationSolveMessage = LOCTEXT("SolveStepRefineVertices", "Refine Vertices Solve");  break;
+		}
 	}
 
 	TWeakPtr<FMeshImportTaskRunner> WeakTaskRunnerPtr = AsWeak();
@@ -176,9 +185,10 @@ void FMeshImportTaskRunner::OnIterationUpdate(const FMetaHumanRigEvaluatedState&
 			FScopeLock ScopeLock(&ThisTaskRunner->UpdateVerticesMutex);
 			constexpr float TotalIterations = 20.f;
 			float Percentage = ThisTaskRunner->IterationCount / TotalIterations;
-			ThisTaskRunner->MeshImportIterationDelegate.ExecuteIfBound(Percentage, ThisTaskRunner->IterationBodyVerticesAndNormals, ThisTaskRunner->IterationFaceVerticesAndNormals, ThisTaskRunner->IterationLocalJointPositions, ThisTaskRunner->IterationLocalJointRotations);
+			ThisTaskRunner->MeshImportIterationDelegate.ExecuteIfBound(Percentage, ThisTaskRunner->IterationBodyVerticesAndNormals, ThisTaskRunner->IterationFaceVerticesAndNormals, ThisTaskRunner->IterationLocalJointPositions, ThisTaskRunner->IterationLocalJointRotations, ThisTaskRunner->IterationSolveMessage);
 		}
 	});
+	return true;
 }
 
 void FMeshImportTaskRunner::OnProcessComplete(const TWeakPtr<FMeshImportTaskRunner>& TaskRunnerWeakPtr)
@@ -190,14 +200,14 @@ void FMeshImportTaskRunner::OnProcessComplete(const TWeakPtr<FMeshImportTaskRunn
 			ThisTaskRunner->bSuccess = false;
 		}
 		
-		ThisTaskRunner->MeshImportFinishDelegate.ExecuteIfBound(ThisTaskRunner->bSuccess, 
+		ThisTaskRunner->MeshImportFinishDelegate.ExecuteIfBound(ThisTaskRunner->bSuccess,
+			ThisTaskRunner->bCancelled,
 			ThisTaskRunner->BodyState.ToSharedRef(), 
 			ThisTaskRunner->FaceState.ToSharedRef(), 
 			ThisTaskRunner->TargetMeshKey);
 		
-		if (ThisTaskRunner->BodyStateIterationHandle.IsValid())
-		{
-			ThisTaskRunner->BodyState->OnMeshConformIteration().Remove(ThisTaskRunner->BodyStateIterationHandle);	
-		}
+		ThisTaskRunner->BodyState->OnMeshConformIteration().Unbind();
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

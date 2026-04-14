@@ -207,7 +207,6 @@ namespace UE::MetaHuman
 		SetWeightSchedule(c.body, TEXT("regPose"), SolveSettings.RegularizationPose);
 		c.body["symmetry"].Set(SolveSettings.bSymmetricalSolve);
 		c.body["curveResampling"].Set(SolveSettings.CurveResampling);
-		c.body["anchorUnmasked"].Set(SolveSettings.AnchorUnmasked);
 
 		// Face solve parameters
 		c.face["iterations"].Set(SolveSettings.FaceIterations);
@@ -218,8 +217,6 @@ namespace UE::MetaHuman
 		SetWeightSchedule(c.face, TEXT("landmark2D"), SolveSettings.FaceLandmark2DWeight);
 		SetWeightSchedule(c.face, TEXT("modelRegularization"), SolveSettings.ModelRegularization);
 		SetWeightSchedule(c.face, TEXT("patchSmoothness"), SolveSettings.PatchSmoothness);
-		c.face["seamLaplacian"].Set(SolveSettings.SeamLaplacian);
-		c.face["neckSeam"].Set(SolveSettings.NeckSeam);
 		c.face["lmDamping"].Set(SolveSettings.LandmarkDamping);
 
 		return c;
@@ -1044,7 +1041,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	options.isAPose = bTargetIsInAPose;
 	NewBodyState->SetApplyFloorOffset(false);
 
-	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, bool bIsFaceIteration)
+	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ESolveStepType InSolveStepType) -> bool
 	{
 		FMetaHumanRigEvaluatedState IterationState;
 
@@ -1060,7 +1057,12 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 		BindPoseMatrices.AddUninitialized(InBindPose.size() / 16);
 		FMemory::Memcpy((float*)BindPoseMatrices.GetData(), InBindPose.data(), InBindPose.size()*sizeof(float));
 
-		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount, bIsFaceIteration);
+		if (Impl->MeshConformIterationDelegate.IsBound())
+		{
+			return Impl->MeshConformIterationDelegate.Execute(IterationState, BindPoseMatrices, InIterationCount, static_cast<ESolveStepType>(InSolveStepType));
+		}
+		
+		return true;
 	};
 	
 	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}, IterationUpdate))
@@ -1112,8 +1114,9 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		Impl->MHCBodyAPI->SetFacePatchBlendModelParameters(*NewBodyState, FaceModelParamsEigen);
 	}
 
-	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, bool bIsFaceIteration)
+	auto IterationUpdate = [this] (const av::ConstArrayView<float> InVerticesArray, const av::ConstArrayView<float> InNormalsArray, const av::ConstArrayView<float> InBindPose, int InIterationCount, TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ESolveStepType InSolveStepType)
 	{
+		
 		FMetaHumanRigEvaluatedState IterationState;
 
 		IterationState.Vertices.AddUninitialized(InVerticesArray.size() / 3);
@@ -1128,7 +1131,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		BindPoseMatrices.AddUninitialized(InBindPose.size() / 16);
 		FMemory::Memcpy((float*)BindPoseMatrices.GetData(), InBindPose.data(), InBindPose.size()*sizeof(float));
 
-		Impl->MeshConformIterationDelegate.Broadcast(IterationState, BindPoseMatrices, InIterationCount, bIsFaceIteration);
+		return !Impl->MeshConformIterationDelegate.IsBound() || Impl->MeshConformIterationDelegate.Execute(IterationState, BindPoseMatrices, InIterationCount, static_cast<ESolveStepType>(InSolveStepType));
 	};
 
 	// Collect data from target params
@@ -1276,7 +1279,6 @@ FMeshConformIteration& FMetaHumanCharacterBodyIdentity::FState::OnMeshConformIte
 {
 	return Impl->MeshConformIterationDelegate;
 }
-
 bool FMetaHumanCharacterBodyIdentity::FState::RefineVerticesToTarget(const FRefinementTargetParams& InRefinementTargetParams)
 {
 	if (!UE::MetaHuman::ValidateConformTargetMesh(InRefinementTargetParams.ConformTargetMesh))
@@ -1488,6 +1490,7 @@ void FMetaHumanCharacterBodyIdentity::FState::SetGlobalDeltaScale(float InVertex
 	Impl->MHCBodyAPI->SetVertexDeltaScale(*NewBodyState, InVertexDelta);
 	Impl->MHCBodyState = NewBodyState;
 }
+
 
 float FMetaHumanCharacterBodyIdentity::FState::GetGlobalDeltaScale() const
 {

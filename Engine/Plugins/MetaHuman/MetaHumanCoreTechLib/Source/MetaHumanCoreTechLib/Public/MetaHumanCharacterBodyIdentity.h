@@ -13,7 +13,10 @@
 
 struct FMetaHumanRigEvaluatedState;
 
-DECLARE_MULTICAST_DELEGATE_FourParams(FMeshConformIteration, const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFaceIteration);
+UENUM()
+enum class ESolveStepType : uint8 { ScaleSolve, BodySolve, FaceSolve, RefineVerticesSolve };
+
+DECLARE_DELEGATE_RetVal_FourParams(bool, FMeshConformIteration, const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, ESolveStepType InSolveStepType);
 
 UENUM(BlueprintType)
 enum class EBodyBlendOptions : uint8
@@ -218,7 +221,7 @@ public:
 	
 	/* Get delegate for updates from each iteration in conform process */
 	UE_API FMeshConformIteration& OnMeshConformIteration() const;
-	
+
 	/* Refines vertices to the target mesh */
 	UE_API bool RefineVerticesToTarget(const FRefinementTargetParams& InRefinementTargetParams);
 	
@@ -237,6 +240,7 @@ public:
 	/* Get and set the body vertex and joint global delta scale */
 	UE_API float GetGlobalDeltaScale() const;
 	UE_API void SetGlobalDeltaScale(float InVertexDelta);
+
 
 	/** Serialize/Deserialize */
 	UE_API bool Serialize(FSharedBuffer& OutArchive) const;

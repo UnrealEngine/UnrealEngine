@@ -1263,7 +1263,7 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 		bIterationCalled = true;
     });
 
-	MetaHumanCharacterSubsystem->OnAsyncMeshConformCompleted(Character).AddLambda([&] (bool bSuccess)
+	MetaHumanCharacterSubsystem->OnAsyncMeshConformCompleted(Character).AddLambda([&] (bool bSuccess, bool bWasCancelled)
 	{
 		bCompleteCalled = true;
 	});

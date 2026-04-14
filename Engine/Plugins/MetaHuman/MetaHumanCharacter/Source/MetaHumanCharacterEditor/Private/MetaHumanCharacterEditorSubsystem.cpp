@@ -129,7 +129,7 @@ namespace UE::MetaHuman
 		ECVF_Default
 	};
 
-	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState, float InExpireDuration = 3.5f)
+	static TSharedPtr<SNotificationItem> ShowNotification(const FText& InMessage, SNotificationItem::ECompletionState InState, float InExpireDuration = 3.5f, FSimpleDelegate InCancelDelegate = {})
 	{
 		if (InState == SNotificationItem::ECompletionState::CS_Fail)
 		{
@@ -148,6 +148,14 @@ namespace UE::MetaHuman
 		{
 			Info.bFireAndForget = false;
 			Info.bUseThrobber = true;
+
+			if (InCancelDelegate.IsBound())
+			{
+				Info.ButtonDetails.Add(FNotificationButtonInfo(
+					LOCTEXT("CancelNotification", "Cancel"),
+					FText::GetEmpty(),
+					InCancelDelegate));
+			}
 		}
 		else
 		{
@@ -5022,7 +5030,6 @@ void UMetaHumanCharacterEditorSubsystem::SetBodyGlobalDeltaScale(TNotNull<UMetaH
 	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ false);
 	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ false);
 }
-
 float UMetaHumanCharacterEditorSubsystem::GetBodyGlobalDeltaScale(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
@@ -5937,12 +5944,13 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPer
 	const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals,
 	const TArray<FVector3f>& InJointPositions, 
 	const TArray<FRotator3f>& InJointRotations,
+	const FText& InSolveMessage,
 	TNotNull<UMetaHumanCharacter*> InCharacter)
 {
 	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
 	if (!CharacterDataPtr)
 	{
-		OnMeshImportCancelNotifications(InCharacter);
+		OnMeshImportFailedNotifications(InCharacter);
 		return;
 	}
 
@@ -5950,7 +5958,7 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPer
 	TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(CharacterData->BodyMesh);
 	if (!DNAReader)
 	{
-		OnMeshImportCancelNotifications(InCharacter);
+		OnMeshImportFailedNotifications(InCharacter);
 		return;
 	}
 	
@@ -5990,12 +5998,20 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportIterationUpdate(float InPer
 	{
 		FSlateNotificationManager::Get().UpdateProgressNotification(MeshImportContext->MeshImportProgressHandle,
 																100.0f * InPercentage);
+
+		if (TSharedPtr<SNotificationItem> NotificationItem = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			const FText DisplayText = !InSolveMessage.IsEmpty()
+				? InSolveMessage
+				: LOCTEXT("StartMeshImportMessage", "Solving Mesh");
+			NotificationItem->SetText(DisplayText);
+		}
 	}
 	
 	CharacterData->OnAsyncMeshConformIterationDelegate.Broadcast(InBodyVerticesAndNormals, InFaceVerticesAndNormals);
 }
 
-void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, 
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess, bool bWasCancelled,
 	const TSharedRef<FMetaHumanCharacterBodyIdentity::FState>& InBodyState, 
 	const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState,
 	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
@@ -6022,7 +6038,7 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess,
 	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
 	if (!CharacterDataPtr)
 	{
-		OnMeshImportCancelNotifications(InCharacter);
+		OnMeshImportFailedNotifications(InCharacter);
 		return;
 	}
 
@@ -6056,15 +6072,25 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess,
 			MeshImportNotificationItem->ExpireAndFadeout();
 		}
 	}
+	else if (bWasCancelled)
+	{
+		FSlateNotificationManager::Get().CancelProgressNotification(MeshImportContext->MeshImportProgressHandle);
+		if (TSharedPtr<SNotificationItem> Item = MeshImportContext->MeshImportNotificationItem.Pin())
+		{
+			Item->SetCompletionState(SNotificationItem::CS_None);
+			Item->ExpireAndFadeout();
+		}
+	}
 	else
 	{
-		OnMeshImportCancelNotifications(InCharacter);
+		OnMeshImportFailedNotifications(InCharacter);
 	}
+
 	
-	CharacterData->OnAsyncMeshConformCompletedDelegate.Broadcast(bSuccess);
+	CharacterData->OnAsyncMeshConformCompletedDelegate.Broadcast(bSuccess, bWasCancelled);
 }
 
-void UMetaHumanCharacterEditorSubsystem::OnMeshImportCancelNotifications(TNotNull<UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::OnMeshImportFailedNotifications(TNotNull<UMetaHumanCharacter*> InCharacter)
 {
 	if (FMetaHumanCharacterEditorMeshImportContext* MeshImportContext = CharacterMeshImportContexts.Find(InCharacter))
 	{
@@ -7310,7 +7336,8 @@ bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMeta
 	MeshImportContext.MeshImportTaskRunner->OnMeshImportFinish().BindUObject(this, &UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete, InMetaHumanCharacter);
 
 	MeshImportContext.MeshImportProgressHandle = FSlateNotificationManager::Get().StartProgressNotification(LOCTEXT("MeshSolveProgress", "Mesh-Solving"), InConformTargetParams.BodyConformSolveSettings.Iterations + InConformTargetParams.BodyConformSolveSettings.FaceIterations);
-	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartMeshImportMessage", "Solving Mesh"), SNotificationItem::ECompletionState::CS_Pending);
+	MeshImportContext.MeshImportNotificationItem = UE::MetaHuman::ShowNotification(LOCTEXT("StartMeshImportMessage", "Solving Mesh"), SNotificationItem::ECompletionState::CS_Pending, /* InExpireDuration */ 3.5f,
+		FSimpleDelegate::CreateUObject(this, &UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess, InMetaHumanCharacter));
 
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 	
