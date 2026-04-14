@@ -1122,6 +1122,9 @@ struct FPreviousViewInfo
 	// Temporal AA history for Rough refraction
 	FTemporalAAHistory RoughRefractionHistory;
 
+	// Temporal AA history for Fog Screen Space Scattering
+	FTemporalAAHistory FSSSHistory;
+
 	// Temporal AA history for Hair
 	FTemporalAAHistory HairHistory;
 
