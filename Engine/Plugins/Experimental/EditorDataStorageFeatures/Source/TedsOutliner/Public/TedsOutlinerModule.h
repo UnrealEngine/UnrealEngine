@@ -84,6 +84,8 @@ public:
 	void QueryFunction(TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns);
 
 	void SetUserChosenWorld(const TWeakObjectPtr<UWorld>& InWorld);
+	
+	TWeakObjectPtr<UWorld> GetRepresentingWorld() const;
 
 	TWeakObjectPtr<UWorld> GetUserChosenWorld() const;
 	
