@@ -3303,6 +3303,10 @@ void FControlRigEditMode::BindCommands()
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SetAnimLayerPassthroughKey));
 
 	CommandBindings->MapAction(
+		Commands.SelectAnimLayerWeightChannel,
+		FExecuteAction::CreateRaw(this, &FControlRigEditMode::SelectAnimLayerWeightChannel));
+
+	CommandBindings->MapAction(
 		Commands.OpenSpacePickerWidget,
 		FExecuteAction::CreateRaw(this, &FControlRigEditMode::OpenTabMenu));
 
@@ -3567,6 +3571,25 @@ void FControlRigEditMode::SetAnimLayerPassthroughKey()
 					{
 						AnimLayers->SetPassthroughKey(Sequencer, Index);
 					}
+				}
+			}
+		}
+	}
+}
+
+void FControlRigEditMode::SelectAnimLayerWeightChannel()
+{
+	ISequencer* Sequencer = WeakSequencer.Pin().Get();
+	if (Sequencer)
+	{
+		if (UAnimLayers* AnimLayers = UAnimLayers::GetAnimLayers(Sequencer))
+		{
+			const bool bClearSelection = !(FSlateApplication::Get().GetModifierKeys().IsShiftDown());
+			for (UAnimLayer* AnimLayer : AnimLayers->AnimLayers)
+			{
+				if (AnimLayer->GetSelectedInList())
+				{
+					AnimLayer->SelectWeightChannel(bClearSelection);
 				}
 			}
 		}

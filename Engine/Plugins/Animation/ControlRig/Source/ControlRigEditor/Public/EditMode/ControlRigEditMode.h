@@ -337,6 +337,9 @@ public:
 	/** Sets Passthrough Key on selected anim layers */
 	UE_API void SetAnimLayerPassthroughKey();
 
+	/** Select weight channel on selected anim layers */
+	UE_API void SelectAnimLayerWeightChannel();
+
 	/** Select Mirrored Controls on Current Selection*/
 	UE_API void SelectMirroredControls();
 
