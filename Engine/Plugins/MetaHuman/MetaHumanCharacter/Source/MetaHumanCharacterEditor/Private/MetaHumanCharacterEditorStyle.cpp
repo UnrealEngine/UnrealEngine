@@ -95,8 +95,8 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPresetsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Library", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadMeshImportTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Import", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromDNA", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromIdentityTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromIdentity", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromDNATool"), new IMAGE_BRUSH("UI/Icons/Tools_Import_FromDNA", Icon32));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromIdentityTool"), new IMAGE_BRUSH("UI/Icons/Tools_Import_FromIdentity", Icon32));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromTemplate", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromCustomMeshTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromCustomMesh", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromImageTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromImage", Icon6));
@@ -117,7 +117,6 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/ScreenSpaceMove", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_ResetHead", Icon16));
-
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Materials", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginSkinTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));

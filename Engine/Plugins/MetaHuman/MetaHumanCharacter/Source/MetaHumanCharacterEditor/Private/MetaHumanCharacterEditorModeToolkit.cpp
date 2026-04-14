@@ -551,29 +551,29 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 
 	TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
 	{
-		Commands.BeginImportFromDNATool,
+		Commands.BeginImportFromCustomMeshTool,
 		Commands.BeginImportFromTemplateTool,
 		Commands.BeginImportFromIdentityTool,
-		Commands.BeginImportFromCustomMeshTool
+		Commands.BeginImportFromDNATool
 	};
 
 	TArray<IMetaHumanImportToolFeature*> ImportToolFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanImportToolFeature>(IMetaHumanImportToolFeature::GetModularFeatureName());
 	for (IMetaHumanImportToolFeature* Feature : ImportToolFeatures)
 	{
-		if (TSharedPtr<FUICommandInfo> Cmd = Feature->GetCommand())
+		if (TSharedPtr<FUICommandInfo> Command = Feature->GetCommand())
 		{
-			MeshImportCommands.Add(Cmd);
+			MeshImportCommands.Add(Command);
 		}
 	}
 	TSharedRef<FToolPalette> ImportPalette = MakeShared<FToolPalette>(Commands.LoadMeshImportTools, MeshImportCommands);
 	for (IMetaHumanImportToolFeature* Feature : ImportToolFeatures)
 	{
-		TSharedPtr<FUICommandInfo> Cmd = Feature->GetCommand();
+		TSharedPtr<FUICommandInfo> Command = Feature->GetCommand();
 		FSlateIcon Icon = Feature->GetIcon();
-		if (Cmd && Icon.IsSet())
+		if (Command && Icon.IsSet())
 		{
 			TSharedRef<FButtonArgs>* Button = ImportPalette->PaletteActions.FindByPredicate(
-				[&Cmd](const TSharedRef<FButtonArgs>& B) { return B->Command == Cmd; });
+				[&Command](const TSharedRef<FButtonArgs>& B) { return B->Command == Command; });
 			if (Button)
 			{
 				(*Button)->IconOverride = Icon;

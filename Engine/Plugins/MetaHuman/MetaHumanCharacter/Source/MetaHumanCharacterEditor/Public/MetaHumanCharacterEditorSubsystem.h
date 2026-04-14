@@ -410,7 +410,7 @@ struct FImportFromDNAParams
 
 	// True to import the custom neck joint
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options")
-	bool bAdoptCustomNeck = false;
+	bool bAdoptCustomNeck = true;
 
 	// Set to true to import the DNA and create a fully rigged Character which cannot be edited (and any other options will be ignored); if false, the DNA will be fitted to give an editable mesh
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options")
@@ -435,11 +435,14 @@ struct FImportBodyFromDNAParams
 	FConformBodyParams ConformBodyParams;
 };
 
-
 USTRUCT(BlueprintType)
 struct FImportFromTemplateParams
 {
 	GENERATED_BODY()
+
+	// True to import the custom neck joint
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
+	bool bAdoptCustomNeck = true;
 
 	// Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")

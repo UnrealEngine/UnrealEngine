@@ -5,6 +5,7 @@
 #include "Misc/NotifyHook.h"
 #include "SMetaHumanCharacterEditorToolView.h"
 
+class FReply;
 struct FSlateBrush;
 class SMetaHumanCharacterEditorAccentRegionsPanel;
 class UMetaHumanCharacterEditorSkinTool;
@@ -56,11 +57,20 @@ private:
 	/** Gets the specific accent region Property Container pointer from the current panel selection. */
 	void* GetAccentRegionPropertyContainerFromSelection() const;
 
+	/** Gets the default accent region Property Container pointer from the current panel selection. */
+	const void* GetAccentRegionDefaultPropertyContainerFromSelection() const;
+
 	/** Gets the value of the given accent region related Numeric Property, if valid. */
 	TOptional<float> GetAccentRegionFloatPropertyValue(FProperty* Property) const;
 
 	/** Called when the value of an accent region related Numeric Property is changed, if valid. */
 	void OnAccentRegionFloatPropertyValueChanged(const float Value, bool bIsDragging, FProperty* Property);
+
+	/** Called when the reset to default button is clicked for an accent region related Property. */
+	FReply OnAccentRegionPropertyResetToDefaultClicked(FProperty* Property);
+
+	/** Gets the visibility of the reset to default button for an accent region related Property. */
+	EVisibility GetAccentRegionPropertyResetVisibility(FProperty* Property) const;
 
 	/** Called when the Skin UV values have changed. */
 	void OnSkinUVChanged(const FVector2f& UV, bool bIsDragging);

@@ -591,6 +591,8 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	{
 		DisplayError( LOCTEXT("FailedToStartBodyConform", "Failed to Start Body Conform"));
 	}
+
+	OwnerTool->OnUpdateFacialTrackingCurvesDelegate.Broadcast();
 }
 
 FConformTargetMesh UMetaHumanCharacterEditorMeshImportToolProperties::GetConformTargetMesh() const
@@ -661,8 +663,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 	constexpr bool bEvaluatePose = true;
 	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
+	MeshImportProperties->HeadDelta = MetaHumanSubsystem->GetFaceState(MetaHumanCharacter)->GetSettings().GlobalVertexDeltaScale();
 	MeshImportProperties->BodyDelta = MetaHumanSubsystem->GetBodyState(MetaHumanCharacter)->GetGlobalDeltaScale();
-	MeshImportProperties->FaceDelta = MetaHumanSubsystem->GetFaceState(MetaHumanCharacter)->GetSettings().GlobalVertexDeltaScale();
 	
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
 	KeyPointsMechanic3D->Setup(this);
@@ -1014,6 +1016,11 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseCharacterParts))
 	{
 		OnTargetMeshChange();
+
+		if (MeshImportProperties->CombinedMesh.IsValid() || MeshImportProperties->BodyMesh.IsValid() || MeshImportProperties->HeadMesh.IsValid())
+		{
+			OnUpdateFacialTrackingCurvesDelegate.Broadcast();
+		}
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMesh))
 	{
@@ -1105,11 +1112,11 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		constexpr bool bRebuildDynamicMeshes = true; // To-do make true on end dragging slider
 		OnCharacterStateChanged(bRebuildKeyPoints, bRebuildDynamicMeshes);
 	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, FaceDelta))
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, HeadDelta))
 	{
 		TSharedRef<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
 		FMetaHumanCharacterIdentity::FSettings FaceStateSettings = FaceState->GetSettings();
-		FaceStateSettings.SetGlobalVertexDeltaScale(MeshImportProperties->FaceDelta);
+		FaceStateSettings.SetGlobalVertexDeltaScale(MeshImportProperties->HeadDelta);
 		FaceState->SetSettings(FaceStateSettings);
 		Subsystem->ApplyFaceState(MetaHumanCharacter, FaceState);
 

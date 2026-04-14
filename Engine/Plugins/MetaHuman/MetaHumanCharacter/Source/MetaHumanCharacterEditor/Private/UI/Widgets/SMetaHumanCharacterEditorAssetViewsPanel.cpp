@@ -305,7 +305,7 @@ void SMetaHumanCharacterAssetViewItem::Construct(const FArguments& InArgs)
 									+ SOverlay::Slot()
 									.HAlign(HAlign_Center)
 									.VAlign(VAlign_Center)
-									.Padding(0.f, 1.f, 1.f, 0.f)
+									.Padding(0.f, 1.f, .5f, 0.f)
 									[
 										SNew(SImage)
 										.Image(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ThumbnailType"))
