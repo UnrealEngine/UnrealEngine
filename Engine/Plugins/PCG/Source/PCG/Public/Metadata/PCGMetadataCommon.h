@@ -112,7 +112,6 @@ struct FPCGMetadataDomainID
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	int32 CustomFlag = -1;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "")
 	FName DebugName = NAME_None;
 };
 
@@ -291,6 +290,8 @@ struct FPCGMetadataAttributeDesc
 	TObjectPtr<const UObject> KeyTypeObject = nullptr;
 	
 	PCG_API bool IsSameType(const FPCGMetadataAttributeDesc& Other) const;
+	
+	PCG_API bool IsValid() const;
 
 	/** Same type and same name */
 	PCG_API bool operator==(const FPCGMetadataAttributeDesc& Other) const;
@@ -313,7 +314,10 @@ struct FPCGMetadataAttributeDesc
 	PCG_API bool IsMap() const;
 
 	/** Returns the string representing the type of this descriptor. */
-	FString GetTypeString() const;
+	PCG_API FString GetTypeString() const;
+
+	/** Create a descriptor from a Property. */
+	static PCG_API FPCGMetadataAttributeDesc CreateFromProperty(const FProperty* InProperty);
 };
 
 /**
