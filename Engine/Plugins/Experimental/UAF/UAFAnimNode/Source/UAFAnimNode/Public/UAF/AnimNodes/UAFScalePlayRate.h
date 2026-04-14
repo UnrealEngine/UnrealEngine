@@ -31,6 +31,10 @@ namespace UE::UAF
 	{
 		UE_API FUAFScalePlayRate(FUAFAnimGraphUpdateContext& Context, const FUAFScalePlayRateData& InData);
 
+		// Sets the play rate
+		// This clears any existing bindings
+		UE_API void SetPlayRate(float PlayRate);
+
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
