@@ -496,8 +496,8 @@ static void LoadNames(TArray<FName>& Dst, FStructRangeLoadView Src)
 FFieldPathBinding::FFieldPathBinding(TPropertySpecifier<2>& Spec)
 : MemberIds{GUE.Members.Path, GUE.Members.Owner}
 {
-	Spec.Members[0] = DefaultRangeOf(FDeclId(GUE.Structs.Name));
-	Spec.Members[1] = FDeclId(GUE.Structs.WeakObjectPtr);
+	Spec.Members[0] = DefaultRangeOf(GUE.Structs.Name);
+	Spec.Members[1] = GUE.Structs.WeakObjectPtr;
 }
 
 void FFieldPathBinding::Save(FMemberBuilder& Dst, const FFieldPath& Src, const FFieldPath*, const FSaveContext& Ctx) const
@@ -608,7 +608,7 @@ static FTypedRange SaveInvocations(const FMulticastInvocationList& In, const FSa
 
 static FStructDeclarationPtr DeclareMulticastDelegate()
 {
-	return Declare({GUE.Structs.MulticastDelegate, NoId, 0, EMemberPresence::RequireAll, {GUE.Members.Invocations}, {DefaultRangeOf(FDeclId(GUE.Structs.Delegate))}});
+	return Declare({GUE.Structs.MulticastDelegate, NoId, 0, EMemberPresence::RequireAll, {GUE.Members.Invocations}, {DefaultRangeOf(GUE.Structs.Delegate)}});
 }
 
 static void SaveMulticastDelegate(FMemberBuilder& Dst, const FMulticastScriptDelegate& Src, const FSaveContext& Ctx)
@@ -670,7 +670,7 @@ static bool DiffMulticastDelegate(const FMulticastScriptDelegate& A, const FMult
 FMulticastInlineDelegateBinding::FMulticastInlineDelegateBinding(TPropertySpecifier<1>& Spec)
 : MemberIds{GUE.Members.Invocations}
 {
-	Spec.Members[0] = DefaultRangeOf(FDeclId(GUE.Structs.Delegate));
+	Spec.Members[0] = DefaultRangeOf(GUE.Structs.Delegate);
 }
 
 void FMulticastInlineDelegateBinding::Save(FMemberBuilder& Dst, const FMulticastScriptDelegate& Src, const FMulticastScriptDelegate* Default, const FSaveContext& Ctx) const
@@ -971,7 +971,7 @@ bool FReferencePropertyBinding::Diff(const FReferencePropertyValue& A, const FRe
 FInstancedStructBinding::FInstancedStructBinding(TPropertySpecifier<2>& Spec)
 	: MemberIds{ GUE.Names.NameMember("ScriptStruct"), GUE.Names.NameMember("ScriptMemory")}
 {
-	Spec.Members[0] = FDeclId(GUE.Structs.ObjectPtr);
+	Spec.Members[0] = GUE.Structs.ObjectPtr;
 	Spec.Members[1] = SpecDynamicStruct;
 }
 

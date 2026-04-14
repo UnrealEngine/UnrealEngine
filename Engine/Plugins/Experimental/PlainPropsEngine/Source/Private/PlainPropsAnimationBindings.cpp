@@ -49,10 +49,10 @@ struct FAnimationAttributeIdentifierBinding : ICustomBinding
 	FAnimationAttributeIdentifierBinding(TPropertySpecifier<4>& Spec)
 	: MemberIds{Ids::IndexMember("Name"), Ids::IndexMember("BoneName"), Ids::IndexMember("BoneIndex"), Ids::IndexMember("ScriptStructPath")}
 	{
-		Spec.Members[0] = FDeclId(GUE.Structs.Name);
-		Spec.Members[1] = FDeclId(GUE.Structs.Name);
+		Spec.Members[0] = GUE.Structs.Name;
+		Spec.Members[1] = GUE.Structs.Name;
 		Spec.Members[2] = Specify<int32>();
-		Spec.Members[3] = FDeclId(GUE.Structs.SoftObjectPath);
+		Spec.Members[3] = GUE.Structs.SoftObjectPath;
 	}
 
 	void Save(FMemberBuilder& Dst, const FAnimationAttributeIdentifier& Src, const FAnimationAttributeIdentifier* Default, const FSaveContext& Ctx) const
@@ -95,8 +95,8 @@ struct FAttributeCurveBinding : ICustomBinding
 	: AttributeKeyId(GUE.DynamicIds.GetStruct(FAttributeKey::StaticStruct()))
 	, MemberIds{Ids::IndexMember("Keys"), Ids::IndexMember("ScriptStructPath"), Ids::IndexMember("DynamicKeys")}
 	{
-		Spec.Members[0] = DefaultRangeOf(FDeclId(AttributeKeyId));
-		Spec.Members[1] = FDeclId(GUE.Structs.SoftObjectPath);
+		Spec.Members[0] = DefaultRangeOf(AttributeKeyId);
+		Spec.Members[1] = GUE.Structs.SoftObjectPath;
 		Spec.Members[2] = DefaultRangeOf(SpecDynamicStruct);
 	}
 
