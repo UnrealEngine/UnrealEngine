@@ -262,6 +262,7 @@ static FPrinter& operator<<(FPrinter& Printer, const MIR::FType& Type)
 			case MIR::ETypeKind::Texture2DArray: Printer << TEXTVIEW("Texture2DArray"); break;
 			case MIR::ETypeKind::TextureCubeArray: Printer << TEXTVIEW("TextureCubeArray"); break;
 			case MIR::ETypeKind::Texture3D: Printer << TEXTVIEW("Texture3D"); break;
+			case MIR::ETypeKind::TextureExternal: Printer << TEXTVIEW("TextureExternal"); break;
 			case MIR::ETypeKind::VirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::RuntimeVirtualTexture: Printer << TEXTVIEW("VirtualTexturePhysical"); break;
 			case MIR::ETypeKind::SubstrateData: Printer << TEXTVIEW("FSubstrateData"); break;
@@ -1121,6 +1122,8 @@ struct FEntryPointCodeGen
 			FStringView OpString;
 			switch (Operator->Op)
 			{
+				case MIR::BO_And: OpString = TEXTVIEW("&&"); break;
+				case MIR::BO_Or: OpString = TEXTVIEW("||"); break;
 				case MIR::BO_Add: OpString = TEXTVIEW("+"); break;
 				case MIR::BO_Divide: OpString = TEXTVIEW("/"); break;
 				case MIR::BO_Modulo: OpString = TEXTVIEW("%"); break;
@@ -1437,6 +1440,10 @@ struct FEntryPointCodeGen
 		if (bForResourceDeclarations && Type.Is(MIR::ETypeKind::Texture3D))
 		{
 			Printer << TEXTVIEW("VolumeTexture");
+		}
+		else if (bForResourceDeclarations && Type.Is(MIR::ETypeKind::TextureExternal))
+		{
+			Printer << TEXTVIEW("ExternalTexture");
 		}
 		else
 		{

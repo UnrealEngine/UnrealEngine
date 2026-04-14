@@ -23,6 +23,7 @@ const TCHAR* TypeKindToString(ETypeKind Kind)
 		CASE(Texture2DArray)
 		CASE(TextureCubeArray)
 		CASE(Texture3D)
+		CASE(TextureExternal)
 		CASE(VirtualTexture)
 		CASE(RuntimeVirtualTexture)
 		CASE(ParameterCollection)
@@ -111,6 +112,8 @@ FType FType::FromMaterialValueType(EMaterialValueType Type)
 		case MCT_Texture2DArray: return FType::MakeTexture2DArray();
 		case MCT_TextureCubeArray: return FType::MakeTextureCubeArray();
 		case MCT_VolumeTexture: return FType::MakeTexture3D();
+		case MCT_TextureExternal: return FType::MakeTextureExternal();
+		case MCT_TextureMeshPaint: return FType::MakeVirtualTexture();
 		case MCT_ShadingModel: return FType::MakeIntScalar();
 		case MCT_StaticBool: return FType::MakeBoolScalar();
 		case MCT_UInt1: return FType::MakeIntScalar();
@@ -224,6 +227,13 @@ FType FType::MakeTexture3D()
 {
 	FType Type{};
 	Type.Kind = ETypeKind::Texture3D;
+	return Type;
+}
+
+FType FType::MakeTextureExternal()
+{
+	FType Type{};
+	Type.Kind = ETypeKind::TextureExternal;
 	return Type;
 }
 
