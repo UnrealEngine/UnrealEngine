@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// TODO: Make Private
+
 #pragma once
 
 #include "CameraCalibration.h"
@@ -8,6 +10,7 @@
 #include "Async/StopToken.h"
 
 #include "CaptureManagerTakeMetadata.h"
+
 
 class FStereoCameraInfo
 {

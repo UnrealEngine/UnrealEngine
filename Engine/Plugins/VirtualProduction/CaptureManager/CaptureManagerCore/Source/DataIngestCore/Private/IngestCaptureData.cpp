@@ -381,4 +381,27 @@ TOptional<FText> Serialize(const FString& InFilePath, const FString& InFileName,
 
 }
 
+void FIngestCaptureData::MakePathsAbsolute(const FString& InBasePath)
+{
+	for (FVideo& VideoEntry : Video)
+	{
+		VideoEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, VideoEntry.Path);
+	}
+
+	for (FVideo& DepthEntry : Depth)
+	{
+		DepthEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, DepthEntry.Path);
+	}
+
+	for (FAudio& AudioEntry : Audio)
+	{
+		AudioEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, AudioEntry.Path);
+	}
+
+	for (FCalibration& CalibrationEntry : Calibration)
+	{
+		CalibrationEntry.Path = FPaths::ConvertRelativePathToFull(InBasePath, CalibrationEntry.Path);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
