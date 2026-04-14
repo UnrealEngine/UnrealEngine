@@ -189,7 +189,7 @@ TSharedRef<SWidget> FStateTreeStateLinkDetails::GenerateStatePicker()
 
 	MenuBuilder.BeginSection("States", LOCTEXT("States", "States"));
 
-	TSharedPtr<UE::StateTree::SCompactTreeEditorView> StateView;
+	TSharedPtr<UE::StateTree::Editor::SCompactTreeEditorView> StateView;
 	
 	TSharedRef<SWidget> MenuWidget = 
 		SNew(SBox)
@@ -197,7 +197,7 @@ TSharedRef<SWidget> FStateTreeStateLinkDetails::GenerateStatePicker()
 		.MaxDesiredHeight(400.f)
 		.Padding(2)	
 		[
-			SAssignNew(StateView, UE::StateTree::SCompactTreeEditorView)
+			SAssignNew(StateView, UE::StateTree::Editor::SCompactTreeEditorView)
 			.StateTreeEditorData(WeakEditorData.Get())
 			.SelectionMode(ESelectionMode::Single)
 			.SelectableStatesOnly(true)
